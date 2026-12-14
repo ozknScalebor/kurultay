@@ -1,0 +1,99 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,34 @@
++"""Komut satırından verilen sayıların ortalamasını hesaplar.
++
++Kullanım:
++    python ortalama.py 1 2 3      -> 2.0
++    python ortalama.py 1.5 2.5    -> 2.0
++"""
++
++import sys
++
++
++def average(numbers):
++    if not numbers:
++        raise ValueError("en az bir sayı gerekli")
++    return sum(numbers) / len(numbers)
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else argv
++    if not argv:
++        print("Kullanım: python ortalama.py <sayı> [<sayı> ...]", file=sys.stderr)
++        return 2
++    numbers = []
++    for arg in argv:
++        try:
++            numbers.append(float(arg))
++        except ValueError:
++            print(f"Hata: '{arg}' bir sayı değil", file=sys.stderr)
++            return 1
++    print(average(numbers))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,59 @@
++"""ortalama.py için birim testleri.
++
++Çalıştırma:
++    python -m unittest -v
++"""
++
++import io
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++import ortalama
++
++
++class AverageTest(unittest.TestCase):
++    def test_tamsayilar(self):
++        self.assertEqual(ortalama.average([1, 2, 3]), 2.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama.average([1.5, 2.5, 0.5]), 1.5)
++
++    def test_negatif_ve_pozitif(self):
++        self.assertEqual(ortalama.average([-4, 4]), 0.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama.average([7]), 7.0)
++
++    def test_bos_liste_hatasi(self):
++        with self.assertRaises(ValueError):
++            ortalama.average([])
++
++
++class MainTest(unittest.TestCase):
++    def run_main(self, argv):
++        out, err = io.StringIO(), io.StringIO()
++        with redirect_stdout(out), redirect_stderr(err):
++            code = ortalama.main(argv)
++        return code, out.getvalue(), err.getvalue()
++
++    def test_ortalamayi_yazdirir(self):
++        code, out, err = self.run_main(["1", "2", "3"])
++        self.assertEqual(code, 0)
++        self.assertEqual(out.strip(), "2.0")
++        self.assertEqual(err, "")
++
++    def test_argumansiz_kullanim_mesaji(self):
++        code, out, err = self.run_main([])
++        self.assertEqual(code, 2)
++        self.assertIn("Kullanım", err)
++        self.assertEqual(out, "")
++
++    def test_gecersiz_girdi_hata_mesaji(self):
++        code, out, err = self.run_main(["1", "abc", "3"])
++        self.assertEqual(code, 1)
++        self.assertIn("abc", err)
++        self.assertEqual(out, "")
++
++
++if __name__ == "__main__":
++    unittest.main()

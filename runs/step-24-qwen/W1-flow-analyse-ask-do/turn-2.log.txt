@@ -1,0 +1,186 @@
+## Work – 5 steps (0:29) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:03 READ reading src/humanize/time.py
+    Showing lines 95-204 of 702 total lines.
+    
+    ---
+    
+        value: dt.timedelta | float,
+        months: bool = True,
+        minimum_unit: str = "seconds",
+    ) -> str:
+        """Return a natural representation of a timedelta or number of seconds.
+    
+        This is similar to `naturaltime`, but does not add tense to the result.
+    
+        The timedelta will be rounded to the nearest unit that makes sense.
+    
+        Args:
+            value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+            months (bool): If `True`, then a number of months (based on 30.5 days) will be
+                used for fuzziness between years.
+            minimum_unit (str): The lowest unit that can be used.
+    
+        Returns:
+            str (str or `value`): A natural representation of the amount of time
+                elapsed unless `value` is not datetime.timedelta or cannot be
+                converted to int (cannot be float due to 'inf' or 'nan').
+                In that case, a `value` is returned unchanged.
+    
+        Raises:
+            OverflowError: If `value` is too large to convert to datetime.timedelta.
+    
+        Examples:
+            Compare two timestamps in a custom local timezone::
+    
+            ```pycon
+            >>> import datetime as dt
+            >>> from dateutil.tz import gettz
+    
+            >>> berlin = gettz("Europe/Berlin")
+            >>> now = dt.datetime.now(tz=berlin)
+            >>> later = now + dt.timedelta(minutes=30)
+    
+            >>> naturaldelta(later - now)
+            '30 minutes'
+    
+            ```
+    
+        """
+        import datetime as dt
+    
+        tmp = Unit[minimum_unit.upper()]
+        if tmp not in (Unit.SECONDS, Unit.MILLISECONDS, Unit.MICROSECONDS):
+            msg = f"Minimum unit '{minimum_unit}' not supported"
+            raise ValueError(msg)
+        min_unit = tmp
+    
+        if isinstance(value, dt.timedelta):
+            delta = value
+        else:
+            try:
+                int(value)  # Explicitly don't support string such as "NaN" or "inf"
+                value = float(value)
+0:03 READ reading src/humanize/time.py
+    Showing lines 477-596 of 702 total lines.
+    
+    ---
+    
+        value: dt.timedelta | float | None,
+        minimum_unit: str = "seconds",
+        suppress: Iterable[str] = (),
+        format: str = "%0.2f",
+    ) -> str:
+        """Return a precise representation of a timedelta or number of seconds.
+    
+        ```pycon
+        >>> import datetime as dt
+        >>> from humanize.time import precisedelta
+    
+        >>> delta = dt.timedelta(seconds=3633, days=2, microseconds=123000)
+        >>> precisedelta(delta)
+        '2 days, 1 hour and 33.12 seconds'
+    
+        ```
+    
+        A custom `format` can be specified to control how the fractional part
+        is represented:
+    
+        ```pycon
+        >>> precisedelta(delta, format="%0.4f")
+        '2 days, 1 hour and 33.1230 seconds'
+    
+        ```
+    
+        Instead, the `minimum_unit` can be changed to have a better resolution;
+        the function will still readjust the unit to use the greatest of the
+        units that does not lose precision.
+    
+        For example setting microseconds but still representing the date with milliseconds:
+    
+        ```pycon
+        >>> precisedelta(delta, minimum_unit="microseconds")
+        '2 days, 1 hour, 33 seconds and 123 milliseconds'
+    
+        ```
+    
+        If desired, some units can be suppressed: you will not see them represented and the
+        time of the other units will be adjusted to keep representing the same timedelta:
+    
+        ```pycon
+        >>> precisedelta(delta, suppress=['days'])
+        '49 hours and 33.12 seconds'
+    
+        ```
+    
+        Note that microseconds precision is lost if the seconds and all
+        the units below are suppressed:
+    
+        ```pycon
+        >>> delta = dt.timedelta(seconds=90, microseconds=100)
+        >>> precisedelta(delta, suppress=['seconds', 'milliseconds', 'microseconds'])
+        '1.50 minutes'
+    
+        ```
+0:13 READ reading src/humanize/time.py
+    Showing lines 205-260 of 702 total lines.
+    
+    ---
+    
+    
+            if 3600 <= delta.seconds:
+                hours = round(delta.seconds / 3600)
+                if hours == 1:
+                    return _("an hour")
+    
+                if hours == 24:
+                    return _("a day")
+    
+                return _ngettext("%d hour", "%d hours", hours) % hours
+    
+        elif years == 0:
+            if days == 1:
+                return _("a day")
+    
+            if not use_months:
+                return _ngettext("%d day", "%d days", days) % days
+    
+            if num_months == 0:
+                return _ngettext("%d day", "%d days", days) % days
+    
+            if num_months == 1:
+                return _("a month")
+    
+            if num_months == 12:
+                return _("a year")
+    
+            return _ngettext("%d month", "%d months", num_months) % num_months
+    
+        elif years == 1:
+            if num_months == 0 and days == 0:
+                return _("a year")
+    
+            if num_months == 0:
+                return _ngettext("1 year, %d day", "1 year, %d days", days) % days
+    
+            if use_months:
+                if num_months == 1:
+                    return _("1 year, 1 month")
+    
+                if num_months == 12:
+                    years += 1
+                    return _ngettext("%d year", "%d years", years) % years
+    
+                return (
+                    _ngettext("1 year, %d month", "1 year, %d months", num_months)
+                    % num_months
+                )
+    
+            return _ngettext("1 year, %d day", "1 year, %d days", days) % days
+    
+        years = round(delta.days / 365)
+        return _ngettext("%d year", "%d years", years).replace("%d", "%s") % intcomma(years)
+    
+    
+    def naturaltime(

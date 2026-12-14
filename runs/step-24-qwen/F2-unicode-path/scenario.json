@@ -1,0 +1,49 @@
+{
+  "id": "F2-unicode-path",
+  "group": "fixtures",
+  "title": "A fix in a folder with spaces and Turkish letters",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T00:03:40.046Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T00-03-40-1",
+      "text": "average fonksiyonu boş dizide NaN dönüyor, 0 dönmesi lazım. Düzelt.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2026-12-14T00-03-40-8584c8-2026-12-14T00-03-40-1\\changes.diff",
+        "tokens": 83062,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 11,
+      "seconds": 14.058
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 10057,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 14.067
+}

@@ -1,0 +1,116 @@
+## Work – 10 steps (0:30) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:05 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -46,2 +46,1 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+    -                LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+0:06 EDIT Edit
+    ! failed
+0:08 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Showing lines 18-42 of 62 total lines.
+    
+    ---
+    
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+0:11 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -25,1 +25,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:13 RUN running `mvn -pl pdfsam-tools/pdfsam-extract -P "!ci-javafx-provided" -t D:\a\_temp\run-work\pdfsam\toolchains-jdk25.xml test`
+    Directory: (root)
+    Output (stdout and stderr combined): [INFO] Scanning for projects...
+    [INFO] 
+    [INFO] ---------------------< org.pdfsam:pdfsam-extract >----------------------
+    [INFO] Building PDFsam extract tool 6.0.12-SNAPSHOT
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- toolchains:3.3.0:toolchain (default) @ pdfsam-extract ---
+    [INFO] Required toolchain: jdk [ version='25' ]
+    [INFO] Found matching toolchain for type jdk: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-extract ---
+    [INFO] Copying 1 resource from src\main\resources to target\classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-extract ---
+    [INFO] Toolchain in maven-compiler-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Recompiling the module because of changed source code.
+    [INFO] Compiling 6 source files with javac [forked debug release 25 module-path] to target\classes
+    [INFO] 
+    [INFO] --- resources:3.5.0:testResources (default-testResources) @ pdfsam-extract ---
+    [INFO] Copying 1 resource from src\test\resources to target\test-classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ pdfsam-extract ---
+    [INFO] Toolchain in maven-compiler-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Recompiling the module because of changed dependency.
+    [INFO] Compiling 4 source files with javac [forked debug release 25 module-path] to target\test-classes
+    [INFO] Some input files use unchecked or unsafe operations.
+    [INFO] Recompile with -Xlint:unchecked for details.
+    [INFO] 
+    [INFO] --- surefire:3.6.0:test (default-test) @ pdfsam-extract ---
+    [INFO] Toolchain in maven-surefire-plugin: JDK[C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64]
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    [INFO] Running org.pdfsam.tools.extract.ExtractParametersBuilderTest
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.924 s -- in org.pdfsam.tools.extract.ExtractParametersBuilderTest
+    Initializing JavaFX thread
+    WARNING: A restricted method in java.lang.System has been called
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+    WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+    
+    Dec 13, 2026 11:59:14 PM com.sun.javafx.application.PlatformImpl startup
+    WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @fdefd3f'
+    JavaFX initialized
+    [INFO] Running org.pdfsam.tools.extract.ExtractSelectionPaneTest
+0:13 WAIT the agent asks: The agent wants to run: mvn -pl pdfsam-tools/pdfsam-extract -P "!ci-javafx-provided" -t D:\a\_temp\run-work\pdfsam\toolchains-jdk25.xml test [timeout: 600000ms] (Re-run pdfsam-extract module tests)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:15 CHANGE you answered: Allow
+    The agent wants to run: mvn -pl pdfsam-tools/pdfsam-extract -P "!ci-javafx-provided" -t D:\a\_temp\run-work\pdfsam\toolchains-jdk25.xml test [timeout: 600000ms] (Re-run pdfsam-extract module tests)
+0:30 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-3

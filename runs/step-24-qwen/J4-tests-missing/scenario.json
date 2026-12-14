@@ -1,0 +1,76 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "agent": "qwen",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-13T23:38:02.062Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-13T23-38-02-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "toolchains-local.xml",
+            "added": 21,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-13T23-38-02-133e34-2026-12-13T23-38-02-1\\changes.diff",
+        "tokens": 1080063,
+        "requests": 22
+      },
+      "hasAnswer": true,
+      "events": 46,
+      "seconds": 208.544
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 100336,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 114396,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 126407,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 136415,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 162466,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 166482,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 170494,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 174518,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 208.615
+}

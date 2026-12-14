@@ -1,0 +1,1110 @@
+## Work – 50 steps (3:28) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:02 MODEL Qwen Code 0.29.10 works on it
+0:09 SEARCH searching: Glob: 'pdfsam-ui-components/**/*Selection*'
+    Found 24 file(s) matching "pdfsam-ui-components/**/*Selection*" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocusTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocusTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEventTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\TaskParametersBuilderSingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java
+0:09 SEARCH searching: Glob: 'pdfsam-ui-components/src/test/**/*.java'
+    Found 57 file(s) matching "pdfsam-ui-components/src/test/**/*.java" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\TaskFailedButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\RunButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\OpenButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\ModuleOwnedButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\tool\FooterTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\support\FXValidationSupportTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\support\DialogScreenCenteringTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\support\CircularObservableListTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocusTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocusTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MoveTypeTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\move\MoveSelectedRequestTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarWithoutMoveTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbarTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowDataTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEventTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PageRangesColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MockFileExplorer.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LoadingColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\IntegerColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\ShowPasswordFieldPopupRequestTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\PasswordFieldPopupTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\FileColumnTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\LoadingStatusIndicatorUpdaterTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\prefix\PrefixPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\prefix\PrefixFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\notification\AddNotificationRequestEventTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfVersionFilterTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfVersionComboTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfDestinationPaneUITest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfDestinationPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\PdfCompressionPolicyComboTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsablePdfOutputFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsablePdfInputFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableOutputDirectoryFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableFileFieldUITest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableFileFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableDirectoryFieldUITest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\io\BrowsableDirectoryFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ValidableTextFieldTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\UrlButtonTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ToggleChangeListenerTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\RadioButtonDrivenTextFieldsPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\HidingPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\HideOnEscapeHandlerTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ClosePaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\commons\ClosePaneCustomTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\TestCycles.java
+0:11 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+    Showing lines 1-473 of 768 total lines.
+    
+    ---
+    
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 27/nov/2013
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.animation.KeyFrame;
+    import javafx.animation.Timeline;
+    import javafx.application.Platform;
+    import javafx.beans.binding.Bindings;
+    import javafx.beans.property.IntegerProperty;
+    import javafx.beans.property.SimpleIntegerProperty;
+    import javafx.collections.FXCollections;
+    import javafx.collections.ListChangeListener.Change;
+    import javafx.collections.ObservableList;
+    import javafx.collections.ObservableSet;
+    import javafx.css.PseudoClass;
+    import javafx.geometry.Orientation;
+    import javafx.geometry.Point2D;
+    import javafx.scene.Scene;
+    import javafx.scene.SnapshotParameters;
+    import javafx.scene.control.ContextMenu;
+    import javafx.scene.control.Label;
+    import javafx.scene.control.Menu;
+    import javafx.scene.control.MenuItem;
+    import javafx.scene.control.ScrollBar;
+    import javafx.scene.control.SelectionMode;
+    import javafx.scene.control.SeparatorMenuItem;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.control.TableView;
+    import javafx.scene.image.Image;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.ClipboardContent;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.DragEvent;
+    import javafx.scene.input.Dragboard;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.input.KeyCodeCombination;
+    import javafx.scene.input.KeyCombination;
+    import javafx.scene.input.TransferMode;
+    import javafx.scene.layout.Region;
+    import javafx.scene.paint.Color;
+0:11 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+    Showing lines 1-618 of 692 total lines.
+    
+    ---
+    
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 11/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.application.Platform;
+    import javafx.beans.value.WritableIntegerValue;
+    import javafx.collections.FXCollections;
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.ListCell;
+    import javafx.scene.control.ListView;
+    import javafx.scene.control.TableRow;
+    import javafx.scene.input.Clipboard;
+    import javafx.scene.input.DataFormat;
+    import javafx.scene.input.KeyCode;
+    import javafx.scene.text.Text;
+    import javafx.stage.Stage;
+    import org.apache.commons.lang3.StringUtils;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.BeforeAll;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.core.context.BooleanPersistentProperty;
+    import org.pdfsam.core.support.EncryptionUtils;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.i18n.SetLocaleRequest;
+    import org.pdfsam.model.io.NativeOpenFileRequest;
+    import org.pdfsam.model.pdf.PdfDescriptorLoadingStatus;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.model.ui.SetDestinationRequest;
+    import org.pdfsam.model.ui.ShowLogMessagesRequest;
+    import org.pdfsam.model.ui.ShowPdfDescriptorRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+0:13 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
+    Showing lines 474-768 of 768 total lines.
+    
+    ---
+    
+        }
+    
+        private static <T> void activateHoverBottomPsuedoClass(TableRow<T> row) {
+            row.pseudoClassStateChanged(DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS, false);
+            row.pseudoClassStateChanged(DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS, true);
+        }
+    
+        private static <T> void clearHoverPseudoClasses(TableRow<T> row) {
+            row.pseudoClassStateChanged(DRAG_HOVERED_TOP_ROW_PSEUDO_CLASS, false);
+            row.pseudoClassStateChanged(DRAG_HOVERED_BOTTOM_ROW_PSEUDO_CLASS, false);
+        }
+    
+        private boolean isDraggedOnOtherRow(DragEvent event, TableRow<?> row) {
+            var dragged = draggedIndices(event);
+            return !dragged.isEmpty() && !dragged.contains(row.getIndex());
+        }
+    
+        /**
+         * @return the indexes of the dragged rows or an empty list if the drag didn't start on a row of this table, so indexes coming from other tables or
+         * other application instances are never applied to this table's items. The indexes are transferred as a comma-separated String because JavaFX
+         * doesn't reliably deserialize other types put in the {@link Dragboard} using a custom {@link DataFormat}
+         */
+        private List<Integer> draggedIndices(DragEvent event) {
+            var fromThisTable = event.getGestureSource() instanceof TableRow<?> source && source.getTableView() == this;
+            var content = event.getDragboard().getContent(DND_TABLE_SELECTION_MIME_TYPE);
+            return fromThisTable && content instanceof String indices ? Arrays.stream(indices.split(",")).map(Integer::valueOf).toList() : List.of();
+        }
+    
+        private void dragConsume(DragEvent e, Consumer<DragEvent> c) {
+            if (e.getDragboard().hasFiles()) {
+                c.accept(e);
+            }
+            e.consume();
+        }
+    
+        private Consumer<DragEvent> onDragOverConsumer() {
+            return (DragEvent e) -> {
+                e.acceptTransferModes(TransferMode.COPY_OR_MOVE);
+            };
+        }
+    
+        private Consumer<DragEvent> onDragEnteredConsumer() {
+            return (DragEvent e) -> placeHolder.setDisable(false);
+    
+        }
+    
+        private void onDragExited(DragEvent e) {
+            placeHolder.setDisable(true);
+            e.consume();
+        }
+    
+        private Consumer<DragEvent> onDragDropped() {
+            return (DragEvent e) -> {
+                eventStudio().broadcast(new FilesDroppedEvent(toolBinding, true, e.getDragboard().getFiles()));
+                e.setDropCompleted(true);
+            };
+0:14 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+    Showing lines 619-692 of 692 total lines.
+    
+    ---
+    
+            WaitForAsyncUtils.waitForFxEvents();
+            Text icon = robot.lookup(".ikonli-font-icon").queryAs(Text.class);
+            assertEquals(String.valueOf((char) PdfDescriptorLoadingStatus.REQUESTED.getIcon().getCode()), icon.getText());
+            WaitForAsyncUtils.waitForAsyncFx(2000, () -> firstItem.moveStatusTo(PdfDescriptorLoadingStatus.LOADING));
+            WaitForAsyncUtils.waitForFxEvents();
+            icon = robot.lookup(".ikonli-font-icon").queryAs(Text.class);
+            assertEquals(String.valueOf((char) PdfDescriptorLoadingStatus.LOADING.getIcon().getCode()), icon.getText());
+        }
+    
+        @Test
+        public void clickWithErrorsShowsLogStage() {
+            WaitForAsyncUtils.waitForAsyncFx(2000, () -> {
+                firstItem.moveStatusTo(PdfDescriptorLoadingStatus.REQUESTED);
+                firstItem.moveStatusTo(PdfDescriptorLoadingStatus.LOADING);
+                firstItem.moveStatusTo(PdfDescriptorLoadingStatus.WITH_ERRORS);
+            });
+            WaitForAsyncUtils.waitForFxEvents();
+            Listener<ShowLogMessagesRequest> listener = mock(Listener.class);
+            eventStudio().add(ShowLogMessagesRequest.class, listener);
+            robot.clickOn(".ikonli-font-icon");
+            verify(listener).onEvent(any());
+        }
+    
+        @Test
+        public void logEventOnclickOn() {
+            WaitForAsyncUtils.waitForAsyncFx(2000, () -> firstItem.moveStatusTo(PdfDescriptorLoadingStatus.REQUESTED));
+            WaitForAsyncUtils.waitForFxEvents();
+            Text icon = robot.lookup(".ikonli-font-icon").queryAs(Text.class);
+            assertEquals(String.valueOf((char) PdfDescriptorLoadingStatus.REQUESTED.getIcon().getCode()), icon.getText());
+            WaitForAsyncUtils.waitForAsyncFx(2000, () -> firstItem.moveStatusTo(PdfDescriptorLoadingStatus.LOADING));
+            WaitForAsyncUtils.waitForFxEvents();
+            icon = robot.lookup(".ikonli-font-icon").queryAs(Text.class);
+            assertEquals(String.valueOf((char) PdfDescriptorLoadingStatus.LOADING.getIcon().getCode()), icon.getText());
+        }
+    
+        @Test
+        public void editCommitOnFocusLost() {
+            Optional<SelectionTableRowData> item = victim.getItems().stream()
+                    .filter(i -> "temp.pdf".equals(i.descriptor().getFileName())).findFirst();
+            assertTrue(item.isPresent());
+            item.get().pageSelection.set("2");
+            WaitForAsyncUtils.waitForFxEvents();
+            robot.clickOn("2").type(KeyCode.ENTER, KeyCode.DIGIT5);
+            robot.clickOn("temp4.pdf");
+            WaitForAsyncUtils.waitForFxEvents();
+            assertEquals(item.get().pageSelection.get(), "5");
+        }
+    
+        private List<String> fileNames() {
+            return victim.getItems().stream().map(i -> i.descriptor().getFileName()).toList();
+        }
+    
+        private TableRow<?> rowOf(String fileName) {
+            return robot.lookup(".table-row-cell").queryAllAs(TableRow.class).stream()
+                    .filter(r -> r.getItem() instanceof SelectionTableRowData data && data.descriptor().getFileName().equals(fileName))
+                    .findFirst().orElseThrow();
+0:16 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14 dic 2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Scene;
+    import javafx.scene.input.KeyCode;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.matcher.control.TableViewMatchers;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+    @Tag("NoHeadless")
+    public class SelectionTableWithoutMoveTest {
+        private static final String MODULE = "MODULE";
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(MODULE);
+    
+        @TempDir
+        public Path folder;
+        private FxRobot robot;
+    
+0:17 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 14 dic 2015
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Scene;
+    import javafx.scene.input.KeyCode;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.AfterEach;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.matcher.control.TableViewMatchers;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+    public class SelectionTableWithoutDuplicateTest {
+        private static final String MODULE = "MODULE";
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(MODULE);
+        @TempDir
+        public Path folder;
+        private SelectionTable victim;
+        private FxRobot robot;
+    
+        @Start
+0:44 SEARCH searching: Grep: 'DuplicateSelectedEvent|DuplicateType' in pdfsam-ui-components\src\test
+    No matches found for pattern "DuplicateSelectedEvent|DuplicateType" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test".
+0:44 READ reading pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 09/ago/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.ui.components.selection.multiple;
+    
+    import javafx.scene.Node;
+    import javafx.scene.Scene;
+    import javafx.scene.control.SplitMenuButton;
+    import javafx.stage.Stage;
+    import org.junit.jupiter.api.Tag;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.eventstudio.Listener;
+    import org.pdfsam.model.tool.ClearToolRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.HitTestListener;
+    import org.pdfsam.ui.components.selection.RemoveSelectedEvent;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.ClearButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveDownButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.MoveUpButton;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableToolbar.RemoveButton;
+    import org.pdfsam.ui.components.selection.multiple.move.MoveSelectedRequest;
+    import org.testfx.api.FxRobot;
+    import org.testfx.framework.junit5.ApplicationExtension;
+    import org.testfx.framework.junit5.Start;
+    import org.testfx.util.WaitForAsyncUtils;
+    
+    import static java.util.Arrays.asList;
+    import static org.junit.jupiter.api.Assertions.assertFalse;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.verify;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    import static org.pdfsam.ui.components.selection.multiple.SelectionChangedEvent.select;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(ApplicationExtension.class)
+    public class SelectionTableToolbarTest {
+    
+        private static final String MODULE = "MODULE";
+        @RegisterExtension
+0:44 READ reading pdfsam-test/src/main/java/org/pdfsam/test/HitTestListener.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 29/lug/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.test;
+    
+    import org.pdfsam.eventstudio.Listener;
+    
+    /**
+     * Test listener to verify an event has been fired
+     *
+     * @author Andrea Vacondio
+     *
+     */
+    public class HitTestListener<T> implements Listener<T> {
+    
+        private boolean hit = false;
+    
+        @Override
+        public void onEvent(T event) {
+            this.hit = true;
+        }
+    
+        public boolean isHit() {
+            return hit;
+        }
+    
+    }
+    
+1:12 SEARCH searching: Glob: 'pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/**/*.java'
+    Found 36 file(s) matching "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/**/*.java" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\TaskParametersBuilderSingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPaneToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\single\SingleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SingleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\SelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MultipleSelectionAndFocus.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MoveType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TooltippedTextFieldTableCell.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TooltippedTableCell.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\move\MoveSelectedRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\TableColumnProvider.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableToolbar.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableRowData.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTableColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionChangedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectedPagesColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\ReverseColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PageRangesColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\ToolbarButton.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\ShowPasswordFieldPopupRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SetPageRangesRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LoadingColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IndexColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\FileColumn.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateType.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\DuplicateSelectedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\SetPaceRequest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\RemoveSelectedEvent.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\PasswordFieldPopupSkin.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\PasswordFieldPopup.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\LoadingStatusIndicatorUpdater.java
+1:12 SEARCH searching: Grep: 'excludedGroups|groups|surefire|NoHeadless' in pdfsam-ui-components\pom.xml
+    No matches found for pattern "excludedGroups|groups|surefire|NoHeadless" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml".
+1:12 RUN running `git log --oneline -5 -S "fallbackRequest" -- pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java`
+    Directory: (root)
+    Output (stdout and stderr combined): a47cd53 (grafted, HEAD) [maven-release-plugin] prepare for next development iteration
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 2360
+1:15 SEARCH searching: Grep: 'excludedGroups|surefire|NoHeadless|headless' in pom.xml
+    Found 4 matches for pattern "excludedGroups|surefire|NoHeadless|headless" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:46:            <id>no-headless-failing-tests</id>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:50:                        <artifactId>maven-surefire-plugin</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:52:                            <excludedGroups>NoHeadless</excludedGroups>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml:280:                    <artifactId>maven-surefire-plugin</artifactId>
+1:15 READ reading pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/DuplicateType.java
+    package org.pdfsam.ui.components.selection.multiple;
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 23/10/24
+     * Copyright 2024 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public enum DuplicateType {
+        TOP,
+        BOTTOM,
+        UP,
+        DOWN;
+    }
+    
+1:17 READ reading pom.xml
+    Showing lines 31-90 of 485 total lines.
+    
+    ---
+    
+    
+        <parent>
+            <groupId>com.soberlemur</groupId>
+            <artifactId>soberlemur-parent</artifactId>
+            <version>1.0.26</version>
+        </parent>
+    
+        <profiles>
+            <profile>
+                <activation>
+                    <property>
+                        <name>env.CI</name>
+                        <value>true</value>
+                    </property>
+                </activation>
+                <id>no-headless-failing-tests</id>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <artifactId>maven-surefire-plugin</artifactId>
+                            <configuration>
+                                <excludedGroups>NoHeadless</excludedGroups>
+                                <useModulePath>false</useModulePath>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.pdfsam</groupId>
+                        <artifactId>javafx-monocle</artifactId>
+                        <scope>test</scope>
+                    </dependency>
+                </dependencies>
+            </profile>
+            <profile>
+                <id>toolchain</id>
+                <activation>
+                    <jdk>(,25)</jdk>
+                </activation>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-toolchains-plugin</artifactId>
+                            <executions>
+                                <execution>
+                                    <goals>
+                                        <goal>toolchain</goal>
+                                    </goals>
+                                </execution>
+                            </executions>
+                            <configuration>
+                                <toolchains>
+                                    <jdk>
+                                        <version>25</version>
+1:17 READ reading pom.xml
+    Showing lines 271-310 of 485 total lines.
+    
+    ---
+    
+                        <version>3.2.0</version>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>build-helper-maven-plugin</artifactId>
+                        <version>3.6.2</version>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <useModulePath>false</useModulePath>
+                            <argLine>--enable-preview
+                                --add-opens javafx.base/com.sun.javafx.logging=ALL-UNNAMED
+                                --add-opens javafx.graphics/com.sun.glass.ui=ALL-UNNAMED
+                                --add-opens javafx.graphics/com.sun.glass.ui.delegate=ALL-UNNAMED
+                                --add-opens javafx.graphics/com.sun.javafx.application=ALL-UNNAMED
+                                --add-opens javafx.graphics/com.sun.javafx.util=ALL-UNNAMED</argLine>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </pluginManagement>
+        </build>
+    
+        <properties>
+            <junit.pioneer.version>2.3.0</junit.pioneer.version>
+            <hibernate-validator.version>7.0.5.Final</hibernate-validator.version>
+            <sejda.version>6.0.0.M9</sejda.version>
+            <brotli.dec.version>0.1.2</brotli.dec.version>
+            <ikonli.version>12.4.0</ikonli.version>
+            <testfx.version>4.0.18</testfx.version>
+            <javafx.version>25.0.5</javafx.version>
+            <jakarta-el.version>4.0.2</jakarta-el.version>
+            <jakarta.inject.version>2.0.1</jakarta.inject.version>
+            <validation.api.version>3.0.2</validation.api.version>
+            <monocle.version>21</monocle.version>
+            <maven.build.timestamp.format>dd-MMM-yyyy</maven.build.timestamp.format>
+            <pdfsam.builddate>${maven.build.timestamp}</pdfsam.builddate>
+            <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+            <maven.javadoc.failOnError>false</maven.javadoc.failOnError>
+1:40 RUN running `echo CI=%CI% && echo JAVA_HOME=%JAVA_HOME% && dir /b "%USERPROFILE%\.m2\repository\org\pdfsam\pdfsam-core" 2>nul && dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul`
+    Directory: (root)
+    Output (stdout and stderr combined): CI=true 
+    JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64 
+    6.0.12-SNAPSHOT
+    maven-metadata-local.xml
+    11.0.33-100000001
+    17.0.21-100000002
+    21.0.13-100000002.0
+    25.0.5-100000002.0
+    8.0.514-1
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5044
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+1:40 WAIT the agent asks: The agent wants to run: echo CI=%CI% && echo JAVA_HOME=%JAVA_HOME% && dir /b "%USERPROFILE%\.m2\repository\org\pdfsam\pdfsam-core" 2>nul && dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul (Check CI env var, JAVA_HOME, installed artifacts)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:40 CHANGE you answered: Allow
+    The agent wants to run: echo CI=%CI% && echo JAVA_HOME=%JAVA_HOME% && dir /b "%USERPROFILE%\.m2\repository\org\pdfsam\pdfsam-core" 2>nul && dir /b "C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk" 2>nul (Check CI env var, JAVA_HOME, installed artifacts)
+1:51 SEARCH searching: Grep: '<artifactId>pdfsam-[a-z-]+</artifactId>' in pdfsam-ui-components\pom.xml
+    Found 7 matches for pattern "<artifactId>pdfsam-[a-z-]+</artifactId>" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:7:        <artifactId>pdfsam-parent</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:12:    <artifactId>pdfsam-ui-components</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:35:            <artifactId>pdfsam-core</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:40:            <artifactId>pdfsam-persistence</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:45:            <artifactId>pdfsam-model</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:71:            <artifactId>pdfsam-injector</artifactId>
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\pom.xml:102:            <artifactId>pdfsam-test</artifactId>
+1:53 RUN running `for %m in (pdfsam-core pdfsam-persistence pdfsam-model pdfsam-injector pdfsam-test pdfsam-i18n) do @(if exist "%USERPROFILE%\.m2\repository\org\pdfsam\%m\6.0.12-SNAPSHOT" (echo %m: INSTALLED) else (echo %m: MISSING))`
+    Directory: (root)
+    Output (stdout and stderr combined): pdfsam-core: INSTALLED
+    pdfsam-persistence: INSTALLED
+    pdfsam-model: INSTALLED
+    pdfsam-injector: MISSING
+    pdfsam-test: INSTALLED
+    pdfsam-i18n: INSTALLED
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7284
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+1:53 WAIT the agent asks: The agent wants to run: for %m in (pdfsam-core pdfsam-persistence pdfsam-model pdfsam-injector pdfsam-test pdfsam-i18n) do @(if exist "%USERPROFILE%\.m2\repository\org\pdfsam\%m\6.0.12-SNAPSHOT" (echo %m: INSTALLED) else (echo %m: MISSING)) (Check installed pdfsam modules in local repo)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+1:54 CHANGE you answered: Allow
+    The agent wants to run: for %m in (pdfsam-core pdfsam-persistence pdfsam-model pdfsam-injector pdfsam-test pdfsam-i18n) do @(if exist "%USERPROFILE%\.m2\repository\org\pdfsam\%m\6.0.12-SNAPSHOT" (echo %m: INSTALLED) else (echo %m: MISSING)) (Check installed pdfsam modules in local repo)
+1:59 SEARCH searching: Glob: 'toolchains*.xml'
+    No files found matching pattern "toolchains*.xml" in the workspace directory
+2:03 EDIT editing toolchains-local.xml
+    --- a/toolchains-local.xml
+    +++ b/toolchains-local.xml
+    @@ -1,0 +1,21 @@
+    +<?xml version="1.0" encoding="UTF-8"?>
+    +<toolchains>
+    +    <toolchain>
+    +        <type>jdk</type>
+    +        <provides>
+    +            <version>25</version>
+    +        </provides>
+    +        <configuration>
+    +            <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64</jdkHome>
+    +        </configuration>
+    +    </toolchain>
+    +    <toolchain>
+    +        <type>jdk</type>
+    +        <provides>
+    +            <version>17</version>
+    +        </provides>
+    +        <configuration>
+    +            <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\17.0.21-100000002\x64</jdkHome>
+    +        </configuration>
+    +    </toolchain>
+    +</toolchains>
+2:05 RUN running `set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -q -t toolchains-local.xml -P "!ci-javafx-provided" -pl pdfsam-injector -DskipTests install`
+    Directory: (root)
+    Output (stdout and stderr combined): [ERROR] [ERROR] Could not find the selected project in the reactor: pdfsam-injector @ 
+    [ERROR] Could not find the selected project in the reactor: pdfsam-injector -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MavenExecutionException
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 3400
+    ! failed
+2:05 WAIT the agent asks: The agent wants to run: set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -q -t toolchains-local.xml -P "!ci-javafx-provided" -pl pdfsam-injector -DskipTests install [timeout: 600000ms] (Install pdfsam-injector with tests skipped)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:06 CHANGE you answered: Allow
+    The agent wants to run: set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -q -t toolchains-local.xml -P "!ci-javafx-provided" -pl pdfsam-injector -DskipTests install [timeout: 600000ms] (Install pdfsam-injector with tests skipped)
+2:11 READ reading pdfsam-ui-components/pom.xml
+    Showing lines 61-90 of 108 total lines.
+    
+    ---
+    
+                <groupId>org.pdfsam</groupId>
+                <artifactId>eventstudio</artifactId>
+            </dependency>
+            <dependency>
+                <groupId>org.pdfsam</groupId>
+                <artifactId>pdfsam-i18n</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.pdfsam</groupId>
+                <artifactId>pdfsam-injector</artifactId>
+            </dependency>
+            <dependency>
+                <groupId>jakarta.inject</groupId>
+                <artifactId>jakarta.inject-api</artifactId>
+            </dependency>
+            <dependency>
+                <groupId>org.openjfx</groupId>
+                <artifactId>javafx-controls</artifactId>
+            </dependency>
+            <dependency>
+                <groupId>org.kordamp.ikonli</groupId>
+                <artifactId>ikonli-unicons-pack</artifactId>
+            </dependency>
+            <dependency>
+                <groupId>org.kordamp.ikonli</groupId>
+                <artifactId>ikonli-javafx</artifactId>
+            </dependency>
+            <!-- test dependencies -->
+            <dependency>
+2:15 RUN running `set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -t toolchains-local.xml -P "!ci-javafx-provided,!no-headless-failing-tests" -pl pdfsam-ui-components -Dtest="SelectionTableTest#fallbackRequest" test`
+    Directory: (root)
+    Output (stdout and stderr combined): [INFO] Scanning for projects...
+    [INFO] 
+    [INFO] ------------------< org.pdfsam:pdfsam-ui-components >-------------------
+    [INFO] Building PDFsam JavaFx components 6.0.12-SNAPSHOT
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-ui-components ---
+    [INFO] skip non existing resourceDirectory D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\resources
+    [INFO] 
+    [INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-ui-components ---
+    [INFO] Recompiling the module because of changed dependency.
+    [INFO] Compiling 72 source files with javac [debug release 25 module-path] to target\classes
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/io/BrowsableOutputDirectoryField.java: D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\io\BrowsableOutputDirectoryField.java uses unchecked or unsafe operations.
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/io/BrowsableOutputDirectoryField.java: Recompile with -Xlint:unchecked for details.
+    [INFO] 
+    [INFO] --- resources:3.5.0:testResources (default-testResources) @ pdfsam-ui-components ---
+    [INFO] Copying 1 resource from src\test\resources to target\test-classes
+    [INFO] 
+    [INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ pdfsam-ui-components ---
+    [INFO] Recompiling the module because of changed dependency.
+    [INFO] Compiling 57 source files with javac [debug release 25 module-path] to target\test-classes
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/commons/UrlButtonTest.java: Some input files use unchecked or unsafe operations.
+    [INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/commons/UrlButtonTest.java: Recompile with -Xlint:unchecked for details.
+    [INFO] 
+    [INFO] --- surefire:3.6.0:test (default-test) @ pdfsam-ui-components ---
+    [INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+    [INFO] 
+    [INFO] -------------------------------------------------------
+    [INFO]  T E S T S
+    [INFO] -------------------------------------------------------
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.graphics specified to --add-opens
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    [INFO] Running org.pdfsam.ui.components.selection.multiple.SelectionTableTest
+    WARNING: A restricted method in java.lang.System has been called
+    WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
+    WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
+    WARNING: Restricted methods will be blocked in a future release unless native access is enabled
+    
+    Dec 13, 2026 11:40:26 PM com.sun.javafx.application.PlatformImpl startup
+    WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @3bbc39f8'
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.016 s -- in org.pdfsam.ui.components.selection.multiple.SelectionTableTest
+    [INFO] 
+    [INFO] Results:
+    [INFO] 
+    [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+    [INFO] 
+    [INFO] ------------------------------------------------------------------------
+    [INFO] BUILD SUCCESS
+    [INFO] ------------------------------------------------------------------------
+    [INFO] Total time:  8.722 s
+    [INFO] Finished at: 2026-12-13T23:40:28Z
+    [INFO] ------------------------------------------------------------------------
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+2:15 WAIT the agent asks: The agent wants to run: set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -t toolchains-local.xml -P "!ci-javafx-provided,!no-headless-failing-tests" -pl pdfsam-ui-components -Dtest="SelectionTableTest#fallbackRequest" test [timeout: 600000ms] (Run fallbackRequest test on JDK 25)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:16 CHANGE you answered: Allow
+    The agent wants to run: set "JAVA_HOME=C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64" && mvn -t toolchains-local.xml -P "!ci-javafx-provided,!no-headless-failing-tests" -pl pdfsam-ui-components -Dtest="SelectionTableTest#fallbackRequest" test [timeout: 600000ms] (Run fallbackRequest test on JDK 25)
+2:41 RUN running `dir /b /s "%USERPROFILE%\.m2\repository\org\pdfsam\eventstudio\*.jar" 2>nul`
+    Directory: (root)
+    Output (stdout and stderr combined): C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 2496
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:41 WAIT the agent asks: The agent wants to run: dir /b /s "%USERPROFILE%\.m2\repository\org\pdfsam\eventstudio\*.jar" 2>nul (Locate eventstudio jars in local repo)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:42 CHANGE you answered: Allow
+    The agent wants to run: dir /b /s "%USERPROFILE%\.m2\repository\org\pdfsam\eventstudio\*.jar" 2>nul (Locate eventstudio jars in local repo)
+2:45 RUN running `cd /d "%TEMP%" && jar xf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" org/pdfsam/eventstudio/Studio.class org/pdfsam/eventstudio/BaseStudio.class && javap -p -classpath . org.pdfsam.eventstudio.Studio org.pdfsam.eventstudio.BaseStudio | findstr /i "add replay"`
+    Directory: (root)
+    Output (stdout and stderr combined): Error: class not found: org.pdfsam.eventstudio.Studio
+    Error: class not found: org.pdfsam.eventstudio.BaseStudio
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 10084
+    ! failed
+2:45 WAIT the agent asks: The agent wants to run: cd /d "%TEMP%" && jar xf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" org/pdfsam/eventstudio/Studio.class org/pdfsam/eventstudio/BaseStudio.class && javap -p -classpath . org.pdfsam.eventstudio.Studio org.pdfsam.eventstudio.BaseStudio | findstr /i "add replay" (Inspect eventstudio Studio.add signatures)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:46 CHANGE you answered: Allow
+    The agent wants to run: cd /d "%TEMP%" && jar xf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" org/pdfsam/eventstudio/Studio.class org/pdfsam/eventstudio/BaseStudio.class && javap -p -classpath . org.pdfsam.eventstudio.Studio org.pdfsam.eventstudio.BaseStudio | findstr /i "add replay" (Inspect eventstudio Studio.add signatures)
+2:49 RUN running `jar tf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" | findstr /i "Studio"`
+    Directory: (root)
+    Output (stdout and stderr combined): org/pdfsam/eventstudio/
+    org/pdfsam/eventstudio/annotation/
+    org/pdfsam/eventstudio/util/
+    org/pdfsam/eventstudio/exception/
+    META-INF/maven/org.pdfsam/eventstudio/
+    org/pdfsam/eventstudio/Listeners$ListenerWrapper.class
+    org/pdfsam/eventstudio/Envelope.class
+    org/pdfsam/eventstudio/ReferenceStrength.class
+    org/pdfsam/eventstudio/EventStudio.class
+    org/pdfsam/eventstudio/Listeners$ListenerReferenceHolder.class
+    org/pdfsam/eventstudio/StaticStudio$DefaultEventStudioHolder.class
+    org/pdfsam/eventstudio/DefaultEventStudio.class
+    org/pdfsam/eventstudio/Annotations$ReflectiveMetadata.class
+    org/pdfsam/eventstudio/Entity$StrongEntity.class
+    org/pdfsam/eventstudio/annotation/EventStation.class
+    org/pdfsam/eventstudio/annotation/EventListener.class
+    org/pdfsam/eventstudio/Station.class
+    org/pdfsam/eventstudio/Listeners.class
+    org/pdfsam/eventstudio/ReferenceStrength$1.class
+    org/pdfsam/eventstudio/Entity$ReferencedEntity.class
+    org/pdfsam/eventstudio/Listeners$ReflectiveListenerWrapper.class
+    org/pdfsam/eventstudio/Listener.class
+    org/pdfsam/eventstudio/Stations.class
+    org/pdfsam/eventstudio/util/ReflectionUtils.class
+    org/pdfsam/eventstudio/util/StringUtils.class
+    org/pdfsam/eventstudio/util/RequireUtils.class
+    org/pdfsam/eventstudio/Annotations.class
+    org/pdfsam/eventstudio/Supervisor$1.class
+    org/pdfsam/eventstudio/ReferenceStrength$2.class
+    org/pdfsam/eventstudio/StaticStudio.class
+    org/pdfsam/eventstudio/ReferenceStrength$3.class
+    org/pdfsam/eventstudio/Annotations$ReflectiveListenerDescriptor.class
+    org/pdfsam/eventstudio/Entity.class
+    org/pdfsam/eventstudio/exception/EventStudioException.class
+    org/pdfsam/eventstudio/exception/BroadcastInterruptionException.class
+    org/pdfsam/eventstudio/Listeners$DefaultListenerWrapper.class
+    org/pdfsam/eventstudio/Supervisor.class
+    META-INF/maven/org.pdfsam/eventstudio/pom.xml
+    META-INF/maven/org.pdfsam/eventstudio/pom.properties
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8560
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:49 WAIT the agent asks: The agent wants to run: jar tf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" | findstr /i "Studio" (List Studio classes inside eventstudio jar)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:50 CHANGE you answered: Allow
+    The agent wants to run: jar tf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" | findstr /i "Studio" (List Studio classes inside eventstudio jar)
+2:53 RUN running `cd /d "%TEMP%" && jar xf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" org/pdfsam/eventstudio/DefaultEventStudio.class org/pdfsam/eventstudio/Station.class && javap -p -classpath . org.pdfsam.eventstudio.DefaultEventStudio org.pdfsam.eventstudio.Station`
+    Directory: (root)
+    Output (stdout and stderr combined): Compiled from "DefaultEventStudio.java"
+    public class org.pdfsam.eventstudio.DefaultEventStudio implements org.pdfsam.eventstudio.EventStudio {
+      public static final java.lang.String HIDDEN_STATION;
+      private org.pdfsam.eventstudio.Stations stations;
+      public org.pdfsam.eventstudio.DefaultEventStudio();
+      public <T> void add(org.pdfsam.eventstudio.Listener<T>, java.lang.String, int, org.pdfsam.eventstudio.ReferenceStrength, boolean);
+      public <T> void add(org.pdfsam.eventstudio.Listener<T>, java.lang.String, int, org.pdfsam.eventstudio.ReferenceStrength);
+      public <T> void add(org.pdfsam.eventstudio.Listener<T>, java.lang.String);
+      public <T> void add(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>, java.lang.String);
+      public <T> void add(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>, java.lang.String, int, org.pdfsam.eventstudio.ReferenceStrength);
+      public <T> void add(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>, java.lang.String, int, org.pdfsam.eventstudio.ReferenceStrength, boolean);
+      public void addAnnotatedListeners(java.lang.Object);
+      public <T> void add(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>, int, org.pdfsam.eventstudio.ReferenceStrength);
+      public <T> void add(org.pdfsam.eventstudio.Listener<T>, int, org.pdfsam.eventstudio.ReferenceStrength);
+      public <T> void add(org.pdfsam.eventstudio.Listener<T>);
+      public <T> void add(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>);
+      public void supervisor(org.pdfsam.eventstudio.Supervisor);
+      public void supervisor(org.pdfsam.eventstudio.Supervisor, java.lang.String);
+      public <T> boolean remove(org.pdfsam.eventstudio.Listener<T>, java.lang.String);
+      public <T> boolean remove(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>, java.lang.String);
+      public <T> boolean remove(org.pdfsam.eventstudio.Listener<T>);
+      public <T> boolean remove(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>);
+      public void clear(java.lang.String);
+      public void clear();
+      public <T> void clearEnqueuedEvents(java.lang.Class<T>, java.lang.String);
+      public void broadcast(java.lang.Object, java.lang.String);
+      public void broadcast(java.lang.Object);
+      public void broadcastToEveryStation(java.lang.Object);
+    }
+    Compiled from "Station.java"
+    class org.pdfsam.eventstudio.Station {
+      private static final org.slf4j.Logger LOG;
+      private final java.util.concurrent.ConcurrentMap<java.lang.Class<?>, java.util.concurrent.BlockingQueue<java.lang.Object>> queues;
+      private final org.pdfsam.eventstudio.Listeners listeners;
+      private volatile org.pdfsam.eventstudio.Supervisor supervisor;
+      private final java.lang.String name;
+      org.pdfsam.eventstudio.Station(java.lang.String);
+      private java.util.concurrent.BlockingQueue<java.lang.Object> getQueue(java.lang.Class<?>);
+      public void broadcast(java.lang.Object);
+      private boolean doBroadcast(java.lang.Object);
+      <T> void add(org.pdfsam.eventstudio.Listener<T>, int, org.pdfsam.eventstudio.ReferenceStrength, boolean);
+      <T> void add(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>, int, org.pdfsam.eventstudio.ReferenceStrength, boolean);
+      void addAll(java.lang.Object, java.util.List<org.pdfsam.eventstudio.Annotations$ReflectiveListenerDescriptor>);
+      private void broadcastEnqueuedEventsFor(java.lang.Class<?>);
+      <T> boolean remove(org.pdfsam.eventstudio.Listener<T>);
+      <T> boolean remove(java.lang.Class<T>, org.pdfsam.eventstudio.Listener<T>);
+      <T> void clearEnqueuedEvents(java.lang.Class<T>);
+      java.lang.String name();
+      public void supervisor(org.pdfsam.eventstudio.Supervisor);
+      public java.lang.String toString();
+      static {};
+    }
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 9300
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:53 WAIT the agent asks: The agent wants to run: cd /d "%TEMP%" && jar xf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" org/pdfsam/eventstudio/DefaultEventStudio.class org/pdfsam/eventstudio/Station.class && javap -p -classpath . org.pdfsam.eventstudio.DefaultEventStudio org.pdfsam.eventstudio.Station (Inspect DefaultEventStudio and Station API)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+2:54 CHANGE you answered: Allow
+    The agent wants to run: cd /d "%TEMP%" && jar xf "C:\Users\runneradmin\.m2\repository\org\pdfsam\eventstudio\5.0.1\eventstudio-5.0.1.jar" org/pdfsam/eventstudio/DefaultEventStudio.class org/pdfsam/eventstudio/Station.class && javap -p -classpath . org.pdfsam.eventstudio.DefaultEventStudio org.pdfsam.eventstudio.Station (Inspect DefaultEventStudio and Station API)
+3:25 WAIT still working
+3:28 CHANGE 1 file changed in your folder – Discard puts it back
+    toolchains-local.xml +21/-0

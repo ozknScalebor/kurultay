@@ -1,0 +1,70 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "qwen",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/bounds.py",
+          "has": "def limit",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T00:36:15.228Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797208575228\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "Qwen Code 0.29.10",
+    "summary": "İnceleme tamam. Bulgular:\n\n**Ne buldum:** 88 dosyanın 87'sinde çıkarılan ve eklenen satırlar birebir aynı — tüm dosya yeniden yazımları içerik değişikliği içermiyor (dosya sonu / satır sonu düzeyinde fark; git anlık görüntüsü de ağacın yalnızca yeni `bounds.py` ile temiz olduğunu gösteriyor). Tek işlevsel değişiklik yeni `src/humanize/bounds.py`; ayrıca `mypy` tox env'inin (`mypy .`) tüm ağacı ve `lint` env'inin (`prek run --all-files`) bu dosyayı da kontrol ettiğini, `pyproject.toml`'da `strict = true` (satır 108) ve `lint.isort.required-imports` (satır 100) olduğunu doğruladım. Depo genelinde içerik aramasıyla `humanize.bounds` için sıfır referans buldum.\n\nDeğişiklik işlevsel olarak sağlam değil: yeni yardımcı fonksiyon üst sınır durumunda yanlış değer döndürüyor ve dosya projenin kendi lint/mypy kontrollerini geçemeyecek durumda. Komut çalıştırmaya izin verilmediği için diff'i ve git anlık görüntüsünü temel aldım; testleri koşamadım.",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/bounds.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "`value > high` dalı `low` döndürüyor; docstring değeri [low, high] aralığına kısaltmayı vaat ediyor. Örneğin limit(150, 0, 100) çağrısı 100 yerine 0 döner. Üst sınıra taşan değer üst sınıra kısaltılmalı.",
+        "text": "        return low",
+        "suggestion": "return high"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/bounds.py",
+        "line": 1,
+        "severity": "major",
+        "body": "Bu dosya projenin kendi kontrollerini geçemez: pyproject.toml'daki lint.isort.required-imports her dosyada `from __future__ import annotations` istiyor (dosyada yok → ruff I002; ayrıca modül docstring'i de yok → D100), tox `lint` env'i `prek run --all-files` ile bu yüzden düşer. Ayrıca `[tool.mypy] strict = true` iken tipsiz `def limit(...)` tox `mypy` env'ini (`mypy .`) düşürür.",
+        "text": "def limit(value, low, high):",
+        "suggestion": "\"\"\"Limit helpers.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:"
+      },
+      {
+        "id": "f3",
+        "path": "src/humanize/bounds.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Yeni modül hiçbir yerden kullanılmıyor: depo genelinde içerik aramasında `humanize.bounds` için sıfır sonuç var, `__init__.py` dışa aktarmıyor ve testi yok. Bu yüzden 6. satırdaki hatayı hiçbir test yakalamaz; modül ilerideki bir değişiklik için iskelet değilse ölü kod olarak kalır.",
+        "text": "def limit(value, low, high):"
+      }
+    ],
+    "before": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "applied": {
+      "done": 2,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/bounds.py": "\"\"\"Limit helpers.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\nreturn high\n    return value\n"
+    }
+  },
+  "seconds": 140.585
+}

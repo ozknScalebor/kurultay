@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`% (N + 1)` yüzünden `head_` N'e kadar çıkabiliyor; oysa `data_` `std::array<double, N>` olduğundan geçerli indeksler 0..N-1. Ring tam dolduğunda (count_ == N, head_ == N) bir sonraki `push`, 12. satırdaki `data_[head_] = v;` ile dizi sınırının dışına yazıyor: tanımsız davranış; pratikte `data_` nesnenin ilk üyesi olduğundan bitişik `head_`/`count_` alanlarını eziyor. Sınıfın amacı 'eskisini dışarı itmek' olduğundan bu durum normal kullanımda her zaman gerçekleşir — `Ring<8>` kullanan `Filter::add` 9. örnekten itibaren her çağrıda tetikliyor; `tests/test_ring.cpp`'deki 'the oldest sample is pushed out' testi de (beklenen 3.5, gelen 2.5) başarısız oluyor. Ayrıca bu daha hızlı değil: `% (N + 1)` ile `% N` aynı bölme maliyetinde. Eski hali geri getirin.",
+      "suggestion": "head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "İnceleme tamam. Depodaki `src/ring.hpp` diff ile birebir aynı; çağıran taraf olarak `src/filter.hpp` (`Ring<8>` kullanan `Filter::add`) ve `tests/test_ring.cpp`'yi okudum. Tek gerçek değişiklik `push()` içindeki `% N` → `% (N + 1)`.\n\n**Sonuç:** Değişiklik sağlam değil; tek satırlık değişiklik bir blocker üretiyor.\n\n- **Bulgunun özü:** `head_` artık N'e kadar çıkabiliyor ama `data_`, `std::array<double, N>` olduğundan geçerli indeksler 0..N-1. Ring tam dolduktan sonraki ilk `push`, 12. satırdaki `data_[head_] = v;` ile dizinin dışına yazar — tanımsız davranış; pratikte `data_` nesnenin ilk üyesi olduğundan hemen ardından gelen `head_` alanını ezebilir. Sınıfın amacı zaten \"eskisini dışarı itmek\" olduğu için bu durum her kullanımda gerçekleşir: `Filter` (`Ring<8>`) 9. örnekten itibaren her çağrıda buna girer. Mevcut test de tam bu noktayı kapsıyor (`Ring<4>`'e 5. elemanı itiyor) ve \"the oldest sample is pushed out\" beklenen 3.5 yerine 2.5 alarak başarısız olur. Ayrıca önerinin gerekçesi de geçerli değil: `% (N + 1)` ile `% N` aynı bölme maliyetindedir; hız kazancı yok.\n- **Kontrol edemediğim:** Kodu burada derlemedim/çalıştırmadım (bu ortamda inceleme yalnızca okumadan oluşuyor); yukarıdaki test davranışı statik analize dayanıyor. `average()` ve `last()` bu diff'te değişmedi; dolayısıyla onlara yorum yapmadım.",
+  "posts": 0
+}

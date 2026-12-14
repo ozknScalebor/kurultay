@@ -1,0 +1,32 @@
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -20,9 +20,11 @@
+ 
+     public int indirimYuzde() { return indirimYuzde; }
+ 
+-    /** The amount of the line after its discount, in lira. */
++    /** The amount of the line after its discount, in lira, rounded to kuruş. */
+     public double tutar() {
+-        double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        // money is computed in whole kuruş to avoid binary floating-point error
++        long brutKurus = Math.round(urun.birimFiyat() * 100) * adet;
++        long netKurus = Math.round(brutKurus * (100 - indirimYuzde) / 100.0);
++        return netKurus / 100.0;
+     }
+ }
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,12 @@
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        Urun kitap = new Urun("Kitap", 19.90);
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% discount");
++        esit(59.70, new Siparis().ekle(kitap, 3).toplam(), "three books without discount");
++        esit(73.25, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2, 10).toplam(), "mixed discounted order");
++        esit(0.00, new Siparis().ekle(kitap, 2, 100).toplam(), "full 100% discount");
++        esit(19.90, new Siparis().ekle(kitap, 1, 0).toplam(), "zero discount");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

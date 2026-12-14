@@ -1,0 +1,197 @@
+--- /dev/null
++++ b/.qwen/tmp/merge-only-test.log
+@@ -0,0 +1,153 @@
++[INFO] Scanning for projects...
++[INFO] 
++[INFO] ----------------------< org.pdfsam:pdfsam-merge >-----------------------
++[INFO] Building PDFsam merge tool 6.0.12-SNAPSHOT
++[INFO]   from pom.xml
++[INFO] --------------------------------[ jar ]---------------------------------
++[INFO] 
++[INFO] --- resources:3.5.0:resources (default-resources) @ pdfsam-merge ---
++[INFO] Copying 1 resource from src\main\resources to target\classes
++[INFO] 
++[INFO] --- compiler:3.16.0:compile (default-compile) @ pdfsam-merge ---
++[INFO] Recompiling the module because of changed dependency.
++[INFO] Compiling 6 source files with javac [debug release 25 module-path] to target\classes
++[INFO] 
++[INFO] --- resources:3.5.0:testResources (default-testResources) @ pdfsam-merge ---
++[INFO] Copying 1 resource from src\test\resources to target\test-classes
++[INFO] 
++[INFO] --- compiler:3.16.0:testCompile (default-testCompile) @ pdfsam-merge ---
++[INFO] Recompiling the module because of changed dependency.
++[INFO] Compiling 4 source files with javac [debug release 25 module-path] to target\test-classes
++[INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeOptionsPaneTest.java: Some input files use unchecked or unsafe operations.
++[INFO] /D:/a/_temp/run-work/pdfsam/pdfsam/pdfsam-tools/pdfsam-merge/src/test/java/org/pdfsam/tools/merge/MergeOptionsPaneTest.java: Recompile with -Xlint:unchecked for details.
++[INFO] 
++[INFO] --- surefire:3.6.0:test (default-test) @ pdfsam-merge ---
++[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
++[INFO] 
++[INFO] -------------------------------------------------------
++[INFO]  T E S T S
++[INFO] -------------------------------------------------------
++WARNING: Unknown module: javafx.graphics specified to --add-opens
++WARNING: Unknown module: javafx.graphics specified to --add-opens
++WARNING: Unknown module: javafx.graphics specified to --add-opens
++WARNING: Unknown module: javafx.graphics specified to --add-opens
++WARNING: Unknown module: javafx.base specified to --add-opens
++[INFO] Running org.pdfsam.tools.merge.MergeOptionsPaneTest
++WARNING: A restricted method in java.lang.System has been called
++WARNING: java.lang.System::load has been called by com.sun.glass.utils.NativeLibLoader in an unnamed module (file:/C:/Users/runneradmin/.m2/repository/org/openjfx/javafx-graphics/25.0.5/javafx-graphics-25.0.5-win.jar)
++WARNING: Use --enable-native-access=ALL-UNNAMED to avoid a warning for callers in this module
++WARNING: Restricted methods will be blocked in a future release unless native access is enabled
++
++Dec 13, 2026 11:35:21 PM com.sun.javafx.application.PlatformImpl startup
++WARNING: Unsupported JavaFX configuration: classes were loaded from 'unnamed module @fdefd3f'
++Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
++OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
++WARNING: A Java agent has been loaded dynamically (C:\Users\runneradmin\.m2\repository\net\bytebuddy\byte-buddy-agent\1.17.7\byte-buddy-agent-1.17.7.jar)
++WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
++WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
++WARNING: Dynamic loading of agents will be disallowed by default in a future release
++[ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 4.827 s <<< FAILURE! -- in org.pdfsam.tools.merge.MergeOptionsPaneTest
++[ERROR] org.pdfsam.tools.merge.MergeOptionsPaneTest.validSteps -- Time elapsed: 0.951 s <<< FAILURE!
++Argument(s) are different! Wanted:
++mergeParametersBuilder.blankPageIfOdd(
++    true
++);
++-> at org.pdfsam.tools.merge.MergeParametersBuilder.blankPageIfOdd(MergeParametersBuilder.java:64)
++Actual invocations have different arguments:
++mergeParametersBuilder.outlinePolicy(
++    RETAIN
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:159)
++mergeParametersBuilder.acroFormsPolicy(
++    MERGE_RENAMING_EXISTING_FIELDS
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:160)
++mergeParametersBuilder.tocPolicy(
++    NONE
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:161)
++mergeParametersBuilder.blankPageIfOdd(
++    false
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:162)
++mergeParametersBuilder.footer(
++    false
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:163)
++mergeParametersBuilder.pageNormalizationPolicy(
++    NONE
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:164)
++
++	at org.pdfsam.tools.merge.MergeParametersBuilder.blankPageIfOdd(MergeParametersBuilder.java:64)
++	at org.pdfsam.tools.merge.MergeOptionsPaneTest.validSteps(MergeOptionsPaneTest.java:82)
++	at java.base/java.lang.reflect.Method.invoke(Method.java:565)
++	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
++	at java.base/java.util.ArrayList.forEach(ArrayList.java:1604)
++
++[INFO] Running org.pdfsam.tools.merge.MergeParametersBuilderTest
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.101 s -- in org.pdfsam.tools.merge.MergeParametersBuilderTest
++Initializing JavaFX thread
++JavaFX initialized
++[INFO] Running org.pdfsam.tools.merge.MergeSelectionPaneTest
++23:35:26.432 [main] ERROR org.pdfsam.tools.merge.MergeSelectionPane::apply - message
++[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.215 s -- in org.pdfsam.tools.merge.MergeSelectionPaneTest
++[INFO] Running org.pdfsam.tools.merge.TestCycles
++23:35:26.472 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
++[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.552 s -- in org.pdfsam.tools.merge.TestCycles
++[INFO] 
++[INFO] Results:
++[INFO] 
++[ERROR] Failures: 
++[ERROR]   MergeOptionsPaneTest.validSteps:82 
++Argument(s) are different! Wanted:
++mergeParametersBuilder.blankPageIfOdd(
++    true
++);
++-> at org.pdfsam.tools.merge.MergeParametersBuilder.blankPageIfOdd(MergeParametersBuilder.java:64)
++Actual invocations have different arguments:
++mergeParametersBuilder.outlinePolicy(
++    RETAIN
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:159)
++mergeParametersBuilder.acroFormsPolicy(
++    MERGE_RENAMING_EXISTING_FIELDS
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:160)
++mergeParametersBuilder.tocPolicy(
++    NONE
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:161)
++mergeParametersBuilder.blankPageIfOdd(
++    false
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:162)
++mergeParametersBuilder.footer(
++    false
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:163)
++mergeParametersBuilder.pageNormalizationPolicy(
++    NONE
++);
++-> at org.pdfsam.tools.merge.MergeOptionsPane.apply(MergeOptionsPane.java:164)
++
++[INFO] 
++[ERROR] Tests run: 12, Failures: 1, Errors: 0, Skipped: 0
++[INFO] 
++[INFO] ------------------------------------------------------------------------
++[INFO] BUILD FAILURE
++[INFO] ------------------------------------------------------------------------
++[INFO] Total time:  11.326 s
++[INFO] Finished at: 2026-12-13T23:35:28Z
++[INFO] ------------------------------------------------------------------------
++[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.0:test (default-test) on project pdfsam-merge: There are test failures.
++[ERROR] 
++[ERROR] See D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\target\surefire-reports for the individual test results.
++[ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
++[ERROR] -> [Help 1]
++[ERROR] 
++[ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
++[ERROR] Re-run Maven using the -X switch to enable full debug logging.
++[ERROR] 
++[ERROR] For more information about the errors and possible solutions, please read the following articles:
++[ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+--- /dev/null
++++ b/.qwen/tmp/toolchains-jdk25.xml
+@@ -0,0 +1,15 @@
++<?xml version="1.0"?>
++<toolchains xmlns="http://maven.apache.org/TOOLCHAINS/1.1.0"
++  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
++  xsi:schemaLocation="http://maven.apache.org/TOOLCHAINS/1.1.0 https://maven.apache.org/xsd/toolchains-1.1.0.xsd">
++  <toolchain>
++    <type>jdk</type>
++    <provides>
++      <version>25</version>
++      <vendor>temurin</vendor>
++    </provides>
++    <configuration>
++      <jdkHome>C:\hostedtoolcache\windows\Java_Temurin-Hotspot_jdk\25.0.5-100000002.0\x64</jdkHome>
++    </configuration>
++  </toolchain>
++</toolchains>
+--- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
++++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+@@ -22,7 +22,6 @@
+ import org.pdfsam.ui.components.selection.multiple.FileColumn;
+ import org.pdfsam.ui.components.selection.multiple.IntColumn;
+ import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+-import org.pdfsam.ui.components.selection.multiple.LongColumn;
+ import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+ import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+ import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+@@ -47,10 +46,10 @@
+     private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+ 
+     public MergeSelectionPane(String ownerModule) {
+-        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
++        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                 IntColumn.PAGES, new PageRangesColumn(
+                         i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+-                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
++                new SelectedPagesColumn());
+         this.showTotalPagesLabel();
+     }
+ 

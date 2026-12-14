@@ -1,0 +1,11 @@
+{"ts":1797206623188,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":24626,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206625472,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2284,"in":20235,"out":204,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206625589,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":25101,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206627536,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1947,"in":20598,"out":141,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206627627,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":25331,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206629133,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1506,"in":20778,"out":66,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206630555,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":25609,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206631940,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1385,"in":20988,"out":52,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206632562,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":26130,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206632704,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8187,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}
+{"ts":1797206633542,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":980,"in":21405,"out":3,"window":202752,"via":"gateway","label":"2026-12-14T00-03-40-8584c8"}}

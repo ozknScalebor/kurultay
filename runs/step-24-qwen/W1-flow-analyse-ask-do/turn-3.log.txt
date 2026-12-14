@@ -1,0 +1,485 @@
+## Work – 16 steps (1:00) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:03 RUN running `dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale"`
+    Directory: (root)
+    Output (stdout and stderr combined): ar
+    bn_BD
+    ca_ES
+    da_DK
+    de_DE
+    el_GR
+    eo
+    es_ES
+    eu
+    fa_IR
+    fi_FI
+    fr_FR
+    he_IL
+    hi_IN
+    hu_HU
+    id_ID
+    it_IT
+    ja_JP
+    ko_KR
+    lv
+    nb
+    nl_NL
+    pl_PL
+    pt_BR
+    pt_PT
+    ru_RU
+    si_LK
+    sk_SK
+    sl_SI
+    sv_SE
+    tlh
+    tr_TR
+    uk_UA
+    uz
+    vi_VN
+    zh_CN
+    zh_HK
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 6360
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:03 READ reading src/humanize/i18n.py
+    """Activate, get and deactivate translations."""
+    
+    from __future__ import annotations
+    
+    import gettext as gettext_module
+    from threading import local
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        import os
+        import pathlib
+    
+    __all__ = ["activate", "deactivate", "decimal_separator", "thousands_separator"]
+    
+    _TRANSLATIONS: dict[str | None, gettext_module.NullTranslations] = {
+        None: gettext_module.NullTranslations()
+    }
+    _CURRENT = local()
+    
+    
+    # Mapping of locale to thousands separator
+    _THOUSANDS_SEPARATOR: dict[str | None, str] = {
+        "de_DE": ".",
+        "fr_FR": " ",
+        "it_IT": ".",
+        "pt_BR": ".",
+        "hu_HU": " ",
+        "lv": " ",
+        "tr_TR": ".",
+    }
+    
+    # Mapping of locale to decimal separator
+    _DECIMAL_SEPARATOR: dict[str | None, str] = {
+        "de_DE": ",",
+        "fr_FR": ",",
+        "it_IT": ",",
+        "pt_BR": ",",
+        "hu_HU": ",",
+        "lv": ",",
+        "tr_TR": ",",
+    }
+    
+    
+    def _get_default_locale_path() -> pathlib.Path | None:
+        package = __spec__ and __spec__.parent
+        if not package:
+            return None
+    
+        import importlib.resources
+    
+        with importlib.resources.as_file(importlib.resources.files(package)) as pkg:
+            return pkg / "locale"
+    
+    
+    def get_translation() -> gettext_module.NullTranslations:
+        return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    
+    
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+0:03 WAIT the agent asks: The agent wants to run: dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale" (List available locales)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:04 CHANGE you answered: Allow
+    The agent wants to run: dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale" (List available locales)
+0:06 RUN running `dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES"`
+    Directory: (root)
+    Output (stdout and stderr combined): humanize.po
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 9804
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:06 WAIT the agent asks: The agent wants to run: dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES" (List Turkish locale catalog files)
+    Allow – this time
+    Always allow – for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES" (List Turkish locale catalog files)
+0:14 READ reading .gitignore
+    # Byte-compiled / optimized / DLL files
+    __pycache__/
+    *.py[cod]
+    
+    # Distribution / packaging
+    build/
+    dist/
+    *.egg-info/
+    
+    # Unit test / coverage reports
+    .coverage
+    .coverage.*
+    coverage.xml
+    .hypothesis/
+    
+    # Translations
+    *.mo
+    
+    # Logs
+    *.log
+    
+    # Environments
+    .env
+    
+    # mkdocs documentation
+    /site
+    node_modules/
+    
+    # mypy
+    .dmypy.json
+    dmypy.json
+    
+    # PyCharm
+    .idea/
+    
+    # hatch-vcs
+    src/*/_version.py
+    
+0:15 SEARCH searching: Grep: 'msgfmt|\.mo\b|compile' in . (filter: '*.{toml,yml,ini,cfg,sh,py,yaml}')
+    Found 21 matches for pattern "msgfmt|\.mo\b|compile" in path "D:\a\_temp\run-work\humanize\humanize" (filter: "*.{toml,yml,ini,cfg,sh,py,yaml}"):
+    ---
+    D:\a\_temp\run-work\humanize\humanize\tox.ini:21:    {[testenv:compile-translations]commands}
+    D:\a\_temp\run-work\humanize\humanize\tox.ini:53:[testenv:compile-translations]
+    D:\a\_temp\run-work\humanize\humanize\tox.ini:58:    pybabel --quiet compile --directory src/humanize/locale --domain humanize
+    D:\a\_temp\run-work\humanize\humanize\pyproject.toml:55:build.artifacts = [ "*.mo" ]
+    D:\a\_temp\run-work\humanize\humanize\scripts\update-translations.sh:22:    # compile to binary .mo
+    D:\a\_temp\run-work\humanize\humanize\scripts\update-translations.sh:23:    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:27:    for command in ("bash", "xgettext", "msgmerge", "msgfmt"):
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:40:    binary = catalog.with_suffix(".mo")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:41:    subprocess.run(["msgfmt", "--check", "-o", str(binary), str(catalog)], check=True)
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:105:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:130:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:164:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:183:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:286:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:317:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:328:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:350:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:373:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:398:        pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:471:            pytest.skip("Generate .mo with tox -e compile-translations")
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:488:        pytest.skip("Generate .mo with tox -e compile-translations")
+0:19 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    Showing lines 1-60 of 458 total lines.
+    
+    ---
+    
+    # Turkish translation for humanize.
+    # Copyright (C) 2017 THE PACKAGE'S COPYRIGHT HOLDER
+    # This file is distributed under the same license as the humanize package.
+    # Emre Çintay <emre@cintay.com>, 2017.
+    # Furkan Kalkan <furkankalkan@mantis.com.tr>, 2023.
+    #
+    msgid ""
+    msgstr ""
+    "Project-Id-Version: humanize\n"
+    "Report-Msgid-Bugs-To: \n"
+    "POT-Creation-Date: 2026-11-12 13:58+0200\n"
+    "PO-Revision-Date: 2023-08-09 13:12+0300\n"
+    "Last-Translator: Furkan Kalkan <furkankalkan@mantis.com.tr>\n"
+    "Language-Team: Turkish\n"
+    "Language: tr_TR\n"
+    "MIME-Version: 1.0\n"
+    "Content-Type: text/plain; charset=UTF-8\n"
+    "Content-Transfer-Encoding: 8bit\n"
+    "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    "X-Generator: Poedit 3.2.2\n"
+    "Generated-By: Furkan Kalkan\n"
+    
+    #: src/humanize/filesize.py
+    msgid "kB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "MB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "GB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "TB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "PB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "EB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "ZB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "YB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "RB"
+0:19 SEARCH searching: Grep: '^(msgctxt|msgid|msgstr)' in src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+    Found 244 matches for pattern "^(msgctxt|msgid|msgstr)" in path "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po":
+    ---
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:7:msgid ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:8:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:24:msgid "kB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:25:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:28:msgid "MB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:29:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:32:msgid "GB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:33:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:36:msgid "TB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:37:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:40:msgid "PB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:41:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:44:msgid "EB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:45:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:48:msgid "ZB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:49:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:52:msgid "YB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:53:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:56:msgid "RB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:57:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:60:msgid "QB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:61:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:64:msgid "KiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:65:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:68:msgid "MiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:69:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:72:msgid "GiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:73:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:76:msgid "TiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:77:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:80:msgid "PiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:81:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:84:msgid "EiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:85:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:88:msgid "ZiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:89:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:92:msgid "YiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:93:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:96:msgid "RiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:97:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:100:msgid "QiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:101:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:105:msgid "%d Byte"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:106:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:110:msgid "%d Bytes"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:111:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:114:msgctxt "0 (male)"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:115:msgid "th"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:116:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:119:msgctxt "1 (male)"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:120:msgid "st"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:121:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:124:msgctxt "2 (male)"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:125:msgid "nd"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:126:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:129:msgctxt "3 (male)"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:130:msgid "rd"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:131:msgstr "."
+0:21 SEARCH searching: Grep: '^msgstr .+[^"\s]' in src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+    Found 45 matches for pattern "^msgstr .+[^"\s]" in path "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po":
+    ---
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:116:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:121:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:126:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:131:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:136:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:141:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:146:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:151:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:156:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:161:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:166:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:171:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:176:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:181:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:186:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:191:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:196:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:201:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:206:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:211:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:215:msgstr "sıfır"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:219:msgstr "bir"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:223:msgstr "iki"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:227:msgstr "üç"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:231:msgstr "dört"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:235:msgstr "beş"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:239:msgstr "altı"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:243:msgstr "yedi"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:247:msgstr "sekiz"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:251:msgstr "dokuz"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:342:msgstr "bir saniye"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:346:msgstr "bir saniye"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:357:msgstr "bir dakika"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:361:msgstr "bir saat"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:372:msgstr "bir gün"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:390:msgstr "bir ay"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:394:msgstr "bir yıl"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:412:msgstr "1 yıl, 1 ay"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:431:msgstr "%s sonra"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:436:msgstr "%s önce"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:440:msgstr "şimdi"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:444:msgstr "bugün"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:448:msgstr "yarın"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:452:msgstr "dün"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:457:msgstr "%s ve %s"
+0:33 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    Showing lines 329-458 of 458 total lines.
+    
+    ---
+    
+    msgstr[0] "%d mikrosaniye"
+    msgstr[1] "%d mikrosaniye"
+    
+    #: src/humanize/time.py
+    #, python-format
+    msgid "%d millisecond"
+    msgid_plural "%d milliseconds"
+    msgstr[0] "%d milisaniye"
+    msgstr[1] "%d milisaniye"
+    
+    # The phrase "biraz"  doesn't make sense as time expression in Turkish without suffix "önce" (ago) in this case. I think one second [ago] (bir saniye [önce]) is more appropriate here.
+    #: src/humanize/time.py
+    msgid "a moment"
+    msgstr "bir saniye"
+    
+    #: src/humanize/time.py
+    msgid "a second"
+    msgstr "bir saniye"
+    
+    #: src/humanize/time.py
+    #, python-format
+    msgid "%d second"
+    msgid_plural "%d seconds"
+    msgstr[0] "%d saniye"
+    msgstr[1] "%d saniye"
+    
+    #: src/humanize/time.py
+    msgid "a minute"
+    msgstr "bir dakika"
+    
+    #: src/humanize/time.py
+    msgid "an hour"
+    msgstr "bir saat"
+    
+    #: src/humanize/time.py
+    #, python-format
+    msgid "%d minute"
+    msgid_plural "%d minutes"
+    msgstr[0] "%d dakika"
+    msgstr[1] "%d dakika"
+    
+    #: src/humanize/time.py
+    msgid "a day"
+    msgstr "bir gün"
+    
+    #: src/humanize/time.py
+    #, python-format
+    msgid "%d hour"
+    msgid_plural "%d hours"
+    msgstr[0] "%d saat"
+    msgstr[1] "%d saat"
+    
+    #: src/humanize/time.py
+    #, python-format
+    msgid "%d day"
+    msgid_plural "%d days"
+0:41 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    Showing lines 254-343 of 458 total lines.
+    
+    ---
+    
+    msgid "thousand"
+    msgid_plural "thousand"
+    msgstr[0] "bin"
+    msgstr[1] "bin"
+    
+    #: src/humanize/number.py
+    msgid "million"
+    msgid_plural "million"
+    msgstr[0] "milyon"
+    msgstr[1] "milyon"
+    
+    #: src/humanize/number.py
+    msgid "billion"
+    msgid_plural "billion"
+    msgstr[0] "milyar"
+    msgstr[1] "milyar"
+    
+    #: src/humanize/number.py
+    msgid "trillion"
+    msgid_plural "trillion"
+    msgstr[0] "trilyon"
+    msgstr[1] "trilyon"
+    
+    #: src/humanize/number.py
+    msgid "quadrillion"
+    msgid_plural "quadrillion"
+    msgstr[0] "katrilyon"
+    msgstr[1] "katrilyon"
+    
+    #: src/humanize/number.py
+    msgid "quintillion"
+    msgid_plural "quintillion"
+    msgstr[0] "kentilyon"
+    msgstr[1] "kentilyon"
+    
+    #: src/humanize/number.py
+    msgid "sextillion"
+    msgid_plural "sextillion"
+    msgstr[0] "sekstilyon"
+    msgstr[1] "sekstilyon"
+    
+    #: src/humanize/number.py
+    msgid "septillion"
+    msgid_plural "septillion"
+    msgstr[0] "septilyon"
+    msgstr[1] "septilyon"
+    
+    #: src/humanize/number.py
+    msgid "octillion"
+    msgid_plural "octillion"
+    msgstr[0] "oktilyon"
+    msgstr[1] "oktilyon"
+    
+    #: src/humanize/number.py
+    msgid "nonillion"
+    msgid_plural "nonillion"

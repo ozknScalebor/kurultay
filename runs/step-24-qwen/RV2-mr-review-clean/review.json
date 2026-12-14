@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "tests/test_ring.cpp",
+      "line": 28,
+      "severity": "nit",
+      "body": "min() yalnızca kısmi ({3,1,2}) ve boş halkada test ediliyor; halkanın var oluş amacı olan sarmalanmış (full, head_ != 0) durumda min() hiç çağrılmıyor. Kod o durumda da doğru (dolu ringde count_ == N olduğu için tüm data_ taranıyor), ama tam da head_'in önemsiz olduğunu gösteren bu durum testle sabitlenmese bir sonraki okuyucu için şüphe kaynağı olur.",
+      "suggestion": "  olcum::Ring<4> w;\n  for (double v : {1.0, 5.0, 2.0, 3.0}) w.push(v);\n  w.push(4.0);  // wrapped: the oldest (1.0, also the smallest) is pushed out\n  eq(2.0, w.min(), \"the wrapped ring drops its oldest, not its smallest\");"
+    }
+  ],
+  "summary": "Değişiklik, `Ring` sınıfına halkadaki en küçük örneği döndüren `min()`'i ekliyor ve kısmi/boş halka durumları için test ekliyor. Kod sağlam: `count_ < N` iken tutulan örnekler tam olarak `data_[0..count_-1]` aralığında olduğu için, halka dolduğunda ve sarmalandığında da tarama aralığı doğru kalıyor; boşken 0.0 döndürmesi `average()` ile aynı belgelenmiş davranış. `min()`'in tek çağıranı yeni testler; mevcut `Filter` (`push`/`average`) bu değişiklikten etkilenmiyor. Derleme ve çalıştırmayı burada yapamadım; doğruluğu akışı elle izleyerek kontrol ettim. Tek bulgu nit düzeyinde: sarmalanmış (tam) halkada `min()` çağıran bir test yok — kod o durumda da doğru çalışıyor, ama bu davranışı testle sabitlemek birkaç satırlık bir ek olurdu.",
+  "posts": 0
+}
