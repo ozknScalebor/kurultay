@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`head_` artık N değerini de alabiliyor: N push sonrası head_ = N olur ve bir sonraki push'ta `data_[N] = v` N elemanlı `std::array` dışına yazar — tanımsız davranış, komşu bellek (head_/count_) bozulur. Üstelik yazılan örnek dizide hiçbir yere düşmez: en eski örnek hiç atılmaz, `average()` ve `last()` yanlış değer döndürür. Mevcut test bunu yakalıyor: Ring<4> ile 4 push + `push(5.0)` sonrası tests/test_ring.cpp:24'teki \"the oldest sample is pushed out\" beklenen 3.5 yerine 2.5 üretir. `% (N + 1)` bir hız kazancı da değil; dizinin geçerli indeks aralığı 0..N-1 olduğu için modül N olmalı.",
+      "suggestion": "    head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "Değişiklik, `push` içindeki indeks ilerletmeyi `% N`'den `% (N + 1)`'e çeviriyor; amaç sadeleştirme/hız olsa da sonuç halkayı tamamen bozuyor. Tek satırlık değişiklik tek blocker üretiyor: `head_` N'e ulaşabildiği için bir sonraki push dizi dışına yazar, en eski örnek hiç atılmaz ve `average`/`last` yanlış sonuç verir; mevcut test (tests/test_ring.cpp:24) de başarısız olur. Çözüm eski hâline dönmek: `% N`. `filter.hpp` ve testler üzerinden çağrıları kontrol ettim; test kapsamı dışında ayrıca doğrulayamadığım bir şey yok.",
+  "posts": 0
+}

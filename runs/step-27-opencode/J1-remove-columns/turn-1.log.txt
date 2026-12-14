@@ -1,0 +1,189 @@
+## Work – 16 steps (0:34) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting OpenCode
+0:03 MODEL OpenCode 1.19.6 works on it
+0:03 RUN recording the project folder before the first turn (the next turns are quicker)
+0:09 SEARCH searching: glob
+    No files found
+0:09 SEARCH searching: Last modified|lastModified|SIZE
+    Found 36 matches
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:
+      Line 64:                 new SelectionTableColumn<?>[] { new LoadingColumn(MODULE), FileColumn.NAME, LongColumn.SIZE,
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:
+      Line 63:                 new SelectionTableColumn<?>[] { new LoadingColumn(MODULE), FileColumn.NAME, LongColumn.SIZE,
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:
+      Line 116:                 new SelectionTableColumn<?>[] { new LoadingColumn(MODULE), FileColumn.NAME, LongColumn.SIZE,
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\MultipleSelectionPaneTest.java:
+      Line 69:         victim = new MultipleSelectionPane(MODULE, true, true, FileColumn.NAME, LongColumn.SIZE, IntColumn.PAGES,
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\info\SummaryTabTest.java:
+      Line 116:                 FileUtils.byteCountToDisplaySize(file.length()), FORMATTER.format(file.lastModified()));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:
+      Line 50:         assertEquals("1 MB", LongColumn.SIZE.getTextValue(1024 * 1024));
+    
+      Line 54:     public void lastModified() {
+    
+      Line 64:         assertEquals(Long.MAX_VALUE, LongColumn.SIZE.getObservableValue(data).getValue());
+    
+      Line 72:         when(file.lastModified()).thenReturn(Long.MAX_VALUE);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\preference\PreferenceAppearencePaneTest.java:
+      Line 68:         var fontSizeCombo = new PreferenceComboBox<ComboItem<String>>(StringPersistentProperty.FONT_SIZE, appContext);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\support\Views.java:
+      Line 55:         pane.setMinHeight(Region.USE_PREF_SIZE);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\PasswordFieldPopup.java:
+      Line 99:             doneButton.setMaxHeight(USE_PREF_SIZE);
+    
+      Line 100:             doneButton.setMinHeight(USE_PREF_SIZE);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\SelectionTable.java:
+      Line 144:         setColumnResizePolicy(CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\main\java\org\pdfsam\gui\components\notification\NotificationsContainer.java:
+      Line 40:         setMaxHeight(Region.USE_PREF_SIZE);
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\main\java\org\pdfsam\gui\components\info\SummaryTab.java:
+      Line 106:         modified.setText(FORMATTER.format(file.lastModified()));
+    
+    
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\LongColumn.java:
+      Line 41:     SIZE {
+    
+0:11 READ reading pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.merge;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMergeInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the merge module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+0:14 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    @@ -1,4 +1,4 @@
+    -        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, new PageRangesColumn(
+    -                        i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+    +                IntColumn.PAGES, new PageRangesColumn(
+    +                        i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+    +                new SelectedPagesColumn());
+0:17 EDIT editing pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    @@ -2,1 +2,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:20 SEARCH searching: LongColumn|SIZE|LAST_MODIFIED
+    No files found
+0:22 RUN running `mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests -o 2>&1 | Select-Object -Last 20`
+    [ERROR] [ERROR] Some problems were encountered while processing the POMs:
+    [FATAL] Non-resolvable parent POM for org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT: The following artifacts could not be resolved: com.soberlemur:soberlemur-parent:pom:1.0.26 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.soberlemur:soberlemur-parent:pom:1.0.26 has not been downloaded from it before. and 'parent.relativePath' points at wron…
+     @ 
+    [ERROR] The build could not read 1 project -> [Help 1]
+    [ERROR]   
+    [ERROR]   The project org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT (D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml) has 1 error
+    [ERROR]     Non-resolvable parent POM for org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT: The following artifacts could not be resolved: com.soberlemur:soberlemur-parent:pom:1.0.26 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.soberlemur:soberlemur-parent:pom:1.0.26 has not been downloaded from it before. and 'parent.relativePath' points at …
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/ProjectBuildingException
+    [ERROR] [Help 2] http://cwiki.apache.org/confluence/display/MAVEN/UnresolvableModelException
+    
+0:22 WAIT the agent asks: The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests -o 2>&1 | Select-Object -Last 20 (D:\a\_temp\run-work\pdfsam\pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-merge -am compile -DskipTests -o 2>&1 | Select-Object -Last 20 (D:\a\_temp\run-work\pdfsam\pdfsam)
+0:30 READ reading pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java
+    public class MergeSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<MergeParametersBuilder> {
+        private static final Logger LOG = LoggerFactory.getLogger(MergeSelectionPane.class);
+    
+        public MergeSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to merge (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn());
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+        public void apply(MergeParametersBuilder builder, Consumer<String> onError) {
+            try {
+0:34 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java +2/-3

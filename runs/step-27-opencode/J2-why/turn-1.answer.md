@@ -1,0 +1,9 @@
+Bunun nedeni tasarım kaynaklı bir asenkron yükleme akışı; sayfa sayısı ancak PDF tamamen çözümlendiğinde (parse) biliniyor:
+
+1. **Satır hemen eklenir, veri sonra gelir:** Dosya eklendiğinde `SelectionTable.onLoadDocumentsRequest` satırı anında tabloya ekler (SelectionTable.java:539-554), ancak satırdaki `PdfDocumentDescriptor.pages` başlangıçta 0'dır (PdfDocumentDescriptor.java:54). `IntColumn.PAGES` hücresi 0 veya null ise boş gösterir (IntColumn.java:50-54).
+
+2. **Yükleme tek arka plan iş parçacığında, sıralı yapılıyor:** `PdfLoadController` tüm yükleme isteklerini `Executors.newSingleThreadExecutor()` üzerine kuyruklar (PdfLoadController.java:56, 76-80). Yani belgeler **teker teker** işlenir; önce eklenen büyük bir dosya varsa sizin dosyanız onun arkasında bekler.
+
+3. **Sayfa sayısı tam parse sonrası set ediliyor:** `DefaultPdfLoadService.load`, her belgeyi `PDFParser.parse(...)` ile baştan sona çözer (DefaultPdfLoadService.java:80-83). Çözümleme bittiğinde `DefaultSAMBoxLoader` dopdoluyor: `descriptor.pages(document.getNumberOfPages())` (DefaultSAMBoxLoader.java:43), ardından durum `Platform.runLater` ile LOADED yapılır (DefaultPdfLoadService.java:99-101) ve hücre, bağlı olduğu property sayesinde güncellenir.
+
+Yani: sayfa sayısı PDF'in bir meta verisi olarak hızlıca okunan bir şey değil; xref ve sayfa ağacının tamamının ayrıştırılmasını gerektiriyor. Büyük/çok sayfalı dosyalarda, aynı anda çok dosya eklenince kuyrukta bekleyince ya da disk yavaşken bu "bir süre boş kalma" hissi oluşuyor. Bu süre boyunca satırda zaten LoadingColumn spinner'ı gösteriliyor. Gecikme özellikle tek iş parçacıklı sıralı yüklemeden geliyor; paralel yükleme (örn. thread havuzu) bu bekleme süresini kısaltabilir.

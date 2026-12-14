@@ -1,0 +1,79 @@
+{
+  "id": "JR1-jira-fix",
+  "group": "jira",
+  "title": "A Jira issue worked on unattended: the fix on a branch, a merge request to main, a comment on the issue",
+  "agent": "opencode",
+  "expect": {
+    "jira": {
+      "status": "merge-request",
+      "commit": "^(feat|fix|test|refactor|perf|docs|style|build|ci|chore)(\\(.+\\))?!?: ",
+      "comment": "merge|birleştirme|http"
+    },
+    "changes": {
+      "include": [
+        "Kalem\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:20:01.645Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-1",
+      "jira": true,
+      "text": "Sipariş toplamında satır indirimi uygulanmıyor\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.\n\n@kurultay{repo:file:///D:/a/_temp/run-work/JR1-jira-fix-remote.git,target_branch:main}",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SiparisTest.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 26,
+      "seconds": 45.068
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 361,
+      "what": "Jira issue KUR-1: Sipariş toplamında satır indirimi uygulanmıyor"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "verifyDir": "D:\\a\\_temp\\run-work\\JR1-jira-fix-result",
+  "jira": {
+    "status": "merge-request",
+    "branch": "kurultay/KUR-1-order-line-discount",
+    "mrs": [
+      {
+        "title": "fix: order line discount",
+        "source": "kurultay/KUR-1-order-line-discount",
+        "target": "main"
+      }
+    ],
+    "comments": [
+      "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nBranch: {{kurultay/KUR-1-order-line-discount}} → {{main}}\nBuild/tests: not run – left to OpenCode · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+    ],
+    "commits": [
+      "fix: apply line discount percentage to line totals"
+    ]
+  },
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 2
+  },
+  "seconds": 47.127
+}

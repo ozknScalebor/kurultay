@@ -1,0 +1,62 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "opencode",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/bounds.py",
+          "has": "def limit",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:23:45.164Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797283425164\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "OpenCode 1.19.6",
+    "summary": "İnceleme tamamlandı. 88 dosyanın büyük kısmı satır sonu normalizasyonu; config, docs ve workflow dosyalarında sorun yok. `filesize.py`, `number.py` (intword carry, fractional, metric, clamp), `time.py` (precisedelta, `_rounding_by_fmt`, naturaldelta) ve `i18n.py` mantığını ilgili testlerle satır satır eşleştirdim — tutarlı. Yalnızca yeni eklenen `bounds.py` dosyasında iki kayıt bıraktım: `limit` fonksiyonunun yanlış sınırı döndürmesi (major) ve eksik `from __future__ import annotations` ile lint hatası (minor).\n\nKolaylıklar.",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/bounds.py",
+        "line": 6,
+        "severity": "major",
+        "body": "`limit`, `value > high` durumunda `high` yerine `low` döndürüyor; docstring'deki \"Return value limited to the range [low, high]\" sözleşmesiyle çelişiyor (örn. `limit(10, 0, 5)` → `0`, beklenen `5`). Ayrıca bu modülü hiçbir yerde import etmiyor (proje genelinde `limit` yalnızca burada tanımlı; `clamp` number.py'da kendi mantığını kullanıyor) — ya bu satır düzeltilip modül gerçekten kullanılmalı ya da hiç eklenmemeli.",
+        "text": "        return low",
+        "suggestion": "    if value > high:\n        return high"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/bounds.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Dosyada `from __future__ import annotations` yok; pyproject.toml'daki `lint.isort.required-imports` kuralı tüm kaynak dosyalar için bunu zorunlu kılıyor (per-file-ignores yalnızca `tests/*` için). `ruff check` bu dosyada başarısız olur ve CI'daki lint işini düşürür.",
+        "text": "def limit(value, low, high):",
+        "suggestion": "from __future__ import annotations\n\n\ndef limit(value, low, high):"
+      }
+    ],
+    "before": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "applied": {
+      "done": 2,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/bounds.py": "from __future__ import annotations\n\n\ndef limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n    if value > high:\n        return high\n    return value\n"
+    }
+  },
+  "seconds": 288.441
+}

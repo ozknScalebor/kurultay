@@ -1,0 +1,3 @@
+Birleştirme (Merge) aracının dosya tablosundan `Size` ve `Last modified` sütunlarını kaldırdım: `pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:49` — sütun listesinden `LongColumn.SIZE` ve `LongColumn.LAST_MODIFIED` çıkarıldı, artık kullanılmayan `LongColumn` import'u da silindi.
+
+Not: Derleme doğrulaması yapamadım — Maven, internet erişimi olmadan indirilemeyen `com.soberlemur:soberlemur-parent:1.0.26` parent POM'unu gerektiriyor. Değişiklik basit ve sözdizimsel olarak tutarlı; başka hiçbir dosyada merge modülüne ait `LongColumn` kullanımı yok.

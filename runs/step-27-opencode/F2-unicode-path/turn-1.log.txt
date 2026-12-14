@@ -1,0 +1,53 @@
+## Work – 12 steps (0:12) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting OpenCode
+0:03 MODEL OpenCode 1.19.6 works on it
+0:03 RUN recording the project folder before the first turn (the next turns are quicker)
+0:05 SEARCH searching: average
+    Found 5 matches
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\test.js:
+      Line 2: const { sum, average, max } = require('./stats');
+    
+      Line 5: assert.equal(average([2, 4]), 3);
+    
+      Line 6: assert.equal(average([]), 0);
+    
+    
+    D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi\stats.js:
+      Line 6: function average(xs) {
+    
+      Line 14: module.exports = { sum, average, max };
+    
+0:06 READ reading stats.js
+    // Small statistics helpers.
+    function sum(xs) {
+      return xs.reduce((a, b) => a + b, 0);
+    }
+    
+    function average(xs) {
+      return sum(xs) / xs.length;
+    }
+    
+    function max(xs) {
+      return xs.length ? Math.max(...xs) : undefined;
+    }
+    
+    module.exports = { sum, average, max };
+0:07 EDIT editing stats.js
+    --- a/stats.js
+    +++ b/stats.js
+    @@ -2,1 +2,1 @@
+    -  return sum(xs) / xs.length;
+    +  return xs.length ? sum(xs) / xs.length : 0;
+0:08 RUN running `node test.js`
+    ok
+    
+0:08 WAIT the agent asks: The agent wants to run: node test.js (D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: node test.js (D:\a\_temp\run-work\unicode\çalışma alanı\kütüphane projesi)
+0:12 CHANGE 1 file changed in your folder – Discard puts it back
+    stats.js +1/-1

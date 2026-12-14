@@ -1,0 +1,21 @@
+--- a/src/humanize/bounds.py
++++ b/src/humanize/bounds.py
+@@ -1,7 +1,16 @@
+-def limit(value, low, high):
++"""Limit values to a range."""
++
++from __future__ import annotations
++
++from typing import TypeVar
++
++_ValueT = TypeVar("_ValueT", bound=float)
++
++
++def limit(value: _ValueT, low: _ValueT, high: _ValueT) -> _ValueT:
+     """Return value limited to the range [low, high]."""
+     if value < low:
+         return low
+     if value > high:
+-        return low
++        return high
+     return value

@@ -1,0 +1,63 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:00:48.173Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T21-00-48-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "minimaxai/minimax-m3.1-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 9,
+            "removed": 2
+          },
+          {
+            "path": "test.js",
+            "added": 4,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2026-12-14T21-00-48-e28359-2026-12-14T21-00-48-1\\changes.diff",
+        "tokens": 68198,
+        "requests": 9
+      },
+      "hasAnswer": true,
+      "events": 26,
+      "seconds": 302.681
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 7,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 236530,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 294682,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 302.695
+}

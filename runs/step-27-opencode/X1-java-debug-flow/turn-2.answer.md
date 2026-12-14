@@ -1,0 +1,3 @@
+Evet, tam olarak açıklıyor: `59,70 TL = 19,90 × 3`, yani özette gösteren tutar **indirimsiz** satır tutarı. Bunun nedeni Kalem.java:26'daki tamsayı bölmesi — `15 / 100 = 0` (int) olduğu için indirim çarpanı `1 - 0 = 1` oluyor ve %15 hiç uygulanmıyor. Yalnızca %100 indirim çarpma sonucunu değiştirdiği için (%100/100 = 1) indirimsiz siparişler de doğru; hata 1–99 arası indirimlerde kendini gösteriyor.
+
+Küçük not: İstediğiniz 50,75 TL'ye düzeltme sonrası ulaşmak için yuvarlama kuralına da karar gerekebilir — `59,70 × 0,85 = 50,745` olduğu için double hesapta bu genellikle 50,74 çıkabilir (kuruş yuvarlama politikası belirlemek gerekir).

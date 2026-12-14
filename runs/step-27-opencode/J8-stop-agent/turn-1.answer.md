@@ -1,0 +1,1 @@
+PaceColumn yalnızca Alternate Mix aracında kullanılıyor. Tablodan kaldırıyorum:

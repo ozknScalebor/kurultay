@@ -1,0 +1,1 @@
+`LongColumn.SIZE` kaldırıldı — `ExtractSelectionPane.java:46-47` artık tabloyu `LoadingColumn, FileColumn.NAME, IntColumn.PAGES, LongColumn.LAST_MODIFIED` ile oluşturuyor. Extract modülünde `SIZE` başka hiçbir yerde geçmiyor; `LongColumn` import'u `LAST_MODIFIED` için hâlâ gerektiğinden duruyor.

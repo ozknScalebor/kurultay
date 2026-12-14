@@ -1,0 +1,58 @@
+{
+  "id": "RV1-mr-review-bug",
+  "group": "review",
+  "title": "A merge request with a real bug: the review finds it on its line (a draft, nothing published)",
+  "agent": "opencode",
+  "expect": {
+    "mr": {
+      "find": [
+        {
+          "path": "src/ring\\.hpp",
+          "from": 11,
+          "to": 15,
+          "serious": true
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:32:45.942Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "7!1",
+      "review": true,
+      "text": "Ring: daha hızlı indeks hesabı",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 48.652
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1065,
+      "what": "merge request !1: Ring: daha hızlı indeks hesabı"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\cpp-olcum\\cpp-olcum",
+  "mr": {
+    "status": "draft",
+    "findings": [
+      {
+        "path": "src/ring.hpp",
+        "line": 13,
+        "severity": "blocker",
+        "body": "`head_` artık N değerini de alabiliyor: N push sonrası head_ = N olur ve bir sonraki push'ta `data_[N] = v` N elemanlı `std::array` dışına yazar — tanımsız davranış, komşu bellek (head_/count_) bozulur. Üstelik yazılan örnek dizide hiçbir yere düşmez: en eski örnek hiç atılmaz, `average()` ve `last()` yanlış değer döndürür. Mevcut test bunu yakalıyor: Ring<4> ile 4 push + `push(5.0)` sonrası tests/test_ring.cpp:24'teki \"the oldest sample is pushed out\" beklenen 3.5 yerine 2.5 üretir. `% (N + 1)` bir hız kazancı da değil; dizinin geçerli indeks aralığı 0..N-1 olduğu için modül N olmalı.",
+        "suggestion": "    head_ = (head_ + 1) % N;"
+      }
+    ],
+    "summary": "Değişiklik, `push` içindeki indeks ilerletmeyi `% N`'den `% (N + 1)`'e çeviriyor; amaç sadeleştirme/hız olsa da sonuç halkayı tamamen bozuyor. Tek satırlık değişiklik tek blocker üretiyor: `head_` N'e ulaşabildiği için bir sonraki push dizi dışına yazar, en eski örnek hiç atılmaz ve `average`/`last` yanlış sonuç verir; mevcut test (tests/test_ring.cpp:24) de başarısız olur. Çözüm eski hâline dönmek: `% N`. `filter.hpp` ve testler üzerinden çağrıları kontrol ettim; test kapsamı dışında ayrıca doğrulayamadığım bir şey yok.",
+    "posts": 0
+  },
+  "seconds": 49.198
+}

@@ -1,0 +1,45 @@
+{
+  "id": "J4-tests-missing",
+  "group": "java",
+  "title": "Is anything missing in the unit tests?",
+  "agent": "opencode",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "SelectionTable"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-14T20:51:59.417Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T20-51-59-1",
+      "text": "pdfsam-ui-components modülündeki seçim tablosunun unit testlerinde eksik var mı sence?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 280828,
+        "requests": 11
+      },
+      "hasAnswer": true,
+      "events": 22,
+      "seconds": 84.177
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 44185,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 58205,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 84.262
+}

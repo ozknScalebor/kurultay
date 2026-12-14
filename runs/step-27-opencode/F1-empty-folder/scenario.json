@@ -1,0 +1,68 @@
+{
+  "id": "F1-empty-folder",
+  "group": "fixtures",
+  "title": "A new tool in an empty folder",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "\\.py$"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:00:10.095Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T21-00-10-1",
+      "text": "Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir araç ve onun testini yaz",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "__pycache__/ortalama.cpython-312.pyc",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "__pycache__/test_ortalama.cpython-312.pyc",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "ortalama.py",
+            "added": 33,
+            "removed": 0
+          },
+          {
+            "path": "test_ortalama.py",
+            "added": 59,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\bo_proje-58b7b68fc6\\sessions\\desktop-2026-12-14T21-00-10-4d4edd-2026-12-14T21-00-10-1\\changes.diff",
+        "tokens": 31967,
+        "requests": 5
+      },
+      "hasAnswer": true,
+      "events": 10,
+      "seconds": 24.042
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8024,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 18034,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\empty-1797282010095\\boş proje",
+  "seconds": 24.051
+}

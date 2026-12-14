@@ -1,0 +1,1 @@
+`LongColumn.LAST_MODIFIED` de kaldırıldı (`ExtractSelectionPane.java:44-45`); kullanılmayan `LongColumn` import'u da silindi. Tablo artık `LoadingColumn, FileColumn.NAME, IntColumn.PAGES` sütunlarını gösteriyor.

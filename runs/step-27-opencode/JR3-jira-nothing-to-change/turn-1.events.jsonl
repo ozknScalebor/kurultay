@@ -1,0 +1,12 @@
+{"ts":1797283407271,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":1468,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283408806,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":8164,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283409959,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":1153,"in":6870,"out":26,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283410424,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":8437,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283412541,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":2117,"in":7120,"out":251,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283412737,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":5466,"in":1253,"out":614,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283412965,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":10294,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283416018,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":3053,"in":8975,"out":304,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283417715,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":10675,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283418666,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":951,"in":9305,"out":26,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283419521,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","prompt":10761,"window":202752,"via":"gateway","label":"jira:KUR-3"}}
+{"ts":1797283424489,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.jira","ms":4968,"in":9338,"out":437,"window":202752,"via":"gateway","label":"jira:KUR-3"}}

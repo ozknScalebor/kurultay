@@ -1,0 +1,71 @@
+## Work – 16 steps (0:27) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:06 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -1,1 +1,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:06 RUN running `Get-Command g++, clang++, cl, c++ -ErrorAction SilentlyContinue | Select-Object Name, Source`
+    
+    Name        Source
+    ----        ------
+    g++.exe     C:\mingw64\bin\g++.exe
+    clang++.exe C:\Program Files\LLVM\bin\clang++.exe
+    c++.exe     C:\mingw64\bin\c++.exe
+    
+    
+0:06 WAIT the agent asks: The agent wants to run: Get-Command g++, clang++, cl, c++ -ErrorAction SilentlyContinue | Select-Object Name, Source (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:08 CHANGE you answered: Allow
+    The agent wants to run: Get-Command g++, clang++, cl, c++ -ErrorAction SilentlyContinue | Select-Object Name, Source (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:13 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -4,0 +4,10 @@
+    +  olcum::Ring<4> partial;
+    +  partial.push(10.0);
+    +  partial.push(20.0);
+    +  partial.push(30.0);
+    +  eq(20.0, partial.average(), "a partially filled ring");
+    +  partial.push(40.0);
+    +  eq(25.0, partial.average(), "a ring right after filling up");
+    +  olcum::Ring<4> single;
+    +  single.push(80.0);
+    +  eq(80.0, single.average(), "a ring with one sample");
+0:15 RUN running `g++ -std=c++17 -I src tests\test_ring.cpp -o "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" && & "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe"`
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   a partially filled ring
+    ok   a ring right after filling up
+    ok   a ring with one sample
+    all tests passed
+    
+0:15 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -I src tests\test_ring.cpp -o "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" && & "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:16 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -I src tests\test_ring.cpp -o "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" && & "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:22 RUN running `Remove-Item -LiteralPath "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe"`
+    (no output)
+0:22 WAIT the agent asks: The agent wants to do this: Remove-Item -LiteralPath "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every step like this for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to do this: Remove-Item -LiteralPath "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:22 WAIT the agent asks: The agent wants to run: Remove-Item -LiteralPath "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -LiteralPath "C:\Users\RUNNER~1\AppData\Local\Temp\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:27 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +10/-0
