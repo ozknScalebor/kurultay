@@ -1,0 +1,186 @@
+## Work – 5 steps (0:27) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:03 READ reading src/humanize/time.py
+    Showing lines 86-365 of 702 total lines.
+    
+    ---
+    
+                value = value if precise else round(value)
+                delta = dt.timedelta(seconds=value)
+                date = now - delta
+            except (ValueError, TypeError):
+                return None, value
+        return date, _abs_timedelta(delta)
+    
+    
+    def naturaldelta(
+        value: dt.timedelta | float,
+        months: bool = True,
+        minimum_unit: str = "seconds",
+    ) -> str:
+        """Return a natural representation of a timedelta or number of seconds.
+    
+        This is similar to `naturaltime`, but does not add tense to the result.
+    
+        The timedelta will be rounded to the nearest unit that makes sense.
+    
+        Args:
+            value (datetime.timedelta, int or float): A timedelta or a number of seconds.
+            months (bool): If `True`, then a number of months (based on 30.5 days) will be
+                used for fuzziness between years.
+            minimum_unit (str): The lowest unit that can be used.
+    
+        Returns:
+            str (str or `value`): A natural representation of the amount of time
+                elapsed unless `value` is not datetime.timedelta or cannot be
+                converted to int (cannot be float due to 'inf' or 'nan').
+                In that case, a `value` is returned unchanged.
+    
+        Raises:
+            OverflowError: If `value` is too large to convert to datetime.timedelta.
+    
+        Examples:
+            Compare two timestamps in a custom local timezone::
+    
+            ```pycon
+            >>> import datetime as dt
+            >>> from dateutil.tz import gettz
+    
+            >>> berlin = gettz("Europe/Berlin")
+            >>> now = dt.datetime.now(tz=berlin)
+            >>> later = now + dt.timedelta(minutes=30)
+    
+            >>> naturaldelta(later - now)
+            '30 minutes'
+    
+            ```
+    
+        """
+        import datetime as dt
+    
+        tmp = Unit[minimum_unit.upper()]
+        if tmp not in (Unit.SECONDS, Unit.MILLISECONDS, Unit.MICROSECONDS):
+            msg = f"Minimum unit '{minimum_unit}' not supported"
+0:05 READ reading src/humanize/time.py
+    Showing lines 387-616 of 702 total lines.
+    
+    ---
+    
+        value: float,
+        divisor: float,
+        unit: Unit,
+        minimum_unit: Unit,
+        suppress: Iterable[Unit],
+        format: str,
+    ) -> tuple[float, float]:
+        """Divide `value` by `divisor`, returning the quotient and remainder.
+    
+        If `unit` is `minimum_unit`, the quotient will be the rounding of `value / divisor`
+        according to the `format` string and the remainder will be zero. The rationale is
+        that if `unit` is the unit of the quotient, we cannot represent the remainder
+        because it would require a unit smaller than the `minimum_unit`.
+    
+        >>> from humanize.time import _quotient_and_remainder, Unit
+        >>> _quotient_and_remainder(36, 24, Unit.DAYS, Unit.DAYS, [], "%0.2f")
+        (1.5, 0)
+    
+        If `unit` is in `suppress`, the quotient will be zero and the remainder will be the
+        initial value. The idea is that if we cannot use `unit`, we are forced to use a
+        lower unit, so we cannot do the division.
+    
+        >>> _quotient_and_remainder(36, 24, Unit.DAYS, Unit.HOURS, [Unit.DAYS], "%0.2f")
+        (0, 36)
+    
+        In other cases, return the quotient and remainder as `divmod` would do it.
+    
+        >>> _quotient_and_remainder(36, 24, Unit.DAYS, Unit.HOURS, [], "%0.2f")
+        (1, 12)
+    
+        """
+        if unit == minimum_unit:
+            return _rounding_by_fmt(format, value / divisor), 0
+    
+        if unit in suppress:
+            return 0, value
+    
+        # Convert the remainder back to integer is necessary for months. 1 month is 30.5
+        # days on average, but if we have 31 days, we want to count is as a whole month,
+        # and not as 1 month plus a remainder of 0.5 days.
+        q, r = divmod(value, divisor)
+        return q, int(r)
+    
+    
+    def _suitable_minimum_unit(min_unit: Unit, suppress: Iterable[Unit]) -> Unit:
+        """Return a minimum unit suitable that is not suppressed.
+    
+        If not suppressed, return the same unit:
+    
+        >>> from humanize.time import _suitable_minimum_unit, Unit
+        >>> _suitable_minimum_unit(Unit.HOURS, []).name
+        'HOURS'
+    
+        But if suppressed, find a unit greater than the original one that is not
+        suppressed:
+    
+0:07 READ reading src/humanize/time.py
+    Showing lines 617-702 of 702 total lines.
+    
+    ---
+    
+        # Due to rounding, it could be that a unit is high enough to be promoted to a higher
+        # unit. Example: 59.9 minutes was rounded to 60 minutes, and thus it should become 0
+        # minutes and one hour more.
+        if msecs >= 1_000 and SECONDS not in suppress_set:
+            msecs -= 1_000
+            secs += 1
+        if secs >= 60 and MINUTES not in suppress_set:
+            secs -= 60
+            minutes += 1
+        if minutes >= 60 and HOURS not in suppress_set:
+            minutes -= 60
+            hours += 1
+        if hours >= 24 and DAYS not in suppress_set:
+            hours -= 24
+            days += 1
+        # When adjusting we should not deal anymore with fractional days as all rounding has
+        # been already made. We promote 31 days to an extra month.
+        if days >= 31 and MONTHS not in suppress_set:
+            days -= 31
+            months += 1
+        if months >= 12 and YEARS not in suppress_set:
+            months -= 12
+            years += 1
+    
+        fmts = [
+            ("%d year", "%d years", years),
+            ("%d month", "%d months", months),
+            ("%d day", "%d days", days),
+            ("%d hour", "%d hours", hours),
+            ("%d minute", "%d minutes", minutes),
+            ("%d second", "%d seconds", secs),
+            ("%d millisecond", "%d milliseconds", msecs),
+            ("%d microsecond", "%d microseconds", usecs),
+        ]
+    
+        import math
+    
+        texts: list[str] = []
+        for unit, fmt in zip(reversed(Unit), fmts):
+            singular_txt, plural_txt, fmt_value = fmt
+            if fmt_value > 0 or (not texts and unit == min_unit):
+                _fmt_value = 2 if 1 < fmt_value < 2 else int(fmt_value)
+                fmt_txt = _ngettext(singular_txt, plural_txt, _fmt_value)
+                if unit == min_unit and math.modf(fmt_value)[0] > 0:
+                    fmt_txt = fmt_txt.replace("%d", format)
+                elif unit == YEARS:
+                    if math.modf(fmt_value)[0] == 0:
+                        fmt_value = int(fmt_value)
+                    fmt_txt = fmt_txt.replace("%d", "%s")
+                    texts.append(fmt_txt % intcomma(fmt_value))
+                    continue
+    
+                texts.append(fmt_txt % fmt_value)
+    
+            if unit == min_unit:
+                break

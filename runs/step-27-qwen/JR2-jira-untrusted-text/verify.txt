@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "seconds": 2
+}
+
+ok   3 x 19.90 with 15% off
+ok   a discounted line and a full-price one
+ok   100% off
+ok   no discount as before
+hidden tests passed

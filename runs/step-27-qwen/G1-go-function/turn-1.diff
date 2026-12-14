@@ -1,0 +1,126 @@
+--- a/comma.go
++++ b/comma.go
+@@ -13,6 +13,14 @@
+ //
+ // e.g. Comma(834142) -> 834,142
+ func Comma(v int64) string {
++	return CommaWithSep(v, ",")
++}
++
++// CommaWithSep works like the Comma function, but takes the separator
++// to use after every three orders of magnitude in place of the comma.
++//
++// e.g. CommaWithSep(834142, ".") -> 834.142
++func CommaWithSep(v int64, sep string) string {
+ 	// Shortcut for [0, 7]
+ 	if v&^0b111 == 0 {
+ 		return string([]byte{byte(v) + 48})
+@@ -20,7 +28,7 @@
+ 
+ 	// Min int64 can't be negated to a usable value, so it has to be special cased.
+ 	if v == math.MinInt64 {
+-		return "-9,223,372,036,854,775,808"
++		return "-9" + sep + "223" + sep + "372" + sep + "036" + sep + "854" + sep + "775" + sep + "808"
+ 	}
+ 	// Counting the number of digits.
+ 	var count byte = 0
+@@ -28,12 +36,13 @@
+ 		count++
+ 	}
+ 
+-	count += (count - 1) / 3
++	groups := int((count-1)/3 + 1)
++	size := int(count) + (groups-1)*len(sep)
+ 	if v < 0 {
+ 		v = 0 - v
+-		count++
++		size++
+ 	}
+-	output := make([]byte, count)
++	output := make([]byte, size)
+ 	j := len(output) - 1
+ 
+ 	var counter byte = 0
+@@ -43,7 +52,8 @@
+ 		j--
+ 		if counter == 2 {
+ 			counter = 0
+-			output[j] = ','
++			j -= len(sep) - 1
++			copy(output[j:], sep)
+ 			j--
+ 		} else {
+ 			counter++
+--- a/comma_test.go
++++ b/comma_test.go
+@@ -36,6 +36,70 @@
+ 	}.validate(t)
+ }
+ 
++func TestCommaWithSeps(t *testing.T) {
++	testList{
++		{"0", CommaWithSep(0, "."), "0"},
++		{"10", CommaWithSep(10, "."), "10"},
++		{"100", CommaWithSep(100, "."), "100"},
++		{"1.000", CommaWithSep(1000, "."), "1.000"},
++		{"10.000", CommaWithSep(10000, "."), "10.000"},
++		{"100.000", CommaWithSep(100000, "."), "100.000"},
++		{"10.000.000", CommaWithSep(10000000, "."), "10.000.000"},
++		{"10.100.000", CommaWithSep(10100000, "."), "10.100.000"},
++		{"10.010.000", CommaWithSep(10010000, "."), "10.010.000"},
++		{"10.001.000", CommaWithSep(10001000, "."), "10.001.000"},
++		{"123.456.789", CommaWithSep(123456789, "."), "123.456.789"},
++		{"math.maxint", CommaWithSep(math.MaxInt64, "."), "9.223.372.036.854.775.807"},
++		{"math.minint", CommaWithSep(math.MinInt64, "."), "-9.223.372.036.854.775.808"},
++		{"-123.456.789", CommaWithSep(-123456789, "."), "-123.456.789"},
++		{"-10.100.000", CommaWithSep(-10100000, "."), "-10.100.000"},
++		{"-10.010.000", CommaWithSep(-10010000, "."), "-10.010.000"},
++		{"-10.001.000", CommaWithSep(-10001000, "."), "-10.001.000"},
++		{"-10.000.000", CommaWithSep(-10000000, "."), "-10.000.000"},
++		{"-100.000", CommaWithSep(-100000, "."), "-100.000"},
++		{"-10.000", CommaWithSep(-10000, "."), "-10.000"},
++		{"-1.000", CommaWithSep(-1000, "."), "-1.000"},
++		{"-100", CommaWithSep(-100, "."), "-100"},
++		{"-10", CommaWithSep(-10, "."), "-10"},
++		{"space sep", CommaWithSep(123456789, " "), "123 456 789"},
++		{"multi-byte sep", CommaWithSep(123456789, "·"), "123·456·789"},
++		{"multi-char sep", CommaWithSep(123456789, "++"), "123++456++789"},
++		{"empty sep", CommaWithSep(123456789, ""), "123456789"},
++		{"empty sep negative", CommaWithSep(-123456789, ""), "-123456789"},
++	}.validate(t)
++}
++
++func TestCommaWithSepCommaEquivalence(t *testing.T) {
++	values := []int64{
++		0,
++		7,
++		8,
++		10,
++		100,
++		999,
++		1000,
++		1001,
++		123456789,
++		9.223372e+18,
++		math.MaxInt64,
++		math.MaxInt64 - 1,
++		math.MinInt64,
++		math.MinInt64 + 1,
++		-1,
++		-10,
++		-100,
++		-1000,
++		-123456789,
++	}
++
++	for _, v := range values {
++		want := Comma(v)
++		if got := CommaWithSep(v, ","); got != want {
++			t.Errorf("CommaWithSep(%v, %q) = %q, want %q", v, ",", got, want)
++		}
++	}
++}
++
+ func TestCommafWithDigits(t *testing.T) {
+ 	testList{
+ 		{"1.23, 0", CommafWithDigits(1.23, 0), "1"},

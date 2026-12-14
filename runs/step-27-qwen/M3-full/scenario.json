@@ -1,0 +1,72 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "agent": "qwen",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:40:08.958Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 330.336,
+      "at": "2026-12-14T21:40:08.959Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 820,
+          "tokensPerSec": 187.4,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T21:40:51.206Z"
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 14863,
+          "tokensPerSec": 47.7,
+          "nativeTools": false,
+          "editFormat": "whole",
+          "contextWindow": 8192,
+          "notes": [
+            "tool calling error: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15001,\"limit\":15000}}",
+            "context test 8192: HTTP 503 (moonshotai/kimi-k3.1-pro@nvidia): {\"message\":\"router policy class \\\"default\\\" queue max_wait_ms limit reached (current=15001, limit=15000)\",\"type\":\"Overloaded\",\"code\":503,\"details\":{\"policy_class\":\"default\",\"limit_kind\":\"max_wait_ms\",\"current\":15001,\"limit\":15000}}",
+            "context test 8192 could not run – assumed 8192 (set \"contextWindow\" for the model if it is larger)",
+            "edits work best as whole files (search/replace was unreliable)"
+          ],
+          "at": "2026-12-14T21:45:39.292Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 107,
+          "tokensPerSec": 140.5,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T21:41:30.695Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 330.337
+}

@@ -1,0 +1,13 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "tests/test_ring.cpp",
+      "line": 28,
+      "severity": "nit",
+      "body": "min() yalnız dolmamış halkada test ediliyor; tam/sarmalanmış durumda hiç çağrılmıyor. `r` bu satırın üstünde zaten sarmalanmış durumda (tutulan örnekler {5,2,3,4}). Bugün bir hata yapmaz çünkü min() tüm geçerli slotları sıra bağımsız tarıyor, ama ileride tarama head_'e göre yeniden yazılırsa bu durum tek başına kalır. r bloğunun sonuna `eq(2.0, r.min(), \"the smallest of a wrapped ring\");` eklemek durumu tek satırla kapsar."
+    }
+  ],
+  "summary": "**Kapanış:**\n\nDeğişiklik, `Ring`'e halkadaki en küçük örneği döndüren `min()`'i ekliyor ve `average()`'ın yerleşik kuralına uygun şekilde boş halkada 0.0 döndürüyor. Kodu üç halka durumunda (boş, kısmi dolu, tam/sarmalanmış) gerçek değerlerle izledim: geçerli örnekler `count_ < N` iken tam olarak `data_[0..count_-1]` olduğu için tarama aralığı her durumda doğru, sınır aşımı yok; `filter.hpp` ve diğer çağıranlar etkilenmiyor. `min()` sağlam; tek not, yeni testin sarmalanmış (tam) halka durumunu kapsamaması (nit olarak kaydettim — bugün hataya yol açmaz, ilerideki değişiklikler için tek satırlık sigorta).\n\nKapsam dışı bir gözlem (satır yorumu vermedim, çünkü bu MR dokunmuyor): mevcut `average()` `count_ < N` iken toplamı `N`'e bölüyor, yani kısmi dolu halkada \"tutulan örneklerin ortalaması\" değil `toplam/N` döndürüyor; istenirse ayrı bir değişiklikte bakılabilir.\n\nDerleyip testleri çalıştıramadım (burada yalnız okuma yetkim var); doğrulama kod takibiyle yapıldı.",
+  "posts": 0
+}

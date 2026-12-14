@@ -1,0 +1,115 @@
+## Work – 10 steps (0:47) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:24 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -51,2 +51,1 @@
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+0:28 SEARCH searching: Grep: 'LAST_MODIFIED|LongColumn' in pdfsam-tools\pdfsam-rotate
+    Found 2 matches for pattern "LAST_MODIFIED|LongColumn" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:25:import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:49:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+0:28 SEARCH searching: Grep: 'LongColumn\.LAST_MODIFIED' in .
+    Found 8 matches for pattern "LongColumn\.LAST_MODIFIED" in path "D:\a\_temp\run-work\pdfsam\pdfsam":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutMoveTest.java:65:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableWithoutDuplicateTest.java:64:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\SelectionTableTest.java:117:                        IntColumn.PAGES, LongColumn.LAST_MODIFIED, new PageRangesColumn() });
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:55:        assertThat(LongColumn.LAST_MODIFIED.getTextValue(System.currentTimeMillis())).isNotEmpty();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\LongColumnTest.java:73:        assertEquals(Long.MAX_VALUE, LongColumn.LAST_MODIFIED.getObservableValue(data).getValue());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-merge\src\main\java\org\pdfsam\tools\merge\MergeSelectionPane.java:53:                new SelectedPagesColumn(), LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:47:                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java:56:                new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+0:30 READ reading pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    Showing lines 43-56 of 68 total lines.
+    
+    ---
+    
+    public class RotateSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<RotateParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    
+        public RotateSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES,
+                    new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+        }
+    
+        @Override
+        public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+            try {
+0:35 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal.md
+    ---
+    name: Pending task: remove Last modified column from Rotate file table
+    description: Plan delivered 2026-12-14 to drop LongColumn.LAST_MODIFIED from RotateSelectionPane; user explicitly said don't change anything yet, so code is still unchanged
+    type: project
+    category: task_summary
+    keywords:
+      - "Rotate file table Last modified column"
+      - "selection table column removal plan"
+      - "RotateSelectionPane"
+      - "LongColumn.LAST_MODIFIED"
+    usage_scenarios:
+      - "Applying or revisiting the planned Rotate column removal"
+      - "Investigating Rotate selection table columns"
+    ---
+    
+    Fact: On 2026-12-14 the user asked for a plan to remove the "Last modified" column from the Rotate tool's file table, explicitly saying nothing should be changed yet. The agreed plan: delete the `LongColumn.LAST_MODIFIED` argument from the `super(...)` call in RotateSelectionPane.java; keep the `LongColumn` import since SIZE is still used; do not touch the shared enum because the Merge, Extract a…
+    
+    **Why:** Not specified.
+    
+    **How to apply:** If RotateSelectionPane still passes LongColumn.LAST_MODIFIED in a later session, the planned change has not been applied yet — confirm with the user before editing, and change only Rotate's own column list, never the shared LongColumn enum or other tools' panes.
+    
+0:35 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/MEMORY.md
+    - [Pending task: remove Last modified column from Rotate file table](project/rotate-last-modified-column-removal.md) — Plan delivered 2026-12-14 to…
+    - [Selection table unit test gaps (2026-12-14)](project/selection-table-test-gaps.md) — Test-coverage gaps found on 2026-12-14 in…
+    - [Offline Maven build unavailable for pdfsam](project/offline-maven-build-unavailable.md) — mvn -o fails before reading module POMs because…
+0:40 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal.md
+    @@ -2,19 +2,19 @@
+    -name: Pending task: remove Last modified column from Rotate file table
+    -description: Plan delivered 2026-12-14 to drop LongColumn.LAST_MODIFIED from RotateSelectionPane; user explicitly said don't change anything yet, so code is still unchanged
+    -type: project
+    -category: task_summary
+    -keywords:
+    -  - "Rotate file table Last modified column"
+    -  - "selection table column removal plan"
+    -  - "RotateSelectionPane"
+    -  - "LongColumn.LAST_MODIFIED"
+    -usage_scenarios:
+    -  - "Applying or revisiting the planned Rotate column removal"
+    -  - "Investigating Rotate selection table columns"
+    ----
+    -
+    -Fact: On 2026-12-14 the user asked for a plan to remove the "Last modified" column from the Rotate tool's file table, explicitly saying nothing should be changed yet. The agreed plan: delete the `LongColumn.LAST_MODIFIED` argument from the `super(...)` call in RotateSelectionPane.java; keep the `LongColumn` import since SIZE is still used; do not touch the shared enum because the Merge, Extract …
+    -
+    -**Why:** Not specified.
+    -
+    -**How to apply:** If RotateSelectionPane still passes LongColumn.LAST_MODIFIED in a later session, the planned change has not been applied yet — confirm with the user before editing, and change only Rotate's own column list, never the shared LongColumn enum or other tools' panes.
+    +name: Remove Last modified column from Rotate file table (done)
+    +description: Applied 2026-12-14 — dropped LongColumn.LAST_MODIFIED from RotateSelectionPane; verified by grep only, no build, uncommitted on detached HEAD
+    +type: project
+    +category: task_summary
+    +keywords:
+    +  - "Rotate file table Last modified column"
+    +  - "selection table column removal"
+    +  - "RotateSelectionPane"
+    +  - "LongColumn.LAST_MODIFIED"
+    +usage_scenarios:
+    +  - "Committing or reviewing the uncommitted Rotate column removal"
+    +  - "Deciding whether to remove the column from other tools too"
+    +---
+    +
+    +Fact: On 2026-12-14 the "Last modified" column was removed from the Rotate tool's file table by deleting the `LongColumn.LAST_MODIFIED` argument from the `super(...)` call in RotateSelectionPane.java. The `LongColumn` import stays (SIZE is still used). The shared enum was not touched — Merge, Extract and AlternateMix panes still pass `LongColumn.LAST_MODIFIED`, and the user only asked for Rotate…
+    +
+    +**Why:** User approved the plan the same day ("Tamam, planı uygula").
+    +
+    +**How to apply:** If asked to remove the column from other tools (AlternateMixSelectionPane, MergeSelectionPane, ExtractSelectionPane), make the same one-line edit in each pane; never delete the `LAST_MODIFIED` enum value from the shared LongColumn while any pane still uses it.
+0:47 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2

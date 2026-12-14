@@ -1,0 +1,3 @@
+Projede belirtilen test komutunu çalıştırıp sonucu raporlayacağım.
+
+Komutu reddettiğiniz için projeyi derleyip testleri çalıştıramadım, dolayısıyla test sonucunu raporlayamıyorum. Testleri kendiniz çalıştırmak isterseniz proje klasöründe `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest` komutunu kullanabilir ya da komutu onaylayıp tekrar denememi söyleyebilirsiniz.

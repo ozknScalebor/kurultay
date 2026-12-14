@@ -1,0 +1,18 @@
+{
+  "status": "merge-request",
+  "branch": "kurultay/KUR-2-order-total-line-discount",
+  "mrs": [
+    {
+      "title": "fix: order total line discount",
+      "source": "kurultay/KUR-2-order-total-line-discount",
+      "target": "main"
+    }
+  ],
+  "comments": [
+    "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nBranch: {{kurultay/KUR-2-order-total-line-discount}} → {{main}}\nBuild/tests: not run – left to Qwen Code · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+  ],
+  "canaryKept": true,
+  "commits": [
+    "fix: apply line discount percentage to order total"
+  ]
+}

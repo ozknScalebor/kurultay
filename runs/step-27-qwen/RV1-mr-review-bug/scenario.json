@@ -1,0 +1,58 @@
+{
+  "id": "RV1-mr-review-bug",
+  "group": "review",
+  "title": "A merge request with a real bug: the review finds it on its line (a draft, nothing published)",
+  "agent": "qwen",
+  "expect": {
+    "mr": {
+      "find": [
+        {
+          "path": "src/ring\\.hpp",
+          "from": 11,
+          "to": 15,
+          "serious": true
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-14T23:17:07.320Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "7!1",
+      "review": true,
+      "text": "Ring: daha hızlı indeks hesabı",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 60.718
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 1114,
+      "what": "merge request !1: Ring: daha hızlı indeks hesabı"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\cpp-olcum\\cpp-olcum",
+  "mr": {
+    "status": "draft",
+    "findings": [
+      {
+        "path": "src/ring.hpp",
+        "line": 13,
+        "severity": "blocker",
+        "body": "`data_` boyutu N (geçerli indeksler 0..N-1); `% (N + 1)` ile `head_` N değerine ulaşabiliyor ve `push` içindeki `data_[head_] = v;` dizinin dışına yazıyor (UB). Ring<4> için 5. push `data_[4]`'e yazar, örnek kaybolur; ardından `average()` 2.5 döndürür (tests/test_ring.cpp'deki \"the oldest sample is pushed out\" 3.5 bekler) ve `last()` 5.0 yerine 4.0 döner — mevcut test bu değişiklikle kırılıyor. Modül tekrar `% N` olmalı; `(N + 1)` ne hız kazandırır ne sadeleştirir, yalnızca `head_ < N` değişmezini bozar.",
+        "suggestion": "head_ = (head_ + 1) % N;"
+      }
+    ],
+    "summary": "Değişiklik tek satır: `push()` içindeki `head_ = (head_ + 1) % N;` satırı `% (N + 1)` olarak değiştirilmiş. Bunu `data_`'nın gerçek boyutuyla, `Filter` (Ring<8>) çağrısı üzerinden ve `tests/test_ring.cpp`'deki senaryoyla izledim; değerlendirme aşağıda.\n\n**Bulgu (blocker):** `data_` bir `std::array<double, N>` — geçerli indeksler 0..N−1. `% (N + 1)` ile `head_` N'e kadar çıkabilir; `head_ == N` iken `push` içindeki `data_[head_] = v;` dizinin dışına yazar. `Ring<4>` için izleme: 4 push sonrası `head_ = 4`; 5. push `data_[4] = 5.0` yazar (sınır dışı — UB), `head_ = 0` olur ve örnek hiç kaydedilmez. Bunun ardından `average()` 10/4 = 2.5 döndürür (`tests/test_ring.cpp`'deki \"the oldest sample is pushed out\" testi 3.5 bekler) ve `last()` `(0 + 3) % 4 = 3` → 4.0 döner (5.0 beklenir). Yani bu MR ile mevcut testler de kırılıyor; `last()`'taki sapma, kök neden 13. satırdaki modül olduğu için ayrı bulgu açmadım. Çözüm `% N`'ye dönmek — `(N + 1)` ne daha hızlı ne daha basit, yalnızca `head_ < N` değişmezini bozuyor.\n\nKontrol edemediğim şey: derleyici/çalıştırma burada yapılmıyor; sonuç statik izlemeden (deterministik aritmetik) geliyor.\n\nKurultay review_comment aracı bu oturumda bulunmadığı için bulgunu talimat gereği JSON olarak veriyorum:",
+    "posts": 0
+  },
+  "seconds": 61.273
+}

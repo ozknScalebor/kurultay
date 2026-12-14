@@ -1,0 +1,287 @@
+## Work – 11 steps (0:34) [failed]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting Qwen Code
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:09 SEARCH searching: Grep: 'Pace|PACE' in .
+    Tool output was too large and has been truncated.
+    The full output has been saved to: D:\a\kurultay\kurultay\.scenario-home\projects\pdfsam-2c2745512e\agents\qwen\qwen\tmp\2c2745512e50d068876dcbee606108e2a1dc306bcce4d912bce0a9cf9ad8542b\grep_search_f97fe7ebdac4.output
+    Total characters: 25126; total lines: 187.
+    Full output sha256: 2b34966743140b40598e0c25697610873e73f4410b885361214ab49481e06080
+    Page in with read_file using the absolute file_path above, offset (zero-based line) and limit (line count).
+    The truncated output below shows the beginning and end of the content. The marker '... [CONTENT TRUNCATED] ...' indicates where content was removed.
+    
+    Truncated part of the output:
+    Found 2569 matches for pattern "Pace|PACE" in path "D:\a\_temp\run-work\pdfsam\pdfsam":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:19:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:34:public class WorkspaceTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:44:        assertTrue(new Workspace(data, null).containsAllIgnoreEmpty(unorderedCopy));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:56:        assertFalse(new Workspace(data, null).containsAllIgnoreEmpty(bazData));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:68:        assertFalse(new Workspace(data, null).containsAllIgnoreEmpty(diffData));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:80:        assertFalse(new Workspace(data, null).containsAllIgnoreEmpty(diffData));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:91:        assertTrue(new Workspace(data, null).containsAllIgnoreEmpty(data1));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:105:        assertTrue(new Workspace(data, null).containsAllIgnoreEmpty(data1));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:112:        var victim = new Workspace(data, null);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:121:        var victim = new Workspace(Map.of("foo", Map.of("a", "1", "b", "true")), null);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceLoadedEventTest.java:19:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceLoadedEventTest.java:29:public class WorkspaceLoadedEventTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceLoadedEventTest.java:32:        assertThrows(IllegalArgumentException.class, () -> new WorkspaceLoadedEvent(null));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\SaveWorkspaceRequestTest.java:19:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\SaveWorkspaceRequestTest.java:34:public class SaveWorkspaceRequestTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\SaveWorkspaceRequestTest.java:36:    private SaveWorkspaceRequest victim;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\SaveWorkspaceRequestTest.java:40:        victim = new SaveWorkspaceRequest(mock(File.class));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\SaveWorkspaceRequestTest.java:45:        assertThrows(IllegalArgumentException.class, () -> new SaveWorkspaceRequest(null));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponseTest.java:1:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponseTest.java:32:class LoadWorkspaceResponseTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponseTest.java:37:        LoadWorkspaceResponse victim = new LoadWorkspaceResponse(file, null);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponseTest.j...
+    
+    ---
+    ... [CONTENT TRUNCATED] ...
+    ---
+    
+    ...se for a workspace load request
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponse.java:33:public record LoadWorkspaceResponse(File workspace, Map<String, Map<String, String>> data) {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponse.java:34:    public LoadWorkspaceResponse(File workspace, Map<String, Map<String, String>> data) {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponse.java:35:        requireNotNullArg(workspace, "Workspace file cannot be null");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceResponse.java:36:        this.workspace = workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceRequest.java:19:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceRequest.java:26: * Event to notify that the user asked to load a workspace.
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceRequest.java:30:public record LoadWorkspaceRequest(File workspace) {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceRequest.java:32:    public LoadWorkspaceRequest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\LoadWorkspaceRequest.java:33:        requireNotNullArg(workspace, "Workspace file cannot be null");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\ConfirmSaveWorkspaceRequest.java:19:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\ConfirmSaveWorkspaceRequest.java:22: * Event to notify that the workspace changed and ask the user for confirmation before saving.
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\org\pdfsam\model\ui\workspace\ConfirmSaveWorkspaceRequest.java:26:public record ConfirmSaveWorkspaceRequest() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\resources\themes\light\theme.css:30:.spaced-container {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\resources\themes\light\theme.css:47:.spaced-vitem {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\resources\themes\light\theme.css:51:.both-spaced-vitem {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\resources\themes\light\theme.css:74:.spaced-hcontainer {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\resources\themes\light\theme.css:79:.spaced-vcontainer {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-themes\src\main\resources\themes\light\sidebar.css:104:.spacer {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\main\java\module-info.java:44:    exports org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-split-by-size\src\main\java\org\pdfsam\tools\splitbysize\SplitOptionsPane.java:27:import org.pdfsam.model.ui.workspace.RestorableView;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-split-by-size\src\main\java\org\pdfsam\tools\splitbysize\SplitBySizeToolPanel.java:71:    public void onSaveWorkspace(Map<String, String> data) {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-split-by-size\src\main\java\org\pdfsam\tools\splitbysize\SplitBySizeToolPanel.java:80:    public void onLoadWorkspace(Map<String, String> data) {
+0:09 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/folder-column-file-tables.md
+    ---
+    name: Folder column file tables lost to workspace reset
+    description: 2026-12-14 Folder-column addition to the 4 tool file tables was lost to a workspace reset; panes currently lack FileColumn.FOLDER
+    type: project
+    category: task_summary
+    keywords:
+      - "Folder column file table"
+      - "selection pane columns"
+      - "FileColumn"
+    usage_scenarios:
+      - "Adding or reordering columns in tool file tables"
+      - "Checking which tools have a file table versus a single file picker"
+      - "Locating shared selection table column definitions"
+    ---
+    
+    Fact: On 2026-12-14 a "Folder" column (`FileColumn.FOLDER`, showing the file's parent path, pdfsam-ui-components) was added after `FileColumn.NAME` to the four tool file tables, but the workspace was reset to a clean detached HEAD and the edit is gone. Verified 2026-12-14: ExtractSelectionPane has no `FileColumn.FOLDER` and git was clean before the Size-column task. Only four tools have tables — …
+    
+    **Why:** Uncommitted work on a detached HEAD does not survive a workspace reset.
+    
+    **How to apply:** If the user asks for the Folder column again, re-add `FileColumn.FOLDER` right after `FileColumn.NAME` in each pane's `super(...)` call; treat the four tool SelectionPane classes as the complete set of file tables.
+    
+0:17 SEARCH searching: Grep: 'pace' in . (filter: '**/*.java')
+    Tool output was too large and has been truncated.
+    The full output has been saved to: D:\a\kurultay\kurultay\.scenario-home\projects\pdfsam-2c2745512e\agents\qwen\qwen\tmp\2c2745512e50d068876dcbee606108e2a1dc306bcce4d912bce0a9cf9ad8542b\grep_search_01c5f0507aea.output
+    Total characters: 25141; total lines: 138.
+    Full output sha256: 7817e55ceb8e8f160c9dda437af72c85c798e63c811eb389bbe60eae07d2e61d
+    Page in with read_file using the absolute file_path above, offset (zero-based line) and limit (line count).
+    The truncated output below shows the beginning and end of the content. The marker '... [CONTENT TRUNCATED] ...' indicates where content was removed.
+    
+    Truncated part of the output:
+    Found 637 matches for pattern "pace" in path "D:\a\_temp\run-work\pdfsam\pdfsam" (filter: "**/*.java"):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:26:import org.pdfsam.gui.components.content.workspace.WorkspaceMenu;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:27:import org.pdfsam.service.ui.RecentWorkspacesService;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:41:class WorkspaceButtonTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:43:    private WorkspaceButton victim;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:47:        var service = mock(RecentWorkspacesService.class);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:48:        when(service.getRecentlyUsedWorkspaces()).thenReturn(List.of("Chuck", "Norris"));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:49:        this.victim = new WorkspaceButton(new WorkspaceMenu(service));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\WorkspaceButtonTest.java:58:        FxAssert.verifyThat("#workspaceMenu", NodeMatchers.isVisible());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\VerticalSidebarUITest.java:28:import org.pdfsam.service.ui.RecentWorkspacesService;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\VerticalSidebarUITest.java:158:                PreferenceContentItem preferenceItem, AboutContentItem aboutItem, WorkspaceButton workspaceButton,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\VerticalSidebarUITest.java:160:            return new VerticalSidebar(homeItem, logButton, newsButton, preferenceItem, aboutItem, workspaceButton,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\VerticalSidebarUITest.java:180:        public RecentWorkspacesService service() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\VerticalSidebarUITest.java:181:            RecentWorkspacesService service = mock(RecentWorkspacesService.class);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\sidebar\VerticalSidebarUITest.java:182:            when(service.getRecentlyUsedWorkspaces()).thenReturn(List.of("Chuck", "Norris"));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\test\java\org\pdfsam\core\support\XmlUtilsTest.java:48:        domFactory.setNamespaceAware(true);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\dialog\OpenWithDialogTest.java:35:import org.pdfsam.model.ui.workspace.LoadWorkspaceResponse;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\dialog\OpenWithDialogTest.java:78:        eventStudio().broadcast(new LoadWorkspaceResponse(folder.toFile(), Map.of()), tool.id());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\dialog\OpenWithDialogTest.java:90:        Listener<LoadWorkspaceResponse> workspaceListener = mock(Listener.class);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\dialog\OpenWithDialogTest.java:91:        eventStudio().add(LoadWorkspaceResponse.class, workspaceListener, tool.id());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\dialog\OpenWithDialogTest.java:92:        verify(workspaceListener, never()).onEvent(any());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\te...
+    
+    ---
+    ... [CONTENT TRUNCATED] ...
+    ---
+    
+    ...);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:101:        eventStudio().broadcast(new WorkspaceLoadedEvent(workspace.toFile()));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:102:        assertTrue(robot.clickOn(".button").clickOn("#workspaceMenu").moveTo("#loadWorkspace").moveTo("#saveWorkspace")
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:103:                .clickOn("#recentWorkspace").lookup("Michael").tryQuery().isPresent());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:104:        robot.clickOn(".button").clickOn("#workspaceMenu").moveTo("#loadWorkspace").moveTo("#saveWorkspace")
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:105:                .clickOn("#clearWorkspaces");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:106:        assertFalse(robot.clickOn(".button").clickOn("#workspaceMenu").moveTo("#loadWorkspace").moveTo("#saveWorkspace")
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\WorkspaceMenuTest.java:107:                .clickOn("#recentWorkspace").lookup("Michael").tryQuery().isPresent());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\MenuConfig.java:19:package org.pdfsam.gui.components.content.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\MenuConfig.java:22:import org.pdfsam.service.ui.RecentWorkspacesService;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\MenuConfig.java:41:    public RecentWorkspacesService service() {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\MenuConfig.java:42:        RecentWorkspacesService service = mock(RecentWorkspacesService.class);
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\workspace\MenuConfig.java:43:        when(service.getRecentlyUsedWorkspaces()).thenReturn(List.of("Chuck", "Norris"));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\test\java\org\pdfsam\core\context\StringPersistentPropertyTest.java:73:        assertEquals("", StringPersistentProperty.WORKSPACE_PATH.defaultSupplier().get());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\test\java\org\pdfsam\core\context\BooleanPersistentPropertyTest.java:83:        assertFalse(BooleanPersistentProperty.SAVE_WORKSPACE_ON_EXIT.defaultSupplier().get());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-core\src\test\java\org\pdfsam\core\context\BooleanPersistentPropertyTest.java:84:        assertFalse(BooleanPersistentProperty.SAVE_PWD_IN_WORKSPACE.defaultSupplier().get());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\preference\PreferencePaneTest.java:62:        app().persistentSettings().set(StringPersistentProperty.WORKSPACE_PATH, "/my/path.xml");
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-gui\src\test\java\org\pdfsam\gui\components\content\preference\PreferencePaneTest.java:95:                ((PreferenceBrowsableFileField) victim.lookup("#workspace")).getTextField().getText());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:19:package org.pdfsam.model.ui.workspace;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:34:public class WorkspaceTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:44:        assertTrue(new Workspace(data, null).containsAllIgnoreEmpty(unorderedCopy));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:56:        assertFalse(new Workspace(data, null).containsAllIgnoreEmpty(bazData));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:68:        assertFalse(new Workspace(data, null).containsAllIgnoreEmpty(diffData));
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-model\src\test\java\org\pdfsam\model\ui\workspace\WorkspaceTest.java:80:        assertFalse(new Workspace(data, null).containsAllIgnoreEmpty(diffData));
+0:20 SEARCH searching: Glob: 'pdfsam-tools/pdfsam-alternate-mix/**/*.java' in .
+    Found 8 file(s) matching "pdfsam-tools/pdfsam-alternate-mix/**/*.java" within D:\a\_temp\run-work\pdfsam\pdfsam, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\TestCycles.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\test\java\org\pdfsam\tools\alternatemix\AlternateMixParametersBuilderTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixToolPanel.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixTool.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\org\pdfsam\tools\alternatemix\AlternateMixParametersBuilder.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-alternate-mix\src\main\java\module-info.java
+0:23 READ reading pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 30 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.alternatemix;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PaceColumn;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.pdfsam.ui.components.selection.multiple.ReverseColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectedPagesColumn;
+    import org.pdfsam.ui.components.selection.multiple.SelectionTableRowData;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMixInput;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.defaultIfBlank;
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    public class AlternateMixSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<AlternateMixParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(AlternateMixSelectionPane.class);
+    
+        public AlternateMixSelectionPane(String ownerModule) {
+            super(ownerModule, true, true, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, new PageRangesColumn(
+                            i18n().tr("Double click to set pages you want to mix (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    new SelectedPagesColumn(), new PaceColumn(), new ReverseColumn(), LongColumn.LAST_MODIFIED);
+            this.showTotalPagesLabel();
+        }
+    
+        @Override
+0:32 READ reading pdfsam-tools/pdfsam-alternate-mix/src/test/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPaneTest.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 31 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.alternatemix;
+    
+    import org.junit.jupiter.api.BeforeEach;
+    import org.junit.jupiter.api.Test;
+    import org.junit.jupiter.api.extension.ExtendWith;
+    import org.junit.jupiter.api.extension.RegisterExtension;
+    import org.junit.jupiter.api.io.TempDir;
+    import org.mockito.ArgumentCaptor;
+    import org.pdfsam.model.pdf.PdfDocumentDescriptor;
+    import org.pdfsam.model.pdf.PdfLoadRequest;
+    import org.pdfsam.test.ClearEventStudioExtension;
+    import org.pdfsam.test.JavaFxThreadInitializeExtension;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.sejda.model.input.PdfMixInput;
+    
+    import java.io.File;
+    import java.nio.file.Files;
+    import java.nio.file.Path;
+    import java.util.function.Consumer;
+    
+    import static org.assertj.core.api.Assertions.assertThat;
+    import static org.junit.jupiter.api.Assertions.assertEquals;
+    import static org.junit.jupiter.api.Assertions.assertTrue;
+    import static org.mockito.ArgumentMatchers.any;
+    import static org.mockito.ArgumentMatchers.anyString;
+    import static org.mockito.ArgumentMatchers.eq;
+    import static org.mockito.Mockito.doThrow;
+    import static org.mockito.Mockito.mock;
+    import static org.mockito.Mockito.never;
+    import static org.mockito.Mockito.verify;
+    import static org.mockito.Mockito.when;
+    import static org.pdfsam.eventstudio.StaticStudio.eventStudio;
+    
+    /**
+     * @author Andrea Vacondio
+     */
+    @ExtendWith(JavaFxThreadInitializeExtension.class)
+    public class AlternateMixSelectionPaneTest {
+        private static final String TOOL = "TOOL";
+    
+        @RegisterExtension
+        static ClearEventStudioExtension staticExtension = new ClearEventStudioExtension(TOOL);
+0:32 SEARCH searching: Grep: 'class PaceColumn' in pdfsam-ui-components (filter: '**/*.java')
+    Found 2 matches for pattern "class PaceColumn" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components" (filter: "**/*.java"):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\test\java\org\pdfsam\ui\components\selection\multiple\PaceColumnTest.java:33:public class PaceColumnTest {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\PaceColumn.java:37:public class PaceColumn implements SelectionTableColumn<String> {
+0:34 WARN stopped by you

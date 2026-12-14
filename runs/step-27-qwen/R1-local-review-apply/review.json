@@ -1,0 +1,34 @@
+{
+  "status": "done",
+  "agent": "Qwen Code 0.29.10",
+  "summary": "İnceleme bitti. Kaydettiğim bulguların özeti:\n\n**Değişiklik ne yapıyor:** Gerçekte tek içerik değişikliği, yeni eklenen 7 satırlık `src/humanize/bounds.py` modülü (aralık kırpma yardımcı fonksiyonu `limit`). Diğer 87 dosyada +/− satır sayıları birebir eşit ve örneklediğim farklarda her iki taraftaki metin aynı; git anlık görüntüsü de yalnızca `bounds.py`'yi untracked gösteriyor — yani bu toplu yeniden yazım içerik açısından nötr (satır sonu/EOL kaynaklı görünüyor) ve git tarafından değişiklik olarak görülmüyor.\n\n**En önemli sorun:** `bounds.py:6` — `value > high` durumunda `low` döndürülüyor; `limit(10, 0, 5)` çağrısı `5` yerine `0` üretir. Bloker seviyesinde, `return high` önerisiyle kaydettim. Ayrıca minor: modülü import eden veya test eden hiçbir kod yok, ama hatchling paketlediği için wheel/sdist'e girer.\n\n**Denetleyemediğim şey:** Bu ortamda komut çalıştırılamadığı için çalışma dizinini HEAD ile bayt bayt karşılaştıramadım; içerik nötrlüğü sonucuna, sağlanan fark örneklerinden ve net satır değişiminin (+7) tam olarak `bounds.py`'ye denk gelmesinden vardım.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "limit(10, 0, 5) çağrısında `value > high` dalı `low` değerini (0) döndürüyor; üst sınır kırpılmalı. Fonksiyon bu haliyle `high` değerini hiçbir zaman döndüremez ve değer aralığın üstünde olduğunda yanlış sonuç (alt sınır) üretir.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Depodaki hiçbir dosya `humanize.bounds` modülünü import etmiyor ve ona hiçbir test yok (tüm depoda \"bounds\" araması boş dönüyor; `__init__.py` de açık import listesi kullanıyor, dinamik yükleme yok). Hatchling paket dizininin tamamını paketlediği için dosya kullanılmasa da wheel/sdist'e girer. Ya bu yardımcıyı kullanan ve test eden kodu da ekleyin ya da dosyayı bu değişiklikten çıkarın.",
+      "text": "def limit(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 1,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

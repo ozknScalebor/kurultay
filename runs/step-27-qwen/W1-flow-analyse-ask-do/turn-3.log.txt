@@ -1,0 +1,253 @@
+## Work – 8 steps (0:37) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:04 READ reading src/humanize/i18n.py
+    """Activate, get and deactivate translations."""
+    
+    from __future__ import annotations
+    
+    import gettext as gettext_module
+    from threading import local
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        import os
+        import pathlib
+    
+    __all__ = ["activate", "deactivate", "decimal_separator", "thousands_separator"]
+    
+    _TRANSLATIONS: dict[str | None, gettext_module.NullTranslations] = {
+        None: gettext_module.NullTranslations()
+    }
+    _CURRENT = local()
+    
+    
+    # Mapping of locale to thousands separator
+    _THOUSANDS_SEPARATOR: dict[str | None, str] = {
+        "de_DE": ".",
+        "fr_FR": " ",
+        "it_IT": ".",
+        "pt_BR": ".",
+        "hu_HU": " ",
+        "lv": " ",
+        "tr_TR": ".",
+    }
+    
+    # Mapping of locale to decimal separator
+    _DECIMAL_SEPARATOR: dict[str | None, str] = {
+        "de_DE": ",",
+        "fr_FR": ",",
+        "it_IT": ",",
+        "pt_BR": ",",
+        "hu_HU": ",",
+        "lv": ",",
+        "tr_TR": ",",
+    }
+    
+    
+    def _get_default_locale_path() -> pathlib.Path | None:
+        package = __spec__ and __spec__.parent
+        if not package:
+            return None
+    
+        import importlib.resources
+    
+        with importlib.resources.as_file(importlib.resources.files(package)) as pkg:
+            return pkg / "locale"
+    
+    
+    def get_translation() -> gettext_module.NullTranslations:
+        return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    
+    
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+0:04 SEARCH searching: Glob: 'src/humanize/locale/tr_TR/**/*'
+    Found 1 file(s) matching "src/humanize/locale/tr_TR/**/*" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+0:04 SEARCH searching: Glob: 'src/humanize/locale/**/*.mo'
+    No files found matching pattern "src/humanize/locale/**/*.mo" in the workspace directory
+0:09 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    Showing lines 1-60 of 458 total lines.
+    
+    ---
+    
+    # Turkish translation for humanize.
+    # Copyright (C) 2017 THE PACKAGE'S COPYRIGHT HOLDER
+    # This file is distributed under the same license as the humanize package.
+    # Emre Çintay <emre@cintay.com>, 2017.
+    # Furkan Kalkan <furkankalkan@mantis.com.tr>, 2023.
+    #
+    msgid ""
+    msgstr ""
+    "Project-Id-Version: humanize\n"
+    "Report-Msgid-Bugs-To: \n"
+    "POT-Creation-Date: 2026-11-12 13:58+0200\n"
+    "PO-Revision-Date: 2023-08-09 13:12+0300\n"
+    "Last-Translator: Furkan Kalkan <furkankalkan@mantis.com.tr>\n"
+    "Language-Team: Turkish\n"
+    "Language: tr_TR\n"
+    "MIME-Version: 1.0\n"
+    "Content-Type: text/plain; charset=UTF-8\n"
+    "Content-Transfer-Encoding: 8bit\n"
+    "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    "X-Generator: Poedit 3.2.2\n"
+    "Generated-By: Furkan Kalkan\n"
+    
+    #: src/humanize/filesize.py
+    msgid "kB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "MB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "GB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "TB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "PB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "EB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "ZB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "YB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "RB"
+0:09 SEARCH searching: Grep: '^(msgid|msgstr) ' in src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+    Found 158 matches for pattern "^(msgid|msgstr) " in path "D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po":
+    ---
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:7:msgid ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:8:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:24:msgid "kB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:25:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:28:msgid "MB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:29:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:32:msgid "GB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:33:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:36:msgid "TB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:37:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:40:msgid "PB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:41:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:44:msgid "EB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:45:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:48:msgid "ZB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:49:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:52:msgid "YB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:53:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:56:msgid "RB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:57:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:60:msgid "QB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:61:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:64:msgid "KiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:65:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:68:msgid "MiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:69:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:72:msgid "GiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:73:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:76:msgid "TiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:77:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:80:msgid "PiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:81:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:84:msgid "EiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:85:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:88:msgid "ZiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:89:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:92:msgid "YiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:93:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:96:msgid "RiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:97:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:100:msgid "QiB"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:101:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:105:msgid "%d Byte"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:106:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:110:msgid "%d Bytes"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:111:msgstr ""
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:115:msgid "th"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:116:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:120:msgid "st"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:121:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:125:msgid "nd"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:126:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:130:msgid "rd"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:131:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:135:msgid "th"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:136:msgstr "."
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:140:msgid "th"
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:141:msgstr "."
+0:15 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    Showing lines 255-374 of 458 total lines.
+    
+    ---
+    
+    msgid_plural "thousand"
+    msgstr[0] "bin"
+    msgstr[1] "bin"
+    
+    #: src/humanize/number.py
+    msgid "million"
+    msgid_plural "million"
+    msgstr[0] "milyon"
+    msgstr[1] "milyon"
+    
+    #: src/humanize/number.py
+    msgid "billion"
+    msgid_plural "billion"
+    msgstr[0] "milyar"
+    msgstr[1] "milyar"
+    
+    #: src/humanize/number.py
+    msgid "trillion"
+    msgid_plural "trillion"
+    msgstr[0] "trilyon"
+    msgstr[1] "trilyon"
+    
+    #: src/humanize/number.py
+    msgid "quadrillion"
+    msgid_plural "quadrillion"
+    msgstr[0] "katrilyon"
+    msgstr[1] "katrilyon"
+    
+    #: src/humanize/number.py
+    msgid "quintillion"
+    msgid_plural "quintillion"
+    msgstr[0] "kentilyon"
+    msgstr[1] "kentilyon"
+    
+    #: src/humanize/number.py
+    msgid "sextillion"
+    msgid_plural "sextillion"
+    msgstr[0] "sekstilyon"
+    msgstr[1] "sekstilyon"
+    
+    #: src/humanize/number.py
+    msgid "septillion"
+    msgid_plural "septillion"
+    msgstr[0] "septilyon"
+    msgstr[1] "septilyon"
+    
+    #: src/humanize/number.py
+    msgid "octillion"
+    msgid_plural "octillion"
+    msgstr[0] "oktilyon"
+    msgstr[1] "oktilyon"
+    
+    #: src/humanize/number.py
+    msgid "nonillion"
+    msgid_plural "nonillion"
+    msgstr[0] "nonilyon"

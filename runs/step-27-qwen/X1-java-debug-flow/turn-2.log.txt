@@ -1,0 +1,90 @@
+## Work – 12 steps (0:58) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:30 WAIT still working
+0:33 EDIT editing tmp-demo2/Demo2.java
+    --- a/tmp-demo2/Demo2.java
+    +++ b/tmp-demo2/Demo2.java
+    @@ -1,0 +1,16 @@
+    +import siparis.Siparis;
+    +import siparis.Urun;
+    +
+    +public class Demo2 {
+    +    public static void main(String[] args) {
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +
+    +        System.out.println("[1] mevcut kod, 3 x 19.90 TL, %15 indirim:");
+    +        System.out.print(new Siparis().ekle(kitap, 3, 15).ozet());
+    +        System.out.println();
+    +
+    +        double dogru = 19.90 * 3 * (1 - 15 / 100.0);
+    +        System.out.println("[2] int bolmesi duzeltilmis (double) ham deger : " + dogru);
+    +        System.out.println("[2] ayni deger Siparis.toplam() yuvarlamasiyla: " + (Math.round(dogru * 100) / 100.0));
+    +    }
+    +}
+0:38 RUN running `javac -encoding UTF-8 -d tmp-demo2\out src\siparis\*.java tmp-demo2\Demo2.java && java -cp tmp-demo2\out Demo2`
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): [1] mevcut kod, 3 x 19.90 TL, %15 indirim:
+    Kitap        x3      59.70 TL
+    Toplam               59.70 TL
+    [2] int bolmesi duzeltilmis (double) ham deger : 50.745
+    [2] ayni deger Siparis.toplam() yuvarlamasiyla: 50.75
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5164
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:38 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/siparis-discount-total-bug.md
+    ---
+    name: Siparis discount total bug diagnosis
+    description: Order-total bug root-caused to integer division in Kalem.tutar() so discounts 1-99% are no-ops; user asked for analysis only, fix still pending as of 2026-12-14.
+    type: project
+    category: task_summary
+    keywords:
+      - "integer division Kalem.tutar"
+      - "indirimli toplam hatası"
+      - "discount no-op 1-99 percent"
+      - "SiparisTest no discount tests"
+    usage_scenarios:
+      - "Applying the pending discount fix in Kalem.java"
+      - "Adding discount coverage to SiparisTest"
+      - "Customer complaints about order totals"
+    ---
+    
+    On 2026-12-14 the user reported that customers say order totals are sometimes wrong, especially on discounted products, and asked for a code review with no changes yet ("Henüz hiçbir şeyi değiştirme"). Diagnosis completed, verified by a temporary demo run:
+    
+    - Root cause: in src/siparis/Kalem.java, tutar() computes `brut * (1 - indirimYuzde / 100)`. Since indirimYuzde is an int, `indirimYuzde / 100` is integer division, so any discount of 1-99% evaluates to 0 and the line is charged at full price. Only a 100% discount works.
+    - test/siparis/SiparisTest.java contains no test that uses a discount, so this bug passes the test suite; discount tests should be added together with the fix.
+    - No code changes were made; the fix awaits the user's go-ahead.
+    
+    **Why:** Customers reported wrong totals on discounted items; the user wanted the cause identified before any modification.
+    
+    **How to apply:** If the user later asks to proceed, fix the int division in Kalem.tutar() and add discount tests to SiparisTest; until then, do not change project code for this issue.
+    
+0:38 WAIT the agent asks: The agent wants to run: javac -encoding UTF-8 -d tmp-demo2\out src\siparis\*.java tmp-demo2\Demo2.java && java -cp tmp-demo2\out Demo2 [in D:\a\_temp\run-work\java-siparis\java-siparis] (Compile and run book discount demo)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:38 CHANGE you answered: Allow
+    The agent wants to run: javac -encoding UTF-8 -d tmp-demo2\out src\siparis\*.java tmp-demo2\Demo2.java && java -cp tmp-demo2\out Demo2 [in D:\a\_temp\run-work\java-siparis\java-siparis] (Compile and run book discount demo)
+0:49 RUN running `rmdir /s /q tmp-demo2`
+    Directory: D:\a\_temp\run-work\java-siparis\java-siparis
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 9828
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:50 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/siparis-discount-total-bug.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/siparis-discount-total-bug.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/siparis-discount-total-bug.md
+    @@ -21,0 +21,1 @@
+    +- Confirmed repro reported by the user: Kitap 19.90 TL x 3 with a 15% line discount shows 59.70 TL (full price) instead of the expected 50.75 TL; a corrected implementation reproduces 59.70 * 0.85 = 50.745 -> 50.75 for this case. Nondiscounted orders are correct, consistent with the 1-99% blind spot. This case is a ready-made regression test.
+0:50 WAIT the agent asks: The agent wants to run: rmdir /s /q tmp-demo2 [in D:\a\_temp\run-work\java-siparis\java-siparis] (Remove temporary demo folder)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: rmdir /s /q tmp-demo2 [in D:\a\_temp\run-work\java-siparis\java-siparis] (Remove temporary demo folder)

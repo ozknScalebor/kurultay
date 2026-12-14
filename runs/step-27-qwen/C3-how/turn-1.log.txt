@@ -1,0 +1,137 @@
+## Work – 7 steps (0:23) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting Qwen Code
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:06 SEARCH searching: Glob: '**/textbox*'
+    Found 3 file(s) matching "**/textbox*" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\nanogui\nanogui\src\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\python\textbox.cpp
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\textbox.h
+0:06 SEARCH searching: Grep: 'class TextBox' in include (filter: '*.h')
+    Found 2 matches for pattern "class TextBox" in path "include" (filter: "*.h"):
+    ---
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\common.h:393:class TextBox;
+    D:\a\_temp\run-work\nanogui\nanogui\include\nanogui\textbox.h:25: * \class TextBox textbox.h nanogui/textbox.h
+0:07 READ reading include/nanogui/textbox.h
+    /*
+        nanogui/textbox.h -- Fancy text box with builtin regular
+        expression-based validation
+    
+        The text box widget was contributed by Christian Schueller.
+    
+        NanoGUI was developed by Wenzel Jakob <wenzel.jakob@epfl.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    /** \file */
+    
+    #pragma once
+    
+    #include <nanogui/widget.h>
+    #include <cstdio>
+    #include <sstream>
+    
+    NAMESPACE_BEGIN(nanogui)
+    
+    /**
+     * \class TextBox textbox.h nanogui/textbox.h
+     *
+     * \brief Fancy text box with builtin regular expression-based validation.
+     *
+     * \remark
+     *     This class overrides \ref nanogui::Widget::mIconExtraScale to be ``0.8f``,
+     *     which affects all subclasses of this Widget.  Subclasses must explicitly
+     *     set a different value if needed (e.g., in their constructor).
+     */
+    class NANOGUI_EXPORT TextBox : public Widget {
+    public:
+        /// How to align the text in the text box.
+        enum class Alignment {
+            Left,
+            Center,
+            Right
+        };
+    
+        TextBox(Widget *parent, const std::string &value = "Untitled");
+    
+        bool editable() const { return mEditable; }
+        void setEditable(bool editable);
+    
+        bool spinnable() const { return mSpinnable; }
+        void setSpinnable(bool spinnable) { mSpinnable = spinnable; }
+    
+        const std::string &value() const { return mValue; }
+        void setValue(const std::string &value) { mValue = value; }
+    
+        const std::string &defaultValue() const { return mDefaultValue; }
+        void setDefaultValue(const std::string &defaultValue) { mDefaultValue = defaultValue; }
+    
+        Alignment alignment() const { return mAlignment; }
+        void setAlignment(Alignment align) { mAlignment = align; }
+    
+        const std::string &units() const { return mUnits; }
+0:08 READ reading src/textbox.cpp
+    /*
+        src/textbox.cpp -- Fancy text box with builtin regular
+        expression-based validation
+    
+        The text box widget was contributed by Christian Schueller.
+    
+        NanoGUI was developed by Wenzel Jakob <wenzel.jakob@epfl.ch>.
+        The widget drawing code is based on the NanoVG demo application
+        by Mikko Mononen.
+    
+        All rights reserved. Use of this source code is governed by a
+        BSD-style license that can be found in the LICENSE.txt file.
+    */
+    
+    #include <nanogui/window.h>
+    #include <nanogui/screen.h>
+    #include <nanogui/textbox.h>
+    #include <nanogui/opengl.h>
+    #include <nanogui/theme.h>
+    #include <nanogui/serializer/core.h>
+    #include <regex>
+    #include <iostream>
+    
+    NAMESPACE_BEGIN(nanogui)
+    
+    TextBox::TextBox(Widget *parent,const std::string &value)
+        : Widget(parent),
+          mEditable(false),
+          mSpinnable(false),
+          mCommitted(true),
+          mValue(value),
+          mDefaultValue(""),
+          mAlignment(Alignment::Center),
+          mUnits(""),
+          mFormat(""),
+          mUnitsImage(-1),
+          mValidFormat(true),
+          mValueTemp(value),
+          mCursorPos(-1),
+          mSelectionPos(-1),
+          mMousePos(Vector2i(-1,-1)),
+          mMouseDownPos(Vector2i(-1,-1)),
+          mMouseDragPos(Vector2i(-1,-1)),
+          mMouseDownModifier(0),
+          mTextOffset(0),
+          mLastClick(0) {
+        if (mTheme) mFontSize = mTheme->mTextBoxFontSize;
+        mIconExtraScale = 0.8f;// widget override
+    }
+    
+    void TextBox::setEditable(bool editable) {
+        mEditable = editable;
+        setCursor(editable ? Cursor::IBeam : Cursor::Arrow);
+    }
+    
+    void TextBox::setTheme(Theme *theme) {
+        Widget::setTheme(theme);
+        if (mTheme)
+            mFontSize = mTheme->mTextBoxFontSize;
+    }

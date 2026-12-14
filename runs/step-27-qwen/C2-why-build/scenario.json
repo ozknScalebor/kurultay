@@ -1,0 +1,69 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail?",
+  "agent": "qwen",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-14T21:59:26.463Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-14T21-59-26-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 237742,
+        "requests": 8
+      },
+      "hasAnswer": true,
+      "events": 18,
+      "seconds": 76.236
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8161,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12165,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 24195,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 26206,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 46259,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 48273,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 54300,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 56314,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "seconds": 76.377
+}
