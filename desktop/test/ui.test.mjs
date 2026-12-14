@@ -480,18 +480,18 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.locator('.side a.q', { hasText: /^Agents$/ }).click();
   await w.getByRole('heading', { name: 'Settings · Agents' }).waitFor();
   const rows = w.getByRole('list', { name: 'Bundled agents' }).getByRole('listitem');
-  await rows.nth(3).waitFor();
-  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
+  await rows.nth(1).waitFor();
+  assert.deepEqual(await rows.locator('b').allTextContents(), ['OpenCode', 'Qwen Code']);
   // which agent does what is said once, by the choices under it – not again as chips in the list
   assert.equal(await w.locator('.agentrow .chip').count(), 0);
   // Check starts the agent and stops it again
-  await w.getByRole('button', { name: 'Check Goose' }).click();
-  await w.locator('.agentrow[data-agent="goose"] .agentstate.c-ok', { hasText: /^✓ works · 1\.0\.0 · \d+\.\d s$/ }).waitFor({ timeout: 30_000 });
+  await w.getByRole('button', { name: 'Check Qwen Code' }).click();
+  await w.locator('.agentrow[data-agent="qwen"] .agentstate.c-ok', { hasText: /^✓ works · 1\.0\.0 · \d+\.\d s$/ }).waitFor({ timeout: 30_000 });
   // every choice has its ⓘ with the values and the file
   for (const label of ['Project sessions', 'Jira issues', 'Reviews', 'Model of the Jira work', 'Ask before']) assert.equal(await w.locator(`button.info[data-about="${label}"]`).count(), 1, label);
   // the explanation shows when the pointer is on the setting's name (its i shows only then)
   await w.locator('.setrow[data-path="agents.jira"] label').hover();
-  assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*goose – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
+  assert.match(await tip.innerText(), /asks nothing[\s\S]*opencode – [\s\S]*qwen – [\s\S]*Default: OpenCode[\s\S]*settings\.json: agents\.jira/);
   const iOf = () => w.locator('.setrow[data-path="agents.jira"] button.info').evaluate((b) => window.getComputedStyle(b).opacity);
   for (let i = 0; i < 40 && (await iOf()) !== '1'; i++) await w.waitForTimeout(25);
   assert.equal(await iOf(), '1');
@@ -501,8 +501,8 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // Agent Core: each agent's own settings, from its pinned version, in its own groups
   const coreCard = w.getByRole('region', { name: 'Agent Core' });
   const coreTabs = coreCard.getByRole('tablist', { name: 'Agent Core' });
-  await coreTabs.getByRole('tab').nth(3).waitFor();
-  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
+  await coreTabs.getByRole('tab').nth(1).waitFor();
+  assert.deepEqual(await coreTabs.getByRole('tab').allTextContents(), ['OpenCode', 'Qwen Code']);
   await coreCard.locator('.corerow[data-key="compaction.auto"]').waitFor({ state: 'attached' });
   assert.match(await coreCard.textContent(), /OpenCode 1\.19\.6/);
   await coreCard.locator('details.coregroup[data-group="compaction"] > summary').click();
@@ -532,16 +532,9 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await coreCard.getByLabel('Find a setting of Qwen Code', { exact: true }).fill('vim keybindings');
   await coreCard.locator('.corerow[data-key="general.vimMode"]').waitFor();
   assert.equal(await coreCard.locator('.corerow:not([hidden])').count(), 1);
-  for (const id of ['Goose', 'Cline']) {
-    await coreTabs.getByRole('tab', { name: id }).click();
-    await coreCard.getByLabel(`Find a setting of ${id}`, { exact: true }).waitFor();
-  }
-  await coreCard.locator('.corerow[data-key="thinking"]').waitFor({ state: 'attached' });
-  // Oh My Pi: hundreds of settings; the ones Kurultay decides (what it asks before) are not among them
-  await coreTabs.getByRole('tab', { name: 'Oh My Pi' }).click();
-  await coreCard.getByLabel('Find a setting of Oh My Pi', { exact: true }).waitFor();
+  // the ones Kurultay decides (what it asks before) are not among its settings
   assert.equal(await coreCard.locator('.corerow[data-key="tools.approvalMode"]').count(), 0);
-  await w.getByLabel('Jira issues', { exact: true }).selectOption('goose');
+  await w.getByLabel('Jira issues', { exact: true }).selectOption('qwen');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-all');
   await w.getByLabel('MCP servers', { exact: true }).fill('{"tracker": {"command": "node", "args": ["t.js"]}}');
   // Editor: the theme and the size of the work area's text
@@ -568,11 +561,11 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(s.jira.intervalMinutes, 7);
   assert.equal(s.jira.pollSeconds, 1);
   assert.equal(s.gitlab.pipelineFixRounds, 1);
-  assert.deepEqual([s.agents.jira, s.agents.session, s.agents.permissions], ['goose', 'opencode', 'ask-all']);
+  assert.deepEqual([s.agents.jira, s.agents.session, s.agents.permissions], ['qwen', 'opencode', 'ask-all']);
   assert.deepEqual(s.mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
   // the choice is kept
   await w.locator('.side a.q', { hasText: /^Agents$/ }).click();
-  assert.equal(await w.getByLabel('Jira issues', { exact: true }).inputValue(), 'goose');
+  assert.equal(await w.getByLabel('Jira issues', { exact: true }).inputValue(), 'qwen');
   await shot('05b-agents');
   assert.equal(s.ui.theme, 'light');
   assert.equal(s.llm.firstTokenTimeoutMs, 180000, 'an unchanged setting keeps its value');
@@ -1158,7 +1151,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
   // beside Run: the agent of this run, the one of the settings by default
   const jiraPick = w.getByLabel('Agent for this issue', { exact: true });
-  await jiraPick.locator('option').nth(3).waitFor({ state: 'attached' });
+  await jiraPick.locator('option').nth(1).waitFor({ state: 'attached' });
   assert.equal(await jiraPick.inputValue(), 'opencode');
   await w.getByRole('link', { name: '← Jira' }).click();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
@@ -1566,8 +1559,8 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.equal(await w.locator('.rvd').count(), 0);
   // the agent of the review: the one of the settings unless another is picked
   const mrPick = w.getByLabel('Agent for this review', { exact: true });
-  await mrPick.locator('option').nth(3).waitFor({ state: 'attached' });
-  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code', 'Goose', 'Cline', 'Oh My Pi']);
+  await mrPick.locator('option').nth(1).waitFor({ state: 'attached' });
+  assert.deepEqual(await mrPick.locator('option').allTextContents(), ['OpenCode', 'Qwen Code']);
   assert.equal(await mrPick.inputValue(), 'opencode');
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the review ends as a draft: the finding on its line, with the lines of the change and the suggestion
@@ -1783,15 +1776,15 @@ test('review, Local: a project open here – what is not committed, its findings
   await scope.getByLabel('What is not committed').check();
   // the agent of this review: the one of the settings, or another for this one
   const agentPick = w.getByLabel('Agent for this review', { exact: true });
-  await agentPick.locator('option').nth(3).waitFor({ state: 'attached' });
+  await agentPick.locator('option').nth(1).waitFor({ state: 'attached' });
   assert.equal(await agentPick.inputValue(), 'opencode');
-  await agentPick.selectOption('cline');
+  await agentPick.selectOption('qwen');
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the findings under their lines, the files of the change with both line numbers
   const f1 = w.locator('.lrf[data-finding="f1"]');
   await f1.waitFor({ timeout: 60_000 });
   await w.locator('.issuehead .pill', { hasText: 'Findings open' }).waitFor({ timeout: 60_000 });
-  await w.locator('[data-agent]', { hasText: /^Test agent \(Cline\) 1\.0\.0$/ }).waitFor();
+  await w.locator('[data-agent]', { hasText: /^Test agent \(Qwen Code\) 1\.0\.0$/ }).waitFor();
   const math = w.locator('details.lrfilebox[data-file="src/mathutil.js"]');
   assert.equal(await math.evaluate((e) => e.open), true);
   assert.equal(await math.locator('.lrdiff .dl.add + .lrnotes .lrf[data-finding="f1"]').count(), 1, 'the finding stands under its line');

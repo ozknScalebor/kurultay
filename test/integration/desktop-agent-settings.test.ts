@@ -27,8 +27,8 @@ describe('desktop: Settings › Agents', () => {
     return !s.running && s.turns.length ? s : undefined;
   }, 120_000, 'the end of the turn');
 
-  it('the session agent and "Ask before": Goose for sessions, every edit asked', async () => {
-    settings({ agents: { session: 'goose', permissions: 'ask-all' } });
+  it('the session agent and "Ask before": Qwen Code for sessions, every edit asked', async () => {
+    settings({ agents: { session: 'qwen', permissions: 'ask-all' } });
     const svc = kit.service();
     const root = kit.project(CLAMP_PROJECT);
     kit.script = ({ step }) => [write('notes.txt', 'x\n'), say('Written.')][step];
@@ -38,7 +38,7 @@ describe('desktop: Settings › Agents', () => {
     assert.match(JSON.stringify(ask.questions[0]), /notes\.txt/);
     await svc.call('sessions.reply', { id, answers: ['Allow'] });
     const s = await ended(svc, id);
-    assert.equal(s.agent?.id, 'goose');
+    assert.equal(s.agent?.id, 'qwen');
     assert.ok(existsSync(join(root, 'notes.txt')));
   });
 
@@ -65,12 +65,23 @@ describe('desktop: Settings › Agents', () => {
     assert.deepEqual(JSON.parse(readFileSync(log, 'utf8').trim()), { name: 'review_comment', arguments: { file: 'README.md', line: 1, body: 'from the session' } });
   });
 
+  it('an agent no longer in the package (Goose, Cline, Oh My Pi in 0.5.1) set in settings.json: its work goes to OpenCode', async () => {
+    settings({ agents: { session: 'goose', jira: 'cline', review: 'omp' } });
+    const svc = kit.service();
+    const list = (await svc.call('agents.list')) as { agents: Array<{ id: string; uses: string[] }> };
+    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['session', 'jira', 'review'], qwen: [] });
+    const root = kit.project(CLAMP_PROJECT);
+    kit.script = () => say('Here.');
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Hi' })) as { id: string };
+    assert.equal((await ended(svc, id)).agent?.id, 'opencode');
+  });
+
   it('the Agents tab: the list with what each is used for, Check, and Agent Core saved, shown and reset', async () => {
-    settings({ agents: { session: 'goose', jira: 'cline' } });
+    settings({ agents: { session: 'qwen', jira: 'qwen' } });
     const svc = kit.service();
     const list = (await svc.call('agents.list')) as { agents: Array<{ id: string; installed: boolean; uses: string[] }> };
-    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen', 'goose', 'cline', 'omp']);
-    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: [], goose: ['session'], cline: ['jira'], omp: [] });
+    assert.deepEqual(list.agents.map((a) => a.id), ['opencode', 'qwen']);
+    assert.deepEqual(Object.fromEntries(list.agents.map((a) => [a.id, a.uses])), { opencode: ['review'], qwen: ['session', 'jira'] });
     assert.ok(list.agents.every((a) => a.installed));
     // Check: the agent starts and answers the handshake; no model is asked
     const asked = kit.turns.length;
@@ -97,7 +108,7 @@ describe('desktop: Settings › Agents', () => {
   });
 
   it('two steps asked at the same time (an agent that runs tools in parallel): each is asked in turn, none is lost', async () => {
-    settings({ agents: { session: 'goose', permissions: 'ask-commands' } });
+    settings({ agents: { session: 'qwen', permissions: 'ask-commands' } });
     const svc = kit.service();
     const root = kit.project(CLAMP_PROJECT);
     const mk = (f: string) => `node -e "require('fs').writeFileSync('${f}','1')"`;

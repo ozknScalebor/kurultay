@@ -91,7 +91,7 @@ describe('agents: what a new session is told about the project (skills, rules, c
     assert.match(LANGUAGE_NOTE, /^## Language\nAnswer in the language the person writes in/);
     assert.match(ENCODING_NOTE, /Windows-1254[\s\S]*Kurultay puts the file's encoding and its letters back after each edit\. Never write letters you cannot see/);
     assert.match(agentGuidance(root, state, { includeUser: false, platform: 'darwin' }).text, /## This computer runs macOS\nCommands run in a Unix shell on macOS: the tools are the BSD ones/);
-    // Oh My Pi runs its commands in its own bash, with the Unix tools: not told they are missing
+    // an agent that runs its commands in its own bash, with the Unix tools: not told they are missing
     assert.match(agentGuidance(root, state, { includeUser: false, platform: 'win32', unixShell: true }).text, /## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in/);
     const win = agentGuidance(root, state, { includeUser: false, platform: 'win32' }).text;
     assert.match(win, /## This computer runs Windows\nCommands run on Windows: Unix tools such as tail/);

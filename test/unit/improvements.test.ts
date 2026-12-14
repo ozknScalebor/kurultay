@@ -245,7 +245,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
     // the agents find a project's build and test commands themselves: kept for special cases, off the screen
     for (const p of ['verify.build', 'verify.test']) assert.ok(!shown.includes(p), p);
     // the bundled agents: which one does what, OpenCode by default
-    for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen', 'goose', 'cline', 'omp']]);
+    for (const k of ['session', 'jira', 'review']) assert.deepEqual([SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.default, SETTINGS_CATALOG.find((d) => d.path === `agents.${k}`)!.options!.map((o) => o.value)], ['opencode', ['opencode', 'qwen']]);
     // nothing of Kurultay's own agent is offered any more
     for (const p of paths) assert.ok(!OBSOLETE_SETTINGS.some((o) => p === o || p.startsWith(`${o}.`)), `${p} belonged to Kurultay's own agent`);
   });
@@ -306,12 +306,13 @@ describe('settings: every setting in settings.json and on the screen', () => {
     assert.deepEqual(fromScreen(def('mcp.servers'), '{"tracker": {"command": "node", "args": ["t.js"]}}'), { value: { tracker: { command: 'node', args: ['t.js'] } } });
     assert.match((fromScreen(def('mcp.servers'), '{nope') as { error: string }).error, /not valid JSON/);
     assert.match((fromScreen(def('mcp.servers'), '[1]') as { error: string }).error, /JSON object/);
-    assert.match((fromScreen(def('agents.session'), 'openhands') as { error: string }).error, /one of opencode, qwen, goose, cline/);
+    assert.match((fromScreen(def('agents.session'), 'openhands') as { error: string }).error, /one of opencode, qwen\b/);
+    assert.ok('error' in (fromScreen(def('agents.session'), 'goose') as object), 'an agent no longer in the package is not offered');
     assert.equal(toScreen(def('agents.session'), 'openhands'), 'custom', 'a value the list does not have');
     assert.equal(toScreen(def('mcp.servers'), undefined), '{}');
-    const r = applyFields({}, { baseUrl: 'http://x/v1', jira: { intervalMinutes: 6 } }, { 'jira.intervalMinutes': 3, 'agents.session': 'goose', 'agents.permissions': 'custom', 'mcp.servers': '{bad', 'unknown.key': 1 });
+    const r = applyFields({}, { baseUrl: 'http://x/v1', jira: { intervalMinutes: 6 } }, { 'jira.intervalMinutes': 3, 'agents.session': 'qwen', 'agents.permissions': 'custom', 'mcp.servers': '{bad', 'unknown.key': 1 });
     assert.equal(getPath(r.settings, 'jira.intervalMinutes'), 3);
-    assert.equal(getPath(r.settings, 'agents.session'), 'goose');
+    assert.equal(getPath(r.settings, 'agents.session'), 'qwen');
     assert.equal(getPath(r.settings, 'agents.permissions'), 'ask-commands', 'custom: what the file has is kept');
     assert.deepEqual(getPath(r.settings, 'mcp.servers'), {}, 'a wrong value is not written');
     assert.equal(r.problems.length, 1);
@@ -330,13 +331,13 @@ describe('settings: every setting in settings.json and on the screen', () => {
       assert.deepEqual([f('jira.intervalMinutes').value, f('jira.intervalMinutes').from], [6, 'config.json']);
       assert.deepEqual([f('llm.idleTimeoutMs').value, f('llm.idleTimeoutMs').from], [90, 'settings.json']);
       assert.equal(f('agents.session').from, 'settings.json');
-      const r = saveSettings({ values: { 'jira.intervalMinutes': 2, 'gitlab.pipelineFixRounds': 0, 'jira.transition': 'In Review', 'agents.jira': 'cline' } });
+      const r = saveSettings({ values: { 'jira.intervalMinutes': 2, 'gitlab.pipelineFixRounds': 0, 'jira.transition': 'In Review', 'agents.jira': 'qwen' } });
       assert.deepEqual(r.problems, []);
       const s = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
-      assert.deepEqual([s.jira.intervalMinutes, s.gitlab.pipelineFixRounds, s.jira.transition, s.agents.jira], [2, 0, 'In Review', 'cline']);
+      assert.deepEqual([s.jira.intervalMinutes, s.gitlab.pipelineFixRounds, s.jira.transition, s.agents.jira], [2, 0, 'In Review', 'qwen']);
       assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).jira.intervalMinutes, undefined);
       const c = loadConfig(home).config as ReturnType<typeof loadConfig>['config'] & { agents?: Record<string, string> };
-      assert.deepEqual([c.jira?.intervalMinutes, c.gitlab?.pipelineFixRounds, c.jira?.transition, c.agents?.jira], [2, 0, 'In Review', 'cline']);
+      assert.deepEqual([c.jira?.intervalMinutes, c.gitlab?.pipelineFixRounds, c.jira?.transition, c.agents?.jira], [2, 0, 'In Review', 'qwen']);
     });
   });
 });

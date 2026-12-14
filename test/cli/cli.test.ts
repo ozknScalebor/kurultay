@@ -189,8 +189,8 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     const r = await cli(['run', 'What did I ask before?', '--continue'], root);
     assert.equal(r.code, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /You asked: Implement clamp/);
-    const g = await cli(['run', 'What did I ask before?', '--agent', 'goose'], root);
-    assert.match(g.stdout, /nothing\n[\s\S]*Test agent \(Goose\)/, 'another agent: a conversation of its own');
+    const g = await cli(['run', 'What did I ask before?', '--agent', 'qwen'], root);
+    assert.match(g.stdout, /nothing\n[\s\S]*Test agent \(Qwen Code\)/, 'another agent: a conversation of its own');
     const bad = await cli(['run', 'x', '--agent', 'openhands'], root);
     assert.equal(bad.code, 1);
     assert.match(bad.stderr + bad.stdout, /no such agent: openhands/);
