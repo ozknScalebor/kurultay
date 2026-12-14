@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.4
 
 - **A new look on OpenChamber's design.** One family of controls: buttons raised and fields set in (a hairline inside, a short shadow), 28 / 32 px high with 9 px corners; selects with the app's own chevron; the accent as a tint, not a fill; tabs and choices as one pill with the chosen part raised; five text sizes (12–20 px) and no shouting capitals; headings in the text colour; cards set off by tone, not lines; a quieter sidebar. The icons are one set (Lucide), in the same places.
 - **OpenChamber's colours.** The desktop app takes the colours of OpenChamber's default themes – warm ink in the dark, warm paper in the light, an orange accent (primary buttons, focus); the window's corner buttons follow them. The summary box of a review starts at the height of its text.
