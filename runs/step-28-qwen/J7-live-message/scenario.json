@@ -1,0 +1,76 @@
+{
+  "id": "J7-live-message",
+  "group": "java",
+  "title": "A message while the agent works",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "ExtractSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java"
+      ]
+    },
+    "messageNext": "Last modified"
+  },
+  "platform": "win32",
+  "started": "2026-12-15T01:26:32.881Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-15T01-26-32-1",
+      "text": "Extract aracının dosya tablosundan Size sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-15T01-26-32-fbd966-2026-12-15T01-26-32-1\\changes.diff",
+        "tokens": 191748,
+        "requests": 9
+      },
+      "hasAnswer": true,
+      "events": 31,
+      "seconds": 54.255
+    },
+    {
+      "n": 2,
+      "id": "2026-12-15T01-27-13-2",
+      "text": "Last modified sütununu da kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 2
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-15T01-26-32-fbd966-2026-12-15T01-27-13-2\\changes.diff",
+        "tokens": 105173,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 54.256
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8127,
+      "what": "message: Last modified sütununu da kaldır"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 54.346
+}

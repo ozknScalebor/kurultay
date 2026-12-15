@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`% (N + 1)` ile `head_` artık `N` değerini de alabiliyor, oysa `data_` tam N elemanlı (`std::array<double, N>`, geçerli indeksler 0..N-1). Ring dolduktan sonraki ilk `push`'ta 12. satırdaki `data_[head_] = v` dizinin dışına yazar: N=4 için 5. push'ta, N=1 için ikinci push'ta. Bu tanımsız davranıştır; tipik nesne yerleşiminde `data_[N]` tam `head_` üyesinin üzerine düşer, yazılan örnek kaybolur ve sonraki `push`/`last()` bozuk `head_` ile geçersiz indekse erişir. tests/test_ring.cpp'deki \"the oldest sample is pushed out\" senaryosu tam bu yolu koşuyor; test koşulursa düşmesi beklenir.",
+      "suggestion": "head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "**Kapanış:** Değişiklik, `push` içindeki indeks ilerletmesini `% N` yerine `% (N + 1)` yaparak \"daha hızlı indeks hesabı\" hedefliyor; ama tersine, hem yavaş bir değişiklik hem de doğru değil. `head_` böylece `N` değerini de alabildiğinden, ring dolduktan sonraki ilk push'ta (N=4 için 5. push) `data_[N]` yazılıyor ve `data_` yalnızca N elemanlı olduğu için bu dizi dışı yazmadır — blocker olarak kaydettim (src/ring.hpp:13). Çağıran tarafı da etkiliyor: `Filter` (Ring<8>) her örneklemede push yaptığından 9. örneklemede bu yola girer. Mevcut testin \"the oldest sample is pushed out\" senaryosu tam bu durumu kapsıyor; düzeltilmeden koşulursa düşmesi beklenir. Değişikliğin geri kalanı (`last()`, `average()`, `size()`/`full()`) bu sorundan bağımsız ve doğru. Testleri burada derleyip koşamadığım (yalnızca okuma yetkim olduğu için) davranış değerlendirmesini koddan ve test kapsamından çıkardım; modül dışında `Ring` kullanan başka birim görmedim.",
+  "posts": 0
+}

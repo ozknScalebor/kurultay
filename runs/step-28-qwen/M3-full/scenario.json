@@ -1,0 +1,70 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "agent": "qwen",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "win32",
+  "started": "2026-12-15T01:03:49.471Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 708.321,
+      "at": "2026-12-15T01:03:49.471Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 843,
+          "tokensPerSec": 154.1,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-15T01:04:34.068Z"
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 13760,
+          "tokensPerSec": 45.7,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 262144,
+          "notes": [
+            "context test 8192: HTTP 429 (moonshotai/kimi-k3.1-pro@nvidia): {\"status\":429,\"title\":\"Too Many Requests\"}",
+            "context test 8192 could not run – context 262144 from the model family's published window (set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-15T01:15:37.789Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 198,
+          "tokensPerSec": 152,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-15T01:05:27.061Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 708.321
+}

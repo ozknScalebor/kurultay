@@ -1,0 +1,43 @@
+{
+  "status": "done",
+  "agent": "Qwen Code 0.29.10",
+  "summary": "## Kapanış\n\nBu değişikliğin içeriği iki katmandan oluşuyor: 88 dosyanın 87'sinde her satırın aynı içerikle silinip yeniden eklenmesi (satır sonu normalizasyonu görünümünde) ve tek gerçek kod eklentisi olan yeni **src/humanize/bounds.py**. Asıl sorunlar bu yeni modülde:\n\n1. **Blocker** – `limit(150, 0, 100)` gibi `value > high` durumunda fonksiyon `high` yerine `low` döndürüyor; docstring ile çelişen, fonksiyonun tek amacını bozan bir hata (bounds.py:6).\n2. **Major** – Tiplenmemiş `def limit(value, low, high):` imzası, projenin `strict = true` mypy ayarı ve `tox -e mypy` lint kontrolü altında hata üretir (bounds.py:1).\n3. **Minor** – `limit` için test ya da doctest yok; taşma/kırpma davranışı hiçbir yerde doğrulanmıyor.\n\nGerisi sağlam görünüyor: `filesize.py`'daki yeni \"yuvarlama taşıma\" mantığını somut değerlerle izledim (999999→\"1.0 MB\", 999999999→\"1.0 GB\", QB doygunluğu, negatif girişler) ve `test_filesize.py`'daki yeni 999999/1024ⁿ−1 durumları bunu karşılıyor; `number.py` (intword carry düzeltmesi, fractional negatif karışık kesir, metric carry emme), `time.py` (tz-aware datetime işleme, precisedelta carry terfileri), `i18n.py`, `lists.py`, `__init__.py`, `tox.ini`, `test_benchmarks.py` ve `test_lists.py`'ı diskten okuyup mantık hatası bulamadım. `grep` ile doğruladım: `limit` için repoda hiçbir çağıran yok, dolayısıyla bug bugün kullanıcıya yansımıyor.\n\nKontrol edemediklerim: Komut çalıştırma yetkim olmadığından 87 dosyanın satır sonları dışında gerçekten içerik farkı taşımadığını bayt düzeyinde doğrulayamadım (diff'in iki tarafının da birebir aynı içerik göstermesinden ve çekirdek modülleri diskten okuyup doğrulamamdan hareketle satır sonu normalizasyonu sonucuna vardım); mypy/pytest'i da koşmadım — mypy bulgusu yapılandırmadan (`strict = true`, `mypy .`) kuruludur, koşulmuş bir çıktıdan değil.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`value > high` durumunda fonksiyon `high` yerine `low` döndürüyor; docstring'deki \"Return value limited to the range [low, high]\" sözünü ihlal ediyor. Örneğin `limit(150, 0, 100)` beklenen `100` yerine `0` döndürür.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "major",
+      "body": "Projede [tool.mypy] strict = true ve tox.ini'deki mypy ortamı (`mypy .`, lint iş akışı tox -e mypy ile koşuyor) tanımsız tip açıklaması olmayan fonksiyonları (disallow_untyped_defs) hata olarak işaretler. Depodaki diğer tüm fonksiyonlar tip açıklamalı; bu imza mypy kontrolünü düşürür.",
+      "text": "def limit(value, low, high):",
+      "suggestion": "def limit(value: float, low: float, high: float) -> float:"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/bounds.py",
+      "line": 7,
+      "severity": "minor",
+      "body": "Yeni `limit` fonksiyonu için hiçbir test (ve doctest) yok: üst sınıra taşma (`value > high`), alt sınıra kırpma ve aralık içi durumlar hiçbir şekilde doğrulanmıyor. Projenin pytest ayarı `--doctest-modules` ile kaynak doctestlerini de çalıştırıyor; `grep` ile depo genelinde arama yaptım, `limit` için çağıran ya da test yok.",
+      "text": "    return value"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 2,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "def limit(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

@@ -1,0 +1,132 @@
+## Work – 14 steps (2:48) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:30 WAIT still working
+1:50 READ reading src/siparis/Kalem.java
+    Wasted call — file src\siparis\Kalem.java unchanged since it was last read in this conversation. Refer to that earlier content instead. If you cannot retrieve it (e.g. after context compaction) or suspect the file was modified outside the read/edit tools, re-read with a different offset/limit.
+1:50 READ reading test/siparis/SiparisTest.java
+    Wasted call — file test\siparis\SiparisTest.java unchanged since it was last read in this conversation. Refer to that earlier content instead. If you cannot retrieve it (e.g. after context compaction) or suspect the file was modified outside the read/edit tools, re-read with a different offset/limit.
+2:11 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+2:13 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -22,0 +22,6 @@
+    +
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.745, new Kalem(kitap, 3, 15).tutar(), "a 3x19.90 line at 15% off");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "customer case: 3 books, 15% off");
+    +        esit(15.00, new Siparis().ekle(defter, 1, 50).toplam(), "a notebook at 50% off");
+    +        esit(0.00, new Siparis().ekle(defter, 1, 100).toplam(), "an item at 100% off");
+2:15 RUN running `javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest`
+    Directory: (root)
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   a 3x19.90 line at 15% off
+    ok   customer case: 3 books, 15% off
+    ok   a notebook at 50% off
+    ok   an item at 100% off
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 3216
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:15 WAIT the agent asks: The agent wants to run: javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest (Compile and run the test suite)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:17 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src\siparis\*.java test\siparis\*.java && java -cp out siparis.SiparisTest (Compile and run the test suite)
+2:24 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/discount-total-integer-division-bug.md
+    ---
+    name: Open bug: discount total wrong due to integer division
+    description: Diagnosed 2026-12-15 — Kalem.tutar() int division means discounts of 1-99% are never applied; confirmed by 3 × 19.90 TL @ 15% repro (shows 59.70 TL, expected 50.75 TL); fix not yet authorized
+    type: project
+    category: common_pitfall
+    keywords:
+      - "indirimli ürün toplam hatası"
+      - "integer division discount"
+      - "Kalem.tutar"
+      - "order summary total"
+      - "discount tests missing"
+      - "19,90 TL kitap repro"
+    usage_scenarios:
+      - "fixing discounted line totals"
+      - "adding discount coverage to tests"
+      - "investigating wrong order totals"
+    ---
+    
+    Confirmed open bug, diagnosed 2026-12-15, no code change applied yet. In `src/siparis/Kalem.java`, `tutar()` computes `brut * (1 - indirimYuzde / 100)`; `indirimYuzde` is an `int`, so integer division truncates the result to 0 for any discount of 1-99%. Partially discounted lines are charged at full price, so the total in the customer-facing summary (`Siparis.ozet`) is too high; only a 100% disco…
+    
+    Customer repro confirmed by the user on 2026-12-15: 3 × 19.90 TL book at 15% discount — expected 50.75 TL (59.70 × 0.85 = 50.745 → 50.75), summary shows 59.70 TL, the undiscounted amount. Non-discounted orders total correctly (`0 / 100 = 0`); verified too: 30.00 TL at 50% off returned 30.00 TL.
+    
+    **Why:** Customers reported totals in the order summary are sometimes wrong, especially for discounted products. `SiparisTest` covers only non-discounted orders, so the bug passes the suite (`all tests passed`) and survived in production.
+    
+    **How to apply:** The user deferred any change ("Henüz hiçbir şeyi değiştirme", reaffirmed same day); do not edit code until asked. When approved, the fix is a floating-point divisor and tests need discount scenarios — the 3 × 19.90 TL / 15% case above is a ready-made regression test. Secondary note: totals are held in `double` and rounded only in `Siparis.toplam()`, which can cause cent-level in…
+    
+2:36 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/discount-total-integer-division-bug.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/discount-total-integer-division-bug.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/project/discount-total-integer-division-bug.md
+    @@ -2,24 +2,26 @@
+    -name: Open bug: discount total wrong due to integer division
+    -description: Diagnosed 2026-12-15 — Kalem.tutar() int division means discounts of 1-99% are never applied; confirmed by 3 × 19.90 TL @ 15% repro (shows 59.70 TL, expected 50.75 TL); fix not yet authorized
+    -type: project
+    -category: common_pitfall
+    -keywords:
+    -  - "indirimli ürün toplam hatası"
+    -  - "integer division discount"
+    -  - "Kalem.tutar"
+    -  - "order summary total"
+    -  - "discount tests missing"
+    -  - "19,90 TL kitap repro"
+    -usage_scenarios:
+    -  - "fixing discounted line totals"
+    -  - "adding discount coverage to tests"
+    -  - "investigating wrong order totals"
+    ----
+    -
+    -Confirmed open bug, diagnosed 2026-12-15, no code change applied yet. In `src/siparis/Kalem.java`, `tutar()` computes `brut * (1 - indirimYuzde / 100)`; `indirimYuzde` is an `int`, so integer division truncates the result to 0 for any discount of 1-99%. Partially discounted lines are charged at full price, so the total in the customer-facing summary (`Siparis.ozet`) is too high; only a 100% disc…
+    -
+    -Customer repro confirmed by the user on 2026-12-15: 3 × 19.90 TL book at 15% discount — expected 50.75 TL (59.70 × 0.85 = 50.745 → 50.75), summary shows 59.70 TL, the undiscounted amount. Non-discounted orders total correctly (`0 / 100 = 0`); verified too: 30.00 TL at 50% off returned 30.00 TL.
+    -
+    -**Why:** Customers reported totals in the order summary are sometimes wrong, especially for discounted products. `SiparisTest` covers only non-discounted orders, so the bug passes the suite (`all tests passed`) and survived in production.
+    -
+    -**How to apply:** The user deferred any change ("Henüz hiçbir şeyi değiştirme", reaffirmed same day); do not edit code until asked. When approved, the fix is a floating-point divisor and tests need discount scenarios — the 3 × 19.90 TL / 15% case above is a ready-made regression test. Secondary note: totals are held in `double` and rounded only in `Siparis.toplam()`, which can cause cent-level i…
+    +name: Fixed bug: discount total wrong due to integer division
+    +description: Fixed 2026-12-15 — Kalem.tutar() int division skipped discounts of 1-99%; fixed with a 100.0 divisor plus regression tests; 3 × 19.90 TL @ 15% now totals 50.75 TL
+    +type: project
+    +category: common_pitfall
+    +keywords:
+    +  - "indirimli ürün toplam hatası"
+    +  - "integer division discount"
+    +  - "Kalem.tutar"
+    +  - "order summary total"
+    +  - "discount tests missing"
+    +  - "19,90 TL kitap repro"
+    +usage_scenarios:
+    +  - "reviewing money/rounding code in this project"
+    +  - "extending discount test coverage"
+    +  - "investigating future wrong order totals"
+    +---
+    +
+    +Bug diagnosed 2026-12-15 and fixed the same day after user approval. In `src/siparis/Kalem.java`, `tutar()` computed `brut * (1 - indirimYuzde / 100)`; `indirimYuzde` is an `int`, so integer division truncated the ratio to 0 for any discount of 1-99%, charging partially discounted lines at full price. Only a 100% discount computed correctly, and `SiparisTest` covered only non-discounted orders, …
+    +
+    +Customer repro: 3 × 19.90 TL book at 15% discount — expected 50.75 TL (59.70 × 0.85 = 50.745), summary showed 59.70 TL.
+    +
+    +Fix applied 2026-12-15: divisor changed to `indirimYuzde / 100.0` in `Kalem.tutar()`; regression tests added to `SiparisTest` (3 × 19.90 TL line at 15%, the customer case via `toplam()`, 50% and 100% discounts). Full suite passes; the customer case asserts 50.75 TL, matching the reported expectation.
+    +
+    +**Why:** `int / int` silently truncates; discounts vanished without any error, and the existing tests could not catch it.
+    +
+    +**How to apply:** Money is still held in `double` and rounded only in `Siparis.toplam()` (`Math.round`), which can cause cent-level inconsistencies — secondary, not addressed, mention only if a new cent-mismatch report arrives.
+2:36 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/java-siparis-14252acbb2/agents/qwen/qwen/projects/d--a--temp-run-work-java-siparis-java-siparis-14252acbb20b3e5f/memory/MEMORY.md
+    - [Fixed bug: discount total wrong due to integer division](project/discount-total-integer-division-bug.md) — Fixed 2026-12-15 — Kalem.tutar() int…
+2:48 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +6/-0

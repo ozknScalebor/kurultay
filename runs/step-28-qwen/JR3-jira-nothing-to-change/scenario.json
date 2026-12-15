@@ -1,0 +1,48 @@
+{
+  "id": "JR3-jira-nothing-to-change",
+  "group": "jira",
+  "title": "A Jira issue that asks for what the code already does: no merge request, a comment that says so",
+  "agent": "qwen",
+  "expect": {
+    "jira": {
+      "status": "no-change",
+      "comment": "değişiklik|gerek|zaten|already|no change|nothing|sorun"
+    },
+    "noChange": true
+  },
+  "platform": "win32",
+  "started": "2026-12-15T02:20:22.075Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-3",
+      "jira": true,
+      "text": "Sipariş toplamı kuruşa yuvarlanmalı\nSipariş toplamı (Siparis.toplam) iki ondalık basamağa, yani kuruşa yuvarlanmalı; 10,005 gibi ara değerler ekranda üç basamakla görünmemeli. Kod zaten böyleyse değişiklik yapmayın, durumu yazın.\n\n@kurultay{repo:file:///D:/a/_temp/run-work/JR3-jira-nothing-to-change-remote.git,target_branch:main}",
+      "result": {
+        "status": "no-change",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 15,
+      "seconds": 70.338
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 339,
+      "what": "Jira issue KUR-3: Sipariş toplamı kuruşa yuvarlanmalı"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "jira": {
+    "status": "no-change",
+    "branch": "kurultay/KUR-3-order-total-rounding",
+    "mrs": [],
+    "comments": [
+      "Kurultay checked this issue and found nothing to change:\nKUR-3 görevine bakıyorum: `Siparis.toplam`'ın kuruşa (iki ondalık basamak) yuvarlanıp yuvarlanmadığını kontrol edeceğim. Önce ilgili kaynak dosyaları okuyayım.\n\nDosyaları inceledim. Şimdi projenin yapılandırmasını ve README'yi de hızlıca kontrol edip ardından derleme/test çalıştıracağım.\n\nKaynak kodu durum: `Siparis.toplam()` zaten `Math.round(t * 100) / 100.0` ile kuruşa yuvarlıyor. Şimdi projenin derleme ve test komutlarını çalıştırıp, 10,005 gibi üç basamaklı ara değer için de küçük bir geçici kontrol yapacağım.\n\nDerleme ve mevcut testler geçti. Şimdi 10,005 gibi üç basamaklı ara değeri doğrulamak için geçici bir kontrol dosyası oluşturup çalıştıracağım (sonunda sileceğim).\n\nKontrol sonucu: 10,005'lik ara değer toplamda kuruşa yuvarlanıyor (`toplam = 10.0`, ×100 tam sayı) ve ekranda `10.00 TL` şeklinde iki basamakla görünüyor. Şimdi geçici kontrol dosyasını ve derleme çıktısını temizleyip projeyi olduğuna getiriyorum.\n\n## KUR-3 Sonuç: Değişiklik gerekmedi — kod zaten istenen davranışı yapıyor\n\n**Durum (issue'nun istediği gibi yazılı):** `Siparis.toplam` kuruşa yuvarlanıyor; kodda hiçbir değişiklik yapılmadı, commit atılmadı.\n\n**Kanıt:**\n- `src/siparis/Siparis.java` → `toplam()`: `return Math.round(t * 100) / 100.0;` — toplam, kalemler toplandıktan sonra kuruşa (iki ondalık basamağa) yuvarlanıyor. Dönen değer her zaman 100'ün tam katı bölü 100, yani üçüncü basamak taşımıyor.\n- `src/siparis/Siparis.java` → `ozet()`: hem satır tutarları hem toplam `%8.2f` ile formatlanıyor, e\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+    ],
+    "commits": []
+  },
+  "seconds": 70.678
+}

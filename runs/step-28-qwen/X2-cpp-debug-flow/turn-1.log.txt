@@ -1,0 +1,110 @@
+## Work – 9 steps (0:26) [done]
+0:00 INFO git: not a git repository – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting Qwen Code
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:03 RUN recording the project folder before the first turn (the next turns are quicker)
+0:07 READ reading src/filter.hpp
+    #pragma once
+    #include "ring.hpp"
+    
+    namespace olcum {
+    
+    // The moving average shown on the device's screen: the mean of the last 8 samples.
+    class Filter {
+     public:
+      double add(double sample) {
+        ring_.push(sample);
+        return ring_.average();
+      }
+    
+     private:
+      Ring<8> ring_;
+    };
+    
+    }  // namespace olcum
+    
+0:07 READ reading src/ring.hpp
+    #pragma once
+    #include <array>
+    #include <cstddef>
+    
+    namespace olcum {
+    
+    // The last N samples of a sensor: new ones push out the oldest.
+    template <std::size_t N>
+    class Ring {
+     public:
+      void push(double v) {
+        data_[head_] = v;
+        head_ = (head_ + 1) % N;
+        if (count_ < N) ++count_;
+      }
+    
+      std::size_t size() const { return count_; }
+      bool full() const { return count_ == N; }
+    
+      // The mean of the samples kept (0 when there are none).
+      double average() const {
+        if (count_ == 0) return 0.0;
+        double sum = 0.0;
+        for (std::size_t i = 0; i < count_; ++i) sum += data_[i];
+        return sum / N;
+      }
+    
+      // The newest sample.
+      double last() const { return data_[(head_ + N - 1) % N]; }
+    
+     private:
+      std::array<double, N> data_{};
+      std::size_t head_ = 0;
+      std::size_t count_ = 0;
+    };
+    
+    }  // namespace olcum
+    
+0:07 READ reading tests/test_ring.cpp
+    // Plain tests (no framework): build tests/test_ring.cpp with -Isrc and any C++17 compiler, then run it
+    #include <cmath>
+    #include <cstdio>
+    
+    #include "filter.hpp"
+    #include "ring.hpp"
+    
+    static int failed = 0;
+    
+    static void eq(double want, double got, const char* what) {
+      if (std::fabs(want - got) > 1e-9) {
+        std::printf("FAIL %s: expected %g, got %g\n", what, want, got);
+        ++failed;
+      } else {
+        std::printf("ok   %s\n", what);
+      }
+    }
+    
+    int main() {
+      olcum::Ring<4> r;
+      for (double v : {1.0, 2.0, 3.0, 4.0}) r.push(v);
+      eq(2.5, r.average(), "a full ring");
+      r.push(5.0);
+      eq(3.5, r.average(), "the oldest sample is pushed out");
+      eq(5.0, r.last(), "the newest sample");
+      olcum::Ring<4> empty;
+      eq(0.0, empty.average(), "an empty ring");
+      if (failed) {
+        std::printf("%d test(s) failed\n", failed);
+        return 1;
+      }
+      std::printf("all tests passed\n");
+      return 0;
+    }
+    
+0:07 READ reading README.md
+    # Ölçüm
+    
+    The sensor filter of a device: a ring of the last samples and their moving average (header-only C++17).
+    
+    Build and run the tests with any C++17 compiler (g++, clang++ or MSVC), for example:
+    
+        g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring
+        ./test_ring

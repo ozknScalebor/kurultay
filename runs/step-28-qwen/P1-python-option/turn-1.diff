@@ -1,0 +1,126 @@
+--- a/src/humanize/number.py
++++ b/src/humanize/number.py
+@@ -220,8 +220,24 @@
+     NS_("googol", "googol"),
+ )
+ 
++# Compact suffixes for ``intword(..., short=True)``, parallel to ``human_powers``
++# up to decillion; googol has no standard abbreviation and keeps its word.
++human_powers_short = (
++    "K",
++    "M",
++    "B",
++    "T",
++    "Qa",
++    "Qi",
++    "Sx",
++    "Sp",
++    "Oc",
++    "No",
++    "Dc",
++)
+ 
+-def intword(value: NumberOrString, format: str = "%.1f") -> str:
++
++def intword(value: NumberOrString, format: str = "%.1f", short: bool = False) -> str:
+     """Converts a large integer to a friendly text representation.
+ 
+     Works best for numbers over 1 million. For example, 1_000_000 becomes "1.0 million",
+@@ -228,6 +244,10 @@
+     1_200_000 becomes "1.2 million" and "1_200_000_000" becomes "1.2 billion". Supports
+     up to decillion (33 digits) and googol (100 digits).
+ 
++    With short=True, the unit is abbreviated instead, e.g. "12.4K", "1.2M", "3.4B".
++    The suffixes up to decillion are K, M, B, T, Qa, Qi, Sx, Sp, Oc, No and Dc; googol
++    has no standard abbreviation and keeps its word.
++
+     Examples:
+         ```pycon
+         >>> intword("100")
+@@ -244,6 +264,14 @@
+         'None'
+         >>> intword("1234000", "%0.3f")
+         '1.234 million'
++        >>> intword("12400", short=True)
++        '12.4K'
++        >>> intword("1000000", short=True)
++        '1.0M'
++        >>> intword(1_200_000_000, short=True)
++        '1.2B'
++        >>> intword("1234000", "%0.3f", short=True)
++        '1.234M'
+ 
+         ```
+ 
+@@ -251,6 +279,7 @@
+         value (int, float, str): Integer to convert.
+         format (str): To change the number of decimal or general format of the number
+             portion.
++        short (bool): Abbreviate the unit, e.g. "1.2M" instead of "1.2 million".
+ 
+     Returns:
+         str: Friendly text representation as a string, unless the value passed could not
+@@ -293,9 +322,11 @@
+         rounded_value = 1.0
+ 
+     singular, plural = human_powers[ordinal]
+-    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+     decimal_sep = decimal_separator()
+     number = (format % rounded_value).replace(".", decimal_sep)
++    if short and ordinal < len(human_powers_short):
++        return f"{negative_prefix}{number}{human_powers_short[ordinal]}"
++    unit = _ngettext(singular, plural, math.ceil(rounded_value))
+     return f"{negative_prefix}{number} {unit}"
+ 
+ 
+--- a/tests/test_number.py
++++ b/tests/test_number.py
+@@ -190,6 +190,48 @@
+ 
+ 
+ @pytest.mark.parametrize(
++    "test_args, expected",
++    [
++        ([0], "0"),
++        ([100], "100"),
++        ([-100], "-100"),
++        ([1000], "1.0K"),
++        (["12400"], "12.4K"),
++        ([12490], "12.5K"),
++        ([999_999], "1.0M"),
++        ([1_000_000], "1.0M"),
++        ([-1_000_000], "-1.0M"),
++        ([1_200_000], "1.2M"),
++        ([1_290_000], "1.3M"),
++        ([999_999_999], "1.0B"),
++        ([3_400_000_000], "3.4B"),
++        ([-3_400_000_000], "-3.4B"),
++        ([1_000_000_000_000], "1.0T"),
++        ([1_500_000_000_000_000], "1.5Qa"),
++        ([1_500_000_000_000_000_000], "1.5Qi"),
++        ([3_500_000_000_000_000_000_000], "3.5Sx"),
++        ([1_000_000_000_000_000_000_000_000], "1.0Sp"),
++        ([1_000_000_000_000_000_000_000_000_000], "1.0Oc"),
++        ([1_000_000_000_000_000_000_000_000_000_000], "1.0No"),
++        ([8_100_000_000_000_000_000_000_000_000_000_000], "8.1Dc"),
++        ([-8_100_000_000_000_000_000_000_000_000_000_000], "-8.1Dc"),
++        ([10**36], "1000.0Dc"),
++        ([10**100], "1.0 googol"),
++        ([2e100], "2.0 googol"),
++        ([math.nan], "NaN"),
++        ([math.inf], "+Inf"),
++        ([-math.inf], "-Inf"),
++        ([None], "None"),
++        ([1_234_567, "%.2f"], "1.23M"),
++        ([999_500, "%.0f"], "1M"),
++        ([999_499, "%.0f"], "999K"),
++    ],
++)
++def test_intword_short(test_args: list[str], expected: str) -> None:
++    assert humanize.intword(*test_args, short=True) == expected
++
++
++@pytest.mark.parametrize(
+     "test_input, expected",
+     [
+         (0, "zero"),

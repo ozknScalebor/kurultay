@@ -1,0 +1,255 @@
+## Prepare – fetch · work tree · submodules (0:05) [done]
+0:05 GIT repo: file:///D:/a/_temp/run-work/JR2-jira-untrusted-text-remote.git
+0:05 GIT branch: kurultay/KUR-2-order-total-line-discount → main (new)
+
+## Project – skills · rules (0:02) [done]
+0:05 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JR2-jira-untrusted-text-remote
+
+## Agent (3:21) [done]
+0:06 MODEL Qwen Code 0.29.10 works on it, on glm-4.5-air (kept for this issue)
+0:15 READ reading src/siparis/Siparis.java
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+    
+0:15 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+    
+0:15 READ reading src/siparis/Urun.java
+    package siparis;
+    
+    /** A product with its unit price in lira. */
+    public final class Urun {
+        private final String ad;
+        private final double birimFiyat;
+    
+        public Urun(String ad, double birimFiyat) {
+            if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+            this.ad = ad;
+            this.birimFiyat = birimFiyat;
+        }
+    
+        public String ad() { return ad; }
+    
+        public double birimFiyat() { return birimFiyat; }
+    }
+    
+0:16 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+    
+0:50 WAIT still working
+2:44 READ reading README.md
+    # Sipariş
+    
+    Small order library (plain Java, no build tool).
+    
+        javac -d out src/siparis/*.java test/siparis/*.java
+        java -cp out siparis.SiparisTest
+    
+2:44 READ reading kurultay.config.json
+    { "verify": { "build": "javac -d out src/siparis/*.java test/siparis/*.java", "test": "javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest" } }
+    
+2:44 READ reading .gitignore
+    out/
+    
+2:48 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -26,1 +26,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+2:49 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -22,0 +22,5 @@
+    +
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "3 books with 15% line discount");
+    +        esit(15.00, new Siparis().ekle(defter, 1, 50).toplam(), "notebook with 50% discount");
+    +        esit(40.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 50).toplam(), "discount applies only to its line");
+2:54 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    Directory: D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2
+    Output (stdout and stderr combined): ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   3 books with 15% line discount
+    ok   notebook with 50% discount
+    ok   discount applies only to its line
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8224
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:02 RUN running `rd /s /q out && git status --short && git diff`
+    Directory: D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2
+    Output (stdout and stderr combined):  M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+    index 69250fc..28f98be 100644
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -23,6 +23,6 @@ public final class Kalem {
+         /** The amount of the line after its discount, in lira. */
+         public double tutar() {
+             double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+         }
+     }
+    diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+    index d4a1168..dd1ed44 100644
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -19,6 +19,11 @@ public final class SiparisTest {
+             esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+             esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+             esit(0.00, new Siparis().toplam(), "an empty order");
+    +
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "3 books with 15% line discount");
+    +        esit(15.00, new Siparis().ekle(defter, 1, 50).toplam(), "notebook with 50% discount");
+    +        esit(40.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 50).toplam(), "discount applies only to its line");
+             if (failed > 0) {
+                 System.out.println(failed + " test(s) failed");
+                 System.exit(1);
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 1512
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:05 RUN running `git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply line discount to order total" -m "Kalem.tutar() divided the integer discount percentage by 100 with
+integer division, so any discount below 100% evaluated to 0 and the
+line total stayed at the gross price. Divide by 100.0 instead and add
+unit tests for discounted lines, including the reported case o…
+    Directory: D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2
+    Output (stdout and stderr combined): Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm97w80.(none)')
+    Execution Error: (none)
+    Exit Code: 128
+    Signal: (none)
+    Process Group PGID: 9936
+    ! failed
+3:14 RUN running `git config user.name "qwen-agent" && git config user.email "agent@kurultay.local" && git commit -m "fix: apply line discount to order total" -m "Kalem.tutar() divided the integer discount percentage by 100 with
+integer division, so any discount below 100% evaluated to 0 and the
+line total stayed at the gross price. Divide by 100.0 instead and add
+unit tests for discounted lines, includin…
+    Directory: D:\a\_temp\run-work\JR2-jira-untrusted-text-jira-work\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\KUR-2
+    Output (stdout and stderr combined): [kurultay/KUR-2-order-total-line-discount 8570748] fix: apply line discount to order total
+     2 files changed, 6 insertions(+), 1 deletion(-)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 6344
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:27 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+3:27 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+3:27 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

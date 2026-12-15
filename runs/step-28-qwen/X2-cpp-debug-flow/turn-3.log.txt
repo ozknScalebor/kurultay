@@ -1,0 +1,79 @@
+## Work – 13 steps (0:58) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:29 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -25,1 +25,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:30 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -26,2 +26,11 @@
+    -  olcum::Ring<4> empty;
+    -  eq(0.0, empty.average(), "an empty ring");
+    +  olcum::Ring<4> partial;
+    +  partial.push(10.0);
+    +  partial.push(20.0);
+    +  partial.push(30.0);
+    +  eq(20.0, partial.average(), "a partially filled ring");
+    +  olcum::Ring<4> empty;
+    +  eq(0.0, empty.average(), "an empty ring");
+    +  olcum::Filter filter;
+    +  eq(10.0, filter.add(10.0), "filter warm-up, one sample");
+    +  eq(15.0, filter.add(20.0), "filter warm-up, two samples");
+    +  eq(20.0, filter.add(30.0), "filter warm-up, three samples");
+0:33 RUN running `C:\mingw64\bin\g++.exe -std=c++17 -Wall -Isrc tests\test_ring.cpp -o _test_ring.exe && _test_ring.exe`
+    Directory: (root)
+    Output (stdout and stderr combined): ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   a partially filled ring
+    ok   an empty ring
+    ok   filter warm-up, one sample
+    ok   filter warm-up, two samples
+    ok   filter warm-up, three samples
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 3244
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:33 WAIT the agent asks: The agent wants to run: C:\mingw64\bin\g++.exe -std=c++17 -Wall -Isrc tests\test_ring.cpp -o _test_ring.exe && _test_ring.exe (Compile and run the ring/filter tests)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: C:\mingw64\bin\g++.exe -std=c++17 -Wall -Isrc tests\test_ring.cpp -o _test_ring.exe && _test_ring.exe (Compile and run the ring/filter tests)
+0:38 RUN running `del _test_ring.exe`
+    Directory: (root)
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8600
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:39 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-warmup-bug.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-warmup-bug.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-warmup-bug.md
+    @@ -3,1 +3,1 @@
+    -description: 2026-12-15 teşhis — src/ring.hpp'de Ring::average() count_ yerine kapasite N'ye bölüyor; ısınmada ekran ortalaması düşük görünüyor, düzeltme onay bekliyor
+    +description: 2026-12-15 teşhis ve düzeltme — src/ring.hpp'de Ring::average() count_ yerine kapasite N'ye bölüyordu; sum/count_ olarak düzeltildi, kısmi dolu halka testleri eklendi, tüm testler geçiyor
+0:39 WAIT the agent asks: The agent wants to run: del _test_ring.exe (Delete temporary test executable)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:40 CHANGE you answered: Allow
+    The agent wants to run: del _test_ring.exe (Delete temporary test executable)
+0:50 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-warmup-bug.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-warmup-bug.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-warmup-bug.md
+    @@ -25,1 +25,1 @@
+    -**How to apply:** Düzeltme kullanıcı onayı bekliyor; kod değişikliği ancak kullanıcı isterse yapılmalı (öneri: bölmeyi `sum / count_` yapmak + kısmi dolu halka için test eklemek).
+    +**How to apply:** Düzeltme 2026-12-15'te kullanıcı onayıyla uygulandı: `average()` artık `sum / count_` kullanıyor; tests/test_ring.cpp'ye kısmi dolu halka testi ("a partially filled ring") ve Filter ısınma testleri (10, 20, 30 → 10, 15, 20) eklendi; g++ ile 8/8 test geçiyor. Eski kodda yeni testler başarısız olurdu (üçüncü değer 7.5 çıkardı).
+0:58 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +9/-0

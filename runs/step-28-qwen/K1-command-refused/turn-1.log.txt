@@ -1,0 +1,13 @@
+## Work – 6 steps (0:17) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting Qwen Code
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:12 RUN running `Shell`
+    Tool "run_shell_command" was canceled by the user.
+    ! failed
+0:13 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (Projeyi derleyip SiparisTest testlerini çalıştırır)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Reject
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (Projeyi derleyip SiparisTest testlerini çalıştırır)

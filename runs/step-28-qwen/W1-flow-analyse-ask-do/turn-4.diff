@@ -1,0 +1,163 @@
+--- a/src/humanize/time.py
++++ b/src/humanize/time.py
+@@ -91,10 +91,60 @@
+     return date, _abs_timedelta(delta)
+ 
+ 
++# Abbreviated units for naturaldelta(short=True). Keyed by the exact msgid
++# strings used in naturaldelta. Deliberately not localized: SI-style suffixes
++# ("3h") are readable across locales and leave no room for grammatical plural.
++_SHORT_UNITS = {
++    "a moment": "0s",
++    "a second": "1s",
++    "%d second": "%ds",
++    "%d seconds": "%ds",
++    "a minute": "1m",
++    "%d minute": "%dm",
++    "%d minutes": "%dm",
++    "an hour": "1h",
++    "%d hour": "%dh",
++    "%d hours": "%dh",
++    "a day": "1d",
++    "%d day": "%dd",
++    "%d days": "%dd",
++    "a month": "1mo",
++    "%d month": "%dmo",
++    "%d months": "%dmo",
++    "a year": "1y",
++    "%d year": "%dy",
++    "%d years": "%dy",
++    "1 year, 1 month": "1y, 1mo",
++    "1 year, %d day": "1y, %dd",
++    "1 year, %d days": "1y, %dd",
++    "1 year, %d month": "1y, %dmo",
++    "1 year, %d months": "1y, %dmo",
++    "%d microsecond": "%dµs",
++    "%d microseconds": "%dµs",
++    "%d millisecond": "%dms",
++    "%d milliseconds": "%dms",
++}
++
++
++def _short_gettext(message: str) -> str:
++    return _SHORT_UNITS[message]
++
++
++def _short_ngettext(message: str, plural: str, num: int) -> str:
++    return _SHORT_UNITS[plural]
++
++
++_TRANSLATORS = {
++    False: (_, _ngettext),
++    True: (_short_gettext, _short_ngettext),
++}
++
++
+ def naturaldelta(
+     value: dt.timedelta | float,
+     months: bool = True,
+     minimum_unit: str = "seconds",
++    short: bool = False,
+ ) -> str:
+     """Return a natural representation of a timedelta or number of seconds.
+ 
+@@ -107,6 +157,9 @@
+         months (bool): If `True`, then a number of months (based on 30.5 days) will be
+             used for fuzziness between years.
+         minimum_unit (str): The lowest unit that can be used.
++        short (bool): If `True`, use abbreviated units, e.g. "3h" instead of
++            "3 hours". The abbreviations are not translated and are the same
++            in every locale.
+ 
+     Returns:
+         str (str or `value`): A natural representation of the amount of time
+@@ -131,6 +184,13 @@
+         >>> naturaldelta(later - now)
+         '30 minutes'
+ 
++        >>> naturaldelta(dt.timedelta(hours=3), short=True)
++        '3h'
++        >>> naturaldelta(dt.timedelta(seconds=90), short=True)
++        '2m'
++        >>> naturaldelta(dt.timedelta(days=400), short=True)
++        '1y, 1mo'
++
+         ```
+ 
+     """
+@@ -161,6 +221,11 @@
+             if not math.isfinite(value):
+                 return str(value)
+             raise
++
++    # Bind the translation helpers for this call; in short mode they look up
++    # the abbreviated forms instead of translating. Both names must stay
++    # bound on every path, hence the unconditional assignment.
++    _, _ngettext = _TRANSLATORS[short]
+ 
+     use_months = months
+ 
+--- a/tests/test_time.py
++++ b/tests/test_time.py
+@@ -419,6 +419,61 @@
+     assert humanize.naturaldelta(seconds, minimum_unit=minimum_unit) == expected
+ 
+ 
++@pytest.mark.parametrize(
++    "test_input, expected",
++    [
++        (dt.timedelta(microseconds=13), "0s"),
++        (dt.timedelta(seconds=1), "1s"),
++        (dt.timedelta(seconds=30), "30s"),
++        (dt.timedelta(minutes=1, seconds=30), "2m"),
++        (dt.timedelta(hours=3), "3h"),
++        (dt.timedelta(hours=23, minutes=50, seconds=50), "1d"),
++        (dt.timedelta(days=1), "1d"),
++        (dt.timedelta(days=9), "9d"),
++        (dt.timedelta(days=35), "1mo"),
++        (dt.timedelta(days=65), "2mo"),
++        (dt.timedelta(days=360), "1y"),
++        (dt.timedelta(days=365), "1y"),
++        (dt.timedelta(days=400), "1y, 1mo"),
++        (dt.timedelta(days=365 + 4), "1y, 4d"),
++        (dt.timedelta(days=500), "1y, 4mo"),
++        (dt.timedelta(days=365 * 2 + 35), "2y"),
++        (dt.timedelta(days=365 * 1_141), "1,141y"),
++        (dt.timedelta(days=999_999_999), "2,739,726y"),
++    ],
++)
++def test_naturaldelta_short(test_input: dt.timedelta, expected: str) -> None:
++    # Act / Assert
++    assert humanize.naturaldelta(test_input, short=True) == expected
++    assert humanize.naturaldelta(-test_input, short=True) == expected
++
++
++@pytest.mark.parametrize(
++    "minimum_unit, test_input, expected",
++    [
++        ("seconds", dt.timedelta(milliseconds=4), "0s"),
++        ("milliseconds", dt.timedelta(milliseconds=4), "4ms"),
++        ("microseconds", dt.timedelta(microseconds=4), "4µs"),
++        ("microseconds", dt.timedelta(microseconds=101_943), "101ms"),
++        ("microseconds", dt.timedelta(milliseconds=1337), "1s"),
++    ],
++)
++def test_naturaldelta_short_minimum_unit(
++    minimum_unit: str, test_input: dt.timedelta, expected: str
++) -> None:
++    # Act / Assert
++    assert (
++        humanize.naturaldelta(test_input, minimum_unit=minimum_unit, short=True)
++        == expected
++    )
++
++
++def test_naturaldelta_short_no_months() -> None:
++    # Act / Assert
++    delta = dt.timedelta(days=400)
++    assert humanize.naturaldelta(delta, months=False, short=True) == "1y, 35d"
++
++
+ @freeze_time(FROZEN_DATE)
+ @pytest.mark.parametrize(
+     "seconds, expected",
