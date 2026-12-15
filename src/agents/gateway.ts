@@ -324,6 +324,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const errors: string[] = [];
     // a model that found the request too long: the next ones only when their window is larger
     let tooLongAt = 0;
+    // an empty answer (nothing to say – or a busy model): the next model is asked; when none says more, the agent gets it
+    let empty: EmptyAnswer | undefined;
     this.touch(key, 1);
     try {
       for (const h of list) {
@@ -331,10 +333,21 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res);
         if (r === 'done') return;
+        if ('chunks' in r) {
+          empty ??= r;
+          this.emit('fallback', { from: h.caps.key, reason: `${h.caps.key} sent an empty answer (no text and no tool call)`, key });
+          continue;
+        }
         errors.push(r.message);
         if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
         if (r.kind === 'context_length') tooLongAt = Math.max(tooLongAt, h.caps.contextWindow);
         this.emit('fallback', { from: h.caps.key, reason: r.message, key });
+      }
+      if (empty) {
+        res.writeHead(200, { 'content-type': empty.ctype, 'cache-control': 'no-cache', 'x-kurultay-model': empty.model });
+        for (const c of empty.chunks) res.write(c);
+        res.end();
+        return;
       }
       if (tooLongAt) return tooLong(errors.filter((e) => /context|token|length/i.test(e)).join(' | ').slice(0, 800) || 'every model that could take it found it too long');
       json(503, { error: { message: `No model answered: ${errors.join(' | ').slice(0, 1500)}`, type: 'server_error' } }, { 'retry-after': '10' });
@@ -344,7 +357,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse): Promise<'done' | LlmError> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse): Promise<'done' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
     // a working run holds the model it asks now (and lets go of the one before)
@@ -382,6 +395,26 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       let first = await reader.read();
       while (!first.done && !first.value?.length) first = await reader.read();
       arm(idleMs, `stream silent for ${secs(idleMs)}`);
+      // a stream is held until it carries something (text, reasoning, a tool call): one that ends with
+      // nothing is an empty answer – a busy model sent them again and again, and an agent that takes an
+      // empty answer for an error (Qwen Code: "Internal error") gave up the turn – so the next model is
+      // asked first; the empty one counts as answered (it may have had nothing to say)
+      const held: Uint8Array[] = [];
+      const heldDec = new TextDecoder();
+      let heldText = '';
+      let ended = first.done;
+      const hold = (c: Uint8Array): void => { held.push(c); heldText += heldDec.decode(c, { stream: true }); };
+      if (!first.done && first.value) hold(first.value);
+      while (stream && !ended && !streamedPieces(heldText)) {
+        const r = await reader.read();
+        if (r.done) ended = true;
+        else if (r.value?.length) { arm(idleMs, `stream silent for ${secs(idleMs)}`); hold(r.value); }
+      }
+      if (stream && !streamedPieces(heldText)) {
+        clearTimeout(timer);
+        this.router.noteSuccess(h, { durationMs: Date.now() - started, usage: { promptTokens, completionTokens: 0 } });
+        return { chunks: held, ctype, model: h.caps.key };
+      }
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
       const usage = new UsageScanner();
@@ -393,8 +426,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         this.touch(key);
         if (stream) recordTokens(h.caps.key, streamedPieces(dec.decode(chunk, { stream: true })));
       };
-      if (!first.done && first.value) pump(first.value);
-      while (!first.done) {
+      for (const c of held) pump(c);
+      while (!ended) {
         const r = await reader.read();
         if (r.done) break;
         arm(idleMs, `stream silent for ${secs(idleMs)}`);
@@ -433,6 +466,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (err.kind !== 'bad_request') this.router.noteFailure(h, err);
     this.bus?.emitEvent('llm.error', { source: h.caps.key, message: err.message, data: { kind: err.kind, purpose: `agent.${key.purpose}`, via: 'gateway', label: key.label } });
   }
+}
+
+/** a streamed answer with nothing in it, kept to give the agent when no other model says more */
+interface EmptyAnswer {
+  chunks: Uint8Array[];
+  ctype: string;
+  model: string;
 }
 
 /** a time as the router's watchdog says it (connectionText reads it) */

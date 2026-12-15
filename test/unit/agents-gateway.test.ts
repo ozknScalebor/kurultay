@@ -304,6 +304,30 @@ describe('LLM gateway', () => {
     assert.equal(router.get('long@a')!.health.failures, 0, 'Stop is not the model\'s fault');
   });
 
+  it('an empty streamed answer (no text, no reasoning, no tool call): the next model is asked first; when none says more, the agent gets the empty one', async () => {
+    const empty = 'data: {"choices":[{"index":0,"delta":{"role":"assistant","content":""},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":1}}\n\ndata: [DONE]\n\n';
+    const { g, router } = await setup({ a: [good('blank', { handler: () => ({ raw: empty }) })], b: [good('ok')] }, { 'blank@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
+    const fallbacks: string[] = [];
+    g.on('fallback', (f) => fallbacks.push(`${f.from}: ${f.reason}`));
+    const r = await chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true });
+    assert.equal(r.status, 200);
+    assert.equal(r.model, 'ok@b');
+    assert.match(r.text, /"content":"answer from "/);
+    assert.ok(!r.text.includes('"finish_reason":"stop"}],"usage":{"prompt_tokens":5'), 'nothing of the empty answer reached the agent');
+    assert.deepEqual(fallbacks, ['blank@a: blank@a sent an empty answer (no text and no tool call)']);
+    assert.equal(router.get('blank@a')!.health.failures, 0, 'not a failure: it may have had nothing to say');
+    // reasoning alone, or a tool call, is something: passed on as it comes
+    const thinking = 'data: {"choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{"reasoning_content":"hm"},"finish_reason":null}]}\n\ndata: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"x","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\ndata: [DONE]\n\n';
+    const { g: g2 } = await setup({ a: [good('think', { handler: () => ({ raw: thinking }) })] });
+    const r2 = await chat(g2, g2.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true });
+    assert.deepEqual([r2.status, r2.model, r2.text], [200, 'think@a', thinking]);
+    // every model answers empty: the agent gets the first empty answer – silence is an answer too
+    const { g: g3, sb: sb3 } = await setup({ a: [good('blank2', { handler: () => ({ raw: empty }) })], b: [good('blank3', { handler: () => ({ raw: empty }) })] }, { 'blank2@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
+    const r3 = await chat(g3, g3.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true });
+    assert.deepEqual([r3.status, r3.model, r3.text], [200, 'blank2@a', empty]);
+    assert.equal(sb3!.log.length, 1, 'the other model was asked');
+  });
+
   it('a stream that stops halfway is cut for the agent and counted against the model', async () => {
     const { g, router } = await setup({ a: [good('stall', { handler: () => ({ stallAfter: ['Hel', 'lo'], stallMs: 5000 }) })] }, {}, { idleMs: 300 });
     const r = await chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true }).catch((e: Error) => e);
