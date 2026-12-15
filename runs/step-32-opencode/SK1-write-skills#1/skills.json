@@ -1,0 +1,13 @@
+{
+  "added": {
+    "siparis-derle-ve-test": [
+      "SKILL.md",
+      "scripts/build.ps1",
+      "scripts/test.ps1"
+    ],
+    "siparis-kodlama-kurallari": [
+      "SKILL.md"
+    ]
+  },
+  "inProject": []
+}

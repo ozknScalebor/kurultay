@@ -1,0 +1,97 @@
+{
+  "summary": "2 scenarios: 2 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "SK1-write-skills#1",
+      "title": "Skills asked for: written into Kurultay's skills of the project, each whole – none left in the project",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 94.207,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "skills written",
+          "detail": "2 (at least 2): siparis-derle-ve-test [SKILL.md, scripts/build.ps1, scripts/test.ps1] · siparis-kodlama-kurallari [SKILL.md]"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "skills with their files",
+          "detail": "1 with files beside SKILL.md (at least 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing in the project",
+          "detail": "no skill left in the project"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 94.182
+        }
+      ]
+    },
+    {
+      "id": "SK1-write-skills#2",
+      "title": "Skills asked for: written into Kurultay's skills of the project, each whole – none left in the project",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 86.203,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "skills written",
+          "detail": "2 (at least 2): java-siparis-derleme-test [SKILL.md, scripts/build.ps1, scripts/test.ps1] · java-siparis-kodlama-kurallari [SKILL.md]"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "skills with their files",
+          "detail": "1 with files beside SKILL.md (at least 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing in the project",
+          "detail": "no skill left in the project"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 86.19
+        }
+      ]
+    }
+  ],
+  "rates": {
+    "SK1-write-skills": {
+      "ok": 2,
+      "all": 2
+    }
+  }
+}
