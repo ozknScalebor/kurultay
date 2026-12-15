@@ -125,32 +125,40 @@ export function parseNumstat(out: string): Map<string, { added?: number; removed
 /** How the project stands: not a repository, or its branch, files and last commits. */
 export async function gitStatus(root: string): Promise<GitStatus> {
   if (!existsSync(root)) return { repo: false, why: 'the folder does not exist' };
-  const inside = await git(root, ['rev-parse', '--is-inside-work-tree']);
-  if (inside.stdout.trim() !== 'true') return { repo: false, why: 'not a git repository' };
-  const st = await git(root, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']);
+  // the git commands of a status at the same time, not one after another: each one is a process, slow
+  // to start on Windows (an antivirus looks at every one) – the panel waited for seven in a row
+  const [inside, head] = await Promise.all([git(root, ['rev-parse', '--is-inside-work-tree', '--absolute-git-dir']), git(root, ['rev-parse', '--verify', '-q', 'HEAD'])]);
+  const [isInside, dir = ''] = inside.stdout.trim().split(/\r?\n/);
+  if (isInside !== 'true') return { repo: false, why: 'not a git repository' };
+  const unborn = head.code !== 0;
+  const [st, work, staged, log, remote] = await Promise.all([
+    git(root, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']),
+    git(root, ['diff', '--numstat', '-z']),
+    git(root, ['diff', '--cached', '--numstat', '-z', ...(unborn ? ['--root'] : [])]),
+    unborn ? undefined : git(root, ['log', '-n', '8', '--format=%h%x1f%s%x1f%an%x1f%aI%x1e']),
+    git(root, ['remote']),
+  ]);
   if (st.code) return { repo: false, why: short(st.stderr) || 'git status failed' };
   const s = parseStatus(st.stdout);
   // the line counts of what is staged and of what is not (a file can be in both)
   const counts = new Map<string, { added?: number; removed?: number; binary?: boolean }>();
-  for (const args of [['diff', '--numstat', '-z'], ...(s.empty ? [] : [['diff', '--cached', '--numstat', '-z']])]) {
-    for (const [p, c] of parseNumstat((await git(root, args)).stdout)) {
+  for (const out of s.empty ? [work.stdout] : [work.stdout, staged.stdout]) {
+    for (const [p, c] of parseNumstat(out)) {
       const was = counts.get(p);
       counts.set(p, c.binary || was?.binary ? { binary: true } : { added: (was?.added ?? 0) + (c.added ?? 0), removed: (was?.removed ?? 0) + (c.removed ?? 0) });
     }
   }
-  if (s.empty) for (const [p, c] of parseNumstat((await git(root, ['diff', '--cached', '--numstat', '-z', '--root'])).stdout)) counts.set(p, c);
+  if (s.empty) for (const [p, c] of parseNumstat(staged.stdout)) counts.set(p, c);
   for (const f of s.files) Object.assign(f, counts.get(f.path) ?? {});
-  const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).stdout.trim();
   const inProgress = !dir ? undefined : existsSync(join(dir, 'MERGE_HEAD')) ? 'merge' : existsSync(join(dir, 'rebase-merge')) || existsSync(join(dir, 'rebase-apply')) ? 'rebase' : existsSync(join(dir, 'CHERRY_PICK_HEAD')) ? 'cherry-pick' : existsSync(join(dir, 'REVERT_HEAD')) ? 'revert' : undefined;
   const commits: GitCommit[] = [];
-  if (!s.empty) {
-    const log = await git(root, ['log', '-n', '8', '--format=%h%x1f%s%x1f%an%x1f%aI%x1e']);
+  if (!s.empty && log) {
     for (const rec of log.stdout.split('\x1e')) {
       const [sha, subject, author, at] = rec.trim().split('\x1f');
       if (sha) commits.push({ sha, subject: subject ?? '', author: author ?? '', at: at ?? '' });
     }
   }
-  const remotes = (await git(root, ['remote'])).stdout.split('\n').map((x) => x.trim()).filter(Boolean);
+  const remotes = remote.stdout.split('\n').map((x) => x.trim()).filter(Boolean);
   return { repo: true, ...s, ...(inProgress ? { inProgress } : {}), commits, remotes };
 }
 
@@ -316,9 +324,12 @@ export async function stagedDiff(root: string, max = 24_000): Promise<{ diff: st
  * changed (nothing outside the work tree is read).
  */
 export async function gitFileDiff(root: string, path: string, max = 400_000): Promise<{ diff: string }> {
-  const st = await gitStatus(root);
-  if (!st.repo) throw new Error(st.why);
-  const f = st.files.find((x) => x.path === path);
+  // only the status (a rename shows with both names) and whether there is a commit at all – not the whole panel's
+  // seven commands: a click opens the file at once
+  const [all, head] = await Promise.all([git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=all']), git(root, ['rev-parse', '--verify', '-q', 'HEAD'])]);
+  if (all.code) throw new Error(short(all.stderr) || 'not a git repository');
+  const f = parseStatus(all.stdout).files.find((x) => x.path === path);
+  const st = { empty: head.code !== 0 };
   if (!f) throw new Error(`${path} has no change`);
   let diff: string;
   if (f.untracked) {

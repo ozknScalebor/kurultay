@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage } from 'node:http';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { after, before } from 'node:test';
+import { DesktopService, type SessionData } from '../src/desktop/service.js';
+import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
+import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
+import { CLAMP_PROJECT, tmpProject } from './helpers.js';
+import { TEST_AGENT } from './desktop-agent.js';
+
+/**
+ * The desktop app for the Jira tests of Run's window (Auto / Manual, Local / Git, work trees): the
+ * scripted agent on the mock models, a fake Jira and GitLab, a real "server" repository (main and
+ * dev) and projects of the person cloned from it.
+ */
+
+export const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+export const home = tmpProject({}, { prefix: 'k-jira-home-' });
+process.env.KURULTAY_HOME = home;
+process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+
+export async function until<T>(fn: () => T | Promise<T>, ms = 60_000, what = 'condition'): Promise<NonNullable<T>> {
+  const t0 = Date.now();
+  for (;;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+
+export type Issue = { key: string; fields: { summary: string; description: string; status: { name: string }; updated: string; project: { key: string }; comment: { comments: Array<{ id: string; body: string }> } } };
+export const issue = (key: string, summary: string, description: string): Issue => ({ key, fields: { summary, description, status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } });
+
+/** what the model behind the agent's stand-in does: by the turn's message, the step in it and the last tool result */
+export type Script = (user: string, step: number, last: string) => MockReply | undefined;
+/** what the test sets: the script of the model, by the turn's message */
+export const ctl: { script: Script } = { script: () => undefined };
+/** every message a turn of the agent started with (the task, a note, a message of the person) */
+export const prompts: string[] = [];
+
+async function fakeServers(bare: string) {
+  const issues: Issue[] = [];
+  const comments: Array<{ key: string; body: string }> = [];
+  const mrs: Array<{ source_branch: string; target_branch: string; title: string; description: string }> = [];
+  const body = async (req: IncomingMessage) => {
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const t = Buffer.concat(chunks).toString('utf8');
+    return t ? (JSON.parse(t) as Record<string, unknown>) : {};
+  };
+  const server = createServer(async (req, res) => {
+    const b = await body(req);
+    const url = req.url ?? '';
+    const json = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
+    if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
+    if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Ozkan E' });
+    if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
+    const im = /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)(\/comment)?/.exec(url);
+    if (im) {
+      const it = issues.find((i) => i.key === im[1]);
+      if (!it) return json(404, {});
+      if (im[2]) {
+        comments.push({ key: it.key, body: String(b.body) });
+        return json(201, { id: String(100 + comments.length) });
+      }
+      return json(200, it);
+    }
+    if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
+    if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
+    // the repositories the token reaches (Run's window lists them)
+    if (url.startsWith('/api/v4/projects?')) {
+      const q = new URL(url, 'http://x').searchParams.get('search') ?? '';
+      const all = [{ path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href, default_branch: 'main' }, { path_with_namespace: 'team/other', http_url_to_repo: 'https://gitlab.local/team/other.git', default_branch: 'master' }];
+      return json(200, all.filter((p) => p.path_with_namespace.includes(q)));
+    }
+    if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
+    if (url.includes('/merge_requests') && req.method === 'POST') {
+      mrs.push(b as (typeof mrs)[number]);
+      return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${mrs.length}`, iid: mrs.length });
+    }
+    if (url.includes('/repository/files/')) return json(404, {});
+    if (url.startsWith('/api/v4/projects/')) return json(200, { default_branch: 'main', permissions: { project_access: { access_level: 40 } } });
+    return json(404, {});
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, close: () => server.close() };
+}
+
+/** the "GitLab" repository: main, and a dev branch a little ahead */
+export function remote(): string {
+  const base = tmpProject({});
+  const bare = join(base, 'app.git');
+  mkdirSync(bare);
+  git(bare, 'init', '-q', '--bare', '-b', 'main');
+  const seed = tmpProject(CLAMP_PROJECT);
+  git(seed, 'init', '-q', '-b', 'main');
+  git(seed, 'add', '.');
+  git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  git(seed, 'push', '-q', bare, 'main');
+  git(seed, 'checkout', '-qb', 'dev');
+  writeFileSync(join(seed, 'DEV.md'), 'dev\n');
+  git(seed, 'add', '.');
+  git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'dev');
+  git(seed, 'push', '-q', bare, 'dev');
+  return bare;
+}
+
+/** a project of the person: a clone of the repository, on dev, with changes of their own they did not commit */
+export function localProject(bare: string): string {
+  const dir = tmpProject({}, { prefix: 'k-jira-local-' });
+  git(dir, 'clone', '-q', '-b', 'dev', pathToFileURL(bare).href, '.');
+  git(dir, 'config', 'user.name', 'Person');
+  git(dir, 'config', 'user.email', 'p@p');
+  writeFileSync(join(dir, 'DEV.md'), 'dev – my own unfinished words\n');
+  writeFileSync(join(dir, 'mine.txt'), 'my scratch\n');
+  return dir;
+}
+
+let mock: MockServerHandle;
+export let fake: Awaited<ReturnType<typeof fakeServers>>;
+export let svc: DesktopService;
+export let bare: string;
+export const repoUrl = () => pathToFileURL(bare).href;
+
+export type Row = { key: string; state: string; detail: string; mr?: string; mode?: string; project: string };
+export type IssueView = { row: Row; log?: WorkLogSnapshot; mode?: string; session?: string; manual: boolean; source?: { kind: string; repo?: string; dir?: string; target?: string }; details: Array<{ k: string; v: string }>; local?: unknown };
+export const list = async (refresh = false) => (await svc.call('jira.list', { refresh })) as { busy: boolean; issues: Row[] };
+export const view = (key: string) => svc.call('jira.issue', { key }) as Promise<IssueView>;
+export const idle = () => until(async () => !(await list()).busy, 180_000, 'the Jira work');
+/** an issue worked on with the person runs beside the rest: its own end */
+export const settled = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 180_000, `the end of ${key}`);
+export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean }>;
+export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
+
+/** the app with its fakes for the tests of one file: made before them, closed after */
+export function useJiraKit(): void {
+  before(async () => {
+    bare = remote();
+    mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r: MockRequest) => {
+      if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+      const at = r.messages.map((x) => x.role).lastIndexOf('user');
+      const user = String(r.messages[at]?.content ?? '');
+      const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
+      if (step === 0 && !r.messages.slice(at + 1).length) prompts.push(user);
+      return ctl.script(user, step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? '')) ?? { content: 'Done.' };
+    } })));
+    fake = await fakeServers(bare);
+    svc = new DesktopService({ heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0 });
+    const saved = (await svc.call('settings.save', {
+      access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { url: fake.url, token: 'gl' } },
+      general: { jiraReadSeconds: 1 },
+    })) as { problems: string[]; view: { configPath: string } };
+    assert.deepEqual(saved.problems, []);
+    const raw = JSON.parse(readFileSync(saved.view.configPath, 'utf8'));
+    raw.gitlab.workDir = join(home, 'jira-work');
+    writeFileSync(saved.view.configPath, JSON.stringify(raw));
+    await svc.call('test.models', { kind: 'quick' });
+  });
+
+  after(async () => {
+    await svc?.dispose();
+    await mock?.close();
+    fake?.close();
+  });
+}

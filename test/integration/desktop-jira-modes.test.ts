@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage } from 'node:http';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { after, before, describe, it } from 'node:test';
-import { DesktopService, type SessionData } from '../../src/desktop/service.js';
-import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
-import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
-import { CLAMP_PROJECT, tmpProject } from '../helpers.js';
-import { TEST_AGENT } from '../desktop-agent.js';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { tmpProject } from '../helpers.js';
+import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
  * A Jira issue handed over with Run's window: where the work is done – a repository of the git
@@ -20,153 +14,7 @@ import { TEST_AGENT } from '../desktop-agent.js';
  * on the mock models, a fake Jira and GitLab, real git repositories.
  */
 
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const home = tmpProject({}, { prefix: 'k-jira-modes-home-' });
-process.env.KURULTAY_HOME = home;
-process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
-
-async function until<T>(fn: () => T | Promise<T>, ms = 60_000, what = 'condition'): Promise<NonNullable<T>> {
-  const t0 = Date.now();
-  for (;;) {
-    const v = await fn();
-    if (v) return v as NonNullable<T>;
-    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-}
-
-type Issue = { key: string; fields: { summary: string; description: string; status: { name: string }; updated: string; project: { key: string }; comment: { comments: Array<{ id: string; body: string }> } } };
-const issue = (key: string, summary: string, description: string): Issue => ({ key, fields: { summary, description, status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } });
-
-/** what the model behind the agent's stand-in does: by the turn's message, the step in it and the last tool result */
-type Script = (user: string, step: number, last: string) => MockReply | undefined;
-let script: Script = () => undefined;
-/** every message a turn of the agent started with (the task, a note, a message of the person) */
-const prompts: string[] = [];
-
-async function fakeServers(bare: string) {
-  const issues: Issue[] = [];
-  const comments: Array<{ key: string; body: string }> = [];
-  const mrs: Array<{ source_branch: string; target_branch: string; title: string; description: string }> = [];
-  const body = async (req: IncomingMessage) => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    const t = Buffer.concat(chunks).toString('utf8');
-    return t ? (JSON.parse(t) as Record<string, unknown>) : {};
-  };
-  const server = createServer(async (req, res) => {
-    const b = await body(req);
-    const url = req.url ?? '';
-    const json = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
-    if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
-    if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
-    if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Ozkan E' });
-    if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
-    const im = /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)(\/comment)?/.exec(url);
-    if (im) {
-      const it = issues.find((i) => i.key === im[1]);
-      if (!it) return json(404, {});
-      if (im[2]) {
-        comments.push({ key: it.key, body: String(b.body) });
-        return json(201, { id: String(100 + comments.length) });
-      }
-      return json(200, it);
-    }
-    if (url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
-    if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
-    // the repositories the token reaches (Run's window lists them)
-    if (url.startsWith('/api/v4/projects?')) {
-      const q = new URL(url, 'http://x').searchParams.get('search') ?? '';
-      const all = [{ path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href, default_branch: 'main' }, { path_with_namespace: 'team/other', http_url_to_repo: 'https://gitlab.local/team/other.git', default_branch: 'master' }];
-      return json(200, all.filter((p) => p.path_with_namespace.includes(q)));
-    }
-    if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
-    if (url.includes('/merge_requests') && req.method === 'POST') {
-      mrs.push(b as (typeof mrs)[number]);
-      return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${mrs.length}`, iid: mrs.length });
-    }
-    if (url.includes('/repository/files/')) return json(404, {});
-    if (url.startsWith('/api/v4/projects/')) return json(200, { default_branch: 'main', permissions: { project_access: { access_level: 40 } } });
-    return json(404, {});
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, close: () => server.close() };
-}
-
-/** the "GitLab" repository: main, and a dev branch a little ahead */
-function remote(): string {
-  const base = tmpProject({});
-  const bare = join(base, 'app.git');
-  mkdirSync(bare);
-  git(bare, 'init', '-q', '--bare', '-b', 'main');
-  const seed = tmpProject(CLAMP_PROJECT);
-  git(seed, 'init', '-q', '-b', 'main');
-  git(seed, 'add', '.');
-  git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
-  git(seed, 'push', '-q', bare, 'main');
-  git(seed, 'checkout', '-qb', 'dev');
-  writeFileSync(join(seed, 'DEV.md'), 'dev\n');
-  git(seed, 'add', '.');
-  git(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'dev');
-  git(seed, 'push', '-q', bare, 'dev');
-  return bare;
-}
-
-/** a project of the person: a clone of the repository, on dev, with changes of their own they did not commit */
-function localProject(bare: string): string {
-  const dir = tmpProject({}, { prefix: 'k-jira-local-' });
-  git(dir, 'clone', '-q', '-b', 'dev', pathToFileURL(bare).href, '.');
-  git(dir, 'config', 'user.name', 'Person');
-  git(dir, 'config', 'user.email', 'p@p');
-  writeFileSync(join(dir, 'DEV.md'), 'dev – my own unfinished words\n');
-  writeFileSync(join(dir, 'mine.txt'), 'my scratch\n');
-  return dir;
-}
-
-let mock: MockServerHandle;
-let fake: Awaited<ReturnType<typeof fakeServers>>;
-let svc: DesktopService;
-let bare: string;
-const repoUrl = () => pathToFileURL(bare).href;
-
-type Row = { key: string; state: string; detail: string; mr?: string; mode?: string; project: string };
-type IssueView = { row: Row; log?: WorkLogSnapshot; mode?: string; session?: string; manual: boolean; source?: { kind: string; repo?: string; dir?: string; target?: string }; details: Array<{ k: string; v: string }>; local?: unknown };
-const list = async (refresh = false) => (await svc.call('jira.list', { refresh })) as { busy: boolean; issues: Row[] };
-const view = (key: string) => svc.call('jira.issue', { key }) as Promise<IssueView>;
-const idle = () => until(async () => !(await list()).busy, 180_000, 'the Jira work');
-/** an issue worked on with the person runs beside the rest: its own end */
-const settled = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 180_000, `the end of ${key}`);
-const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean }>;
-const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
-
-before(async () => {
-  bare = remote();
-  mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r: MockRequest) => {
-    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
-    const at = r.messages.map((x) => x.role).lastIndexOf('user');
-    const user = String(r.messages[at]?.content ?? '');
-    const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
-    if (step === 0 && !r.messages.slice(at + 1).length) prompts.push(user);
-    return script(user, step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? '')) ?? { content: 'Done.' };
-  } })));
-  fake = await fakeServers(bare);
-  svc = new DesktopService({ heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0 });
-  const saved = (await svc.call('settings.save', {
-    access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { url: fake.url, token: 'gl' } },
-    general: { jiraReadSeconds: 1 },
-  })) as { problems: string[]; view: { configPath: string } };
-  assert.deepEqual(saved.problems, []);
-  const raw = JSON.parse(readFileSync(saved.view.configPath, 'utf8'));
-  raw.gitlab.workDir = join(home, 'jira-work');
-  writeFileSync(saved.view.configPath, JSON.stringify(raw));
-  await svc.call('test.models', { kind: 'quick' });
-});
-
-after(async () => {
-  await svc?.dispose();
-  await mock?.close();
-  fake?.close();
-});
+useJiraKit();
 
 describe('Jira: Run\'s window – where the work is done and how', () => {
   it('the window is filled: the open projects with their branch and remote, the repositories of the server, their branches (the default first)', async () => {
@@ -201,7 +49,7 @@ describe('Jira: Auto – by itself to the merge request', () => {
   it('Git: the chosen repository and branch; the first note is in the task the agent starts with; the merge request goes to that branch', async () => {
     fake.issues.push(issue('ABC-11', 'Add a greeting', 'Write a greeting function.'));
     prompts.length = 0;
-    script = (user, step) => (/Nobody is watching this work/.test(user) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/greet.js', content: 'export const greet = (n) => `Merhaba ${n}`;\n' } } } : undefined);
+    ctl.script = (user, step) => (/Nobody is watching this work/.test(user) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/greet.js', content: 'export const greet = (n) => `Merhaba ${n}`;\n' } } } : undefined);
     await svc.call('jira.run', { key: 'ABC-11', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto', note: 'Greet in Turkish: Merhaba' });
     await idle();
     // the task: the issue, then the note – one message, at the start
@@ -233,7 +81,7 @@ describe('Jira: Auto – by itself to the merge request', () => {
     fake.issues.push(issue('ABC-12', 'Add a farewell', 'Write a farewell function.'));
     prompts.length = 0;
     let started = false;
-    script = (user, step) => {
+    ctl.script = (user, step) => {
       if (/Nobody is watching this work/.test(user)) {
         if (step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/bye.js', content: 'export const bye = () => "bye";\n' } } };
         // a long step: the note comes while it runs
@@ -273,7 +121,7 @@ describe('Jira: Auto – by itself to the merge request', () => {
     fake.issues.push(issue('ABC-13', 'Add a counter', 'Write a counter.'));
     const local = localProject(bare);
     await svc.call('projects.add', { path: local });
-    script = (user, step) => (/Nobody is watching this work/.test(user) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/count.js', content: 'export let n = 0;\n' } } } : undefined);
+    ctl.script = (user, step) => (/Nobody is watching this work/.test(user) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/count.js', content: 'export let n = 0;\n' } } } : undefined);
     await svc.call('jira.run', { key: 'ABC-13', source: { kind: 'local', dir: local }, mode: 'auto' });
     await idle();
     const v = await view('ABC-13');
@@ -292,7 +140,8 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.equal(git(tree, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'));
     assert.deepEqual(git(tree, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/count.js']);
     assert.equal(git(local, 'rev-parse', branch), git(tree, 'rev-parse', 'HEAD'), 'the branch is in the person\'s repository');
-    assert.ok(git(local, 'worktree', 'list').includes(tree.replace(/\\/g, '/')) || git(local, 'worktree', 'list').includes(tree));
+    // a work tree of the person's repository: its git folder is theirs (paths compared as the disk has them – Windows has short names too)
+    assert.equal(realpathSync.native(resolve(tree, git(tree, 'rev-parse', '--git-common-dir'))), realpathSync.native(join(local, '.git')));
     // pushed to its origin; the merge request to dev
     assert.equal(git(bare, 'rev-parse', branch), git(tree, 'rev-parse', 'HEAD'));
     const mr = fake.mrs.at(-1)!;
@@ -313,7 +162,7 @@ describe('Jira: Manual – a conversation with the person', () => {
   it('Git: the issue and its note open the conversation; the agent asks the person (nothing answers for them); they write more; Create merge request hands it on', async () => {
     fake.issues.push(issue('ABC-14', 'Add a title case helper', 'Write titleCase(s).'));
     prompts.length = 0;
-    script = (user, step, last) => {
+    ctl.script = (user, step, last) => {
       if (/ABC-14: Add a title case helper/.test(user)) {
         if (step === 0) return { content: '', toolCall: { name: 'ask_user', args: { question: 'Should titleCase keep the small words lower case?' } } };
         if (step === 1) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/title.js', content: `// answer: ${last.slice(0, 40)}\nexport const titleCase = (s) => s;\n` } } };
@@ -371,7 +220,7 @@ describe('Jira: Manual – a conversation with the person', () => {
     fake.issues.push(issue('ABC-15', 'Add a slug helper', 'Write slug(s).'));
     const local = localProject(bare);
     await svc.call('projects.add', { path: local });
-    script = (user, step) => {
+    ctl.script = (user, step) => {
       if (/ABC-15: Add a slug helper/.test(user) && step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/slug.js', content: 'export const slug = (s) => s.toLowerCase();\n' } } };
       if (/^Use dashes/.test(user) && step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/slug.js', content: 'export const slug = (s) => s.toLowerCase().replace(/ /g, "-");\n' } } };
       return undefined;
@@ -432,7 +281,7 @@ describe('Jira: several at once – Manual ones side by side, the queue one afte
     const local = localProject(bare);
     await svc.call('projects.add', { path: local });
     const file = (k: string) => `src/${k.toLowerCase()}.js`;
-    script = (user, step) => {
+    ctl.script = (user, step) => {
       const k = /(ABC-1[6-9]|ABC-20)/.exec(user)?.[1];
       if (k && step === 0 && !/^Also /m.test(user)) return { content: '', toolCall: { name: 'write_file', args: { path: file(k), content: `export const name = '${k}';\n` } } };
       const also = /^Also for (ABC-\d+)$/m.exec(user)?.[1];
