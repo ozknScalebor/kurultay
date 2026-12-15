@@ -1,0 +1,67 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-15T00:11:41.085Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-15T00-11-41-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "moonshotai/kimi-k3.1-pro",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 8,
+            "removed": 1
+          },
+          {
+            "path": "test.js",
+            "added": 7,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2026-12-15T00-11-41-271501-2026-12-15T00-11-41-1\\changes.diff",
+        "tokens": 77171,
+        "requests": 10
+      },
+      "hasAnswer": true,
+      "events": 36,
+      "seconds": 1134.16
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 5,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 262552,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 771489,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 821565,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 1134.171
+}

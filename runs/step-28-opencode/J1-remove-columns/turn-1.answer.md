@@ -1,0 +1,3 @@
+Merge aracının dosya tablosundan **Size** ve **Last modified** sütunlarını kaldırdım (`MergeSelectionPane.java`), artık tabloda Loading, Name, Pages, PageRanges ve SelectedPages sütunları var; kullanılmayan `LongColumn` import'unu da sildim.
+
+Not: Değişikliği derlemeyle doğrulayamadım — proje JDK 25 toolchain istiyor (`~/.m2/toolchains.xml` bu makinede tanımlı değil). Makinenize dokunmadım; siz JDK 25'i toolchain olarak tanımladıktan sonra `mvn compile` ile doğrulayabilirsiniz.

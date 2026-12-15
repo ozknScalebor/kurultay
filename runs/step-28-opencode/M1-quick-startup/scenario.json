@@ -1,0 +1,66 @@
+{
+  "id": "M1-quick-startup",
+  "group": "models",
+  "title": "Start-up checks: the quick test of every model",
+  "agent": "opencode",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 240
+  },
+  "platform": "win32",
+  "started": "2026-12-14T23:36:51.842Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "startup",
+      "seconds": 298.346,
+      "at": "2026-12-14T23:36:51.848Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 780,
+          "tokensPerSec": 176.5,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-14T23:36:58.828Z"
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 15531,
+          "tokensPerSec": 40.7,
+          "nativeTools": true,
+          "contextWindow": 262144,
+          "notes": [
+            "minimal probe: context 262144 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-14T23:41:50.186Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 96,
+          "tokensPerSec": 129.6,
+          "nativeTools": true,
+          "contextWindow": 131072,
+          "notes": [
+            "minimal probe: context 131072 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-14T23:37:05.288Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 298.346
+}

@@ -1,0 +1,12 @@
+{"ts":1797293465544,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":1147,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293466033,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":7787,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293468809,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":3265,"in":948,"out":334,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293473773,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":7740,"in":6498,"out":768,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293475488,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8801,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293477880,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2392,"in":7324,"out":248,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293477915,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9120,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293480104,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2189,"in":7581,"out":211,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293480130,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9401,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293481787,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1657,"in":7801,"out":82,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293484144,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9700,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}
+{"ts":1797293487312,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":3168,"in":8082,"out":259,"window":202752,"via":"gateway","label":"2026-12-15T00-11-02-2455e1"}}

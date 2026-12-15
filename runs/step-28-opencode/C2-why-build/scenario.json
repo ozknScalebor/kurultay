@@ -1,0 +1,93 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail?",
+  "agent": "opencode",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "win32",
+  "started": "2026-12-15T00:09:26.523Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-15T00-09-26-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 178429,
+        "requests": 14
+      },
+      "hasAnswer": true,
+      "events": 28,
+      "seconds": 78.174
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8169,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12170,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 16185,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 24206,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 28223,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 32228,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 36234,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 38234,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 42248,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 46251,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 50267,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 52269,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 66293,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 68295,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\nanogui\\nanogui",
+  "seconds": 78.32
+}

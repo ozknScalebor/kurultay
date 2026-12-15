@@ -1,0 +1,1 @@
+Hata `Fatura.java:18` içindeydi: KDV 100 yerine 1000'e bölünüyor, düzelttim. `FaturaTest.java` içine net 1000 ve %20 KDV için 1200 bekleyen test ekledim; derleme ve testler geçti ("tüm testler geçti"). Dosyaların Windows-1254 kodlaması ve CRLF satır sonları korundu.

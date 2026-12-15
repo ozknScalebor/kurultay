@@ -1,0 +1,331 @@
+## Work – 12 steps (0:25) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 READ reading src/humanize/locale/tr_TR/LC_MESSAGES
+    humanize.po
+0:02 READ reading src/humanize/i18n.py
+    def get_translation() -> gettext_module.NullTranslations:
+        return _TRANSLATIONS.get(getattr(_CURRENT, "locale", None), _TRANSLATIONS[None])
+    
+    
+    def activate(
+        locale: str | None, path: str | os.PathLike[str] | None = None
+    ) -> gettext_module.NullTranslations:
+        """Activate internationalisation.
+    
+        Set `locale` as the current locale for the calling thread. Search for locale
+        in directory `path`.
+    
+        Args:
+            locale (str | None): Language name, e.g. `en_GB`. If `None`, defaults to no
+                translation. Similar to calling ``deactivate()``.
+            path (str | pathlib.Path): Path to search for locales.
+    
+        Returns:
+            gettext.NullTranslations: Translation object for the selected locale.
+    
+        Raises:
+            FileNotFoundError: If humanize cannot find the locale folder.
+        """
+        if locale is None or locale.startswith("en"):
+            _CURRENT.locale = None
+            return _TRANSLATIONS[None]
+    
+        if path is None:
+            path = _get_default_locale_path()
+    
+        if path is None:
+            msg = (
+                "Humanize cannot determinate the default location of the 'locale' folder. "
+                "You need to pass the path explicitly."
+            )
+            raise FileNotFoundError(msg)
+        if locale not in _TRANSLATIONS:
+            translation = gettext_module.translation("humanize", path, [locale])
+            _TRANSLATIONS[locale] = translation
+        _CURRENT.locale = locale
+        return _TRANSLATIONS[locale]
+    
+    
+    def deactivate() -> None:
+        """Deactivate internationalisation for the calling thread."""
+        _CURRENT.locale = None
+    
+    
+    def _gettext(message: str) -> str:
+        """Get translation.
+    
+        Args:
+            message (str): Text to translate.
+    
+        Returns:
+            str: Translated text.
+        """
+        return get_translation().gettext(message)
+    
+    
+0:05 SEARCH searching: glob
+    No files found
+0:05 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    # Turkish translation for humanize.
+    # Copyright (C) 2017 THE PACKAGE'S COPYRIGHT HOLDER
+    # This file is distributed under the same license as the humanize package.
+    # Emre Çintay <emre@cintay.com>, 2017.
+    # Furkan Kalkan <furkankalkan@mantis.com.tr>, 2023.
+    #
+    msgid ""
+    msgstr ""
+    "Project-Id-Version: humanize\n"
+    "Report-Msgid-Bugs-To: \n"
+    "POT-Creation-Date: 2026-11-12 13:58+0200\n"
+    "PO-Revision-Date: 2023-08-09 13:12+0300\n"
+    "Last-Translator: Furkan Kalkan <furkankalkan@mantis.com.tr>\n"
+    "Language-Team: Turkish\n"
+    "Language: tr_TR\n"
+    "MIME-Version: 1.0\n"
+    "Content-Type: text/plain; charset=UTF-8\n"
+    "Content-Transfer-Encoding: 8bit\n"
+    "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    "X-Generator: Poedit 3.2.2\n"
+    "Generated-By: Furkan Kalkan\n"
+    
+    #: src/humanize/filesize.py
+    msgid "kB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "MB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "GB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "TB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "PB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "EB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "ZB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "YB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "RB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "QB"
+0:06 SEARCH searching: tr_TR
+    Found 4 matches
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:
+      Line 99:         humanize.i18n.activate("tr_TR")
+    
+      Line 157:         humanize.i18n.activate("tr_TR")
+    
+      Line 212:         ("tr_TR", 1_000_000, "1,0 milyon"),
+    
+      Line 213:         ("tr_TR", 1_200_000, "1,2 milyon"),
+    
+0:09 READ reading tests/test_i18n.py
+    """Internationalisation tests."""
+    
+    from __future__ import annotations
+    
+    import datetime as dt
+    import gettext
+    import importlib
+    import shutil
+    import subprocess
+    from pathlib import Path
+    
+    import pytest
+    from freezegun import freeze_time
+    
+    import humanize
+    
+    LOCALE_DIR = Path(humanize.i18n.__file__).parent / "locale"
+    
+    with freeze_time("2020-02-02"):
+        NOW = dt.datetime.now(tz=dt.UTC)
+    
+    
+    @pytest.mark.parametrize("locale, one", [("de_DE", "eins"), ("fr_FR", "un")])
+    def test_update_translations(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str, one: str
+    ) -> None:
+        for command in ("bash", "xgettext", "msgmerge", "msgfmt"):
+            if shutil.which(command) is None:
+                pytest.skip(f"Translation updates require {command}")
+    
+        root = Path(__file__).resolve().parents[1]
+        source = root / "src" / "humanize"
+        destination = tmp_path / "src" / "humanize"
+        messages = destination / "locale" / locale / "LC_MESSAGES"
+        messages.mkdir(parents=True)
+        for path in source.glob("*.py"):
+            shutil.copy2(path, destination)
+        catalog = messages / "humanize.po"
+        shutil.copy2(source / "locale" / locale / "LC_MESSAGES" / "humanize.po", catalog)
+        binary = catalog.with_suffix(".mo")
+        subprocess.run(["msgfmt", "--check", "-o", str(binary), str(catalog)], check=True)
+    
+        results = []
+        try:
+            for updated in (False, True):
+                if updated:
+                    subprocess.run(
+                        ["bash", str(root / "scripts" / "update-translations.sh")],
+                        cwd=tmp_path,
+                        check=True,
+                    )
+                with binary.open("rb") as stream:
+                    translation = gettext.GNUTranslations(stream)
+                # Replace the cached catalog so the second pass uses the updated one.
+                monkeypatch.setitem(humanize.i18n._TRANSLATIONS, locale, translation)
+                humanize.activate(locale)
+                results.append(
+                    [humanize.apnumber(value) for value in range(10)]
+                    + [
+                        humanize.ordinal(value, gender=gender)
+0:09 SEARCH searching: glob
+    No files found
+0:09 READ reading scripts/update-translations.sh
+    set -e
+    
+    # extract new phrases
+    xgettext \
+        --from-code=UTF-8 \
+        --add-location=file \
+        -o humanize.pot \
+        -k'_' \
+        -k'N_' \
+        -k'P_:1c,2' \
+        -k'PS_:1c,2' \
+        -k'NS_:1,2' \
+        -k'_ngettext:1,2' \
+        -l python \
+        src/humanize/*.py
+    
+    for d in src/humanize/locale/*/; do
+        locale="$(basename $d)"
+        echo "$locale"
+        # add them to locale files
+        msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot
+        # compile to binary .mo
+        msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}
+    done
+0:13 READ reading tox.ini
+    [tox]
+    requires =
+        tox>=4.32
+    env_list =
+        docs
+        lint
+        mypy
+        py{py3}
+        py{311-316}
+        py{314-316}t
+    
+    [testenv]
+    package = editable
+    deps =
+        babel
+    extras =
+        tests
+    pass_env =
+        FORCE_COLOR
+    commands_pre =
+        {[testenv:compile-translations]commands}
+    commands =
+        {envpython} -m pytest \
+          --cov humanize \
+          --cov tests \
+          --cov-report html \
+          --cov-report term \
+          --cov-report xml \
+          {posargs}
+    
+    [testenv:docs]
+    deps =
+        -r docs/requirements.txt
+    commands_pre =
+    commands =
+        mkdocs build
+    
+    [testenv:lint]
+    skip_install = true
+    deps =
+        prek
+    commands_pre =
+    commands =
+        prek run --all-files --show-diff-on-failure
+    
+    [testenv:mypy]
+    deps =
+        -r requirements-mypy.txt
+    commands_pre =
+    commands =
+        mypy . {posargs}
+    
+    [testenv:compile-translations]
+    skip_install = true
+    deps =
+        babel
+    commands =
+        pybabel --quiet compile --directory src/humanize/locale --domain humanize
+0:14 SEARCH searching: separator|second|minute|day|ago|milyon
+    Found 21 matches
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:
+      Line 262: msgstr[0] "milyon"
+    
+      Line 263: msgstr[1] "milyon"
+    
+      Line 327: msgid "%d microsecond"
+    
+      Line 328: msgid_plural "%d microseconds"
+    
+      Line 334: msgid "%d millisecond"
+    
+      Line 335: msgid_plural "%d milliseconds"
+    
+      Line 339: # The phrase "biraz"  doesn't make sense as time expression in Turkish without suffix "önce" (ago) in this case. I think one second [ago] (bir saniye [önce]) is more appropriate here.
+    
+      Line 345: msgid "a second"
+    
+      Line 350: msgid "%d second"
+    
+      Line 351: msgid_plural "%d seconds"
+    
+      Line 356: msgid "a minute"
+    
+      Line 365: msgid "%d minute"
+    
+      Line 366: msgid_plural "%d minutes"
+    
+      Line 371: msgid "a day"
+    
+      Line 383: msgid "%d day"
+    
+      Line 384: msgid_plural "%d days"
+    
+      Line 405: msgid "1 year, %d day"
+    
+      Line 406: msgid_plural "1 year, %d days"
+    
+      Line 435: msgid "%s ago"
+    
+      Line 443: msgid "today"
+    
+      Line 451: msgid "yesterday"

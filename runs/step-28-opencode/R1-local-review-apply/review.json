@@ -1,0 +1,57 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "Bu değişikliğin neredeyse tamamı (88 dosyanın 87'si) içeriksel olarak birebir aynı satırların yeniden yazılması — satır sonu (line-ending) normalizasyonu görünümlü; net fark tam olarak yeni dosyanın 7 satırı. Tek gerçek kod değişikliği, hiçbir yerden import edilmeyen yeni `src/humanize/bounds.py` modülü.\n\nEn önemli sorun: `limit()` fonksiyonu `value > high` durumunda `high` yerine `low` döndürüyor — fonksiyonun tek işi olan aralığa kıspma sözleşmesini ihlal eden bir blocker. Ayrıca dosya, ruff'un `required-imports` kuralı gereği eksik olan `from __future__ import annotations` import'u ve mypy strict'in reddedeceği tip anotasyonları yüzünden CI'daki lint ve mypy job'larını kıracak. Şu an hiçbir çağıranı ve testi olmadığı için bug üretici çıktıya henüz sızmıyor, ama modül kullanıma açıldığı an tetiklenir.\n\nDiğer tüm dosyalarda kaldırılan ve eklenen satırların birebir örtüştüğünü (`__init__.py`, `filesize.py`, `i18n.py`, `number.py` başlangıcı, tox.ini, workflow'lar vb.) doğrudan karşılaştırarak teyit ettim; ancak 37 adet `.po` çeviri kataloğunun ve `number.py`/`time.py`'nin tamamını satır satır karşılaştırmadım — diff sayıları (+N/−N eşitliği) bunların da içeriksel olarak değişmediğini gösteriyor. Çeviri metinlerinin kalitesini doğal olarak değerlendirmedim ve hiçbir şeyi çalıştırmadığım için lint/mypy başarısızlıklarını konfigürasyondan okuyarak çıkardım, kendim tetiklemedim.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "limit, değeri [low, high] aralığına kısması gerektiğini dokümante ediyor ama `value > high` durumunda `low` döndürüyor. Örneğin `limit(500, 0, 100)` 100 yerine 0 döner; üst sınır ihlalinde değerin kendisi yerine aralığın alt ucu döndüğü için sonuç tamamen yanlış. `high` döndürülmalı.",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "pyproject.toml'daki ruff ayarı `lint.isort.required-imports = [\"from __future__ import annotations\"]` tüm dosyalar için bu import'u zorunlu kılıyor (yalnızca `tests/*` muaf); yeni dosyada eksik olduğu için CI'daki `prek run --all-files` (tox lint env) başarısız olur.",
+      "text": "def limit(value, low, high):",
+      "suggestion": "from __future__ import annotations\n\n\ndef limit(value, low, high):"
+    },
+    {
+      "id": "f3",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "minor",
+      "body": "Fonksiyon tip anotasyonsuz; tox.ini'deki `mypy` env `mypy .` çalıştırıyor ve pyproject.toml'da `strict = true` olduğu için `disallow_untyped_defs` bu tanımı reddeder, CI'daki mypy job'ı başarısız olur.",
+      "text": "def limit(value, low, high):",
+      "suggestion": "def limit(value: float, low: float, high: float) -> float:"
+    },
+    {
+      "id": "f4",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "nit",
+      "body": "Yeni modül hiçbir yerden import edilmiyor (`__init__.py`'nin `__all__` ve `__lazy_modules__` listelerinde de yok) ve testi yok; mevcut haliyle pakette ölü kod. Kullanılacaksa çağıran tarafı ve en azından üç sınır durumu için testi (value < low, value > high, sınır değerleri) eklemek gerekir.",
+      "text": "def limit(value, low, high):"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+  },
+  "applied": {
+    "done": 2,
+    "skipped": [
+      {
+        "id": "f3",
+        "why": "line 1 of src/humanize/bounds.py changed since the review – review again"
+      }
+    ]
+  },
+  "after": {
+    "src/humanize/bounds.py": "from __future__ import annotations\n\n\ndef limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+  }
+}

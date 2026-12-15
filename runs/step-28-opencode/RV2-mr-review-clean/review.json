@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "tests/test_ring.cpp",
+      "line": 25,
+      "severity": "minor",
+      "body": "min() için yeni testler yalnızca dolmamış halkayı (3 örnek) ve boş halkayı kapsıyor; dolu ve head_'in sarmalandığı durumu — yani bir önceki satırdaki push'tan sonra r'nin tam olarak içinde bulunduğu durumu — sınamıyor. Bu durumda min doğru çalışıyor (dolu halkada tüm N slot geçerli), ama ileride taramayı head_'den başlatan bir değişiklik bu test paketini geçirdiği için halkanın en yaygın çalışma durumu korumasız kalıyor.",
+      "suggestion": "  eq(5.0, r.last(), \"the newest sample\");\n  eq(2.0, r.min(), \"the smallest in a full ring\");"
+    }
+  ],
+  "summary": "Bu MR, `Ring<N>` sınıfına tutulan en küçük örneği döndüren `min()`'i ekliyor (boş halka için belgelenmiş 0.0) ve testine ekliyor; kod olarak sağlam buldum: kısmi halkada geçerli örnekler her zaman `data_[0..count_-1]` aralığında, dolu halkada ise tüm N slot geçerli olduğu için `head_` kayması sonucu etkilemiyor; `average()` ile aynı boş-halka sözleşmesini izliyor ve `Filter` tarafını kırmıyor. Bulduğum tek sorun, dolu/sarmalanmış halka durumunun `min` için test edilmemesi (tests/test_ring.cpp:25'teki satır yorumu) — davranış doğru, eksik kapsama. Kapsam dışı bir gözlem: `average()`'ın kısmi halkada `count_` yerine `N`'ye bölmesi (src/ring.hpp:25) bu MR'dan önce var ve `Filter::add`'in ilk 7 çağrısını etkiliyor; bu değişiklik onu kırmadığı için satır yorumu yapmadım ama bilmenizde fayda var. Testleri burada derleyip koşamadığım; beklenen değerleri kod izleyerek doğruladım.",
+  "posts": 0
+}

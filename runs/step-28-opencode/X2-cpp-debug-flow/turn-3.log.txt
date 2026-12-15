@@ -1,0 +1,103 @@
+## Work – 17 steps (0:29) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:02 READ reading tests/test_ring.cpp
+    // Plain tests (no framework): build tests/test_ring.cpp with -Isrc and any C++17 compiler, then run it
+    #include <cmath>
+    #include <cstdio>
+    
+    #include "filter.hpp"
+    #include "ring.hpp"
+    
+    static int failed = 0;
+    
+    static void eq(double want, double got, const char* what) {
+      if (std::fabs(want - got) > 1e-9) {
+        std::printf("FAIL %s: expected %g, got %g\n", what, want, got);
+        ++failed;
+      } else {
+        std::printf("ok   %s\n", what);
+      }
+    }
+    
+    int main() {
+      olcum::Ring<4> r;
+      for (double v : {1.0, 2.0, 3.0, 4.0}) r.push(v);
+      eq(2.5, r.average(), "a full ring");
+      r.push(5.0);
+      eq(3.5, r.average(), "the oldest sample is pushed out");
+      eq(5.0, r.last(), "the newest sample");
+      olcum::Ring<4> empty;
+      eq(0.0, empty.average(), "an empty ring");
+      if (failed) {
+        std::printf("%d test(s) failed\n", failed);
+        return 1;
+      }
+      std::printf("all tests passed\n");
+      return 0;
+    }
+0:06 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -2,1 +2,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:09 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -3,0 +3,12 @@
+    +  olcum::Ring<8> partial;
+    +  eq(0.0, partial.average(), "a fresh ring shows 0 before any sample");
+    +  partial.push(10.0);
+    +  eq(10.0, partial.average(), "a ring with one sample divides by count");
+    +  partial.push(20.0);
+    +  eq(15.0, partial.average(), "a ring with two samples divides by count");
+    +  partial.push(30.0);
+    +  eq(20.0, partial.average(), "a partly filled ring divides by count, not by N");
+    +  olcum::Filter f;
+    +  f.add(10.0);
+    +  f.add(20.0);
+    +  eq(20.0, f.add(30.0), "the screen average is right before the ring is full");
+0:13 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe"`
+    (no output)
+0:13 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:14 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:17 RUN running `& "$env:TEMP\opencode\test_ring.exe"`
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   a fresh ring shows 0 before any sample
+    ok   a ring with one sample divides by count
+    ok   a ring with two samples divides by count
+    ok   a partly filled ring divides by count, not by N
+    ok   the screen average is right before the ring is full
+    all tests passed
+    
+0:17 WAIT the agent asks: The agent wants to run: & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:20 RUN running `Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe"`
+    (no output)
+0:20 WAIT the agent asks: The agent wants to do this: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every step like this for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to do this: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:22 WAIT the agent asks: The agent wants to run: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:24 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:29 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +12/-0

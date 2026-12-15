@@ -1,0 +1,1 @@
+Düzeltildi: `average` artık boş dizide 0 dönüyor (stats.js:7). Testler geçiyor.

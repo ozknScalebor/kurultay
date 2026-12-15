@@ -1,0 +1,69 @@
+{
+  "id": "M3-full",
+  "group": "models",
+  "title": "Full probe of every model",
+  "agent": "opencode",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 1500
+  },
+  "platform": "win32",
+  "started": "2026-12-14T23:44:25.476Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 786.888,
+      "at": "2026-12-14T23:44:25.477Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 707,
+          "tokensPerSec": 183.8,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 202752,
+          "notes": [
+            "context 202752 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T23:45:03.116Z"
+        },
+        {
+          "name": "moonshotai/kimi-k3.1-pro",
+          "key": "moonshotai/kimi-k3.1-pro@nvidia",
+          "role": "backup",
+          "reachable": true,
+          "ttftMs": 21501,
+          "tokensPerSec": 32.7,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 262144,
+          "notes": [
+            "context 262144 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T23:57:32.361Z"
+        },
+        {
+          "name": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "key": "nvidia/nemotron-3.5-lightning-30b-a3b@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 153,
+          "tokensPerSec": 170.8,
+          "nativeTools": true,
+          "editFormat": "tool",
+          "contextWindow": 131072,
+          "notes": [
+            "context 131072 from the model family's published window (32768 measured; set \"contextWindow\" if the server runs less)"
+          ],
+          "at": "2026-12-14T23:45:53.706Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 786.888
+}

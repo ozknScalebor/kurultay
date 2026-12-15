@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`% (N + 1)`, head_'ı 0..N aralığına taşır ve `head_ < N` değişmezini bozar. Ring dolduktan sonra (N. push'tan sonra head_ == N olur) bir sonraki push, 12. satırdaki `data_[head_] = v` ile `std::array<double, N>` dizisinin dışına yazar: tanımsız davranış; nesne düzeninde dizinin hemen ardından gelen head_/count_ üyelerini ezmesi beklenir. Bu uç bir durum değil, sınıfın ana kullanımı: `Filter::add` (src/filter.hpp:10) her gelen örnekte push ediyor, yani N+1. örnekte mutlaka tetiklenir; tests/test_ring.cpp:23'teki 5. push da Ring<4> için tam bu yoldan geçiyor. Ayrıca `% (N + 1)` iddia edilenin aksine daha hızlı değil. Modüloyu eski hâline döndürün.",
+      "suggestion": "head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "MR, `push` içindeki indeks ilerletmeyi `% N`'den `% (N + 1)`'e çeviriyor (\"daha hızlı indeks hesabı\"); dosyadaki tek anlamlı değişiklik bu satır.\n\nNe yazık ki değişiklik hatalı ve blocker düzeyinde: ring dolduktan sonraki ilk push'ta `data_[head_] = v` (src/ring.hpp:12) `std::array<double, N>` sınırının dışına yazıyor — tanımsız davranış. Bu yol normal kullanımda garantili çalışıyor: `Filter<8>` her örnekte push ediyor, tests/test_ring.cpp:23'teki beşinci push da Ring<4> için tam olarak bu duruma denk geliyor. Mevcut test bu yüzden değişiklik olmadan da geçebilir görünse de, pratikte ezber bozan bellek bozulması söz konusu. Çözüm tek satır: modüloyu `% N`'e geri almak (öneri yorumda).\n\nKontrol ettiklerim: sınıfın tüm çağrıları — `Filter` (src/filter.hpp) ve tests/test_ring.cpp — ile `push`/`last`/`average` akışları. `average`'ın `count_ < N` iken `N`'e bölmesi MR'dan önceki davranış olduğundan yorum yapmadım.",
+  "posts": 0
+}

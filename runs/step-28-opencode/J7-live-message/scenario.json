@@ -1,0 +1,92 @@
+{
+  "id": "J7-live-message",
+  "group": "java",
+  "title": "A message while the agent works",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "ExtractSelectionPane.java"
+      ],
+      "exclude": [
+        "LongColumn.java"
+      ]
+    },
+    "messageNext": "Last modified"
+  },
+  "platform": "win32",
+  "started": "2026-12-15T00:06:45.575Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-15T00-06-45-1",
+      "text": "Extract aracının dosya tablosundan Size sütununu kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 2,
+            "removed": 3
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-15T00-06-45-eb38c9-2026-12-15T00-06-45-1\\changes.diff",
+        "tokens": 133796,
+        "requests": 11
+      },
+      "hasAnswer": true,
+      "events": 34,
+      "seconds": 58.096
+    },
+    {
+      "n": 2,
+      "id": "2026-12-15T00-07-27-2",
+      "text": "Last modified sütununu da kaldır",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 1,
+            "removed": 2
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\pdfsam-2c2745512e\\sessions\\desktop-2026-12-15T00-06-45-eb38c9-2026-12-15T00-07-27-2\\changes.diff",
+        "tokens": 99607,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 58.097
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8104,
+      "what": "message: Last modified sütununu da kaldır"
+    },
+    {
+      "at": 20122,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 24125,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 28133,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 34137,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\pdfsam\\pdfsam",
+  "seconds": 58.189
+}

@@ -1,0 +1,244 @@
+--- a/src/humanize/time.py
++++ b/src/humanize/time.py
+@@ -95,6 +95,7 @@
+     value: dt.timedelta | float,
+     months: bool = True,
+     minimum_unit: str = "seconds",
++    short: bool = False,
+ ) -> str:
+     """Return a natural representation of a timedelta or number of seconds.
+ 
+@@ -107,6 +108,9 @@
+         months (bool): If `True`, then a number of months (based on 30.5 days) will be
+             used for fuzziness between years.
+         minimum_unit (str): The lowest unit that can be used.
++        short (bool): If `True`, return an abbreviated representation using short unit
++            symbols, for example `"3h"` instead of `"3 hours"`. The symbols are not
++            localized.
+ 
+     Returns:
+         str (str or `value`): A natural representation of the amount of time
+@@ -130,6 +134,8 @@
+ 
+         >>> naturaldelta(later - now)
+         '30 minutes'
++        >>> naturaldelta(later - now, short=True)
++        '30m'
+ 
+         ```
+ 
+@@ -172,6 +178,8 @@
+     if years == 0 and days < 1:
+         if delta.seconds == 0:
+             if min_unit == Unit.MICROSECONDS and delta.microseconds < 1000:
++                if short:
++                    return f"{delta.microseconds}us"
+                 return (
+                     _ngettext("%d microsecond", "%d microseconds", delta.microseconds)
+                     % delta.microseconds
+@@ -181,79 +189,105 @@
+                 min_unit == Unit.MICROSECONDS and 1000 <= delta.microseconds < 1_000_000
+             ):
+                 milliseconds = delta.microseconds / 1000
++                if short:
++                    return f"{int(milliseconds)}ms"
+                 return (
+                     _ngettext("%d millisecond", "%d milliseconds", int(milliseconds))
+                     % milliseconds
+                 )
++            if short:
++                return "0s"
+             return _("a moment")
+ 
+         if delta.seconds == 1:
+-            return _("a second")
++            return "1s" if short else _("a second")
+ 
+         if delta.seconds < 60:
++            if short:
++                return f"{delta.seconds}s"
+             return _ngettext("%d second", "%d seconds", delta.seconds) % delta.seconds
+ 
+         if 60 <= delta.seconds < 3600:
+             minutes = round(delta.seconds / 60)
+             if minutes == 1:
+-                return _("a minute")
++                return "1m" if short else _("a minute")
+ 
+             if minutes == 60:
+-                return _("an hour")
++                return "1h" if short else _("an hour")
+ 
++            if short:
++                return f"{minutes}m"
+             return _ngettext("%d minute", "%d minutes", minutes) % minutes
+ 
+         if 3600 <= delta.seconds:
+             hours = round(delta.seconds / 3600)
+             if hours == 1:
+-                return _("an hour")
++                return "1h" if short else _("an hour")
+ 
+             if hours == 24:
+-                return _("a day")
++                return "1d" if short else _("a day")
+ 
++            if short:
++                return f"{hours}h"
+             return _ngettext("%d hour", "%d hours", hours) % hours
+ 
+     elif years == 0:
+         if days == 1:
+-            return _("a day")
++            return "1d" if short else _("a day")
+ 
+         if not use_months:
++            if short:
++                return f"{days}d"
+             return _ngettext("%d day", "%d days", days) % days
+ 
+         if num_months == 0:
++            if short:
++                return f"{days}d"
+             return _ngettext("%d day", "%d days", days) % days
+ 
+         if num_months == 1:
+-            return _("a month")
++            return "1mo" if short else _("a month")
+ 
+         if num_months == 12:
+-            return _("a year")
++            return "1y" if short else _("a year")
+ 
++        if short:
++            return f"{num_months}mo"
+         return _ngettext("%d month", "%d months", num_months) % num_months
+ 
+     elif years == 1:
+         if num_months == 0 and days == 0:
+-            return _("a year")
++            return "1y" if short else _("a year")
+ 
+         if num_months == 0:
++            if short:
++                return f"1y {days}d"
+             return _ngettext("1 year, %d day", "1 year, %d days", days) % days
+ 
+         if use_months:
+             if num_months == 1:
+-                return _("1 year, 1 month")
++                return "1y 1mo" if short else _("1 year, 1 month")
+ 
+             if num_months == 12:
+                 years += 1
++                if short:
++                    return f"{years}y"
+                 return _ngettext("%d year", "%d years", years) % years
+ 
++            if short:
++                return f"1y {num_months}mo"
+             return (
+                 _ngettext("1 year, %d month", "1 year, %d months", num_months)
+                 % num_months
+             )
+ 
++        if short:
++            return f"1y {days}d"
+         return _ngettext("1 year, %d day", "1 year, %d days", days) % days
+ 
+     years = round(delta.days / 365)
++    if short:
++        return f"{intcomma(years)}y"
+     return _ngettext("%d year", "%d years", years).replace("%d", "%s") % intcomma(years)
+ 
+ 
+--- a/tests/test_time.py
++++ b/tests/test_time.py
+@@ -419,6 +419,87 @@
+     assert humanize.naturaldelta(seconds, minimum_unit=minimum_unit) == expected
+ 
+ 
++@pytest.mark.parametrize(
++    "test_input, expected",
++    [
++        (0, "0s"),
++        (1, "1s"),
++        (23.5, "23s"),
++        (30, "30s"),
++        (dt.timedelta(microseconds=13), "0s"),
++        (dt.timedelta(minutes=1, seconds=29), "1m"),
++        (dt.timedelta(minutes=1, seconds=30), "2m"),
++        (dt.timedelta(minutes=1, seconds=59), "2m"),
++        (dt.timedelta(minutes=59), "59m"),
++        (dt.timedelta(minutes=59, seconds=30), "1h"),
++        (dt.timedelta(hours=1, minutes=29), "1h"),
++        (dt.timedelta(hours=1, minutes=30), "2h"),
++        (dt.timedelta(hours=23, minutes=50, seconds=50), "1d"),
++        (dt.timedelta(days=1), "1d"),
++        (dt.timedelta(days=500), "1y 4mo"),
++        (dt.timedelta(days=365 * 2 + 35), "2y"),
++        (dt.timedelta(seconds=30), "30s"),
++        (dt.timedelta(days=35), "1mo"),
++        (dt.timedelta(days=65), "2mo"),
++        (dt.timedelta(days=364), "1y"),
++        (dt.timedelta(days=365 + 4), "1y 4d"),
++        (dt.timedelta(days=365 + 35), "1y 1mo"),
++        (dt.timedelta(days=9), "9d"),
++        (dt.timedelta(days=365), "1y"),
++        (dt.timedelta(days=10_000), "27y"),
++        (dt.timedelta(days=365 * 1_141), "1,141y"),
++        ("NaN", "NaN"),  # Returns non-numbers unchanged.
++    ],
++)
++def test_naturaldelta_short(test_input: float | dt.timedelta, expected: str) -> None:
++    assert humanize.naturaldelta(test_input, short=True) == expected
++    if not isinstance(test_input, str):
++        assert humanize.naturaldelta(-test_input, short=True) == expected
++
++
++@pytest.mark.parametrize(
++    "test_input, expected",
++    [
++        (dt.timedelta(days=7), "7d"),
++        (dt.timedelta(days=31), "31d"),
++        (dt.timedelta(days=230), "230d"),
++        (dt.timedelta(days=400), "1y 35d"),
++    ],
++)
++def test_naturaldelta_short_nomonths(test_input: dt.timedelta, expected: str) -> None:
++    assert humanize.naturaldelta(test_input, months=False, short=True) == expected
++
++
++@pytest.mark.parametrize(
++    "minimum_unit, seconds, expected",
++    [
++        ("seconds", FOUR_MICROSECONDS, "0s"),
++        ("seconds", FOUR_MILLISECONDS, "0s"),
++        ("milliseconds", FOUR_MICROSECONDS, "0ms"),
++        ("milliseconds", ONE_MILLISECOND, "1ms"),
++        ("milliseconds", FOUR_MILLISECONDS, "4ms"),
++        ("milliseconds", MICROSECONDS_101_943, "101ms"),  # 101.94 ms
++        ("microseconds", ONE_MICROSECOND, "1us"),
++        ("microseconds", FOUR_MICROSECONDS, "4us"),
++        ("microseconds", FOUR_MILLISECONDS, "4ms"),
++    ],
++)
++def test_naturaldelta_short_minimum_unit(
++    minimum_unit: str, seconds: float, expected: str
++) -> None:
++    # Arrange
++    delta = dt.timedelta(seconds=seconds)
++
++    # Act / Assert
++    assert (
++        humanize.naturaldelta(delta, minimum_unit=minimum_unit, short=True) == expected
++    )
++    assert (
++        humanize.naturaldelta(seconds, minimum_unit=minimum_unit, short=True)
++        == expected
++    )
++
++
+ @freeze_time(FROZEN_DATE)
+ @pytest.mark.parametrize(
+     "seconds, expected",

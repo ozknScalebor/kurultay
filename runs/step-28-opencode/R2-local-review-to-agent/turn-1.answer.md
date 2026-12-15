@@ -1,0 +1,1 @@
+Düzeltildi: `src/humanize/bounds.py:6` satırında `value > high` durumunda artık `low` yerine `high` döndürülüyor. Böylece `limit(10, 0, 5)` beklenen `5` sonucunu verir.
