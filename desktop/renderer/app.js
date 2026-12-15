@@ -54,6 +54,138 @@ function autosize(ta, max = 520) {
   return ta;
 }
 
+/**
+ * Every select opens the app's own list in place of the system's (on Windows a square one with a blue
+ * line): rounded, in the app's colours, the chosen one with a check, a search box when the list is
+ * long, the keys of a list (arrows, Home/End, Enter, Esc, a letter). The select stays as it was – its
+ * value, its label, its change event – only the list it opens is drawn here.
+ */
+function selectMenus() {
+  let cur = null; // { sel, pop, items: [{ el, o }], at }
+  const shown = () => cur.items.filter((x) => !x.el.hidden);
+  const mark = (x) => {
+    for (const y of cur.items) y.el.classList.toggle('act', y === x);
+    cur.at = x;
+    x?.el.scrollIntoView({ block: 'nearest' });
+  };
+  const close = (focus = true) => {
+    if (!cur) return;
+    const { sel, pop } = cur;
+    cur = null;
+    pop.remove();
+    sel.setAttribute('aria-expanded', 'false');
+    if (focus && sel.isConnected) sel.focus();
+  };
+  const choose = (x) => {
+    if (!x || x.o.disabled) return;
+    const { sel } = cur;
+    close();
+    if (sel.value === x.o.value) return;
+    sel.value = x.o.value;
+    sel.dispatchEvent(new window.Event('input', { bubbles: true }));
+    sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+  const place = (sel, pop) => {
+    const r = sel.getBoundingClientRect();
+    pop.style.minWidth = `${Math.max(120, r.width)}px`;
+    const h = pop.offsetHeight;
+    const w = pop.offsetWidth;
+    const below = window.innerHeight - r.bottom - 8;
+    const top = below >= h + 6 || r.top - 8 < h + 6 ? Math.min(r.bottom + 6, window.innerHeight - h - 8) : r.top - h - 6;
+    pop.style.top = `${Math.max(8, top)}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`;
+  };
+  const open = (sel) => {
+    close(false);
+    const items = [];
+    const item = (o) => {
+      const el = h('div', { class: 'selopt', role: 'option', 'aria-selected': String(o.selected), 'aria-disabled': o.disabled ? 'true' : undefined, title: o.title || undefined },
+        h('span', { class: 'ck', html: o.selected ? ICON.check : '' }), h('span', { class: 'sv' }, o.textContent));
+      const x = { el, o };
+      el.addEventListener('mousemove', () => cur?.at !== x && !o.disabled && mark(x));
+      el.addEventListener('click', () => choose(x));
+      items.push(x);
+      return el;
+    };
+    const rows = [...sel.children].flatMap((c) => c.tagName === 'OPTGROUP'
+      ? [h('div', { class: 'selgrp', role: 'presentation' }, c.label), ...[...c.children].filter((o) => !o.hidden).map(item)]
+      : c.tagName === 'OPTION' && !c.hidden ? [item(c)] : []);
+    const list = h('div', { class: 'selitems' }, rows);
+    const none = h('div', { class: 'selnone', hidden: true }, 'Nothing matches');
+    const find = items.length > 8 ? h('input', { class: 'selfind', type: 'text', placeholder: 'Find', 'aria-label': 'Find in the list' }) : null;
+    const pop = h('div', { class: 'selpop', role: 'listbox', 'aria-label': sel.getAttribute('aria-label') ?? sel.title ?? '' }, find, list, none);
+    // a click in the list keeps the focus where it is (the search box, else the select)
+    pop.addEventListener('mousedown', (e) => e.target !== find && e.preventDefault());
+    find?.addEventListener('input', () => {
+      const q = find.value.trim().toLocaleLowerCase('tr');
+      for (const x of items) x.el.hidden = !!q && !x.o.textContent.toLocaleLowerCase('tr').includes(q);
+      for (const g of list.querySelectorAll('.selgrp')) {
+        let n = g.nextElementSibling;
+        let any = false;
+        for (; n && !n.classList.contains('selgrp'); n = n.nextElementSibling) any ||= !n.hidden;
+        g.hidden = !any;
+      }
+      const vis = shown();
+      none.hidden = vis.length > 0;
+      mark(vis.find((x) => !x.o.disabled));
+    });
+    document.body.append(pop);
+    cur = { sel, pop, items, at: null };
+    sel.setAttribute('aria-expanded', 'true');
+    place(sel, pop);
+    mark(items.find((x) => x.o.selected) ?? items.find((x) => !x.o.disabled));
+    find?.focus();
+  };
+  const step = (d) => {
+    const vis = shown().filter((x) => !x.o.disabled);
+    if (!vis.length) return;
+    const i = vis.indexOf(cur.at);
+    mark(d === 'first' ? vis[0] : d === 'last' ? vis[vis.length - 1] : vis[Math.max(0, Math.min(vis.length - 1, (i < 0 ? -1 : i) + d))]);
+  };
+  const usable = (sel) => sel?.tagName === 'SELECT' && !sel.disabled && !sel.multiple && !(sel.size > 1);
+  document.addEventListener('mousedown', (e) => {
+    if (cur && !cur.pop.contains(e.target) && e.target !== cur.sel) close(false);
+    const sel = e.target.closest?.('select');
+    if (e.button !== 0 || !usable(sel)) return;
+    e.preventDefault();
+    if (cur?.sel === sel) return close();
+    sel.focus();
+    open(sel);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (cur) {
+      if (!cur.sel.isConnected) return close(false);
+      const k = e.key;
+      const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+      if (k === 'Escape') { stop(); close(); }
+      else if (k === 'Tab') close(false);
+      else if (k === 'ArrowDown' || k === 'ArrowUp') { stop(); step(k === 'ArrowDown' ? 1 : -1); }
+      else if ((k === 'Home' || k === 'End') && document.activeElement !== cur.pop.querySelector('.selfind')) { stop(); step(k === 'Home' ? 'first' : 'last'); }
+      else if (k === 'Enter') { stop(); choose(cur.at); }
+      else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !cur.pop.querySelector('.selfind')) {
+        // a letter: the next item that starts with it
+        stop();
+        const vis = shown().filter((x) => !x.o.disabled);
+        const from = vis.indexOf(cur.at);
+        const l = k.toLocaleLowerCase('tr');
+        const hit = [...vis.slice(from + 1), ...vis.slice(0, from + 1)].find((x) => x.o.textContent.trim().toLocaleLowerCase('tr').startsWith(l));
+        if (hit) mark(hit);
+      }
+      return;
+    }
+    const sel = e.target;
+    if (!usable(sel)) return;
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'F4' || (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp'))) {
+      e.preventDefault();
+      open(sel);
+    }
+  }, true);
+  // the page moves under the list (a scroll, the window resized or left): it closes
+  document.addEventListener('scroll', (e) => cur && !cur.pop.contains(e.target) && close(false), true);
+  window.addEventListener('resize', () => close(false));
+  window.addEventListener('blur', () => close(false));
+}
+
 /** Replace the children (arrays of nodes are flattened, unlike replaceChildren). */
 function set(el, ...kids) {
   el.replaceChildren();
@@ -396,6 +528,20 @@ function modelInfo(status) {
   return [h('div', { id: 'modelinfo', class: 'minfolist', hidden: !open }, rows), toggle];
 }
 
+/**
+ * Jira or GitLab at the foot of the rail: its logo only – in its own colours when the last connection test
+ * passed, grey when it is not set up or not tested yet, grey with a red dot when the test failed. The logos are
+ * the app's own (renderer/brand). A click opens its settings.
+ */
+function serviceMark(k, name, ok) {
+  const what = k === 'jira' ? 'Jira' : 'GitLab';
+  const state = !name ? 'off' : ok === true ? 'on' : ok === false ? 'bad' : 'untested';
+  const said = { off: 'not set up – click to set it up', on: 'connected', bad: 'the last connection test failed – Settings', untested: 'not tested yet – Settings' }[state];
+  const label = `${name && name !== what ? name : what} · ${said}`;
+  return h('a', { class: `svcmark ${k}`, href: `#/settings/${k}`, 'data-service': k, 'data-state': state, title: label, 'aria-label': label },
+    h('img', { src: `brand/${k}.svg`, alt: '', draggable: 'false' }));
+}
+
 /** Home: the work in its groups, the search on top when it is open. */
 function homePanel(r) {
   const words = SEARCH.open ? SEARCH.text.toLowerCase().split(/\s+/).filter(Boolean) : [];
@@ -575,8 +721,7 @@ function renderSide() {
       h('div', { class: 'foot' },
         h('a', { class: `ri${p === 'settings' ? ' on' : ''}`, href: '#/settings', title: 'Settings', 'aria-label': 'Settings', 'aria-current': p === 'settings' ? 'page' : undefined }, icon('settings')),
         h('span', { class: 'grow' }),
-        ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].filter(([, name]) => name).map(([k, name, ok]) =>
-          h('span', { class: 'svc', 'data-service': k, title: ok === false ? 'the last connection test failed – Settings' : ok ? 'the last connection test passed' : 'not tested yet' }, h('i', { style: ok === false ? 'background:var(--red)' : ok ? 'background:var(--green)' : '' }), name))),
+        ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].map(([k, name, ok]) => serviceMark(k, name, ok))),
     ),
   );
   if (keep) {
@@ -648,12 +793,16 @@ async function removeProject(btn, p) {
     ours ? null : h('p', {}, 'The project folder itself is not touched.'));
   if (!(await ask('Delete the project?', body, { ok: 'Delete', danger: true }))) return;
   await act(btn, async () => {
+    // the project open in the middle – a session of it, its page, or picked for a new session – before it goes
+    const open = currentProject() === p.path;
     const r = await call('projects.remove', { path: p.path });
     if (r.failed?.length) toast(`Could not delete everything: ${r.failed.join(', ')}`, true);
-    const cur = route();
-    if ((cur.name === 's' && p.sessions.some((x) => x.id === cur.arg)) || (cur.name === 'new' && cur.arg === p.path)) location.hash = '#/new';
     await loadSide();
-    S.screen?.refresh?.('projects');
+    if (open) {
+      // a new session with no project of the deleted one: drawn again also when the address is #/new already
+      if (location.hash === '#/new') show();
+      else location.hash = '#/new';
+    } else S.screen?.refresh?.('projects');
   });
 }
 
@@ -1281,7 +1430,8 @@ function sessionScreen(id, projectArg, opts = {}) {
 
   function fillProjects() {
     const projects = S.projects ?? [];
-    const want = projectArg || projSelect.value || projects[0]?.path || '';
+    // a project that is no longer there (deleted) is not picked: the first one is
+    const want = [projectArg, projSelect.value].find((x) => x && projects.some((p) => p.path === x)) ?? projects[0]?.path ?? '';
     projSelect.disabled = !projects.length;
     set(projSelect, projects.length ? projects.map((p) => h('option', { value: p.path, selected: p.path === want, title: p.path }, `${p.name}${p.branch ? ` · ${p.branch}` : ''}`)) : h('option', { value: '' }, 'No project yet'));
   }
@@ -3615,6 +3765,7 @@ const refreshStatus = debounce(async () => {
   renderSide();
   S.screen?.status?.();
 }, 300);
+selectMenus();
 api.onChange((c) => {
   if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();

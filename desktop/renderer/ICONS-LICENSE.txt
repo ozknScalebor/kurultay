@@ -15,3 +15,6 @@ ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
 WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+renderer/brand: jira.svg is a mark of Atlassian, gitlab.svg is a mark of GitLab Inc. – their trademarks,
+from their own brand pages. Kurultay shows them only to say whether it is connected to that service.

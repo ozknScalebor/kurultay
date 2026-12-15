@@ -421,6 +421,15 @@ test('first start: the settings ask for the model server', async () => {
   assert.equal(host.network, process.env.KURULTAY_NODE_FETCH ? 'node' : 'browser');
   assert.equal(host.process, process.env.KURULTAY_IN_PROCESS ? 'main' : 'utility');
   assert.notEqual(host.pid, await app.evaluate(() => process.pid));
+  // Jira and GitLab not set up yet: their logos are there, grey, and lead to their settings
+  for (const k of ['jira', 'gitlab']) {
+    const m = w.locator(`.side .status [data-service="${k}"]`);
+    assert.equal(await m.getAttribute('data-state'), 'off');
+    assert.equal(await m.getAttribute('href'), `#/settings/${k}`);
+    assert.equal(await m.locator('img').getAttribute('src'), `brand/${k}.svg`);
+    await w.waitForFunction((x) => document.querySelector(`.side .status [data-service="${x}"] img`)?.naturalWidth > 0, k);
+    assert.match(await m.locator('img').evaluate((e) => window.getComputedStyle(e).filter), /grayscale\(1\)/, `${k}: grey`);
+  }
   await shot('01-first-start');
   // Home: the version only – no "offline" beside the name
   await go('#/new');
@@ -458,6 +467,12 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.equal(await w.locator('.side .status .mval').count(), 0);
   assert.doesNotMatch(await w.locator('.side .status .minfolist').innerText(), /t\/s|tok/);
   assert.match(await strong.getAttribute('title'), /tok\/s/);
+  // opened, the models start at the left – where the "Model info" line below starts – and their bars run to the right edge (was: centred)
+  const x = await w.evaluate(() => {
+    const r = (q) => document.querySelector(q).getBoundingClientRect();
+    return { dot: r('.side .status .model .mline i').left, label: r('.side .status .minfo .mlabel').left, row: r('.side .status .model').right, list: r('.side .status .minfolist').right };
+  });
+  assert.ok(Math.abs(x.dot - x.label) <= 1 && Math.abs(x.row - x.list) <= 1, JSON.stringify(x));
   await w.getByRole('button', { name: /Full probe/ }).click();
   await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
@@ -505,10 +520,14 @@ test('settings: Jira and GitLab with their tests', async () => {
   assert.match(gl, /GitLab answers.*19\.2\.7/);
   assert.doesNotMatch(gl, /Repository access|git over HTTPS|Test repository/);
   assert.equal(await w.locator('.testpanel .r[data-st="fail"]').count(), 0, gl);
-  // Jira and GitLab have a mark each
-  await w.locator('.side .status [data-service="jira"]', { hasText: 'Jira 8.20' }).waitFor();
-  await w.locator('.side .status [data-service="gitlab"]', { hasText: 'GitLab 19.2' }).waitFor();
-  assert.match(await w.locator('.side .status [data-service="jira"] i').getAttribute('style'), /green/);
+  // Jira and GitLab have a mark each: only the mark, in its own colour once the connection test passed
+  const mark = (k) => w.locator(`.side .status [data-service="${k}"]`);
+  await w.locator('.side .status [data-service="jira"][data-state="on"]').waitFor();
+  await w.locator('.side .status [data-service="gitlab"][data-state="on"]').waitFor();
+  assert.equal(await mark('jira').getAttribute('aria-label'), 'Jira 8.20 · connected');
+  assert.match(await mark('gitlab').getAttribute('aria-label'), /^GitLab 19\.2.* · connected$/);
+  assert.equal((await mark('jira').textContent()).trim(), '', 'no text beside the logo');
+  for (const k of ['jira', 'gitlab']) assert.equal(await mark(k).locator('img').evaluate((e) => window.getComputedStyle(e).filter), 'none', `${k}: in its own colours`);
   await shot('04-gitlab-test');
 });
 
@@ -1137,6 +1156,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on main: 1 commit not on the server yet – push to share it \(Push runs git push\)\.$/ }).waitFor();
   assert.equal(git(gproj, 'log', '-1', '--format=%s').trim(), 'docs: add the notes');
   assert.equal(await gp.getByLabel('Commit text', { exact: true }).inputValue(), '', 'the message box is empty again');
+  assert.ok(await gp.getByLabel('Commit text', { exact: true }).evaluate((t) => parseFloat(window.getComputedStyle(t).borderTopLeftRadius) >= 8 && window.getComputedStyle(t).borderTopWidth === '0px'), 'the commit text box is the rounded field of the app');
   await gp.locator('.gcommit', { hasText: 'docs: add the notes' }).waitFor();
   assert.match(await gp.locator('.gbranch').first().textContent(), /↑1 ↓0 origin\/main/);
   // Push to a server that asks for a sign-in: the panel asks (in memory only), a wrong password again, then the server has it
@@ -1288,6 +1308,87 @@ test('the agent asks before it acts; the question is a message of the session an
   assert.ok(said.some((t) => /^You answered: Allow$/.test(t)), said.join(' | '));
   await discardLast(w.locator('.turn').last());
   await w.locator('.turn').last().locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
+});
+
+test('a select opens the app\'s own list: rounded, the hovered row grey (not blue), the chosen one checked; search, keys, click; every text box the same rounded field', async () => {
+  await go('#/new');
+  await w.evaluate(() => {
+    const s = document.createElement('select');
+    s.id = 'tsel';
+    s.setAttribute('aria-label', 'Test list');
+    const g = document.createElement('optgroup');
+    g.label = 'Branches';
+    for (const [v, t, off] of [['dev', 'dev'], ['fix', 'fix/YNAVYS-4240-auto-resize'], ['master', 'master'], ['old', 'old', true]]) {
+      const o = new window.Option(t, v);
+      o.disabled = !!off;
+      g.append(o);
+    }
+    s.append(g);
+    for (let i = 0; i < 8; i++) s.append(new window.Option(`release/${i}`, `r${i}`));
+    window.__changes = [];
+    s.addEventListener('change', () => window.__changes.push(s.value));
+    s.style.cssText = 'position:fixed;left:360px;top:140px;width:220px;z-index:50';
+    document.body.append(s);
+  });
+  const sel = w.locator('#tsel');
+  const pop = w.getByRole('listbox', { name: 'Test list' });
+  await sel.click();
+  await pop.waitFor();
+  const look = await pop.evaluate((p) => {
+    const act = p.querySelector('.selopt.act');
+    const nums = (c) => (c.match(/[\d.]+/g) ?? []).map(Number);
+    return { radius: parseFloat(window.getComputedStyle(p).borderTopLeftRadius), act: window.getComputedStyle(act).backgroundColor, row: parseFloat(window.getComputedStyle(act).borderTopLeftRadius), chosen: act.getAttribute('aria-selected'), check: !!act.querySelector('.ck svg'), text: act.textContent, nums: nums(window.getComputedStyle(act).backgroundColor) };
+  });
+  assert.ok(look.radius >= 8 && look.row >= 4, `rounded: ${JSON.stringify(look)}`);
+  assert.deepEqual([look.text, look.chosen, look.check], ['dev', 'true', true], 'the chosen one first in sight, with its check');
+  const [r, g, b] = look.nums;
+  assert.ok(Math.max(r, g, b) - Math.min(r, g, b) <= (r > 1 || g > 1 || b > 1 ? 30 : 0.12), `the hovered row is grey, not blue: ${look.act}`);
+  await shot('09h-select-list');
+  // more than eight: a search box; Enter takes the one found
+  await pop.getByRole('textbox', { name: 'Find in the list' }).fill('auto');
+  assert.deepEqual(await pop.locator('.selopt:not([hidden]) .sv').allTextContents(), ['fix/YNAVYS-4240-auto-resize']);
+  await w.keyboard.press('Enter');
+  await pop.waitFor({ state: 'detached' });
+  assert.equal(await sel.inputValue(), 'fix');
+  assert.deepEqual(await w.evaluate(() => window.__changes), ['fix'], 'one change event, as a select gives');
+  // the keys: Enter opens, Esc closes with nothing changed, the arrows pass over what cannot be chosen
+  await sel.focus();
+  await w.keyboard.press('Enter');
+  await pop.waitFor();
+  await w.keyboard.press('Escape');
+  await pop.waitFor({ state: 'detached' });
+  assert.equal(await sel.inputValue(), 'fix');
+  await w.keyboard.press('Enter');
+  await pop.waitFor();
+  await w.keyboard.press('ArrowDown');
+  await w.keyboard.press('ArrowDown');
+  await w.keyboard.press('Enter');
+  assert.equal(await sel.inputValue(), 'r0', 'master, then past the disabled "old" to release/0');
+  // a click outside closes it; a click on a row chooses it
+  await sel.click();
+  await pop.waitFor();
+  await w.locator('.welcome h2').click();
+  await pop.waitFor({ state: 'detached' });
+  await sel.click();
+  await pop.getByRole('option', { name: 'master' }).click();
+  assert.equal(await sel.inputValue(), 'master');
+  assert.equal(await w.locator('.selpop').count(), 0);
+  // a text box without a class of its own gets the field's look too: rounded, framed, not the system's
+  const field = await w.evaluate(() => {
+    const t = document.createElement('textarea');
+    document.body.append(t);
+    const c = window.getComputedStyle(t);
+    const out = { radius: parseFloat(c.borderTopLeftRadius), shadow: c.boxShadow, border: c.borderTopWidth };
+    t.remove();
+    document.getElementById('tsel').remove();
+    return out;
+  });
+  assert.ok(field.radius >= 8 && field.shadow !== 'none' && field.border === '0px', JSON.stringify(field));
+  // a select of the app opens the same list
+  await w.getByLabel('Agent', { exact: true }).click();
+  await w.getByRole('listbox', { name: 'Agent' }).waitFor();
+  await w.keyboard.press('Escape');
+  await w.locator('.selpop').waitFor({ state: 'detached' });
 });
 
 test('the agent\'s plan is asked with the plan on its lines and two answers; keep planning changes nothing', async () => {
@@ -1761,12 +1862,21 @@ test('the bars fold to a rail and back; a session and a project are deleted from
 
   assert.ok(existsSync(stateOf(project)));
   assert.ok(!existsSync(join(project, '.kurultay')), 'nothing of Kurultay is in the project');
-  await go('#/projects');
+  // the project's own page is open while it is deleted from the sidebar
+  await go(`#/projects/${encodeURIComponent(project)}`);
+  await w.locator('main').getByText(name, { exact: true }).first().waitFor();
   await hoverClick(w.locator('.side .proj', { hasText: name }), w.getByRole('button', { name: `Delete project ${name}` }));
   const dialog = w.getByRole('alertdialog', { name: 'Delete the project?' });
   assert.match(await dialog.textContent(), /The project folder itself is not touched/);
   await dialog.getByRole('button', { name: 'Delete' }).click();
   await w.locator('.side .proj', { hasText: name }).waitFor({ state: 'detached' });
+  // its page was open: the middle is a new session again, the deleted project neither shown nor in the box (was: its page stayed, nothing could be sent)
+  await w.waitForFunction(() => location.hash === '#/new');
+  const picker = w.locator('select[aria-label="Project"]');
+  await w.waitForFunction((n) => ![...document.querySelectorAll('select[aria-label="Project"] option')].some((o) => o.textContent.startsWith(n)), name);
+  assert.notEqual(await picker.inputValue(), project);
+  assert.equal(await w.locator('main').getByText(project, { exact: true }).count(), 0);
+  assert.equal(await w.locator('main').getByText(name, { exact: true }).count(), 0, 'its name is not left in the middle');
   assert.ok(!existsSync(stateOf(project)), `Kurultay's folder for the project is gone – left: ${existsSync(stateOf(project)) ? readdirSync(stateOf(project), { recursive: true }).slice(0, 8).join(', ') : ''} – said: ${(await w.locator('.toast').allTextContents()).join(' | ')}`);
   assert.ok(existsSync(join(project, 'src', 'mathutil.js')), 'the project files stay');
   assert.ok(!files().some((f) => JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).project === project), 'its sessions are gone');
