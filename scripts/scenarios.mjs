@@ -622,7 +622,10 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
       // the first Run says where and how (Run's window), with the first note; later looks go on with it
       const hand = k && !first.n++ && (source || j.mode || j.note) ? { ...(source ? { source } : {}), mode: j.mode ?? 'auto', ...(j.note ? { note: j.note } : {}) } : {};
       await svc.call('jira.run', { ...(k ? { key: k } : {}), ...(agent ? { agent } : {}), ...hand });
-      const r = svc.jira;
+      // an issue worked on with the person runs beside the one running by itself (the app keeps it by its key)
+      const current = () => (k && svc.manualRuns?.get(k)) || svc.jira;
+      const r = current();
+      if (!r) throw new Error(`the run of ${k ?? 'the look'} did not start`);
       const limit = (j.maxMinutes ?? 45) * 60_000;
       // a note while the agent works: added after a while, as the person would
       const late = j.noteAfterSec ? globalThis.setTimeout(() => {
@@ -634,7 +637,7 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
       if (j.mode === 'manual' && k) void (async () => {
         const said = [...(j.messages ?? [])];
         for (;;) {
-          if (svc.jira !== r) return;
+          if (current() !== r) return;
           const v = await svc.call('jira.issue', { key }).catch(() => undefined);
           const s = v?.session ? await svc.call('sessions.get', { id: v.session }).catch(() => undefined) : undefined;
           if (s?.ask) {
