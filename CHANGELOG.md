@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An agent taken away on this computer.** The app unpacks its agents with it each time it starts; an antivirus can remove an unsigned agent program from there, and the turn failed with "OpenCode is not installed". The work now goes on with the other bundled agent, and the work log says why the chosen one could not run; when none is left, the message says it was removed after the app was unpacked and what to do.
 - **Lists and text boxes in one look.** A list opens Kurultay's own menu, not the system's square one with its blue line: rounded, in the app's colours, the chosen item checked, a search box when the list is long, and the keys of a list (arrows, Enter, Esc, a letter). Every text box – the commit text too, which had the system's look – is the same rounded field, and a box in focus lightens its frame instead of glowing orange.
 - **Jira and GitLab by their logos.** At the foot of the sidebar each shows only its logo, no larger than the Settings gear: in its colours when the last connection test passed, grey when it is not set up or not tested yet, grey with a red dot when the test failed; a click opens its settings.
 - **Models, with status lights.** *Model info* is now *Models*; opened, the models start at the left (they were centred). The mark of each model is a lit bead – green when it answers, red when it does not, unlit until tested – beside the line and beside each model.

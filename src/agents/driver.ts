@@ -155,7 +155,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** start the agent process and run the ACP handshake */
   async start(): Promise<AcpInitResult> {
     const launch = this.spec.prepare(this.opts);
-    if (!existsSync(launch.command)) throw new Error(`${this.spec.title} is not installed (${launch.command})`);
+    if (!existsSync(launch.command)) throw new Error(missingAgentText(this.spec.title, launch.command));
     // the machine's proxy settings are dropped (the fence's take their place); package managers an agent
     // may start on its own keep their caches in the agent's folder, not in the user's home
     const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(this.opts.home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(this.opts.home, 'bun-cache'), ...launch.env };
@@ -424,6 +424,17 @@ export function isInside(p: string, root: string): boolean {
   const a = norm(abs);
   const r = norm(root);
   return a === r || a.startsWith(r + '/');
+}
+
+/**
+ * Why an agent's program is not there. In the app it came in the package and was unpacked with it,
+ * so something on this computer took it away afterwards – most often an antivirus, which removes an
+ * unsigned program from the folder the app runs in (the portable app runs from %TEMP%).
+ */
+export function missingAgentText(title: string, path: string, packaged = /[\\/]resources[\\/]app[\\/]/.test(path) || !!process.env.KURULTAY_AGENTS_DIR): string {
+  return packaged
+    ? `${title} is missing on this computer (${path}). It is in Kurultay's package, so something removed it after the app was unpacked – usually an antivirus. Ask for Kurultay's agents to be allowed, or choose another agent (Agent, beside the model).`
+    : `${title} is not installed (${path}) – node scripts/fetch-agents.mjs installs it`;
 }
 
 /** where the bundled agents are installed: KURULTAY_AGENTS_DIR (the desktop app sets it), else vendor/agents next to the package */

@@ -37,7 +37,7 @@ import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, t
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { jiraAgentRun, jiraModel } from '../agents/jira-run.js';
-import { AgentHost, agentFor, agentInstalled, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
+import { AgentHost, agentFor, agentInstalled, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -1789,7 +1789,13 @@ export class DesktopService extends EventEmitter {
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       await this.waitForModel(router, s, log, ctl.signal);
       // the session's agent: the one chosen when it started (Settings › Agent › Sessions for a new one)
-      const agent = agentFor(s.agent?.id ?? this.agentChoice('session'));
+      const chosen = agentFor(s.agent?.id ?? this.agentChoice('session'));
+      // the chosen agent's program gone from this computer (an antivirus): the work goes on with another one
+      const { agent, missing } = runnableAgent(chosen);
+      if (missing) {
+        if (agent === chosen) throw new Error(missing);
+        log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
+      }
       if (s.agent?.id !== agent) s.agent = { id: agent };
       const host = await this.agentHost();
       // starting the agent's process takes a few seconds (more on Windows): said, so the screen is not silent
@@ -2637,7 +2643,7 @@ export class DesktopService extends EventEmitter {
    * left, pushes and opens the merge request.
    */
   private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<IssueRunReport> {
-    const agent = agentFor(run.agent ?? this.agentChoice('jira'));
+    const agent = runnableAgent(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
     const host = await this.agentHost();
     const router = this.agentRouter();
     const pick = jiraModel(router, this.jiraModelChoice());
@@ -2687,7 +2693,7 @@ export class DesktopService extends EventEmitter {
    * choice; a model kept for the Jira work is not used.
    */
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
-    const agent = agentFor(r.agent ?? this.agentChoice('review'));
+    const agent = runnableAgent(agentFor(r.agent ?? this.agentChoice('review'))).agent;
     const host = await this.agentHost();
     let model: string | undefined;
     this.runEvents.set(r.label, (e) => {

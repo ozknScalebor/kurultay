@@ -9,11 +9,11 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AgentRuntime, agentsInstallRoot, type PermissionAnswer, type PermissionAsk } from './driver.js';
+import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswer, type PermissionAsk } from './driver.js';
 import { NetworkFence, withoutProxies } from './fence.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, type GatewayPurpose, type KurultayTool } from './gateway.js';
-import { AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
+import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
 import { projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
@@ -126,6 +126,23 @@ export function agentInstalled(agent: AgentId): boolean {
   }
 }
 
+/** where an agent's program is in the package */
+export function agentPath(agent: AgentId): string {
+  return join(agentsInstallRoot(PKG_ROOT), agent, AGENTS[agent].bin());
+}
+
+/**
+ * The agent a piece of work runs on: the one chosen, or – when its program is not on this computer
+ * (an antivirus removed it) – another bundled one that is, so the work goes on. `missing`: why the
+ * chosen one could not run, to be said where the work is shown.
+ */
+export function runnableAgent(wanted: AgentId): { agent: AgentId; missing?: string } {
+  if (agentInstalled(wanted)) return { agent: wanted };
+  const why = missingAgentText(AGENTS[wanted].title, agentPath(wanted));
+  const other = AGENT_IDS.find((id) => id !== wanted && agentInstalled(id));
+  return { agent: other ?? wanted, missing: why };
+}
+
 export class AgentHost {
   readonly fence = new NetworkFence();
   private gateway?: LlmGateway;
@@ -230,7 +247,7 @@ export class AgentHost {
         installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
         permissions: this.opts.permissions?.() ?? 'ask-commands', settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
       });
-      if (!existsSync(l.command)) throw new Error(`${spec.title} is not installed (${l.command})`);
+      if (!existsSync(l.command)) throw new Error(missingAgentText(spec.title, l.command));
       const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(home, 'bun-cache'), ...l.env };
       return await new Promise<number>((resolve, reject) => {
         const p = spawn(l.command, spec.interactive!(l.args), { cwd, env, stdio: 'inherit' });
