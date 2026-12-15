@@ -208,6 +208,13 @@ function diffBudget(app: App): number {
   return Math.max(8000, Math.min(240_000, Math.floor(min * 0.35 * 3.2)));
 }
 
+/** A merge request's id as the app gives it – `${project}!${iid}`: GitLab's project number, or an Azure DevOps repository's id (a GUID) – or an error. */
+export function parseReviewId(id: string): { projectId: number | string; iid: number } {
+  const m = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})!(\d+)$/i.exec(id);
+  if (!m) throw new Error(`not a merge request: ${id}`);
+  return { projectId: /^\d+$/.test(m[1]) ? Number(m[1]) : m[1], iid: Number(m[2]) };
+}
+
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; me?: MrUser; error?: string };
   private listing?: Promise<void>;
@@ -397,9 +404,7 @@ export class Reviews {
 
   /** `${project}!${iid}`: GitLab's project number, or an Azure DevOps repository's id (a GUID) */
   private static parse(id: string): { projectId: number | string; iid: number } {
-    const m = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})!(\d+)$/i.exec(id);
-    if (!m) throw new Error(`not a merge request: ${id}`);
-    return { projectId: /^\d+$/.test(m[1]) ? Number(m[1]) : m[1], iid: Number(m[2]) };
+    return parseReviewId(id);
   }
 
   /** One merge request: what was said on it, and Kurultay's review of it. */
@@ -429,7 +434,7 @@ export class Reviews {
     const discussions = await Promise.all((talk?.items ?? []).map(async (d) => {
       const outdated = !!d.sha && !!mr!.sha && d.sha !== mr!.sha;
       const code = d.path && (d.line !== undefined || d.oldLine !== undefined) ? await this.commented(c, projectId, iid, d, outdated ? d.sha : undefined, mr!.sha, signal) : [];
-      return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(mr!.webUrl && d.notes[0] ? { url: `${mr!.webUrl}#note_${d.notes[0].id}` } : {}) };
+      return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(d.url ? { url: d.url } : mr!.webUrl && d.notes[0] ? { url: `${mr!.webUrl}#note_${d.notes[0].id}` } : {}) };
     }));
     return {
       mr: mr!,
@@ -530,8 +535,17 @@ export class Reviews {
   private overview(projectPath: string): string {
     for (const root of this.deps.projects()) {
       try {
+        // a remote of it is this repository (by any address: HTTPS or SSH, GitLab's group/project, Azure's project/_git/repository)
         const cfg = readFileSync(join(root, '.git', 'config'), 'utf8');
-        if (!cfg.toLowerCase().includes(projectPath.toLowerCase())) continue;
+        const remotes = [...cfg.matchAll(/^\s*url\s*=\s*(.+?)\s*$/gm)].map((m) => m[1]!);
+        const same = (url: string) => {
+          try {
+            return repoPathOf(this.kind(), url).path.toLowerCase() === projectPath.toLowerCase();
+          } catch {
+            return false;
+          }
+        };
+        if (!remotes.some(same)) continue;
         const arch = readFileSync(join(stateDirFor(root), 'ARCHITECTURE.md'), 'utf8').trim();
         if (arch) return arch.slice(0, 6000);
       } catch {

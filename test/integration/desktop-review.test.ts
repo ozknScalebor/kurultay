@@ -6,15 +6,16 @@ import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
-import { fakeGitLab, type FakeGitLab } from '../fake-gitlab.js';
+import { fakeHost, HOST_KINDS, type FakeHost } from '../fake-git-host.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
 /**
- * Merge request reviews in the desktop service, against a GitLab of the test (its API and a real
- * git repository) and a model that reviews by a script: the list and its groups, what people
- * said, a review by hand (a draft, edited, published line by line), a review of the queue
- * (published at once), a second review after new commits, stops and failures.
+ * Merge request reviews in the desktop service, against each git server of the test – GitLab and
+ * Azure DevOps Server (their API and a real git repository) – and a model that reviews by a script:
+ * the list and its groups, what people said, a review by hand (a draft, edited, published line by
+ * line), a review of the queue (published at once), a second review after new commits, stops and
+ * failures.
  */
 
 const home = tmpProject({}, { prefix: 'k-desktop-review-home-' });
@@ -60,8 +61,8 @@ const FILES = {
   'README.md': '# app\n',
 };
 
-describe('desktop service: merge request reviews', () => {
-  let gl: FakeGitLab;
+for (const kind of HOST_KINDS) describe(`desktop service: merge request reviews (${kind})`, () => {
+  let gl: FakeHost;
   let mock: MockServerHandle;
   /** the reviewer's script: what it does at each of its steps (by how many tool results it has seen) */
   let script: (step: number, req: MockRequest) => MockReply | undefined;
@@ -79,15 +80,15 @@ describe('desktop service: merge request reviews', () => {
   const comment = (line: number, severity: string, text: string, extra: Record<string, unknown> = {}) => call('review_comment', { path: 'src/total.cpp', line, severity, comment: text, ...extra });
 
   before(async () => {
-    gl = await fakeGitLab({ files: FILES, me: 'ozkan' });
+    gl = await fakeHost(kind, { files: FILES, me: 'ozkan' });
     // !1: a change with a bug, nobody said anything yet
     gl.commit('fix/average', { 'src/total.cpp': TOTAL_CPP.replace('return total(v) / 2;', 'return total(v) / v.size();').replace('// line 40', '// line 40\nint count(const std::vector<int>& v) { return v.size(); }') }, 'Average over the size');
     gl.open({ iid: 1, title: 'Average over the size', description: 'Divides by the number of elements.', author: 'ali', branch: 'fix/average', reviewers: ['ozkan'] });
     // !2: people talked about it
     gl.commit('docs/readme', { 'README.md': '# app\n\nTotals and averages.\n' }, 'Say what it is');
     gl.open({ iid: 2, title: 'Say what it is', author: 'ozkan', branch: 'docs/readme' });
-    gl.discussions.set(2, [{ id: 'sys', notes: [{ id: 1, body: 'added 1 commit', author: 'ozkan', at: '2026-12-01T09:00:00Z', system: true }] }]);
-    gl.say(2, 'ayse', 'Bir cümle daha iyi olur.', { new_path: 'README.md', old_path: 'README.md', new_line: 3, old_line: null, head_sha: gl.mrs[1]!.sha }, [['ozkan', 'Ekledim.']]);
+    gl.system(2, 'added 1 commit');
+    gl.say(2, 'ayse', 'Bir cümle daha iyi olur.', { path: 'README.md', line: 3 }, [['ozkan', 'Ekledim.']]);
     gl.say(2, 'ali', 'Genel olarak tamam.');
     // !3: for the queue
     gl.commit('feat/header', { 'src/total.h': FILES['src/total.h'] + 'int count(const std::vector<int>& v);\n' }, 'Declare count');
@@ -112,11 +113,7 @@ describe('desktop service: merge request reviews', () => {
   });
 
   const setup = async (svc: DesktopService, token = gl.token, models = ['reviewer']) => {
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token } } });
-    // the GitLab address (its API is not on the repository's host here)
-    const file = join(home, 'settings.json');
-    const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
-    writeFileSync(file, JSON.stringify({ ...settings, gitlab: { ...(settings.gitlab ?? {}), url: gl.url } }));
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, ...gl.access(token) } });
   };
   const list = (svc: DesktopService) => svc.call('reviews.list', { refresh: true }) as Promise<List>;
   const get = (svc: DesktopService, id: string) => svc.call('reviews.get', { id, refresh: true }) as Promise<Detail>;
@@ -125,7 +122,9 @@ describe('desktop service: merge request reviews', () => {
       const d = await get(svc, id);
       return d.running ? undefined : d;
     }, 120_000, `the end of the review of ${id}`);
-  const id = (iid: number) => `${gl.projectId}!${iid}`;
+  const id = (iid: number) => gl.id(iid);
+  const entry = (l: List, iid: number) => l.items.find((m) => m.iid === iid)!;
+  const posts = () => gl.posts();
 
   it('without GitLab set up the list says so; with a wrong token it says what the server answered', async () => {
     const svc = service();
@@ -143,13 +142,14 @@ describe('desktop service: merge request reviews', () => {
     await setup(svc, '');
     const noToken = await list(svc);
     assert.equal(noToken.configured, false);
-    assert.ok((noToken.error ?? '').includes(`the address is known (${gl.url}) but the access token is missing`), noToken.error);
-    // no address and no test repository, but a repository for the Jira work (jira.repos): its server is the GitLab meant
+    assert.ok((noToken.error ?? '').includes(`${gl.name} is not set up: the address is known (${gl.url}) but the access token is missing`), noToken.error);
+    // no address and no test repository, but a repository for the Jira work (jira.repos): its server is the one meant
     const file = join(home, 'settings.json');
-    const kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>;
-    const { url: _url, ...gitlabRest } = kept.gitlab ?? {};
-    writeFileSync(file, JSON.stringify({ ...kept, gitlab: gitlabRest, jira: { ...(kept.jira ?? {}), repos: { ABC: 'not a repository', '*': `${gl.url}/team/app.git` } } }));
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: gl.token } } });
+    const kept = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
+    const repo = kind === 'gitlab' ? `${gl.url}/team/app.git` : `${gl.url}/Proj/_git/app`;
+    writeFileSync(file, JSON.stringify({ ...kept, jira: { ...(kept.jira ?? {}), repos: { ABC: 'not a repository', '*': repo } } }));
+    const access = gl.access();
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, ...(kind === 'gitlab' ? { gitlab: { url: '', token: gl.token }, azure: access.azure } : { gitlab: access.gitlab, azure: { url: '', token: gl.token } }) } });
     const viaJira = await list(svc);
     assert.deepEqual([viaJira.configured, viaJira.error], [true, undefined]);
     assert.ok(viaJira.items.length > 0, 'the merge requests are read from the server of the Jira repository');
@@ -161,19 +161,21 @@ describe('desktop service: merge request reviews', () => {
     await setup(svc);
     const l = await list(svc);
     assert.equal(l.error, undefined);
-    assert.equal(l.me, 'ozkan');
-    assert.deepEqual(l.items.map((m) => [m.id, m.title, m.group, m.userNotes, m.mine, m.forMe, m.running]), [
+    assert.equal(l.me, gl.me);
+    // in the server's order (the newest first on a real one); here by number
+    assert.deepEqual([...l.items].sort((a, b) => a.iid - b.iid).map((m) => [m.id, m.title, m.group, m.userNotes, m.mine, m.forMe, m.running]), [
       [id(1), 'Average over the size', 'unreviewed', 0, false, true, false],
       // the server's own note ("added 1 commit") is not a comment; three written by people are
       [id(2), 'Say what it is', 'reviewed', 3, true, false, false],
       [id(3), 'Declare count', 'unreviewed', 0, false, true, false],
     ]);
     // the list is kept when the server cannot be reached, with the reason
+    const token = gl.token;
     gl.token = 'changed';
     const down = await list(svc);
     assert.match(down.error ?? '', /HTTP 401/);
     assert.equal(down.items.length, 3);
-    gl.token = 'glpat-test';
+    gl.token = token;
     assert.equal((await list(svc)).error, undefined);
   });
 
@@ -189,7 +191,7 @@ describe('desktop service: merge request reviews', () => {
     ]);
     assert.deepEqual((await get(svc, id(1))).discussions, []);
     await assert.rejects(svc.call('reviews.get', { id: 'nonsense' }), /not a merge request/);
-    await assert.rejects(svc.call('reviews.get', { id: `${gl.projectId}!99` }), /HTTP 404/);
+    await assert.rejects(svc.call('reviews.get', { id: id(99) }), /HTTP 404/);
   });
 
   it('a review by hand: the reviewer reads the branch with the skills of its language, its findings are a draft – nothing is sent', async () => {
@@ -213,11 +215,11 @@ describe('desktop service: merge request reviews', () => {
         call('finish', { summary: 'Değişiklik ortalamayı eleman sayısına bölüyor; boş vektör durumu eksik.' }),
       ][step];
     };
-    const posts = gl.posts.length;
+    const before = posts().length;
     const started = (await svc.call('reviews.start', { id: id(1) })) as ReviewState;
     assert.deepEqual([started.status, started.mode], ['running', 'manual']);
     assert.equal(((await svc.call('reviews.start', { id: id(1) })) as ReviewState).startedAt, started.startedAt, 'a second start joins the running review');
-    assert.equal((await list(svc)).items[0].running, true);
+    assert.equal(entry(await list(svc), 1).running, true);
     const d = await ended(svc, id(1));
     const st = d.review!;
     assert.equal(st.error, undefined);
@@ -225,8 +227,9 @@ describe('desktop service: merge request reviews', () => {
     assert.equal(st.summary, 'Değişiklik ortalamayı eleman sayısına bölüyor; boş vektör durumu eksik.');
     assert.deepEqual(st.languages, [{ lang: 'cpp', label: 'C++', files: 1, version: '17', from: 'CMakeLists.txt' }]);
     assert.deepEqual(st.skills.map((s) => [s.name, s.builtin]), [['review-general', true], ['review-cpp', true], ['review-cpp-modern', true]]);
-    assert.deepEqual([st.files, st.added, st.removed, st.model, st.sha], [1, 2, 1, 'reviewer', gl.mrs[0]!.sha]);
-    assert.deepEqual(st.refs, { base_sha: gl.mrs[0]!.base, start_sha: gl.mrs[0]!.base, head_sha: gl.mrs[0]!.sha });
+    assert.deepEqual([st.files, st.added, st.removed, st.model, st.sha], [1, 2, 1, 'reviewer', gl.head(1)]);
+    assert.deepEqual([st.refs?.base_sha, st.refs?.head_sha], [gl.base(1), gl.head(1)]);
+    if (kind === 'gitlab') assert.deepEqual(st.refs, { base_sha: gl.base(1), start_sha: gl.base(1), head_sha: gl.head(1) });
     assert.deepEqual(st.findings.map((f) => [f.id, f.path, f.line, f.oldLine, f.asked, f.severity, f.state, f.suggestion?.trim()]), [
       ['f1', 'src/total.cpp', 12, undefined, undefined, 'major', 'draft', 'return v.empty() ? 0 : total(v) / static_cast<int>(v.size());'],
       ['f2', 'src/total.cpp', 15, 15, 17, 'nit', 'draft', undefined],
@@ -250,21 +253,21 @@ describe('desktop service: merge request reviews', () => {
     assert.match(b.system, /# REVIEW SKILLS[^\n]*\n## review-general\n# Reviewing a change/);
     assert.match(b.system, /## review-cpp-modern\n# Modern C\+\+/);
     assert.ok(!b.system.includes('review-java') && !b.system.includes('review-cpp-legacy'), 'no skill of another language or standard');
-    assert.match(b.task, /Title: Average over the size\n\nAuthor: Ali · fix\/average → main · team\/app\n\nDescription:\nDivides by the number of elements\./);
+    assert.ok(b.task.includes(`Title: Average over the size\n\nAuthor: Ali · fix/average → main · ${gl.path}\n\nDescription:\nDivides by the number of elements.`), b.task.slice(0, 300));
     assert.match(b.task, /Languages: C\+\+ 17 \(from CMakeLists\.txt\)/);
     assert.match(b.task, /Changed files \(1, \+2 −1\):\n- src\/total\.cpp \(\+2 −1\)/);
     assert.match(b.task, /### src\/total\.cpp\n@@ line 9[^\n]*\n {5}9 {2}\}\n {4}10 {2}\n {4}11 {2}int average\(const std::vector<int>& v\) \{\n- {7} {2}return total\(v\) \/ 2;\n\+ {3}12 {4}return total\(v\) \/ v\.size\(\);/);
     assert.ok(!b.task.includes('Already said'), 'nothing was said yet');
 
-    // a draft: nothing went to GitLab, and the list shows it as one
-    assert.equal(gl.posts.length, posts);
-    const item = (await list(svc)).items[0];
+    // a draft: nothing went to the server, and the list shows it as one
+    assert.equal(posts().length, before);
+    const item = entry(await list(svc), 1);
     assert.deepEqual([item.group, item.review?.status, item.review?.findings, item.review?.drafts, item.userNotes], ['draft', 'draft', 3, 3, 0]);
     // the work tree is the merge request's branch, with the change as the reviewer could read it
-    const tree = join(home, 'reviews', 'trees', 'team_app-1');
+    const tree = join(home, 'reviews', 'trees', `${gl.dir}-1`);
     assert.match(readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), /return total\(v\) \/ v\.size\(\);/);
     assert.match(readFileSync(join(tree, '.kurultay', 'review', 'change.diff'), 'utf8'), /^### src\/total\.cpp\n@@ line 9/);
-    assert.ok(readFileSync(join(home, 'reviews', 'repos', 'team_app', '.git', 'info', 'exclude'), 'utf8').includes('.kurultay'));
+    assert.ok(readFileSync(join(home, 'reviews', 'repos', gl.dir, '.git', 'info', 'exclude'), 'utf8').includes('.kurultay'));
     // asked with the settings the tree was checked out with (line endings differ by machine)
     assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim(), '', 'Kurultay\'s own folder is not a change of the tree');
   });
@@ -279,26 +282,27 @@ describe('desktop service: merge request reviews', () => {
     const edited = (await svc.call('reviews.edit', { id: id(1), finding: 'f3', body: '`count` başlıkta (`total.h`) bildirilmemiş.', severity: 'major' })) as ReviewState;
     assert.deepEqual(edited.findings.map((f) => [f.id, f.severity, f.body]), [['f1', 'major', 'Boş vektörde `v.size()` sıfırdır: sıfıra bölme olur.'], ['f3', 'major', '`count` başlıkta (`total.h`) bildirilmemiş.']]);
     await svc.call('reviews.summary', { id: id(1), summary: 'Boş vektör durumu düzeltilmeli.' });
-    const posts = gl.posts.length;
+    const before = posts().length;
     const st = (await svc.call('reviews.publish', { id: id(1) })) as ReviewState;
     assert.deepEqual([st.status, st.error, st.summaryPublished, st.findings.map((f) => f.state)], ['published', undefined, true, ['published', 'published']]);
-    const sent = gl.posts.slice(posts);
-    const mr = gl.mrs[0]!;
-    assert.deepEqual(sent.map((p) => [p.iid, p.kind, p.position]), [
-      [1, 'line', { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'src/total.cpp', old_path: 'src/total.cpp', new_line: 12 }],
-      [1, 'line', { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'src/total.cpp', old_path: 'src/total.cpp', new_line: 41 }],
-      [1, 'note', undefined],
+    const sent = posts().slice(before);
+    assert.deepEqual(sent.map((p) => [p.iid, p.kind, p.path, p.line]), [
+      [1, 'line', 'src/total.cpp', 12],
+      [1, 'line', 'src/total.cpp', 41],
+      [1, 'note', undefined, undefined],
     ]);
-    assert.equal(sent[0].body, `**Önemli:** Boş vektörde \`v.size()\` sıfırdır: sıfıra bölme olur.\n\n\`\`\`suggestion:-0+0\n  return v.empty() ? 0 : total(v) / static_cast<int>(v.size());\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.equal(sent[2].body, `## Kurultay incelemesi\n\nBoş vektör durumu düzeltilmeli.\n\n**2 satır yorumu:** 2 önemli\nDiller: C++ 17\nKurallar: review-general, review-cpp, review-cpp-modern\nİncelenen commit: ${mr.sha.slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
+    // GitLab takes the commits the comment was made on
+    if (kind === 'gitlab') for (const p of sent.slice(0, 2)) assert.deepEqual([p.base, p.head], [gl.base(1), gl.head(1)]);
+    assert.equal(sent[0].body, `**Önemli:** Boş vektörde \`v.size()\` sıfırdır: sıfıra bölme olur.\n\n${gl.suggestion}\n  return v.empty() ? 0 : total(v) / static_cast<int>(v.size());\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(sent[2].body, `## Kurultay incelemesi\n\nBoş vektör durumu düzeltilmeli.\n\n**2 satır yorumu:** 2 önemli\nDiller: C++ 17\nKurallar: review-general, review-cpp, review-cpp-modern\nİncelenen commit: ${gl.head(1).slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
     // the merge request is reviewed now; what Kurultay wrote is marked as its own
-    const l = await list(svc);
-    assert.deepEqual([l.items[0].group, l.items[0].userNotes, l.items[0].review?.status], ['reviewed', 3, 'published']);
+    const l = entry(await list(svc), 1);
+    assert.deepEqual([l.group, l.userNotes, l.review?.status], ['reviewed', 3, 'published']);
     const d = await get(svc, id(1));
     assert.deepEqual(d.discussions.map((x) => [x.path, x.line, x.kurultay]), [['src/total.cpp', 12, true], ['src/total.cpp', 41, true], [undefined, undefined, true]]);
     // published once: a second Publish sends nothing again, and a published comment is changed on the server, not here
     await svc.call('reviews.publish', { id: id(1) });
-    assert.equal(gl.posts.length, posts + 3);
+    assert.equal(posts().length, before + 3);
     await assert.rejects(svc.call('reviews.edit', { id: id(1), finding: 'f1', body: 'x' }), /already on the merge request/);
     await assert.rejects(svc.call('reviews.summary', { id: id(1), summary: 'x' }), /already on the merge request/);
   });
@@ -306,10 +310,11 @@ describe('desktop service: merge request reviews', () => {
   it('new commits after a review: the merge request is "changed since review"; the next review looks at what changed and does not say the same again', async () => {
     const svc = service();
     await setup(svc);
+    const reviewed = gl.head(1);
     gl.commit('fix/average', { 'src/total.h': FILES['src/total.h'] + 'int count(const std::vector<int>& v);\n' }, 'Declare count');
     gl.sync(1);
-    const l = await list(svc);
-    assert.deepEqual([l.items[0].group, l.items[0].review?.status], ['changed', 'published']);
+    const l = entry(await list(svc), 1);
+    assert.deepEqual([l.group, l.review?.status], ['changed', 'published']);
     const outdated = (await get(svc, id(1))).discussions.map((x) => x.outdated);
     assert.deepEqual(outdated, [true, true, false], 'the line comments were made on the commit before');
     const answers: string[] = [];
@@ -325,7 +330,7 @@ describe('desktop service: merge request reviews', () => {
     await svc.call('reviews.start', { id: id(1) });
     const st = (await ended(svc, id(1))).review!;
     assert.equal(st.error, undefined);
-    assert.equal(st.since, gl.posts[0].position?.head_sha);
+    assert.equal(st.since, reviewed);
     assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.state]), [['src/total.h', 5, 'draft']]);
     assert.match(answers[0], /already said in the review before/);
     const b = briefs.at(-1)!;
@@ -334,9 +339,9 @@ describe('desktop service: merge request reviews', () => {
     assert.ok(!b.task.includes('### src/total.cpp'), 'the file the new commit did not touch is not shown again');
     assert.match(b.task, /Already said on this merge request \(do not repeat it\):\n- src\/total\.cpp:12 – Ozkan: \*\*Önemli:\*\* Boş vektörde/);
     // the draft of the second review is thrown away: what is on the merge request stays known
-    assert.equal((await list(svc)).items[0].group, 'draft');
+    assert.equal(entry(await list(svc), 1).group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
-    assert.equal(gl.posts.length, 3);
+    assert.equal(posts().length, 3);
     assert.equal(((await get(svc, id(1))).review), undefined);
   });
 
@@ -347,21 +352,21 @@ describe('desktop service: merge request reviews', () => {
     script = (step) => [comment(12, 'blocker', 'Sıfıra bölme.', { suggestion: '  return 0;' }), comment(41, 'minor', 'Bildirim yok.'), call('finish', { summary: 'İki sorun.' })][step];
     await svc.call('reviews.start', { id: id(1) });
     await ended(svc, id(1));
-    const posts = gl.posts.length;
+    const before = posts().length;
     gl.failPosts = 502;
     const failed = (await svc.call('reviews.publish', { id: id(1) }).catch((e: Error) => e)) as ReviewState | Error;
     // every line failed, and so did the closing note: said, and still a draft
     assert.ok(failed instanceof Error && /HTTP 502/.test(failed.message), String(failed));
-    assert.equal(gl.posts.length, posts);
+    assert.equal(posts().length, before);
     const kept = (await get(svc, id(1))).review!;
     assert.deepEqual([kept.summaryPublished ?? false, kept.findings.map((f) => f.state)], [false, ['failed', 'failed']]);
-    assert.equal((await list(svc)).items[0].group, 'draft');
+    assert.equal(entry(await list(svc), 1).group, 'draft');
     gl.failPosts = undefined;
     gl.refuseLines.add(41);
     const st = (await svc.call('reviews.publish', { id: id(1) })) as ReviewState;
     gl.refuseLines.clear();
     assert.deepEqual([st.status, st.findings.map((f) => [f.state, f.general ?? false])], ['published', [['published', false], ['published', true]]]);
-    const sent = gl.posts.slice(posts);
+    const sent = posts().slice(before);
     assert.deepEqual(sent.map((p) => p.kind), ['line', 'note', 'note']);
     assert.equal(sent[1].body, `\`src/total.cpp:41\` – **Küçük:** Bildirim yok.\n\n<sub>${REVIEW_MARK}</sub>`);
     assert.match(sent[0].body, /^\*\*Engelleyici:\*\* Sıfıra bölme\./);
@@ -373,14 +378,14 @@ describe('desktop service: merge request reviews', () => {
     await list(svc);
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
     script = (step) => [call('review_comment', { path: 'src/total.h', line: 5, severity: 'minor', comment: '`count` `size_t` dönmeli.' }), call('finish', { summary: 'Küçük bir not.' })][step];
-    const posts = gl.posts.length;
+    const before = posts().length;
     const q0 = (await svc.call('reviews.queue', { id: id(3), label: 'team/app!3', title: 'Declare count' })) as Queue;
     assert.deepEqual(q0.items.map((i) => [i.key, i.title, i.review, i.state]), [['team/app!3', 'Declare count', id(3), 'paused']]);
     // twice is once; and a merge request of the queue is not reviewed by hand beside it
     assert.equal(((await svc.call('reviews.queue', { id: id(3) })) as Queue).items.length, 1);
     await assert.rejects(svc.call('reviews.start', { id: id(3) }), /is in the queue/);
     await assert.rejects(svc.call('reviews.queue', { id: 'ABC-1' }), /not a merge request/);
-    assert.equal(gl.posts.length, posts, 'a paused queue starts nothing');
+    assert.equal(posts().length, before, 'a paused queue starts nothing');
     await svc.call('jira.queue.pause', { paused: false });
     const running = (await svc.call('jira.queue')) as Queue;
     assert.deepEqual([running.running, running.items[0].state], ['team/app!3', 'running']);
@@ -389,13 +394,13 @@ describe('desktop service: merge request reviews', () => {
       return q.history.length ? q : undefined;
     }, 120_000, 'the queued review');
     assert.deepEqual([done.items.length, done.running, done.paused], [0, undefined, false]);
-    assert.deepEqual(done.history.map((h) => [h.key, h.status, h.review, h.mr, h.error]), [['team/app!3', 'reviewed – 1 comment', id(3), `${gl.url}/team/app/-/merge_requests/3`, undefined]]);
-    const sent = gl.posts.slice(posts);
+    assert.deepEqual(done.history.map((h) => [h.key, h.status, h.review, h.mr, h.error]), [['team/app!3', 'reviewed – 1 comment', id(3), gl.webUrl(3), undefined]]);
+    const sent = posts().slice(before);
     assert.deepEqual(sent.map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']]);
     assert.match(sent[1].body, /^## Kurultay incelemesi\n\nKüçük bir not\.\n\n\*\*1 satır yorumu:\*\* 1 küçük\nDiller: C\+\+ 17/);
     const st = (await get(svc, id(3))).review!;
     assert.deepEqual([st.status, st.mode, st.findings.map((f) => f.state)], ['published', 'queue', ['published']]);
-    assert.equal((await list(svc)).items[2].group, 'reviewed');
+    assert.equal(entry(await list(svc), 3).group, 'reviewed');
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
   });
 
@@ -408,10 +413,10 @@ describe('desktop service: merge request reviews', () => {
     const st = (await ended(svc, id(2))).review!;
     assert.deepEqual([st.status, st.findings.length, st.languages, st.skills.map((s) => s.name)], ['draft', 0, [], ['review-general']]);
     assert.match(briefs.at(-1)!.task, /Already said on this merge request \(do not repeat it\):\n- README\.md:3 – Ayse: Bir cümle daha iyi olur\.\n- general – Ali: Genel olarak tamam\./);
-    assert.equal((await list(svc)).items[1].group, 'draft');
-    const posts = gl.posts.length;
+    assert.equal(entry(await list(svc), 2).group, 'draft');
+    const before = posts().length;
     await svc.call('reviews.publish', { id: id(2) });
-    assert.deepEqual(gl.posts.slice(posts).map((p) => [p.kind, p.body.split('\n').slice(0, 5).join('|')]), [['note', '## Kurultay incelemesi||Değişiklik doğru; sorun bulunamadı.||**Satır yorumu yok.**']]);
+    assert.deepEqual(posts().slice(before).map((p) => [p.kind, p.body.split('\n').slice(0, 5).join('|')]), [['note', '## Kurultay incelemesi||Değişiklik doğru; sorun bulunamadı.||**Satır yorumu yok.**']]);
   });
 
   it('a review can be stopped: what it found so far stays a draft, nothing is sent; a reviewer that fails says why', async () => {
@@ -423,7 +428,7 @@ describe('desktop service: merge request reviews', () => {
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     script = (step) => [call('review_comment', { path: 'README.md', line: 3, severity: 'nit', comment: 'Nokta eksik değil.' }), { content: '', after: held } as MockReply][step];
-    const posts = gl.posts.length;
+    const before = posts().length;
     await svc.call('reviews.start', { id: id(1) });
     await until(async () => ((await get(svc, id(1))).review?.findings.length ?? 0) === 1, 60_000, 'the first finding');
     const live = (await get(svc, id(1))).review!;
@@ -434,9 +439,9 @@ describe('desktop service: merge request reviews', () => {
     const st = (await ended(svc, id(1))).review!;
     release();
     assert.deepEqual([st.status, st.error, st.findings.map((f) => f.state), st.phase], ['stopped', 'stopped', ['draft'], undefined]);
-    assert.equal(gl.posts.length, posts);
+    assert.equal(posts().length, before);
     assert.deepEqual(await svc.call('reviews.stop', { id: id(1) }), { ok: false });
-    assert.equal((await list(svc)).items[0].group, 'draft');
+    assert.equal(entry(await list(svc), 1).group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
 
     // a reviewer that ends without a word and without a finding is asked once more: its answer then is the review
@@ -482,9 +487,9 @@ describe('desktop service: merge request reviews', () => {
     assert.equal(failed.status, 'failed');
     assert.match(failed.error ?? '', /ended without a word and without a finding/);
     assert.equal(nudges, 1, 'asked once, not again and again');
-    assert.notEqual((await list(svc)).items[0].group, 'draft');
+    assert.notEqual(entry(await list(svc), 1).group, 'draft');
     await assert.rejects(svc.call('reviews.publish', { id: id(1) }), /found nothing to publish/);
-    assert.equal(gl.posts.length, posts);
+    assert.equal(posts().length, before);
   });
 
   it('two reviews of one repository at once share its clone without stepping on each other – each on a model of its own; a review started by hand that the queue reaches is published when done', async () => {
@@ -500,7 +505,7 @@ describe('desktop service: merge request reviews', () => {
       const readme = /Title: Say what it is/.test(task);
       return [call('review_comment', { path: readme ? 'README.md' : 'src/total.h', line: readme ? 3 : 5, severity: 'nit', comment: readme ? 'Bir not (readme).' : 'Bir not (başlık).' }), { content: '', toolCall: { name: 'finish', args: { summary: 'Tamam.' } }, after: held } as MockReply][step];
     };
-    const posts = gl.posts.length;
+    const before = posts().length;
     // no clone yet (as on the first review of a repository): both need it, one makes it
     rmSync(join(home, 'reviews', 'trees'), { recursive: true, force: true });
     rmSync(join(home, 'reviews', 'repos'), { recursive: true, force: true });
@@ -521,7 +526,7 @@ describe('desktop service: merge request reviews', () => {
     assert.deepEqual([two.error, two.status, two.mode, two.findings.map((f) => [f.path, f.state])], [undefined, 'draft', 'manual', [['README.md', 'draft']]]);
     assert.deepEqual([three.error, three.status, three.mode, three.findings.map((f) => [f.path, f.state])], [undefined, 'published', 'queue', [['src/total.h', 'published']]]);
     assert.deepEqual([two.model, three.model].sort(), ['reviewer', 'reviewer-two'], 'never the same model at once');
-    assert.deepEqual(gl.posts.slice(posts).map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']], 'only the one of the queue was sent');
+    assert.deepEqual(posts().slice(before).map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']], 'only the one of the queue was sent');
     const after = await until(async () => {
       const v = (await svc.call('jira.queue')) as Queue;
       return v.history.length ? v : undefined;
@@ -540,13 +545,13 @@ describe('desktop service: merge request reviews', () => {
     script = (step) => [call('review_comment', { path: 'README.md', line: 3, severity: 'nit', comment: 'Bir not.' }), { content: '', after: held } as MockReply][step];
     await svc.call('reviews.start', { id: id(1) });
     await until(async () => ((await get(svc, id(1))).review?.findings.length ?? 0) === 1, 60_000, 'the first finding');
-    const posts = gl.posts.length;
+    const before = posts().length;
     await svc.dispose();
     release();
     const again = service();
     const st = (await get(again, id(1))).review!;
     assert.deepEqual([st.status, st.findings.map((f) => f.state)], ['stopped', ['draft']]);
-    assert.equal(gl.posts.length, posts);
+    assert.equal(posts().length, before);
     await again.call('reviews.discard', { id: id(1) });
     // a test of the models: the review waits for the person to start it afterwards
     let open = () => {};

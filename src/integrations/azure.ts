@@ -130,6 +130,8 @@ interface RawThread {
   isDeleted?: boolean;
   comments?: RawComment[];
   threadContext?: { filePath?: string; rightFileStart?: { line?: number }; leftFileStart?: { line?: number } } | null;
+  /** the iteration a comment on a line was made on (secondComparingIteration: the head it saw) */
+  pullRequestThreadContext?: { iterationContext?: { firstComparingIteration?: number; secondComparingIteration?: number } } | null;
 }
 
 const user = (u?: RawIdentity): MrUser => ({ username: u?.uniqueName ?? '', name: u?.displayName ?? u?.uniqueName ?? '' });
@@ -336,6 +338,10 @@ export class AzureDevOps {
     const threads = ((await this.get<{ value?: RawThread[] }>(`/_apis/git/repositories/${encodeURIComponent(id)}/pullRequests/${iid}/threads`, signal)).value ?? []).filter((t) => !t.isDeleted).sort((a, b) => a.id - b.id);
     const r = await this.repository(id, signal).catch(() => undefined);
     const web = r ? prWebUrl(this.collection, r.project, r.name, iid) : undefined;
+    // the commit a comment on a line was made on: the head of its iteration (a later push makes it outdated)
+    const made = threads.some((t) => t.threadContext?.filePath && t.pullRequestThreadContext?.iterationContext?.secondComparingIteration)
+      ? new Map((await this.iterations(id, iid, signal).catch(() => [])).map((x) => [x.id, x.sourceRefCommit?.commitId] as const))
+      : new Map<number, string | undefined>();
     const out: MrDiscussion[] = [];
     for (const t of threads) {
       const notes = (t.comments ?? []).filter(isText).sort((a, b) => a.id - b.id);
@@ -349,6 +355,7 @@ export class AzureDevOps {
         ...(c?.filePath ? { path: c.filePath.replace(/^\//, '') } : {}),
         ...(typeof c?.rightFileStart?.line === 'number' ? { line: c.rightFileStart.line } : {}),
         ...(typeof c?.leftFileStart?.line === 'number' ? { oldLine: c.leftFileStart.line } : {}),
+        ...(c?.filePath && made.get(t.pullRequestThreadContext?.iterationContext?.secondComparingIteration ?? -1) ? { sha: made.get(t.pullRequestThreadContext!.iterationContext!.secondComparingIteration!)! } : {}),
         ...(web ? { url: `${web}?discussionId=${t.id}` } : {}),
         resolvable,
         resolved: resolvable && DONE.has(status),

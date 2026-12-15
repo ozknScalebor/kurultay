@@ -26,7 +26,7 @@ import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, test
 import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { LocalReviews, type LocalScope } from './local-review.js';
-import { Reviews, type ReviewState, type Severity } from './reviews.js';
+import { parseReviewId, Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agents/ask.js';
@@ -2997,7 +2997,7 @@ export class DesktopService extends EventEmitter {
 
   /** A merge request into the queue: reviewed when its turn comes, and published at once. */
   private queueReview(id: string, label?: string, title?: string) {
-    if (!/^\d+!\d+$/.test(id)) throw new Error(`not a merge request: ${id}`);
+    parseReviewId(id);
     return this.queueEdit((q) => {
       if (q.items.some((i) => i.review === id)) return;
       const st = this.reviews.state(id);

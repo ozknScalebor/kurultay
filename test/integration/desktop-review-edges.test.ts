@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
-import { fakeGitLab, type FakeGitLab } from '../fake-gitlab.js';
+import { fakeHost, HOST_KINDS, type FakeHost } from '../fake-git-host.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
@@ -15,7 +15,8 @@ import { tmpProject } from '../helpers.js';
  * task, one that changes nothing, a server without diff_refs, a commit that cannot be fetched,
  * a reviewer that does not finish, comments the server does not take at all, the app closed in
  * the middle, merge requests that were closed, a server that fails after the list was read,
- * and the queue with reviews that fail, are sent in part or are stopped.
+ * and the queue with reviews that fail, are sent in part or are stopped – on each git server
+ * (GitLab, Azure DevOps Server).
  */
 
 const home = tmpProject({}, { prefix: 'k-desktop-review-edges-home-' });
@@ -56,8 +57,8 @@ const FILES = {
   '.kurultay/skills/team-python/SKILL.md': '---\nname: team-python\ndescription: The team\'s Python rules\ntag: review\nlanguages: [python]\n---\n# Team Python\nType hints.\n',
 };
 
-describe('desktop service: merge request reviews, the less common ways', () => {
-  let gl: FakeGitLab;
+for (const kind of HOST_KINDS) describe(`desktop service: merge request reviews, the less common ways (${kind})`, () => {
+  let gl: FakeHost;
   let mock: MockServerHandle;
   let script: (step: number, req: MockRequest) => MockReply | undefined;
   /** what the model answers when it is asked to choose the skills (undefined: nothing useful) */
@@ -73,14 +74,14 @@ describe('desktop service: merge request reviews, the less common ways', () => {
   const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
   const comment = (path: string, line: number, severity: string, text: string, extra: Record<string, unknown> = {}) => call('review_comment', { path, line, severity, comment: text, ...extra });
   const finish = (summary: string) => call('finish', { summary });
-  const id = (iid: number) => `${gl.projectId}!${iid}`;
-  const mrOf = (iid: number) => gl.mrs.find((m) => m.iid === iid)!;
-  const stateFile = (iid: number) => join(home, 'reviews', 'state', `${gl.projectId}_${iid}.json`);
-  const tree = (iid: number) => join(home, 'reviews', 'trees', `team_app-${iid}`);
+  const id = (iid: number) => gl.id(iid);
+  const posts = () => gl.posts();
+  const stateFile = (iid: number) => join(home, 'reviews', 'state', `${id(iid).replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
+  const tree = (iid: number) => join(home, 'reviews', 'trees', `${gl.dir}-${iid}`);
   const emptyQueue = () => writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
 
   before(async () => {
-    gl = await fakeGitLab({ files: FILES, me: 'ozkan' });
+    gl = await fakeHost(kind, { files: FILES, me: 'ozkan' });
     // !1: Java of a bundle and C++
     gl.commit('feat/two-languages', { 'bundle/src/x/A.java': java('A', '  int one() { return 1; }\n'), 'bundle/src/x/B.java': java('B', '  int two() { return 2; }\n'), 'src/a.cpp': A_CPP_CHANGED }, 'Two languages');
     gl.open({ iid: 1, title: 'Two languages', author: 'ali', branch: 'feat/two-languages' });
@@ -129,10 +130,10 @@ describe('desktop service: merge request reviews, the less common ways', () => {
   });
 
   const setup = async (svc: DesktopService, more: Record<string, unknown> = {}) => {
-    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: gl.token } } });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, ...gl.access() } });
     const file = join(home, 'settings.json');
     const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, Record<string, unknown>>) : {};
-    writeFileSync(file, JSON.stringify({ ...settings, gitlab: { ...(settings.gitlab ?? {}), url: gl.url }, review: {}, ...more }));
+    writeFileSync(file, JSON.stringify({ ...settings, review: {}, ...more }));
   };
   const list = (svc: DesktopService) => svc.call('reviews.list', { refresh: true }) as Promise<List>;
   const get = (svc: DesktopService, mr: string) => svc.call('reviews.get', { id: mr, refresh: true }) as Promise<Detail>;
@@ -159,7 +160,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     // started without the list having been read: the merge request is asked for by its id
     const st = await review(svc, 1);
     assert.equal(st.error, undefined);
-    assert.deepEqual([st.status, st.title, st.project, st.files], ['draft', 'Two languages', 'team/app', 3]);
+    assert.deepEqual([st.status, st.title, st.project, st.files], ['draft', 'Two languages', gl.path, 3]);
     assert.deepEqual(st.languages, [
       { lang: 'java', label: 'Java', files: 2, version: '6', from: 'bundle/META-INF/MANIFEST.MF' },
       { lang: 'cpp', label: 'C++', files: 1, version: '11', from: 'CMakeLists.txt' },
@@ -179,11 +180,11 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.match(b.system, /Write every comment and the closing word in English/);
     assert.match(b.task, /Languages: Java 6 \(from bundle\/META-INF\/MANIFEST\.MF\); C\+\+ 11 \(from CMakeLists\.txt\)/);
     assert.match(answers[0], /^Taken: bundle\/src\/x\/A\.java:4\.$/);
-    const posts = gl.posts.length;
+    const before = posts().length;
     await svc.call('reviews.publish', { id: id(1) });
-    const sent = gl.posts.slice(posts);
+    const sent = posts().slice(before);
     assert.equal(sent[0].body, `**Minor:** Name says nothing.\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.equal(sent[1].body, `## Kurultay review\n\nTwo small methods.\n\n**1 line comment:** 1 minor\nLanguages: Java 6, C++ 11\nRules: ${st.skills.map((s) => s.name).join(', ')}\nReviewed commit: ${mrOf(1).sha.slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
+    assert.equal(sent[1].body, `## Kurultay review\n\nTwo small methods.\n\n**1 line comment:** 1 minor\nLanguages: Java 6, C++ 11\nRules: ${st.skills.map((s) => s.name).join(', ')}\nReviewed commit: ${gl.head(1).slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
 
     // a model that cannot choose: every candidate is used
     chooses = undefined;
@@ -231,13 +232,16 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     // the language is that of the code that is there: not of the deleted or the binary file
     assert.deepEqual(st.languages.map((l) => [l.lang, l.files, l.version]), [['cpp', 1, '11']]);
     assert.deepEqual(st.findings.map((f) => [f.path, f.oldPath, f.line, f.oldLine]), [['src/b.cpp', 'src/b.cpp', 2, undefined], ['docs/guide.md', 'docs/keep.md', 5, 5]]);
-    const posts = gl.posts.length;
+    const before = posts().length;
     await svc.call('reviews.publish', { id: id(2) });
-    const mr = mrOf(2);
-    assert.deepEqual(gl.posts.slice(posts, posts + 2).map((p) => p.position), [
-      { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'src/b.cpp', old_path: 'src/b.cpp', new_line: 2 },
-      { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'docs/guide.md', old_path: 'docs/keep.md', new_line: 5, old_line: 5 },
-    ]);
+    assert.deepEqual(posts().slice(before, before + 2).map((p) => [p.kind, p.path, p.line]), [['line', 'src/b.cpp', 2], ['line', 'docs/guide.md', 5]]);
+    // GitLab takes both names and both lines of the unchanged line of the renamed file
+    if (kind === 'gitlab') {
+      assert.deepEqual(gl.gl!.posts.slice(before, before + 2).map((p) => p.position), [
+        { position_type: 'text', base_sha: gl.base(2), start_sha: gl.base(2), head_sha: gl.head(2), new_path: 'src/b.cpp', old_path: 'src/b.cpp', new_line: 2 },
+        { position_type: 'text', base_sha: gl.base(2), start_sha: gl.base(2), head_sha: gl.head(2), new_path: 'docs/guide.md', old_path: 'docs/keep.md', new_line: 5, old_line: 5 },
+      ]);
+    }
   });
 
   it('a change longer than the reviewer\'s room: what fits is in the task, the whole change in a file of the work tree – and a comment on the part that did not fit is taken', async () => {
@@ -274,37 +278,39 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.deepEqual([(await item(svc, 4)).group, (await item(svc, 4)).review?.error], ['unreviewed', 'the merge request changes nothing against its target branch']);
     await assert.rejects(svc.call('reviews.publish', { id: id(4) }), /found nothing to publish – run it again/);
     // a merge request whose head never reached the repository
-    gl.mrs.push({ iid: 9, title: 'Lost', author: 'ali', branch: 'lost', target: 'main', sha: 'd'.repeat(40), base: mrOf(4).base });
+    gl.ghost(9, 'Lost', 'ali', 'd'.repeat(40));
     const lost = await review(svc, 9);
     assert.equal(lost.status, 'failed');
-    assert.match(lost.error ?? '', /the merge request's commit dddddddddd could not be fetched from team\/app/);
+    assert.ok((lost.error ?? '').includes(`the merge request's commit dddddddddd could not be fetched from ${gl.path}`), lost.error);
     assert.ok(!(lost.error ?? '').includes(gl.token), 'no token in what is shown');
     gl.shut(9);
     assert.equal(asked, 0, 'no model was asked about either');
     assert.ok(!existsSync(tree(9)));
   });
 
-  it('a server that gives no diff_refs: the change is taken from where the branch left its target, also when the target went on since', async () => {
+  it('a server that does not say where the branches met (GitLab without diff_refs; Azure never does): the change is taken from where the branch left its target, also when the target went on since', async () => {
     const svc = service();
     await setup(svc);
-    const mr = mrOf(7);
+    const [head, base] = [gl.head(7), gl.base(7)];
     gl.commit('main', { 'README.md': '# app\n\nMain went on.\n' }, 'Main goes on');
-    assert.notEqual(gl.git(['rev-parse', 'main']), mr.base);
-    gl.noDiffRefs = true;
+    assert.notEqual(gl.git(['rev-parse', 'main']), base);
+    if (gl.gl) gl.gl.noDiffRefs = true;
     try {
       script = (step) => [comment('src/a.cpp', 8, 'minor', 'Çarpma daha açık.'), finish('Tamam.')][step];
       const st = await review(svc, 7);
       assert.equal(st.error, undefined);
-      assert.deepEqual(st.refs, { base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha });
+      assert.deepEqual([st.refs?.base_sha, st.refs?.head_sha], [base, head]);
+      if (kind === 'gitlab') assert.deepEqual(st.refs, { base_sha: base, start_sha: base, head_sha: head });
       // only the branch's own change, not what the target got meanwhile
       assert.deepEqual([st.files, st.added, st.removed], [1, 2, 1]);
       assert.match(briefs.at(-1)!.task, /Changed files \(1, \+2 −1\):\n- src\/a\.cpp \(\+2 −1\)\n/);
       assert.ok(!briefs.at(-1)!.task.includes('### README.md'));
-      const posts = gl.posts.length;
+      const before = posts().length;
       await svc.call('reviews.publish', { id: id(7) });
-      assert.deepEqual(gl.posts[posts].position, { position_type: 'text', base_sha: mr.base, start_sha: mr.base, head_sha: mr.sha, new_path: 'src/a.cpp', old_path: 'src/a.cpp', new_line: 8 });
+      assert.deepEqual([posts()[before]!.path, posts()[before]!.line], ['src/a.cpp', 8]);
+      if (kind === 'gitlab') assert.deepEqual(gl.gl!.posts[before]!.position, { position_type: 'text', base_sha: base, start_sha: base, head_sha: head, new_path: 'src/a.cpp', old_path: 'src/a.cpp', new_line: 8 });
     } finally {
-      gl.noDiffRefs = false;
+      if (gl.gl) gl.gl.noDiffRefs = false;
     }
   });
 
@@ -347,16 +353,16 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.equal((await item(svc, 5)).group, 'draft');
 
     // line 8 is refused as a line, and the server fails the plain note too (so also the closing note)
-    const posts = gl.posts.length;
+    const before = posts().length;
     gl.refuseLines.add(8);
-    gl.fail = (m, p) => (m === 'POST' && p.endsWith('/notes') ? 500 : undefined);
+    gl.fail({ note: 500 });
     try {
       await assert.rejects(svc.call('reviews.publish', { id: id(5) }), /HTTP 500/);
     } finally {
-      gl.fail = undefined;
+      gl.fail(undefined);
       gl.refuseLines.clear();
     }
-    assert.deepEqual(gl.posts.slice(posts).map((p) => [p.kind, p.position?.new_line]), [['line', 5]]);
+    assert.deepEqual(posts().slice(before).map((p) => [p.kind, p.line]), [['line', 5]]);
     const half = (await get(svc, id(5))).review!;
     assert.deepEqual(half.findings.map((f) => [f.state, f.general ?? false, /HTTP 500/.test(f.error ?? '')]), [['published', false, false], ['failed', false, true]]);
     assert.deepEqual([half.status, half.summaryPublished ?? false], ['draft', false]);
@@ -368,7 +374,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     await svc.call('reviews.discard', { id: id(5) });
     const kept = (await get(svc, id(5))).review!;
     assert.deepEqual([kept.status, kept.error, kept.findings.map((f) => [f.id, f.state])], ['published', undefined, [['f1', 'published']]]);
-    assert.equal(gl.posts.length, posts + 1);
+    assert.equal(posts().length, before + 1);
     assert.equal((await item(svc, 5)).group, 'reviewed');
     assert.deepEqual((await get(svc, id(5))).discussions.map((d) => [d.line, d.kurultay]), [[5, true]]);
   });
@@ -390,9 +396,9 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     const d = (await get(next, id(6))).review!;
     assert.deepEqual([d.status, d.phase, d.findings.map((f) => f.state)], ['stopped', undefined, ['draft']]);
     // what it found can still be sent; the one without findings is run again
-    const posts = gl.posts.length;
+    const before = posts().length;
     const sent = (await next.call('reviews.publish', { id: id(6) })) as ReviewState;
-    assert.deepEqual([sent.status, sent.error, gl.posts.slice(posts).map((p) => p.kind)], ['published', undefined, ['line', 'note']]);
+    assert.deepEqual([sent.status, sent.error, posts().slice(before).map((p) => p.kind)], ['published', undefined, ['line', 'note']]);
     await assert.rejects(next.call('reviews.publish', { id: id(8) }), /found nothing to publish/);
     const rerun = await review(next, 8);
     assert.deepEqual([rerun.status, rerun.error, rerun.findings.length], ['draft', undefined, 1]);
@@ -407,19 +413,19 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.equal(good.error, undefined);
     assert.equal(good.discussions.length, 2);
     try {
-      gl.fail = (m, p) => (m === 'GET' && /\/merge_requests\/6$/.test(p) ? 500 : undefined);
+      gl.fail({ get: { iid: 6, status: 500 } });
       const one = await get(svc, id(6));
       assert.match(one.error ?? '', /HTTP 500/);
       assert.deepEqual([one.mr.title, one.group, one.discussions.length], ['Change 6', 'reviewed', 2]);
-      gl.fail = (m, p) => (m === 'GET' && p.endsWith('/discussions') ? 503 : undefined);
+      gl.fail({ discussions: 503 });
       const two = await get(svc, id(6));
       assert.match(two.error ?? '', /HTTP 503/);
       assert.deepEqual([two.mr.title, two.discussions.length, two.review?.status], ['Change 6', 2, 'published']);
       // a merge request that was never seen cannot be shown from nothing
-      gl.fail = () => 500;
-      await assert.rejects(service().call('reviews.get', { id: id(6) }), /GitLab is not set up|need a GitLab token|HTTP 500/);
+      gl.fail({ all: 500 });
+      await assert.rejects(service().call('reviews.get', { id: id(6) }), /HTTP 500/);
     } finally {
-      gl.fail = undefined;
+      gl.fail(undefined);
     }
     assert.equal((await get(svc, id(6))).error, undefined);
   });
@@ -427,10 +433,12 @@ describe('desktop service: merge request reviews, the less common ways', () => {
   it('the repository is open as a project in Kurultay: the reviewer gets the overview of its analysis', async () => {
     const project = tmpProject({ '.kurultay/ARCHITECTURE.md': '# Architecture of app\n\nA library of sums; `bundle/` holds the OSGi side.\n' }, { prefix: 'k-review-open-project-' });
     mkdirSync(join(project, '.git'), { recursive: true });
-    writeFileSync(join(project, '.git', 'config'), '[remote "origin"]\n\turl = https://git.example/Team/App.git\n');
+    // the same repository by another address (another case too): GitLab's group/project, Azure's collection/project/_git/repository
+    writeFileSync(join(project, '.git', 'config'), `[remote "origin"]\n\turl = ${kind === 'gitlab' ? 'https://git.example/Team/App.git' : 'https://git.example/Coll/proj/_git/App'}\n`);
     const other = tmpProject({ '.kurultay/ARCHITECTURE.md': '# Another project\n' }, { prefix: 'k-review-other-project-' });
     mkdirSync(join(other, '.git'), { recursive: true });
-    writeFileSync(join(other, '.git', 'config'), '[remote "origin"]\n\turl = https://git.example/team/other.git\n');
+    // another repository whose name starts as this one's does
+    writeFileSync(join(other, '.git', 'config'), `[remote "origin"]\n\turl = ${kind === 'gitlab' ? 'https://git.example/team/app-old.git' : 'https://git.example/Coll/Proj/_git/app-old'}\n`);
     writeFileSync(join(home, 'console.json'), JSON.stringify({ recent: [{ path: join(home, 'gone') }, { path: other }, { path: project }], history: [] }));
     const svc = service();
     await setup(svc);
@@ -453,7 +461,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     emptyQueue();
     gl.commit('fix/eight', { 'README.md': '# app\n\nEight.\n' }, 'Eight more');
     gl.sync(8);
-    gl.mrs.push({ iid: 9, title: 'Lost', author: 'ali', branch: 'lost', target: 'main', sha: 'e'.repeat(40), base: mrOf(4).base });
+    gl.ghost(9, 'Lost', 'ali', 'e'.repeat(40));
     await list(svc);
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
@@ -466,11 +474,10 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     await svc.call('reviews.queue', { id: id(9), label: 'team/app!9' });
     await svc.call('reviews.queue', { id: id(8), label: 'team/app!8' });
     await svc.call('reviews.queue', { id: id(3), label: 'team/app!3' });
-    const posts = gl.posts.length;
+    const before = posts().length;
     // !8: its second comment is taken neither on the line nor as a note; the closing note is
     gl.refuseLines.add(8);
-    let notes = 0;
-    gl.fail = (m, p) => (m === 'POST' && p.endsWith('/merge_requests/8/notes') && notes++ === 0 ? 500 : undefined);
+    gl.fail({ note: 500, times: 1 });
     try {
       await svc.call('jira.queue.pause', { paused: false });
       const q = await until(async () => {
@@ -478,19 +485,19 @@ describe('desktop service: merge request reviews, the less common ways', () => {
         return v.history.length === 2 && v.running === 'team/app!3' ? v : undefined;
       }, 120_000, 'the first two reviews of the queue');
       assert.deepEqual(q.history.map((h) => [h.key, h.status, h.review]), [['team/app!8', 'reviewed – not all comments sent', id(8)], ['team/app!9', 'failed', id(9)]]);
-      assert.match(q.history[1].error ?? '', /could not be fetched from team\/app/);
+      assert.ok((q.history[1].error ?? '').includes(`could not be fetched from ${gl.path}`), q.history[1].error);
       assert.match(q.history[0].error ?? '', /1 comment\(s\) could not be sent – Publish tries them again/);
       assert.deepEqual(q.items.map((i) => [i.key, i.state]), [['team/app!3', 'running']]);
     } finally {
-      gl.fail = undefined;
+      gl.fail(undefined);
       gl.refuseLines.clear();
     }
-    assert.deepEqual(gl.posts.slice(posts).map((p) => [p.iid, p.kind]), [[8, 'line'], [8, 'note']]);
+    assert.deepEqual(posts().slice(before).map((p) => [p.iid, p.kind]), [[8, 'line'], [8, 'note']]);
     const eight = (await get(svc, id(8))).review!;
     assert.deepEqual([eight.status, eight.summaryPublished, eight.findings.map((f) => f.state)], ['draft', true, ['published', 'failed']]);
     // by hand afterwards: only what is missing is sent, the closing note not a second time
     const done = (await svc.call('reviews.publish', { id: id(8) })) as ReviewState;
-    assert.deepEqual([done.status, done.error, gl.posts.slice(posts + 2).map((p) => [p.iid, p.kind])], ['published', undefined, [[8, 'line']]]);
+    assert.deepEqual([done.status, done.error, posts().slice(before + 2).map((p) => [p.iid, p.kind])], ['published', undefined, [[8, 'line']]]);
 
     // the running one is stopped: its finding stays a draft, the queue waits with it on top
     await until(async () => ((await get(svc, id(3))).review?.findings.length ?? 0) === 1, 60_000, 'the finding of the last review');
@@ -503,7 +510,7 @@ describe('desktop service: merge request reviews, the less common ways', () => {
     assert.deepEqual([stopped.running, stopped.items.map((i) => i.key), stopped.history.length], [undefined, ['team/app!3'], 2]);
     const three = (await ended(svc, id(3))).review!;
     assert.deepEqual([three.status, three.mode, three.findings.map((f) => f.state)], ['stopped', 'queue', ['draft']]);
-    assert.equal(gl.posts.length, posts + 3, 'a stopped review of the queue sends nothing');
+    assert.equal(posts().length, before + 3, 'a stopped review of the queue sends nothing');
     await svc.call('reviews.discard', { id: id(3) });
     gl.shut(9);
     emptyQueue();

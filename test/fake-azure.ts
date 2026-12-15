@@ -23,6 +23,8 @@ export interface FakePr {
   sha: string;
   base: string;
   draft?: boolean;
+  /** who is asked to review it (Azure has no assignees) */
+  reviewers?: string[];
   status: 'active' | 'completed' | 'abandoned';
   iterations: Array<{ id: number; head: string; base: string }>;
 }
@@ -41,7 +43,7 @@ export interface FakeThread {
   id: number;
   status?: string;
   isDeleted?: boolean;
-  threadContext?: { filePath: string; rightFileStart?: { line: number; offset: number }; rightFileEnd?: { line: number; offset: number }; leftFileStart?: { line: number; offset: number } };
+  threadContext?: { filePath: string; rightFileStart?: { line: number; offset: number }; rightFileEnd?: { line: number; offset: number }; leftFileStart?: { line: number; offset: number }; leftFileEnd?: { line: number; offset: number } };
   pullRequestThreadContext?: Record<string, unknown>;
   comments: FakeComment[];
 }
@@ -76,12 +78,23 @@ export interface FakeAzure {
   hits: string[];
   /** right-side lines the server refuses a thread on (HTTP 400) */
   refuseLines: Set<number>;
+  /** every new thread, reply and change of a thread fails with this status */
+  failPosts?: number;
   fail?: (method: string, path: string) => number | undefined;
+  /** a new thread fails with this status (by what it is: its body) */
+  failThread?: (body: { threadContext?: unknown }) => number | undefined;
+  /** called before the builds are listed: a test's CI makes them as the commits come */
+  onBuilds?: () => void;
+  /** every request waits for it (a slow server) */
+  hold?: Promise<void>;
   git(args: string[], cwd?: string): string;
   commit(branch: string, files: Record<string, string | null>, message: string, from?: string): string;
-  open(pr: { id: number; title: string; author: string; branch: string; target?: string; description?: string; draft?: boolean }): FakePr;
+  open(pr: { id: number; title: string; author: string; branch: string; target?: string; description?: string; draft?: boolean; reviewers?: string[] }): FakePr;
   /** a person's thread: on a line (path, line) or on the whole */
-  say(pr: number, author: string, content: string, at?: { path: string; line: number }, replies?: Array<[string, string]>, status?: string): FakeThread;
+  /** a thread; `at`: its place – the line of the head (line), of the target (oldLine), made on an iteration (by default the newest) */
+  say(pr: number, author: string, content: string, at?: { path: string; line?: number; oldLine?: number; iteration?: number }, replies?: Array<[string, string]>, status?: string): FakeThread;
+  /** the server's own note (a push, a vote) */
+  system(pr: number, content: string): FakeThread;
   close(): Promise<void>;
 }
 
@@ -155,21 +168,38 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     },
     open(p) {
       const target = p.target ?? 'main';
-      const pr: FakePr = { id: p.id, title: p.title, description: p.description, author: p.author, branch: p.branch, target, draft: p.draft, status: 'active', sha: '', base: '', iterations: [] };
+      const pr: FakePr = { id: p.id, title: p.title, description: p.description, author: p.author, branch: p.branch, target, draft: p.draft, reviewers: p.reviewers, status: 'active', sha: '', base: '', iterations: [] };
       az.prs.push(pr);
       follow(pr);
       return pr;
     },
     say(pr, author, content, at, replies = [], status = 'active') {
       const list = az.threads.get(pr) ?? [];
+      const of = az.prs.find((x) => x.id === pr);
+      if (of) follow(of);
       const t: FakeThread = {
         id: threadId++,
         status,
-        ...(at ? { threadContext: { filePath: `/${at.path}`, rightFileStart: { line: at.line, offset: 1 }, rightFileEnd: { line: at.line, offset: 1 } } } : {}),
+        ...(at
+          ? {
+              threadContext: {
+                filePath: `/${at.path}`,
+                ...(at.line !== undefined ? { rightFileStart: { line: at.line, offset: 1 }, rightFileEnd: { line: at.line, offset: 1 } } : {}),
+                ...(at.oldLine !== undefined ? { leftFileStart: { line: at.oldLine, offset: 1 }, leftFileEnd: { line: at.oldLine, offset: 1 } } : {}),
+              },
+              pullRequestThreadContext: { iterationContext: { firstComparingIteration: 1, secondComparingIteration: at.iteration ?? of?.iterations.length ?? 1 } },
+            }
+          : {}),
         comments: [{ id: 1, parentCommentId: 0, author, content, publishedDate: when(), commentType: 'text' }, ...replies.map(([a, c], i) => ({ id: i + 2, parentCommentId: 1, author: a, content: c, publishedDate: when(), commentType: 'text' as const }))],
       };
       list.push(t);
       az.threads.set(pr, list);
+      return t;
+    },
+    system(pr, content) {
+      const t = az.say(pr, 'Microsoft.VisualStudio.Services.TFS', content, undefined, [], undefined);
+      t.comments[0]!.commentType = 'system';
+      delete t.status;
       return t;
     },
     close: () => new Promise<void>((r) => server.close(() => r())),
@@ -207,7 +237,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       lastMergeTargetCommit: { commitId: git(['rev-parse', `refs/heads/${pr.target}`], bare) },
       isDraft: pr.draft === true,
       status: pr.status,
-      reviewers: [],
+      reviewers: (pr.reviewers ?? []).map((u) => ({ ...identity(u), vote: 0 })),
       labels: [],
     };
   };
@@ -260,6 +290,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     if (!/^\/Coll\//.test(path)) return send(404, { message: 'no such collection' });
     if (q.get('api-version') !== '7.0') return send(400, { message: `api-version ${q.get('api-version')} is not 7.0` });
     const p = path.slice('/Coll'.length).replace(/pullrequests/gi, 'pullRequests');
+    await az.hold;
     const failed = az.fail?.(req.method ?? 'GET', p);
     if (failed) return send(failed, { message: `TF: ${failed} failed` });
     if (p === '/_apis/connectionData') return send(200, { deploymentType: 'onPremises', authenticatedUser: { providerDisplayName: identity(me).displayName, properties: { Account: { $value: me } } } });
@@ -308,8 +339,11 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       // as Azure gives them: each comment's author an identity
       const threadView = (t: FakeThread) => ({ ...t, comments: t.comments.map((c) => ({ ...c, author: identity(c.author) })) });
       if (rest === '/threads' && req.method === 'GET') return send(200, { value: list.map(threadView) });
+      if (az.failPosts && /^\/threads/.test(rest) && req.method !== 'GET') return send(az.failPosts, { message: `TF: ${az.failPosts} refused` });
       if (rest === '/threads') {
         const data = JSON.parse((await body(req)) || '{}') as { comments: Array<{ content: string }>; status?: number | string; threadContext?: FakeThread['threadContext']; pullRequestThreadContext?: Record<string, unknown> };
+        const refused = az.failThread?.(data);
+        if (refused) return send(refused, { message: `TF: ${refused} refused` });
         const line = data.threadContext?.rightFileStart?.line;
         if (line !== undefined && az.refuseLines.has(line)) return send(400, { message: 'TF401181: The file position is not valid.' });
         az.posts.push({ pr: pr.id, kind: 'thread', body: data as Record<string, unknown> });
@@ -339,6 +373,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     }
     // builds
     if (p === `/${project}/_apis/build/builds`) {
+      az.onBuilds?.();
       let list = az.builds.filter(() => q.get('repositoryId') === az.repoId);
       if (q.get('branchName')) list = list.filter((b) => b.sourceBranch === q.get('branchName'));
       if (q.get('statusFilter') === 'completed') list = list.filter((b) => b.status === 'completed');

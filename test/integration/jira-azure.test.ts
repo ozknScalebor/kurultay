@@ -81,10 +81,12 @@ describe('Jira work on Azure DevOps Server', () => {
     assert.deepEqual(state().mrNotes, { repo: az.repoUrl, iid: pr.id, seen: {}, mine: [] });
     await worker.pass();
     assert.equal(tasks.length, 1, 'nothing said yet: no run');
+    const madeOn = branchHead(pr.branch);
     const t = az.say(pr.id, 'CORP\\ayse', 'Bu fonksiyonun adı sum olmalı.', { path: 'calc.c', line: 1 });
     await worker.pass();
     assert.equal(tasks.length, 2, 'one round for the thread');
-    assert.match(tasks[1]!, /Review comment on calc\.c line 1\nAyse: Bu fonksiyonun adı sum olmalı\./);
+    // the line numbers as of the commit of the iteration the thread was made on
+    assert.ok(tasks[1]!.includes(`Review comment on calc.c line 1 (line numbers as of commit ${madeOn.slice(0, 8)})\nAyse: Bu fonksiyonun adı sum olmalı.`), tasks[1]);
     const head = branchHead(pr.branch);
     const reply = az.posts.find((p) => p.pr === pr.id && p.kind === 'comment')!.body as { thread: number; content: string; parentCommentId: number };
     assert.deepEqual([reply.thread, reply.parentCommentId], [t.id, 1]);
