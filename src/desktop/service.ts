@@ -156,6 +156,8 @@ interface LiveTurn {
   refused?: { what: string; done: string; at: number };
   /** what the turn changed so far, as a diff (View diff while it works) */
   sofar?: () => Promise<string>;
+  /** the files the agent's edits wrote as UTF-8, put back in their encoding: its next step waits for it */
+  settled?: () => Promise<void>;
 }
 
 export interface SessionData {
@@ -1880,6 +1882,7 @@ export class DesktopService extends EventEmitter {
       // a Turkish (Windows-1254) file the agent's edit tool wrote back as UTF-8: put back at once, so that the
       // agent goes on with the file as it really is (and does not "repair" letters it never saw)
       let fixing = Promise.resolve();
+      live.settled = () => fixing;
       const keep = (paths: string[]) => {
         fixing = fixing.then(async () => {
           for (const p of paths) {
@@ -2002,6 +2005,8 @@ export class DesktopService extends EventEmitter {
    * session like the agent's questions – Allow, Always allow (for the rest of the session), Reject.
    */
   private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
+    // the step it asks for comes after its edits: they are first put back in their encoding (a command must not see the file as the edit tool wrote it)
+    await live.settled?.();
     // the agent's plan: the person starts the changes or keeps planning – nothing allowed before answers it,
     // and keeping on planning is no refusal (the agent did what was asked)
     if (a.plan !== undefined) {

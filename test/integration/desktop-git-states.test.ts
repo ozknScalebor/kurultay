@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { after, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { desktopAgentKit, git, nodeCmd, runCmd, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
@@ -94,11 +95,26 @@ describe('a session while git is in the middle of something', () => {
     // what the agent's edit tool writes: the letters it read as U+FFFD, the change it was asked for
     const seenAs = text.replace(/[^\x00-\x7f]/g, '\uFFFD').replace('1000', '100');
     kit.script = ({ step }) => [write('Fatura.java', seenAs), runCmd(nodeCmd("require('fs').copyFileSync('Fatura.java','seen.bin')")), say('done')][step];
-    const { id } = (await svc.call('sessions.start', { project: root, text: 'fix the rate' })) as { id: string };
-    // the next step of the agent (a command, here) asks: by then the file is back in its encoding
-    await until(async () => (await kit.session(svc, id)).ask, 30_000, 'the command question');
-    await svc.call('sessions.reply', { id, answers: ['Allow'] });
-    const s = await ended(id);
+    // putting it back reads the file as it was from git: slow, as on Windows, where the command once ran first
+    const path = process.env.PATH;
+    if (process.platform !== 'win32') {
+      const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+      const bin = join(root, '..', `slow-git-${Date.now()}`);
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *cat-file*) sleep 1;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      process.env.PATH = `${bin}${delimiter}${path}`;
+    }
+    let s: Awaited<ReturnType<typeof ended>>;
+    try {
+      const { id } = (await svc.call('sessions.start', { project: root, text: 'fix the rate' })) as { id: string };
+      // the next step of the agent (a command, here) asks once the file is back in its encoding – answered at once
+      await until(async () => (await kit.session(svc, id)).ask, 30_000, 'the command question');
+      assert.deepEqual(readFileSync(join(root, 'Fatura.java')), cp(text.replace('1000', '100')), 'back before the question');
+      await svc.call('sessions.reply', { id, answers: ['Allow'] });
+      s = await ended(id);
+    } finally {
+      process.env.PATH = path;
+    }
     assert.deepEqual(readFileSync(join(root, 'seen.bin')), cp(text.replace('1000', '100')), 'what the agent saw after its edit: the true letters, in windows-1254');
     assert.deepEqual(readFileSync(join(root, 'Fatura.java')), cp(text.replace('1000', '100')));
     const lines = s.turns[0].log.stages.flatMap((x) => x.lines).map((l) => l.what);
