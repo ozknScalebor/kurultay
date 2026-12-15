@@ -2157,7 +2157,7 @@ function jiraAction(row, after, agentOf) {
   return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' ? ' danger' : ''}`, onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
-      if (row.state === 'running') await call('jira.stop');
+      if (row.state === 'running') await call('jira.stop', { key: row.key });
       else if (row.state === 'mr') await api.openExternal(row.mr);
       // Run asks where the work is done and how (Run's window)
       else if (!(await runDialog(row, agentOf?.()))) return;
@@ -2176,11 +2176,12 @@ const MODE_TIP = {
  * branch of its own in that folder) or Git (a repository of the git server and the branch it goes
  * to) – and how: Auto or Manual. A first note for the agent goes with it. Resolves true when it ran.
  */
-async function runDialog(row, agent) {
+async function runDialog(row, agent, opts = {}) {
   const place = await call('jira.place', { key: row.key });
   const start = place.choice ?? (place.fromIssue ? { source: { kind: 'git', repo: place.fromIssue.repo, target: place.fromIssue.target }, mode: 'auto' } : place.sibling ? { source: place.sibling.source, mode: place.sibling.mode } : undefined);
   let where = start?.source.kind ?? (place.server.ready ? 'git' : 'local');
-  let mode = start?.mode ?? 'auto';
+  // the queue does issues by itself: Auto only
+  let mode = opts.queue ? 'auto' : start?.mode ?? 'auto';
   const err = h('div', { class: 'banner fail', role: 'alert', style: 'display:none;margin:0' });
   const whereSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Where the work is done' });
   const modeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'How' });
@@ -2244,7 +2245,7 @@ async function runDialog(row, agent) {
   const paneHost = h('div');
   function paint() {
     set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); } }, label)));
-    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: MODE_TIP[k], 'data-mode': k, onclick: () => { mode = k; paint(); } }, label)));
+    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); } }, label)));
     set(modeInfo, MODE_TIP[mode]);
     set(paneHost, where === 'local' ? localPane : gitPane);
     err.style.display = 'none';
@@ -2274,19 +2275,24 @@ async function runDialog(row, agent) {
     const run = h('button', { class: 'btn primary', 'data-run': '', onclick: () => act(run, async () => {
       const source = where === 'local' ? { kind: 'local', dir: projSel.value } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
       try {
-        await call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) });
+        if (note.value.trim() && opts.queue) await call('goals.add', { key: row.key, text: note.value });
+        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
       } catch (e) {
         err.textContent = e.message;
         err.style.display = '';
         return;
       }
+      if (opts.queue) {
+        toast(`${row.key} is in the queue.`);
+        return close(true);
+      }
       toast(`${row.key} is handed over – ${mode === 'manual' ? 'work on it with the agent' : 'the agent does it by itself'}.`);
       close(true);
       location.hash = `#/jira/${encodeURIComponent(row.key)}`;
-    }) }, 'Run');
+    }) }, opts.queue ? 'Queue' : 'Run');
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close(false) },
-      h('div', { class: 'modal ask rundlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Run ${row.key}` },
-        h('header', {}, h('b', {}, `Run ${row.key}`)),
+      h('div', { class: 'modal ask rundlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${opts.queue ? 'Queue' : 'Run'} ${row.key}` },
+        h('header', {}, h('b', {}, `${opts.queue ? 'Queue' : 'Run'} ${row.key}`)),
         h('div', { class: 'askbody' }, body),
         h('footer', {}, h('button', { class: 'btn', onclick: () => close(false) }, 'Cancel'), run)));
     document.body.append(back);
@@ -2301,6 +2307,11 @@ function queueToggle(row, after) {
   return h('button', { class: 'btn small', title: queued ? `#${queued} in the queue – click to take it off` : 'Do it after the ones before it, by itself', 'aria-label': queued ? `Remove ${row.key} from the queue` : `Add ${row.key} to the queue`, onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
+      // no place known yet (the issue names none, none was chosen): the window asks it first
+      if (!queued && /asks where the work is done/.test(row.detail ?? '')) {
+        if (await runDialog(row, undefined, { queue: true })) await after?.();
+        return;
+      }
       await call(queued ? 'jira.queue.remove' : 'jira.queue.add', { key: row.key, title: row.title });
       toast(queued ? `${row.key} is off the queue.` : `${row.key} is in the queue.`);
       await after?.();

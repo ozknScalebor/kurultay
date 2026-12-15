@@ -155,6 +155,17 @@ export function saveChoice(key: string, choice: IssueChoice | undefined, home = 
   writeFileSync(f, JSON.stringify(st, null, 2));
 }
 
+/** the issues worked on now, by their repository (its clone, or the person's folder) */
+const working = new Map<string, Set<string>>();
+/** what touches a repository itself – a fetch, a new work tree, a push – one at a time per repository */
+const repoTurns = new Map<string, Promise<unknown>>();
+function inRepo<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const before = repoTurns.get(key) ?? Promise.resolve();
+  const mine = before.catch(() => undefined).then(fn);
+  repoTurns.set(key, mine.catch(() => undefined));
+  return mine;
+}
+
 /** where an issue's work tree of a local repository is: beside Kurultay's other work trees, by the folder's name */
 export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): string {
   const base = resolve(gitlab.workDir ?? join(home, 'jira-work'));
@@ -633,6 +644,12 @@ ${mine[0].excerpt.slice(-1500)}
     const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home);
     // a local folder: the work is done in a work tree of its own repository (git worktree) – the person's folder and its branch stay as they are
     const treeDir = local ? localWorkTree(local, issue.key, this.gitlab, this.home) : join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
+    // more than one issue in the same repository at once (Manual ones beside the one running by itself): each has
+    // its own work tree and branch; what touches the repository itself (fetch, a new work tree, a push) waits its turn
+    const repoKey = resolve(local ?? shared.dir).toLowerCase();
+    const others = [...(working.get(repoKey) ?? [])].filter((k) => k !== issue.key);
+    working.set(repoKey, new Set([...(working.get(repoKey) ?? []), issue.key]));
+    if (others.length) this.log(`${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} worked on in this repository now too – this issue has a work tree and a branch of its own; fetching, making work trees and pushing take turns`, 'info');
     try {
       // the branch: kept from the first run; a new issue gets a few English words from a model
       // (issues worked on before this existed keep their plain kurultay/<KEY>)
@@ -641,12 +658,14 @@ ${mine[0].excerpt.slice(-1500)}
       write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
       let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
       if (local) {
-        opened = await this.localTree(shared, treeDir, branch, cur, write);
+        opened = await inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
       } else {
-        await shared.sync(url!);
-        opened = await shared.issueTree(treeDir, branch, resuming);
+        opened = await inRepo(repoKey, async () => {
+          await shared.sync(url!);
+          return shared.issueTree(treeDir, branch, resuming);
+        });
         this.log(`repo\t${url}`, 'info');
         this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
       }
@@ -768,7 +787,7 @@ ${mine[0].excerpt.slice(-1500)}
         await this.comment(issue, cur, `Kurultay committed the work on the branch {{${branch}}} (from {{${target}}}) in a local folder that has no remote; it is not pushed.\nChanged files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}`);
         return finish({ status: 'merge-request', mr: `${branch} (local, not pushed)` });
       }
-      const mr: MergeRequest | undefined = await openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch);
+      const mr: MergeRequest | undefined = await inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch));
       const what = requestName(this.gitKind);
       const link = mr?.url ?? `branch ${branch} (the server did not return a ${what} link)`;
       rmSync(this.progressPath(issue.key), { force: true });
@@ -821,6 +840,8 @@ ${mine[0].excerpt.slice(-1500)}
       await this.comment(issue, cur, `Kurultay could not finish this issue: ${error}`);
       if (forMr()) await answerMr(`Kurultay could not finish this: ${error}. Reply here to hand it over again.`, false).catch(() => undefined);
       return finish({ status: 'failed', error });
+    } finally {
+      working.get(repoKey)?.delete(issue.key);
     }
   }
 

@@ -484,6 +484,8 @@ export class DesktopService extends EventEmitter {
   private closing = false;
   private best?: { at: number; model?: string };
   private readonly jiraLogs = new Map<string, WorkLog>();
+  /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
+  private readonly manualRuns = new Map<string, NonNullable<DesktopService['jira']>>();
   private jiraIssues: JiraIssue[] = [];
   private jiraFetchedAt = 0;
   /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
@@ -696,7 +698,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.finish':
         return this.jiraFinish(s('key'));
       case 'jira.stop':
-        return this.jiraStop();
+        return this.jiraStop(s('key') || undefined);
       case 'jira.watch':
         return this.jiraWatch(p.on === true);
       case 'jira.issue':
@@ -717,8 +719,15 @@ export class DesktopService extends EventEmitter {
         return this.removeGoal(s('id'));
       case 'jira.queue':
         return this.queueView();
-      case 'jira.queue.add':
+      case 'jira.queue.add': {
+        // with a place chosen in Run's window (Queue): kept for the issue, done by itself
+        const hand = p.source ? this.handOver(s('key'), { source: p.source, mode: 'auto' }) : undefined;
+        if (hand?.choice) {
+          if (readChoice(s('key'))?.mode === 'manual' && this.manualRuns.has(s('key'))) throw new Error(`${s('key')} is being worked on with you – stop it first to queue it`);
+          saveChoice(s('key'), hand.choice);
+        }
         return this.queueAdd(s('key'), s('title') || undefined);
+      }
       case 'jira.queue.remove':
         return this.queueEdit((q) => void (q.items = q.items.filter((i) => i.key !== s('key'))));
       case 'jira.queue.move':
@@ -2653,6 +2662,8 @@ export class DesktopService extends EventEmitter {
     const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? undefined : repoFor(i, cfg.jira?.repos, undefined, mention);
     const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}) };
     if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
+    const man = this.manualRuns.get(i.key);
+    if (man) return { ...base, state: 'running', detail: man.manual ? 'with you in its conversation – Create merge request hands it on' : 'getting its work tree ready', last: 'now' };
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
@@ -2747,15 +2758,20 @@ export class DesktopService extends EventEmitter {
 
   /** Manual work: what was done in the conversation goes on – commit, push, merge request, a comment on the issue. */
   private async jiraFinish(key: string) {
-    const run = this.jira;
-    if (!run?.manual || run.key !== key) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
+    const run = this.manualRuns.get(key);
+    if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
     await run.manual.finish();
     return { ok: true };
   }
 
   /** Work on one issue, or on every waiting one (one after another). */
   private jiraRun(key?: string, agent?: string, hand?: { choice?: IssueChoice; note?: string }) {
-    if (this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
+    // an issue worked on with the person (Manual) runs beside the others: several at once, each in its own work tree
+    const manual = !!key && (hand?.choice?.mode ?? readChoice(key)?.mode) === 'manual';
+    if (manual && this.manualRuns.has(key!)) throw new Error(`${key} is being worked on with you – it is open in its conversation`);
+    if (manual && this.jira?.key === key) throw new Error(`${key} is being worked on – wait for it or stop it`);
+    if (!manual && this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
+    if (!manual && key && this.manualRuns.has(key)) throw new Error(`${key} is being worked on with you – stop it first to hand it over to Auto`);
     this.notTesting('press Run');
     this.userConfig();
     // what Run's window said: kept for this issue (the queue and later runs go on with it), and the first note
@@ -2763,7 +2779,8 @@ export class DesktopService extends EventEmitter {
     if (key && hand?.note) this.addGoal(key, hand.note);
     const ctl = new AbortController();
     const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}) };
-    this.jira = run;
+    if (manual) this.manualRuns.set(key!, run);
+    else this.jira = run;
     const finishLog = (st: 'done' | 'failed' | 'waiting') => {
       if (!run.log || !run.key) return;
       if (run.log.stages.some((x) => x.st === 'running')) run.log.finish(st);
@@ -2784,9 +2801,9 @@ export class DesktopService extends EventEmitter {
       issue: key,
       // the work itself is done by the bundled agent, unattended – or with the person, in a conversation
       // (manual); the worker keeps the branch, commit, push and merge request
-      run: (root, task, rctx) => (run.key && readChoice(run.key)?.mode === 'manual' ? this.jiraManualRun(run, root, task, rctx) : this.jiraAgentRun(run, root, task, rctx, trackJira)),
+      run: (root, task, rctx) => (manual ? this.jiraManualRun(run, root, task, rctx) : this.jiraAgentRun(run, root, task, rctx, trackJira)),
       // an issue worked on with the person is left alone by the watch and Run all waiting: only its own Run goes on with it
-      skip: (k) => readChoice(k)?.mode === 'manual',
+      skip: (k) => readChoice(k)?.mode === 'manual' || this.manualRuns.has(k),
       signal: ctl.signal,
       fetch: this.opts.fetch,
       onProgress: (line, kind) => {
@@ -2830,13 +2847,14 @@ export class DesktopService extends EventEmitter {
       })
       .finally(() => {
         clearInterval(beat);
-        this.endUsage('jira');
+        if (!manual) this.endUsage('jira');
         if (this.jira === run) this.jira = undefined;
+        if (manual && this.manualRuns.get(key!) === run) this.manualRuns.delete(key!);
         this.changed('usage', '', 0);
         this.jiraFetchedAt = 0;
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
-        this.queueAfter(run);
+        if (!manual) this.queueAfter(run);
       });
     this.changed('jira');
     return { ok: true };
@@ -3146,7 +3164,7 @@ export class DesktopService extends EventEmitter {
     const title = (k: string) => this.jiraIssues.find((i) => i.key === k)?.summary;
     const goals = this.goals()
       .filter((g) => !key || g.key === key)
-      .map((g) => ({ ...g, title: title(g.key), running: this.jira?.key === g.key }))
+      .map((g) => ({ ...g, title: title(g.key), running: this.jira?.key === g.key || this.manualRuns.has(g.key) }))
       .sort((a, b) => b.added.localeCompare(a.added));
     return { goals };
   }
@@ -3186,6 +3204,8 @@ export class DesktopService extends EventEmitter {
 
   private queueAdd(key: string, title?: string) {
     if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(`not a Jira issue key: ${key}`);
+    // the queue is done by itself, one after another: an issue worked on with you is not for it
+    if (readChoice(key)?.mode === 'manual' || this.manualRuns.has(key)) throw new Error(`${key} is worked on with you (Manual) – Run it; the queue does issues by themselves (Auto), one after another`);
     return this.queueEdit((q) => {
       if (!q.items.some((i) => i.key === key)) q.items.push({ key, title: title ?? this.jiraIssues.find((i) => i.key === key)?.summary, added: new Date().toISOString() });
     });
@@ -3214,6 +3234,14 @@ export class DesktopService extends EventEmitter {
         // a review of the queue is published when it is done; one that runs by hand already is taken over as it is
         this.queuedReview = next.review;
         if (!this.reviews.toQueue(next.review)) this.reviews.start(next.review, 'queue');
+      } else if (readChoice(next.key)?.mode === 'manual' || this.manualRuns.has(next.key)) {
+        // made Manual after it was queued: it is the person's to run – off the queue, and the next one goes on
+        q.items = q.items.filter((i) => i !== next);
+        q.history.unshift({ key: next.key, title: next.title, status: 'not started', at: new Date().toISOString(), error: 'worked on with you (Manual) – Run it' });
+        q.history = q.history.slice(0, QUEUE_HISTORY);
+        writeJson(jiraQueueFile(), q);
+        this.changed('queue');
+        return this.pumpQueue();
       } else {
         this.jiraRun(next.key);
         this.jira!.queued = true;
@@ -3286,9 +3314,11 @@ export class DesktopService extends EventEmitter {
     this.pumpQueue();
   }
 
-  private jiraStop() {
-    if (!this.jira) return { ok: false };
-    this.jira.ctl.abort(new Error('stopped by you'));
+  /** Stop the Jira work: one issue worked on with you (its key), or the one running by itself */
+  private jiraStop(key?: string) {
+    const run = key && this.manualRuns.has(key) ? this.manualRuns.get(key) : !key || this.jira?.key === key ? this.jira : undefined;
+    if (!run) return { ok: false };
+    run.ctl.abort(new Error('stopped by you'));
     return { ok: true };
   }
 
@@ -3410,7 +3440,7 @@ export class DesktopService extends EventEmitter {
 
   private async jiraClean(key: string) {
     if (!key) throw new Error('which issue?');
-    if (this.jira?.key === key) throw new Error(`${key} is running – pause it first`);
+    if (this.jira?.key === key || this.manualRuns.has(key)) throw new Error(`${key} is running – pause it first`);
     if (!this.jiraIssues.some((i) => i.key === key)) await this.jiraList(true);
     const copy = this.issueCopy(key);
     const src = readChoice(key)?.source;
@@ -3461,7 +3491,7 @@ export class DesktopService extends EventEmitter {
     }
     const mention = cfg.jira.mention ?? '@kurultay';
     const st = this.issueState().issues[key];
-    const live = this.jira?.key === key ? this.jira.log : undefined;
+    const live = this.jira?.key === key ? this.jira.log : this.manualRuns.get(key)?.log;
     const saved = readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos']; todoOwner?: string }>(join(jiraLogDir(), `${safe(key)}.json`));
     const log = live?.snapshot() ?? saved?.log;
     // where the work is done: as chosen in Run's window, else as the issue says
@@ -3488,7 +3518,7 @@ export class DesktopService extends EventEmitter {
       mode: choice?.mode,
       source: src,
       session: choice?.mode === 'manual' ? choice.session : undefined,
-      manual: !!(this.jira?.key === key && this.jira.manual),
+      manual: !!this.manualRuns.get(key)?.manual,
       // the repository's local copy for this issue (Clean deletes it); none for the work in the person's own folder
       local: (() => {
         if (src?.kind === 'local') {

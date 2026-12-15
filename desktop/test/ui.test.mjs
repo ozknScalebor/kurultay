@@ -1880,7 +1880,14 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
     // what the issue came to instead, and what was said
     const d = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-11' }))).value;
     const log = (d.log?.stages ?? []).flatMap((st) => st.lines.map((l) => `${l.what} ${l.logs.join(' ')}`)).join('\n');
-    throw new Error(`${e.message}\nrow: ${d.row.state} – ${d.row.detail}; manual ${d.manual}\ntoasts: ${(await w.locator('.toast').allTextContents()).join(' | ')}\n${log}`);
+    const jlog = existsSync(join(home, 'jira.log')) ? readFileSync(join(home, 'jira.log'), 'utf8').trim().split('\n').slice(-25).join('\n') : '(no jira.log)';
+    let procs = '';
+    try {
+      procs = process.platform === 'win32' ? execFileSync('tasklist', ['/v', '/fo', 'csv'], { encoding: 'utf8' }).split('\n').filter((l) => /git|node|cmd/i.test(l)).slice(0, 25).join('\n') : execFileSync('ps', ['-eo', 'pid,etime,args'], { encoding: 'utf8' }).split('\n').filter((l) => /\bgit\b/.test(l)).join('\n');
+    } catch {
+      /* best effort */
+    }
+    throw new Error(`${e.message}\nrow: ${d.row.state} – ${d.row.detail}; manual ${d.manual}\ntoasts: ${(await w.locator('.toast').allTextContents()).join(' | ')}\n${log}\n--- jira.log\n${jlog}\n--- processes\n${procs}`);
   });
   assert.ok(fake.comments.some((c) => /merge_requests\/11/.test(c)), fake.comments.join('\n'));
   // the conversation stays with the issue

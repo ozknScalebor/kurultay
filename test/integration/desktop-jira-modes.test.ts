@@ -134,6 +134,8 @@ type IssueView = { row: Row; log?: WorkLogSnapshot; mode?: string; session?: str
 const list = async (refresh = false) => (await svc.call('jira.list', { refresh })) as { busy: boolean; issues: Row[] };
 const view = (key: string) => svc.call('jira.issue', { key }) as Promise<IssueView>;
 const idle = () => until(async () => !(await list()).busy, 180_000, 'the Jira work');
+/** an issue worked on with the person runs beside the rest: its own end */
+const settled = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 180_000, `the end of ${key}`);
 const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean }>;
 const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
 
@@ -353,7 +355,7 @@ describe('Jira: Manual – a conversation with the person', () => {
     assert.match(readFileSync(join(tree, 'README.md'), 'utf8'), /titleCase\(s\) makes a title/);
     assert.equal(fake.mrs.filter((m) => /ABC-14/.test(m.source_branch)).length, 0, 'nothing goes to the server before Create merge request');
     await svc.call('jira.finish', { key: 'ABC-14' });
-    await idle();
+    await settled('ABC-14');
     v = await view('ABC-14');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const mr = fake.mrs.find((m) => /ABC-14/.test(m.source_branch))!;
@@ -390,8 +392,9 @@ describe('Jira: Manual – a conversation with the person', () => {
     git(local, 'commit', '-qm', 'another job');
     writeFileSync(join(local, 'half-done.txt'), 'not committed\n');
     // stopped: it waits for its own Run (not the watch, not Run all waiting)
-    await svc.call('jira.stop');
-    await idle();
+    assert.deepEqual(await svc.call('jira.stop', { key: 'ABC-14' }), { ok: false }, 'not running');
+    await svc.call('jira.stop', { key: 'ABC-15' });
+    await settled('ABC-15');
     assert.equal((await view('ABC-15')).row.state, 'paused');
     await svc.call('jira.run');
     // a manual issue would wait in its conversation: the pass ends at once without it
@@ -409,7 +412,7 @@ describe('Jira: Manual – a conversation with the person', () => {
       return !x.running && x.turns.length === 2 ? x : undefined;
     }, 60_000, 'the second turn');
     await svc.call('jira.finish', { key: 'ABC-15' });
-    await idle();
+    await settled('ABC-15');
     const v = await view('ABC-15');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
@@ -420,5 +423,81 @@ describe('Jira: Manual – a conversation with the person', () => {
     assert.deepEqual(git(local, 'status', '--porcelain').split('\n').map((l) => l.trim()).sort(), ['?? half-done.txt', '?? mine.txt', 'M DEV.md'], 'the person\'s own work stays theirs');
     const mr = fake.mrs.find((m) => m.source_branch === branch)!;
     assert.equal(mr.target_branch, 'dev');
+  });
+});
+
+describe('Jira: several at once – Manual ones side by side, the queue one after another', () => {
+  it('three Manual issues at once in the same repository (two from the server, one from the person\'s folder): each its own work tree and branch, they know of each other; the queue goes on by itself, one after another; every merge request has its own work only', async () => {
+    for (const [k, t] of [['ABC-16', 'Add a min helper'], ['ABC-17', 'Add a max helper'], ['ABC-18', 'Add a sum helper'], ['ABC-19', 'Add a first queued file'], ['ABC-20', 'Add a second queued file']]) fake.issues.push(issue(k, t, `${t}.`));
+    const local = localProject(bare);
+    await svc.call('projects.add', { path: local });
+    const file = (k: string) => `src/${k.toLowerCase()}.js`;
+    script = (user, step) => {
+      const k = /(ABC-1[6-9]|ABC-20)/.exec(user)?.[1];
+      if (k && step === 0 && !/^Also /m.test(user)) return { content: '', toolCall: { name: 'write_file', args: { path: file(k), content: `export const name = '${k}';\n` } } };
+      const also = /^Also for (ABC-\d+)$/m.exec(user)?.[1];
+      if (also && step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: file(also).replace('.js', '.test.js'), content: `// ${also}\n` } } };
+      return undefined;
+    };
+    // three conversations at once
+    await svc.call('jira.run', { key: 'ABC-16', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual' });
+    await svc.call('jira.run', { key: 'ABC-18', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual' });
+    await svc.call('jira.run', { key: 'ABC-17', source: { kind: 'local', dir: local }, mode: 'manual' });
+    await assert.rejects(() => svc.call('jira.run', { key: 'ABC-16', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual' }), /is being worked on with you/);
+    await assert.rejects(() => svc.call('jira.queue.add', { key: 'ABC-16' }), /worked on with you \(Manual\) – Run it; the queue does issues by themselves/);
+    const keys = ['ABC-16', 'ABC-17', 'ABC-18'];
+    const sids = await until(async () => {
+      const vs = await Promise.all(keys.map((k) => view(k)));
+      return vs.every((v) => v.manual && v.session) ? vs.map((v) => v.session!) : undefined;
+    }, 60_000, 'three conversations');
+    assert.equal(new Set(sids).size, 3);
+    for (const v of await Promise.all(keys.map((k) => view(k)))) assert.equal(v.row.state, 'running');
+    // each in a work tree of its own, on a branch of its own
+    const trees = await Promise.all(sids.map(async (id) => (await session(id)).project));
+    assert.equal(new Set(trees).size, 3);
+    assert.ok(!trees.includes(local));
+    const branches = trees.map((t) => git(t, 'rev-parse', '--abbrev-ref', 'HEAD'));
+    keys.forEach((k, i) => assert.match(branches[i], new RegExp(`^kurultay/${k}`)));
+    // they know of each other: the second one in the repository says so
+    const logs = (await Promise.all(keys.map((k) => view(k)))).map((v) => lines(v.log).join('\n'));
+    assert.ok(logs.some((l) => /(ABC-16|ABC-18) is worked on in this repository now too – this issue has a work tree and a branch of its own/.test(l)), logs.join('\n---\n'));
+    // meanwhile the queue does two issues by itself, one after another
+    const seen: string[] = [];
+    let watching = true;
+    const watch = (async () => {
+      while (watching) {
+        const q = (await svc.call('jira.queue')) as { running?: string };
+        if (q.running && seen.at(-1) !== q.running) seen.push(q.running);
+        const busy = (await list()).issues.filter((i) => ['ABC-19', 'ABC-20'].includes(i.key) && i.state === 'running').length;
+        assert.ok(busy <= 1, 'never two of the queue at once');
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    })();
+    for (const k of ['ABC-19', 'ABC-20']) await svc.call('jira.queue.add', { key: k, source: { kind: 'git', repo: repoUrl(), target: 'main' } });
+    // the queue takes the place the issue names or was given: these two are given one in Run's window's way (auto)
+    const q = await until(async () => {
+      const x = (await svc.call('jira.queue')) as { items: unknown[]; history: Array<{ key: string; status: string }> };
+      return !x.items.length && x.history.filter((h) => /ABC-19|ABC-20/.test(h.key)).length === 2 ? x : undefined;
+    }, 120_000, 'the queue');
+    watching = false;
+    await watch;
+    assert.deepEqual(seen, ['ABC-19', 'ABC-20'], 'one after another, in order');
+    assert.deepEqual(q.history.slice(0, 2).map((h) => [h.key, h.status]), [['ABC-20', 'merge-request'], ['ABC-19', 'merge-request']]);
+    // the conversations were not disturbed: all three still open; a message to each, at once
+    for (const k of keys) assert.equal((await view(k)).manual, true);
+    await until(async () => (await Promise.all(sids.map((id) => session(id)))).every((x) => !x.running), 60_000, 'the first turns');
+    await Promise.all(keys.map((k, i) => svc.call('sessions.send', { id: sids[i], text: `Also for ${k}` })));
+    await until(async () => (await Promise.all(sids.map((id) => session(id)))).every((x) => !x.running && x.turns.length === 2), 60_000, 'the second turns');
+    // Create merge request on all three at once: the pushes take turns, each merge request has its own work only
+    await Promise.all(keys.map((k) => svc.call('jira.finish', { key: k })));
+    await until(async () => (await Promise.all(keys.map((k) => view(k)))).every((v) => v.row.state === 'mr'), 120_000, 'three merge requests');
+    for (const [i, k] of keys.entries()) {
+      const mr = fake.mrs.find((m) => m.source_branch === branches[i])!;
+      assert.ok(mr, `${k}: ${JSON.stringify(fake.mrs.map((m) => m.source_branch))}`);
+      assert.equal(mr.target_branch, k === 'ABC-17' ? 'dev' : 'main');
+      assert.deepEqual(git(bare, 'diff', '--name-only', `${k === 'ABC-17' ? 'dev' : 'main'}...${branches[i]}`).split('\n').sort(), [file(k), file(k).replace('.js', '.test.js')].sort(), `${k}: its own files only`);
+      assert.equal(git(bare, 'rev-list', '--count', `${k === 'ABC-17' ? 'dev' : 'main'}..${branches[i]}`), '1');
+    }
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev', 'the person\'s folder stays on its branch');
   });
 });

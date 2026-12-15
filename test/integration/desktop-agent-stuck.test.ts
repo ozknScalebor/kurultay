@@ -66,10 +66,12 @@ describe('a turn whose agent does nothing any more', () => {
   it('an edit that does not end is stopped after the short limit: only a command may run long', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     kit.script = ({ step }) => (step === 0 ? { toolCall: { name: 'edit_forever', args: {} } } : undefined);
-    const t0 = Date.now();
     const { id } = (await svc.call('sessions.start', { project: root, text: 'change a.txt' })) as { id: string };
+    // counted from the step on: starting the agent (slow on a busy Windows machine) is not the step's time
+    await until(async () => (JSON.stringify((await kit.session(svc, id)).turns[0]?.log ?? {}).includes('edit a.txt') ? true : undefined), 60_000, 'the edit step');
+    const t0 = Date.now();
     const s = await ended(id, 1);
-    assert.ok(Date.now() - t0 < STUCK_MS * 4 * 0.9, `stopped after ${Date.now() - t0} ms: an edit gets the short limit, not a command's`);
+    assert.ok(Date.now() - t0 < STUCK_MS * 4 * 0.9, `stopped ${Date.now() - t0} ms after the step began: an edit gets the short limit, not a command's`);
     assert.match(s.turns[0].result?.error ?? '', /^Test agent \(OpenCode\) waited \d+ s on a step that did not end \(edit a\.txt\)/);
   });
 

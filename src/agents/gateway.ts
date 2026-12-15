@@ -192,8 +192,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const reserved = key.ownsReserved ? new Set<string>() : this.router.reserved();
     const taken = this.takenFrom(key);
     const by = this.heldBy(key);
-    const h = this.router.list().find((x) => taken.has(x.caps.key) && x.caps.reachable !== false && x.caps.contextWindow >= promptTokens + 1024 && (!tools || x.caps.nativeTools) && !reserved.has(x.caps.key));
-    return h ? `${h.caps.model} (it works for ${by.get(h.caps.key)})` : undefined;
+    // a model another run works on, or one kept for the Jira work: free again when that work ends – the request waits for it
+    const h = this.router.list().find((x) => (taken.has(x.caps.key) || reserved.has(x.caps.key)) && x.caps.reachable !== false && x.caps.contextWindow >= promptTokens + 1024 && (!tools || x.caps.nativeTools));
+    return h ? `${h.caps.model} (it works for ${by.get(h.caps.key) ?? 'the Jira work'})` : undefined;
   }
 
   /** the models to try for a request, in order */

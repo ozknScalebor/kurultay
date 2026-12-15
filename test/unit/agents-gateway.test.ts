@@ -266,6 +266,19 @@ describe('LLM gateway', () => {
     assert.deepEqual([...g.held()], [['other@a', 's2']]);
   });
 
+  it('every model that would take it is kept for the Jira work: the request waits until the Jira work lets it go, not a 503', async () => {
+    const { g, router, bus } = await setup({ a: [good('only')] }, {}, { pauseWaitMs: 5000 });
+    let kept = true;
+    router.reserved = () => (kept ? new Set(['only@a']) : new Set<string>());
+    setTimeout(() => (kept = false), 600);
+    const t0 = Date.now();
+    const r = await chat(g, g.issueKey({ purpose: 'session', label: 's9' }), { model: 'auto', messages: msg() });
+    assert.equal(r.status, 200);
+    assert.equal(r.model, 'only@a');
+    assert.ok(Date.now() - t0 >= 500, 'it waited for the Jira work');
+    assert.ok(bus.history.some((e) => /no free model for s9 now: it waits until only \(it works for the Jira work\) is free/.test(e.message ?? '')), bus.history.map((e) => e.message).join(' | '));
+  });
+
   it('every model that would take it works for another run: the request waits until one is free, not a 503 – and gives up after the wait limit', async () => {
     const { g, bus } = await setup({ a: [good('only')] }, {}, { pauseWaitMs: 1500 });
     const one = g.issueKey({ purpose: 'session', label: 's1' });
