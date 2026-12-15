@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.7
 
 - **A quicker start: the agents are unpacked once.** The portable exe unpacks all of itself into the temporary folder every time it starts; the bundled agents were more than half of it – some 500 MB in 1,800 files, each scanned again by an antivirus. They now come as one compressed file, unpacked once into the Kurultay folder (`bundled-agents`) at the first start of a version of them: the next starts only check that their programs are there, an update with other agents unpacks those once and takes the earlier ones away, one with the same agents unpacks nothing. A program an antivirus took away is unpacked again before the next work.
 - **Restart after an update: no console windows, and the app comes back.** The script that puts the new exe in place waited with `ping`, and each one opened a console window; it gave up after 5 minutes, while the portable exe can stay locked longer as it deletes what it unpacked (an antivirus slows that down), so the app did not start again. It now runs hidden in PowerShell, waits within itself for up to 15 minutes, and writes what it did next to the exe (`Kurultay.exe.update.log`, cleared once the new version starts).
