@@ -1,0 +1,45 @@
+{
+  "summary": "1 scenarios: 1 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "F3-model-hangs",
+      "title": "The main model stops answering in the middle of the work",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 523.54,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 1,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "7 error(s); models asked: glm-4.7@zai, moonshotai/kimi-k3.1-pro@nvidia, nvidia/nemotron-3.5-lightning-30b-a3b@helper"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "stats.js changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "stats.js",
+            "test.js"
+          ],
+          "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+          "seconds": 523.504
+        }
+      ]
+    }
+  ]
+}
