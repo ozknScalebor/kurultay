@@ -1384,7 +1384,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     composer.classList.toggle('answering', !!c);
     if (c) {
       answering.style.display = '';
-      set(answering, h('span', {}, 'Answering'), h('span', { class: 'to', title: c.q.question }, `${c.n > 1 ? `${c.i + 1}/${c.n} · ` : ''}${c.q.question}`), h('span', { class: 'grow' }), h('button', { class: 'btn small', type: 'button', onclick: () => {
+      set(answering, h('span', {}, 'Answering'), h('span', { class: 'to', title: c.q.question }, `${c.n > 1 ? `${c.i + 1}/${c.n} · ` : ''}${c.q.question.split('\n')[0]}`), h('span', { class: 'grow' }), h('button', { class: 'btn small', type: 'button', onclick: () => {
         asking.aside = true;
         syncComposer();
         input.focus();
@@ -2411,13 +2411,26 @@ function reviewScreen(id) {
       !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
   }
 
+  let waitsForBlur = false;
+  /** a text box of this screen has the focus (its text is the person's, not yet saved) */
+  const typing = () => {
+    const at = document.activeElement;
+    return !!at && body.contains(at) && (at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(at.type)));
+  };
   async function refresh(fresh = false) {
     if (loading) return void (again = true);
     loading = true;
     try {
       data = await call('reviews.get', { id, refresh: fresh });
-      // a text being edited is not thrown away by a refresh of the screen
-      if (!editing || !data.review?.findings.some((f) => f.id === editing)) {
+      // a text being edited is not thrown away by a refresh of the screen: a finding being edited,
+      // a box being typed in (the summary is saved when it is left) – drawn once the focus moves on
+      if (typing()) {
+        header();
+        if (!waitsForBlur) {
+          waitsForBlur = true;
+          document.activeElement.addEventListener('blur', () => { waitsForBlur = false; setTimeout(() => void refresh(), 0); }, { once: true });
+        }
+      } else if (!editing || !data.review?.findings.some((f) => f.id === editing)) {
         editing = null;
         render();
       } else header();

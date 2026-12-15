@@ -220,6 +220,16 @@ export async function answerIfAsked(svc, method, args) {
   }
 }
 
+/**
+ * The answers to an agent's question: the step's own (`reply`) when every question offers it, or has
+ * no options to choose from – "Keep planning" is for the plan, not for a command asked before it –
+ * else the suggested ones. used: the step's answer was given (the next question gets the next one).
+ */
+export function stepAnswers(questions, mine) {
+  const fits = !!mine && questions.every((q) => !q.options?.length || q.options.some((o) => o.label === mine));
+  return fits ? { answers: questions.map(() => mine), used: true } : { answers: suggestedAnswers(questions), used: false };
+}
+
 export function suggestedAnswers(questions) {
   return questions.map((q) => {
     const opts = q.options ?? [];
@@ -513,8 +523,8 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     }
     if (s.ask?.questions?.length) {
       // the step's own answers first (`reply`: the label for the n-th question asked, e.g. "Reject"), then the suggested ones
-      const mine = step.reply?.[asked++];
-      const answers = mine ? s.ask.questions.map(() => mine) : suggestedAnswers(s.ask.questions);
+      const { answers, used } = stepAnswers(s.ask.questions, step.reply?.[asked]);
+      if (used) asked++;
       const done = await answerIfAsked(svc, 'sessions.reply', { id, answers });
       rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – ${done ? `answered: ${answers.join(' | ')}` : 'gone before the answer'}` });
       continue;

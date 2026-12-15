@@ -1987,6 +1987,16 @@ export class DesktopService extends EventEmitter {
    * session like the agent's questions – Allow, Always allow (for the rest of the session), Reject.
    */
   private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
+    // the agent's plan: the person starts the changes or keeps planning – nothing allowed before answers it,
+    // and keeping on planning is no refusal (the agent did what was asked)
+    if (a.plan !== undefined) {
+      const options = [
+        { label: 'Start the changes', description: 'the agent stops planning and makes the changes in the plan' },
+        { label: 'Keep planning', description: 'nothing is changed – write what the plan should do differently' },
+      ];
+      const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The plan is ready – start the changes?${a.plan ? `\n\n${a.plan}` : ''}`, header: 'Plan', options }] });
+      return pick === 'Start the changes' ? 'allow' : 'reject';
+    }
     const verb = a.step.kind === 'execute' ? 'run' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'change files' : a.step.kind === 'fetch' ? 'reach the network' : 'do this';
     // "Always allow" holds for every step of that kind in this session: an agent remembers it only
     // for the same command (OpenCode, Qwen Code), so the next command would be asked again

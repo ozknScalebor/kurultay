@@ -13,6 +13,7 @@ type Harness = {
   emptyDir: (dir: string) => void;
   prepareProject: (p: { fixture?: string; repo?: string; commit?: string }, key: string, work: string, fresh: boolean) => string;
   suggestedAnswers: (q: Array<{ question: string; multiSelect?: boolean; options?: Array<{ label: string; recommended?: boolean }> }>) => string[];
+  stepAnswers: (q: Array<{ question: string; options?: Array<{ label: string; recommended?: boolean }> }>, mine: string | undefined) => { answers: string[]; used: boolean };
 };
 const load = async () => (await import(new URL('../../../scripts/scenarios.mjs', import.meta.url).href)) as Harness;
 describe('scenario harness: the agent asks and nobody is there', () => {
@@ -29,6 +30,22 @@ describe('scenario harness: the agent asks and nobody is there', () => {
       ]),
       ['b', 'x, z', 'p', 'first', 'You decide – go with what you think is best.', 'You decide – go with what you think is best.'],
     );
+  });
+});
+
+describe('scenario harness: the step\'s own answer', () => {
+  const permission = { question: 'The agent wants to run: grep x', options: [{ label: 'Allow' }, { label: 'Always allow' }, { label: 'Reject' }] };
+  const plan = { question: 'The plan is ready – start the changes?', options: [{ label: 'Start the changes' }, { label: 'Keep planning' }] };
+  it('is given to the question that offers it; a command asked before the plan gets the suggested answer and the plan still gets "Keep planning" (was: the command got it and was refused)', async () => {
+    const h = await load();
+    assert.deepEqual(h.stepAnswers([permission], 'Keep planning'), { answers: ['Allow'], used: false });
+    assert.deepEqual(h.stepAnswers([plan], 'Keep planning'), { answers: ['Keep planning'], used: true });
+    assert.deepEqual(h.stepAnswers([permission], 'Reject'), { answers: ['Reject'], used: true }, 'a refusal of a command still works');
+  });
+  it('is given to a question without options (the agent\'s own, answered in words); none: the suggested ones', async () => {
+    const h = await load();
+    assert.deepEqual(h.stepAnswers([{ question: 'Which file?' }], 'Reject'), { answers: ['Reject'], used: true });
+    assert.deepEqual(h.stepAnswers([plan], undefined), { answers: ['Start the changes'], used: false });
   });
 });
 

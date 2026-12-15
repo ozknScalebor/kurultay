@@ -126,6 +126,38 @@ describe('desktop sessions with a bundled agent', () => {
     assert.ok(!steps(three.turns[2].log).some((l) => /the agent asks/.test(l.what)), 'allowed for the rest of the session: not asked');
   });
 
+  it('the agent\'s plan is the person\'s to approve: asked with the plan even after "Always allow"; keep planning is no refusal, start runs the changes', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const plan = '1. Remove the Last modified column from RotateSelectionPane\n2. Add a test that the column is gone';
+    const exitPlan: MockReply = { toolCall: { name: 'exit_plan_mode', args: { plan } } };
+    kit.script = ({ step, last, user }) => {
+      if (/Ask first/.test(user)) return step === 0 ? { toolCall: { name: 'ask_user', args: { question: 'Shall I think it over?', kind: 'think' } } } : step === 1 ? say('looked') : undefined;
+      return step === 0 ? exitPlan : step === 1 ? say(last) : undefined;
+    };
+    // every step of the plan's kind ("think", as Qwen Code reports it) allowed before
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'Ask first' })) as { id: string };
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
+    await svc.call('sessions.reply', { id, answers: ['Always allow'] });
+    await ended(id);
+    assert.deepEqual((await kit.session(svc, id) as { allowed?: string[] }).allowed, ['think']);
+    // the plan: asked, with the plan in the question and the two answers of a plan
+    await svc.call('sessions.send', { id, text: 'Make a plan, change nothing yet' });
+    const q = (await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the plan question')).questions[0];
+    assert.equal(q.header, 'Plan');
+    assert.equal(q.question, `The plan is ready – start the changes?\n\n${plan}`);
+    assert.deepEqual(q.options.map((o) => o.label), ['Start the changes', 'Keep planning']);
+    await svc.call('sessions.reply', { id, answers: ['Keep planning'] });
+    const two = await ended(id, 2);
+    assert.equal(two.turns[1].answer, 'plan answer: cancel', 'the agent heard: keep planning');
+    assert.doesNotMatch(two.turns[1].answer ?? '', /refused|reject/i, 'keeping on planning is not told as a refusal');
+    // "do it": the plan asked again, started – the agent leaves planning back to its usual mode
+    await svc.call('sessions.send', { id, text: 'Ok, do it' });
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the plan question again');
+    await svc.call('sessions.reply', { id, answers: ['Start the changes'] });
+    const three = await ended(id, 3);
+    assert.equal(three.turns[2].answer, 'plan answer: restore_previous');
+  });
+
   it('"Always allow" covers every command of the session, not only the one the agent remembers – also after a restart', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     let asked = 0;

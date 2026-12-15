@@ -87,6 +87,7 @@ function agentScript(r) {
   // a Jira issue, done unattended: ABC-7 implements clamp, ABC-9 adds a line to a log
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
+  if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
   if (/^Implement clamp in src\/mathutil\.js$/m.test(user)) return [call('todo', { items: [{ content: 'Read src/mathutil.js', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP }), call('run_command', { command: 'node test.js' })][step] ?? say('clamp keeps the value between min and max; the tests pass.');
   if (/^My comments on your changes/m.test(user)) return say('Kept as it is: the throw is gone on purpose.');
@@ -1289,6 +1290,28 @@ test('the agent asks before it acts; the question is a message of the session an
   await w.locator('.turn').last().locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
 });
 
+test('the agent\'s plan is asked with the plan on its lines and two answers; keep planning changes nothing', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
+  await w.getByLabel('Message').fill('PLAN FIRST for clamp, change nothing yet.');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const box = w.getByRole('group', { name: 'The agent asks' });
+  await box.waitFor({ timeout: 60_000 });
+  const q = box.locator('.askq').first();
+  assert.equal(await q.locator('.jtag').textContent(), 'Plan');
+  const txt = q.locator('.qhead .txt');
+  assert.equal(await txt.innerText(), 'The plan is ready – start the changes?\n\n1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js', 'the plan keeps its lines');
+  const lineHeight = await txt.evaluate((e) => parseFloat(window.getComputedStyle(e).lineHeight) || 18);
+  assert.ok((await txt.boundingBox()).height > 3 * lineHeight, 'shown on several lines, not run together');
+  assert.deepEqual((await q.locator('.opt').allTextContents()).map((t) => t.split(/\s+[–-]\s+|\n/)[0].trim()), ['Start the changes', 'Keep planning']);
+  // the box under the conversation names the question by its first line only
+  assert.equal(await w.locator('.composer .answering .to').textContent(), 'The plan is ready – start the changes?');
+  await shot('09f-agent-plan');
+  await q.getByRole('button', { name: /^Keep planning/ }).click();
+  await w.locator('.turn').last().getByText('Kept planning; nothing changed.').waitFor({ timeout: 60_000 });
+  assert.equal(await w.locator('.turn').last().getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'nothing changed');
+});
+
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   const dlg = w.getByRole('dialog', { name: 'Choose the model' });
@@ -1904,6 +1927,12 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.ok(short <= 70, `one line of summary gets a box of one line, not of four: ${short}px`);
   assert.ok((await w.getByLabel('Model for this review', { exact: true }).evaluate((el) => el.getBoundingClientRect().width)) <= 240, 'the model menu is as wide as a name needs');
   await sum.fill(Array.from({ length: 4 }, (_, i) => `Satır ${i + 1}: ${'bu özetin uzun bir satırı, dar bir pencerede daha çok kırılır; '.repeat(6)}`).join('\n'));
+  // the screen refreshed while the summary is typed in (a change of the review, the queue): the text stays (was: the saved one came back)
+  const typedIn = await sum.elementHandle();
+  await w.evaluate(() => window.kurultay.call('jira.queue.remove', { key: 'NOT-QUEUED-1' }));
+  await w.waitForTimeout(500);
+  assert.deepEqual(await typedIn.evaluate((e) => [e.isConnected, document.activeElement === e]), [true, true], 'the box being typed in stays, with the focus');
+  assert.match(await sum.inputValue(), /^Satır 1: /, 'the text being typed is kept');
   box = await fits();
   assert.ok(box.h > short + 50 && box.s <= box.h + 1, `grown with the text: ${short} → ${JSON.stringify(box)}`);
   const tall = box.h;

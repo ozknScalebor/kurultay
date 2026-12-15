@@ -42,6 +42,8 @@ export interface PermissionAsk {
   sessionId: string;
   step: ToolStep;
   options: Array<{ id: string; label: string; kind: string }>;
+  /** the agent's plan, when it asks to stop planning and start the changes (Qwen Code's exit_plan_mode) – the person decides that, not a permission rule */
+  plan?: string;
 }
 /** 'allow' | 'always' | 'reject', or a specific option id */
 export type PermissionAnswer = 'allow' | 'always' | 'reject' | { optionId: string };
@@ -334,6 +336,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
     };
     if (!this.turnsRunning.has(req.sessionId)) return { outcome: 'cancelled' };
+    // the agent's plan, to be approved before any change: always the person's decision – never a rule's,
+    // whatever was allowed before (unattended, nobody approves it: the agent goes on planning)
+    if (isPlanApproval(req, known?.title)) {
+      const ask = this.opts.askPermission;
+      if (!ask || this.opts.unattendedRoot || this.opts.permissions === 'read-only') return pick('reject_once');
+      const plan = contentText(req.toolCall.content).trim() || (req.toolCall.title ?? '').replace(/^plan:\s*/i, '').trim();
+      const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), plan });
+      if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
+      return pick(answer === 'reject' ? 'reject_once' : 'allow_once');
+    }
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
@@ -368,6 +380,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
     return pick(answer === 'allow' ? 'allow_once' : answer === 'always' ? 'allow_always' : 'reject_once');
   }
+}
+
+/**
+ * Is this request the agent asking to stop planning and start the changes? Its step is the agent's
+ * exit-plan tool (Qwen Code's exit_plan_mode, reported as ExitPlanMode; OpenCode's plan_exit), or
+ * one of its answers is to keep planning.
+ */
+export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, knownTitle?: string): boolean {
+  const tool = /^(exit_?plan_?mode|plan_?exit)\b/i;
+  return [knownTitle, req.toolCall.title].some((t) => !!t && tool.test(t.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
 }
 
 /** the command line of a step: its raw input (command, cmd, commands) or, failing that, its title */

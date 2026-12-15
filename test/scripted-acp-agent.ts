@@ -6,7 +6,8 @@
  *   run_command {command}        – asks permission (kind execute), then runs it in the session folder
  *   run_parallel {commands}      – several commands as steps of their own, asked at the same time (as Goose does)
  *   todo {items:[{content,status}]} – a plan update
- *   ask_user {question}          – asks permission with the question as the step's title (the "question" of an agent)
+ *   ask_user {question, kind?}   – asks permission with the question as the step's title (the "question" of an agent; kind other unless given)
+ *   exit_plan_mode {plan}        – asks to stop planning as Qwen Code does (step ExitPlanMode, the plan as content, its four answers); says the option chosen
  *   read_file {path}             – asks permission (kind read), then reads it
  *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
@@ -36,6 +37,7 @@ const TOOLS = [
   { type: 'function', function: { name: 'run_command', description: 'Run a shell command', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } } },
   { type: 'function', function: { name: 'run_parallel', description: 'Run commands at once', parameters: { type: 'object', properties: { commands: { type: 'array', items: { type: 'string' } } }, required: ['commands'] } } },
   { type: 'function', function: { name: 'todo', description: 'Set the plan', parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { content: { type: 'string' }, status: { type: 'string' } } } } } } } },
+  { type: 'function', function: { name: 'exit_plan_mode', description: 'Present the plan', parameters: { type: 'object', properties: { plan: { type: 'string' } } } } },
   { type: 'function', function: { name: 'ask_user', description: 'Ask the user', parameters: { type: 'object', properties: { question: { type: 'string' } } } } },
   { type: 'function', function: { name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
 ];
@@ -288,8 +290,14 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'mvn test', kind: 'execute', status: 'in_progress' });
     return new Promise<string>(() => undefined);
   }
+  if (c.name === 'exit_plan_mode') {
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'ExitPlanMode: Plan:', kind: 'think', status: 'pending' });
+    const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: c.id, title: 'Plan:', kind: 'think', content: [{ type: 'content', content: { type: 'text', text: String(a.plan ?? '') } }] }, options: [{ optionId: 'restore_previous', name: 'Yes, restore previous mode (default)', kind: 'allow_once' }, { optionId: 'proceed_always', name: 'Yes, and auto-accept edits', kind: 'allow_always' }, { optionId: 'proceed_once', name: 'Yes, and manually approve edits', kind: 'allow_once' }, { optionId: 'cancel', name: 'No, keep planning (esc)', kind: 'reject_once' }] });
+    const o = (r.result as { outcome?: { outcome: string; optionId?: string } } | undefined)?.outcome;
+    return `plan answer: ${o?.optionId ?? o?.outcome ?? 'none'}`;
+  }
   if (c.name === 'ask_user') {
-    const ok = await permission(s, c.id, String(a.question ?? 'a question'), 'other', []);
+    const ok = await permission(s, c.id, String(a.question ?? 'a question'), String(a.kind ?? 'other'), []);
     return ok ? 'the user said yes' : 'the user said no';
   }
   return `unknown tool ${c.name}`;

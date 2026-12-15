@@ -686,6 +686,8 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .qmsg .askq { display: flex; flex-direction: column; gap: 6px; }
 .qmsg .qhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .qmsg .qn { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* a question may carry more than one line (the agent's plan): its lines stay */
+.qmsg .qhead .txt { white-space: pre-wrap; overflow-wrap: anywhere; }
 .qmsg .askq.done .qhead .txt { color: var(--muted); }
 .qmsg .opts { display: flex; flex-wrap: wrap; gap: 6px; }
 .qmsg .opt { all: unset; cursor: pointer; padding: 3px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font-size: 13px; line-height: 18px; }
