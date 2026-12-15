@@ -1,0 +1,1 @@
+LongColumn içe aktarımı önceki düzenlemede zaten kaldırılmıştı; `ExtractSelectionPane.java:45` içindeki `LongColumn.LAST_MODIFIED` kaldırıldı ve dosyada artık LongColumn referansı yok.

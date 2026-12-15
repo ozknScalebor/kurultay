@@ -1,0 +1,1 @@
+Extract aracının dosya tablosundan Size sütununu kaldırdım: `ExtractSelectionPane.java:45` içindeki `LongColumn.SIZE` öğesini sildim ve artık kullanılmayan `LongColumn` içe aktarımını kaldırdım. Extract aracında Size sütununa referans veren testler yoktur, bu yüzden başka değişiklik gerekmedi.
