@@ -237,7 +237,7 @@ describe('Jira: Auto – by itself to the merge request', () => {
         // a long step: the note comes while it runs
         if (step === 1) {
           started = true;
-          return { content: '', toolCall: { name: 'run_command', args: { command: 'exec node -e "setTimeout(() => {}, 20000)"' } } };
+          return { content: '', toolCall: { name: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 20000)"' } } };
         }
         return { content: 'Done.' };
       }

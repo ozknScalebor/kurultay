@@ -13,7 +13,7 @@
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
  */
-import { exec, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -234,7 +234,29 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
       return 'the user refused to run it';
     }
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'in_progress' });
-    const r = await new Promise<string>((resolve) => { const child = exec(cmd, { cwd: s.cwd, timeout: 60_000 }, (err, so, se) => resolve(`${err ? `exit ${err.code ?? 1}\n` : ''}${so}${se}`)); signal.addEventListener('abort', () => child.kill(), { once: true }); });
+    // a stop ends the command with everything it started (as the real agents do): the shell's children too
+    const r = await new Promise<string>((resolve) => {
+      const child = spawn(cmd, { cwd: s.cwd, shell: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+      let out = '';
+      child.stdout.on('data', (d: Buffer) => (out += d.toString()));
+      child.stderr.on('data', (d: Buffer) => (out += d.toString()));
+      const timer = setTimeout(() => stop(), 60_000);
+      const stop = () => {
+        if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+        else {
+          try {
+            process.kill(-child.pid!, 'SIGKILL');
+          } catch {
+            child.kill('SIGKILL');
+          }
+        }
+      };
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve(`${code ? `exit ${code}\n` : ''}${out}`);
+      });
+      signal.addEventListener('abort', stop, { once: true });
+    });
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: r.slice(0, 2000) } }] });
     return r;
   }

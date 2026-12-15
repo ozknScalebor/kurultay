@@ -1876,7 +1876,12 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.equal(await w.locator('.goalbox').isVisible(), false, 'no note box in Manual');
   await w.getByRole('tab', { name: 'Conversation' }).click();
   await w.locator('[data-finish]').click();
-  await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 120_000 });
+  await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 120_000 }).catch(async (e) => {
+    // what the issue came to instead, and what was said
+    const d = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-11' }))).value;
+    const log = (d.log?.stages ?? []).flatMap((st) => st.lines.map((l) => `${l.what} ${l.logs.join(' ')}`)).join('\n');
+    throw new Error(`${e.message}\nrow: ${d.row.state} – ${d.row.detail}; manual ${d.manual}\ntoasts: ${(await w.locator('.toast').allTextContents()).join(' | ')}\n${log}`);
+  });
   assert.ok(fake.comments.some((c) => /merge_requests\/11/.test(c)), fake.comments.join('\n'));
   // the conversation stays with the issue
   assert.equal(await w.getByLabel('Message').isVisible(), true);
