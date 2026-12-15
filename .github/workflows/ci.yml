@@ -5,6 +5,8 @@ name: Release tests
 # whose commit message contains [release]) is published as a pre-release once these pass; the
 # real-model scenarios (samples/scenarios, about 5 hours, the model speed measurement is in
 # Benchmark) then run against it and make it the latest release when none failed.
+# A release commit that only sets the version on top of a commit whose run passed in full skips the
+# tests (job "Tests needed") and only builds and publishes the packages.
 
 on:
   push:
@@ -48,6 +50,44 @@ env:
   NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
+  # 0) a release commit that only sets the version (package.json, its lock, CHANGELOG.md) on top of a
+  #    commit whose run passed in full does not run the tests again: the packages are built from the
+  #    same code and published. Anything else changed – or the commit before it did not pass – and
+  #    every test runs as on any push.
+  gate:
+    name: Tests needed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tests: ${{ steps.g.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 2 }
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          tests=true
+          why="not a release commit"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ] && grep -qF '[release]' <<< "$MSG"; then
+            parent=$(git rev-parse HEAD~1)
+            other=$(git diff --name-only HEAD~1 HEAD | grep -vxE 'package\.json|package-lock\.json|desktop/package\.json|desktop/package-lock\.json|CHANGELOG\.md' || true)
+            # in package.json only the version
+            beyond=$(git diff HEAD~1 HEAD -- package.json desktop/package.json | grep -E '^[+-] ' | grep -v '"version":' || true)
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$parent&event=push&status=success" --jq '.total_count' || echo 0)
+            if [ -n "$other" ]; then why="it changes more than the version: $(echo $other | tr '\n' ' ')"
+            elif [ -n "$beyond" ]; then why="package.json changes more than the version"
+            elif [ "${passed:-0}" -lt 1 ]; then why="the commit before it ($parent) has no run that passed in full"
+            else tests=false; why="only the version changed since ${parent:0:10}, whose run passed in full"
+            fi
+          fi
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          echo "Tests: $tests – $why" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # 1) fast gate: types, packaging metadata, zero runtime deps
   static:
     name: Static checks
@@ -73,7 +113,8 @@ jobs:
   # 2) unit tests on every supported OS × Node
   unit:
     name: Unit (${{ matrix.os }}, Node ${{ matrix.node }})
-    needs: static
+    needs: [static, gate]
+    if: needs.gate.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +133,8 @@ jobs:
   # 3) integration: router, workers, orchestrator, probe, analyzer, UI against mock LLM servers
   integration:
     name: Integration (${{ matrix.os }}, Node ${{ matrix.node }})
-    needs: static
+    needs: [static, gate]
+    if: needs.gate.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +153,8 @@ jobs:
   # 4) the real CLI end to end (child processes, exit codes, files on disk)
   cli:
     name: CLI end to end (${{ matrix.os }})
-    needs: static
+    needs: [static, gate]
+    if: needs.gate.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +173,8 @@ jobs:
   # permissions, Stop, model switch, the Kurultay MCP tool, resume, nothing written outside, nothing reaching out
   agents:
     name: Agent ${{ matrix.agent }} (${{ matrix.os }})
-    needs: static
+    needs: [static, gate]
+    if: needs.gate.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -151,7 +195,8 @@ jobs:
   # 5) coverage gate
   coverage:
     name: Coverage threshold
-    needs: [unit, integration, cli]
+    needs: [gate, unit, integration, cli]
+    if: needs.gate.outputs.tests == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -171,7 +216,8 @@ jobs:
   # 5b) sample projects: every eval task must fail on the base project and pass with its reference solution
   samples:
     name: Sample projects (${{ matrix.os }}${{ matrix.cxx && format(', {0}', matrix.cxx) || '' }})
-    needs: static
+    needs: [static, gate]
+    if: needs.gate.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -215,7 +261,11 @@ jobs:
   # 6) offline distributables per platform (tarball + portable bundle with its own Node)
   package:
     name: Offline package (${{ matrix.os }})
-    needs: [unit, integration, cli]
+    needs: [static, gate, unit, integration, cli]
+    # after the tests – or at once when the gate found none needed
+    if: >-
+      always() && !cancelled() && needs.static.result == 'success' && needs.gate.result == 'success' &&
+      (needs.gate.outputs.tests == 'false' || (needs.unit.result == 'success' && needs.integration.result == 'success' && needs.cli.result == 'success'))
     strategy:
       fail-fast: false
       matrix:
@@ -247,7 +297,7 @@ jobs:
   #     then the portable Kurultay.exe (Windows, no setup) and the AppImage (Linux)
   desktop:
     name: Desktop app (${{ matrix.os }})
-    needs: static
+    needs: [static, gate]
     strategy:
       fail-fast: false
       matrix:
@@ -288,7 +338,7 @@ jobs:
       # (loopback stays open: the agents talk to Kurultay's gateway on 127.0.0.1); the agent and window
       # tests below then run the package with no network at all
       - name: No network for the packaged programs (Windows Firewall)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.gate.outputs.tests == 'true'
         shell: pwsh
         run: |
           Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
@@ -303,12 +353,14 @@ jobs:
           $out
           if ($out -match 'REACHED' -or $out -notmatch 'blocked: ') { throw 'a packaged program reached the internet (or the check did not run)' }
       - name: The bundled agents, run from the package (the Node ones on the app's own Electron)
+        if: needs.gate.outputs.tests == 'true'
         run: |
           if [ "$RUNNER_OS" = Linux ]; then app="$PWD/desktop/release/linux-unpacked"; exe="$app/kurultay"; else app="$PWD/desktop/release/win-unpacked"; exe="$app/Kurultay.exe"; fi
           for a in opencode qwen; do
             KURULTAY_AGENTS_DIR="$KURULTAY_UNPACKED_AGENTS" KURULTAY_AGENT_NODE="$exe" node scripts/ci-run.mjs agents --file=$a.test
           done
       - name: Window tests of the packaged app
+        if: needs.gate.outputs.tests == 'true'
         working-directory: desktop
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -351,7 +403,8 @@ jobs:
   #     takes a value from outside) – Kurultay must find the build and the project must pass its tests
   build-detect:
     name: Build detection (${{ matrix.os }})
-    needs: static
+    needs: [static, gate]
+    if: needs.gate.outputs.tests == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -446,9 +499,13 @@ jobs:
   release:
     name: Publish the release
     if: >-
-      startsWith(github.ref, 'refs/tags/v') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
-    needs: [coverage, package, samples, desktop, build-detect, agents]
+      always() && !cancelled() &&
+      (startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))) &&
+      needs.package.result == 'success' && needs.desktop.result == 'success' &&
+      (needs.gate.outputs.tests == 'false' ||
+      (needs.coverage.result == 'success' && needs.samples.result == 'success' && needs.build-detect.result == 'success' && needs.agents.result == 'success'))
+    needs: [gate, coverage, package, samples, desktop, build-detect, agents]
     runs-on: ubuntu-latest
     permissions:
       contents: write
