@@ -499,14 +499,15 @@ function workRow(x) {
 }
 
 /**
- * The rail's Model info: a line that opens upwards to the models – each with its name, role and usage
+ * The rail's Models: a line that opens upwards to the models – each with its name, role and usage
  * bar (the speed is in its tooltip). Closed, the line keeps one mark per model, so a model that does
  * not answer is seen at once. Closed by default; the choice is kept in settings.json (ui.modelInfo).
  */
 function modelInfo(status) {
   const open = S.info?.modelInfo === true;
   const okOf = (m) => (m.ok === true ? 'yes' : m.ok === false ? 'no' : 'unknown');
-  const dot = (m) => h('i', { 'data-ok': okOf(m), style: m.ok === true ? 'background:var(--green)' : m.ok === false ? 'background:var(--red)' : '' });
+  // a status light: lit green when the model answers, red when it does not, unlit when not tested yet (app.css)
+  const dot = (m) => h('i', { class: 'mlight', 'data-ok': okOf(m) });
   const rows = !open ? [] : status.models.length
     ? status.models.map((m) => {
         const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
@@ -521,7 +522,7 @@ function modelInfo(status) {
     renderSide();
     await call('settings.save', { ui: { modelInfo: !open } });
   }) },
-    h('span', { class: 'mlabel' }, 'Model info'),
+    h('span', { class: 'mlabel' }, 'Models'),
     h('span', { class: 'mdots', 'aria-hidden': 'true' }, status.models.map(dot)),
     h('span', { class: 'grow' }),
     icon(open ? 'down' : 'up'));
@@ -715,7 +716,7 @@ function renderSide() {
     h('div', { class: 'status' },
       // only while a test runs; when it ends the marks say the rest
       status.testing ? h('div', { class: 'testing', role: 'status', 'data-testing': status.testing }, mark('running', 'testing'), status.testing === 'full' ? 'Measuring the models …' : 'Testing the models …') : null,
-      // Model info: the models with their usage bars, opening upwards; closed by default (Settings keeps the choice)
+      // Models: the models with their usage bars, opening upwards; closed by default (Settings keeps the choice)
       ...modelInfo(status),
       // Settings, then Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
       h('div', { class: 'foot' },

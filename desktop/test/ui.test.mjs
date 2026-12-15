@@ -398,7 +398,7 @@ test('first start: the settings ask for the model server', async () => {
   await w.getByText('Welcome. Enter the address').waitFor();
   const modelsRight = await width();
   assert.ok(Math.abs(jiraRight - modelsRight) < 2 && Math.abs(gitRight - modelsRight) < 2, `${jiraRight} ${gitRight} ${modelsRight}`);
-  // Model info at the bottom of the rail: closed by default, opens upwards, the choice kept in settings.json
+  // Models at the bottom of the rail: closed by default, opens upwards, the choice kept in settings.json
   const minfo = w.locator('.side .status button.minfo');
   assert.equal(await minfo.getAttribute('aria-expanded'), 'false');
   assert.equal(await w.getByText('no model set up').count(), 0);
@@ -457,8 +457,15 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
   assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /backup.*yes.*text/);
   // the sidebar: the model's role, and how much of its measured speed it gives now
-  // closed, Model info keeps one mark per model; opened, each model with its role and usage bar – no token counts
+  // closed, Models keeps one light per model; opened, each model with its role and usage bar – no token counts
   await w.waitForFunction(() => document.querySelectorAll('.side .status .minfo .mdots i[data-ok="yes"]').length === 2);
+  assert.equal(await w.locator('.side .status .minfo .mlabel').textContent(), 'Models');
+  // the lights: a lit bead (highlight, colour, rim, glow), not a flat dot – the same beside each model when open
+  const light = (q) => w.locator(q).first().evaluate((e) => ({ img: window.getComputedStyle(e).backgroundImage, glow: window.getComputedStyle(e).boxShadow }));
+  for (const q of ['.side .status .minfo .mdots i[data-ok="yes"]']) {
+    const l = await light(q);
+    assert.ok(/radial-gradient/.test(l.img) && /px/.test(l.glow), JSON.stringify(l));
+  }
   assert.equal(await w.locator('.side .status .model').count(), 0);
   await w.locator('.side .status button.minfo').click();
   await w.locator('.side .status').getByText('mock-coder-strong · primary').waitFor();
@@ -467,7 +474,8 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.equal(await w.locator('.side .status .mval').count(), 0);
   assert.doesNotMatch(await w.locator('.side .status .minfolist').innerText(), /t\/s|tok/);
   assert.match(await strong.getAttribute('title'), /tok\/s/);
-  // opened, the models start at the left – where the "Model info" line below starts – and their bars run to the right edge (was: centred)
+  assert.match((await light('.side .status .model .mline i')).img, /radial-gradient/, 'the light beside a model: the same bead');
+  // opened, the models start at the left – where the "Models" line below starts – and their bars run to the right edge (was: centred)
   const x = await w.evaluate(() => {
     const r = (q) => document.querySelector(q).getBoundingClientRect();
     return { dot: r('.side .status .model .mline i').left, label: r('.side .status .minfo .mlabel').left, row: r('.side .status .model').right, list: r('.side .status .minfolist').right };
@@ -528,6 +536,9 @@ test('settings: Jira and GitLab with their tests', async () => {
   assert.match(await mark('gitlab').getAttribute('aria-label'), /^GitLab 19\.2.* · connected$/);
   assert.equal((await mark('jira').textContent()).trim(), '', 'no text beside the logo');
   for (const k of ['jira', 'gitlab']) assert.equal(await mark(k).locator('img').evaluate((e) => window.getComputedStyle(e).filter), 'none', `${k}: in its own colours`);
+  // no larger than the Settings gear beside them
+  const gear = await w.locator('.side .status .foot .ri svg').evaluate((e) => e.getBoundingClientRect().height);
+  for (const k of ['jira', 'gitlab']) assert.ok((await mark(k).locator('img').evaluate((e) => e.getBoundingClientRect().height)) <= gear, `${k}: not larger than the gear (${gear}px)`);
   await shot('04-gitlab-test');
 });
 

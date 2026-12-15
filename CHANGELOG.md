@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **Lists and text boxes in one look.** A list opens Kurultay's own menu, not the system's square one with its blue line: rounded, in the app's colours, the chosen item checked, a search box when the list is long, and the keys of a list (arrows, Enter, Esc, a letter). Every text box – the commit text too, which had the system's look – is the same rounded field, and a box in focus lightens its frame instead of glowing orange.
-- **Jira and GitLab by their logos.** At the foot of the sidebar each shows only its logo: in its colours when the last connection test passed, grey when it is not set up or not tested yet, grey with a red dot when the test failed; a click opens its settings.
-- **Model info opens to the left.** Opened, the models were centred; they start at the left, as the line under them.
+- **Jira and GitLab by their logos.** At the foot of the sidebar each shows only its logo, no larger than the Settings gear: in its colours when the last connection test passed, grey when it is not set up or not tested yet, grey with a red dot when the test failed; a click opens its settings.
+- **Models, with status lights.** *Model info* is now *Models*; opened, the models start at the left (they were centred). The mark of each model is a lit bead – green when it answers, red when it does not, unlit until tested – beside the line and beside each model.
 - **Deleting the project that is open.** Deleting the project whose page was open left its page in the middle: a message could be written but not sent, and the project box broke. The middle is now a new session, with the projects that are left.
 - **A part not uploaded is named as one.** Confluence answers an attachment that is not there with HTTP 401, so a missing last part of an update was told as a token the server did not take. When the same sign-in was taken for the update file and the parts before, the message now says the part is not on the server and lists every part to upload.
 
