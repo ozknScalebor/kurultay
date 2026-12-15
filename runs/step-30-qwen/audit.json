@@ -1,0 +1,54 @@
+{
+  "summary": "1 scenarios: 0 pass, 0 warn, 1 fail",
+  "results": [
+    {
+      "id": "SK1-write-skills",
+      "title": "Skills asked for: written into Kurultay's skills of the project, each whole – none left in the project",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 174.476,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "run",
+          "detail": "Error: Command failed: git status --porcelain --untracked-files=all"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "skills written",
+          "detail": "0 (at least 2): none in Kurultay's skills"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "skills with their files",
+          "detail": "0 with files beside SKILL.md (at least 1)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "nothing in the project",
+          "detail": "not recorded"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 174.424
+        }
+      ]
+    }
+  ]
+}
