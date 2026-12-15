@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.8
 
 - **Run asks where and how.** An issue names no repository any more: Run opens a window – **Local** (an open project: the work goes on a branch of its own in a work tree of that repository (git worktree) – your folder, its branch and what you did not commit stay as they are, so you can go on with other work there; the merge request goes to its origin and the branch the folder was on) or **Git** (a repository of GitLab or Azure DevOps, looked for by a word, and the branch the work goes to) – and **Auto** or **Manual**, each explained when hovered, with a first note. The choice is kept for the queue and later runs; another issue of the same Jira project starts from it.
 - **Manual: the issue as a conversation.** The middle of the issue is the conversation with the agent, as in a project: it asks you before it acts, you write to it, and **Create merge request** hands the work on (commit, push, merge request, a comment on the issue). Stop keeps it; Run goes on in the same conversation. The watch and Run all waiting leave Manual issues alone, and no model is kept for them.
