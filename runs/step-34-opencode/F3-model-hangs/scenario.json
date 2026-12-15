@@ -1,0 +1,63 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-15T15:09:34.277Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-15T15-09-34-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 9,
+            "removed": 2
+          },
+          {
+            "path": "test.js",
+            "added": 4,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\k_t_phane_projesi-a8ce4207fa\\sessions\\desktop-2026-12-15T15-09-34-70d897-2026-12-15T15-09-34-1\\changes.diff",
+        "tokens": 68974,
+        "requests": 9
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "seconds": 222.376
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 10,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 212391,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 218394,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\unicode\\çalışma alanı\\kütüphane projesi",
+  "seconds": 222.397
+}
