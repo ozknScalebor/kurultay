@@ -1,0 +1,169 @@
+## Work – 15 steps (1:04) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:06 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -51,2 +51,1 @@
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+0:08 EDIT Edit
+    ! failed
+0:11 READ reading pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    Showing lines 26-55 of 68 total lines.
+    
+    ---
+    
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the rotate module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class RotateSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<RotateParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    
+        public RotateSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES,
+                    new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+        }
+    
+        @Override
+        public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+0:13 READ reading pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    Showing lines 18-29 of 68 total lines.
+    
+    ---
+    
+     */
+    package org.pdfsam.tools.rotate;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+0:16 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -25,1 +25,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:22 SEARCH searching: Glob: 'mvnw*'
+    No files found matching pattern "mvnw*" in the workspace directory
+0:26 RUN running `mvn -o -pl pdfsam-tools/pdfsam-rotate test`
+    Directory: (root)
+    Output (stdout and stderr combined): [INFO] Scanning for projects...
+    [ERROR] [ERROR] Some problems were encountered while processing the POMs:
+    [FATAL] Non-resolvable parent POM for org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT: The following artifacts could not be resolved: com.soberlemur:soberlemur-parent:pom:1.0.26 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.soberlemur:soberlemur-parent:pom:1.0.26 has not been downloaded from it before. and 'parent.relativePath' points at wron…
+     @ 
+    [ERROR] The build could not read 1 project -> [Help 1]
+    [ERROR]   
+    [ERROR]   The project org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT (D:\a\_temp\run-work\pdfsam\pdfsam\pom.xml) has 1 error
+    [ERROR]     Non-resolvable parent POM for org.pdfsam:pdfsam-parent:6.0.12-SNAPSHOT: The following artifacts could not be resolved: com.soberlemur:soberlemur-parent:pom:1.0.26 (absent): Cannot access central (https://repo.maven.apache.org/maven2) in offline mode and the artifact com.soberlemur:soberlemur-parent:pom:1.0.26 has not been downloaded from it before. and 'parent.relativePath' points at …
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/ProjectBuildingException
+    [ERROR] [Help 2] http://cwiki.apache.org/confluence/display/MAVEN/UnresolvableModelException
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 2296
+    ! failed
+0:26 WAIT the agent asks: The agent wants to run: mvn -o -pl pdfsam-tools/pdfsam-rotate test [timeout: 600000ms] (Run rotate module tests offline)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:26 CHANGE you answered: Allow
+    The agent wants to run: mvn -o -pl pdfsam-tools/pdfsam-rotate test [timeout: 600000ms] (Run rotate module tests offline)
+0:51 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -25,0 +25,1 @@
+    +import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:57 READ reading pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 16/apr/2014
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.rotate;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.pdfsam.ui.components.selection.multiple.PageRangesColumn;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.Objects;
+    import java.util.function.Consumer;
+    
+    import static org.apache.commons.lang3.StringUtils.trim;
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection panel for the rotate module.
+     *
+     * @author Andrea Vacondio
+     */
+    public class RotateSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<RotateParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    
+        public RotateSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES,
+                    new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+        }
+    
+        @Override
+        public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().stream().filter(s -> !Objects.equals("0", trim(s.pageSelection.get())))
+                        .forEach(i -> builder.addInput(i.descriptor().toPdfFileSource(), i.toPageRangeSet()));
+                if (!builder.hasInput()) {
+                    onError.accept(i18n().tr("No PDF document has been selected"));
+0:57 SEARCH searching: Grep: 'LAST_MODIFIED' in pdfsam-tools\pdfsam-rotate\src
+    No matches found for pattern "LAST_MODIFIED" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src".
+1:04 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java +1/-2
