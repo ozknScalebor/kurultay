@@ -325,6 +325,19 @@ jobs:
       - name: Portable exe / AppImage
         working-directory: desktop
         run: node scripts/build.mjs
+      # what a start of the portable exe unpacks, and how long it takes here (Defender scanning what is
+      # written): the exe just built beside the latest release's – the agents come once, not at every start
+      - name: What a start unpacks (the latest release beside this one)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        working-directory: desktop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[] | select(.name=="Kurultay.exe") | .id' || true)
+          args=()
+          if [ -n "$id" ]; then gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$RUNNER_TEMP/latest.exe" && args+=("latest release=$RUNNER_TEMP/latest.exe"); fi
+          node scripts/unpack-cost.mjs "${args[@]}" "this build=$(ls release/*.exe | head -1)"
       - uses: actions/upload-artifact@v4
         with:
           name: kurultay-desktop-${{ runner.os }}
