@@ -2,7 +2,7 @@ import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { GitError, type GitRepo, type MergeRequest } from './gitlab.js';
-import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
+import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -159,12 +159,12 @@ export class AzureDevOps {
   async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; accept?: string } = {}): Promise<Response> {
     const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
     const url = withVersion(/^https?:\/\//i.test(path) ? path : `${this.collection}${path}`);
-    const r = await this.doFetch(url, {
+    const r = await readAgain(init.method, signal, () => this.doFetch(url, {
       method: init.method ?? 'GET',
       headers: { authorization: auth(this.cfg.token ?? ''), accept: init.accept ?? 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
       signal,
-    });
+    }));
     const what = path.split('?')[0];
     // a sign-in page instead of the answer (203 with HTML): the token was not taken
     if (r.status === 401 || (r.status === 203 && /text\/html/i.test(r.headers.get('content-type') ?? ''))) throw new AzureError('Azure DevOps did not accept the token (HTTP 401) – Settings › Git › Azure DevOps', 401);

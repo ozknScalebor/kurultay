@@ -292,7 +292,8 @@ describe('updates: putting the new exe in place', () => {
         return c;
       }) as unknown as typeof spawn;
       applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, tmp, spawnImpl });
-      await new Promise((r) => setTimeout(r, 3000));
+      // the exe is let go only once the update tried it while it was in use (PowerShell may take seconds to start on a busy machine)
+      await until(() => existsSync(`${exe}.update.log`) && /still in use \(1\)/.test(readFileSync(`${exe}.update.log`, 'utf8')), 60_000, 'a try while the exe is in use');
       assert.equal(readFileSync(exe, 'utf8'), '@echo old\r\n', 'not while the exe is in use');
       assert.ok(existsSync(`${exe}.download`));
       locker.kill();

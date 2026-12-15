@@ -160,6 +160,20 @@ function info(m: RawMr, base: string): MergeRequestInfo {
 }
 
 /** The GitLab address of a configuration: gitlab.url, else the server of gitlab.repo. */
+/**
+ * A read whose connection broke before an answer came ("fetch failed": the server – or a proxy –
+ * closed a kept-alive connection just as it was used again) is asked once more; a write is not
+ * (it may have been done), and a stop or a time-out is not a broken connection.
+ */
+export async function readAgain(method: string | undefined, signal: AbortSignal, ask: () => Promise<Response>): Promise<Response> {
+  try {
+    return await ask();
+  } catch (e) {
+    if ((method ?? 'GET') !== 'GET' || signal.aborted || !(e instanceof TypeError)) throw e;
+    return ask();
+  }
+}
+
 export function gitlabBase(cfg: GitLabConfig): string | undefined {
   if (cfg.url?.trim()) return cfg.url.trim().replace(/\/+$/, '');
   if (!cfg.repo?.trim()) return undefined;
@@ -195,12 +209,12 @@ export class GitLabMrs {
 
   private async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
     const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
-    const r = await this.doFetch(`${this.api}${path}`, {
+    const r = await readAgain(init.method, signal, () => this.doFetch(`${this.api}${path}`, {
       method: init.method ?? 'GET',
       headers: { 'private-token': this.cfg.token ?? '', accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
       signal,
-    });
+    }));
     if (!r.ok) {
       const text = (await r.text().catch(() => '')).slice(0, 300);
       const what = path.split('?')[0];
