@@ -362,8 +362,12 @@ export const encodedCommand = (script: string) => Buffer.from(script, 'utf16le')
 
 /**
  * Put the downloaded exe (`pending`) in the place of `exe`, and start it when `relaunch`. On
- * Windows a detached, hidden PowerShell does it after the app has closed (see WINDOWS_UPDATE_SCRIPT);
- * called from the app's main process, which no job object of a utility process ends with the app.
+ * Windows a hidden PowerShell does it after the app has closed (see WINDOWS_UPDATE_SCRIPT); called from
+ * the app's main process, which no job object of a utility process ends with the app. Not "detached":
+ * on Windows that starts it without a console, and a PowerShell without one ends at once (exit 0) without
+ * running the script; a cmd without one opens a window for every console program it runs (ping). It gets
+ * a console of its own, hidden, and outlives the app all the same (Windows does not end a child with
+ * its parent).
  * Elsewhere a running file can be replaced at once.
  */
 export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean; platform?: NodeJS.Platform; spawnImpl?: typeof spawn; tmp?: string }): void {
@@ -374,7 +378,7 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
     return;
   }
   const env = { ...process.env, KURULTAY_UPD_SRC: o.pending, KURULTAY_UPD_DST: o.exe, KURULTAY_UPD_RUN: o.relaunch ? '1' : '0', KURULTAY_UPDATED: '1' };
-  const opts = { detached: true, stdio: 'ignore' as const, windowsHide: true, env };
+  const opts = { detached: false, stdio: 'ignore' as const, windowsHide: true, env };
   const cmdScript = () => {
     const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
     writeFileSync(script, WINDOWS_UPDATE_CMD);

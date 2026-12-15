@@ -236,7 +236,7 @@ describe('updates: putting the new exe in place', () => {
     assert.deepEqual(calls[0].args.slice(0, at), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden']);
     assert.equal(Buffer.from(calls[0].args[at + 1], 'base64').toString('utf16le'), WINDOWS_UPDATE_SCRIPT);
     assert.deepEqual(readdirSync(tmp), [], 'no script file');
-    assert.equal(calls[0].opts.detached, true);
+    assert.equal(calls[0].opts.detached, false, 'a detached PowerShell has no console and ends without running the script');
     assert.equal(calls[0].opts.windowsHide, true);
     assert.equal(calls[0].opts.env.KURULTAY_UPD_SRC, `${exe}.download`);
     assert.equal(calls[0].opts.env.KURULTAY_UPD_DST, exe);
