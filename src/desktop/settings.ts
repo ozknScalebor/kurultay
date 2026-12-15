@@ -13,10 +13,22 @@ import { deletePath, getPath, isUnset, OBSOLETE_SETTINGS, SETTINGS_CATALOG, setP
  * per-model settings, MCP…) is kept as it is.
  */
 
+/** the aliases of a model list: {id, alias} entries */
+function aliasesOf(list: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of Array.isArray(list) ? list : []) {
+    const o = m && typeof m === 'object' ? (m as Record<string, unknown>) : undefined;
+    if (o && typeof o.id === 'string' && typeof o.alias === 'string' && o.alias.trim()) out[o.id.trim()] = o.alias.trim();
+  }
+  return out;
+}
+
 export interface AccessForm {
   baseUrl: string;
   apiKey: string;
   models: string[];
+  /** a short name to show for a model (model name → alias); the server is asked by the model's own name */
+  aliases?: Record<string, string>;
   helper: { baseUrl: string; models: string[] };
   jira: { url: string; token: string; username: string; mention: string };
   /** the GitLab address (gitlab.url) and the access token; a repository and target branch of an earlier version stay in config.json as they are */
@@ -156,6 +168,7 @@ export function readSettingsView(): SettingsView {
       baseUrl: filled(str(raw.baseUrl) || str(ep0.baseUrl)),
       apiKey: filled(str(raw.apiKey) || str(ep0.apiKey)),
       models: strings(raw.models ?? ep0.models).map(filled).filter(Boolean),
+      aliases: aliasesOf(raw.models ?? ep0.models),
       helper: { baseUrl: filled(str(helper.baseUrl)), models: strings(helper.models).map(filled).filter(Boolean) },
       jira: { url: filled(str(jira.url)), token: filled(str(jira.token)), username: filled(str(jira.username)), mention: str(jira.mention) },
       // the address: config.json's, else settings.json's, else the server of an earlier version's test repository
@@ -306,9 +319,18 @@ function writeJson(file: string, value: unknown): void {
  */
 export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record<string, unknown> {
   const out: Record<string, unknown> = { ...raw };
-  const keepModels = (old: unknown, names: string[]) => {
+  const keepModels = (old: unknown, names: string[], aliases = a.aliases) => {
     const byId = new Map((Array.isArray(old) ? old : []).filter((m) => obj(m).id).map((m) => [str(obj(m).id), m] as const));
-    return names.map((n) => n.trim()).filter(Boolean).map((n) => byId.get(n) ?? n);
+    return names.map((n) => n.trim()).filter(Boolean).map((n) => {
+      const kept = byId.get(n) ?? n;
+      if (!aliases) return kept;
+      // the alias set on the screen (none: taken away); a model with nothing but its id is written as its name
+      const entry: Record<string, unknown> = { ...(typeof kept === 'string' ? {} : obj(kept)), id: n };
+      const alias = aliases[n]?.trim();
+      if (alias) entry.alias = alias;
+      else delete entry.alias;
+      return Object.keys(entry).length > 1 ? entry : n;
+    });
   };
   if (Array.isArray(raw.endpoints) && raw.endpoints.length && !raw.baseUrl) {
     // the long form: the screen edits the first server
@@ -334,7 +356,7 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
     if (meaningful.length) out[name] = s;
     else delete out[name];
   };
-  if (a.helper.baseUrl.trim()) out.helper = { ...obj(raw.helper), baseUrl: a.helper.baseUrl.trim(), models: keepModels(obj(raw.helper).models, a.helper.models) };
+  if (a.helper.baseUrl.trim()) out.helper = { ...obj(raw.helper), baseUrl: a.helper.baseUrl.trim(), models: keepModels(obj(raw.helper).models, a.helper.models, undefined) };
   else delete out.helper;
   section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
   if (!str(obj(out.jira).url)) delete out.jira;

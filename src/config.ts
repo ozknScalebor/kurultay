@@ -37,6 +37,8 @@ export interface EndpointConfig {
 }
 
 export interface ModelOverride {
+  /** a short name the app shows for it (a long model name does not fit the sidebar); the server is always asked by its own name */
+  alias?: string;
   /**
    * The main model: preferred for coding and planning; the other models add candidates,
    * reviews and the light work around it (`orchestrator.primaryModel` is the short form).

@@ -1127,3 +1127,5 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .filerow button.fpath:focus-visible, .gitp .gfile button.p:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 /* the settings' Save: under them, at the right (as the Skills screen has it) */
 .savefoot { display: flex; justify-content: flex-end; gap: 10px; }
+/* a model's short name beside its name (Settings › Models) */
+.modelnames .r input.malias { flex: 0 0 190px; }

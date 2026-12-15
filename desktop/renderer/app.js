@@ -513,7 +513,7 @@ function modelInfo(status) {
         const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
         const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
         return h('div', { class: 'model', 'data-usage': m.name, title: `${status.testing ? 'being tested\n' : m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : m.ok === undefined ? 'not tested yet\n' : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
-          h('div', { class: 'mline' }, dot(m), h('span', { class: 'mname' }, `${m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: 'the Jira work runs on it' }, m.jira) : null),
+          h('div', { class: 'mline' }, dot(m), h('span', { class: 'mname', title: m.alias ? m.name : undefined }, `${m.alias || m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: 'the Jira work runs on it' }, m.jira) : null),
           h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
       })
     : [h('div', { class: 'model none' }, h('i', {}), 'no model set up')];
@@ -1226,7 +1226,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const modelBtn = h('button', { class: 'btn small modelbtn', 'aria-label': 'Model', title: 'The model of this session', onclick: () => pickModel() });
   /** Auto names the model it takes now: the first one that answers and does not work for Jira */
   const autoModel = () => (S.status?.models ?? []).find((m) => m.ok !== false && !m.jira)?.name;
-  const showChoice = () => set(modelBtn, h('i', { class: 'mdot' }), h('span', {}, chosen ? chosen : autoModel() ? `Auto · ${autoModel()}` : 'Auto'));
+  const showChoice = () => set(modelBtn, h('i', { class: 'mdot' }), h('span', {}, chosen ? modelLabel(chosen) : autoModel() ? `Auto · ${modelLabel(autoModel())}` : 'Auto'));
   showChoice();
   // the agent of the session: Settings › Agents › Sessions for a new one; changed here from the next task on
   let agentChosen = '';
@@ -1369,7 +1369,7 @@ function sessionScreen(id, projectArg, opts = {}) {
             const u = m.usage;
             const busy = !!m.jira;
             return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, disabled: busy, title: busy ? `works for Jira ${m.jira}` : m.works ? `works for ${m.works} now – a model works for one work at a time` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
-              h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, m.name, busy ? h('span', { class: 'jtag', style: 'margin-left:8px' }, `Jira ${m.jira}`) : m.works ? h('span', { class: 'jtag worktag', style: 'margin-left:8px' }, m.works) : null),
+              h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.name }, modelLabel(m.name), modelLabel(m.name) !== m.name ? h('span', { class: 'muted', style: 'margin-left:8px;font-size:11.5px' }, m.name) : null, busy ? h('span', { class: 'jtag', style: 'margin-left:8px' }, `Jira ${m.jira}`) : m.works ? h('span', { class: 'jtag worktag', style: 'margin-left:8px' }, m.works) : null),
               h('span', { style: 'color:var(--text2)' }, m.role),
               h('span', { class: 'inuse' }, h('span', { class: 'ubar' }, h('span', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })), h('span', { class: 'muted', style: 'font-size:12px' }, `${u.active}/${u.capacity}`)),
               m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
@@ -2023,7 +2023,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         live ? activityRow() : null,
         q ? null : resultBar(t, live),
-        h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: 'the model the agent worked on' }, t.model) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
+        h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: modelLabel(t.model) !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, modelLabel(t.model)) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
     });
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
@@ -2280,6 +2280,9 @@ function reviewsShown() {
 function reviewsInScope(scope = reviewFilter.get().scope) {
   return (S.reviews?.items ?? []).filter((m) => (scope === 'forme' ? m.forMe : scope === 'mine' ? m.mine : true));
 }
+
+/** A model as the app shows it: its short name when Settings › Models gives one, else its name. */
+const modelLabel = (name) => (S.status?.models ?? []).find((m) => m.name === name)?.alias || name;
 
 /** The git server in use, by its name: GitLab or Azure DevOps (Settings › Git). */
 const gitName = () => (S.status?.gitKind === 'azure' ? 'Azure DevOps' : 'GitLab');
@@ -3041,7 +3044,7 @@ function askScreen(id) {
     gate();
     set(turns, t.turns.map((x, i) => h('div', { class: 'turn' },
       markdownEl(x.q, 'bubble md'),
-      x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode' }, x.model) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
+      x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode', title: x.model }, modelLabel(x.model)) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
       x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …') : null)));
     turns.scrollTop = turns.scrollHeight;
   }
@@ -3324,9 +3327,11 @@ function settingsScreen(tabArg) {
   const helperUrl = inp({ placeholder: 'optional – e.g. http://127.0.0.1:8080/v1' });
   const helperModels = inp({ placeholder: 'small model names, comma separated' });
   const names = h('div', { class: 'modelnames' });
-  const addName = (v = '') => {
-    const i = inp({ value: v, placeholder: 'model name as the server lists it', 'aria-label': 'Model name' });
-    const r = h('div', { class: 'r' }, i, h('button', { class: 'iconbtn', 'aria-label': 'Remove model', title: 'Remove', onclick: () => r.remove() }, icon('x')));
+  const addName = (v = '', alias = '') => {
+    const i = inp({ value: v, placeholder: 'model name as the server lists it', 'aria-label': 'Model name', class: 'inp mname' });
+    // a short name the app shows for it (the sidebar, the model menus); the server is asked by the name on the left
+    const a = inp({ value: alias, placeholder: 'short name (optional)', 'aria-label': 'Short name', class: 'inp malias', title: 'What Kurultay shows for this model – the server is always asked by its own name' });
+    const r = h('div', { class: 'r' }, i, a, h('button', { class: 'iconbtn', 'aria-label': 'Remove model', title: 'Remove', onclick: () => r.remove() }, icon('x')));
     names.append(r);
     return i;
   };
@@ -3536,7 +3541,8 @@ function settingsScreen(tabArg) {
   function access() {
     return {
       baseUrl: baseUrl.value, apiKey: apiKey.value,
-      models: [...names.querySelectorAll('input')].map((i) => i.value.trim()).filter(Boolean),
+      models: [...names.querySelectorAll('input.mname')].map((i) => i.value.trim()).filter(Boolean),
+      aliases: Object.fromEntries([...names.querySelectorAll('.r')].map((r) => [r.querySelector('input.mname').value.trim(), r.querySelector('input.malias').value.trim()]).filter(([n, al]) => n && al)),
       helper: { baseUrl: helperUrl.value, models: helperModels.value.split(',').map((x) => x.trim()).filter(Boolean) },
       jira: { url: jUrl.value, token: jToken.value, username: jUser.value, mention: jMention.value },
       gitlab: { url: gUrl.value, token: gToken.value },
@@ -3581,7 +3587,7 @@ function settingsScreen(tabArg) {
     const a = v.access;
     baseUrl.value = a.baseUrl; apiKey.value = a.apiKey; helperUrl.value = a.helper.baseUrl; helperModels.value = a.helper.models.join(', ');
     set(names);
-    (a.models.length ? a.models : ['']).forEach((m) => addName(m));
+    (a.models.length ? a.models : ['']).forEach((m) => addName(m, a.aliases?.[m] ?? ''));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
     gUrl.value = a.gitlab.url; gToken.value = a.gitlab.token;
     aUrl.value = a.azure?.url ?? ''; aToken.value = a.azure?.token ?? '';

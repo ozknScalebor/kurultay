@@ -1470,6 +1470,53 @@ test('the agent\'s plan is asked with the plan on its lines and two answers; kee
   assert.equal(await w.locator('.turn').last().getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'nothing changed');
 });
 
+test('a model short name: set in Settings › Models, shown in the sidebar and the model menus', async () => {
+  const back = await w.evaluate(() => location.hash);
+  await go('#/settings/models');
+  const row = w.locator('.modelnames .r').filter({ has: w.locator('input.mname') }).nth(1);
+  assert.equal(await row.getByLabel('Model name').inputValue(), 'mock-coder-weak');
+  // the short name sits beside the name, on the same line
+  const [n, a] = await Promise.all([row.getByLabel('Model name').boundingBox(), row.getByLabel('Short name').boundingBox()]);
+  assert.ok(Math.abs(n.y - a.y) <= 1 && a.x > n.x + n.width - 1, JSON.stringify({ n, a }));
+  await row.getByLabel('Short name').fill('Weak');
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(/^Saved\.$/);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models, ['mock-coder-strong', { id: 'mock-coder-weak', alias: 'Weak' }]);
+  // the sidebar: the short name, the whole name on hover
+  const weak = w.locator('.side .status .model[data-usage="mock-coder-weak"] .mname');
+  if (!(await weak.count())) await w.locator('.side .status button.minfo').click();
+  await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'Weak · backup');
+  assert.equal(await weak.getAttribute('title'), 'mock-coder-weak');
+  assert.equal(await w.locator('.side .status .model[data-usage="mock-coder-strong"] .mname').getAttribute('title'), null, 'no short name: no title');
+  // read back after a reload of the screen
+  await go('#/new');
+  await go('#/settings/models');
+  assert.equal(await w.locator('.modelnames .r').nth(1).getByLabel('Short name').inputValue(), 'Weak');
+  // the session's model menu: the short name, the whole name beside it; the button shows the short name
+  await go(back);
+  await w.getByRole('button', { name: 'Model', exact: true }).click();
+  const dlg = w.getByRole('dialog', { name: 'Choose the model' });
+  const pr = dlg.locator('.pickrow[data-model="mock-coder-weak"]');
+  await pr.waitFor();
+  assert.match(await pr.locator('.mono').textContent(), /^Weakmock-coder-weak/);
+  assert.equal(await pr.locator('.mono .muted').textContent(), 'mock-coder-weak');
+  assert.equal(await dlg.locator('.pickrow[data-model="mock-coder-strong"] .mono .muted').count(), 0);
+  await pr.click();
+  await dlg.waitFor({ state: 'detached' });
+  await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^Weak$/ }).waitFor();
+  await w.getByRole('button', { name: 'Model', exact: true }).click();
+  await w.getByRole('dialog', { name: 'Choose the model' }).locator('.pickrow[data-model="auto"]').click();
+  // taken away again: the plain name everywhere, config.json back to the names
+  await go('#/settings/models');
+  await w.locator('.modelnames .r').nth(1).getByLabel('Short name').fill('');
+  await w.getByRole('button', { name: 'Save', exact: true }).click();
+  await toast(/^Saved\.$/);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models, ['mock-coder-strong', 'mock-coder-weak']);
+  await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'mock-coder-weak · backup');
+  await go(back);
+  await w.getByRole('button', { name: 'Model', exact: true }).waitFor();
+});
+
 test('a session chooses its model; the picker shows the usage and the performance', async () => {
   await w.getByRole('button', { name: 'Model', exact: true }).click();
   const dlg = w.getByRole('dialog', { name: 'Choose the model' });

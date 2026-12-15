@@ -921,7 +921,8 @@ export class DesktopService extends EventEmitter {
       const known = at !== undefined && r ? r : undefined;
       const ok = this.modelTest || this.testQueued ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
       const error = seen ? seen.error : known && !known.reachable ? known.error : undefined;
-      return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
+      const alias = cfg?.models[key]?.alias?.trim();
+      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
     return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: git?.version, gitOk: git ? !git.rows.some((r) => r.st === 'fail') : undefined };
   }
