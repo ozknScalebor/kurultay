@@ -24,7 +24,7 @@ type Login = 'none' | 'bearer' | 'basic' | 'page';
  * token; "basic" wants user name and token; "page" sends a sign-in web page (HTTP 200, HTML)
  * to a request without the token – what Confluence does for a page that is not public.
  */
-function server(state: { login: Login; manifest: string; exe: Buffer; seen: string[]; parts?: Record<string, Buffer> }) {
+function server(state: { login: Login; manifest: string; exe: Buffer; seen: string[]; parts?: Record<string, Buffer>; missingAs401?: boolean }) {
   const ok = (req: IncomingMessage) => {
     const a = req.headers.authorization ?? '';
     if (state.login === 'none') return true;
@@ -34,6 +34,9 @@ function server(state: { login: Login; manifest: string; exe: Buffer; seen: stri
   const s = createServer((req, res) => {
     const auth = req.headers.authorization?.split(' ')[0] ?? 'anonymous';
     state.seen.push(`${req.url} ${auth}`);
+    // Confluence: an attachment that is not there is answered as a refused sign-in, whatever the token
+    const asked = /^\/att\/(Kurultay\.zip[^?]*)/.exec(req.url ?? '')?.[1];
+    if (state.missingAs401 && asked && !state.parts?.[asked]) return void res.writeHead(401, { 'content-type': 'text/plain' }).end('no');
     if (req.url === '/login.action') return void res.writeHead(200, { 'content-type': 'text/html;charset=UTF-8' }).end('<html>Log in</html>');
     if (!ok(req)) {
       if (state.login === 'page') return void res.writeHead(302, { location: '/login.action' }).end();
@@ -424,7 +427,7 @@ describe('updates: the zip of an update', () => {
 });
 
 describe('updates: the updater', () => {
-  const state = { login: 'page' as Login, manifest: manifest(), exe: EXE, seen: [] as string[], parts: {} as Record<string, Buffer> };
+  const state = { login: 'page' as Login, manifest: manifest(), exe: EXE, seen: [] as string[], parts: {} as Record<string, Buffer>, missingAs401: false };
   let srv: Server;
   let base = '';
   before(async () => {
@@ -567,6 +570,18 @@ describe('updates: the updater', () => {
     const { [second]: _gone, ...without } = good;
     st = await run(without);
     assert.match(st.error ?? '', /Kurultay\.zip\.002: HTTP 404 – no such file/);
+    // the last part not uploaded, on a server that answers a missing attachment with 401 (Confluence): not "check the token"
+    state.login = 'bearer';
+    state.missingAs401 = true;
+    const last = parts[parts.length - 1].file;
+    const { [last]: _end, ...noLast } = good;
+    try {
+      st = await run(noLast);
+      assert.equal(st.error, `part ${parts.length} of ${parts.length} (${last}) is not on the server: it answered HTTP 401 to the sign-in it took for the parts before it – upload all ${parts.length} parts next to the update file (${parts.map((p) => p.file).join(', ')})`);
+    } finally {
+      state.login = 'none';
+      state.missingAs401 = false;
+    }
     // the parts are right but the exe in them is not the one the update file names
     state.parts = good;
     state.manifest = manifest({ sha256: sha('other'), size: NOISE.length, parts: listed });

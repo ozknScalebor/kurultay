@@ -152,8 +152,15 @@ export async function fetchWithLogin(url: string, auth: UpdateAuth, opts: { fetc
     last = res;
   }
   const code = last && last.status >= 400 ? `HTTP ${last.status}` : 'a sign-in page';
-  if (!auth.token) throw new Error(`${url} wants a sign-in (${code}): set the CONFLUENCE_TOKEN environment variable to a personal access token (or "update.token" in settings.json)`);
-  throw new Error(`${url} did not take the token (${code}): check CONFLUENCE_TOKEN${auth.user ? '' : ' – or the Jira user name for a sign-in with user name and token'}`);
+  if (!auth.token) throw new SignInRefused(code, `${url} wants a sign-in (${code}): set the CONFLUENCE_TOKEN environment variable to a personal access token (or "update.token" in settings.json)`);
+  throw new SignInRefused(code, `${url} did not take the token (${code}): check CONFLUENCE_TOKEN${auth.user ? '' : ' – or the Jira user name for a sign-in with user name and token'}`);
+}
+
+/** The server wanted a sign-in and took none of the ways tried; code: "HTTP 401", "a sign-in page" */
+export class SignInRefused extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
 }
 
 /** Read the manifest. */
@@ -243,7 +250,12 @@ export async function downloadParts(manifestUrl: string, dest: string, m: Pick<U
     for (const [i, part] of m.parts.entries()) {
       const url = new URL(part.file, manifestUrl).href;
       const name = `part ${i + 1} of ${m.parts.length} (${part.file})`;
-      const { res, via } = await fetchWithLogin(url, auth, { fetchImpl: opts.fetchImpl, signal: opts.signal, first });
+      const { res, via } = await fetchWithLogin(url, auth, { fetchImpl: opts.fetchImpl, signal: opts.signal, first }).catch((e: unknown) => {
+        // the same sign-in was taken for the update file (and the parts before): a refusal now is a part that is
+        // not there – Confluence answers an attachment that does not exist with 401, not 404
+        if (e instanceof SignInRefused && first) throw new Error(`${name} is not on the server: it answered ${e.code} to the sign-in it took for ${i ? 'the parts before it' : 'the update file'} – upload all ${m.parts.length} parts next to the update file (${m.parts.map((p) => p.file).join(', ')})`);
+        throw e;
+      });
       first = via;
       if (!res.body) throw new Error(`${name}: the answer is empty`);
       const hash = createHash('sha256');

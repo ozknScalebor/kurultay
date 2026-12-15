@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A part not uploaded is named as one.** Confluence answers an attachment that is not there with HTTP 401, so a missing last part of an update was told as a token the server did not take. When the same sign-in was taken for the update file and the parts before, the message now says the part is not on the server and lists every part to upload.
+
 ## v0.5.6
 
 - **A busy server is not a weak model.** A model test that met a full queue (HTTP 503 "overloaded", a gateway 502/504) marked the model as one that cannot call tools, with an 8K window – so no agent work could move to it when the main model stopped answering. The test now waits such an answer out and asks again, as it did for a 429; a check that still cannot run keeps the model in use and gives it its family's published window.
