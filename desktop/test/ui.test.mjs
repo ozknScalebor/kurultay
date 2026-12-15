@@ -1813,7 +1813,13 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await shot('12-jira-after');
 });
 
-test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manual – the conversation in the middle, the agent asks the person, Create merge request', async () => {
+test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manual – the conversation in the middle, the agent asks the person, Create merge request', async (t) => {
+  // whatever comes of it, the next tests start from no note and no issue at work
+  t.after(() => w.evaluate(async () => {
+    await window.kurultay.call('jira.stop', { key: 'ABC-11' });
+    for (let i = 0; i < 100 && (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value.running; i++) await new Promise((r) => setTimeout(r, 100));
+    for (const g of (await window.kurultay.call('goals.list', { key: 'ABC-11' })).value.goals) await window.kurultay.call('goals.remove', { id: g.id }).catch(() => undefined);
+  }).catch(() => undefined));
   fake.issues.push({ key: 'ABC-11', fields: { summary: 'Manual issue', description: 'Write a helper.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } });
   await go('#/jira');
   await w.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -1875,8 +1881,21 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.locator('.worklog').waitFor();
   assert.equal(await w.locator('.goalbox').isVisible(), false, 'no note box in Manual');
   await w.getByRole('tab', { name: 'Conversation' }).click();
+  // the buttons stay the same elements while the screen is read again (a button drawn anew under the pointer loses the click)
+  const finishBtn = await w.locator('[data-finish]').elementHandle();
+  await w.evaluate(async () => {
+    const g = (await window.kurultay.call('goals.add', { key: 'ABC-7', text: 'a note that makes the screens read again' })).value.goals.find((x) => x.text === 'a note that makes the screens read again');
+    await new Promise((r) => setTimeout(r, 800));
+    await window.kurultay.call('goals.remove', { id: g.id });
+  });
+  await w.waitForTimeout(500);
+  assert.equal(await finishBtn.evaluate((e) => e.isConnected), true, 'Create merge request is not drawn anew');
   await w.locator('[data-finish]').click();
+  // what the click said at once (a refusal is a toast that goes away)
+  const said = await w.locator('.toast').last().textContent({ timeout: 5000 }).catch(() => '(no toast)');
   await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 120_000 }).catch(async (e) => {
+    const sess = (await w.evaluate(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; return (await window.kurultay.call('sessions.get', { id: d.session })).value; }));
+    e.message += `\nthe click said: ${said}\nthe conversation: running ${sess.running}, ${sess.turns.length} turns: ${sess.turns.map((t) => `${t.text.slice(0, 60)} → ${t.result?.status ?? 'none'}`).join(' | ')}`;
     // what the issue came to instead, and what was said
     const d = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-11' }))).value;
     const log = (d.log?.stages ?? []).flatMap((st) => st.lines.map((l) => `${l.what} ${l.logs.join(' ')}`)).join('\n');
@@ -1894,8 +1913,6 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.equal(await w.getByLabel('Message').isVisible(), true);
   assert.equal(await w.locator('[data-finish]').count(), 0);
   await shot('15-jira-manual-done');
-  // its note is done with: off the list (the notes test starts from none)
-  await w.evaluate(async () => { for (const g of (await window.kurultay.call('goals.list', { key: 'ABC-11' })).value.goals) await window.kurultay.call('goals.remove', { id: g.id }); });
 });
 
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {
@@ -2279,8 +2296,12 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.equal(await mrPick.inputValue(), 'opencode');
   // and its model: Auto (the best free one), or one by name – the review works on the one picked
   const modelPick = w.getByLabel('Model for this review', { exact: true });
-  await modelPick.locator('option').nth(2).waitFor({ state: 'attached' });
-  assert.deepEqual(await modelPick.locator('option').allTextContents(), ['Auto model (mock-coder-strong)', 'mock-coder-strong', 'mock-coder-weak']);
+  // the screen may draw the menu again (it is filled when the models are read): found and read in one script
+  const opts = await w.waitForFunction(() => {
+    const o = [...(document.querySelector('select[aria-label="Model for this review"]')?.options ?? [])].map((x) => x.textContent);
+    return o.length === 3 ? o : undefined;
+  }, undefined, { polling: 50 });
+  assert.deepEqual(await opts.jsonValue(), ['Auto model (mock-coder-strong)', 'mock-coder-strong', 'mock-coder-weak']);
   assert.equal(await modelPick.inputValue(), '');
   await modelPick.selectOption('mock-coder-strong');
   await w.getByRole('button', { name: 'Review', exact: true }).click();

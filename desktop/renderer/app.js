@@ -3083,9 +3083,14 @@ function issueScreen(key) {
           await refresh();
         }) }, 'Clean')
       : null;
+    // the buttons are drawn again only when what they show changed: the work log changes many times a second
+    // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.local, d.running, d.issue.url]);
+    const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
+    actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
     const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', title: 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
+    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
     if (d.mode === 'manual' && d.session) showManual(d.session);
     else showAuto();
     if (d.log) {
