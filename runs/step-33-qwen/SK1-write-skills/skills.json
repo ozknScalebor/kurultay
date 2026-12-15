@@ -1,0 +1,13 @@
+{
+  "added": {
+    "build-test": [
+      "SKILL.md",
+      "scripts/build.bat",
+      "scripts/test.bat"
+    ],
+    "coding-conventions": [
+      "SKILL.md"
+    ]
+  },
+  "inProject": []
+}
