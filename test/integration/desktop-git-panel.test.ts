@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -32,6 +32,28 @@ function repo(files: Record<string, string> = { 'a.txt': 'a\n' }): string {
   run(root, 'commit', '-qm', 'init');
   return root;
 }
+describe('a changed file of the Git panel as a diff (a click on its name)', () => {
+  it('a changed file against the last commit – staged and not, together; a new file as all added lines; a renamed one from its old name', async () => {
+    const root = repo({ 'a.txt': 'one\ntwo\n', 'old.txt': 'kept\n' });
+    writeFileSync(join(root, 'a.txt'), 'one\nTWO\n');
+    run(root, 'add', 'a.txt');
+    writeFileSync(join(root, 'a.txt'), 'one\nTWO\nthree\n');
+    writeFileSync(join(root, 'new.txt'), 'fresh\n');
+    run(root, 'mv', 'old.txt', 'moved.txt');
+    const a = (await gitFileDiff(root, 'a.txt')).diff;
+    assert.match(a, /^-two$/m);
+    assert.match(a, /^\+TWO$/m);
+    assert.match(a, /^\+three$/m, 'what is not staged too');
+    assert.match((await gitFileDiff(root, 'new.txt')).diff, /^\+fresh$/m);
+    assert.match((await gitFileDiff(root, 'moved.txt')).diff, /rename from old\.txt/);
+  });
+  it('a path git does not list as changed is not read', async () => {
+    const root = repo();
+    await assert.rejects(gitFileDiff(root, 'a.txt'), /a\.txt has no change/);
+    await assert.rejects(gitFileDiff(root, '../../etc/passwd'), /has no change/);
+  });
+});
+
 /** a bare "server" and a clone of it that tracks main */
 function withServer(): { bare: string; root: string } {
   const base = tmpProject({}, { prefix: 'k-gitp-srv-' });

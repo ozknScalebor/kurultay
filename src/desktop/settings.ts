@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { ConfigError, ensureSettingsFile, kurultayHome, normalizeRawConfig, parseConfig, placeholdersIn, SETTINGS_TEMPLATE, settingsPath } from '../config.js';
 import { errorMessage } from '../util/async.js';
 import { gitlabBase } from '../integrations/gitlab-mr.js';
+import { azureBase } from '../integrations/azure.js';
 import { deletePath, getPath, isUnset, OBSOLETE_SETTINGS, SETTINGS_CATALOG, setPath, type SettingDef } from '../settings-catalog.js';
 
 /**
@@ -20,6 +21,10 @@ export interface AccessForm {
   jira: { url: string; token: string; username: string; mention: string };
   /** the GitLab address (gitlab.url) and the access token; a repository and target branch of an earlier version stay in config.json as they are */
   gitlab: { url: string; token: string };
+  /** Azure DevOps in place of GitLab: the collection address (azure.url) and a personal access token – only one of the two is set up */
+  azure?: { url: string; token: string };
+  /** a token given by the environment (GITLAB_TOKEN, AZURE_TOKEN): that server is the one used, the other cannot be set up */
+  envTokens?: { gitlab: boolean; azure: boolean };
 }
 
 /** The General tab: the settings a user changes, in the units the screen shows. */
@@ -120,6 +125,7 @@ export function readSettingsView(): SettingsView {
   const helper = obj(raw.helper);
   const jira = obj(raw.jira);
   const gitlab = obj(raw.gitlab);
+  const azure = obj(raw.azure);
   const T = (path: string) => Number(getPath(SETTINGS_TEMPLATE, path));
   const general: GeneralForm = {
     firstTokenSeconds: num(settings, raw, 'llm.firstTokenTimeoutMs', T('llm.firstTokenTimeoutMs')) / 1000,
@@ -154,6 +160,8 @@ export function readSettingsView(): SettingsView {
       jira: { url: filled(str(jira.url)), token: filled(str(jira.token)), username: filled(str(jira.username)), mention: str(jira.mention) },
       // the address: config.json's, else settings.json's, else the server of an earlier version's test repository
       gitlab: { url: filled(str(gitlab.url)) || str(getPath(settings, 'gitlab.url')) || (gitlabBase({ repo: filled(str(gitlab.repo)) }) ?? ''), token: filled(str(gitlab.token)) },
+      azure: { url: filled(str(azure.url)) || str(getPath(settings, 'azure.url')) || (azureBase({ repo: filled(str(azure.repo)) }) ?? ''), token: filled(str(azure.token)) },
+      envTokens: { gitlab: !!process.env.GITLAB_TOKEN?.trim(), azure: !!process.env.AZURE_TOKEN?.trim() },
     },
     general,
     theme,
@@ -331,7 +339,10 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
   section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
   if (!str(obj(out.jira).url)) delete out.jira;
   // the branch prefix is no longer set on the screen: an old one is dropped (branches are kurultay/<KEY>-<words>)
+  // one git server: GitLab or Azure DevOps – the one with a token is used, so both cannot have one
+  if (a.azure && a.gitlab.token.trim() && a.azure.token.trim()) throw new Error('GitLab and Azure DevOps cannot both have a token: the one with a token is the git server Kurultay uses – remove one');
   section('gitlab', { url: String(a.gitlab.url ?? '').replace(/\/+$/, ''), token: a.gitlab.token, branchPrefix: '' });
+  if (a.azure) section('azure', { url: String(a.azure.url ?? '').replace(/\/+$/, ''), token: a.azure.token });
   return out;
 }
 

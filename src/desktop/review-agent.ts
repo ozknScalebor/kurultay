@@ -28,7 +28,7 @@ export interface ReviewRunRequest {
   agent?: AgentId;
   /** the model to review with (a model name); default: the best free one */
   model?: string;
-  /** the language of the comments and the closing word (Settings › GitLab › Review); default Turkish */
+  /** the language of the comments and the closing word (Settings › Git › Review); default Turkish */
   language?: ReviewLanguage;
 }
 

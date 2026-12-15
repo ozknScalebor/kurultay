@@ -4,7 +4,7 @@
 
 **Offline coding agents on your own LLMs – for closed networks.**
 
-Bundled, ready-made coding agents work on your projects, Jira issues and GitLab merge requests,
+Bundled, ready-made coding agents work on your projects, Jira issues and merge requests (GitLab or Azure DevOps Server),
 using every model you give them. When one model stops answering, the next one carries on.
 
 [![Release tests](https://github.com/ozknScalebor/kurultay/actions/workflows/ci.yml/badge.svg)](https://github.com/ozknScalebor/kurultay/actions/workflows/ci.yml)
@@ -23,8 +23,8 @@ using every model you give them. When one model stops answering, the next one ca
 | **Works offline** | Everything ships in one package: the app, the agents and their runtimes. Nothing is downloaded on the target machine, and every outgoing connection of an agent is refused. |
 | **Uses all your models** | Point it at OpenAI-compatible endpoints (vLLM, llama.cpp, Ollama, LM Studio, TGI, LiteLLM …). Each model is measured once; the best one works, the others take over when it hangs or fails. |
 | **Ready-made agents** | The work is done by proven coding agents – OpenCode by default, and one more – at pinned versions ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). |
-| **Jira → merge request** | Issues that mention `@kurultay` become a branch, a Conventional Commits commit and a GitLab merge request. Kurultay follows its pipeline and review comments, and resolves the threads it addresses. |
-| **Reviews** | GitLab merge requests and uncommitted local changes are reviewed line by line by an agent that cannot change anything. |
+| **Jira → merge request** | Issues that mention `@kurultay` become a branch, a Conventional Commits commit and a GitLab merge request or an Azure DevOps pull request. Kurultay follows its pipeline (or build) and review comments, and resolves the threads it addresses. |
+| **Reviews** | GitLab merge requests, Azure DevOps pull requests and uncommitted local changes are reviewed line by line by an agent that cannot change anything. |
 | **Nothing in your project** | Kurultay and the agents keep their state in `~/.kurultay/`. Every turn can be discarded file by file. |
 
 > *A kurultay is the assembly where decisions were taken together in the Turkic-Mongol tradition. Here the members are your LLMs: one speaks at a time, and another steps in when it falls silent.*
@@ -59,7 +59,7 @@ flowchart LR
 1. **You give the work.** A message in a desktop session, a Jira issue, or a merge request to review.
 2. **An agent does it.** Kurultay starts the chosen agent in the project folder, over the Agent Client Protocol (ACP), and shows its steps, plan and questions.
 3. **The gateway picks the model.** The agent only knows Kurultay's local gateway and a key valid for its run alone. The gateway sends each request to one model, and moves it to the next one when a model hangs, fails or slows down.
-4. **The result comes back.** Changed files with **View diff** and **Discard**, a merge request with a comment on the issue, or review comments on GitLab.
+4. **The result comes back.** Changed files with **View diff** and **Discard**, a merge request with a comment on the issue, or review comments on GitLab or Azure DevOps.
 
 ### Resilience
 
@@ -112,7 +112,7 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 - **Git panel.** Branch and upstream, stage, a commit message written by the model, commit, pull, push and switch branch – beside the session.
 - **Jira.** Issues with their state and a step-by-step work log, *Run*, *Queue*, *Watch*, notes on top of an issue, *Pause* and *Resume*.
 - **Review.** Open merge requests in groups (unreviewed, reviewed, changed since review, draft). A review is a draft until you publish it. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix.
-- **Settings.** Models, agents, Jira and GitLab, each with a test. The app updates itself from a file server such as a Confluence attachment.
+- **Settings.** Models, agents, Jira and Git (GitLab or Azure DevOps – the one with a token is used), each with a test. The app updates itself from a file server such as a Confluence attachment.
 
 → The full guide: [docs/desktop.md](docs/desktop.md)
 
@@ -144,7 +144,7 @@ Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue a
 
 | File | Holds |
 |---|---|
-| `~/.kurultay/config.json` | What you must enter: model servers and keys, Jira and GitLab access |
+| `~/.kurultay/config.json` | What you must enter: model servers and keys, Jira and GitLab or Azure DevOps access (`GITLAB_TOKEN` and `AZURE_TOKEN` can give the tokens) |
 | `~/.kurultay/settings.json` | Every other setting with its default; the app's Settings screen edits it |
 | `<project>/kurultay.config.json` | Project settings such as build and test commands |
 

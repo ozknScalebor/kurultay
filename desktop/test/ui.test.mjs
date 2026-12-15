@@ -381,7 +381,15 @@ test('first start: the settings ask for the model server', async () => {
   await w.getByRole('heading', { name: 'Settings' }).waitFor();
   await w.getByText('Welcome. Enter the address of your model server').waitFor();
   // the settings panel lists the tabs
-  await w.locator('.side a.q', { hasText: 'GitLab' }).waitFor();
+  await w.locator('.side a.q', { hasText: /^Git$/ }).waitFor();
+  // Save is under the settings, at the right – as on the Skills screen – not in the head
+  const savePlace = await w.evaluate(() => {
+    const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === 'Save');
+    const panes = document.querySelector('.panes').getBoundingClientRect();
+    const r = b.getBoundingClientRect();
+    return { inHead: !!b.closest('.pagehead'), below: r.top >= panes.bottom - 1, right: Math.abs(r.right - panes.right) <= 2 };
+  });
+  assert.deepEqual(savePlace, { inHead: false, below: true, right: true });
   // the welcome is only on the Models tab
   await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   await w.locator('.side a.q.on', { hasText: /^Jira$/ }).waitFor();
@@ -389,8 +397,8 @@ test('first start: the settings ask for the model server', async () => {
   // the Jira and GitLab forms use the whole width, like the Models tab
   const width = async () => w.locator('.panes .card').first().evaluate((e) => e.getBoundingClientRect().right);
   const jiraRight = await width();
-  await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
-  await w.locator('.side a.q.on', { hasText: /^GitLab$/ }).waitFor();
+  await w.locator('.side a.q', { hasText: /^Git$/ }).click();
+  await w.locator('.side a.q.on', { hasText: /^Git$/ }).waitFor();
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
   const gitRight = await width();
   await w.locator('.side a.q', { hasText: /^Models$/ }).click();
@@ -425,7 +433,7 @@ test('first start: the settings ask for the model server', async () => {
   for (const k of ['jira', 'gitlab']) {
     const m = w.locator(`.side .status [data-service="${k}"]`);
     assert.equal(await m.getAttribute('data-state'), 'off');
-    assert.equal(await m.getAttribute('href'), `#/settings/${k}`);
+    assert.equal(await m.getAttribute('href'), k === 'jira' ? '#/settings/jira' : '#/settings/git');
     assert.equal(await m.locator('img').getAttribute('src'), `brand/${k}.svg`);
     await w.waitForFunction((x) => document.querySelector(`.side .status [data-service="${x}"] img`)?.naturalWidth > 0, k);
     assert.match(await m.locator('img').evaluate((e) => window.getComputedStyle(e).filter), /grayscale\(1\)/, `${k}: grey`);
@@ -504,7 +512,7 @@ test('settings: Jira and GitLab with their tests', async () => {
   await go('#/review');
   const setupNote = w.locator('.side [data-review-setup]');
   await setupNote.waitFor();
-  assert.match(await setupNote.textContent(), /GitLab is not set up: its address is missing.*open Settings › GitLab/);
+  assert.match(await setupNote.textContent(), /GitLab is not set up: its address is missing.*open Settings › Git/);
   await setupNote.locator('a').click();
   await w.getByText('GitLab address', { exact: true }).waitFor();
   // the address and the token only: no test repository, no target branch, no note above them, no branch prefix,
@@ -513,8 +521,24 @@ test('settings: Jira and GitLab with their tests', async () => {
   for (const gone of ['Test repository', 'Test target branch', 'Branch prefix']) assert.equal(await w.getByText(gone).count(), 0, gone);
   assert.equal(await w.getByText('GitLab address', { exact: true }).count(), 1);
   assert.equal(await w.locator('.setrow[data-path="gitlab.url"]').count(), 0);
+  // GitLab or Azure DevOps: neither has a token – both can be set up
+  const subs = w.locator('.gitsubs');
+  assert.deepEqual(await subs.getByRole('tab').allTextContents(), ['GitLab', 'Azure DevOps']);
+  assert.deepEqual(await subs.getByRole('tab').evaluateAll((b) => b.map((x) => x.disabled)), [false, false]);
+  await subs.getByRole('tab', { name: 'Azure DevOps' }).click();
+  await w.getByText('Collection address', { exact: true }).waitFor();
+  assert.equal(await w.getByText('GitLab address', { exact: true }).count(), 0);
+  await w.getByPlaceholder('personal access token (Code: read & write)').fill('az-token');
+  // a token on one side: that server is the one used, the other side closed
+  assert.equal(await subs.getByRole('tab', { name: 'GitLab' }).isDisabled(), true);
+  assert.match(await w.locator('.gitnote').textContent(), /Azure DevOps is the git server Kurultay uses\. GitLab cannot be set up while it has a token\./);
+  await w.getByPlaceholder('personal access token (Code: read & write)').fill('');
+  assert.equal(await subs.getByRole('tab', { name: 'GitLab' }).isDisabled(), false);
+  await subs.getByRole('tab', { name: 'GitLab' }).click();
   await w.getByPlaceholder('https://gitlab.company.local', { exact: true }).fill(`${fake.url}/`);
   await w.getByPlaceholder('access token with scope api').fill('gl-token');
+  assert.equal(await subs.getByRole('tab', { name: 'Azure DevOps' }).isDisabled(), true);
+  assert.match(await w.locator('.gitnote').textContent(), /^GitLab is the git server Kurultay uses\. Azure DevOps cannot be set up while it has a token\.$/);
   await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/Saved/);
   // the GitLab section is in the file once the save is done (a "Saved" of an earlier screen may still show)
@@ -535,7 +559,8 @@ test('settings: Jira and GitLab with their tests', async () => {
   assert.equal(await mark('jira').getAttribute('aria-label'), 'Jira 8.20 · connected');
   assert.match(await mark('gitlab').getAttribute('aria-label'), /^GitLab 19\.2.* · connected$/);
   assert.equal((await mark('jira').textContent()).trim(), '', 'no text beside the logo');
-  for (const k of ['jira', 'gitlab']) assert.equal(await mark(k).locator('img').evaluate((e) => window.getComputedStyle(e).filter), 'none', `${k}: in its own colours`);
+  // (the sidebar is drawn again as the status comes: read from the logo that is there)
+  for (const k of ['jira', 'gitlab']) await w.waitForFunction((x) => { const i = document.querySelector(`.side .status [data-service="${x}"] img`); return !!i && window.getComputedStyle(i).filter === 'none'; }, k);
   // no larger than the Settings gear beside them
   const gear = await w.locator('.side .status .foot .ri svg').evaluate((e) => e.getBoundingClientRect().height);
   for (const k of ['jira', 'gitlab']) assert.ok((await mark(k).locator('img').evaluate((e) => e.getBoundingClientRect().height)) <= gear, `${k}: not larger than the gear (${gear}px)`);
@@ -560,8 +585,8 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.match(await tip.innerText(), /how often Kurultay looks for issues[\s\S]*Values: Minutes[\s\S]*Default: 5 min[\s\S]*settings\.json: jira\.intervalMinutes/);
   await w.locator('button.info[data-about="Personal access token"]').hover();
   assert.match(await tip.innerText(), /Personal Access Tokens[\s\S]*config\.json: jira\.token/);
-  // the pipeline settings are on the GitLab tab
-  await w.locator('.side a.q', { hasText: /^GitLab$/ }).click();
+  // the pipeline settings are on the Git tab
+  await w.locator('.side a.q', { hasText: /^Git$/ }).click();
   await w.getByLabel('Fix rounds for a failing pipeline', { exact: true }).fill('1');
   // a number's unit is in its name; the review's language is a choice of two; the GitLab address is not asked again here
   await w.getByText('Stop following after (min)', { exact: true }).waitFor();
@@ -921,6 +946,13 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   // the Session card has it too, for the same task
   assert.equal(await w.locator('aside.details').getByRole('button', { name: 'Discard', exact: true }).count(), 1);
   assert.equal(await w.locator('aside.details .filerow').count(), 1);
+  // a changed file's name opens the changes at that file
+  const changedName = await w.locator('aside.details .filerow .fpath').first().textContent();
+  await w.locator('aside.details .filerow .fpath').first().click();
+  const changesWin = w.getByRole('dialog', { name: 'Changes' });
+  await changesWin.locator(`.dvfile[data-file="${changedName}"]`).waitFor();
+  await changesWin.press('Escape');
+  await changesWin.waitFor({ state: 'detached' });
   // the question first; Cancel leaves everything
   await third.getByRole('button', { name: 'Discard', exact: true }).click();
   await w.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
@@ -957,7 +989,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   const fourth = w.locator('.turn').nth(3);
   await fourth.getByText(/^Changed in your folder: /).waitFor({ timeout: 120_000 });
   // (whichever file the model of the test chose to change)
-  const touched = await w.locator('aside.details .filerow span[title]').first().getAttribute('title');
+  const touched = await w.locator('aside.details .filerow .fpath').first().textContent();
   const beforeFourth = touched === 'src/mathutil.js' ? EDITED : PROJECT[touched];
   writeFileSync(join(project, touched), `${readFileSync(join(project, touched), 'utf8')}// a line of my own\n`);
   await discardLast(fourth);
@@ -1127,6 +1159,20 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: 'Refresh' }).click();
   await gp.locator('.gfile[data-path="NOTES.md"]').waitFor();
   assert.match(await gp.locator('.gfile[data-path="src/app.js"]').textContent(), /Msrc\/app\.js\+1 −1/);
+  // a changed file's name opens its diff against the last commit, to read – the name does not stage it
+  await gp.locator('.gfile[data-path="src/app.js"] button.p').click();
+  const fileWin = w.getByRole('dialog', { name: 'src/app.js' });
+  await fileWin.locator('.dvl.del', { hasText: 'export const x = 1;' }).waitFor();
+  await fileWin.locator('.dvl.add', { hasText: 'export const x = 2;' }).waitFor();
+  assert.equal(await fileWin.locator('button.lc').count(), 0, 'no comments to the agent on it');
+  await fileWin.getByRole('button', { name: 'Close' }).click();
+  await fileWin.waitFor({ state: 'detached' });
+  assert.equal(await gp.getByLabel('Stage src/app.js').isChecked(), false, 'not staged by the click');
+  assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), '');
+  // a new file: all its lines added
+  await gp.locator('.gfile[data-path="NOTES.md"] button.p').click();
+  await w.getByRole('dialog', { name: 'NOTES.md' }).locator('.dvl.add', { hasText: 'notes' }).waitFor();
+  await w.getByRole('dialog', { name: 'NOTES.md' }).press('Escape');
   await gp.getByLabel('Stage NOTES.md').check();
   await w.waitForFunction(() => document.querySelector('[data-git] .btn.primary')?.textContent === 'Commit 1 file');
   assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'NOTES.md');
@@ -1142,7 +1188,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
       const box = aside.getBoundingClientRect();
       const out = [...aside.querySelectorAll('.gitp button, .gitp select, .gitp input, .gitp textarea')].filter((b) => b.offsetParent).map((b) => [b.textContent.trim() || b.getAttribute('aria-label') || b.tagName, b.getBoundingClientRect()]).filter(([, q]) => q.right > box.right - 1 || q.left < box.left).map(([n]) => n);
       // and none cut short (an ellipsis in place of its words)
-      const cut = [...aside.querySelectorAll('.gitp button')].filter((b) => b.offsetParent && b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim());
+      const cut = [...aside.querySelectorAll('.gitp button:not(.p)')].filter((b) => b.offsetParent && b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim());
       return { scroll: aside.scrollWidth - aside.clientWidth, out, cut };
     });
     assert.deepEqual(r, { scroll: 0, out: [], cut: [] }, `the Git panel ${when}`);
@@ -1471,6 +1517,25 @@ test('a session chooses its agent; the box\'s frame when it is focused; the rail
   assert.ok(shadows.some((x) => x.inset), frame);
   // a ring is a shadow with no offset and no blur that spreads outwards: none
   assert.deepEqual(shadows.filter((x) => !x.inset && x.px[0] === 0 && x.px[1] === 0 && x.px[2] === 0 && x.px[3] > 0), [], frame);
+  // the window at its smallest, both bars open: the composer's line does not wrap – the send button stays beside the box, inside it (was: it went to a line of its own)
+  const minWidth = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize()[0]);
+  try {
+    await w.setViewportSize({ width: minWidth, height: 720 });
+    if (await w.getByRole('button', { name: 'Show the details' }).count()) await w.getByRole('button', { name: 'Show the details' }).click();
+    if (await w.getByRole('button', { name: 'Show the sidebar' }).count()) await w.getByRole('button', { name: 'Show the sidebar' }).click();
+    await w.waitForTimeout(200);
+    const fit = await w.locator('.composer').evaluate((c) => {
+      const r = (e) => e.getBoundingClientRect();
+      const row = c.querySelector('.row');
+      const kids = [...row.children].filter((e) => r(e).width > 0);
+      const send = r(c.querySelector('button.send'));
+      return { tops: [...new Set(kids.map((e) => Math.round(r(e).top + r(e).height / 2)))], sendRight: send.right, boxRight: r(c).right, details: !!document.querySelector('aside.details') && r(document.querySelector('aside.details')).width > 0 };
+    });
+    assert.ok(fit.tops.every((t) => Math.abs(t - fit.tops[0]) <= 2), `one line: ${JSON.stringify(fit)}`);
+    assert.ok(fit.sendRight <= fit.boxRight, `the send button inside the box: ${JSON.stringify(fit)}`);
+  } finally {
+    await w.setViewportSize({ width: 1440, height: 900 });
+  }
   // a session's agent changes from the next task on, and is kept
   const id = await w.evaluate(sid);
   await agentSel.selectOption('qwen');
@@ -1764,7 +1829,7 @@ test('notes on an issue, and a question with no project', async () => {
 test('every screen renders in both themes without a script error', async () => {
   for (const theme of ['light', 'dark']) {
     await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
-    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/review', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/gitlab', '#/settings/editor', '#/settings/general', '#/skills']) {
+    for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/review', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/git', '#/settings/editor', '#/settings/general', '#/skills']) {
       await go(h);
       await w.waitForTimeout(250);
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
@@ -2251,8 +2316,8 @@ test('review, Local: a project open here – what is not committed, its findings
   const side = w.locator('.side');
   // GitLab | Local on top: a choice of two, not a list
   const tabs = side.getByRole('tablist', { name: 'What to review' });
-  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['GitLab', 'Local']);
-  assert.equal(await tabs.getByRole('tab', { name: 'GitLab' }).getAttribute('aria-selected'), 'true');
+  assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['Git', 'Local']);
+  assert.equal(await tabs.getByRole('tab', { name: 'Git' }).getAttribute('aria-selected'), 'true');
   await tabs.getByRole('tab', { name: 'Local' }).click();
   // Local: no filters, the projects open here with their branch and changed files
   assert.equal(await side.locator('.rvfilter').count(), 0, 'no filters for local projects');
@@ -2315,7 +2380,7 @@ test('review, Local: a project open here – what is not committed, its findings
   await w.locator('.sessionhead .pill', { hasText: /Done|Failed|Stopped/ }).waitFor({ timeout: 120_000 });
   // the GitLab tab: its filters again
   await go('#/review');
-  await side.getByRole('tab', { name: 'GitLab' }).click();
+  await side.getByRole('tab', { name: 'Git', exact: true }).click();
   await side.locator('.rvfilter').waitFor();
   await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), lp);
   assert.deepEqual(errors, []);
@@ -2327,9 +2392,9 @@ test('no title bar: the window is the app, the system buttons stand over its top
   const wco = await w.evaluate(() => ({ visible: window.navigator.windowControlsOverlay?.visible ?? false, rect: window.navigator.windowControlsOverlay?.getTitlebarAreaRect().toJSON(), width: document.documentElement.clientWidth }));
   assert.equal(wco.visible, true, 'frameless, with the window controls over the app');
   assert.ok(wco.rect.width < wco.width && wco.rect.height >= 30, JSON.stringify(wco));
-  // what stands at the top right keeps clear of the buttons
+  // nothing of the settings stands under the buttons: Save is under the settings, below the strip they are in
   const save = await w.getByRole('button', { name: 'Save', exact: true }).boundingBox();
-  assert.ok(save.x + save.width <= wco.rect.x + wco.rect.width, `Save (${save.x + save.width}) left of the buttons (${wco.rect.x + wco.rect.width})`);
+  assert.ok(save.y >= wco.rect.y + wco.rect.height, `Save (top ${save.y}) below the buttons' strip (${wco.rect.y + wco.rect.height})`);
   await go('#/new');
   // the top of the app moves the window; its buttons do not (read in the page at once: the sidebar is
   // drawn again after a navigation, and a node it replaced has no style any more)
@@ -2353,7 +2418,7 @@ test('a large window: the groups of the settings and the panes of a review fill 
     return { right: p.right - pad, left: p.left, items: [...document.querySelectorAll(s)].filter((e) => !e.hidden && e.offsetParent).map((e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width) }; }) };
   }, sel);
   try {
-    for (const [tab, min] of [['agents', 2], ['general', 1], ['models', 1], ['jira', 1], ['gitlab', 1]]) {
+    for (const [tab, min] of [['agents', 2], ['general', 1], ['models', 1], ['jira', 1], ['git', 1]]) {
       await go(`#/settings/${tab}`);
       await w.locator('.setgrid:not([hidden]) .setcard').first().waitFor();
       await w.setViewportSize({ width: 2560, height: 1380 });

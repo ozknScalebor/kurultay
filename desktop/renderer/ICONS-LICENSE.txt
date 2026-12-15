@@ -18,3 +18,4 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 renderer/brand: jira.svg is a mark of Atlassian, gitlab.svg is a mark of GitLab Inc. – their trademarks,
 from their own brand pages. Kurultay shows them only to say whether it is connected to that service.
+azure.png is a mark of Microsoft (Azure DevOps), shown only to say whether Kurultay is connected to it.

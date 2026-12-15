@@ -200,8 +200,8 @@ describe('desktop service', () => {
     const gl = (await svc.call('test.gitlab')) as { rows: Array<{ st: string; label: string; detail: string }> };
     // the address and the token are tested – no repository (each Jira issue names its own)
     assert.deepEqual(gl.rows.map((r) => [r.label, r.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok']]);
-    const st = (await svc.call('status.get')) as { jira: string; gitlab: string; jiraOk: boolean };
-    assert.deepEqual([st.jira, st.gitlab, st.jiraOk], ['Jira 8.20', 'GitLab 19.2', true]);
+    const st = (await svc.call('status.get')) as { jira: string; git: string; gitKind: string; jiraOk: boolean };
+    assert.deepEqual([st.jira, st.git, st.gitKind, st.jiraOk], ['Jira 8.20', 'GitLab 19.2', 'gitlab', true]);
     const view = (await svc.call('settings.get')) as { checks: { jira: unknown; gitlab: unknown; models: unknown }; access: { models: string[] } };
     assert.ok(view.checks.jira && view.checks.gitlab && view.checks.models, 'the last results are kept for the screen');
     assert.deepEqual(view.access.models, ['mock-coder-strong']);

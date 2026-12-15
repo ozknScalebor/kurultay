@@ -15,7 +15,8 @@ export interface MrUser {
 export interface MergeRequestInfo {
   /** `${projectId}!${iid}` */
   id: string;
-  projectId: number;
+  /** GitLab: the project's number; Azure DevOps: the repository's id */
+  projectId: number | string;
   iid: number;
   /** group/project */
   project: string;
@@ -184,9 +185,9 @@ export class GitLabMrs {
     private readonly timeoutMs = 60_000,
   ) {
     const base = gitlabBase(cfg);
-    if (!base) throw new GitLabError('GitLab is not set up: its address is missing – enter the GitLab address in Settings › GitLab');
+    if (!base) throw new GitLabError('GitLab is not set up: its address is missing – enter the GitLab address in Settings › Git › GitLab');
     // the merge requests are read through GitLab's API: a user name and password (git over HTTPS) do not open it
-    if (!cfg.token) throw new GitLabError(`GitLab is not set up: the address is known (${base}) but the access token is missing – the merge requests are read through GitLab's API, which takes a personal access token with the scope api${cfg.username || cfg.password ? ' (the user name and password are for git only)' : ''}. Enter it in Settings › GitLab`);
+    if (!cfg.token) throw new GitLabError(`GitLab is not set up: the address is known (${base}) but the access token is missing – the merge requests are read through GitLab's API, which takes a personal access token with the scope api${cfg.username || cfg.password ? ' (the user name and password are for git only)' : ''}. Enter it in Settings › Git › GitLab`);
     this.base = base;
     this.api = `${base}/api/v4`;
   }
@@ -202,7 +203,7 @@ export class GitLabMrs {
     if (!r.ok) {
       const text = (await r.text().catch(() => '')).slice(0, 300);
       const what = path.split('?')[0];
-      if (r.status === 401) throw new GitLabError('GitLab did not accept the token (HTTP 401) – Settings › GitLab', 401);
+      if (r.status === 401) throw new GitLabError('GitLab did not accept the token (HTTP 401) – Settings › Git › GitLab', 401);
       if (r.status === 403) throw new GitLabError(`GitLab: the token may not do this (HTTP 403 for ${what}) – it needs the scope api`, 403);
       throw new GitLabError(`GitLab: HTTP ${r.status} for ${what}${text ? ` – ${text}` : ''}`, r.status);
     }
@@ -267,10 +268,10 @@ export class GitLabMrs {
    * showing the lines a comment stands on, without a clone. `headSha`: the change as it was at
    * that commit (an earlier version of the merge request); nothing when the server no longer has it.
    */
-  async diffs(projectId: number, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]> {
+  async diffs(projectId: number | string, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]> {
     type Raw = { old_path?: string; new_path?: string; diff?: string };
     const files = (list: Raw[] | undefined): MrFileDiff[] => (list ?? []).map((d) => ({ path: d.new_path ?? d.old_path ?? '', oldPath: d.old_path ?? d.new_path ?? '', diff: d.diff ?? '' }));
-    const mr = `/projects/${projectId}/merge_requests/${iid}`;
+    const mr = `/projects/${pid(projectId)}/merge_requests/${iid}`;
     if (headSha) {
       const versions = await this.pages<{ id: number; head_commit_sha?: string }>(`${mr}/versions`, signal);
       const v = versions.items.find((x) => x.head_commit_sha === headSha);
@@ -286,8 +287,8 @@ export class GitLabMrs {
   }
 
   /** Where a project is cloned from. */
-  async project(projectId: number, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }> {
-    const p = await this.get<{ path_with_namespace?: string; http_url_to_repo?: string; ssh_url_to_repo?: string }>(`/projects/${projectId}`, signal);
+  async project(projectId: number | string, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }> {
+    const p = await this.get<{ path_with_namespace?: string; http_url_to_repo?: string; ssh_url_to_repo?: string }>(`/projects/${pid(projectId)}`, signal);
     return { path: p.path_with_namespace ?? '', httpUrl: p.http_url_to_repo ?? '', sshUrl: p.ssh_url_to_repo ?? '' };
   }
 
@@ -315,9 +316,9 @@ export class GitLabMrs {
   }
 
   /** A comment on a line of the change. `oldLine` beside `line` for a line the change did not touch (a context line). */
-  async commentOnLine(projectId: number, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number }, signal?: AbortSignal): Promise<{ id: string }> {
+  async commentOnLine(projectId: number | string, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number }, signal?: AbortSignal): Promise<{ id: string }> {
     const position = { position_type: 'text', base_sha: c.refs.base_sha, start_sha: c.refs.start_sha, head_sha: c.refs.head_sha, new_path: c.path, old_path: c.oldPath, new_line: c.line, ...(c.oldLine !== undefined ? { old_line: c.oldLine } : {}) };
-    const r = await this.request(`/projects/${projectId}/merge_requests/${iid}/discussions`, { method: 'POST', body: { body: c.body, position }, signal });
+    const r = await this.request(`/projects/${pid(projectId)}/merge_requests/${iid}/discussions`, { method: 'POST', body: { body: c.body, position }, signal });
     return { id: String(((await r.json()) as { id?: string }).id ?? '') };
   }
 
@@ -331,6 +332,11 @@ export class GitLabMrs {
   async reply(projectId: number | string, iid: number, discussionId: string, body: string, signal?: AbortSignal): Promise<{ id: number }> {
     const r = await this.request(`/projects/${pid(projectId)}/merge_requests/${iid}/discussions/${encodeURIComponent(discussionId)}/notes`, { method: 'POST', body: { body }, signal });
     return { id: Number(((await r.json()) as { id?: number }).id ?? 0) };
+  }
+
+  /** The ref the head of a merge request is fetched by. */
+  headRef(iid: number): string {
+    return `refs/merge-requests/${iid}/head`;
   }
 
   /** Marks a discussion resolved. */

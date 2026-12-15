@@ -48,7 +48,7 @@ export function parseArgs(argv: string[]): Args {
 const HELP = `${color.bold('kurultay')} ${VERSION} — offline coding with ready-made agents on all your local LLMs
 
 The work is done by a bundled agent (OpenCode by default, or one more – see THIRD-PARTY-AGENTS.md). Kurultay connects it to your models through its own local gateway (one model
-at a time, the others as backups), keeps it off the internet, and does the Jira and GitLab work.
+at a time, the others as backups), keeps it off the internet, and does the Jira and git work (GitLab or Azure DevOps).
 
 Usage: kurultay                 the agent's own terminal interface (same as kurultay tui)
        kurultay <command> [options]
@@ -60,8 +60,8 @@ Commands:
   ask "<question>"     The agent reads the project and answers; nothing changes (--agent <name>)
   probe                Measure the models and save the capability profile (runs once; use this to re-measure)
                          --deep (thorough, slower), --quick (no benchmark), --minimal (4 requests per model), --model <name> (only this model)
-  jira                 Do the Jira issues assigned to you that mention @kurultay: clone/update the GitLab
-                         repository, a branch per issue, the agent does the work (it asks nothing), merge request,
+  jira                 Do the Jira issues assigned to you that mention @kurultay: clone/update the repository
+                         (GitLab or Azure DevOps), a branch per issue, the agent does the work (it asks nothing), merge request,
                          MR link as a Jira comment (--watch; --issue ABC-1; --dry-run; --agent <name>)
   jira startup         Start "kurultay jira --watch" when you log in (Windows Startup folder; --remove)
   eval <suite>         Measure quality: a task suite done by the agent, scored with hidden tests

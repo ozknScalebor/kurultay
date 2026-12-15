@@ -9,15 +9,16 @@ import { onlyComments } from './comment-only.js';
 import { looksLikeScratch } from './scratch.js';
 import { safeRelPath } from '../util/paths.js';
 import { createApp } from '../app.js';
-import { kurultayHome, loadConfig, type GitLabConfig, type JiraConfig } from '../config.js';
+import { activeGit, kurultayHome, loadConfig, type GitKind, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
 import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
 import { errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
-import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, openMergeRequest, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
-import { CiUnavailable, ciFixRequest, classifyJob, GitLabCi, RUNNING } from './gitlab-ci.js';
-import { GitLabMrs, type MrDiscussion } from './gitlab-mr.js';
+import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
+import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
+import { type MrDiscussion } from './gitlab-mr.js';
+import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
@@ -197,7 +198,10 @@ export class JiraWorker {
   private readonly statePath: string;
   private readonly logPath: string;
   readonly jira: JiraConfig;
+  /** the git server's settings: GitLab's, or Azure DevOps' (the one set up – see activeGit) */
   readonly gitlab: GitLabConfig;
+  /** which server that is */
+  readonly gitKind: GitKind;
   private readonly client: JiraClient;
 
   constructor(private readonly opts: JiraRunOptions) {
@@ -208,7 +212,8 @@ export class JiraWorker {
     const { config } = loadConfig(process.cwd(), opts.config);
     if (!config.jira?.url) throw new Error('no "jira" section in the configuration (url, username + password or token)');
     this.jira = config.jira;
-    const gl = config.gitlab ?? {};
+    const { kind, cfg: gl } = activeGit(config);
+    this.gitKind = kind;
     this.gitlab = opts.fromIssueOnly ? { ...gl, repo: undefined, targetBranch: undefined, branchPrefix: undefined } : gl;
     // without gitlab.repo or jira.repos every issue names its repository: @kurultay{repo: <url>}
     // a branch prefix git would refuse is reported at once, not on every issue
@@ -336,10 +341,11 @@ export class JiraWorker {
   private async followPipeline(key: string, st: IssueState, ci: CiFollow): Promise<Pick<IssueState, 'status' | 'mr' | 'error'> | undefined> {
     const stop = (s: Partial<IssueState> = {}) => this.save(key, { ...st, ...s, ci: undefined });
     const issueRef = { key } as JiraIssue;
-    const gl = new GitLabCi(ci.repo, this.gitlab, this.opts.fetch);
     const waited = Date.now() - Date.parse(ci.since);
+    let gl: CiApi;
     let p;
     try {
+      gl = ciApi(this.gitKind, ci.repo, this.gitlab, this.opts.fetch);
       p = await gl.pipelineFor(ci.sha);
     } catch (e) {
       if (!(e instanceof CiUnavailable)) throw e;
@@ -415,9 +421,9 @@ ${mine[0].excerpt.slice(-1500)}
   }
 
   /** The merge request API of a repository's server (the token is known). */
-  private mrApi(repo: string): { gl: GitLabMrs; project: string } {
-    const { base, path } = projectOf(repo, this.gitlab.url);
-    return { gl: new GitLabMrs({ ...this.gitlab, url: base }, this.opts.fetch), project: path };
+  private mrApi(repo: string): { gl: MrApi; project: string } {
+    const { base, path } = repoPathOf(this.gitKind, repo, this.gitlab.url);
+    return { gl: mrApi(this.gitKind, { ...this.gitlab, url: base }, this.opts.fetch), project: path };
   }
 
   /**
@@ -660,15 +666,16 @@ ${mine[0].excerpt.slice(-1500)}
       if (files.length) await tree.commit(`${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
-      const mr: MergeRequest | undefined = await openMergeRequest(tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch);
-      const link = mr?.url ?? `branch ${branch} (the server did not return a merge request link)`;
+      const mr: MergeRequest | undefined = await openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch);
+      const what = requestName(this.gitKind);
+      const link = mr?.url ?? `branch ${branch} (the server did not return a ${what} link)`;
       rmSync(this.progressPath(issue.key), { force: true });
-      this.log(`${mr?.existed ? 'merge request updated' : 'merge request opened'}: ${link}`, 'ok');
+      this.log(`${mr?.existed ? `${what} updated` : mr?.iid || this.gitKind === 'gitlab' ? `${what} opened` : `branch pushed – open the ${what}`}: ${link}`, 'ok');
       await this.comment(
         issue,
         cur,
         [
-          `Kurultay ${mr?.existed ? 'updated the merge request' : 'opened a merge request'}: ${mr?.url ? `[${mr.url}|${mr.url}]` : link}`,
+          mr?.iid || this.gitKind === 'gitlab' ? `Kurultay ${mr?.existed ? `updated the ${what}` : `opened a ${what}`}: ${mr?.url ? `[${mr.url}|${mr.url}]` : link}` : `Kurultay pushed the branch; open the ${what} here: [${mr?.url}|${mr?.url}]`,
           ...(asked ? [`Done on request: ${asked.map((r) => firstLine(r)).join(' · ').slice(0, 400)}`] : []),
           `Branch: {{${branch}}} → {{${target}}}`,
           `Build/tests: ${verify} · status: ${report.status}`,

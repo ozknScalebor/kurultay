@@ -380,6 +380,12 @@ export interface KurultayConfig {
   jira?: JiraConfig;
   /** GitLab access for the Jira work: clone, push, merge request */
   gitlab?: GitLabConfig;
+  /**
+   * Azure DevOps (Server 2022 and later, or Services) in place of GitLab: the same settings – url is
+   * the collection address (https://server/tfs/DefaultCollection), token a personal access token.
+   * The one with a token is used (GitLab when both have one); see activeGit.
+   */
+  azure?: GitLabConfig;
   /** merge request reviews (desktop: Review) */
   review?: ReviewConfig;
   /** where per-project state lives (relative to project root) */
@@ -743,7 +749,7 @@ export function loadConfig(projectRoot: string, explicit?: string, opts: { ownFo
   // settings.json under everything: the config files win over it
   const settings = readSettings();
   if (settings) raw = deepMerge(settings, raw as Record<string, unknown>);
-  const config = parseConfig(raw);
+  const config = withEnvTokens(parseConfig(raw));
   // the state folder as a whole path; what an earlier version kept in the project moves there once
   config.stateDir = projectStateDir(projectRoot, config.stateDir, [config.gitlab?.workDir, opts.ownFolder ? projectRoot : undefined]);
   if (!inside(config.stateDir, projectRoot)) adoptLegacyState(projectRoot, config.stateDir);
@@ -826,6 +832,36 @@ export function normalizeRawConfig(raw: unknown): unknown {
   r.models = overrides;
   return r;
 }
+
+/** GITLAB_TOKEN and AZURE_TOKEN stand for the token of their section when it has none (the section is made for it when there is none). */
+export function withEnvTokens<T extends Pick<KurultayConfig, 'gitlab' | 'azure'>>(config: T, env: NodeJS.ProcessEnv = process.env): T {
+  for (const [k, v] of [['gitlab', env.GITLAB_TOKEN], ['azure', env.AZURE_TOKEN]] as const) {
+    if (!v?.trim() || config[k]?.token) continue;
+    config[k] = { ...(config[k] ?? {}), token: v.trim() };
+  }
+  return config;
+}
+
+export type GitKind = 'gitlab' | 'azure';
+
+/**
+ * The git server the work uses – its kind and settings: the one whose token is set (GitLab when
+ * both are; Settings lets only one be set up). Neither: GitLab, as before Azure DevOps came.
+ */
+export function activeGit(config: Pick<KurultayConfig, 'gitlab' | 'azure'>): { kind: GitKind; cfg: GitLabConfig } {
+  const azure = config.azure?.token ? true : !config.gitlab?.token && !gitConfigured(config.gitlab) && gitConfigured(config.azure);
+  if (!azure || config.gitlab?.token) return { kind: 'gitlab', cfg: config.gitlab ?? {} };
+  // how the work goes (follow the pipeline and the comments, the clone folder) is set once, in the Git
+  // tab, for whichever server is used: Azure takes those of the gitlab section it does not set itself
+  const shared: GitLabConfig = {};
+  for (const k of GIT_WORK_KEYS) if (config.gitlab?.[k] !== undefined) (shared as Record<string, unknown>)[k] = config.gitlab[k];
+  return { kind: 'azure', cfg: { ...shared, ...(config.azure ?? {}) } };
+}
+
+/** the settings of the git work itself – not of a server – shared by GitLab and Azure DevOps */
+const GIT_WORK_KEYS = ['followPipeline', 'pipelineFixRounds', 'pipelineWaitMinutes', 'followMrComments', 'workDir', 'branchPrefix'] as const;
+
+const gitConfigured = (g?: GitLabConfig) => !!(g?.url?.trim() || g?.repo?.trim() || g?.token);
 
 export function parseConfig(raw: unknown): KurultayConfig {
   // a copy of the defaults: a section the file leaves out must not be the shared default object

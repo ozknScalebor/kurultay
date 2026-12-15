@@ -7,9 +7,9 @@ import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
-import { adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
+import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, projectOf } from '../integrations/gitlab.js';
-import { gitlabBase } from '../integrations/gitlab-mr.js';
+import { serverOf } from '../integrations/git-host.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, ModelsDownError, projectFolder, type IssueRunContext, type IssueRunReport } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
@@ -22,7 +22,7 @@ import { Router, type ModelHandle } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
-import { currentRow, modelRole, modelRows, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
+import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { LocalReviews, type LocalScope } from './local-review.js';
@@ -42,7 +42,7 @@ import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
-import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
+import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -392,10 +392,11 @@ function isInside(p: string, dir: string): boolean {
   return r === '' || (!!r && !r.startsWith('..') && !isAbsolute(r));
 }
 
-/** GitLab's credentials from the settings, for a remote on its host over HTTPS. */
+/** The git server's credentials from the settings (GitLab's or Azure DevOps'), for a remote on its host over HTTPS. */
 function gitlabSecret(cfg: KurultayConfig, url: string): GitSecret | undefined {
-  const g = cfg.gitlab;
-  if (!g?.url || remoteKind(url) !== 'https' || remoteHost(g.url) !== remoteHost(url)) return undefined;
+  const { kind, cfg: g } = activeGit(cfg);
+  const server = serverOf(kind, g);
+  if (!server || remoteKind(url) !== 'https' || remoteHost(server) !== remoteHost(url)) return undefined;
   const pass = g.password ?? g.token;
   return pass ? { user: g.username ?? (g.token ? 'oauth2' : undefined), pass } : undefined;
 }
@@ -568,6 +569,8 @@ export class DesktopService extends EventEmitter {
         return this.runCheck('jira');
       case 'test.gitlab':
         return this.runCheck('gitlab');
+      case 'test.azure':
+        return this.runCheck('azure');
       case 'agents.list':
         return this.agentsList();
       case 'agents.check':
@@ -637,6 +640,8 @@ export class DesktopService extends EventEmitter {
         return this.clearDiffComments(s('id'));
       case 'git.status':
         return gitStatus(this.gitRoot(s('project')));
+      case 'git.diff':
+        return gitFileDiff(this.gitRoot(s('project')), s('path'));
       case 'git.stage':
         return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false));
       case 'git.commit':
@@ -869,11 +874,11 @@ export class DesktopService extends EventEmitter {
   private savedPeaks: Record<string, number> = {};
   private peaksTimer?: ReturnType<typeof setTimeout>;
 
-  private checks(): { jira?: CheckResult; gitlab?: CheckResult; models?: { at: string; rows: ModelRow[] }; peaks?: Record<string, number> } {
+  private checks(): { jira?: CheckResult; gitlab?: CheckResult; azure?: CheckResult; models?: { at: string; rows: ModelRow[] }; peaks?: Record<string, number> } {
     return readJson(checksFile()) ?? {};
   }
 
-  private saveCheck(kind: 'jira' | 'gitlab' | 'models', r: unknown): void {
+  private saveCheck(kind: 'jira' | 'gitlab' | 'azure' | 'models', r: unknown): void {
     writeJson(checksFile(), { ...this.checks(), [kind]: r });
   }
 
@@ -894,14 +899,17 @@ export class DesktopService extends EventEmitter {
     let configured: string[] = [];
     let jira = false;
     let cfg: KurultayConfig | undefined;
+    let gitKind: GitKind = 'gitlab';
     try {
       cfg = this.userConfig();
       configured = cfg.endpoints.filter((e) => !e.disabled).flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`));
       jira = !!cfg.jira?.url;
+      gitKind = activeGit(cfg).kind;
     } catch {
       /* not configured yet */
     }
     const c = this.checks();
+    const git = c[gitKind];
     const jiraModel = this.jiraModel();
     const models = configured.map((key) => {
       const r = currentRow(key, rows, c.models);
@@ -915,7 +923,7 @@ export class DesktopService extends EventEmitter {
       const error = seen ? seen.error : known && !known.reachable ? known.error : undefined;
       return { name: short(key), key, role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
-    return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitlab: c.gitlab?.version, gitlabOk: c.gitlab ? !c.gitlab.rows.some((r) => r.st === 'fail') : undefined };
+    return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: git?.version, gitOk: git ? !git.rows.some((r) => r.st === 'fail') : undefined };
   }
 
   private saveSettings(p: Record<string, unknown>) {
@@ -927,7 +935,7 @@ export class DesktopService extends EventEmitter {
     return r;
   }
 
-  private async runCheck(kind: 'jira' | 'gitlab'): Promise<CheckResult> {
+  private async runCheck(kind: 'jira' | 'gitlab' | 'azure'): Promise<CheckResult> {
     // the screen's test is of the GitLab address and the token: a repository is named by each Jira issue
     let cfg: KurultayConfig | undefined;
     let error: string | undefined;
@@ -936,7 +944,7 @@ export class DesktopService extends EventEmitter {
     } catch (e) {
       error = errorMessage(e);
     }
-    const r: CheckResult = cfg ? (kind === 'jira' ? await testJira(cfg.jira, { fetch: this.opts.fetch }) : await testGitLab(addressOnly(cfg.gitlab), { fetch: this.opts.fetch })) : { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Settings', detail: error ?? 'not configured' }] };
+    const r: CheckResult = cfg ? (kind === 'jira' ? await testJira(cfg.jira, { fetch: this.opts.fetch }) : kind === 'azure' ? await testAzure(addressOnly(cfg.azure, 'azure'), { fetch: this.opts.fetch }) : await testGitLab(addressOnly(cfg.gitlab), { fetch: this.opts.fetch })) : { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Settings', detail: error ?? 'not configured' }] };
     this.saveCheck(kind, r);
     this.changed('status');
     return r;
@@ -1577,7 +1585,7 @@ export class DesktopService extends EventEmitter {
       const branch = (await gitBranches(root).catch(() => ({ current: undefined }))).current;
       let target: string | undefined;
       try {
-        target = this.userConfig().gitlab?.targetBranch;
+        target = activeGit(this.userConfig()).cfg.targetBranch;
       } catch {
         target = undefined;
       }
@@ -2575,7 +2583,7 @@ export class DesktopService extends EventEmitter {
         take: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'waiting' && Object.assign(g, { state: 'in-use', at: new Date().toISOString() }))),
         done: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'in-use' && Object.assign(g, { state: 'done', at: new Date().toISOString() }))),
       },
-      // the repository and target branch come from the issue; Settings › GitLab is only for the connection test
+      // the repository and target branch come from the issue; Settings › Git › GitLab is only for the connection test
       fromIssueOnly: true,
       issue: key,
       // the work itself is done by the bundled agent, unattended (the worker keeps the branch, commit, push, merge request)
@@ -3084,7 +3092,7 @@ export class DesktopService extends EventEmitter {
       await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
       if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
     };
-    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, gitlabBase(cfg.gitlab ?? {}) ? run('test.gitlab') : undefined, models(), update]);
+    await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, serverOf(activeGit(cfg).kind, activeGit(cfg).cfg) ? run(`test.${activeGit(cfg).kind}`) : undefined, models(), update]);
   }
 
   /** ends the wait of the start-up checks when the app closes */
@@ -3113,7 +3121,7 @@ export class DesktopService extends EventEmitter {
     const cfg = this.userConfig();
     const issue = this.jiraIssues.find((i) => i.key === key);
     const url = issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
-    return url ? { url, paths: issueWorkPaths(url, key, cfg.gitlab ?? {}) } : undefined;
+    return url ? { url, paths: issueWorkPaths(url, key, activeGit(cfg).cfg) } : undefined;
   }
 
   private async jiraClean(key: string) {
@@ -3122,7 +3130,7 @@ export class DesktopService extends EventEmitter {
     if (!this.jiraIssues.some((i) => i.key === key)) await this.jiraList(true);
     const copy = this.issueCopy(key);
     if (!copy) throw new Error(`no repository is known for ${key}`);
-    const r = await cleanIssueWork(copy.url, key, this.userConfig().gitlab ?? {});
+    const r = await cleanIssueWork(copy.url, key, activeGit(this.userConfig()).cfg);
     // the issue starts again from the start (Run): its branch name, merge request and the
     // comments already read are kept; its old work log goes
     const file = join(kurultayHome(), 'jira-state.json');
@@ -3175,7 +3183,7 @@ export class DesktopService extends EventEmitter {
       running: !!live,
       // the repository's local copy for this issue (Clean deletes it)
       local: (() => {
-        const p = repo ? issueWorkPaths(repo, key, cfg.gitlab ?? {}) : undefined;
+        const p = repo ? issueWorkPaths(repo, key, activeGit(cfg).cfg) : undefined;
         if (!p) return undefined;
         const project = projectFolder(repo!);
         const has = (f: string) => (existsSync(f) ? f : undefined);
@@ -3274,10 +3282,10 @@ function repoName(url: string | undefined): string | undefined {
   }
 }
 
-/** The GitLab access the connection test uses: the address (gitlab.url, else the server of gitlab.repo) and the token – no repository. */
-export function addressOnly(gitlab: GitLabConfig | undefined): GitLabConfig {
+/** The access the connection test uses: the server's address (its url, else the server of its repo) and the token – no repository. */
+export function addressOnly(gitlab: GitLabConfig | undefined, kind: GitKind = 'gitlab'): GitLabConfig {
   const rest: GitLabConfig = { ...(gitlab ?? {}) };
-  const url = gitlabBase(rest);
+  const url = serverOf(kind, rest);
   delete rest.repo;
   delete rest.targetBranch;
   return url ? { ...rest, url } : rest;

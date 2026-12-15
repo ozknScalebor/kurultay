@@ -535,12 +535,12 @@ function modelInfo(status) {
  * the app's own (renderer/brand). A click opens its settings.
  */
 function serviceMark(k, name, ok) {
-  const what = k === 'jira' ? 'Jira' : 'GitLab';
+  const what = k === 'jira' ? 'Jira' : k === 'azure' ? 'Azure DevOps' : 'GitLab';
   const state = !name ? 'off' : ok === true ? 'on' : ok === false ? 'bad' : 'untested';
   const said = { off: 'not set up – click to set it up', on: 'connected', bad: 'the last connection test failed – Settings', untested: 'not tested yet – Settings' }[state];
   const label = `${name && name !== what ? name : what} · ${said}`;
-  return h('a', { class: `svcmark ${k}`, href: `#/settings/${k}`, 'data-service': k, 'data-state': state, title: label, 'aria-label': label },
-    h('img', { src: `brand/${k}.svg`, alt: '', draggable: 'false' }));
+  return h('a', { class: `svcmark ${k}`, href: `#/settings/${k === 'jira' ? 'jira' : 'git'}`, 'data-service': k, 'data-state': state, title: label, 'aria-label': label },
+    h('img', { src: `brand/${k}.${k === 'azure' ? 'png' : 'svg'}`, alt: '', draggable: 'false' }));
 }
 
 /** Home: the work in its groups, the search on top when it is open. */
@@ -702,7 +702,7 @@ function renderSide() {
       : h('div', { class: 'note' }, 'No skills yet – + writes one.'));
   } else {
     head = panelHead('Settings');
-    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['agents', 'Agents'], ['jira', 'Jira'], ['gitlab', 'GitLab'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
+    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['agents', 'Agents'], ['jira', 'Jira'], ['git', 'Git'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
   }
   const status = S.status ?? { models: [] };
   // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
@@ -722,7 +722,7 @@ function renderSide() {
       h('div', { class: 'foot' },
         h('a', { class: `ri${p === 'settings' ? ' on' : ''}`, href: '#/settings', title: 'Settings', 'aria-label': 'Settings', 'aria-current': p === 'settings' ? 'page' : undefined }, icon('settings')),
         h('span', { class: 'grow' }),
-        ...[['jira', status.jira, status.jiraOk], ['gitlab', status.gitlab, status.gitlabOk]].map(([k, name, ok]) => serviceMark(k, name, ok))),
+        ...[['jira', status.jira, status.jiraOk], [status.gitKind === 'azure' ? 'azure' : 'gitlab', status.git, status.gitOk]].map(([k, name, ok]) => serviceMark(k, name, ok))),
     ),
   );
   if (keep) {
@@ -1226,7 +1226,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const modelBtn = h('button', { class: 'btn small modelbtn', 'aria-label': 'Model', title: 'The model of this session', onclick: () => pickModel() });
   /** Auto names the model it takes now: the first one that answers and does not work for Jira */
   const autoModel = () => (S.status?.models ?? []).find((m) => m.ok !== false && !m.jira)?.name;
-  const showChoice = () => set(modelBtn, h('i', { class: 'mdot' }), chosen ? chosen : autoModel() ? `Auto · ${autoModel()}` : 'Auto');
+  const showChoice = () => set(modelBtn, h('i', { class: 'mdot' }), h('span', {}, chosen ? chosen : autoModel() ? `Auto · ${autoModel()}` : 'Auto'));
   showChoice();
   // the agent of the session: Settings › Agents › Sessions for a new one; changed here from the next task on
   let agentChosen = '';
@@ -1624,13 +1624,18 @@ function sessionScreen(id, projectArg, opts = {}) {
    * comment on it; the comments stay under their lines and go to the agent as one message
    * (Send … to the agent) – the next turn while it works.
    */
-  async function showDiff() {
-    const [{ diff, live: sofar }, s0] = await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
+  /**
+   * The changes in a window of their own: the session's last task's (comments on their lines go to the
+   * agent), or – `given` – another diff to read only (a file of the Git panel against the last commit).
+   * `focus`: the file shown first.
+   */
+  async function showDiff(focus, given) {
+    const [{ diff, live: sofar }, s0] = given ? [{ diff: given.diff, live: false }, { turns: [], diffComments: [] }] : await Promise.all([call('sessions.diff', { id }), call('sessions.get', { id })]);
     const files = parseDiff(diff);
     const turn = s0.turns.find((t) => t.id === s0.diffTurn);
     const gone = !sofar && !!turn && (turn.result?.discarded || !turn.result?.applied);
-    // while the agent works: what it changed so far, to read – comments when its turn is done
-    const still = gone || !!sofar;
+    // while the agent works: what it changed so far, to read – comments when its turn is done; a given diff is to read
+    const still = !!given || gone || !!sofar;
     let comments = s0.diffComments ?? [];
     let editing = null; // { path, line, side, code, draft }
     const key = (c) => `${c.path}\u0000${c.side}\u0000${c.line}`;
@@ -1697,6 +1702,7 @@ function sessionScreen(id, projectArg, opts = {}) {
           f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.'));
       body.scrollTop = top;
       const files1 = new Set(comments.map((c) => c.path)).size;
+      if (given) return void set(foot, h('span', { class: 'muted' }, given.note ?? ''));
       set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : still ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
         h('span', { class: 'grow' }),
         n ? h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, async () => { await call('sessions.diffComments.clear', { id }); comments = []; paint(); }) }, 'Clear comments') : null,
@@ -1708,12 +1714,19 @@ function sessionScreen(id, projectArg, opts = {}) {
         }) }, n ? `Send ${plural(n, 'comment')} to the agent` : 'Send to the agent'));
     }
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
-      h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': 'Changes' },
-        h('header', {}, h('b', {}, 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), h('button', { class: 'btn small', onclick: close }, 'Close')),
+      h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': given?.title ?? 'Changes' },
+        h('header', {}, h('b', {}, given?.title ?? 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), h('button', { class: 'btn small', onclick: close }, 'Close')),
         h('div', { class: 'dvbody' }, files.length > 1 ? nav : null, body), foot));
     paint();
     document.addEventListener('keydown', esc, true);
     document.body.append(back);
+    if (focus) [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === focus)?.scrollIntoView({ block: 'start' });
+  }
+
+  /** A file of the Git panel against the last commit, to read. */
+  async function gitFileDiff(f) {
+    const { diff } = await call('git.diff', { project: data.project, path: f.path });
+    await showDiff(f.path, { diff, title: f.path, note: f.untracked ? 'A new file, not added to git yet.' : f.staged && f.unstaged ? 'Against the last commit: what is staged and what is not, together.' : 'Against the last commit.' });
   }
 
   /** The Session card on the right: the context, the project, the todo list, the changes, the skills, the log. */
@@ -1745,7 +1758,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         p?.branch ? h('div', { class: 'mono sval' }, p.branch) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('span', { title: f.path }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff() }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
       last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null));
@@ -1844,7 +1857,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const fileRow = (f) => h('label', { class: 'gfile', title: f.from ? `${f.from} → ${f.path}` : f.path, 'data-path': f.path },
       h('input', { type: 'checkbox', checked: f.staged && !f.unstaged ? true : undefined, disabled: busy || f.conflict ? true : undefined, 'aria-label': `Stage ${f.path}`, onchange: (e) => gitAct(e.currentTarget, 'git.stage', { paths: [f.path], on: e.currentTarget.checked }) }),
       h('span', { class: `st ${ST(f) === '?' ? 'Q' : ST(f)}` }, ST(f)),
-      h('span', { class: 'p' }, f.path),
+      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitFileDiff(f)); } }, f.path),
       f.binary ? h('span', { class: 'dim' }, 'bin') : f.added !== undefined ? h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)) : f.untracked ? h('span', { class: 'dim' }, 'new') : null);
     const credBox = G.creds ? (() => {
       const user = G.creds.kind === 'ssh' ? null : h('input', { class: 'inp', type: 'text', value: G.creds.user ?? '', 'aria-label': 'Git user name', placeholder: 'user name', autocomplete: 'off' });
@@ -2268,7 +2281,12 @@ function reviewsInScope(scope = reviewFilter.get().scope) {
   return (S.reviews?.items ?? []).filter((m) => (scope === 'forme' ? m.forMe : scope === 'mine' ? m.mine : true));
 }
 
-/** What the Review panel shows: GitLab's merge requests, or the projects open here (a local review). */
+/** The git server in use, by its name: GitLab or Azure DevOps (Settings › Git). */
+const gitName = () => (S.status?.gitKind === 'azure' ? 'Azure DevOps' : 'GitLab');
+/** what a request is called there */
+const requestWord = () => (S.status?.gitKind === 'azure' ? 'pull request' : 'merge request');
+
+/** What the Review panel shows: the git server's merge (pull) requests, or the projects open here (a local review). */
 function reviewSource(r) {
   const f = reviewFilter.get();
   const pick = (v) => {
@@ -2283,8 +2301,8 @@ function reviewSource(r) {
   const tab = (v, label, title) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(f.source === v), title, onclick: () => pick(v) }, label);
   void r;
   return h('div', { class: 'rvsource', role: 'tablist', 'aria-label': 'What to review' },
-    tab('gitlab', 'GitLab', 'The open merge requests of your GitLab'),
-    tab('local', 'Local', 'The projects open here: what is not committed, or a branch against another – nothing goes to GitLab'));
+    tab('gitlab', 'Git', `The open ${requestWord()}s of your ${gitName()}`),
+    tab('local', 'Local', 'The projects open here: what is not committed, or a branch against another – nothing goes to the git server'));
 }
 
 /** The Review panel: GitLab or Local on top; GitLab's merge requests in their groups with a filter, or the projects open here. */
@@ -2298,7 +2316,7 @@ function localPanel(r) {
   if (!list) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'Reading the projects …'));
   const on = r.name === 'review' && r.arg.startsWith('local/') ? r.arg.slice(6) : '';
   return h('div', { class: 'scroll', 'aria-label': 'Projects to review' },
-    h('div', { class: 'sub' }, `${plural(list.length, 'project')} · reviewed here, nothing goes to GitLab`),
+    h('div', { class: 'sub' }, `${plural(list.length, 'project')} · reviewed here, nothing goes to the git server`),
     list.map((p) => {
       const rv = p.review;
       const st = p.running ? 'running' : rv?.status === 'done' ? (rv.open ? 'waiting' : 'done') : rv?.status === 'failed' ? 'failed' : 'waiting';
@@ -2315,7 +2333,7 @@ function gitlabPanel(r) {
   const data = S.reviews;
   if (!data) return h('div', { class: 'scroll' }, h('div', { class: 'note' }, 'Reading the merge requests …'));
   // what is missing is said (the address, the token, or settings that cannot be read) – not one text for all of them
-  if (!data.configured) return h('div', { class: 'scroll' }, h('div', { class: 'note', 'data-review-setup': '' }, data.error || 'GitLab is not set up: its address and an access token with the scope api are needed', ' – ', h('a', { href: '#/settings/gitlab' }, 'open Settings › GitLab')));
+  if (!data.configured) return h('div', { class: 'scroll' }, h('div', { class: 'note', 'data-review-setup': '' }, data.error || 'Git is not set up: the address of GitLab or Azure DevOps and an access token are needed', ' – ', h('a', { href: '#/settings/git' }, 'open Settings › Git')));
   const f = reviewFilter.get();
   // two lists, the project first: the projects that have open merge requests (each with how many it
   // has, of the kind chosen below), then the kind. Both only filter what is shown here: they never
@@ -2394,7 +2412,7 @@ function reviewScreen(id) {
     const el = h('main', { class: 'screen' },
       h('header', { class: 'topbar' }, h('h1', {}, 'Review – local')),
       h('div', { class: 'page' },
-        h('p', { class: 'lead' }, 'A review of a project open here, on this computer – nothing goes to GitLab. Choose a project on the left: the models read what is not committed yet, or the branch against another one, in the project – with the review skills of its language – and write their findings under the lines of the change.'),
+        h('p', { class: 'lead' }, 'A review of a project open here, on this computer – nothing goes to the git server. Choose a project on the left: the models read what is not committed yet, or the branch against another one, in the project – with the review skills of its language – and write their findings under the lines of the change.'),
         h('p', { class: 'lead' }, 'A finding with a fix is applied to its file with Apply (or all of them with Apply all), and Discard puts the files back. A finding without a fix goes to the agent of a session of the project with Fix with the agent.')));
     return { el, refresh: (topic) => (topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined) };
   }
@@ -2403,13 +2421,13 @@ function reviewScreen(id) {
     const el = h('main', { class: 'screen' },
       h('header', { class: 'topbar' }, h('h1', {}, 'Review')),
       h('div', { class: 'page' },
-        h('p', { class: 'lead' }, 'The open merge requests of your GitLab. Choose one on the left: you see what was said on it, and Review lets the models read the change – in the project, with the review skills of its language – and write their findings line by line. A review you start here is a draft you can edit before you publish it; Add to queue reviews it when its turn comes and publishes at once.'),
+        h('p', { class: 'lead' }, `The open ${requestWord()}s of your ${gitName()}. Choose one on the left: you see what was said on it, and Review lets the models read the change – in the project, with the review skills of its language – and write their findings line by line. A review you start here is a draft you can edit before you publish it; Add to queue reviews it when its turn comes and publishes at once.`),
         counts,
         h('p', { class: 'lead' }, 'The rules of a review are skills with the tag review (Skills): give them languages: [cpp] and standard: ">=17" to use them for that language and standard only. Kurultay brings general, C, C++ and Java rules of its own; a skill of yours with the same name takes the place of one of them.')));
     const fill = () => {
       const items = S.reviews?.items ?? [];
       set(counts, S.reviews?.configured === false
-        ? h('span', { class: 'chip' }, 'GitLab is not set up – ', h('a', { href: '#/settings/gitlab' }, 'Settings › GitLab'))
+        ? h('span', { class: 'chip' }, 'Git is not set up – ', h('a', { href: '#/settings/git' }, 'Settings › Git'))
         : REVIEW_GROUPS.map(([g, label]) => h('span', { class: 'chip', 'data-count': g }, `${label}: ${items.filter((m) => m.group === g).length}`)));
     };
     fill();
@@ -2447,7 +2465,7 @@ function reviewScreen(id) {
     const queued = (S.queue?.items ?? []).find((i) => i.review === id);
     const testing = testingNow();
     set(actions,
-      mr.webUrl ? h('button', { class: 'btn small', onclick: () => api.openExternal(mr.webUrl) }, 'Open in GitLab') : null,
+      mr.webUrl ? h('button', { class: 'btn small', onclick: () => api.openExternal(mr.webUrl) }, `Open in ${gitName()}`) : null,
       running
         ? h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('reviews.stop', { id })) }, 'Stop')
         : [
@@ -2535,7 +2553,7 @@ function reviewScreen(id) {
         h('div', { class: 'rvfhead' },
           (() => {
             const where = d.path ? `${d.path}${d.line ? `:${d.line}` : d.oldLine ? `:${d.oldLine} (old)` : ''}` : 'General';
-            return d.url ? h('a', { class: 'mono rvloc', href: d.url, title: 'Open this comment in GitLab' }, where) : h('span', { class: 'mono rvloc' }, where);
+            return d.url ? h('a', { class: 'mono rvloc', href: d.url, title: `Open this comment in ${gitName()}` }, where) : h('span', { class: 'mono rvloc' }, where);
           })(),
           h('span', { class: 'grow' }),
           d.kurultay ? h('span', { class: 'chip', title: 'written by a Kurultay review' }, 'Kurultay') : null,
@@ -2791,7 +2809,7 @@ function jiraScreen() {
     refreshBtn.disabled = !j.configured;
     set(chips, 
       j.configured ? h('span', { class: 'chip' }, h('i', { style: `background:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
-      status.gitlab ? h('span', { class: 'chip' }, h('i', { style: `background:${status.gitlabOk === false ? 'var(--red)' : 'var(--green)'}` }), status.gitlab) : null,
+      status.git ? h('span', { class: 'chip' }, h('i', { style: `background:${status.gitOk === false ? 'var(--red)' : 'var(--green)'}` }), status.git) : null,
       j.fetchedAt ? h('span', { class: 'chip' }, `read ${relTime(j.fetchedAt)}`) : null,
     );
     set(tabs, ...groups.map(([label, sts]) => h('button', { role: 'tab', 'aria-selected': String(filter === label), onclick: () => { filter = label; void refresh(); } }, label, ' ', h('span', { style: 'opacity:.75' }, String(sts ? j.issues.filter((i) => sts.includes(i.state)).length : j.issues.length)))));
@@ -3062,6 +3080,8 @@ const ACCESS_HELP = {
   jiraUser: { help: 'Needed for Jira Cloud (your e-mail) or for a password login instead of a token.', values: 'An e-mail address or user name. Empty with a personal access token.', file: 'config.json: jira.username' },
   jiraMention: { help: 'The word that hands an issue to Kurultay: issues assigned to you whose description contains it are done. A comment with it asks for more on the same issue.', values: 'Any word, e.g. @kurultay (the default). Type it as plain text in Jira – not with the user picker.', file: 'config.json: jira.mention' },
   gitUrl: { help: 'The address of your GitLab server. The review reads its merge requests, "Test GitLab" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://gitlab.company.local, or https://server/gitlab when GitLab runs under a path.', file: 'config.json: gitlab.url' },
+  azureUrl: { help: 'The address of your Azure DevOps collection. The review reads the active pull requests of its projects, "Test Azure DevOps" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://server/tfs/DefaultCollection (Azure DevOps Server 2022 and later), or https://dev.azure.com/organization.', file: 'config.json: azure.url' },
+  azureToken: { help: 'Used to clone and push, to open the pull request, to follow its build and its comments. Setting it makes Azure DevOps the git server Kurultay uses.', values: 'A personal access token with Code (read & write); Build (read) to follow the builds. The environment variable AZURE_TOKEN takes its place.', file: 'config.json: azure.token' },
   gitToken: { help: 'Used to clone and push, to open the merge request and to follow its pipeline.', values: 'A GitLab personal or project access token with scope api (read_api is enough to follow pipelines). Empty: git with your own login, merge requests through push options, no pipeline following.', file: 'config.json: gitlab.token' },
 };
 
@@ -3273,16 +3293,19 @@ function agentCore() {
 }
 
 function settingsScreen(tabArg) {
-  let tab = ['models', 'agents', 'jira', 'gitlab', 'editor', 'general'].includes(tabArg) ? tabArg : 'models';
+  // the GitLab tab of an earlier version is the Git tab now
+  if (tabArg === 'gitlab' || tabArg === 'azure') tabArg = 'git';
+  let tab = ['models', 'agents', 'jira', 'git', 'editor', 'general'].includes(tabArg) ? tabArg : 'models';
   let view;
-  const TAB_NAMES = { models: 'Models', agents: 'Agents', jira: 'Jira', gitlab: 'GitLab', editor: 'Editor', general: 'General' };
+  const TAB_NAMES = { models: 'Models', agents: 'Agents', jira: 'Jira', git: 'Git', editor: 'Editor', general: 'General' };
   const titleEl = h('h1', {}, 'Settings');
   const banner = h('div');
   const panes = {};
-  const saveBtn = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, () => save(true)) }, 'Save');
+  const saveBtn = h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, () => save(true)) }, 'Save');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json')), saveBtn),
-    banner, h('div', { class: 'panes' })));
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json'))),
+    // Save under the settings, at the right – as on the Skills screen
+    banner, h('div', { class: 'panes' }), h('div', { class: 'savefoot' }, saveBtn)));
   const paneHost = el.querySelector('.panes');
 
   const f = (label, input, help) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, h('span', {}, label), help ? info(label, ACCESS_HELP[help]) : null), input);
@@ -3399,12 +3422,37 @@ function settingsScreen(tabArg) {
   const jMention = inp({ placeholder: '@kurultay' });
   const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
   panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Mention word', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
-  // --- gitlab
+  // --- git: GitLab or Azure DevOps – the one with a token is the server used, the other cannot be set up meanwhile
   const gUrl = inp({ placeholder: 'https://gitlab.company.local' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
   const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
-  panes.gitlab = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
-    h('div', { class: 'card grid-form' }, f('GitLab address', gUrl, 'gitUrl'), f('Access token (scope api)', gToken, 'gitToken')), gitTest.el, tabFields.gitlab);
+  const aUrl = inp({ placeholder: 'https://server/tfs/DefaultCollection' });
+  const aToken = inp({ type: 'password', placeholder: 'personal access token (Code: read & write)' });
+  const azureTest = testPanel('Test Azure DevOps', async () => { await save(false); return call('test.azure'); });
+  const envTokens = { gitlab: false, azure: false };
+  let gitSub = 'gitlab';
+  const SUBS = { gitlab: 'GitLab', azure: 'Azure DevOps' };
+  const subPanes = {
+    gitlab: h('div', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('GitLab address', gUrl, 'gitUrl'), f('Access token (scope api)', gToken, 'gitToken')), gitTest.el),
+    azure: h('div', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Collection address', aUrl, 'azureUrl'), f('Personal access token', aToken, 'azureToken')), azureTest.el),
+  };
+  const subTabs = h('div', { class: 'seg gitsubs', role: 'tablist', 'aria-label': 'Git server' });
+  const subNote = h('div', { class: 'note gitnote' });
+  const subHost = h('div');
+  /** which server has a token (typed here, or given by GITLAB_TOKEN / AZURE_TOKEN): that one is used and the other is closed */
+  const holder = () => (gToken.value.trim() || envTokens.gitlab ? 'gitlab' : aToken.value.trim() || envTokens.azure ? 'azure' : undefined);
+  function paintGit() {
+    const owner = holder();
+    if (owner) gitSub = owner;
+    set(subTabs, ...Object.entries(SUBS).map(([k, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(gitSub === k), 'aria-pressed': String(gitSub === k), disabled: owner && owner !== k ? true : undefined, title: owner && owner !== k ? `${SUBS[owner]} is in use – remove its token to set up ${label}` : `Use ${label}`, onclick: () => { gitSub = k; paintGit(); } }, label)));
+    const other = owner && owner === 'gitlab' ? 'azure' : 'gitlab';
+    set(subNote, owner
+      ? `${SUBS[owner]} is the git server Kurultay uses${envTokens[owner] ? ` – its token comes from ${owner === 'gitlab' ? 'GITLAB_TOKEN' : 'AZURE_TOKEN'}` : ''}. ${SUBS[other]} cannot be set up while it has a token.`
+      : 'Set up GitLab or Azure DevOps: the one you give a token is the git server Kurultay uses.');
+    set(subHost, subPanes[gitSub]);
+  }
+  for (const t of [gToken, aToken]) t.addEventListener('input', () => paintGit());
+  panes.git = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, subTabs, subNote), subHost, tabFields.gitlab);
   // --- general
   let theme = 'dark';
   const search = h('input', { class: 'inp', type: 'search', placeholder: 'Find a setting – e.g. timeout, build, commands', 'aria-label': 'Find a setting', style: 'flex:1;min-width:220px' });
@@ -3492,6 +3540,7 @@ function settingsScreen(tabArg) {
       helper: { baseUrl: helperUrl.value, models: helperModels.value.split(',').map((x) => x.trim()).filter(Boolean) },
       jira: { url: jUrl.value, token: jToken.value, username: jUser.value, mention: jMention.value },
       gitlab: { url: gUrl.value, token: gToken.value },
+      azure: { url: aUrl.value, token: aToken.value },
     };
   }
   async function save(say) {
@@ -3535,6 +3584,10 @@ function settingsScreen(tabArg) {
     (a.models.length ? a.models : ['']).forEach((m) => addName(m));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
     gUrl.value = a.gitlab.url; gToken.value = a.gitlab.token;
+    aUrl.value = a.azure?.url ?? ''; aToken.value = a.azure?.token ?? '';
+    Object.assign(envTokens, a.envTokens ?? {});
+    if (!holder() && aUrl.value.trim() && !gUrl.value.trim()) gitSub = 'azure';
+    paintGit();
     const first = !controls.length;
     if (first) {
       // the settings for special cases stay in settings.json: the screen shows the ones a user changes

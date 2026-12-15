@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GitLabConfig, JiraConfig, KurultayConfig } from '../config.js';
+import { AzureDevOps, AzureError, azureRepoOf, type AzureRepoRef } from '../integrations/azure.js';
 import { GitRepo, projectOf } from '../integrations/gitlab.js';
 import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
@@ -206,6 +207,92 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   }
   await mergeRequests();
   rows.unshift(...head);
+  return { at, rows, version };
+}
+
+/**
+ * Azure DevOps (Server 2022 and later): the collection answers, whose the token is, the pull
+ * requests can be read; with a repository also its access, git over HTTPS and the target branch.
+ */
+export async function testAzure(azure: GitLabConfig | undefined, opts: { fetch?: typeof fetch; timeoutMs?: number; git?: (args: string[]) => Promise<{ code: number; stderr: string }> } = {}): Promise<CheckResult> {
+  const at = new Date().toISOString();
+  const az = azure ?? {};
+  const rows: CheckRow[] = [];
+  const timeout = opts.timeoutMs ?? 15_000;
+  let place: AzureRepoRef | undefined;
+  if (az.repo) {
+    try {
+      place = azureRepoOf(az.repo, az.url);
+    } catch (e) {
+      rows.push(row('fail', 'Repository', errorMessage(e)));
+      return { at, rows };
+    }
+  }
+  const collection = az.url?.trim().replace(/\/+$/, '') || place?.collection;
+  if (!collection) {
+    rows.push(row('warn', 'Collection address', 'not set – enter the collection address, e.g. https://server/tfs/DefaultCollection'));
+    return { at, rows };
+  }
+  if (!az.token) {
+    rows.push(row('fail', 'Token', 'not set – Azure DevOps is used through its API, which takes a personal access token (Code: read & write)'));
+    return { at, rows };
+  }
+  const api = new AzureDevOps({ ...az, url: collection }, opts.fetch ?? fetch, timeout);
+  let version: string | undefined;
+  const t0 = Date.now();
+  try {
+    const r = await api.request('/_apis/connectionData');
+    const c = (await r.json()) as { deploymentType?: string; authenticatedUser?: { providerDisplayName?: string; properties?: { Account?: { $value?: string } } } };
+    version = c.deploymentType === 'hosted' ? 'Azure DevOps Services' : 'Azure DevOps Server';
+    rows.push(row('ok', 'Azure DevOps answers', `${version} · ${collection} · ${Date.now() - t0} ms`));
+    const who = c.authenticatedUser?.providerDisplayName || c.authenticatedUser?.properties?.Account?.$value;
+    rows.push(who ? row('ok', 'Token', `taken – ${who}`) : row('fail', 'Token', 'the server answered as nobody signed in – check the token'));
+  } catch (e) {
+    rows.push(row('fail', 'Azure DevOps answers', e instanceof AzureError ? e.message : why(e, timeout)));
+    return { at, rows, version };
+  }
+  try {
+    const open = await api.open();
+    rows.push(row('ok', 'Pull requests', `${plural(open.items.length, 'active pull request')} in the collection's projects – the Review screen shows them`));
+  } catch (e) {
+    rows.push(row('fail', 'Pull requests', `cannot be read: ${e instanceof AzureError ? e.message : why(e, timeout)}`));
+  }
+  if (!place || !az.repo) return { at, rows, version };
+  let repoId: string | undefined;
+  let defaultBranch: string | undefined;
+  try {
+    const r = await api.request(`/${encodeURIComponent(place.project)}/_apis/git/repositories/${encodeURIComponent(place.repo)}`);
+    const j = (await r.json()) as { id?: string; defaultBranch?: string };
+    repoId = j.id;
+    defaultBranch = j.defaultBranch?.replace(/^refs\/heads\//, '');
+    rows.push(row('ok', 'Repository access', `${place.project}/${place.repo}`));
+  } catch (e) {
+    rows.push(row('fail', 'Repository access', `${place.project}/${place.repo}: ${e instanceof AzureError ? e.message : why(e, timeout)}`));
+  }
+  const runGit = opts.git ?? (async (args: string[]) => {
+    const dir = mkdtempSync(join(tmpdir(), 'k-gitcheck-'));
+    try {
+      return await new GitRepo(dir, az).git(args, { allowFail: true, timeoutMs: timeout });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  try {
+    const r = await runGit(['ls-remote', '--heads', az.repo]);
+    rows.push(r.code === 0 ? row('ok', 'git over HTTPS', 'ls-remote works with the token (nothing stored on disk)') : row('fail', 'git over HTTPS', gitFailure(r.stderr, r.code)));
+  } catch (e) {
+    rows.push(row('fail', 'git over HTTPS', `${errorMessage(e)} – is git installed?`));
+  }
+  const target = az.targetBranch?.trim() || defaultBranch;
+  if (target && repoId) {
+    try {
+      const r = await api.request(`/_apis/git/repositories/${repoId}/refs?filter=${encodeURIComponent(`heads/${target}`)}`);
+      const refs = ((await r.json()) as { value?: Array<{ name?: string }> }).value ?? [];
+      rows.push(refs.some((x) => x.name === `refs/heads/${target}`) ? row('ok', 'Target branch', `${target} exists${az.targetBranch?.trim() ? '' : ' (the default branch)'}`) : row('fail', 'Target branch', `${target}: no such branch`));
+    } catch (e) {
+      rows.push(row('fail', 'Target branch', e instanceof AzureError ? e.message : why(e, timeout)));
+    }
+  }
   return { at, rows, version };
 }
 

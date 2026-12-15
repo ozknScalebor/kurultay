@@ -3,9 +3,10 @@ import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
-import { kurultayHome, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
-import { GitRepo, projectOf, repoSlug } from '../integrations/gitlab.js';
-import { GitLabError, GitLabMrs, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser, gitlabBase } from '../integrations/gitlab-mr.js';
+import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
+import { GitRepo, repoSlug } from '../integrations/gitlab.js';
+import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from '../integrations/gitlab-mr.js';
+import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
 import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
@@ -49,7 +50,7 @@ export interface Finding {
 
 export interface ReviewState {
   id: string;
-  projectId: number;
+  projectId: number | string;
   iid: number;
   project: string;
   title: string;
@@ -160,11 +161,13 @@ export function reviewsDir(): string {
   return join(kurultayHome(), 'reviews');
 }
 
-/** A finding as the comment that goes to GitLab: severity, text, the suggestion as GitLab's own block (one click applies it), the mark. */
-export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion'>, language: string, where?: string): string {
+/** A finding as the comment that goes to the server: severity, text, the suggestion as the server's own block (one click applies it), the mark. */
+export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion'>, language: string, where?: string, kind: GitKind = 'gitlab'): string {
   const sev = SEVERITY_WORDS[langKey(language)]![f.severity];
   const fence = f.suggestion?.includes('```') ? '~~~' : '```';
-  const sug = f.suggestion ? (where ? `\n\n${fence}\n${f.suggestion}\n${fence}` : `\n\n${fence}suggestion:-0+0\n${f.suggestion}\n${fence}`) : '';
+  // the server's own suggestion block (one click applies it): GitLab names the lines it replaces, Azure DevOps takes the commented line
+  const block = kind === 'azure' ? 'suggestion' : 'suggestion:-0+0';
+  const sug = f.suggestion ? (where ? `\n\n${fence}\n${f.suggestion}\n${fence}` : `\n\n${fence}${block}\n${f.suggestion}\n${fence}`) : '';
   return `${where ? `\`${where}\` – ` : ''}**${sev}:** ${f.body.trim()}${sug}\n\n<sub>${REVIEW_MARK}</sub>`;
 }
 
@@ -219,13 +222,17 @@ export class Reviews {
 
   constructor(private readonly deps: ReviewsDeps) {}
 
-  /** The GitLab access. Without an address of its own, the server of a repository the Jira work is set up for (jira.repos) is the GitLab meant. */
+  /** Which git server the reviews are of: GitLab or Azure DevOps (the one set up). */
+  private kind(): GitKind {
+    return activeGit(this.deps.config()).kind;
+  }
+
+  /** The git server's access. Without an address of its own, the server of a repository the Jira work is set up for (jira.repos) is the one meant. */
   private gitlab(): GitLabConfig {
-    const cfg = this.deps.config();
-    const g = cfg.gitlab ?? {};
-    if (gitlabBase(g)) return g;
-    for (const repo of Object.values(cfg.jira?.repos ?? {})) {
-      const url = typeof repo === 'string' ? gitlabBase({ repo }) : undefined;
+    const { kind, cfg: g } = activeGit(this.deps.config());
+    if (serverOf(kind, g)) return g;
+    for (const repo of Object.values(this.deps.config().jira?.repos ?? {})) {
+      const url = typeof repo === 'string' ? serverOf(kind, { repo }) : undefined;
       if (url) return { ...g, url };
     }
     return g;
@@ -236,7 +243,7 @@ export class Reviews {
    * server's page shows them. For a comment made on an earlier commit: the change as it was then.
    * Nothing when the server does not give the change (the comment is shown without its lines).
    */
-  private async commented(c: GitLabMrs, projectId: number, iid: number, d: MrDiscussion, at: string | undefined, head: string, signal?: AbortSignal): Promise<HunkLine[]> {
+  private async commented(c: MrApi, projectId: number | string, iid: number, d: MrDiscussion, at: string | undefined, head: string, signal?: AbortSignal): Promise<HunkLine[]> {
     const key = `${projectId}!${iid}@${at ?? head}`;
     let files = this.changes.get(key);
     if (!files) {
@@ -254,8 +261,8 @@ export class Reviews {
     }
   }
 
-  private client(): GitLabMrs {
-    return new GitLabMrs(this.gitlab(), this.deps.doFetch);
+  private client(): MrApi {
+    return mrApi(this.kind(), this.gitlab(), this.deps.doFetch);
   }
 
   private language(): ReviewLanguage {
@@ -388,10 +395,11 @@ export class Reviews {
     return this.cache?.items.find((m) => m.id === id);
   }
 
-  private static parse(id: string): { projectId: number; iid: number } {
-    const m = /^(\d+)!(\d+)$/.exec(id);
+  /** `${project}!${iid}`: GitLab's project number, or an Azure DevOps repository's id (a GUID) */
+  private static parse(id: string): { projectId: number | string; iid: number } {
+    const m = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})!(\d+)$/i.exec(id);
     if (!m) throw new Error(`not a merge request: ${id}`);
-    return { projectId: Number(m[1]), iid: Number(m[2]) };
+    return { projectId: /^\d+$/.test(m[1]) ? Number(m[1]) : m[1], iid: Number(m[2]) };
   }
 
   /** One merge request: what was said on it, and Kurultay's review of it. */
@@ -510,11 +518,11 @@ export class Reviews {
   private cloneUrl(project: { path: string; httpUrl: string }): string {
     const cfg = this.gitlab();
     try {
-      if (cfg.repo && projectOf(cfg.repo, cfg.url).path.toLowerCase() === project.path.toLowerCase()) return cfg.repo;
+      if (cfg.repo && repoPathOf(this.kind(), cfg.repo, cfg.url).path.toLowerCase() === project.path.toLowerCase()) return cfg.repo;
     } catch {
       /* not a URL: the server's */
     }
-    if (!project.httpUrl) throw new Error(`GitLab gave no address to clone ${project.path} from`);
+    if (!project.httpUrl) throw new Error(`${hostName(this.kind())} gave no address to clone ${project.path} from`);
     return project.httpUrl;
   }
 
@@ -556,7 +564,7 @@ export class Reviews {
     const base = await this.gitQueue.run(cloneDir, async () => {
       await clone.sync(url);
       const ref = `refs/kurultay/mr/${st.iid}`;
-      const fetched = await clone.git(['fetch', '--quiet', 'origin', `+refs/merge-requests/${st.iid}/head:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
+      const fetched = await clone.git(['fetch', '--quiet', 'origin', `+${c.headRef(st.iid)}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
       if (fetched.code !== 0) await clone.git(['fetch', '--quiet', 'origin', mr.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
       const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
       if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
@@ -805,7 +813,7 @@ export class Reviews {
       for (const f of st.findings) {
         if (f.state === 'published') continue;
         try {
-          await c.commentOnLine(st.projectId, st.iid, { body: commentBody(f, language), refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine });
+          await c.commentOnLine(st.projectId, st.iid, { body: commentBody(f, language, undefined, this.kind()), refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine });
           f.state = 'published';
           delete f.error;
         } catch (e) {

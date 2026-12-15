@@ -47,8 +47,8 @@ describe('desktop service: GitLab by its address alone', () => {
       assert.match(r.rows[2].detail, /3 open merge requests in your projects/);
       assert.ok(seen.length >= 3 && seen.every((s) => s.endsWith(' tok')), seen.join(', '));
       assert.ok(!seen.some((s) => s.includes('/projects/')), 'no project is asked about');
-      const st = (await svc.call('status.get')) as { gitlab: string; gitlabOk: boolean };
-      assert.deepEqual([st.gitlab, st.gitlabOk], ['GitLab 19.2', true]);
+      const st = (await svc.call('status.get')) as { git: string; gitOk: boolean; gitKind: string };
+      assert.deepEqual([st.git, st.gitOk, st.gitKind], ['GitLab 19.2', true, 'gitlab']);
     } finally {
       await svc.dispose();
     }
@@ -74,8 +74,8 @@ describe('desktop service: GitLab by its address alone', () => {
       seen.length = 0;
       await svc.startupChecks();
       assert.ok(seen.some((s) => s.startsWith('/gitlab/api/v4/version')), `GitLab was not asked: ${seen.join(', ')}`);
-      const st = (await svc.call('status.get')) as { gitlab: string; gitlabOk: boolean };
-      assert.deepEqual([st.gitlab, st.gitlabOk], ['GitLab 19.2', true]);
+      const st = (await svc.call('status.get')) as { git: string; gitOk: boolean; gitKind: string };
+      assert.deepEqual([st.git, st.gitOk, st.gitKind], ['GitLab 19.2', true, 'gitlab']);
     } finally {
       await svc.dispose();
     }

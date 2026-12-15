@@ -310,6 +310,27 @@ export async function stagedDiff(root: string, max = 24_000): Promise<{ diff: st
   return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff, files: names };
 }
 
+/**
+ * One changed file of the Git panel as a diff against the last commit – what is staged and what is
+ * not, together; a new file not yet added as all added lines. The path must be one git lists as
+ * changed (nothing outside the work tree is read).
+ */
+export async function gitFileDiff(root: string, path: string, max = 400_000): Promise<{ diff: string }> {
+  const st = await gitStatus(root);
+  if (!st.repo) throw new Error(st.why);
+  const f = st.files.find((x) => x.path === path);
+  if (!f) throw new Error(`${path} has no change`);
+  let diff: string;
+  if (f.untracked) {
+    // git diff --no-index ends with 1 when the files differ: that is its answer, not a failure
+    diff = (await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-index', '--', '/dev/null', path], process.env, 60_000)).stdout;
+  } else {
+    const base = st.empty ? ['--cached', '--root'] : ['HEAD'];
+    diff = await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base, '--', ...(f.from ? [f.from] : []), path], 'git diff');
+  }
+  return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff };
+}
+
 /** A model's answer as a commit message: no fences, quotes or "Commit message:" in front. */
 export function commitMessageOf(answer: string): string {
   let t = answer.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();

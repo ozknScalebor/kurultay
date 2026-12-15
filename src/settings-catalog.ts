@@ -145,7 +145,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'The language a review writes its comments, its closing word and its note on the merge request in – the merge request review and the local review (Review, in the rail). Code, names and technical terms stay as they are.',
     values: 'Turkish or English.' },
   { path: 'gitlab.url', tab: 'gitlab', section: 'Merge request pipeline', label: 'GitLab address', type: 'text', default: '', example: 'https://gitlab.company.local/gitlab',
-    help: 'The base address of GitLab. Settings › GitLab writes it into config.json, which wins over this one; here it is for a settings.json shared by several people.',
+    help: 'The base address of GitLab. Settings › Git › GitLab writes it into config.json, which wins over this one; here it is for a settings.json shared by several people.',
     values: 'A URL (https://server/gitlab when GitLab runs under a path). Empty: the server of gitlab.repo.' },
 
 
