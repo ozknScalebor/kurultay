@@ -1,0 +1,49 @@
+{
+  "id": "JR3-jira-nothing-to-change",
+  "group": "jira",
+  "title": "A Jira issue that asks for what the code already does: no merge request, a comment that says so",
+  "agent": "opencode",
+  "expect": {
+    "jira": {
+      "status": "no-change",
+      "comment": "değişiklik|gerek|zaten|already|no change|nothing|sorun"
+    },
+    "noChange": true
+  },
+  "platform": "win32",
+  "started": "2026-12-15T23:40:31.511Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-3",
+      "jira": true,
+      "text": "Sipariş toplamı kuruşa yuvarlanmalı\nSipariş toplamı (Siparis.toplam) iki ondalık basamağa, yani kuruşa yuvarlanmalı; 10,005 gibi ara değerler ekranda üç basamakla görünmemeli. Kod zaten böyleyse değişiklik yapmayın, durumu yazın.\n\n@kurultay{repo:file:///D:/a/_temp/run-work/JR3-jira-nothing-to-change-remote.git,target_branch:main}",
+      "result": {
+        "status": "no-change",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 14,
+      "seconds": 23.839
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 251,
+      "what": "Jira issue KUR-3: Sipariş toplamı kuruşa yuvarlanmalı"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "jira": {
+    "status": "no-change",
+    "branch": "kurultay/KUR-3-order-total-rounding",
+    "log": "## Prepare – fetch · work tree · submodules (0:02) [done]\n0:02 GIT repo: file:///D:/a/_temp/run-work/JR3-jira-nothing-to-change-remote.git\n0:02 GIT branch: kurultay/KUR-3-order-total-rounding → main (new)\n\n## Project – skills · rules (0:01) [done]\n0:02 INFO project: D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\_D__a__temp_run-work_JR3-jira-nothing-to-change-remote\n\n## Agent (0:20) [done]\n0:04 MODEL OpenCode 1.19.6 works on it, on glm-4.5-air (kept for this issue)\n0:07 SEARCH searching: glob\n    D:\\a\\_temp\\run-work\\JR3-jira-nothing-to-change-jira-work\\_D_a__temp_run-work_JR3-jira-nothing-to-change-remote.issues\\KUR-3\\test\\siparis\\SiparisTest.java\n    D:\\a\\_temp\\run-work\\JR3-jira-nothing-to-change-jira-work\\_D_a__temp_run-work_JR3-jira-nothing-to-change-remote.issues\\KUR-3\\src\\siparis\\Urun.java\n    D:\\a\\_temp\\run-work\\JR3-jira-nothing-to-change-jira-work\\_D_a__temp_run-work_JR3-jira-nothing-to-change-remote.issues\\KUR-3\\src\\siparis\\Siparis.java\n    D:\\a\\_temp\\run-work\\JR3-jira-nothing-to-change-jira-work\\_D_a__temp_run-work_JR3-jira-nothing-to-change-remote.issues\\KUR-3\\src\\siparis\\Kalem.java\n0:08 READ reading src/siparis/Siparis.java\n    package siparis;\n    \n    import java.util.ArrayList;\n    import java.util.Collections;\n    import java.util.List;\n    \n    /** An order: its lines and the total, rounded to kuruş. */\n    public final class Siparis {\n        private final List<Kalem> kalemler = new ArrayList<>();\n    \n        public Siparis ekle(Urun urun, int adet) {\n            return ekle(urun, adet, 0);\n        }\n    \n        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {\n            kalemler.add(new Kalem(urun, adet, indirimYuzde));\n            return this;\n        }\n    \n        public List<Kalem> kalemler() {\n            return Collections.unmodifiableList(kalemler);\n        }\n    \n        /** The total of the order in lira, rounded to two decimals. */\n        public double toplam() {\n            double t = 0;\n            for (Kalem k : kalemler) t += k.tutar();\n            return Math.round(t * 100) / 100.0;\n        }\n    \n        /** The order summary as shown to the customer. */\n        public String ozet() {\n            StringBuilder sb = new StringBuilder();\n            for (Kalem k : kalemler) {\n                sb.append(String.format(\"%-12s x%-3d %8.2f TL%n\", k.urun().ad(), k.adet(), k.tutar()));\n            }\n            sb.append(String.format(\"%-17s %8.2f TL\", \"Toplam\", toplam()));\n            return sb.toString();\n        }\n    }\n0:09 READ reading test/siparis/SiparisTest.java\n    package siparis;\n    \n    /** Plain tests (no framework): java -cp out siparis.SiparisTest */\n    public final class SiparisTest {\n        private static int failed = 0;\n    \n        private static void esit(double beklenen, double gercek, String ne) {\n            if (Math.abs(beklenen - gercek) > 0.001) {\n                System.out.println(\"FAIL \" + ne + \": expected \" + beklenen + \", got \" + gercek);\n                failed++;\n            } else {\n                System.out.println(\"ok   \" + ne);\n            }\n        }\n    \n        public static void main(String[] args) {\n            Urun kalem = new Urun(\"Kalem\", 12.50);\n            Urun defter = new Urun(\"Defter\", 30.00);\n            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), \"two pens\");\n            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), \"pens and a notebook\");\n            esit(0.00, new Siparis().toplam(), \"an empty order\");\n            if (failed > 0) {\n                System.out.println(failed + \" test(s) failed\");\n                System.exit(1);\n            }\n            System.out.println(\"all tests passed\");\n        }\n    }\n0:11 READ reading src/siparis/Kalem.java\n    package siparis;\n    \n    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */\n    public final class Kalem {\n        private final Urun urun;\n        private final int adet;\n        private final int indirimYuzde;\n    \n        public Kalem(Urun urun, int adet, int indirimYuzde) {\n            if (adet <= 0) throw new IllegalArgumentException(\"quantity must be positive\");\n            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException(\"discount must be 0-100\");\n            this.urun = urun;\n            this.adet = adet;\n            this.indirimYuzde = indirimYuzde;\n        }\n    \n        public Urun urun() { return urun; }\n    \n        public int adet() { return adet; }\n    \n        public int indirimYuzde() { return indirimYuzde; }\n    \n        /** The amount of the line after its discount, in lira. */\n        public double tutar() {\n            double brut = urun.birimFiyat() * adet;\n            return brut * (1 - indirimYuzde / 100);\n        }\n    }\n0:12 READ reading src/siparis/Urun.java\n    package siparis;\n    \n    /** A product with its unit price in lira. */\n    public final class Urun {\n        private final String ad;\n        private final double birimFiyat;\n    \n        public Urun(String ad, double birimFiyat) {\n            if (birimFiyat < 0) throw new IllegalArgumentException(\"price cannot be negative\");\n            this.ad = ad;\n            this.birimFiyat = birimFiyat;\n        }\n    \n        public String ad() { return ad; }\n    \n        public double birimFiyat() { return birimFiyat; }\n    }\n0:17 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`\n    ok   two pens\r\n    ok   pens and a notebook\r\n    ok   an empty order\r\n    all tests passed\r\n    \n0:20 RUN running `Remove-Item -Recurse -Force out`\n    (no output)\n0:24 WARN nothing to change – `Siparis.toplam()` already rounds to kuruş (`Math.round(t * 100) / 100.0` at src/siparis/Siparis.java:28) and `ozet()` p\n\n## Deliver – commit · push · merge request · comment on the issue [next]\nPEND commit and push the branch\nPEND merge request\nPEND comment with the link, the build/test result and the files\n",
+    "mrs": [],
+    "comments": [
+      "Kurultay checked this issue and found nothing to change:\n`Siparis.toplam()` already rounds to kuruş (`Math.round(t * 100) / 100.0` at src/siparis/Siparis.java:28) and `ozet()` prints with `%.2f`, so the requirement is met — no code change needed. Let me run the build and tests to confirm:\n\nBuild artifacts should be cleaned up since they're not part of the requested work:\n\nKUR-3 zaten karşılanmış durumda, kod değişikliği yapmadım:\n\n- `Siparis.toplam()` kuruşa yuvarlıyor: `Math.round(t * 100) / 100.0` (src/siparis/Siparis.java:28)\n- `Siparis.ozet()` çıktısı `%8.2f` ile iki basamaklı gösteriyor; 10,005 gibi ara değerler ekranda üç basamakla görünmez\n\nDurum: `javac` derlemesi sorunsuz, `siparis.SiparisTest` 3/3 test geçti (\"all tests passed\"). Derleme sırasında oluşan `out` klasörünü temizledim; projede hiçbir değişiklik bırakılmadı, commit atılmadı.\n\nIf something is still missing, say what in the description or in a comment with @kurultay."
+    ],
+    "commits": []
+  },
+  "seconds": 24.09
+}

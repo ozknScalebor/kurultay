@@ -1,0 +1,91 @@
+--- a/comma.go
++++ b/comma.go
+@@ -57,6 +57,38 @@
+ 	return string(output)
+ }
+ 
++// CommaWithSep works like the Comma function but places the given
++// separator after every three orders of magnitude.
++//
++// e.g. CommaWithSep(834142, ".") -> 834.142
++func CommaWithSep(v int64, sep string) string {
++	digits := strconv.FormatInt(v, 10)
++	neg := digits[0] == '-'
++	if neg {
++		digits = digits[1:]
++	}
++	head := len(digits) % 3
++
++	var buf strings.Builder
++	buf.Grow(len(digits) + (len(digits)-1)/3*len(sep) + 1)
++	if neg {
++		buf.WriteByte('-')
++	}
++	if head > 0 {
++		buf.WriteString(digits[:head])
++		if head < len(digits) {
++			buf.WriteString(sep)
++		}
++	}
++	for i := head; i < len(digits); i += 3 {
++		buf.WriteString(digits[i : i+3])
++		if i+3 < len(digits) {
++			buf.WriteString(sep)
++		}
++	}
++	return buf.String()
++}
++
+ // Commaf produces a string form of the given number in base 10 with
+ // commas after every three orders of magnitude.
+ //
+--- a/comma_test.go
++++ b/comma_test.go
+@@ -36,6 +36,47 @@
+ 	}.validate(t)
+ }
+ 
++func TestCommaWithSep(t *testing.T) {
++	testList{
++		{"0", CommaWithSep(0, "."), "0"},
++		{"10", CommaWithSep(10, "."), "10"},
++		{"100", CommaWithSep(100, "."), "100"},
++		{"1.000", CommaWithSep(1000, "."), "1.000"},
++		{"10.000", CommaWithSep(10000, "."), "10.000"},
++		{"100.000", CommaWithSep(100000, "."), "100.000"},
++		{"10.000.000", CommaWithSep(10000000, "."), "10.000.000"},
++		{"123.456.789", CommaWithSep(123456789, "."), "123.456.789"},
++		{"maxint", CommaWithSep(math.MaxInt64, "."), "9.223.372.036.854.775.807"},
++		{"math.minint", CommaWithSep(math.MinInt64, "."), "-9.223.372.036.854.775.808"},
++		{"-123.456.789", CommaWithSep(-123456789, "."), "-123.456.789"},
++		{"-10.000", CommaWithSep(-10000, "."), "-10.000"},
++		{"-1.000", CommaWithSep(-1000, "."), "-1.000"},
++		{"-100", CommaWithSep(-100, "."), "-100"},
++		{"-10", CommaWithSep(-10, "."), "-10"},
++		{"space sep", CommaWithSep(123456789, " "), "123 456 789"},
++		{"empty sep", CommaWithSep(123456789, ""), "123456789"},
++	}.validate(t)
++}
++
++func TestCommaWithSepCommaEquivalence(t *testing.T) {
++	values := []int64{
++		0,
++		10,
++		100,
++		1000,
++		123456789,
++		math.MaxInt64,
++		-1000,
++		-123456789,
++		math.MinInt64,
++	}
++	for _, v := range values {
++		if got, want := CommaWithSep(v, ","), Comma(v); got != want {
++			t.Errorf("Expected %q for %v, got %q", want, v, got)
++		}
++	}
++}
++
+ func TestCommafWithDigits(t *testing.T) {
+ 	testList{
+ 		{"1.23, 0", CommafWithDigits(1.23, 0), "1"},

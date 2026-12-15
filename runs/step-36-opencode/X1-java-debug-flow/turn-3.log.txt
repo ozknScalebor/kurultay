@@ -1,0 +1,40 @@
+## Work – 10 steps (1:29) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:30 WAIT still working
+1:07 RUN running `$raw = 19.9*3; $a = (19.9*3)*(1-15/100.0); $b = (19.9*3)*85/100.0; $c = 19.9*(1-15/100.0)*3; "raw=$($raw.ToString('R'))"; foreach ($v in @($a,$b,$c)) { $rounded = [math]::Floor($v*100+0.5)/100; "val=$($v.ToString('R'))  toplam=$($rounded.ToString('R'))" }`
+    raw=59.699999999999996
+    val=50.745  toplam=50.75
+    val=50.745  toplam=50.75
+    val=50.745  toplam=50.75
+    
+1:18 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -1,1 +1,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+1:20 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -2,0 +2,3 @@
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% off");
+    +        esit(10.00, new Siparis().ekle(kalem, 2, 60).toplam(), "two pens with 60% off");
+1:22 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   three books with 15% off
+    ok   two pens with 60% off
+    all tests passed
+    
+1:22 WAIT the agent asks: The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+1:22 CHANGE you answered: Allow
+    The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (D:\a\_temp\run-work\java-siparis\java-siparis)
+1:29 CHANGE 2 files changed in your folder – Discard puts them back
+    src/siparis/Kalem.java +1/-1
+    test/siparis/SiparisTest.java +3/-0

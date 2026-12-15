@@ -1,0 +1,61 @@
+## Work – 16 steps (0:26) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:04 RUN running `where.exe g++ clang++ cl 2>$null; g++ --version 2>$null | Select-Object -First 1`
+    C:\mingw64\bin\g++.exe
+    C:\Strawberry\c\bin\g++.exe
+    C:\Program Files\LLVM\bin\clang++.exe
+    g++.exe (x86_64-posix-seh-rev1, Built by MinGW-Builds project) 15.2.0
+    
+0:04 WAIT the agent asks: The agent wants to run: where.exe g++ clang++ cl 2>$null; g++ --version 2>$null | Select-Object -First 1 (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: where.exe g++ clang++ cl 2>$null; g++ --version 2>$null | Select-Object -First 1 (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:09 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -1,1 +1,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:10 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -3,0 +3,4 @@
+    +  olcum::Ring<8> partial;
+    +  for (double v : {10.0, 20.0, 30.0}) partial.push(v);
+    +  eq(20.0, partial.average(), "a partially filled ring averages only its samples");
+    +  eq(30.0, partial.last(), "the newest sample of a partial ring");
+0:12 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe"`
+    ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   a partially filled ring averages only its samples
+    ok   the newest sample of a partial ring
+    all tests passed
+    
+0:12 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:12 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o "$env:TEMP\opencode\test_ring.exe" && & "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:19 RUN running `Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe"`
+    (no output)
+0:19 WAIT the agent asks: The agent wants to do this: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every step like this for the rest of this session
+    Reject – the agent does not do it
+0:20 CHANGE you answered: Allow
+    The agent wants to do this: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (C:\Users\runneradmin\AppData\Local\Temp\opencode, D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:20 WAIT the agent asks: The agent wants to run: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: Remove-Item -LiteralPath "$env:TEMP\opencode\test_ring.exe" (D:\a\_temp\run-work\cpp-olcum\cpp-olcum)
+0:26 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +4/-0

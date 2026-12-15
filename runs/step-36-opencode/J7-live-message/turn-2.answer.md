@@ -1,0 +1,3 @@
+Tamamlandı. `LongColumn.LAST_MODIFIED` ("Modified") sütunu da kaldırıldı ve artık kullanılmayan `LongColumn` import'u silindi — `ExtractSelectionPane.java:45`. Tabloda Loading, Name ve Pages sütunları kaldı. Testlerde bu sütunlara referans yok.
+
+Testleri yine doğrulayamıyorum: makinede projenin istediği JDK 25 toolchain eksik (yalnızca JDK 17 var); JDK 25 kurulduğunda `mvn -pl pdfsam-tools/pdfsam-extract -am test` ile doğrulanabilir.

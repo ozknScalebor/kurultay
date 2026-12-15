@@ -1,0 +1,3 @@
+Tamamlandı. `MergeSelectionPane.java` (pdfsam-tools/pdfsam-merge) içinden `LongColumn.SIZE` ve `LongColumn.LAST_MODIFIED` sütunlarını ve artık kullanılmayan `LongColumn` import'unu kaldırdım; diğer araçların (split-by-size, rotate vb.) tabloları değişmedi.
+
+Not: Derlemeyi doğrulayamadım – proje JDK 25 toolchain istiyor, bilgisayarda JDK 17 var. Değişiklik derleme gerektiren yeni bağımlılık getirmiyor.

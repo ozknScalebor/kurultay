@@ -1,0 +1,3 @@
+Sayfa sayısı **`DefaultSAMBoxLoader`** sınıfında okunuyor: `pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java:43` satırında `descriptor.pages(document.getNumberOfPages())` çağrısıyla `PdfDocumentDescriptor`'a yazılıyor.
+
+Akış: `SelectionTable` bir `PdfLoadRequest` yayınlar → `PdfLoadController` → `DefaultPdfLoadService` → `DefaultSAMBoxLoader`. Seçim tablosunun satır modeli `SelectionTableRowData` ise sayfayı descriptor'dan (`descriptor.pages()`) okur, kendisi PDF'i açmaz.

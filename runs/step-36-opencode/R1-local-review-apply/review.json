@@ -1,0 +1,45 @@
+{
+  "status": "done",
+  "agent": "OpenCode 1.19.6",
+  "summary": "Bu değişiklik iki şey yapıyor: deponun tamamını (88 dosya) LF'den CRLF'e satır sonu dönüşümüne tabi tutuyor ve `src/humanize/bounds.py` adında yeni, tek fonksiyonluk bir modül ekliyor. Sağlam buldum, ama üç gerçek sorun var: en kritiği `bounds.limit`'te üst sınır taşmasının `high` yerine `low` döndürmesi (blocker, üstelik modül hiçbir yerden kullanılmıyor ve testi yok); dosyanın projenin kendi ruff/mypy strict kapılarını geçemeyecek olması; ve CRLF dönüşümünün `scripts/update-translations.sh`'i translations CI işinde kırmakla kalmayıp 22 bin satırlık boş karışmayla gerçek değişikliği görünmez kılması. Kaynak dosyaları (`number.py`, `time.py`, `filesize.py`, `i18n.py`, `tox.ini`) ve testleri okudum, içerik olarak tutarlı ve mantıksal olarak doğru; ancak 37 `.po` dosyasının eski sürümle bayt düzeyinde karşılaştırmasını buradan yapamadım (git erişimim yok) — yalnızca `Plural-Forms` başlıklarını yerinde denetledim, çevirilerin kendisini doğrulamadım.",
+  "findings": [
+    {
+      "id": "f1",
+      "path": "src/humanize/bounds.py",
+      "line": 6,
+      "severity": "blocker",
+      "body": "`limit` üst sınır taşmasında `high` yerine `low` döndürüyor: `limit(10, 0, 5)` beklenen `5` iken `0` döner, `[low, high]` aralığına kelepçeleme bozulur. Modül hiçbir yerden import edilmiyor ve testi olmadığı için bu hata testlerle de yakalanmıyor (ör. `assert limit(10, 0, 5) == 5` derhal patlar).",
+      "text": "        return low",
+      "suggestion": "        return high"
+    },
+    {
+      "id": "f2",
+      "path": "src/humanize/bounds.py",
+      "line": 1,
+      "severity": "major",
+      "body": "Yeni dosya projenin kendi kalite kapılarını geçemez: pyproject.toml'daki `lint.isort.required-imports` nedeniyle ruff I002 `from __future__ import annotations` ister (tox `lint` ortamı `prek run --all-files`), ayrıca `tox -e mypy` tüm depoda `mypy .` çalıştırdığından `strict = true` altında tipsiz `def limit(value, low, high)` tanımı `no-untyped-def` hatası verir. Dosya korunursa lint ve mypy işleri kırmızı olur.",
+      "text": "def limit(value, low, high):",
+      "suggestion": "from __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:"
+    },
+    {
+      "id": "f3",
+      "path": "scripts/update-translations.sh",
+      "line": 1,
+      "severity": "major",
+      "body": "Tüm depo (88 dosya) LF yerine CRLF satır sonlarına çevrilmiş; +22490/−22483'lük değişikliğin neredeyse tamamı işlevsel olarak boş karışma ve gerçekte tek gerçek değişiklik olan bounds.py'ı görünmez kılıyor. Kırılma burada somut: bu betik CRLF olduğu için test.yml'deki translations işinde bash satırsonu olarak `\\r` görür (`\\` devam karakterleri ve `set -e` ilk satırda patlar), `xgettext`/`msgmerge` akışı çalışmaz. Satır sonlarını LF'e geri çevirin; kalıcı çözüm için `.gitattributes` ekleyip satır sonlarını sabitleyin.",
+      "text": "set -e\r"
+    }
+  ],
+  "before": {
+    "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n",
+    "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+  },
+  "applied": {
+    "done": 2,
+    "skipped": []
+  },
+  "after": {
+    "src/humanize/bounds.py": "from __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n",
+    "scripts/update-translations.sh": "set -e\r\n\r\n# extract new phrases\r\nxgettext \\\r\n    --from-code=UTF-8 \\\r\n    --add-location=file \\\r\n    -o humanize.pot \\\r\n    -k'_' \\\r\n    -k'N_' \\\r\n    -k'P_:1c,2' \\\r\n    -k'PS_:1c,2' \\\r\n    -k'NS_:1,2' \\\r\n    -k'_ngettext:1,2' \\\r\n    -l python \\\r\n    src/humanize/*.py\r\n\r\nfor d in src/humanize/locale/*/; do\r\n    locale=\"$(basename $d)\"\r\n    echo \"$locale\"\r\n    # add them to locale files\r\n    msgmerge -U --add-location=file src/humanize/locale/$locale/LC_MESSAGES/humanize.po humanize.pot\r\n    # compile to binary .mo\r\n    msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}\r\ndone\r\n"
+  }
+}

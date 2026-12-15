@@ -1,0 +1,3 @@
+Evet, birebir açıklıyor. `indirimYuzde / 100` tam sayı bölmesi olduğu için %15 → `15 / 100 = 0` çıkar, çarpan `1 - 0 = 1` olur ve indirim hiç uygulanmaz. Özet bu yüzden indirimsiz brüt tutarı gösterir: 19,90 × 3 = **59,70 TL** — sizin gördüğünüz sayı aynen bu. İndirim uygulanmış olsaydı 59,70 × 0,85 = 50,745 → yuvarlamayla **50,75 TL** olurdu, yani beklediğiniz tutar.
+
+Bu senaryoda fark tam olarak "indirim kadar fazla tahsilat" demek: müşteri 8,95 TL fazla ödüyor. Koddaki tüm indirim yüzdeleri 1–99 aralığındaysa bu hata hep aynı yönde — indirimsiz siparişlerin doğru görünmesi de bundan. Hâlâ hiçbir şeyi değiştirmedim.

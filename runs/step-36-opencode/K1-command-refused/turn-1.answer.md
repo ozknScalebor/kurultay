@@ -1,0 +1,1 @@
+Testleri derleyip çalıştıramadım çünkü komutu (javac derleme + java ile SiparisTest çalıştırma) reddettiniz. İsterseniz komutu kendiniz çalıştırabilirsiniz: `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest` — çıktısını paylaşırsanız sonucu yorumlayabilirim.

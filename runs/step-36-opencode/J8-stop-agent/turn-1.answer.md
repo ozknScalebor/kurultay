@@ -1,0 +1,1 @@
+Görev için kapsam: Alternate mix aracının seçim tablosu. İlgili dosyaları ve proje alışkanlıklarını (CHANGELOG vb.) kontrol edeyim.

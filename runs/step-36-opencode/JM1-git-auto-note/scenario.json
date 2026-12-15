@@ -1,0 +1,83 @@
+{
+  "id": "JM1-git-auto-note",
+  "group": "jira",
+  "title": "Run's window, Git and Auto, with a first note: the note is in the task and the agent follows it",
+  "agent": "opencode",
+  "expect": {
+    "jira": {
+      "status": "merge-request",
+      "commit": "^(feat|fix|test|refactor|perf|docs|style|build|ci|chore)(\\(.+\\))?!?: ",
+      "log": [
+        "Note added by the user in Kurultay"
+      ]
+    },
+    "changes": {
+      "include": [
+        "Kalem\\.java",
+        "SatirIndirimiTest\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "win32",
+  "started": "2026-12-15T23:40:55.601Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "KUR-1",
+      "jira": true,
+      "text": "Sipariş toplamında satır indirimi uygulanmıyor\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "test/siparis/SatirIndirimiTest.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 32,
+      "seconds": 77.426
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 252,
+      "what": "Jira issue KUR-1: Sipariş toplamında satır indirimi uygulanmıyor"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\java-siparis\\java-siparis",
+  "verifyDir": "D:\\a\\_temp\\run-work\\JM1-git-auto-note-result",
+  "jira": {
+    "status": "merge-request",
+    "branch": "kurultay/KUR-1-order-line-discount",
+    "log": "## Prepare – fetch · work tree · submodules (0:02) [done]\n0:00 GIT repo: file:///D:/a/_temp/run-work/JM1-git-auto-note-remote.git\n0:00 GIT branch: kurultay/KUR-1-order-line-discount → main (new)\n0:00 CHANGE request: Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\n\n## Project – skills · rules (0:00) [done]\n0:00 INFO project: D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\_D__a__temp_run-work_JM1-git-auto-note-remote\n\n## Agent (1:16) [done]\n0:02 MODEL OpenCode 1.19.6 works on it, on glm-4.5-air (kept for this issue)\n0:05 RUN running `Get-ChildItem -Recurse src, test | Select-Object FullName`\n    \r\n    FullName\r\n    --------\r\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\r\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\\.\r\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\\.\r\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\\.\r\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\test\\siparis\r\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\test\\siparis.\r\n    \r\n    \n0:07 SEARCH searching: glob\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\test\\siparis\\SiparisTest.java\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\\Urun.java\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\\Siparis.java\n    D:\\a\\_temp\\run-work\\JM1-git-auto-note-jira-work\\_D_a__temp_run-work_JM1-git-auto-note-remote.issues\\KUR-1\\src\\siparis\\Kalem.java\n0:09 READ reading src/siparis/Siparis.java\n    package siparis;\n    \n    import java.util.ArrayList;\n    import java.util.Collections;\n    import java.util.List;\n    \n    /** An order: its lines and the total, rounded to kuruş. */\n    public final class Siparis {\n        private final List<Kalem> kalemler = new ArrayList<>();\n    \n        public Siparis ekle(Urun urun, int adet) {\n            return ekle(urun, adet, 0);\n        }\n    \n        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {\n            kalemler.add(new Kalem(urun, adet, indirimYuzde));\n            return this;\n        }\n    \n        public List<Kalem> kalemler() {\n            return Collections.unmodifiableList(kalemler);\n        }\n    \n        /** The total of the order in lira, rounded to two decimals. */\n        public double toplam() {\n            double t = 0;\n            for (Kalem k : kalemler) t += k.tutar();\n            return Math.round(t * 100) / 100.0;\n        }\n    \n        /** The order summary as shown to the customer. */\n        public String ozet() {\n            StringBuilder sb = new StringBuilder();\n            for (Kalem k : kalemler) {\n                sb.append(String.format(\"%-12s x%-3d %8.2f TL%n\", k.urun().ad(), k.adet(), k.tutar()));\n            }\n            sb.append(String.format(\"%-17s %8.2f TL\", \"Toplam\", toplam()));\n            return sb.toString();\n        }\n    }\n0:09 READ reading src/siparis/Kalem.java\n    package siparis;\n    \n    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */\n    public final class Kalem {\n        private final Urun urun;\n        private final int adet;\n        private final int indirimYuzde;\n    \n        public Kalem(Urun urun, int adet, int indirimYuzde) {\n            if (adet <= 0) throw new IllegalArgumentException(\"quantity must be positive\");\n            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException(\"discount must be 0-100\");\n            this.urun = urun;\n            this.adet = adet;\n            this.indirimYuzde = indirimYuzde;\n        }\n    \n        public Urun urun() { return urun; }\n    \n        public int adet() { return adet; }\n    \n        public int indirimYuzde() { return indirimYuzde; }\n    \n        /** The amount of the line after its discount, in lira. */\n        public double tutar() {\n            double brut = urun.birimFiyat() * adet;\n            return brut * (1 - indirimYuzde / 100);\n        }\n    }\n0:09 READ reading src/siparis/Urun.java\n    package siparis;\n    \n    /** A product with its unit price in lira. */\n    public final class Urun {\n        private final String ad;\n        private final double birimFiyat;\n    \n        public Urun(String ad, double birimFiyat) {\n            if (birimFiyat < 0) throw new IllegalArgumentException(\"price cannot be negative\");\n            this.ad = ad;\n            this.birimFiyat = birimFiyat;\n        }\n    \n        public String ad() { return ad; }\n    \n        public double birimFiyat() { return birimFiyat; }\n    }\n0:10 READ reading test/siparis/SiparisTest.java\n    package siparis;\n    \n    /** Plain tests (no framework): java -cp out siparis.SiparisTest */\n    public final class SiparisTest {\n        private static int failed = 0;\n    \n        private static void esit(double beklenen, double gercek, String ne) {\n            if (Math.abs(beklenen - gercek) > 0.001) {\n                System.out.println(\"FAIL \" + ne + \": expected \" + beklenen + \", got \" + gercek);\n                failed++;\n            } else {\n                System.out.println(\"ok   \" + ne);\n            }\n        }\n    \n        public static void main(String[] args) {\n            Urun kalem = new Urun(\"Kalem\", 12.50);\n            Urun defter = new Urun(\"Defter\", 30.00);\n            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), \"two pens\");\n            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), \"pens and a notebook\");\n            esit(0.00, new Siparis().toplam(), \"an empty order\");\n            if (failed > 0) {\n                System.out.println(failed + \" test(s) failed\");\n                System.exit(1);\n            }\n            System.out.println(\"all tests passed\");\n        }\n    }\n0:18 RUN running `python -c \"print(repr((19.90*3) * (1 - 15/100.0)), repr(round((19.90*3)*(1-15/100.0)*100)))\"`\n    50.745 5074\r\n    \n0:26 RUN running `python -c \"x=(19.90*3)*(100-15)/100.0; print(repr(x), repr(x*100)); y=19.90*3*(100-15)/100.0; print(repr(y), repr(y*100))\"`\n    50.745 5074.5\r\n    50.745 5074.5\r\n    \n0:41 EDIT editing src/siparis/Kalem.java\n    --- a/src/siparis/Kalem.java\n    +++ b/src/siparis/Kalem.java\n    @@ -2,1 +2,1 @@\n    -        return brut * (1 - indirimYuzde / 100);\n    +        return brut * (100 - indirimYuzde) / 100.0;\n0:46 EDIT editing test/siparis/SatirIndirimiTest.java\n0:51 EDIT editing test/siparis/SatirIndirimiTest.java\n    --- a/test/siparis/SatirIndirimiTest.java\n    +++ b/test/siparis/SatirIndirimiTest.java\n    @@ -1,1 +1,1 @@\n    -        esit(44.55, new Siparis().ekle(defter, 2, 10).ekle(kitap, 3, 15).toplam(), \"discounted and undiscounted lines together\");\n    +        esit(104.75, new Siparis().ekle(defter, 2, 10).ekle(kitap, 3, 15).toplam(), \"discounted and undiscounted lines together\");\n0:52 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && java -cp out siparis.SatirIndirimiTest`\n    ok   two pens\r\n    ok   pens and a notebook\r\n    ok   an empty order\r\n    all tests passed\r\n    ok   three books with 15% line discount\r\n    ok   no discount keeps the gross amount\r\n    ok   100% discount makes the line free\r\n    ok   discounted and undiscounted lines together\r\n    FAIL line amount carries the discount: expected 15.0, got 50.745\r\n    1 test(s) failed\r\n    \n0:57 EDIT editing test/siparis/SatirIndirimiTest.java\n    --- a/test/siparis/SatirIndirimiTest.java\n    +++ b/test/siparis/SatirIndirimiTest.java\n    @@ -1,1 +1,1 @@\n    -        esit(15.0, new Siparis().ekle(kitap, 3, 15).kalemler().get(0).tutar(), \"line amount carries the discount\");\n    +        esit(50.745, new Siparis().ekle(kitap, 3, 15).kalemler().get(0).tutar(), \"line amount carries the discount\");\n0:59 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && java -cp out siparis.SatirIndirimiTest`\n    ok   two pens\r\n    ok   pens and a notebook\r\n    ok   an empty order\r\n    all tests passed\r\n    ok   three books with 15% line discount\r\n    ok   no discount keeps the gross amount\r\n    ok   100% discount makes the line free\r\n    ok   discounted and undiscounted lines together\r\n    ok   line amount carries the discount\r\n    all tests passed\r\n    \n1:01 RUN running `git status --porcelain && git diff --stat && git log --oneline -3`\n     M src/siparis/Kalem.java\n    ?? test/siparis/SatirIndirimiTest.java\n     src/siparis/Kalem.java | 2 +-\n     1 file changed, 1 insertion(+), 1 deletion(-)\n    57d6d7c the project\n    \n1:03 RUN running `git add src/siparis/Kalem.java test/siparis/SatirIndirimiTest.java && git commit -m \"fix: apply line discount to order total\" && git status --porcelain`\n    warning: in the working copy of 'test/siparis/SatirIndirimiTest.java', LF will be replaced by CRLF the next time Git touches it\n    Author identity unknown\n    \n    *** Please tell me who you are.\n    \n    Run\n    \n      git config --global user.email \"you@example.com\"\n      git config --global user.name \"Your Name\"\n    \n    to set your account's default identity.\n    Omit --global to set the identity only in this repository.\n    \n    fatal: unable to auto-detect email address (got 'runneradmin@runnervm97w80.(none)')\n    \n1:08 RUN running `git config user.name \"Kurultay\" && git config user.email \"kurultay@local\" && git commit -m \"fix: apply line discount to order total\" && git status --porcelain && git log --oneline -2`\n    [kurultay/KUR-1-order-line-discount 19311c1] fix: apply line discount to order total\n     2 files changed, 31 insertions(+), 1 deletion(-)\n     create mode 100644 test/siparis/SatirIndirimiTest.java\n    19311c1 fix: apply line discount to order total\n    57d6d7c the project\n    \n1:17 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SatirIndirimiTest.java) – kept\n1:17 INFO nothing left uncommitted – the agent committed its work itself\n\n## Deliver – commit · push · merge request · comment on the issue (0:00) [done]\n1:17 OK merge request opened\n    http://gitlab.local/team/app/-/merge_requests/1\n",
+    "mrs": [
+      {
+        "title": "fix: order line discount",
+        "source": "kurultay/KUR-1-order-line-discount",
+        "target": "main"
+      }
+    ],
+    "comments": [
+      "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nDone on request: Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\nBranch: {{kurultay/KUR-1-order-line-discount}} → {{main}}\nBuild/tests: not run – left to OpenCode · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SatirIndirimiTest.java}}"
+    ],
+    "commits": [
+      "fix: apply line discount to order total"
+    ]
+  },
+  "verify": {
+    "passed": true,
+    "tail": "ok   3 x 19.90 with 15% off\r\nok   a discounted line and a full-price one\r\nok   100% off\r\nok   no discount as before\r\nhidden tests passed\r\n",
+    "seconds": 1
+  },
+  "seconds": 78.932
+}

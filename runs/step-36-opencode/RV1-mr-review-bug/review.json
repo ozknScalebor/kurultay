@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`head_` artık 0..N aralığında geziyor (N+1 ayrı değer) ama `data_` yalnızca N elemanlı. head_ == N olduğu anda bir önceki satırdaki `data_[head_] = v` dizinin dışına yazıyor (UB). push sınıfın amacı gereği sonsuza kadar çağrıldığından (örn. src/filter.hpp:10'daki Filter, Ring<8> ile 9. örnekten itibaren) bu durum mutlaka gerçekleşir; klasik nesne yerleşiminde data_[N] tam olarak head_ üyesinin üzerine yazar, sonra bu satır bozulmuş head_'i okuyup `(garbage + 1) % (N + 1)` ile her şeyi karıştırır. Mevcut test de bunu yakalar: tests/test_ring.cpp:23-24 bu değişiklikle başarısız olur. Hız kazancı da yok; eski `% N` doğru olanıydı.",
+      "suggestion": "    head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "Değişiklik, `push()` içindeki indeks hesabını `head_ = (head_ + 1) % N` yerine `head_ = (head_ + 1) % (N + 1)` yaparak indeks ilerletmeyi \"sadeleştiriyor\"; ancak bu değişiklik sağlam değil. `head_` böylece 0..N aralığına taşıyor, `data_` ise N elemanlı olduğu için `head_ == N` iken `data_[head_]` yazımı dizi dışına çıkıyor (UB) — `Filter` (src/filter.hpp:10) her örnek için push yaptığı için 9. örnekten itibaren her kullanımda olur ve mevcut test (tests/test_ring.cpp:23-24) de başarısız oluyor. En önemli bulgu bu blocker; `last()` ve `average()` ile ilgili ayrıca sorun görmüyorum (`average()`'ın `count_ < N` iken N'e bölmesi bu MR'ın dokunmadığı, önceden var olan bir davranış). Derleme/testi burada çalıştıramadığım, izi sürdüğüm tek şey mantık, test ve çağrıcı kaynak kodu olduğu için onu da belirtmiş olayım: değişiklik `% N`'ye geri alındığında kod doğru çalışır.",
+  "posts": 0
+}

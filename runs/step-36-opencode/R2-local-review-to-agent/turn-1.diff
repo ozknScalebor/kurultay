@@ -1,0 +1,34 @@
+--- a/src/humanize/bounds.py
++++ b/src/humanize/bounds.py
+@@ -3,5 +3,5 @@
+     if value < low:
+         return low
+     if value > high:
+-        return low
++        return high
+     return value
+--- /dev/null
++++ b/tests/test_bounds.py
+@@ -0,0 +1,22 @@
++"""Bounds tests."""
++
++from __future__ import annotations
++
++import pytest
++
++from humanize.bounds import limit
++
++
++@pytest.mark.parametrize(
++    "test_input, low, high, expected",
++    [
++        (5, 0, 10, 5),
++        (-1, 0, 10, 0),
++        (11, 0, 10, 10),
++        (0, 0, 10, 0),
++        (10, 0, 10, 10),
++        (10, 0, 5, 5),
++    ],
++)
++def test_limit(test_input: int, low: int, high: int, expected: int) -> None:
++    assert limit(test_input, low, high) == expected

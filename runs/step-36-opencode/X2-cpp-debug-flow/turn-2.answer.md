@@ -1,0 +1,1 @@
+Evet, birebir açıklıyor: `src/ring.hpp:25`'te toplam `N`'ye bölündüğü için `average()` = (10+20+30) / 8 = **7,5** çıkıyor. Beklenen değer (10+20+30) / 3 = 20, yani ekran gördüğünüzü tam çıkarıyor — halka 8 ölçümle dolduğunda `count_ == N` olduğu için bölme doğruylaşıyor ve değerler düzeliyor.

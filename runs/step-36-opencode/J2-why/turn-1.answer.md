@@ -1,0 +1,9 @@
+Nedeni: sayfa sayısı, PDF dosyası arka planda tam olarak ayrıştırılana kadar bilinmiyor; sütun bu değer asenkron olarak geldikçe doluyor. Akış şöyle işliyor:
+
+1. Dosya eklendiğinde satır hemen oluşur, ama `PdfDocumentDescriptor` içindeki `pages` alanı 0 ile başlar (`ObservableAtomicReference<>(0)` – pdfsam-model\src\main\java\org\pdfsam\model\pdf\PdfDocumentDescriptor.java:54). `IntColumn.PAGES` hücresi de 0 veya negatif değeri boş gösterir (pdfsam-ui-components\src\main\java\org\pdfsam\ui\components\selection\multiple\IntColumn.java:50-54), bu yüzden sütun önce boş kalır.
+
+2. Tablo bir `PdfLoadRequest` yayınlar; bunu `PdfLoadController` alır ve işi **tek iş parçacıklı bir executor'a** (`Executors.newSingleThreadExecutor()`) atıp arka planda çalıştırır (pdfsam-service\src\main\java\org\pdfsam\service\pdf\PdfLoadController.java:56,76-80). UI bloklanmadığı için satır anında görünür, ama yükleme sıraya girer.
+
+3. `DefaultPdfLoadService.load()`, dosyayı SAMBox ile tamamen parse eder (`PDFParser.parse(...)` – pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultPdfLoadService.java:80-82); bu iş bittikten sonra `DefaultSAMBoxLoader.accept()` çağrılır ve `descriptor.pages(document.getNumberOfPages())` ile değer set edilir (pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java:43). Property observable olduğu için sütun o anda güncellenir.
+
+Kısacası gecikme = PDF'in tam parse süresi. Dosya büyük/armaşıksa, disk yavaşsa veya aynı anda çok dosya eklendiyse (tek thread'de sırayla yüklenirler) boşluk uzar. Bu sırada satırın başındaki `LoadingColumn` yükleme göstergesini döndürür; sorun değil, bilinçli bir asenkron yükleme tasarımı.

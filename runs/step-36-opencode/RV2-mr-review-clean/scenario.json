@@ -1,0 +1,44 @@
+{
+  "id": "RV2-mr-review-clean",
+  "group": "review",
+  "title": "A correct merge request: the review raises no serious problem (no false alarm)",
+  "agent": "opencode",
+  "expect": {
+    "mr": {
+      "maxSerious": 0,
+      "maxFindings": 3
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-15T23:49:34.869Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "7!1",
+      "review": true,
+      "text": "Ring: en küçük örnek (min)",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 0,
+      "seconds": 60.582
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 894,
+      "what": "merge request !1: Ring: en küçük örnek (min)"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\cpp-olcum\\cpp-olcum",
+  "mr": {
+    "status": "draft",
+    "findings": [],
+    "summary": "Değişikliği baştan sona okudum; `src/filter.hpp` içindeki tek diğer `Ring` kullanıcısını (`Ring<8> ring_`, yalnızca `push`/`average` çağırıyor) ve test dosyasını da inceledim.\n\n`min()` fonksiyonunu gerçek değerlerle izledim: boş halka 0.0 döndürüyor (belgelendirilmiş ve `average()` ile aynı kural); `count_ < N` iken `head_ == count_` değişmezi sayesinde örnekler tam olarak 0..count_-1 slotalarında bulunduğu için tarama doğru; `count_ == N` iken tüm slotlar geçerli örnek içerdiği için `head_` sarmalanmış olsa bile sonuç doğru. `count_ > 0` iken `data_[0]` daima yazılmış bir slot, `Ring<1>` için döngü hiç çalışmadan doğru değer dönüyor. Testler değişiklik olmadan derlenmiyor (`min` yok), eklendikten sonra da davranışa uygun (`3,1,2 → 1.0`, boş → 0.0). Kod tabanında `min()`'i çağıran başka yer yok, `Filter` etkilenmiyor, yeni include gerektirmiyor.\n\nSesli bir sorun bulamadım; değişikliği olduğu gibi onaylıyorum. (`average()`'in dolmamış halkada N'e bölmesi bu MR'nin dokunmadığı, önceki davranış olduğundan kapsam dışı bıraktım.)",
+    "posts": 0
+  },
+  "seconds": 61.031
+}

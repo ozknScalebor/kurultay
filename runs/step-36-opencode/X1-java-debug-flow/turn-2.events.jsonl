@@ -1,0 +1,2 @@
+{"ts":1797377524298,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":11354,"window":202752,"via":"gateway","label":"2026-12-15T23-31-42-92e418"}}
+{"ts":1797377530834,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":6536,"in":10028,"out":583,"window":202752,"via":"gateway","label":"2026-12-15T23-31-42-92e418"}}

@@ -1,0 +1,5 @@
+Değişikliği baştan sona okudum; `src/filter.hpp` içindeki tek diğer `Ring` kullanıcısını (`Ring<8> ring_`, yalnızca `push`/`average` çağırıyor) ve test dosyasını da inceledim.
+
+`min()` fonksiyonunu gerçek değerlerle izledim: boş halka 0.0 döndürüyor (belgelendirilmiş ve `average()` ile aynı kural); `count_ < N` iken `head_ == count_` değişmezi sayesinde örnekler tam olarak 0..count_-1 slotalarında bulunduğu için tarama doğru; `count_ == N` iken tüm slotlar geçerli örnek içerdiği için `head_` sarmalanmış olsa bile sonuç doğru. `count_ > 0` iken `data_[0]` daima yazılmış bir slot, `Ring<1>` için döngü hiç çalışmadan doğru değer dönüyor. Testler değişiklik olmadan derlenmiyor (`min` yok), eklendikten sonra da davranışa uygun (`3,1,2 → 1.0`, boş → 0.0). Kod tabanında `min()`'i çağıran başka yer yok, `Filter` etkilenmiyor, yeni include gerektirmiyor.
+
+Sesli bir sorun bulamadım; değişikliği olduğu gibi onaylıyorum. (`average()`'in dolmamış halkada N'e bölmesi bu MR'nin dokunmadığı, önceki davranış olduğundan kapsam dışı bıraktım.)

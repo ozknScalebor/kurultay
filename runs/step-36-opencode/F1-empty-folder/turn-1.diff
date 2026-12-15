@@ -1,0 +1,89 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,31 @@
++import sys
++
++
++def sayiya_cevir(degerler):
++    sayilar = []
++    for d in degerler:
++        try:
++            sayilar.append(float(d))
++        except ValueError:
++            raise ValueError("Sayı değil: " + d)
++    return sayilar
++
++
++def ortalama(sayilar):
++    if not sayilar:
++        raise ValueError("En az bir sayı gerekli")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv):
++    try:
++        sonuc = ortalama(sayiya_cevir(argv))
++    except ValueError as e:
++        print("Hata: " + str(e), file=sys.stderr)
++        return 1
++    print(sonuc)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv[1:]))
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,52 @@
++import io
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++import ortalama
++
++
++class OrtalamaTest(unittest.TestCase):
++    def test_basit_ortalama(self):
++        self.assertEqual(ortalama.ortalama([1.0, 2.0, 3.0]), 2.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama.ortalama([5.0]), 5.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertAlmostEqual(ortalama.ortalama([1.5, 2.5, 4.0]), 8.0 / 3.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama.ortalama([-2.0, 2.0]), 0.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama.ortalama([])
++
++    def test_gecersiz_girdi_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama.sayiya_cevir(["1", "abc"])
++
++    def test_komut_satiri_ortalamayi_yazdirir(self):
++        cikti = io.StringIO()
++        with redirect_stdout(cikti):
++            kod = ortalama.main(["1", "2", "3"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(float(cikti.getvalue().strip()), 2.0)
++
++    def test_komut_satiri_giris_hata_verir(self):
++        hata = io.StringIO()
++        with redirect_stderr(hata):
++            kod = ortalama.main([])
++        self.assertEqual(kod, 1)
++        self.assertIn("En az bir sayı", hata.getvalue())
++
++    def test_komut_satiri_gecersiz_sayi(self):
++        hata = io.StringIO()
++        with redirect_stderr(hata):
++            kod = ortalama.main(["x"])
++        self.assertEqual(kod, 1)
++        self.assertIn("Sayı değil", hata.getvalue())
++
++
++if __name__ == "__main__":
++    unittest.main()

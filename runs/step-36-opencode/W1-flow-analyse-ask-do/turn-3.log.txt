@@ -1,0 +1,293 @@
+## Work – 10 steps (0:33) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL OpenCode 1.19.6 works on it
+0:03 SEARCH searching: glob
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po
+0:03 READ reading src/humanize/i18n.py
+        if locale is None or locale.startswith("en"):
+            _CURRENT.locale = None
+            return _TRANSLATIONS[None]
+    
+        if path is None:
+            path = _get_default_locale_path()
+    
+        if path is None:
+            msg = (
+                "Humanize cannot determinate the default location of the 'locale' folder. "
+                "You need to pass the path explicitly."
+            )
+            raise FileNotFoundError(msg)
+        if locale not in _TRANSLATIONS:
+            translation = gettext_module.translation("humanize", path, [locale])
+            _TRANSLATIONS[locale] = translation
+        _CURRENT.locale = locale
+        return _TRANSLATIONS[locale]
+    
+    
+    def deactivate() -> None:
+        """Deactivate internationalisation for the calling thread."""
+        _CURRENT.locale = None
+    
+    
+    def _gettext(message: str) -> str:
+        """Get translation.
+    
+        Args:
+            message (str): Text to translate.
+    
+        Returns:
+            str: Translated text.
+        """
+        return get_translation().gettext(message)
+    
+    
+    def _pgettext(msgctxt: str, message: str) -> str:
+        """Fetches a particular translation.
+    
+        It works with `msgctxt` .po modifiers and allows duplicate keys with different
+        translations.
+    
+        Args:
+            msgctxt (str): Context of the translation.
+            message (str): Text to translate.
+    
+        Returns:
+            str: Translated text.
+        """
+        return get_translation().pgettext(msgctxt, message)
+    
+    
+    def _ngettext(message: str, plural: str, num: int) -> str:
+        """Plural version of _gettext.
+    
+        Args:
+            message (str): Singular text to translate.
+            plural (str): Plural text to translate.
+            num (int): The number (e.g. item count) to determine translation for the
+0:05 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    # Turkish translation for humanize.
+    # Copyright (C) 2017 THE PACKAGE'S COPYRIGHT HOLDER
+    # This file is distributed under the same license as the humanize package.
+    # Emre Çintay <emre@cintay.com>, 2017.
+    # Furkan Kalkan <furkankalkan@mantis.com.tr>, 2023.
+    #
+    msgid ""
+    msgstr ""
+    "Project-Id-Version: humanize\n"
+    "Report-Msgid-Bugs-To: \n"
+    "POT-Creation-Date: 2026-11-12 13:58+0200\n"
+    "PO-Revision-Date: 2023-08-09 13:12+0300\n"
+    "Last-Translator: Furkan Kalkan <furkankalkan@mantis.com.tr>\n"
+    "Language-Team: Turkish\n"
+    "Language: tr_TR\n"
+    "MIME-Version: 1.0\n"
+    "Content-Type: text/plain; charset=UTF-8\n"
+    "Content-Transfer-Encoding: 8bit\n"
+    "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+    "X-Generator: Poedit 3.2.2\n"
+    "Generated-By: Furkan Kalkan\n"
+    
+    #: src/humanize/filesize.py
+    msgid "kB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "MB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "GB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "TB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "PB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "EB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "ZB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "YB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "RB"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    msgid "QB"
+0:05 SEARCH searching: glob
+    No files found
+0:10 SEARCH searching: msgfmt|\.mo
+    Found 3 matches
+    D:\a\_temp\run-work\humanize\humanize\pyproject.toml:
+      Line 55: build.artifacts = [ "*.mo" ]
+    
+    
+    D:\a\_temp\run-work\humanize\humanize\scripts\update-translations.sh:
+      Line 22:     # compile to binary .mo
+    
+      Line 23:     msgfmt --check -o src/humanize/locale/$locale/LC_MESSAGES/humanize{.mo,.po}
+    
+0:10 READ reading tests/test_i18n.py
+    """Internationalisation tests."""
+    
+    from __future__ import annotations
+    
+    import datetime as dt
+    import gettext
+    import importlib
+    import shutil
+    import subprocess
+    from pathlib import Path
+    
+    import pytest
+    from freezegun import freeze_time
+    
+    import humanize
+    
+    LOCALE_DIR = Path(humanize.i18n.__file__).parent / "locale"
+    
+    with freeze_time("2020-02-02"):
+        NOW = dt.datetime.now(tz=dt.UTC)
+    
+    
+    @pytest.mark.parametrize("locale, one", [("de_DE", "eins"), ("fr_FR", "un")])
+    def test_update_translations(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, locale: str, one: str
+    ) -> None:
+        for command in ("bash", "xgettext", "msgmerge", "msgfmt"):
+            if shutil.which(command) is None:
+                pytest.skip(f"Translation updates require {command}")
+    
+        root = Path(__file__).resolve().parents[1]
+        source = root / "src" / "humanize"
+        destination = tmp_path / "src" / "humanize"
+        messages = destination / "locale" / locale / "LC_MESSAGES"
+        messages.mkdir(parents=True)
+        for path in source.glob("*.py"):
+            shutil.copy2(path, destination)
+        catalog = messages / "humanize.po"
+        shutil.copy2(source / "locale" / locale / "LC_MESSAGES" / "humanize.po", catalog)
+        binary = catalog.with_suffix(".mo")
+        subprocess.run(["msgfmt", "--check", "-o", str(binary), str(catalog)], check=True)
+    
+        results = []
+        try:
+            for updated in (False, True):
+                if updated:
+                    subprocess.run(
+                        ["bash", str(root / "scripts" / "update-translations.sh")],
+                        cwd=tmp_path,
+                        check=True,
+                    )
+                with binary.open("rb") as stream:
+                    translation = gettext.GNUTranslations(stream)
+                # Replace the cached catalog so the second pass uses the updated one.
+                monkeypatch.setitem(humanize.i18n._TRANSLATIONS, locale, translation)
+                humanize.activate(locale)
+                results.append(
+                    [humanize.apnumber(value) for value in range(10)]
+                    + [
+                        humanize.ordinal(value, gender=gender)
+0:16 SEARCH searching: msgstr "(.+)
+    Found 68 matches
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\locale\tr_TR\LC_MESSAGES\humanize.po:
+      Line 8: msgstr ""
+    
+      Line 25: msgstr ""
+    
+      Line 29: msgstr ""
+    
+      Line 33: msgstr ""
+    
+      Line 37: msgstr ""
+    
+      Line 41: msgstr ""
+    
+      Line 45: msgstr ""
+    
+      Line 49: msgstr ""
+    
+      Line 53: msgstr ""
+    
+      Line 57: msgstr ""
+    
+      Line 61: msgstr ""
+    
+      Line 65: msgstr ""
+    
+      Line 69: msgstr ""
+    
+      Line 73: msgstr ""
+    
+      Line 77: msgstr ""
+    
+      Line 81: msgstr ""
+    
+      Line 85: msgstr ""
+    
+      Line 89: msgstr ""
+    
+      Line 93: msgstr ""
+    
+      Line 97: msgstr ""
+    
+      Line 101: msgstr ""
+    
+      Line 106: msgstr ""
+    
+      Line 111: msgstr ""
+    
+      Line 116: msgstr "."
+    
+      Line 121: msgstr "."
+    
+      Line 126: msgstr "."
+    
+      Line 131: msgstr "."
+    
+      Line 136: msgstr "."
+    
+      Line 141: msgstr "."
+    
+0:19 READ reading src/humanize/locale/tr_TR/LC_MESSAGES/humanize.po
+    
+    #: src/humanize/filesize.py
+    #, python-format
+    msgid "%d Byte"
+    msgstr ""
+    
+    #: src/humanize/filesize.py
+    #, python-format
+    msgid "%d Bytes"
+    msgstr ""
+    
+    #: src/humanize/number.py
+    msgctxt "0 (male)"
+    msgid "th"
+    msgstr "."
+    
+    #: src/humanize/number.py
+    msgctxt "1 (male)"
+    msgid "st"
+    msgstr "."
+    
+    #: src/humanize/number.py
+    msgctxt "2 (male)"
+    msgid "nd"
+    msgstr "."
+    
+    #: src/humanize/number.py
+    msgctxt "3 (male)"
+    msgid "rd"
+    msgstr "."

@@ -1,0 +1,45 @@
+diff --git a/README.md b/README.md
+index dbac115..9c68378 100644
+--- a/README.md
++++ b/README.md
+@@ -4,3 +4,14 @@ Small order library (plain Java, no build tool).
+ 
+     javac -d out src/siparis/*.java test/siparis/*.java
+     java -cp out siparis.SiparisTest
++
++## Satır indirimi
++
++İndirim satır bazında uygulanır; her satırın tutarı kendi indirim yüzdesine göre hesaplanır:
++
++    satır tutarı = birim fiyat × adet × (1 - indirimYuzde / 100.0)
++
++Sipariş toplamı, satır tutarlarının toplamının kuruşa (iki ondalık basamağa) yuvarlanmış halidir.
++Örnek: 19,90 TL × 3 adet, %15 indirim → 59,70 × 0,85 = 50,745 → 50,75 TL.
++İndirim yüzdesi belirtilmezse 0 kabul edilir.
++
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d4a1168..84c2fbf 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,9 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        Urun kitap = new Urun("Kitap", 19.90);
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line (15%)");
++        esit(0.00, new Siparis().ekle(kitap, 1, 100).toplam(), "full discount (100%)");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);
