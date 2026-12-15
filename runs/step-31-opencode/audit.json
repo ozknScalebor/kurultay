@@ -1,0 +1,48 @@
+{
+  "summary": "1 scenarios: 1 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "SK1-write-skills",
+      "title": "Skills asked for: written into Kurultay's skills of the project, each whole – none left in the project",
+      "agent": "opencode",
+      "platform": "win32",
+      "seconds": 80.232,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "skills written",
+          "detail": "2 (at least 2): siparis-derle-test [SKILL.md, scripts/derle-test.ps1] · siparis-kodlama-kurallari [SKILL.md]"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "skills with their files",
+          "detail": "1 with files beside SKILL.md (at least 1)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing in the project",
+          "detail": "no skill left in the project"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 80.21
+        }
+      ]
+    }
+  ]
+}
