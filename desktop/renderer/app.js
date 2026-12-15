@@ -2759,12 +2759,20 @@ function localReviewScreen(root) {
     set(body, scopeCard(), rv && data.project.running ? progress(rv) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
   }
 
+  // what the screen shows now, as it came: a refresh that brings nothing new leaves it as it is – a button is not
+  // replaced between the press and the release of a click (the click would be lost)
+  let shown = '';
   async function refresh() {
     if (loading) return void (again = true);
     loading = true;
     try {
-      data = await call('local.get', { root });
-      render();
+      const next = await call('local.get', { root });
+      const sig = JSON.stringify(next);
+      data = next;
+      if (sig !== shown) {
+        shown = sig;
+        render();
+      }
     } catch (e) {
       if (!data) set(body, h('div', { class: 'rverr' }, e.message));
       else toast(e.message, true);

@@ -2410,7 +2410,13 @@ test('review, Local: a project open here – what is not committed, its findings
   await f1.locator('.pill', { hasText: 'Applied' }).waitFor();
   assert.match(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), /Math\.max\(value, min\), max\)/);
   assert.equal(await w.getByRole('button', { name: /^Apply all/ }).count(), 0);
-  await w.locator('.rvsection').getByRole('button', { name: 'Discard', exact: true }).click();
+  // the change the Apply made is told to the screen a moment later: it brings nothing new, so the button stays the
+  // same one – a click while it came was lost (Windows: the "Put back" question did not open)
+  const discardBtn = w.locator('.rvsection').getByRole('button', { name: 'Discard', exact: true });
+  await discardBtn.evaluate((e) => (e.dataset.same = '1'));
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(await w.locator('.rvsection button[data-same="1"]').count(), 1, 'not drawn again');
+  await discardBtn.click();
   await w.getByRole('alertdialog', { name: 'Put the applied fixes back?' }).getByRole('button', { name: 'Discard' }).click();
   await toast(/^Put back: 1 file\.$/);
   await f1.getByRole('button', { name: 'Apply', exact: true }).waitFor();
