@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -282,12 +282,26 @@ describe('updates: putting the new exe in place', () => {
       assert.throws(() => renameSync(exe, `${exe}.old`), /EBUSY|EPERM/);
       const tmp = join(dir, 'tmp');
       mkdirSync(tmp);
-      applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, tmp });
+      // what was started, and its exit: said when the new exe does not start
+      let started: { cmd: string; args: readonly string[]; env?: NodeJS.ProcessEnv; exit?: unknown } | undefined;
+      const spawnImpl = ((cmd: string, args: readonly string[], opts: { env?: NodeJS.ProcessEnv }) => {
+        const c = spawn(cmd, args, opts as never);
+        started = { cmd, args, env: opts.env };
+        c.once('exit', (code, sig) => (started!.exit = { code, sig }));
+        c.once('error', (e) => (started!.exit = String(e)));
+        return c;
+      }) as unknown as typeof spawn;
+      applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, tmp, spawnImpl });
       await new Promise((r) => setTimeout(r, 3000));
       assert.equal(readFileSync(exe, 'utf8'), '@echo old\r\n', 'not while the exe is in use');
       assert.ok(existsSync(`${exe}.download`));
       locker.kill();
-      await until(() => existsSync(join(home, 'started.txt')), 30_000, 'the new exe to start');
+      await until(() => existsSync(join(home, 'started.txt')), 30_000, 'the new exe to start').catch((e: Error) => {
+        const log = existsSync(`${exe}.update.log`) ? readFileSync(`${exe}.update.log`, 'utf8') : '(no log)';
+        // the same once more, in the open: what it says
+        const again = started && !existsSync(join(home, 'started.txt')) ? spawnSync(started.cmd, started.args.filter((a) => a !== 'Hidden' && a !== '-WindowStyle'), { env: started.env, encoding: 'utf8', timeout: 20_000 }) : undefined;
+        throw new Error(`${e.message}\nstarted: ${started?.cmd} ${started?.args.slice(0, -1).join(' ')}; exit ${JSON.stringify(started?.exit)}\nlog: ${log}\ndir: ${readdirSync(home).join(', ')}\nrun again: ${JSON.stringify({ status: again?.status, out: again?.stdout, err: again?.stderr, error: again?.error?.message })}\nstarted.txt now: ${existsSync(join(home, 'started.txt'))}`);
+      });
       assert.match(readFileSync(exe, 'utf8'), /started\.txt/);
       assert.equal(existsSync(`${exe}.download`), false);
       assert.equal(readFileSync(join(home, 'started.txt'), 'utf8').trim(), '--kurultay-updated');
