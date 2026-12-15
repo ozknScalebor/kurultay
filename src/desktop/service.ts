@@ -11,7 +11,7 @@ import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpola
 import { branchName, GitRepo, projectOf } from '../integrations/gitlab.js';
 import { hostName, mrApi, serverOf } from '../integrations/git-host.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource } from '../integrations/jira-worker.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -3414,9 +3414,9 @@ export class DesktopService extends EventEmitter {
     if (!this.jiraIssues.some((i) => i.key === key)) await this.jiraList(true);
     const copy = this.issueCopy(key);
     const src = readChoice(key)?.source;
-    if (!copy && src?.kind === 'local') throw new Error(`${key} is worked on in your folder ${src.dir} – Kurultay keeps no copy of it to delete`);
-    if (!copy) throw new Error(`no repository is known for ${key}`);
-    const r = await cleanIssueWork(copy.url, key, activeGit(this.userConfig()).cfg);
+    if (!copy && src?.kind !== 'local') throw new Error(`no repository is known for ${key}`);
+    // a local repository's work tree for the issue: git lets it go, its folder goes; the branch stays in the repository
+    const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(copy!.url, key, activeGit(this.userConfig()).cfg);
     // the issue starts again from the start (Run): its branch name, merge request and the
     // comments already read are kept; its old work log goes
     const file = join(kurultayHome(), 'jira-state.json');
@@ -3430,6 +3430,20 @@ export class DesktopService extends EventEmitter {
     this.changed('issue', key);
     this.changed('jira', '');
     return r;
+  }
+
+  private async cleanLocalTree(dir: string, key: string): Promise<{ removed: string[]; failed: string[] }> {
+    const tree = localWorkTree(dir, key, activeGit(this.userConfig()).cfg);
+    if (!existsSync(tree)) return { removed: [], failed: [] };
+    const repo = new GitRepo(dir);
+    await repo.git(['worktree', 'remove', '--force', tree], { allowFail: true });
+    try {
+      if (existsSync(tree)) removeTree(tree);
+      await repo.git(['worktree', 'prune'], { allowFail: true });
+      return { removed: [tree], failed: [] };
+    } catch (e) {
+      return { removed: [], failed: [`${tree} (${errorMessage(e).split('\n')[0].slice(0, 160)})`] };
+    }
   }
 
   private saveJiraLog(key: string, log: WorkLog): void {
@@ -3477,7 +3491,11 @@ export class DesktopService extends EventEmitter {
       manual: !!(this.jira?.key === key && this.jira.manual),
       // the repository's local copy for this issue (Clean deletes it); none for the work in the person's own folder
       local: (() => {
-        const p = repo && src?.kind !== 'local' ? issueWorkPaths(repo, key, activeGit(cfg).cfg) : undefined;
+        if (src?.kind === 'local') {
+          const tree = localWorkTree(src.dir, key, activeGit(cfg).cfg);
+          return existsSync(tree) ? { tree, shared: true, own: true } : undefined;
+        }
+        const p = repo ? issueWorkPaths(repo, key, activeGit(cfg).cfg) : undefined;
         if (!p) return undefined;
         const project = projectFolder(repo!);
         const has = (f: string) => (existsSync(f) ? f : undefined);
@@ -3493,7 +3511,7 @@ export class DesktopService extends EventEmitter {
         : undefined,
       details: [
         { k: 'Branch', v: `${branch} → ${target ?? 'default branch'}` },
-        { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (your folder)` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
+        { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (your repository – a work tree of its own)` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
         ...(choice ? [{ k: 'Mode', v: choice.mode === 'manual' ? 'Manual – you work on it with the agent' : 'Auto – to the merge request by itself' }] : []),
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },

@@ -1833,7 +1833,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await dlg.locator('[data-where="local"]').click();
   assert.equal(await dlg.locator('[data-where="local"]').getAttribute('aria-pressed'), 'true');
   await dlg.locator('[data-pane="local"]').getByLabel('Project', { exact: true }).waitFor();
-  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /The work goes on a branch of its own in .*what you changed there and did not commit stays yours/s);
+  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /a work tree of this repository \(git worktree\) – .* and its branch stay as they are, so you can go on working there/s);
   // Git: the repositories of the server (looked for by a word), and the branches of the one chosen
   await dlg.locator('[data-where="git"]').click();
   const repoSel = dlg.getByLabel('Repository', { exact: true });

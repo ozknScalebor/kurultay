@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from './inbox.js';
 import { onlyComments } from './comment-only.js';
 import { looksLikeScratch } from './scratch.js';
@@ -155,6 +155,13 @@ export function saveChoice(key: string, choice: IssueChoice | undefined, home = 
   writeFileSync(f, JSON.stringify(st, null, 2));
 }
 
+/** where an issue's work tree of a local repository is: beside Kurultay's other work trees, by the folder's name */
+export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): string {
+  const base = resolve(gitlab.workDir ?? join(home, 'jira-work'));
+  const name = `${basename(dir).replace(/[^A-Za-z0-9._-]/g, '_')}-${createHash('sha256').update(resolve(dir)).digest('hex').slice(0, 8)}`;
+  return join(base, 'local', name, key.replace(/[^A-Za-z0-9._-]/g, '_'));
+}
+
 /** the remote of a local repository (origin) – where its branch is pushed and its merge request goes */
 export function remoteOf(dir: string): string | undefined {
   try {
@@ -189,8 +196,6 @@ interface IssueState {
   stopped?: string;
   /** a local folder's work: the branch the issue's branch started from (its merge request goes there) */
   localTarget?: string;
-  /** a local folder's work: what the person had changed there before it started (path → git hash; never committed) */
-  localBefore?: Record<string, string>;
   /** the "no model answers" comment was written for this pause */
   notified?: boolean;
   /** the merge request's pipeline being followed (gitlab.followPipeline) */
@@ -626,7 +631,8 @@ ${mine[0].excerpt.slice(-1500)}
     const shared = new GitRepo(local ?? join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
     // a local folder is its own work tree, and its project folder is the one Kurultay keeps for it
     const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home);
-    const treeDir = local ?? join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
+    // a local folder: the work is done in a work tree of its own repository (git worktree) – the person's folder and its branch stay as they are
+    const treeDir = local ? localWorkTree(local, issue.key, this.gitlab, this.home) : join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
     try {
       // the branch: kept from the first run; a new issue gets a few English words from a model
       // (issues worked on before this existed keep their plain kurultay/<KEY>)
@@ -635,9 +641,9 @@ ${mine[0].excerpt.slice(-1500)}
       write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
       let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
       if (local) {
-        opened = await this.localTree(shared, branch, cur, resuming, write);
-        this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed there, not pushed)'}`, 'info');
-        this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder`, 'info');
+        opened = await this.localTree(shared, treeDir, branch, cur, write);
+        this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
+        this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
       } else {
         await shared.sync(url!);
         opened = await shared.issueTree(treeDir, branch, resuming);
@@ -650,7 +656,7 @@ ${mine[0].excerpt.slice(-1500)}
       mkdirSync(join(project, 'skills'), { recursive: true });
       // the same folder the agent of this tree will use (createApp reads the configuration the same way)
       const treeState = loadConfig(treeDir, this.opts.config).config.stateDir;
-      if (!local) copySharedState(project, treeState);
+      copySharedState(project, treeState);
       // submodules that could not be fetched: the analysis (the project folder's ARCHITECTURE.md) and
       // the agent (the work tree's state) know their code is not here – a fact, not a warning
       const subs = await prepareSubmodules(treeDir, treeState, { error: submodules.error });
@@ -706,10 +712,7 @@ ${mine[0].excerpt.slice(-1500)}
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
       const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
-      // a local folder: what the person had changed there before the work started stays theirs (not committed), unless the work changed it again
-      const theirs = local ? await this.unchangedSince(tree, cur.localBefore ?? {}) : new Set<string>();
-      if (theirs.size) this.log(`not committed – your own changes in the folder from before the work: ${listed([...theirs].sort())}`, 'info');
-      const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f) && !theirs.has(f));
+      const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
       // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
       for (const f of files) {
         try {
@@ -761,7 +764,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (!url) {
         // a local folder with no remote: the work is committed on its branch there, nothing goes anywhere
         rmSync(this.progressPath(issue.key), { force: true });
-        this.log(`committed on ${branch} in ${local} – the folder has no remote: push it and open the merge request yourself`, 'warn');
+        this.log(`committed on ${branch} (the branch is in your repository ${local}) – it has no remote: push it and open the merge request yourself`, 'warn');
         await this.comment(issue, cur, `Kurultay committed the work on the branch {{${branch}}} (from {{${target}}}) in a local folder that has no remote; it is not pushed.\nChanged files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}`);
         return finish({ status: 'merge-request', mr: `${branch} (local, not pushed)` });
       }
@@ -828,36 +831,28 @@ ${mine[0].excerpt.slice(-1500)}
    * maxWaitMinutes stops the run (ModelsDownError).
    */
   /**
-   * A local folder as the issue's work tree: the issue's branch is made there from the branch it is
-   * on (or taken up again), carrying what the person changed and did not commit. Nothing is reset,
-   * cleaned or fetched – it is their folder. What they had changed is noted, so it is not committed.
+   * A local repository's work tree for the issue (git worktree): its own folder on the issue's branch,
+   * made from the branch the person's folder is on – their folder, its branch and what they did not
+   * commit are not touched, so they can go on working there. Taken up again when it is there.
    */
-  private async localTree(repo: GitRepo, branch: string, cur: IssueState, resuming: boolean, write: (s: Partial<IssueState>) => void): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
-    const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-    if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
+  private async localTree(repo: GitRepo, dir: string, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
+    const tree = new GitRepo(dir, this.gitlab, this.opts.signal);
     const exists = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
-    const target = cur.localTarget && cur.localTarget !== branch ? cur.localTarget : on === branch ? (await repo.defaultBranch().catch(() => 'main')) : on;
-    if (on !== branch) {
-      const r = await repo.git(exists ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true });
-      if (r.code !== 0) throw new Error(`could not switch ${repo.dir} to ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]} – commit or stash your changes there, or choose another place`);
+    let target = cur.localTarget;
+    if (!target) {
+      const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
+      target = on === branch ? await repo.defaultBranch().catch(() => 'main') : on;
     }
-    // what the person had changed before the work (kept over interruptions: the work's own changes are not theirs)
-    const before = resuming && cur.localBefore ? cur.localBefore : await this.hashes(repo, await repo.changed());
-    write({ localTarget: target, localBefore: before });
-    return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules() };
-  }
-
-  /** git's hash of each file as it is now (a deleted one: '-') */
-  private async hashes(repo: GitRepo, files: string[]): Promise<Record<string, string>> {
-    const out: Record<string, string> = {};
-    for (const f of files) out[f] = existsSync(join(repo.dir, f)) ? (await repo.git(['hash-object', '--', f], { allowFail: true })).stdout.trim() || '?' : '-';
-    return out;
-  }
-
-  /** the files the person had changed before the work that are still as they were */
-  private async unchangedSince(repo: GitRepo, before: Record<string, string>): Promise<Set<string>> {
-    const now = await this.hashes(repo, Object.keys(before));
-    return new Set(Object.keys(before).filter((f) => now[f] === before[f]));
+    if (!existsSync(join(dir, '.git'))) {
+      // a work tree that was deleted by hand: git forgets it first
+      await repo.git(['worktree', 'prune'], { allowFail: true });
+      mkdirSync(dirname(dir), { recursive: true });
+      const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
+      if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
+    }
+    write({ localTarget: target });
+    return { tree, target, continued: exists, kept: true, submodules: await tree.submodules() };
   }
 
   /** every changed file existed before and differs only in comments or spacing */

@@ -267,7 +267,7 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.deepEqual(goals.goals.map((g) => g.state), ['done']);
   });
 
-  it('Local: in the person\'s own folder – the issue\'s branch from the branch it is on, their own changes kept and not committed, pushed to its origin, the merge request to that branch', async () => {
+  it('Local: a work tree of the person\'s repository – their folder, its branch and their own changes stay as they are; the branch from the one it is on, pushed to its origin, the merge request to it; Clean takes the work tree away', async () => {
     fake.issues.push(issue('ABC-13', 'Add a counter', 'Write a counter.'));
     const local = localProject(bare);
     await svc.call('projects.add', { path: local });
@@ -276,24 +276,34 @@ describe('Jira: Auto – by itself to the merge request', () => {
     await idle();
     const v = await view('ABC-13');
     assert.equal(v.row.state, 'mr', `${v.row.detail}\n${lines(v.log).join('\n')}`);
-    assert.equal(v.local, undefined, 'no copy of Kurultay\'s to clean');
-    const branch = git(local, 'rev-parse', '--abbrev-ref', 'HEAD');
-    assert.match(branch, /^kurultay\/ABC-13/, 'the folder is on the issue\'s branch');
-    // one commit on top of dev: only the agent's file
-    assert.equal(git(local, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'));
-    assert.deepEqual(git(local, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/count.js']);
-    // the person's own changes: still there, still not committed
+    // the person's folder: on its branch, with what they did not commit, nothing of the work in it
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
     assert.equal(readFileSync(join(local, 'DEV.md'), 'utf8'), 'dev – my own unfinished words\n');
     assert.equal(readFileSync(join(local, 'mine.txt'), 'utf8'), 'my scratch\n');
     assert.deepEqual(git(local, 'status', '--porcelain').split('\n').map((l) => l.trim()).sort(), ['?? mine.txt', 'M DEV.md']);
-    assert.ok(lines(v.log).some((l) => /not committed – your own changes in the folder from before the work: DEV\.md/.test(l)), lines(v.log).join('\n'));
+    assert.ok(!existsSync(join(local, 'src', 'count.js')));
+    // the work tree of its repository: the issue's branch from dev, one commit with the agent's file only
+    const tree = (v.local as { tree: string }).tree;
+    assert.ok(tree && existsSync(join(tree, 'src', 'count.js')), JSON.stringify(v.local));
+    const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
+    assert.match(branch, /^kurultay\/ABC-13/);
+    assert.equal(git(tree, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'));
+    assert.deepEqual(git(tree, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/count.js']);
+    assert.equal(git(local, 'rev-parse', branch), git(tree, 'rev-parse', 'HEAD'), 'the branch is in the person\'s repository');
+    assert.ok(git(local, 'worktree', 'list').includes(tree.replace(/\\/g, '/')) || git(local, 'worktree', 'list').includes(tree));
     // pushed to its origin; the merge request to dev
-    assert.equal(git(bare, 'rev-parse', branch), git(local, 'rev-parse', 'HEAD'));
+    assert.equal(git(bare, 'rev-parse', branch), git(tree, 'rev-parse', 'HEAD'));
     const mr = fake.mrs.at(-1)!;
     assert.deepEqual([mr.source_branch, mr.target_branch], [branch, 'dev']);
-    assert.ok(!existsSync(join(home, 'jira-work', 'app.git.issues', 'ABC-13')), 'no work tree of Kurultay\'s');
-    assert.ok(v.details.some((d) => d.k === 'Project' && /\(your folder\)$/.test(d.v)));
-    await assert.rejects(() => svc.call('jira.clean', { key: 'ABC-13' }), /worked on in your folder .* Kurultay keeps no copy of it/);
+    assert.ok(!existsSync(join(home, 'jira-work', 'app.git.issues', 'ABC-13')), 'no clone of Kurultay\'s');
+    assert.ok(v.details.some((d) => d.k === 'Project' && /\(your repository – a work tree of its own\)$/.test(d.v)));
+    // Clean: the work tree goes, the branch and the person's folder stay
+    const c = (await svc.call('jira.clean', { key: 'ABC-13' })) as { removed: string[] };
+    assert.deepEqual(c.removed, [tree]);
+    assert.ok(!existsSync(tree));
+    assert.ok(!git(local, 'worktree', 'list').includes('ABC-13'));
+    assert.equal(git(local, 'rev-parse', '--verify', branch).length, 40);
+    assert.equal(readFileSync(join(local, 'DEV.md'), 'utf8'), 'dev – my own unfinished words\n');
   });
 });
 
@@ -355,7 +365,7 @@ describe('Jira: Manual – a conversation with the person', () => {
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14' }), /is not being worked on with you now/);
   });
 
-  it('the watch and Run all waiting leave a manual issue alone; Stop keeps it, and Run goes on in the same conversation', async () => {
+  it('Local Manual: the person goes on with another job in their folder meanwhile – none of it goes into the issue; the watch and Run all waiting leave it alone; Stop keeps it, and Run goes on in the same conversation', async () => {
     fake.issues.push(issue('ABC-15', 'Add a slug helper', 'Write slug(s).'));
     const local = localProject(bare);
     await svc.call('projects.add', { path: local });
@@ -370,8 +380,15 @@ describe('Jira: Manual – a conversation with the person', () => {
       const x = await session(sid);
       return !x.running && x.turns.length === 1 ? x : undefined;
     }, 60_000, 'the first turn');
-    assert.equal((await session(sid)).project, local, 'in the person\'s own folder');
-    assert.match(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), /^kurultay\/ABC-15/);
+    const tree = (await session(sid)).project;
+    assert.notEqual(tree, local, 'a work tree of the repository, not the person\'s folder');
+    assert.match(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), /^kurultay\/ABC-15/);
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
+    // meanwhile the person does another job in their folder: a file, a commit on their branch – none of it goes into this issue
+    writeFileSync(join(local, 'other-job.txt'), 'another job\n');
+    git(local, 'add', 'other-job.txt');
+    git(local, 'commit', '-qm', 'another job');
+    writeFileSync(join(local, 'half-done.txt'), 'not committed\n');
     // stopped: it waits for its own Run (not the watch, not Run all waiting)
     await svc.call('jira.stop');
     await idle();
@@ -395,10 +412,12 @@ describe('Jira: Manual – a conversation with the person', () => {
     await idle();
     const v = await view('ABC-15');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
-    const branch = git(local, 'rev-parse', '--abbrev-ref', 'HEAD');
-    assert.deepEqual(git(local, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/slug.js']);
-    assert.match(git(local, 'show', 'HEAD:src/slug.js'), /replace\(\/ \/g, "-"\)/);
-    assert.deepEqual(git(local, 'status', '--porcelain').split('\n').map((l) => l.trim()).sort(), ['?? mine.txt', 'M DEV.md'], 'the person\'s own changes stay theirs');
+    const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
+    assert.deepEqual(git(tree, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/slug.js'], 'only the issue\'s work');
+    assert.match(git(tree, 'show', 'HEAD:src/slug.js'), /replace\(\/ \/g, "-"\)/);
+    assert.equal(git(bare, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'), 'from dev as it was – the person\'s commit is not in it');
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
+    assert.deepEqual(git(local, 'status', '--porcelain').split('\n').map((l) => l.trim()).sort(), ['?? half-done.txt', '?? mine.txt', 'M DEV.md'], 'the person\'s own work stays theirs');
     const mr = fake.mrs.find((m) => m.source_branch === branch)!;
     assert.equal(mr.target_branch, 'dev');
   });

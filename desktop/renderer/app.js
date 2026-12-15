@@ -2191,7 +2191,7 @@ async function runDialog(row, agent) {
   const projInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   const paintProj = () => {
     const p = projects.find((x) => x.path === projSel.value);
-    set(projInfo, !p ? 'Open a project folder first (Projects).' : `The work goes on a branch of its own in ${p.path}, from ${p.branch ?? 'its branch'}; what you changed there and did not commit stays yours. ${p.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed there, not pushed.'}`);
+    set(projInfo, !p ? 'Open a project folder first (Projects).' : `The work goes on a branch of its own, from ${p.branch ?? 'its branch'}, in a work tree of this repository (git worktree) – ${p.name} and its branch stay as they are, so you can go on working there. ${p.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed, not pushed.'}`);
   };
   projSel.addEventListener('change', paintProj);
   const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), projSel, projInfo);
@@ -3062,7 +3062,7 @@ function issueScreen(key) {
           const sure = await ask(`Clean ${key}?`, [
             h('p', {}, 'This deletes on this computer:'),
             h('ul', {}, items.map((x) => h('li', {}, x))),
-            L.shared ? h('p', { class: 'muted' }, 'Other issues still use this repository: its clone and project folder (skills, analysis) stay.') : null,
+            L.own ? h('p', { class: 'muted' }, 'Your repository, your folder and the branch stay.') : L.shared ? h('p', { class: 'muted' }, 'Other issues still use this repository: its clone and project folder (skills, analysis) stay.') : null,
             h('p', { class: 'muted' }, 'Global skills, the branch and the merge request on the server stay. The issue can be run again from the start.'),
           ], { ok: 'Delete', danger: true });
           if (!sure) return;
