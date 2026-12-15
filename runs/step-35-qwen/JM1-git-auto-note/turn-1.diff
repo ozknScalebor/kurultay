@@ -1,0 +1,63 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SatirIndirimiTest.java b/test/siparis/SatirIndirimiTest.java
+new file mode 100644
+index 0000000..bbdc337
+--- /dev/null
++++ b/test/siparis/SatirIndirimiTest.java
+@@ -0,0 +1,45 @@
++package siparis;
++
++/** Plain tests (no framework): java -cp out siparis.SatirIndirimiTest */
++public final class SatirIndirimiTest {
++    private static int failed = 0;
++
++    private static void esit(double beklenen, double gercek, String ne) {
++        if (Math.abs(beklenen - gercek) > 0.001) {
++            System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
++            failed++;
++        } else {
++            System.out.println("ok   " + ne);
++        }
++    }
++
++    public static void main(String[] args) {
++        Urun kitap = new Urun("Kitap", 19.90);
++        Urun defter = new Urun("Defter", 30.00);
++
++        // The reported case: 3 x 19.90 with 15% line discount -> 50.75, not 59.70
++        Siparis siparis = new Siparis().ekle(kitap, 3, 15);
++        esit(50.75, siparis.toplam(), "three books, 15% line discount");
++
++        // The discounted line itself: 2 x 19.90 -> 39.80 gross, 33.83 after 15% off
++        esit(33.83, new Kalem(kitap, 2, 15).tutar(), "discounted line amount");
++
++        // Half price on a single line
++        esit(9.95, new Siparis().ekle(kitap, 1, 50).toplam(), "one book, 50% line discount");
++
++        // No discount must still give the gross amount
++        esit(59.70, new Siparis().ekle(kitap, 3).toplam(), "no discount keeps gross total");
++
++        // A 100% line makes only that line free
++        esit(30.00, new Siparis().ekle(kitap, 3, 100).ekle(defter, 1).toplam(), "100% discount line plus a notebook");
++
++        // The discount applies to its own line only
++        esit(63.83, new Siparis().ekle(kitap, 2, 15).ekle(defter, 1).toplam(), "discount on one line only");
++
++        if (failed > 0) {
++            System.out.println(failed + " test(s) failed");
++            System.exit(1);
++        }
++        System.out.println("all tests passed");
++    }
++}

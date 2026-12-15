@@ -1,0 +1,19 @@
+{
+  "status": "merge-request",
+  "branch": "kurultay/KUR-3",
+  "log": "## Prepare – fetch · work tree · submodules (0:11) [done]\n0:05 WAIT still working\n0:11 GIT repo: file:///D:/a/_temp/run-work/JM3-git-manual-remote.git\n0:11 GIT branch: kurultay/KUR-3 → main (new)\n0:11 CHANGE request: Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\n\n## Project – skills · rules (0:00) [done]\n0:11 INFO project: D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\_D__a__temp_run-work_JM3-git-manual-remote\n\n## Agent (5:43) [done]\n0:11 AGENT you work on it with the agent in the conversation – Create merge request hands it on\n0:45 WAIT still working\n\n## Deliver – commit · push · merge request · comment on the issue (0:00) [done]\n5:54 OK merge request opened\n    http://gitlab.local/team/app/-/merge_requests/1\n",
+  "turns": 2,
+  "mrs": [
+    {
+      "title": "feat: Sipariş toplamında satır indirimi uygulanmıyor",
+      "source": "kurultay/KUR-3",
+      "target": "main"
+    }
+  ],
+  "comments": [
+    "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]\nDone on request: Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\nBranch: {{kurultay/KUR-3}} → {{main}}\nBuild/tests: not run – worked on with you in the conversation · status: completed\nChanged files: {{src/siparis/Kalem.java}}, {{test/siparis/SiparisTest.java}}"
+  ],
+  "commits": [
+    "feat: Sipariş toplamında satır indirimi uygulanmıyor"
+  ]
+}

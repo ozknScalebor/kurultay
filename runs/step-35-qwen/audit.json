@@ -1,0 +1,189 @@
+{
+  "summary": "3 scenarios: 3 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "JM1-git-auto-note",
+      "title": "Run's window, Git and Auto, with a first note: the note is in the task and the agent follows it",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 181.195,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "SatirIndirimiTest\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "jira result",
+          "detail": "merge-request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "merge request",
+          "detail": "1 opened: kurultay/KUR-1 → main: feat: Sipariş toplamında satır indirimi uygulanmıyor"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "commit",
+          "detail": "fix: apply line discount to order total"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "work log",
+          "detail": "Note added by the user in Kurultay"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (2 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SatirIndirimiTest.java"
+          ],
+          "seconds": 176.801
+        }
+      ]
+    },
+    {
+      "id": "JM2-local-auto-live-note",
+      "title": "Run's window, Local and Auto: the work in the person's folder; a note while the agent works is done too",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 143.511,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "README\\.md changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "jira result",
+          "detail": "merge-request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "merge request",
+          "detail": "1 opened: kurultay/KUR-2 → main: feat: Sipariş toplamında satır indirimi uygulanmıyor"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "work log",
+          "detail": "new note while working"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "your own changes",
+          "detail": "the file of the person that was not committed is still there, and not in the commit"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (2 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "README.md",
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 141.356
+        }
+      ]
+    },
+    {
+      "id": "JM3-git-manual",
+      "title": "Run's window, Git and Manual: a conversation – the person answers, writes more, then Create merge request",
+      "agent": "qwen",
+      "platform": "win32",
+      "seconds": 356.173,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "Kalem\\.java changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "jira result",
+          "detail": "merge-request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "merge request",
+          "detail": "1 opened: kurultay/KUR-3 → main: feat: Sipariş toplamında satır indirimi uygulanmıyor"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "Jira comment",
+          "detail": "Kurultay opened a merge request: [http://gitlab.local/team/app/-/merge_requests/1|http://gitlab.local/team/app/-/merge_requests/1]"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "conversation",
+          "detail": "2 turn(s) (at least 2)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "hidden check",
+          "detail": "tests the agent did not see pass with its change (2 s)"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 354.138
+        }
+      ]
+    }
+  ]
+}
