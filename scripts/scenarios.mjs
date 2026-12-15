@@ -397,7 +397,8 @@ async function main() {
         const now = skillFolders(join(stateOf(project), 'skills'));
         rec.skills = {
           added: Object.fromEntries(Object.entries(now).filter(([n]) => !(n in skillsBefore))),
-          inProject: execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: project, encoding: 'utf8' }).split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter((p) => /(^|\/)SKILL\.md$|^\.(agents|claude|codex|qwen|goose|opencode|github)\/skills?\//i.test(p)),
+          // every skill file in the project (a fixture is no git repository: its files, which have none)
+          inProject: Object.keys(filesOf(project)).filter((p) => !/^(node_modules|out|build|target)\//.test(p) && /(^|\/)SKILL\.md$|^\.(agents|claude|codex|qwen|goose|opencode|github)\/skills?\//i.test(p)),
         };
         writeFileSync(join(dirOut, 'skills.json'), JSON.stringify(rec.skills, null, 2));
         log(`  skills: ${Object.keys(rec.skills.added).join(', ') || 'none'} in Kurultay's skills; ${rec.skills.inProject.length ? `left in the project: ${rec.skills.inProject.join(', ')}` : 'nothing left in the project'}`);
