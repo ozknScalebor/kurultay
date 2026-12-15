@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
+import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
 import { extractEntry, pickEntry, zipEntries } from '../../src/desktop/unzip.js';
 import { deflateRawSync } from 'node:zlib';
 import { tmpProject } from '../helpers.js';
@@ -221,28 +221,47 @@ describe('updates: putting the new exe in place', () => {
     assert.deepEqual(started, [[exe, ['--kurultay-updated']]]);
   });
 
-  it('on Windows leaves it to a script that runs after the app has closed', () => {
+  it('on Windows leaves it to a hidden PowerShell that runs after the app has closed – no console window, no file, the paths in its environment', () => {
     const tmp = tmpProject({}, { prefix: 'k-upd-script-' });
     const calls: Array<{ cmd: string; args: readonly string[]; opts: { env: NodeJS.ProcessEnv; detached: boolean; windowsHide: boolean } }> = [];
     const spawnImpl = ((cmd: string, args: readonly string[], opts: never) => {
       calls.push({ cmd, args, opts });
-      return { unref: () => undefined };
+      return { unref: () => undefined, once: () => undefined };
     }) as unknown as typeof spawn;
     const exe = 'C:\\Users\\b.kurt\\Downloads\\Kurultay.exe';
     applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, platform: 'win32', spawnImpl, tmp });
     assert.equal(calls.length, 1);
-    const [script] = readdirSync(tmp);
-    assert.equal(readFileSync(join(tmp, script), 'utf8'), WINDOWS_UPDATE_SCRIPT);
-    assert.deepEqual(calls[0].args, ['/d', '/c', join(tmp, script)]);
+    assert.match(calls[0].cmd, /[\\/]WindowsPowerShell[\\/]v1\.0[\\/]powershell\.exe$/);
+    const at = calls[0].args.indexOf('-EncodedCommand');
+    assert.deepEqual(calls[0].args.slice(0, at), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden']);
+    assert.equal(Buffer.from(calls[0].args[at + 1], 'base64').toString('utf16le'), WINDOWS_UPDATE_SCRIPT);
+    assert.deepEqual(readdirSync(tmp), [], 'no script file');
     assert.equal(calls[0].opts.detached, true);
     assert.equal(calls[0].opts.windowsHide, true);
-    // the paths go in the environment: the script stays ASCII whatever the user's name
     assert.equal(calls[0].opts.env.KURULTAY_UPD_SRC, `${exe}.download`);
     assert.equal(calls[0].opts.env.KURULTAY_UPD_DST, exe);
     assert.equal(calls[0].opts.env.KURULTAY_UPD_RUN, '1');
+    // it waits within itself: no program of its own (each one opened a console window – the ping of before)
+    assert.doesNotMatch(WINDOWS_UPDATE_SCRIPT, /\b(ping|timeout|cmd|choice)\b/i);
+    assert.match(WINDOWS_UPDATE_SCRIPT, /Start-Sleep -Seconds 1/);
+    assert.match(WINDOWS_UPDATE_SCRIPT, /AddMinutes\(15\)/, 'up to 15 minutes: the portable exe deletes what it unpacked first');
     assert.match(WINDOWS_UPDATE_SCRIPT, /^[\x20-\x7e\r\n]*$/);
     applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp });
     assert.equal(calls[1].opts.env.KURULTAY_UPD_RUN, '0');
+  });
+
+  it('on Windows without PowerShell (blocked): the cmd script does it', () => {
+    const tmp = tmpProject({}, { prefix: 'k-upd-cmd-' });
+    const calls: Array<{ cmd: string; args: readonly string[] }> = [];
+    const spawnImpl = ((cmd: string, args: readonly string[]) => {
+      calls.push({ cmd, args });
+      return { unref: () => undefined, once: (ev: string, f: () => void) => (ev === 'error' && /powershell/i.test(cmd) ? f() : undefined) };
+    }) as unknown as typeof spawn;
+    applyUpdate({ exe: 'C:\\K\\Kurultay.exe', pending: 'C:\\K\\Kurultay.exe.download', relaunch: true, platform: 'win32', spawnImpl, tmp });
+    assert.equal(calls.length, 2);
+    const [script] = readdirSync(tmp);
+    assert.equal(readFileSync(join(tmp, script), 'utf8'), WINDOWS_UPDATE_CMD);
+    assert.deepEqual(calls[1].args, ['/d', '/c', join(tmp, script)]);
   });
 
   // the case of the portable exe: its file is open without sharing while it runs ("EBUSY: resource busy or locked, rename")
@@ -272,8 +291,12 @@ describe('updates: putting the new exe in place', () => {
       assert.match(readFileSync(exe, 'utf8'), /started\.txt/);
       assert.equal(existsSync(`${exe}.download`), false);
       assert.equal(readFileSync(join(home, 'started.txt'), 'utf8').trim(), '--kurultay-updated');
-      // the script deletes itself
-      await until(() => readdirSync(tmp).length === 0, 10_000, 'the script to delete itself');
+      // what it did is written next to the exe: waited, replaced, started – and the next start clears it
+      await until(() => existsSync(`${exe}.update.log`) && /started\s*$/.test(readFileSync(`${exe}.update.log`, 'utf8')), 10_000, 'the log');
+      assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /waiting for the exe to be free[\s\S]*still in use \(1\)[\s\S]*replaced after \d+ tries[\s\S]*started/);
+      assert.deepEqual(readdirSync(tmp), [], 'no script file');
+      cleanupUpdate(exe);
+      assert.equal(existsSync(`${exe}.update.log`), false);
     } finally {
       locker.kill();
     }
@@ -285,6 +308,12 @@ describe('updates: putting the new exe in place', () => {
     assert.deepEqual(gone.sort(), ['Kurultay.exe.download.part', 'Kurultay.exe.old', 'Kurultay.exe.old-17']);
     assert.deepEqual(readdirSync(dir).sort(), ['Kurultay.exe', 'Other.exe.old', 'notes.txt']);
     assert.deepEqual(cleanupUpdate(join(dir, 'missing', 'Kurultay.exe')), []);
+    // the update's log: cleared once the new exe started; kept when it gave up (it says why the app did not come back)
+    writeFileSync(join(dir, 'Kurultay.exe.update.log'), '2026-12-15 10:00:00 waiting for the exe to be free\r\n2026-12-15 10:00:09 replaced after 9 tries\r\n2026-12-15 10:00:09 started\r\n');
+    assert.deepEqual(cleanupUpdate(join(dir, 'Kurultay.exe')), ['Kurultay.exe.update.log']);
+    writeFileSync(join(dir, 'Kurultay.exe.update.log'), '2026-12-15 10:00:00 waiting for the exe to be free\r\n2026-12-15 10:15:00 gave up: the exe stayed in use for 15 minutes - start Kurultay again\r\n');
+    assert.deepEqual(cleanupUpdate(join(dir, 'Kurultay.exe')), []);
+    assert.ok(existsSync(join(dir, 'Kurultay.exe.update.log')));
   });
 });
 

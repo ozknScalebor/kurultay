@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { createReadStream, createWriteStream, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, createWriteStream, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -308,20 +308,46 @@ export async function downloadParts(manifestUrl: string, dest: string, m: Pick<U
 }
 
 /**
- * The script that puts the new exe in place on Windows once the app has closed. The portable exe
- * keeps its own file open while it runs (the stub that unpacks the app reads from it), so it can be
- * neither renamed nor overwritten until it ends: the script tries again every second, for up to 5
- * minutes, then starts the new exe when asked. The paths come in environment variables – the
- * script itself is ASCII, so a user name with "ö" or a space in it changes nothing.
+ * The script that puts the new exe in place on Windows once the app has closed (PowerShell). The
+ * portable exe keeps its own file open while it runs – and after the app has closed, while it
+ * deletes what it unpacked into %TEMP%, which an antivirus can make take minutes – so it can be
+ * neither renamed nor overwritten until then: the script tries again every second, for up to 15
+ * minutes, then starts the new exe when asked. It waits within itself (Start-Sleep): a waiting
+ * program of its own – the ping of the cmd script before – opened a console window each second,
+ * as a process started apart from the app has no console to share. What it did is written next to
+ * the exe (Kurultay.exe.update.log). The paths come in environment variables, so a user name with
+ * "ö" or a space in it changes nothing.
  */
 export const WINDOWS_UPDATE_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  '$src = $env:KURULTAY_UPD_SRC',
+  '$dst = $env:KURULTAY_UPD_DST',
+  '$log = "$dst.update.log"',
+  "function Say([string]$m) { try { Add-Content -LiteralPath $log -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 } catch {} }",
+  "Say 'waiting for the exe to be free'",
+  '$until = (Get-Date).AddMinutes(15)',
+  '$n = 0',
+  '$moved = $false',
+  'while ((Get-Date) -lt $until) {',
+  '  try { Move-Item -LiteralPath $src -Destination $dst -Force; $moved = $true; break }',
+  "  catch { $n++; if ($n -eq 1 -or $n % 60 -eq 0) { Say (\"still in use (\" + $n + \"): \" + $_.Exception.Message) } }",
+  '  Start-Sleep -Seconds 1',
+  '}',
+  "if (-not $moved) { Say 'gave up: the exe stayed in use for 15 minutes - start Kurultay again'; exit 1 }",
+  "Say ('replaced after ' + $n + ' tries')",
+  "if ($env:KURULTAY_UPD_RUN -eq '1') { Start-Process -FilePath $dst -ArgumentList '--kurultay-updated'; Say 'started' }",
+  '',
+].join('\r\n');
+
+/** the same in cmd, when PowerShell cannot be started (it is blocked): it waits with ping, whose window shows */
+export const WINDOWS_UPDATE_CMD = [
   '@echo off',
   'set /a n=0',
   ':again',
   'move /y "%KURULTAY_UPD_SRC%" "%KURULTAY_UPD_DST%" >nul 2>&1',
   'if not errorlevel 1 goto moved',
   'set /a n+=1',
-  'if %n% geq 300 goto end',
+  'if %n% geq 900 goto end',
   'ping -n 2 127.0.0.1 >nul',
   'goto again',
   ':moved',
@@ -331,11 +357,14 @@ export const WINDOWS_UPDATE_SCRIPT = [
   '',
 ].join('\r\n');
 
+/** PowerShell's -EncodedCommand: the script as UTF-16LE in base64 (no file, nothing to quote) */
+export const encodedCommand = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
+
 /**
  * Put the downloaded exe (`pending`) in the place of `exe`, and start it when `relaunch`. On
- * Windows a detached script does it after the app has closed (see WINDOWS_UPDATE_SCRIPT); called
- * from the app's main process, which no job object of a utility process ends with the app. Elsewhere
- * a running file can be replaced at once.
+ * Windows a detached, hidden PowerShell does it after the app has closed (see WINDOWS_UPDATE_SCRIPT);
+ * called from the app's main process, which no job object of a utility process ends with the app.
+ * Elsewhere a running file can be replaced at once.
  */
 export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean; platform?: NodeJS.Platform; spawnImpl?: typeof spawn; tmp?: string }): void {
   const sp = o.spawnImpl ?? spawn;
@@ -344,14 +373,18 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
     if (o.relaunch) sp(o.exe, ['--kurultay-updated'], { detached: true, stdio: 'ignore' }).unref();
     return;
   }
-  const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
-  writeFileSync(script, WINDOWS_UPDATE_SCRIPT);
-  sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-    env: { ...process.env, KURULTAY_UPD_SRC: o.pending, KURULTAY_UPD_DST: o.exe, KURULTAY_UPD_RUN: o.relaunch ? '1' : '0', KURULTAY_UPDATED: '1' },
-  }).unref();
+  const env = { ...process.env, KURULTAY_UPD_SRC: o.pending, KURULTAY_UPD_DST: o.exe, KURULTAY_UPD_RUN: o.relaunch ? '1' : '0', KURULTAY_UPDATED: '1' };
+  const opts = { detached: true, stdio: 'ignore' as const, windowsHide: true, env };
+  const cmdScript = () => {
+    const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
+    writeFileSync(script, WINDOWS_UPDATE_CMD);
+    sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], opts).unref();
+  };
+  const ps = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const child = sp(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedCommand(WINDOWS_UPDATE_SCRIPT)], opts);
+  // PowerShell could not be started (removed, or blocked by policy): the cmd script does it
+  child.once?.('error', () => cmdScript());
+  child.unref();
 }
 
 /** Delete what earlier updates left next to the exe (".old", a broken ".part"); a locked file stays. */
@@ -366,7 +399,16 @@ export function cleanupUpdate(current: string): string[] {
     return gone;
   }
   for (const e of entries) {
-    if (!e.startsWith(`${name}.old`) && !e.startsWith(`${name}.download`)) continue;
+    // the update script's log: gone once it says the new exe was put in place; kept when it gave up (why it did not start)
+    if (e === `${name}.update.log`) {
+      let last = '';
+      try {
+        last = readFileSync(join(dir, e), 'utf8').trim().split(/\r?\n/).pop() ?? '';
+      } catch {
+        continue;
+      }
+      if (!/ (started|replaced after \d+ tries)$/.test(last)) continue;
+    } else if (!e.startsWith(`${name}.old`) && !e.startsWith(`${name}.download`)) continue;
     try {
       rmSync(join(dir, e), { force: true });
       gone.push(e);
