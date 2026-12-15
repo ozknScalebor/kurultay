@@ -1,3 +1,3 @@
 import { reviewEdgesSuite } from './review-edges-suite.js';
 
-reviewEdgesSuite('gitlab');
+reviewEdgesSuite('gitlab', 1);

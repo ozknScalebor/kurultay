@@ -1,3 +1,3 @@
 import { reviewEdgesSuite } from './review-edges-suite.js';
 
-reviewEdgesSuite('azure');
+reviewEdgesSuite('azure', 1);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it as test } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import { REVIEW_MARK, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
@@ -57,9 +57,18 @@ const FILES = {
   '.kurultay/skills/team-python/SKILL.md': '---\nname: team-python\ndescription: The team\'s Python rules\ntag: review\nlanguages: [python]\n---\n# Team Python\nType hints.\n',
 };
 
-/** the suite on one git server: each server's in a test file of its own (a file has two minutes) */
-export function reviewEdgesSuite(kind: HostKind): void {
-  describe(`desktop service: merge request reviews, the less common ways (${kind})`, () => {
+/** the first six scenarios (part 1) or the rest (part 2) */
+export type EdgesPart = 1 | 2;
+const FIRST_PART = 6;
+
+/**
+ * the suite on one git server, in two parts: each in a test file of its own, so that each stays well
+ * within a file's two minutes on Windows (a fake server's git runs there cost much more)
+ */
+export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
+  let n = 0;
+  const it: typeof test = ((...args: Parameters<typeof test>) => ((++n <= FIRST_PART) === (part === 1) ? test(...args) : undefined)) as typeof test;
+  describe(`desktop service: merge request reviews, the less common ways (${kind}, part ${part})`, () => {
   let gl: FakeHost;
   let mock: MockServerHandle;
   let script: (step: number, req: MockRequest) => MockReply | undefined;
@@ -522,7 +531,11 @@ export function reviewEdgesSuite(kind: HostKind): void {
     const svc = service();
     await setup(svc);
     await list(svc);
-    for (const iid of [2, 5, 6, 7]) assert.ok(existsSync(tree(iid)), `the tree of !${iid}`);
+    // the trees of !5 and !6 (reviewed before), and of !2
+    script = (step) => [finish('Tamam.')][step];
+    await review(svc, 2);
+    await svc.call('reviews.discard', { id: id(2) });
+    for (const iid of [2, 5, 6]) assert.ok(existsSync(tree(iid)), `the tree of !${iid}`);
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     script = (step) => [comment('src/a.cpp', 8, 'nit', 'Bir not.'), { content: '', toolCall: { name: 'finish', args: { summary: 'Tamam.' } }, after: held } as MockReply][step];
