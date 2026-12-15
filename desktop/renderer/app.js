@@ -217,6 +217,8 @@ const ICON = {
   pencil: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>',
   up: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
   down: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  // the fold of a panel: a short, heavier chevron (turned by CSS when open)
+  fold: '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 14.5 5.5-5.5 5.5 5.5"/></svg>',
   plus: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
   refresh: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
   folder: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
@@ -280,6 +282,7 @@ const relTime = (iso) => {
 };
 
 const STATE = {
+  assigned: ['Assigned', 's-nochange'],
   running: ['Running', 's-running'],
   waiting: ['Waiting', 's-waiting'],
   paused: ['Paused', 's-paused'],
@@ -287,12 +290,12 @@ const STATE = {
   failed: ['Failed', 's-failed'],
   nochange: ['No change', 's-nochange'],
 };
-const DOT = { running: 'var(--cyan)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
+const DOT = { assigned: 'var(--dim)', running: 'var(--cyan)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
 
 /** One look at the state of a piece of work: green done, orange running, red failed, hollow waiting. */
 const MARKS = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
 const MARK_WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
-const jiraMark = (state) => ({ running: 'running', waiting: 'waiting', paused: 'waiting', mr: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
+const jiraMark = (state) => ({ assigned: 'waiting', running: 'running', waiting: 'waiting', paused: 'waiting', mr: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
 const sessionMark = (x) => (x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting');
 const mark = (m, what) => h('span', { class: `smark ${MARKS[m]}`, role: 'img', 'aria-label': MARK_WORD[m], title: `${what}: ${MARK_WORD[m]}` });
 const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orange)' : 'var(--green)');
@@ -478,9 +481,10 @@ function workRows(r) {
   }
   for (const i of S.jira?.issues ?? []) {
     const q = queue.find((y) => !y.review && y.key === i.key);
-    const group = i.state === 'running' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' ? 'waiting' : 'done';
+    // assigned to you but not handed over: waiting for you to hand it over
+    const group = i.state === 'running' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' || i.state === 'assigned' ? 'waiting' : 'done';
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
   // merge requests: in the queue, or being reviewed now
   const running = (S.reviews?.items ?? []).filter((m) => m.running);
@@ -525,7 +529,8 @@ function modelInfo(status) {
     h('span', { class: 'mlabel' }, 'Models'),
     h('span', { class: 'mdots', 'aria-hidden': 'true' }, status.models.map(dot)),
     h('span', { class: 'grow' }),
-    icon(open ? 'down' : 'up'));
+    // a small key with the chevron: up opens the list above it, turned down it folds it again
+    h('span', { class: 'mfold', 'aria-hidden': 'true' }, icon('fold')));
   return [h('div', { id: 'modelinfo', class: 'minfolist', hidden: !open }, rows), toggle];
 }
 
@@ -2146,7 +2151,7 @@ function modelPicker(state) {
 // ---------- Jira ----------
 
 function jiraAction(row, after, agentOf) {
-  const label = { running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
+  const label = { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
   return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' ? ' danger' : ''}`, onclick: (e) => {
     e.stopPropagation();
@@ -2805,11 +2810,11 @@ function jiraScreen() {
   const watchLabel = h('span', {}, 'Watch every 5 min');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
-  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Issues assigned to you whose description mentions the Kurultay word. One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Every issue assigned to you that is not done. Run or Queue hands one to Kurultay; the watch goes on with the ones handed over (a changed description, new comments, pipelines). One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
     tabs, body, note));
-  const groups = [['All', null], ['Waiting', ['waiting']], ['Running', ['running']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
+  const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
     last = j;
@@ -2819,8 +2824,8 @@ function jiraScreen() {
     runAll.disabled = !j.configured || !!j.busy;
     refreshBtn.disabled = !j.configured;
     set(chips, 
-      j.configured ? h('span', { class: 'chip' }, h('i', { style: `background:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
-      status.git ? h('span', { class: 'chip' }, h('i', { style: `background:${status.gitOk === false ? 'var(--red)' : 'var(--green)'}` }), status.git) : null,
+      j.configured ? h('span', { class: 'chip' }, h('i', { style: `--c:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
+      status.git ? h('span', { class: 'chip' }, h('i', { style: `--c:${status.gitOk === false ? 'var(--red)' : 'var(--green)'}` }), status.git) : null,
       j.fetchedAt ? h('span', { class: 'chip' }, `read ${relTime(j.fetchedAt)}`) : null,
     );
     set(tabs, ...groups.map(([label, sts]) => h('button', { role: 'tab', 'aria-selected': String(filter === label), onclick: () => { filter = label; void refresh(); } }, label, ' ', h('span', { style: 'opacity:.75' }, String(sts ? j.issues.filter((i) => sts.includes(i.state)).length : j.issues.length)))));
@@ -2841,7 +2846,7 @@ function jiraScreen() {
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
           h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
-        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No issue is assigned to you that mentions the Kurultay word.' : `No issue is ${filter.toLowerCase()}.`)),
+        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
   }
@@ -2914,7 +2919,7 @@ function issueScreen(key) {
           await refresh();
         }) }, 'Clean')
       : null;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, jiraAction(d.row, refresh, () => pick.value));
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, jiraAction(d.row, refresh, () => pick.value));
     if (d.log) {
       wl.update(d.log);
       if (!logcol.contains(wl.el)) {
@@ -3089,7 +3094,7 @@ const ACCESS_HELP = {
   jiraUrl: { help: 'Your Jira: Server / Data Center or Cloud.', values: 'A URL, e.g. https://jira.company.local or https://company.atlassian.net.', file: 'config.json: jira.url' },
   jiraToken: { help: 'How Kurultay signs in to Jira. It reads the issues assigned to you and writes comments with it.', values: 'Server / Data Center: a personal access token (Profile › Personal Access Tokens). Cloud: an API token, with your e-mail as user name.', file: 'config.json: jira.token' },
   jiraUser: { help: 'Needed for Jira Cloud (your e-mail) or for a password login instead of a token.', values: 'An e-mail address or user name. Empty with a personal access token.', file: 'config.json: jira.username' },
-  jiraMention: { help: 'The word that hands an issue to Kurultay: issues assigned to you whose description contains it are done. A comment with it asks for more on the same issue.', values: 'Any word, e.g. @kurultay (the default). Type it as plain text in Jira – not with the user picker.', file: 'config.json: jira.mention' },
+  jiraMention: { help: 'The word that marks a request in a comment on an issue handed to Kurultay: the comment asks for more on the same issue. Issues are handed over with Run or the queue on the Jira screen.', values: 'Any word, e.g. @kurultay (the default). Type it as plain text in Jira – not with the user picker.', file: 'config.json: jira.mention' },
   gitUrl: { help: 'The address of your GitLab server. The review reads its merge requests, "Test GitLab" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://gitlab.company.local, or https://server/gitlab when GitLab runs under a path.', file: 'config.json: gitlab.url' },
   azureUrl: { help: 'The address of your Azure DevOps collection. The review reads the active pull requests of its projects, "Test Azure DevOps" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://server/tfs/DefaultCollection (Azure DevOps Server 2022 and later), or https://dev.azure.com/organization.', file: 'config.json: azure.url' },
   azureToken: { help: 'Used to clone and push, to open the pull request, to follow its build and its comments. Setting it makes Azure DevOps the git server Kurultay uses.', values: 'A personal access token with Code (read & write); Build (read) to follow the builds. The environment variable AZURE_TOKEN takes its place.', file: 'config.json: azure.token' },
@@ -3434,7 +3439,7 @@ function settingsScreen(tabArg) {
   const jUser = inp({ placeholder: 'only for Jira Cloud (your e-mail) or a password login' });
   const jMention = inp({ placeholder: '@kurultay' });
   const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
-  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Mention word', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
+  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Request word in comments', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
   // --- git: GitLab or Azure DevOps – the one with a token is the server used, the other cannot be set up meanwhile
   const gUrl = inp({ placeholder: 'https://gitlab.company.local' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });

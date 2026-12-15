@@ -84,7 +84,7 @@ describe('Agent Core', () => {
     assert.deepEqual([oc.compaction, oc.tool_output.max_lines, oc.model, oc.mcp], [{ auto: false }, 500, 'kurultay/auto', undefined]);
     const qw = AGENTS.qwen.prepare(ctx({ node: { command: '/n' }, settings: { 'general.vimMode': true, 'tools.approvalMode': 'yolo', 'model.maxSessionTurns': 40 } }));
     const qs = json(join(qw.env.QWEN_HOME, 'settings.json'));
-    assert.deepEqual([qs.general.vimMode, qs.tools.approvalMode, qs.model.maxSessionTurns, qs.model.name], [true, 'auto-edit', 40, 'auto']);
+    assert.deepEqual([qs.general.vimMode, qs.tools.approvalMode, qs.model.maxSessionTurns, qs.model.name], [true, 'default', 40, 'auto']);
   });
 
   it('what the agent is started with: its files, options and environment, with stand-ins for the gateway', () => {

@@ -249,6 +249,15 @@ export function auditExpect(sc) {
     const next = turns.slice(1).some((t) => new RegExp(x.messageNext, 'i').test(t.text ?? ''));
     add(next ? 'ok' : 'fail', 'message while working', next ? 'the message was the next turn' : 'the message did not become a turn');
   }
+  // skills asked for: written into Kurultay's skills of the project, whole (a skill with its scripts), none left in the project
+  if (x.skills) {
+    const s = sc.skills;
+    const added = Object.entries(s?.added ?? {});
+    const withFiles = added.filter(([, fl]) => fl.some((p) => p !== 'SKILL.md'));
+    add(added.length >= (x.skills.min ?? 1) ? 'ok' : 'fail', 'skills written', `${added.length} (at least ${x.skills.min ?? 1}): ${added.map(([n, fl]) => `${n} [${fl.join(', ')}]`).join(' · ') || 'none in Kurultay\'s skills'}`);
+    if (x.skills.withFiles) add(withFiles.length >= x.skills.withFiles ? 'ok' : 'fail', 'skills with their files', `${withFiles.length} with files beside SKILL.md (at least ${x.skills.withFiles})`);
+    add(s && !s.inProject.length ? 'ok' : 'fail', 'nothing in the project', !s ? 'not recorded' : s.inProject.length ? `left in the project: ${s.inProject.join(', ')}` : 'no skill left in the project');
+  }
   // a plan asked for: the first turn writes it and changes nothing; a later message ("do it") makes the change
   if (x.turnChanges) {
     // which turns may change the project (a conversation: analyse and ask first, then do)

@@ -72,7 +72,9 @@ describe('bundled agents', () => {
     // (Qwen Code reads the variable only while no provider sets generationConfig.timeout)
     assert.equal(l.env.QWEN_CODE_API_TIMEOUT_MS, '0');
     assert.ok(s.modelProviders.openai.every((m: { generationConfig: Record<string, unknown> }) => !('timeout' in m.generationConfig)));
-    assert.equal(s.tools.approvalMode, 'auto-edit');
+    // every edit is asked and Kurultay answers: its own auto-edit also wrote outside the project without asking
+    assert.equal(s.tools.approvalMode, 'default');
+    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'yolo');
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
     assert.equal(s.tools.toolSearch.enabled, false, 'MCP tools go to the model directly');

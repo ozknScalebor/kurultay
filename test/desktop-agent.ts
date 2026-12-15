@@ -8,7 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE, platformNote } from '../src/agents/guidance.js';
+import { COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE, platformNote, skillsNote } from '../src/agents/guidance.js';
+import { kurultayHome, stateDirFor } from '../src/config.js';
 import { DesktopService, type SessionData } from '../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
@@ -27,8 +28,8 @@ export const askUser = (question: string): MockReply => ({ toolCall: { name: 'as
 export const say = (content: string): MockReply => ({ content });
 export const nodeCmd = (js: string) => `node -e "${js.replace(/"/g, '\\"')}"`;
 
-/** what a new agent session hears first in these tests (the kit says the agents run on Linux), before the person's message */
-export const TOLD = `${GUIDANCE_HEAD}\n\n${platformNote('linux')}\n\n${LANGUAGE_NOTE}\n\n${ENCODING_NOTE}\n\n${HELPER_NOTE}\n\n${COMPUTER_NOTE}\n\n`;
+/** what a new agent session of a project hears first in these tests (the kit says the agents run on Linux), before the person's message */
+export const told = (root: string) => `${GUIDANCE_HEAD}\n\n${platformNote('linux')}\n\n${LANGUAGE_NOTE}\n\n${ENCODING_NOTE}\n\n${HELPER_NOTE}\n\n${COMPUTER_NOTE}\n\n${skillsNote(join(stateDirFor(root), 'skills'), join(kurultayHome(), 'skills'))}\n\n`;
 
 export async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
   const end = Date.now() + ms;

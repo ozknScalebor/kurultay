@@ -250,7 +250,11 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
       const home = tmpProject({});
       const cfg = join(home, 'jira.json');
       writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], jira: { url, token: 't', repos: { ABC: 'https://g/team/abc.git' } } }));
-      const r = await cli(['jira', '--dry-run', '--config', cfg], root, { KURULTAY_HOME: home });
+      // assigned, never handed over: nothing to do without --issue or --all
+      const none = await cli(['jira', '--dry-run', '--config', cfg], root, { KURULTAY_HOME: home });
+      assert.equal(none.code, 0, none.stdout + none.stderr);
+      assert.match(none.stdout, /1 issue assigned to you; nothing handed over to do – hand one over with --issue <key>, or every one with --all/);
+      const r = await cli(['jira', '--dry-run', '--all', '--config', cfg], root, { KURULTAY_HOME: home });
       assert.equal(r.code, 0, r.stdout + r.stderr);
       assert.match(r.stdout, /ABC-1/);
       const s = await cli(['jira', 'startup', '--config', cfg], home, { KURULTAY_HOME: home });

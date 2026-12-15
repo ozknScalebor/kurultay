@@ -60,9 +60,9 @@ Commands:
   ask "<question>"     The agent reads the project and answers; nothing changes (--agent <name>)
   probe                Measure the models and save the capability profile (runs once; use this to re-measure)
                          --deep (thorough, slower), --quick (no benchmark), --minimal (4 requests per model), --model <name> (only this model)
-  jira                 Do the Jira issues assigned to you that mention @kurultay: clone/update the repository
+  jira                 Do a Jira issue assigned to you (--issue ABC-1) and follow the ones handed over: clone/update the repository
                          (GitLab or Azure DevOps), a branch per issue, the agent does the work (it asks nothing), merge request,
-                         MR link as a Jira comment (--watch; --issue ABC-1; --dry-run; --agent <name>)
+                         MR link as a Jira comment (--watch; --issue ABC-1; --all: every issue assigned to you; --dry-run; --agent <name>)
   jira startup         Start "kurultay jira --watch" when you log in (Windows Startup folder; --remove)
   eval <suite>         Measure quality: a task suite done by the agent, scored with hidden tests
                          (--agent <name> --tasks a,b --repeat N (pass@k, pass^k) --out <dir> --keep;
@@ -323,13 +323,15 @@ async function cmdJira(args: Args) {
     },
     dryRun: !!args.flags['dry-run'],
     issue: typeof args.flags.issue === 'string' ? args.flags.issue : undefined,
+    // --all: every issue assigned to you is handed over (else only --issue, and the ones handed over before)
+    ...(args.flags.all ? { handedOver: () => true } : {}),
     intervalMinutes: args.flags.interval !== undefined ? Number(args.flags.interval) : undefined,
     onProgress: (l, kind) => out(formatJiraLine(l, kind, process.stdout.columns || 100)),
     signal: ctrl.signal,
   });
   if (args.flags.watch) return worker.watch();
   const r = await worker.pass();
-  if (!r.done.length) out(`  ${plural(r.seen, 'issue')} mention ${worker.jira.mention ?? '@kurultay'}; nothing new to do`);
+  if (!r.done.length) out(`  ${plural(r.seen, 'issue')} assigned to you; nothing handed over to do – hand one over with --issue <key>, or every one with --all`);
   else out(formatJiraDone(r.done, process.stdout.columns || 100));
 }
 

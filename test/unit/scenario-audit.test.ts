@@ -108,6 +108,18 @@ describe('scenario audit: how the agent worked', () => {
     assert.deepEqual(levels(f, 'failing steps'), ['warn']);
   });
 
+  it('skills asked for: enough of them in Kurultay\'s skills, one with its files, none left in the project', async () => {
+    const a = await load();
+    const x = { skills: { min: 2, withFiles: 1 } };
+    const good = a.auditExpect({ expect: x, turns: [{}], skills: { added: { build: ['SKILL.md', 'scripts/build.sh'], rules: ['SKILL.md'] }, inProject: [] } });
+    assert.deepEqual([levels(good, 'skills written'), levels(good, 'skills with their files'), levels(good, 'nothing in the project')], [['ok'], ['ok'], ['ok']]);
+    // only SKILL.md reached Kurultay, the rest stayed in the project (what OpenCode did)
+    const bad = a.auditExpect({ expect: x, turns: [{}], skills: { added: { build: ['SKILL.md'] }, inProject: ['.opencode/skills/build/scripts/build.sh'] } });
+    assert.deepEqual([levels(bad, 'skills written'), levels(bad, 'skills with their files'), levels(bad, 'nothing in the project')], [['fail'], ['fail'], ['fail']]);
+    assert.match(bad.find((f) => f.check === 'nothing in the project')!.detail, /\.opencode\/skills\/build\/scripts\/build\.sh/);
+    assert.deepEqual(levels(a.auditExpect({ expect: x, turns: [{}] }), 'nothing in the project'), ['fail'], 'not recorded');
+  });
+
   it('the expectations: where the change is, the stop, the dead endpoint', async () => {
     const a = await load();
     const diff = '--- a/x/MergeSelectionPane.java\n+++ b/x/MergeSelectionPane.java\n@@ -1 +1 @@\n-a\n+b\n--- a/x/LongColumn.java\n+++ b/x/LongColumn.java\n@@ -1 +1 @@\n-a\n+b\n';

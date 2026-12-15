@@ -24,7 +24,8 @@ import { plural } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
-import { deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
+import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
+import { spawnSync } from 'node:child_process';
 import { LocalReviews, type LocalScope } from './local-review.js';
 import { parseReviewId, Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
@@ -187,7 +188,8 @@ export interface SessionData {
   allowed?: string[];
 }
 
-export type JiraRowState = 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
+/** assigned: an issue assigned to you that was never handed to Kurultay (Run or the queue does) */
+export type JiraRowState = 'assigned' | 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
 
 export interface JiraRow {
   key: string;
@@ -223,6 +225,11 @@ export interface DesktopOptions {
   quickLimitMs?: number;
   /** how long a list of merge requests is good for before it is read again (default 60 s) */
   reviewListTtlMs?: number;
+  /**
+   * the app: the git server is read in the background (soon after the start, then this often) so
+   * the mark at the foot says whether it answers without the Review screen open; off by default
+   */
+  gitLookMs?: number;
   /** the operating system the agents are told about (tests that compare the agent's messages: one text on every machine) */
   agentPlatform?: NodeJS.Platform;
   /** tests: how long an agent turn may show no sign of work before it is stopped */
@@ -489,6 +496,13 @@ export class DesktopService extends EventEmitter {
     this.loadSessions();
     // the bundled agents of the package: unpacked once into the Kurultay folder (a start of the same ones only looks)
     void this.agentsReady();
+    if (this.opts.gitLookMs) {
+      const look = () => void this.lookAtGit();
+      this.gitLook = setTimeout(look, 3000);
+      this.gitLookEvery = setInterval(look, this.opts.gitLookMs);
+      this.gitLook.unref?.();
+      this.gitLookEvery.unref?.();
+    }
     // the usage bars follow the tokens the models produce: refreshed every second while any works
     this.meter = setInterval(() => {
       const busy = [...this.usage.values()].some((u) => u.models.size) || this.knownModels().some((m) => tokensPerSecond(m) > 0);
@@ -709,8 +723,13 @@ export class DesktopService extends EventEmitter {
         return this.queueEdit((q) => void (q.history = []));
       case 'jira.clean':
         return this.jiraClean(s('key'));
-      case 'reviews.list':
-        return this.reviews.list(p.refresh === true);
+      case 'reviews.list': {
+        const before = this.reviews.lastRead()?.ok;
+        const l = await this.reviews.list(p.refresh === true);
+        // the server answered (or stopped answering): the mark at the foot follows
+        if (this.reviews.lastRead()?.ok !== before) this.changed('status');
+        return l;
+      }
       case 'reviews.get':
         return this.reviews.get(s('id'), p.refresh === true);
       case 'reviews.start':
@@ -792,6 +811,8 @@ export class DesktopService extends EventEmitter {
   async dispose(): Promise<void> {
     this.closing = true;
     clearInterval(this.meter);
+    clearTimeout(this.gitLook);
+    clearInterval(this.gitLookEvery);
     // a speed peak waiting for its 10 s is written now
     if (this.peaksTimer) {
       clearTimeout(this.peaksTimer);
@@ -916,6 +937,9 @@ export class DesktopService extends EventEmitter {
     }
     const c = this.checks();
     const git = c[gitKind];
+    // set up (an address and a token, from the settings or GITLAB_TOKEN / AZURE_TOKEN): named even before a test
+    const gitCfg = cfg ? activeGit(cfg).cfg : undefined;
+    const gitName = git?.version ?? (gitCfg?.token && (gitCfg.url || gitCfg.repo) ? (gitKind === 'azure' ? 'Azure DevOps' : 'GitLab') : undefined);
     const jiraModel = this.jiraModel();
     const models = configured.map((key) => {
       const r = currentRow(key, rows, c.models);
@@ -930,7 +954,7 @@ export class DesktopService extends EventEmitter {
       const alias = cfg?.models[key]?.alias?.trim();
       return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
-    return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: git?.version, gitOk: git ? !git.rows.some((r) => r.st === 'fail') : undefined };
+    return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: gitName, gitOk: gitName ? this.gitOk(git) : undefined };
   }
 
   private saveSettings(p: Record<string, unknown>) {
@@ -1773,6 +1797,7 @@ export class DesktopService extends EventEmitter {
     let onEvent: ((sessionId: string, e: AgentEvent) => void) | undefined;
     let snap: FolderSnapshot | undefined;
     let before: string | undefined;
+    let skillsBefore: ReturnType<typeof agentSkillsBefore> | undefined;
     const cancel = () => { if (h && sid) h.rt.cancel(sid); };
     ctl.signal.addEventListener('abort', cancel, { once: true });
     let releaseFolder: (() => void) | undefined;
@@ -1831,6 +1856,8 @@ export class DesktopService extends EventEmitter {
       // the skills and rules written in Kurultay: told to a new agent session, readable without asking
       const guide = this.guidance(root, stateDir, agent);
       h.rt.opts.readRoots = guide.readRoots;
+      // a skill the person asks for is written into Kurultay's skills (of this project, or of every project)
+      h.rt.opts.writeRoots = [join(stateDir, 'skills'), globalSkillsDir()];
       if (!sid) {
         sid = (await h.rt.newSession(root, h.mcp)).sessionId;
         s.agent.sessionId = sid;
@@ -1863,6 +1890,8 @@ export class DesktopService extends EventEmitter {
         log.step('info', `skill${picked.length === 1 ? '' : 's'} for this message: ${picked.map((x) => `${x.skill.name} (${x.why === 'the step' ? x.skill.tag : x.why})`).join(', ')}`, [], { stage: 'agent' });
       }
       this.save(s);
+      // the skills in the agents' own places before the turn (one the agent writes there is moved after it)
+      skillsBefore = agentSkillsBefore(root);
       // the folder before the turn: the turn's changes, and what Discard puts back
       // the session's id in the name: two sessions' turns of the same second must not share a folder
       t.work = turnWorkDir(stateDir, s.id, t.id);
@@ -1933,6 +1962,7 @@ export class DesktopService extends EventEmitter {
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
       await fixing;
+      this.adoptSkills(root, stateDir, skillsBefore, log);
       const files = before ? await this.turnChanges(snap, before, t, log) : [];
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
@@ -1961,6 +1991,7 @@ export class DesktopService extends EventEmitter {
       log.finish('failed');
       t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: why };
       // what the agent had changed by then is in the folder: shown, and Discard puts it back
+      this.adoptSkills(root, stateDirFor(root), skillsBefore, log);
       if (snap && before && t.work && !t.result.files.length) {
         const files = await this.turnChanges(snap, before, t, log).catch(() => [] as FileChange[]);
         if (files.length) {
@@ -2356,6 +2387,34 @@ export class DesktopService extends EventEmitter {
   private routerCache?: { at: number; router: Router; sig: string };
 
   /** the app's agents (started on first use) */
+  private gitLook?: ReturnType<typeof setTimeout>;
+  private gitLookEvery?: ReturnType<typeof setInterval>;
+  /** one read of the git server (the Review list, kept for the screen); the foot's mark follows what came */
+  private async lookAtGit(): Promise<void> {
+    if (this.closing) return;
+    const before = this.reviews.lastRead()?.ok;
+    const l = await this.reviews.list().catch(() => undefined);
+    if (l?.configured && this.reviews.lastRead()?.ok !== before) this.changed('status');
+  }
+
+  /**
+   * Skills the agent wrote into the project in its own place (.opencode/skills, .qwen/skills …) during
+   * the turn: moved whole into Kurultay's skills of the project, and said. Nothing of them stays in
+   * the project; the turn's changes no longer show them.
+   */
+  private adoptSkills(root: string, stateDir: string, before: ReturnType<typeof agentSkillsBefore> | undefined, log: WorkLog): void {
+    if (!before) return;
+    try {
+      const tracked = (p: string) => spawnSync('git', ['ls-files', '--error-unmatch', '--', p], { cwd: root, stdio: 'ignore', windowsHide: true }).status === 0;
+      const moved = adoptAgentSkills(root, join(stateDir, 'skills'), before, tracked);
+      if (!moved.length) return;
+      log.step('change', `${plural(moved.length, 'skill')} the agent wrote into the project ${moved.length === 1 ? 'is' : 'are'} in Kurultay's skills of this project now (Skills › Project) – moved whole, with ${moved.length === 1 ? 'its' : 'their'} files`, moved.map((m) => `${m.from} → ${m.name}`), { stage: 'agent' });
+      this.changed('skills');
+    } catch (e) {
+      log.step('warn', `the skills the agent wrote into the project could not be moved to Kurultay's skills: ${errorMessage(e)}`, [], { stage: 'agent' });
+    }
+  }
+
   /** why the bundled agents could not be unpacked, said where an agent is missing */
   private agentsError?: string;
   /**
@@ -2497,7 +2556,7 @@ export class DesktopService extends EventEmitter {
 
   /** what a new agent session is told about the project: the build commands, rules and skills set in Kurultay */
   private guidance(root: string, stateDir: string, agent?: AgentId, steps?: SkillTag[]): Guidance {
-    return agentGuidance(root, stateDir, { ...this.guidanceOptions(root, agent), ...(steps ? { steps } : {}) });
+    return agentGuidance(root, stateDir, { ...this.guidanceOptions(root, agent), ...(steps ? { steps } : { writesSkills: true }) });
   }
 
   private guidanceOptions(root: string, agent?: AgentId): GuidanceOptions {
@@ -2581,7 +2640,7 @@ export class DesktopService extends EventEmitter {
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
     const repo = repoFor(i, cfg.jira?.repos, undefined, mention);
-    if (!st) return { ...base, state: 'waiting', detail: `new${repo ? '' : ` · no repository – write ${mention}{repo:<url>,target_branch:<branch>} in the description`}` };
+    if (!st) return { ...base, state: 'assigned', detail: `assigned to you – Run or Queue hands it to Kurultay${repo ? '' : ` · no repository – write repo: <url> and target_branch: <branch> in the description`}` };
     if (st.status === 'cleaned') return { ...base, state: 'waiting', detail: 'cleaned – Run starts it again from the start' };
     if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
     if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – goes on with the next look` };
@@ -2618,6 +2677,8 @@ export class DesktopService extends EventEmitter {
       },
       // the repository and target branch come from the issue; Settings › Git › GitLab is only for the connection test
       fromIssueOnly: true,
+      // an issue assigned to you is handed over by Run or the queue (both name it); a pass without a key
+      // (the watch, Run all waiting) goes on only with the ones handed over before
       issue: key,
       // the work itself is done by the bundled agent, unattended (the worker keeps the branch, commit, push, merge request)
       run: (root, task, rctx) => this.jiraAgentRun(run, root, task, rctx, trackJira),
@@ -3144,6 +3205,17 @@ export class DesktopService extends EventEmitter {
    * Is Jira reachable: the last connection test, unless Jira answered (or failed) a read of the
    * issues since – a test from before a fix must not keep the mark red.
    */
+  /**
+   * Is the git server reachable: its last read (the Review list, also in the background) when that is
+   * newer than the connection test, else the test – as for Jira.
+   */
+  private gitOk(test: { at: string; rows: Array<{ st: string }> } | undefined): boolean | undefined {
+    const testAt = test ? Date.parse(test.at) || 0 : 0;
+    const read = this.reviews.lastRead();
+    if (read && read.at >= testAt) return read.ok;
+    return test ? !test.rows.some((r) => r.st === 'fail') : undefined;
+  }
+
   private jiraOk(test: { at: string; rows: Array<{ st: string }> } | undefined): boolean | undefined {
     const testAt = test ? Date.parse(test.at) || 0 : 0;
     const read = this.jiraFetchedAt ? { at: this.jiraFetchedAt, ok: !this.jiraError } : undefined;

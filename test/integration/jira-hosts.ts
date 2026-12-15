@@ -124,7 +124,7 @@ export async function pipelineSetup(kind: HostKind, first: CiScenario | undefine
     };
     const fake = await fakeServers(issue, handler);
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl-token', workDir: join(home, 'work'), ...extra } }));
-    const worker = new JiraWorker({ config: cfgFile, home, run });
+    const worker = new JiraWorker({ handedOver: () => true,  config: cfgFile, home, run });
     return {
       kind,
       name: 'GitLab',
@@ -147,7 +147,7 @@ export async function pipelineSetup(kind: HostKind, first: CiScenario | undefine
   const asked: string[] = [];
   const pipelines = azureCi(az, first, asked);
   writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, azure: { repo: az.repoUrl, url: az.collection, token: az.token, workDir: join(home, 'work'), ...extra } }));
-  const worker = new JiraWorker({ config: cfgFile, home, run });
+  const worker = new JiraWorker({ handedOver: () => true,  config: cfgFile, home, run });
   const branch = () => az.prs.find((p) => p.branch.startsWith('kurultay/'))?.branch ?? `kurultay/${key}`;
   return {
     kind,
@@ -228,7 +228,7 @@ export async function commentsSetup(kind: HostKind, extra: Record<string, unknow
     const bare = remote();
     const fake = await fakeServers(issue, handler);
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl-token', workDir: join(home, 'work'), followPipeline: false, ...extra } }));
-    const worker = new JiraWorker({ config: cfgFile, home, run });
+    const worker = new JiraWorker({ handedOver: () => true,  config: cfgFile, home, run });
     const mr: MrScript = {
       add(text, o = {}) {
         const n: Note = { id: g.next++, body: text, author: person, created_at: new Date().toISOString(), resolvable: o.resolvable ?? true, ...(o.path ? { position: { new_path: o.path, old_path: o.path, new_line: o.line ?? null, head_sha: 'abc1234def' } } : {}) };
@@ -253,7 +253,7 @@ export async function commentsSetup(kind: HostKind, extra: Record<string, unknow
   closers.push(() => void az.close());
   const fake = await fakeServers(issue);
   writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, azure: { repo: az.repoUrl, url: az.collection, token: az.token, workDir: join(home, 'work'), followPipeline: false, ...extra } }));
-  const worker = new JiraWorker({ config: cfgFile, home, run });
+  const worker = new JiraWorker({ handedOver: () => true,  config: cfgFile, home, run });
   const pr = () => az.prs.find((p) => p.branch.startsWith(`kurultay/${key}`))!;
   const person = 'CORP\\ozkan';
   const mr: MrScript = {

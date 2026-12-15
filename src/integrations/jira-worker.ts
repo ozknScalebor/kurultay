@@ -80,6 +80,12 @@ export interface JiraRunOptions {
   dryRun?: boolean;
   /** only this issue (e.g. ABC-123) */
   issue?: string;
+  /**
+   * an issue assigned to the user that was never worked on is taken only when it is handed over:
+   * asked for (`issue`: the desktop app's Run and queue, `kurultay jira --issue`), or this says so
+   * (`kurultay jira --all`: every one)
+   */
+  handedOver?: (key: string) => boolean;
   /** every line of progress, with its kind (heading, step, warning…) for the display */
   onProgress?: (line: string, kind: JiraLineKind) => void;
   signal?: AbortSignal;
@@ -278,7 +284,8 @@ export class JiraWorker {
   }
 
   private reason(issue: JiraIssue, st?: IssueState): string | undefined {
-    if (!st) return 'new';
+    // assigned but never handed over: only when it is (Run, the queue, --issue, --all)
+    if (!st) return this.opts.handedOver?.(issue.key) ? 'new' : undefined;
     // its local copy was deleted (Clean): starts again when asked (Run, Run all waiting), not by the watch
     if (st.status === 'cleaned') return this.watching ? undefined : 'cleaned – starts again';
     if (st.status === 'working' || st.status === 'waiting') return 'unfinished – goes on from where it stopped';
@@ -531,14 +538,14 @@ ${mine[0].excerpt.slice(-1500)}
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
     const url = repoFor(issue, this.jira.repos, this.gitlab.repo, this.client.mention);
     const wanted = targetBranchFor(issue, this.client.mention);
-    const example = `${this.client.mention}{repo:<url>,target_branch:<branch>}`;
+    const example = 'repo: <url> and target_branch: <branch>, each on a line of its own,';
     // what the description does not say, first of all (the desktop app takes both from the issue only)
     const lacks = missingSettings(issue, this.client.mention);
     if (this.opts.fromIssueOnly && url && lacks.length) this.log(`the description does not give ${lacks.join(' and ')} – write ${example}${lacks.includes('repo') ? `; the repository is ${url} (jira.repos)` : ''}${!wanted ? "; the target branch is the repository's default branch" : ''}`, 'warn');
     if (!url) {
       this.log(`no repository for project ${issue.project}`, 'fail');
       if (this.opts.fromIssueOnly) this.log(`the description does not give repo – write ${example}`, 'warn');
-      await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it with the mention in the description: ${example} – for example ${this.client.mention}{repo:https://gitlab.company.local/group/project.git,target_branch:dev}.`);
+      await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it in the description, each on a line of its own – for example:\nrepo: https://gitlab.company.local/group/project.git\ntarget_branch: dev`);
       return finish({ status: 'no-repo' });
     }
     const slug = repoSlug(url);
@@ -914,7 +921,7 @@ ${mine[0].excerpt.slice(-1500)}
   async watch(): Promise<void> {
     this.watching = true;
     const minutes = this.opts.intervalMinutes ?? this.jira.intervalMinutes ?? 5;
-    this.log(`watching ${this.jira.url} every ${minutes} min for issues assigned to you that mention ${this.client.mention}`, 'pass');
+    this.log(`watching ${this.jira.url} every ${minutes} min for the issues handed to Kurultay`, 'pass');
     while (!this.opts.signal?.aborted) {
       try {
         await this.pass();

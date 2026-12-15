@@ -332,6 +332,11 @@ export class Reviews {
     }
   }
 
+  /** how the last read of the server went (when, and whether it answered) – undefined before the first */
+  lastRead(): { at: number; ok: boolean } | undefined {
+    return this.cache ? { at: this.cache.at, ok: !this.cache.error } : undefined;
+  }
+
   /** The open merge requests in their groups. A list older than a minute is read again; `refresh` reads it now. */
   async list(refresh = false, signal?: AbortSignal) {
     let configured = true;

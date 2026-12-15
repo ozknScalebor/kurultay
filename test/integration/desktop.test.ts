@@ -452,7 +452,13 @@ describe('desktop service', () => {
   it('does a Jira issue and shows it stage by stage', async () => {
     const list = (await svc.call('jira.list', { refresh: true })) as { configured: boolean; issues: Array<{ key: string; state: string; detail: string; project: string }>; watching: boolean };
     assert.equal(list.configured, true);
-    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'waiting', 'new']]);
+    // assigned to you, not handed over yet
+    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'assigned', 'assigned to you – Run or Queue hands it to Kurultay']]);
+    // "Run all waiting" does not take an issue that was never handed over
+    await svc.call('jira.run');
+    await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 30_000, 'the pass');
+    const idle = (await svc.call('jira.list', { refresh: true })) as { issues: Array<{ state: string }> };
+    assert.deepEqual([idle.issues[0]!.state, fake.mrs.length], ['assigned', 0]);
     const before = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log?: unknown; details: Array<{ k: string; v: string }> };
     assert.equal(before.log, undefined);
     assert.match(before.details[0].v, /^kurultay\/ABC-7-<words of the work> → /, 'before the first run the words are not known yet');

@@ -267,3 +267,79 @@ export function importSkills(from: string, dir: string): string[] {
   }
   return done;
 }
+
+/** the agents' own skill folders in a project (.opencode/skills, .qwen/skills …): not `skills/`, which may be the project's own code */
+export const AGENT_SKILL_ROOTS = PROJECT_SKILL_ROOTS.filter((r) => r !== 'skills');
+
+/** What is there before a turn: the skill folders in the agents' places, and which of those places exist. */
+export interface AgentSkillsBefore {
+  skills: Set<string>;
+  places: Set<string>;
+}
+
+export function agentSkillsBefore(root: string): AgentSkillsBefore {
+  const skills = new Set<string>();
+  const places = new Set<string>();
+  for (const r of AGENT_SKILL_ROOTS) {
+    const parts = r.split('/');
+    // .opencode and .opencode/skills: each place up to the folder of skills
+    for (let i = 1; i <= parts.length; i++) if (existsSync(join(root, ...parts.slice(0, i)))) places.add(parts.slice(0, i).join('/'));
+    const dir = join(root, ...parts);
+    if (!existsSync(dir)) continue;
+    for (const n of readdirSync(dir)) if (existsSync(join(dir, n, 'SKILL.md'))) skills.add(`${r}/${n}`);
+  }
+  return { skills, places };
+}
+
+export interface AdoptedSkill {
+  name: string;
+  /** where the agent wrote it, relative to the project */
+  from: string;
+  to: string;
+}
+
+/**
+ * Skills an agent wrote into the project during a turn, in its own place (OpenCode: .opencode/skills,
+ * Qwen Code: .qwen/skills …) instead of Kurultay's skills of the project: each new skill folder that
+ * git does not track is moved whole – SKILL.md with its scripts, references and assets – into `dest`,
+ * named as a valid skill; the places the agent made for them go when they are left empty. Nothing of
+ * Kurultay stays in the project, and the skill is on the Skills screen, editable.
+ */
+export function adoptAgentSkills(root: string, dest: string, before: AgentSkillsBefore, tracked: (path: string) => boolean): AdoptedSkill[] {
+  const out: AdoptedSkill[] = [];
+  for (const r of AGENT_SKILL_ROOTS) {
+    const dir = join(root, ...r.split('/'));
+    if (!existsSync(dir)) continue;
+    for (const n of readdirSync(dir).sort()) {
+      const from = join(dir, n);
+      const rel = `${r}/${n}`;
+      if (before.skills.has(rel) || !existsSync(join(from, 'SKILL.md')) || tracked(join(from, 'SKILL.md'))) continue;
+      let declared: string | undefined;
+      try {
+        declared = fmString(parseFrontmatter(readFileSync(join(from, 'SKILL.md'), 'utf8')).data.name)?.trim() || undefined;
+      } catch {
+        declared = undefined;
+      }
+      const name = skillName(declared ?? '') || skillName(n) || 'skill';
+      const to = join(dest, name);
+      mkdirSync(dest, { recursive: true });
+      // the same skill written again: the newer one counts
+      if (existsSync(to)) rmSync(to, { recursive: true, force: true });
+      copyTree(from, to);
+      if (declared !== name) writeFileSync(join(to, 'SKILL.md'), setFrontmatter(readFileSync(join(to, 'SKILL.md'), 'utf8'), { name }));
+      rmSync(from, { recursive: true, force: true });
+      out.push({ name, from: rel, to });
+    }
+  }
+  // the places made for them in this turn (.opencode/skills, then .opencode), when nothing else is in them
+  const made = [...new Set(AGENT_SKILL_ROOTS.flatMap((r) => r.split('/').map((_, i, a) => a.slice(0, i + 1).join('/'))))].filter((p) => !before.places.has(p)).sort((a, b) => b.split('/').length - a.split('/').length);
+  for (const p of made) {
+    const at = join(root, ...p.split('/'));
+    try {
+      if (existsSync(at) && statSync(at).isDirectory() && !readdirSync(at).length) rmSync(at, { recursive: true, force: true });
+    } catch {
+      /* in use: left */
+    }
+  }
+  return out;
+}

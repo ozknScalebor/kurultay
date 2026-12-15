@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stateOf, tmpProject } from '../helpers.js';
-import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE } from '../../src/agents/guidance.js';
+import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE, skillsNote } from '../../src/agents/guidance.js';
 import { kurultayHome } from '../../src/config.js';
 
 /** a skill folder with its SKILL.md */
@@ -141,6 +141,19 @@ describe('agents: what a new session is told about the project (skills, rules, c
     assert.match(t, /## Rule: naming\nUse camelCase\./);
     assert.ok(!t.includes('REVIEW-RULE') && !t.includes('Rule: empty'));
     assert.ok(!t.includes('runs Windows'), 'no Windows note on Linux');
+  });
+
+  it('a session that may write skills is told where they go: Kurultay\'s skills of the project or of every project, never the project – other runs are not', () => {
+    const root = tmpProject({ 'a.txt': 'x\n' });
+    made.push(root);
+    const state = stateOf(root);
+    const plain = agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text;
+    const t = agentGuidance(root, state, { includeUser: false, platform: 'linux', writesSkills: true }).text;
+    assert.equal(t, `${plain}\n\n${skillsNote(join(state, 'skills'), join(kurultayHome(), 'skills'))}`);
+    assert.ok(!plain.includes('## Skills you write'));
+    assert.match(t, /## Skills you write\nWhen you are asked to write or change a skill, write it into Kurultay's skills – never into the project \(\.opencode, \.qwen/);
+    assert.ok(t.includes(`The skills of this project are in ${join(state, 'skills')}; a skill for every project goes into ${join(kurultayHome(), 'skills')}.`));
+    assert.match(t, /its other files \(scripts\/, references\/, assets\/\) go beside SKILL\.md in that folder/);
   });
 
   it('a long set is cut at its size: what does not fit is left out whole', () => {

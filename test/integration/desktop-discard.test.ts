@@ -6,7 +6,7 @@ import { stateDirFor } from '../../src/config.js';
 import { FolderSnapshot } from '../../src/agents/snapshot.js';
 import { WorkLog, type WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import type { MockReply } from '../../src/mock/server.js';
-import { desktopAgentKit, git, nodeCmd, runCmd, TOLD, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
+import { desktopAgentKit, git, nodeCmd, runCmd, told as toldFirst, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 
 /**
@@ -76,7 +76,7 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     assert.match(told(), /^\[Kurultay\] The user DISCARDED the changes of message 1 \("Implement the change in a\.txt"\) after it: [^\n]*a\.txt[^\n]* are back as before that message\. That change is NOT in the project any more – [^\n]*do not build on it\.\n\nGo on from where we are$/);
     assert.equal((await kit.session(svc, id)).notes, undefined, 'the note went with that message, once');
     // the agent kept the conversation: the first message is still in what it sends the model
-    assert.ok(kit.turns.at(-1)!.messages.some((m) => m.role === 'user' && m.content === `${TOLD}Implement the change in a.txt`));
+    assert.ok(kit.turns.at(-1)!.messages.some((m) => m.role === 'user' && m.content === `${toldFirst(root)}Implement the change in a.txt`));
   });
 
   it('a task that is stopped: what it had changed by then is in the folder, shown with the turn, and Discard puts it back', async () => {

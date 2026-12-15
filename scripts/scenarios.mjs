@@ -288,6 +288,8 @@ async function main() {
       if (settingsOf(sc)) await svc.call('settings.save', { values: settingsOf(sc) });
       const project = sc.project ? prepareProject(catalog.projects[sc.project], sc.project, work, !!sc.fresh) : undefined;
       rec.project = project;
+      // skills asked for: what Kurultay's skills of the project hold before, to tell the new ones
+      const skillsBefore = sc.expect?.skills && project ? skillFolders(join(stateOf(project), 'skills')) : undefined;
       // a project "on the closed network": git may not fetch anything over the network (its
       // submodules cannot be fetched, like at work); file:// stays allowed
       const offline = !!catalog.projects[sc.project]?.offline;
@@ -389,6 +391,16 @@ async function main() {
           else await svc.call('sessions.send', { id, text: step.send });
         }
         await drive(svc, id, step, rec, dirOut, project, t0);
+      }
+      // the skills the agent wrote: in Kurultay's skills of the project, with their files – nothing in the project
+      if (skillsBefore && !validate) {
+        const now = skillFolders(join(stateOf(project), 'skills'));
+        rec.skills = {
+          added: Object.fromEntries(Object.entries(now).filter(([n]) => !(n in skillsBefore))),
+          inProject: execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: project, encoding: 'utf8' }).split('\n').map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter((p) => /(^|\/)SKILL\.md$|^\.(agents|claude|codex|qwen|goose|opencode|github)\/skills?\//i.test(p)),
+        };
+        writeFileSync(join(dirOut, 'skills.json'), JSON.stringify(rec.skills, null, 2));
+        log(`  skills: ${Object.keys(rec.skills.added).join(', ') || 'none'} in Kurultay's skills; ${rec.skills.inProject.length ? `left in the project: ${rec.skills.inProject.join(', ')}` : 'nothing left in the project'}`);
       }
       // a check of the project as the agent left it, with tests the agent did not see
       if (sc.verify && !validate) {
@@ -664,6 +676,12 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
 }
 
 /** every text file of a project folder, by its path (the fixtures are small) */
+/** the skill folders of a skills folder, each with its files (relative to the skill) */
+function skillFolders(dir) {
+  if (!existsSync(dir)) return {};
+  return Object.fromEntries(readdirSync(dir).filter((n) => existsSync(join(dir, n, 'SKILL.md'))).map((n) => [n, Object.keys(filesOf(join(dir, n))).sort()]));
+}
+
 function filesOf(dir, base = dir, out = {}) {
   for (const name of readdirSync(dir)) {
     if (name === '.git') continue;

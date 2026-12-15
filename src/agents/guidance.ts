@@ -38,6 +38,8 @@ export interface GuidanceOptions {
   unixShell?: boolean;
   /** the steps the whole work goes through (a Jira issue: all of them): the skills tagged for one are given in full */
   steps?: SkillTag[];
+  /** the person may ask for a skill (a session of the app, which lets the agent write into Kurultay's skills): where it goes */
+  writesSkills?: boolean;
 }
 
 /** the steps of a whole piece of work – a Jira issue analyses, plans, codes, builds, tests, formats and delivers */
@@ -133,6 +135,14 @@ export const HELPER_NOTE = '## Your helper files\nA file you make only to find s
 /** seen: Cline fetched a JDK and wrote it into the person's Maven toolchains, OpenCode ran choco install, Goose fetched upstream code */
 export const COMPUTER_NOTE = '## The computer is not yours\nDo not change the computer to get a build or a test to run, and do not fetch anything from the internet: no downloads, no installers or package managers putting tools on it (a JDK, an SDK, choco, winget), no settings outside the project (~/.m2, ~/.gitconfig, environment variables), no links. When something the work needs is missing or too old, say what it is and go on with what you can do without it – the person sets up their computer.';
 
+/**
+ * Where a skill the person asks for is written: Kurultay's skills, not the project – seen: OpenCode wrote
+ * a project's skills into .opencode/skills (they reached Kurultay only as files of the project)
+ */
+export function skillsNote(own: string, global: string): string {
+  return `## Skills you write\nWhen you are asked to write or change a skill, write it into Kurultay's skills – never into the project (.opencode, .qwen, .agents, .claude or any other folder of it). The skills of this project are in ${own}; a skill for every project goes into ${global}. A skill is a folder named as the skill (lowercase letters, digits and hyphens) with a SKILL.md in it, which starts with a frontmatter giving its name and description; its other files (scripts/, references/, assets/) go beside SKILL.md in that folder.`;
+}
+
 export function platformNote(platform: NodeJS.Platform = process.platform, unixShell = false): string {
   if (platform === 'win32' && unixShell) return '## This computer runs Windows\nCommands run in your own bash, which has the Unix tools built in (ls, grep, sed, cat …) on Windows too. Windows programs (javac, mvn, cl, python) run as usual; paths use backslashes.';
   if (platform === 'win32') return '## This computer runs Windows\nCommands run on Windows: Unix tools such as tail, head, grep, sed, cat or ls -la may not be there. Use the tools Windows has, Python, or read the files yourself – do not pipe through Unix tools. Paths use backslashes.';
@@ -162,6 +172,7 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
   add(ENCODING_NOTE);
   add(HELPER_NOTE);
   add(COMPUTER_NOTE);
+  if (opts.writesSkills) add(skillsNote(ownSkills, globalSkills));
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
   // given in full: the "always" ones, and the ones of the steps the whole work goes through (a Jira issue)

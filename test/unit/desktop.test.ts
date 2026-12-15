@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
 import { longPaths, windowsTls } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
-import { deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
+import { adoptAgentSkills, agentSkillsBefore, deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
 import { toolKind, WorkLog } from '../../src/desktop/worklog.js';
 import { parseConfig } from '../../src/config.js';
@@ -503,6 +503,70 @@ describe('desktop: skills', () => {
     assert.equal(skillName('---'), '');
     assert.equal(skillName('a'.repeat(63) + '-b'), 'a'.repeat(63));
     assert.deepEqual(importSkills(tmpProject({ 'Çalışma/SKILL.md': '---\nname: "!!!"\ndescription: d\n---\n' }), join(home, 'fb')), ['calisma']);
+  });
+
+  it('skills an agent wrote into its own place of the project are moved whole into Kurultay\'s skills: new, untracked ones only, named validly; the places it made go when empty', () => {
+    const root = tmpProject({
+      // there before the turn: the person's, untouched
+      '.opencode/skills/theirs/SKILL.md': '---\nname: theirs\ndescription: T\n---\n',
+      '.qwen/settings.json': '{}',
+    });
+    const before = agentSkillsBefore(root);
+    assert.deepEqual([...before.skills], ['.opencode/skills/theirs']);
+    assert.deepEqual([...before.places].sort(), ['.opencode', '.opencode/skills', '.qwen']);
+    // the turn: OpenCode writes two skills with their files, Qwen Code one with an odd name, one is tracked by git, one folder has no SKILL.md
+    const write = (rel: string, body: string) => {
+      mkdirSync(join(root, rel, '..'), { recursive: true });
+      writeFileSync(join(root, rel), body);
+    };
+    write('.opencode/skills/build-and-test/SKILL.md', '---\nname: build-and-test\ndescription: Build\n---\n# Build\n');
+    write('.opencode/skills/build-and-test/scripts/build.sh', 'mvn -q package\n');
+    write('.opencode/skills/build-and-test/references/layout.md', 'layout');
+    write('.opencode/skills/api/SKILL.md', '---\nname: api\ndescription: API\n---\n');
+    write('.opencode/skills/notes/readme.txt', 'not a skill');
+    write('.qwen/skills/Kod Kuralları/SKILL.md', '---\ndescription: rules\n---\nbody\n');
+    write('.qwen/skills/Kod Kuralları/assets/a.txt', 'a');
+    write('.claude/skills/committed/SKILL.md', '---\nname: committed\ndescription: C\n---\n');
+    write('.agents/skills/x/SKILL.md', '---\nname: x\ndescription: X\n---\n');
+    write('.agents/other.txt', 'stays');
+    const dest = join(root, '..', `${root.split(/[\\/]/).pop()}-state`, 'skills');
+    const moved = adoptAgentSkills(root, dest, before, (p) => p.includes('committed'));
+    assert.deepEqual(moved.map((m) => [m.from, m.name]), [
+      ['.agents/skills/x', 'x'],
+      ['.qwen/skills/Kod Kuralları', 'kod-kurallari'],
+      ['.opencode/skills/api', 'api'],
+      ['.opencode/skills/build-and-test', 'build-and-test'],
+    ]);
+    // moved whole: SKILL.md with its scripts, references and assets
+    assert.equal(readFileSync(join(dest, 'build-and-test', 'scripts', 'build.sh'), 'utf8'), 'mvn -q package\n');
+    assert.equal(readFileSync(join(dest, 'build-and-test', 'references', 'layout.md'), 'utf8'), 'layout');
+    assert.equal(readFileSync(join(dest, 'build-and-test', 'SKILL.md'), 'utf8'), '---\nname: build-and-test\ndescription: Build\n---\n# Build\n', 'a valid one is untouched');
+    assert.equal(readFileSync(join(dest, 'kod-kurallari', 'assets', 'a.txt'), 'utf8'), 'a');
+    assert.equal(readFileSync(join(dest, 'kod-kurallari', 'SKILL.md'), 'utf8'), '---\ndescription: rules\nname: kod-kurallari\n---\nbody\n');
+    assert.deepEqual(readSkillDir(dest, 'x', true).map((s) => s.name), ['api', 'build-and-test', 'kod-kurallari', 'x']);
+    // nothing of them stays in the project
+    for (const m of moved) assert.ok(!existsSync(join(root, m.from)), m.from);
+    // the person's, the tracked one and the folder that is no skill stay
+    assert.ok(existsSync(join(root, '.opencode/skills/theirs/SKILL.md')));
+    assert.ok(existsSync(join(root, '.claude/skills/committed/SKILL.md')));
+    assert.ok(existsSync(join(root, '.opencode/skills/notes/readme.txt')));
+    // places made in the turn go when empty (.qwen/skills; .qwen was there before), others stay
+    assert.ok(!existsSync(join(root, '.qwen/skills')));
+    assert.ok(existsSync(join(root, '.qwen/settings.json')));
+    assert.ok(!existsSync(join(root, '.agents/skills')));
+    assert.ok(existsSync(join(root, '.agents/other.txt')), 'a place with other things in it stays');
+    assert.ok(existsSync(join(root, '.claude/skills/committed')));
+    // written again in a later turn: the newer one counts; a place there before the turn stays even when empty
+    const again = agentSkillsBefore(root);
+    write('.opencode/skills/api/SKILL.md', '---\nname: api\ndescription: API v2\n---\n');
+    assert.deepEqual(adoptAgentSkills(root, dest, again, () => false).map((m) => m.name), ['api']);
+    assert.match(readFileSync(join(dest, 'api', 'SKILL.md'), 'utf8'), /API v2/);
+    // nothing new: nothing moved, nothing removed
+    const empty = tmpProject({ '.opencode/skills/.keep': '' });
+    rmSync(join(empty, '.opencode/skills/.keep'));
+    assert.deepEqual(adoptAgentSkills(empty, dest, agentSkillsBefore(empty), () => false), []);
+    assert.ok(existsSync(join(empty, '.opencode/skills')), 'an empty place that was there stays');
+    for (const d of [root, empty, join(dest, '..')]) rmSync(d, { recursive: true, force: true });
   });
 
   it('sets frontmatter values and keeps the rest', () => {

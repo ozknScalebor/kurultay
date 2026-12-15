@@ -93,16 +93,17 @@ export class JiraClient {
     return (text ? JSON.parse(text) : {}) as T;
   }
 
-  /** The query: assigned to the user, mention in the description, not done (the mention is checked again locally). */
+  /**
+   * The query: every issue assigned to the user that is not done, the latest changed first. An issue
+   * is handed to Kurultay in the app (Run, the queue) or by `kurultay jira --issue`; the mention word
+   * only marks a request in a comment.
+   */
   jql(): string {
-    if (this.cfg.jql) return this.cfg.jql;
-    // the text index drops "@", so the search looks for the bare word
-    const word = this.mention.replace(/^@/, '').replace(/"/g, '');
-    return `assignee = currentUser() AND description ~ "${word}" AND statusCategory != Done ORDER BY updated ASC`;
+    return this.cfg.jql || 'assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC';
   }
 
-  /** Issues to work on: every issue the query returns whose description really contains the mention. */
-  async pending(max = 50): Promise<JiraIssue[]> {
+  /** The issues assigned to the user (the query), up to `max`. */
+  async pending(max = 100): Promise<JiraIssue[]> {
     const q = `jql=${encodeURIComponent(this.jql())}&fields=${FIELDS}&maxResults=${max}`;
     type Raw = { issues?: RawIssue[] };
     let raw: Raw;
@@ -113,8 +114,7 @@ export class JiraClient {
       if (!(e instanceof JiraError) || (e.status !== 404 && e.status !== 410)) throw e;
       raw = await this.call<Raw>('GET', `/rest/api/2/${this.isCloud ? 'search' : 'search/jql'}?${q}`);
     }
-    const mention = this.mention.toLowerCase();
-    return (raw.issues ?? []).map((i) => this.toIssue(i)).filter((i) => i.description.toLowerCase().includes(mention));
+    return (raw.issues ?? []).map((i) => this.toIssue(i));
   }
 
   /** One issue as it is now (summary, description, status, comments). */

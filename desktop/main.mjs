@@ -118,7 +118,7 @@ class CoreProcess extends EventEmitter {
 async function inProcessCore() {
   const network = browserNetwork(net);
   const core = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'service.js')).href);
-  const s = new core.DesktopService();
+  const s = new core.DesktopService({ gitLookMs: 5 * 60_000 });
   return {
     on: (ev, fn) => s.on(ev, fn),
     call: (method, params) => (method === 'host.info' ? Promise.resolve({ network, process: 'main', pid: process.pid }) : s.call(method, params)),

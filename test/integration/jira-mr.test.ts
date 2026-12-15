@@ -16,7 +16,7 @@ describe('Jira: the agent\'s own commits', () => {
     const fake = await fakeServers([{ key: 'CC-1', summary: 'add() subtracts', description: '@kurultay fix add' }]);
     const home = tmpProject({});
     const cfgFile = configFile(home, fake.url, bare);
-    const worker = new JiraWorker({
+    const worker = new JiraWorker({ handedOver: () => true, 
       config: cfgFile,
       home,
       run: async (root) => {
@@ -55,7 +55,7 @@ describe('Jira: a Turkish (Windows-1254) file the agent writes back as UTF-8', (
     git(seed, 'push', '-q', bare, 'main');
     const fake = await fakeServers([{ key: 'TR-1', summary: 'Oran yanlış', description: '@kurultay oranı düzelt' }]);
     const home = tmpProject({});
-    const worker = new JiraWorker({
+    const worker = new JiraWorker({ handedOver: () => true, 
       config: configFile(home, fake.url, bare),
       home,
       run: async (root) => {

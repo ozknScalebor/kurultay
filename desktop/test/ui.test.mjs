@@ -486,8 +486,18 @@ test('settings: models, save, quick test, full probe', async () => {
     assert.ok(/radial-gradient/.test(l.img) && /px/.test(l.glow), JSON.stringify(l));
   }
   assert.equal(await w.locator('.side .status .model').count(), 0);
+  // the fold key: a 20 px rounded key with a chevron pointing up while closed, turned down when open
+  const fold = () => w.locator('.side .status button.minfo .mfold').evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { w: r.width, h: r.height, radius: parseFloat(window.getComputedStyle(e).borderTopLeftRadius), turn: window.getComputedStyle(e.querySelector('svg')).transform, path: e.querySelector('svg path').getAttribute('d') };
+  });
+  let f = await fold();
+  assert.deepEqual([f.w, f.h, f.radius >= 4, f.turn, f.path], [20, 20, true, 'none', 'm6.5 14.5 5.5-5.5 5.5 5.5']);
   await w.locator('.side .status button.minfo').click();
   await w.locator('.side .status').getByText('mock-coder-strong · primary').waitFor();
+  await w.waitForFunction(() => window.getComputedStyle(document.querySelector('.side .status button.minfo .mfold svg')).transform.startsWith('matrix(-1'));
+  f = await fold();
+  assert.deepEqual([f.w, f.path], [20, 'm6.5 14.5 5.5-5.5 5.5 5.5'], 'the same key, turned');
   const strong = w.locator('.side .status .model[data-usage="mock-coder-strong"]');
   assert.equal(await strong.locator('.ubar[role="meter"]').count(), 1);
   assert.equal(await w.locator('.side .status .mval').count(), 0);
@@ -1664,8 +1674,12 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.getByText('Watch every 7 min').waitFor();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).waitFor({ timeout: 30_000 });
   assert.match(await w.getByRole('tab', { name: /^All/ }).textContent(), /All 2/);
-  await w.getByRole('tab', { name: /^Waiting/ }).click();
+  // assigned to you, not handed over yet: a tab of their own; none waits for Kurultay
+  await w.getByRole('tab', { name: /^Assigned/ }).click();
   assert.equal(await w.locator('.table .tr:not(.th)').count(), 2);
+  assert.match(await w.locator('.table .tr', { hasText: 'ABC-7' }).textContent(), /assigned to you – Run or Queue hands it to Kurultay/);
+  await w.getByRole('tab', { name: /^Waiting/ }).click();
+  await w.getByText('No issue is waiting.').waitFor();
   await w.getByRole('tab', { name: /^Failed/ }).click();
   await w.getByText('No issue is failed.').waitFor();
   await w.getByRole('tab', { name: /^All/ }).click();
@@ -1731,6 +1745,10 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // watching: the setting is kept; the waiting issue is done, and can be stopped while it runs
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
   await w.getByLabel('Watch every 7 min').check();
+  // the watch takes no issue that was never handed over: its look ends with ABC-9 still assigned; Run hands it over
+  await w.waitForFunction(async () => { const j = (await window.kurultay.call('jira.list')).value; return j.watching && !j.busy; }, undefined, { polling: 100 });
+  assert.equal((await w.evaluate(() => window.kurultay.call('jira.list'))).value.issues.find((i) => i.key === 'ABC-9').state, 'assigned');
+  await row9.getByRole('button', { name: 'Run' }).click();
   await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
   // while it runs: an orange mark, and its model is kept for it – no session may choose it
   assert.equal(await row9.locator('.smark.running').count(), 1);
@@ -1884,15 +1902,25 @@ test('notes on an issue, and a question with no project', async () => {
   assert.deepEqual(errors, []);
 });
 
-test('every screen renders in both themes without a script error', async () => {
+test('every screen renders in both themes without a script error, its status dots lit beads', async () => {
+  const flats = [];
   for (const theme of ['light', 'dark']) {
     await w.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
     for (const h of ['#/new', '#/projects', '#/jira', '#/jira/ABC-7', '#/queue', '#/review', '#/notes', '#/ask', '#/settings/models', '#/settings/jira', '#/settings/git', '#/settings/editor', '#/settings/general', '#/skills']) {
       await go(h);
       await w.waitForTimeout(250);
       await shot(`20-${theme}-${h.replace(/[#/]+/g, '-').replace(/^-|-$/g, '')}`);
+      // every filled round status dot is a lit bead (as the models' lights), none a flat one
+      const flat = await w.evaluate(() => [...document.querySelectorAll('i, span')].filter((e) => {
+        const c = window.getComputedStyle(e);
+        const r = e.getBoundingClientRect();
+        if (!r.width || r.width > 12 || Math.abs(r.width - r.height) > 0.5 || parseFloat(c.borderTopLeftRadius) < r.width / 2 - 0.5) return false;
+        return c.backgroundColor !== 'rgba(0, 0, 0, 0)' && !/radial-gradient/.test(c.backgroundImage);
+      }).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')} in ${e.parentElement?.className}`));
+      flats.push(...flat.map((x) => `${theme} ${h}: ${x}`));
     }
   }
+  assert.deepEqual([...new Set(flats)], [], 'flat dots');
   assert.deepEqual(errors, []);
 });
 

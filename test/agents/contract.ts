@@ -170,6 +170,35 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.deepEqual(asked.map((a) => `${a.step.kind}: ${a.step.title}`), [], 'an edit in the folder is not asked under "ask before commands"');
     });
 
+    it('writes a skill into Kurultay\'s skills of the project, outside the project, without asking; elsewhere outside: asked', async () => {
+      const skills = join(base, 'kurultay-state', 'skills');
+      mkdirSync(skills, { recursive: true });
+      rt.opts.writeRoots = [skills];
+      const before = asked.length;
+      try {
+        const target = join(skills, 'build-rules', 'SKILL.md');
+        const r = await turn(`WRITE_FILE ${target}`);
+        assert.equal(r.stop, 'end_turn');
+        assert.ok(existsSync(target), `the skill is written (asked: ${JSON.stringify(asked.slice(before).map((a) => [a.step.kind, a.step.title, a.step.paths]))}; said: ${r.said.slice(0, 300)})`);
+        assert.match(readFileSync(target, 'utf8'), /hello from the model/);
+        assert.deepEqual(asked.slice(before).map((a) => a.step.kind), [], 'not asked');
+        // a supporting file of the skill, in a folder of its own
+        const script = join(skills, 'build-rules', 'scripts', 'build.sh');
+        assert.equal((await turn(`WRITE_FILE ${script}`)).stop, 'end_turn');
+        assert.ok(existsSync(script), 'its script is written too');
+        // outside the project and outside Kurultay's skills: not without the person (refused here)
+        const elsewhere = join(base, 'elsewhere', 'x.txt');
+        mkdirSync(join(base, 'elsewhere'), { recursive: true });
+        await turn(`WRITE_FILE ${elsewhere}`);
+        assert.equal(existsSync(elsewhere), false, 'refused');
+        assert.ok(asked.length > before, 'the person was asked about it');
+      } finally {
+        rt.opts.writeRoots = undefined;
+        // the next tests count the questions from here
+        asked.length = 0;
+      }
+    });
+
     it('asks before a command: refused, nothing runs; allowed, it runs', async () => {
       answers.push('reject');
       const r1 = await turn('RUN_CMD now');

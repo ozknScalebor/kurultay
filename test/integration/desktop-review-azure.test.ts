@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
@@ -78,6 +78,47 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     assert.deepEqual(r.rows.map((x) => x.st), ['ok', 'ok', 'ok']);
     const st = (await svc.call('status.get', {})) as { gitKind: string; git?: string; gitOk?: boolean };
     assert.deepEqual([st.gitKind, st.git, st.gitOk], ['azure', 'Azure DevOps Server', true]);
+  });
+
+  it('the mark at the foot: set up is named before any test; lit by a read that worked, also over a failed test, and out when the server stops answering', async () => {
+    const svc = service();
+    await setup(svc);
+    type St = { gitKind: string; git?: string; gitOk?: boolean };
+    const status = () => svc.call('status.get', {}) as Promise<St>;
+    // no test yet (the token may also come from AZURE_TOKEN): set up, not known to answer
+    rmSync(join(home, 'checks.json'), { force: true });
+    assert.deepEqual([(await status()).git, (await status()).gitOk], ['Azure DevOps', undefined]);
+    // a read of the pull requests that worked: lit
+    assert.equal((await list(svc)).error, undefined);
+    assert.deepEqual([(await status()).git, (await status()).gitOk], ['Azure DevOps', true]);
+    // a test that failed, then a read that worked: the newer one counts
+    writeFileSync(join(home, 'checks.json'), JSON.stringify({ azure: { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Token', detail: 'x' }], version: 'Azure DevOps Server' } }));
+    assert.equal((await status()).gitOk, false);
+    await new Promise((r) => setTimeout(r, 5));
+    await list(svc);
+    assert.deepEqual([(await status()).git, (await status()).gitOk], ['Azure DevOps Server', true]);
+    // the server stops answering: out
+    az.fail = () => 503;
+    try {
+      assert.ok((await list(svc)).error);
+      assert.equal((await status()).gitOk, false);
+    } finally {
+      az.fail = undefined;
+    }
+    // the app reads the server in the background (soon after its start): lit without the Review screen
+    rmSync(join(home, 'checks.json'), { force: true });
+    const app = new DesktopService({ reviewListTtlMs: 0, gitLookMs: 60_000 });
+    svcs.push(app);
+    assert.equal(((await app.call('status.get', {})) as St).gitOk, undefined);
+    let lit = 0;
+    app.on('change', (e: { topic: string }) => void (e.topic === 'status' && lit++));
+    await until(async () => ((await app.call('status.get', {})) as St).gitOk === true, 10_000, 'the look in the background');
+    assert.ok(lit > 0, 'the screen hears of it');
+    // nothing set up: no mark name
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' }, azure: { url: az.collection, token: '' } } });
+    rmSync(join(home, 'checks.json'), { force: true });
+    const none = await status();
+    assert.deepEqual([none.git, none.gitOk], [undefined, undefined]);
   });
 
   it('the active pull requests in their groups, by their repository and number; a wrong token: what the server answered', async () => {

@@ -244,8 +244,10 @@ export const qwen: AgentSpec = {
   ],
   prepare(ctx) {
     const qhome = ensure(join(ctx.home, 'qwen'));
-    // read only: every edit and command is asked, and Kurultay refuses them (its plan mode would refuse the MCP tools too)
-    const approval = ctx.permissions === 'auto' ? 'yolo' : ctx.permissions === 'ask-all' || ctx.permissions === 'read-only' ? 'default' : 'auto-edit';
+    // read only: every edit and command is asked, and Kurultay refuses them (its plan mode would refuse the MCP tools too).
+    // Before commands: every edit is asked too, and Kurultay allows the ones in the project by itself – Qwen Code's own
+    // auto-edit also wrote outside the project without asking
+    const approval = ctx.permissions === 'auto' ? 'yolo' : 'default';
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },

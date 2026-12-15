@@ -61,6 +61,11 @@ export interface RuntimeOptions extends LaunchContext {
   askPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>;
   /** folders the agent may read without asking (Kurultay's skills for the project) */
   readRoots?: string[];
+  /**
+   * Kurultay's own folders the agent may also write in without asking, as it may in the project:
+   * the skills of the project and of every project (a skill the person asks for is written there)
+   */
+  writeRoots?: string[];
   /** a folder an unattended run may write in: edits inside it are allowed, anything else is refused without asking */
   unattendedRoot?: string;
   /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
@@ -351,7 +356,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
-    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => (this.opts.readRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
+    if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
+    // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
+    // question about a folder outside the project (external_directory, a step of kind "other")
+    if (step.kind !== 'execute' && this.opts.permissions !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
     if (this.opts.permissions === 'read-only') {
       const inside = step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd));

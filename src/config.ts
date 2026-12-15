@@ -286,9 +286,9 @@ export interface JiraConfig {
   password?: string;
   /** personal access token (Server/DC, sent as Bearer) or Cloud API token (sent with the e-mail as username) */
   token?: string;
-  /** the word that hands an issue to Kurultay (default "@kurultay"), looked for in the description; a comment with it asks for more */
+  /** the word that marks a request in a comment on an issue handed to Kurultay (default "@kurultay") */
   mention?: string;
-  /** replaces the built-in query (assigned to you, mention in the description, not done) */
+  /** replaces the built-in query (assigned to you, not done) */
   jql?: string;
   /** minutes between two looks at Jira in watch mode (default 5) */
   intervalMinutes?: number;

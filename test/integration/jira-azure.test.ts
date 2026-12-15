@@ -27,7 +27,7 @@ describe('Jira work on Azure DevOps Server', () => {
     const cfgFile = join(home, 'config.json');
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, azure: { repo: az.repoUrl, url: az.collection, token: az.token, workDir: join(home, 'work'), ...azure } }));
     const tasks: string[] = [];
-    const worker = new JiraWorker({
+    const worker = new JiraWorker({ handedOver: () => true, 
       config: cfgFile,
       home,
       run: async (root, task) => {
