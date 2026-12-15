@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -429,6 +429,17 @@ test('first start: the settings ask for the model server', async () => {
   assert.equal(host.network, process.env.KURULTAY_NODE_FETCH ? 'node' : 'browser');
   assert.equal(host.process, process.env.KURULTAY_IN_PROCESS ? 'main' : 'utility');
   assert.notEqual(host.pid, await app.evaluate(() => process.pid));
+  // the packaged app carries its agents as one pack, unpacked once into the Kurultay folder – not as
+  // files the portable exe would unpack at every start
+  if (process.env.KURULTAY_APP_EXE) {
+    const core = join(dirname(process.env.KURULTAY_APP_EXE), 'resources', 'app', 'core');
+    assert.equal(existsSync(join(core, 'vendor', 'agents')), false, 'no agents folder in the package');
+    const pack = JSON.parse(readFileSync(join(core, 'vendor', 'agents.pack.json'), 'utf8'));
+    const mark = join(home, 'bundled-agents', pack.hash, '.kurultay-pack.json');
+    for (let i = 0; i < 600 && !existsSync(mark); i++) await w.waitForTimeout(100);
+    assert.equal(JSON.parse(readFileSync(mark, 'utf8')).sha256, pack.sha256);
+    for (const c of pack.check) assert.equal(statSync(join(home, 'bundled-agents', pack.hash, ...c.p.split('/'))).size, c.s, c.p);
+  }
   // Jira and GitLab not set up yet: their logos are there, grey, and lead to their settings
   for (const k of ['jira', 'gitlab']) {
     const m = w.locator(`.side .status [data-service="${k}"]`);

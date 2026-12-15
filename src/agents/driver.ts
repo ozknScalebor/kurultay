@@ -6,6 +6,8 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { kurultayHome } from '../config.js';
+import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext, type PermissionPolicy } from './specs.js';
@@ -431,13 +433,19 @@ export function isInside(p: string, root: string): boolean {
  * so something on this computer took it away afterwards – most often an antivirus, which removes an
  * unsigned program from the folder the app runs in (the portable app runs from %TEMP%).
  */
-export function missingAgentText(title: string, path: string, packaged = /[\\/]resources[\\/]app[\\/]/.test(path) || !!process.env.KURULTAY_AGENTS_DIR): string {
+export function missingAgentText(title: string, path: string, packaged = /[\\/](resources[\\/]app|bundled-agents)[\\/]/.test(path) || !!process.env.KURULTAY_AGENTS_DIR): string {
   return packaged
     ? `${title} is missing on this computer (${path}). It is in Kurultay's package, so something removed it after the app was unpacked – usually an antivirus. Ask for Kurultay's agents to be allowed, or choose another agent (Agent, beside the model).`
     : `${title} is not installed (${path}) – node scripts/fetch-agents.mjs installs it`;
 }
 
-/** where the bundled agents are installed: KURULTAY_AGENTS_DIR (the desktop app sets it), else vendor/agents next to the package */
+/**
+ * where the bundled agents are installed: KURULTAY_AGENTS_DIR; else, for a package that carries them
+ * as one pack (the desktop app), the folder it is unpacked into (see ensureAgents); else vendor/agents
+ * next to the package
+ */
 export function agentsInstallRoot(pkgRoot: string): string {
-  return process.env.KURULTAY_AGENTS_DIR || join(pkgRoot, 'vendor', 'agents');
+  if (process.env.KURULTAY_AGENTS_DIR) return process.env.KURULTAY_AGENTS_DIR;
+  const pack = packInfo(pkgRoot);
+  return pack ? unpackedDir(kurultayHome(), pack) : join(pkgRoot, 'vendor', 'agents');
 }

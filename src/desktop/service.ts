@@ -37,7 +37,8 @@ import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, t
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { jiraAgentRun, jiraModel } from '../agents/jira-run.js';
-import { AgentHost, agentFor, agentInstalled, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
+import { AgentHost, agentFor, agentInstalled, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
+import { ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -486,6 +487,8 @@ export class DesktopService extends EventEmitter {
     super();
     migrateDesktopFolder();
     this.loadSessions();
+    // the bundled agents of the package: unpacked once into the Kurultay folder (a start of the same ones only looks)
+    void this.agentsReady();
     // the usage bars follow the tokens the models produce: refreshed every second while any works
     this.meter = setInterval(() => {
       const busy = [...this.usage.values()].some((u) => u.models.size) || this.knownModels().some((m) => tokensPerSecond(m) > 0);
@@ -574,6 +577,7 @@ export class DesktopService extends EventEmitter {
       case 'test.azure':
         return this.runCheck('azure');
       case 'agents.list':
+        await this.agentsReady();
         return this.agentsList();
       case 'agents.check':
         return this.agentCheck(s('id'));
@@ -1802,7 +1806,8 @@ export class DesktopService extends EventEmitter {
       // the session's agent: the one chosen when it started (Settings › Agent › Sessions for a new one)
       const chosen = agentFor(s.agent?.id ?? this.agentChoice('session'));
       // the chosen agent's program gone from this computer (an antivirus): the work goes on with another one
-      const { agent, missing } = runnableAgent(chosen);
+      await this.agentsReady();
+      const { agent, missing } = this.runnable(chosen);
       if (missing) {
         if (agent === chosen) throw new Error(missing);
         log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
@@ -2351,7 +2356,23 @@ export class DesktopService extends EventEmitter {
   private routerCache?: { at: number; router: Router; sig: string };
 
   /** the app's agents (started on first use) */
+  /** why the bundled agents could not be unpacked, said where an agent is missing */
+  private agentsError?: string;
+  /**
+   * The bundled agents ready to start: the package's pack unpacked when it is not (the first start
+   * of these agents, or an antivirus took a program away since); nothing when the package has none.
+   */
+  private async agentsReady(): Promise<void> {
+    try {
+      await ensureAgents(PKG_ROOT, kurultayHome());
+      this.agentsError = undefined;
+    } catch (e) {
+      this.agentsError = `the bundled agents could not be unpacked: ${errorMessage(e)}`;
+    }
+  }
+
   private async agentHost(): Promise<AgentHost> {
+    await this.agentsReady();
     if (!this.host) {
       this.agentBus.on('event', (e: KEvent) => {
         const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
@@ -2405,6 +2426,12 @@ export class DesktopService extends EventEmitter {
     } catch {
       return undefined;
     }
+  }
+
+  /** runnableAgent, with why the pack could not be unpacked when that is the reason */
+  private runnable(wanted: AgentId): { agent: AgentId; missing?: string } {
+    const r = runnableAgent(wanted);
+    return r.missing && this.agentsError ? { ...r, missing: `${r.missing} (${this.agentsError})` } : r;
   }
 
   /** the bundled agents (Settings › Agents): name, pinned version, whether it is in the package, what each kind of work uses */
@@ -2657,7 +2684,8 @@ export class DesktopService extends EventEmitter {
    * left, pushes and opens the merge request.
    */
   private async jiraAgentRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext, track: (e: KEvent) => void): Promise<IssueRunReport> {
-    const agent = runnableAgent(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
+    await this.agentsReady();
+    const agent = this.runnable(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
     const host = await this.agentHost();
     const router = this.agentRouter();
     const pick = jiraModel(router, this.jiraModelChoice());
@@ -2707,7 +2735,8 @@ export class DesktopService extends EventEmitter {
    * choice; a model kept for the Jira work is not used.
    */
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
-    const agent = runnableAgent(agentFor(r.agent ?? this.agentChoice('review'))).agent;
+    await this.agentsReady();
+    const agent = this.runnable(agentFor(r.agent ?? this.agentChoice('review'))).agent;
     const host = await this.agentHost();
     let model: string | undefined;
     this.runEvents.set(r.label, (e) => {

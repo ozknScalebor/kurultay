@@ -275,6 +275,15 @@ jobs:
       - name: Package (folder)
         working-directory: desktop
         run: node scripts/build.mjs --dir
+      # the package carries the agents as one pack; the app unpacks it once into the Kurultay folder –
+      # here as it would, so their programs can be blocked and tested below
+      - name: Unpack the bundled agents as the app does
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then core="$PWD/desktop/release/linux-unpacked/resources/app/core"; else core="$PWD/desktop/release/win-unpacked/resources/app/core"; fi
+          dir=$(node desktop/scripts/unpack-agents.mjs "$core" "$RUNNER_TEMP/kurultay-home")
+          echo "KURULTAY_UNPACKED_AGENTS=$dir" >> "$GITHUB_ENV"
+          # a second start only looks
+          node desktop/scripts/unpack-agents.mjs "$core" "$RUNNER_TEMP/kurultay-home" 2>&1 >/dev/null | grep -q '^already there'
       # a PC on a closed network: Windows Firewall blocks every program of the package from reaching out
       # (loopback stays open: the agents talk to Kurultay's gateway on 127.0.0.1); the agent and window
       # tests below then run the package with no network at all
@@ -284,7 +293,7 @@ jobs:
         run: |
           Set-NetFirewallProfile -Profile Domain,Public,Private -Enabled True
           $app = Join-Path $PWD 'desktop\release\win-unpacked'
-          $exes = Get-ChildItem $app -Recurse -Include *.exe
+          $exes = @(Get-ChildItem $app -Recurse -Include *.exe) + @(Get-ChildItem $env:KURULTAY_UNPACKED_AGENTS -Recurse -Include *.exe)
           foreach ($e in $exes) { New-NetFirewallRule -DisplayName "kurultay-offline-$([guid]::NewGuid())" -Direction Outbound -Program $e.FullName -Action Block | Out-Null }
           "blocked $($exes.Count) programs"
           # the block holds: the app's own runtime cannot reach the internet
@@ -297,7 +306,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then app="$PWD/desktop/release/linux-unpacked"; exe="$app/kurultay"; else app="$PWD/desktop/release/win-unpacked"; exe="$app/Kurultay.exe"; fi
           for a in opencode qwen; do
-            KURULTAY_AGENTS_DIR="$app/resources/app/core/vendor/agents" KURULTAY_AGENT_NODE="$exe" node scripts/ci-run.mjs agents --file=$a.test
+            KURULTAY_AGENTS_DIR="$KURULTAY_UNPACKED_AGENTS" KURULTAY_AGENT_NODE="$exe" node scripts/ci-run.mjs agents --file=$a.test
           done
       - name: Window tests of the packaged app
         working-directory: desktop
