@@ -155,6 +155,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     refuseLines: new Set(),
     git,
     commit(branch, files, message, from = 'main') {
+      fresh();
       git(['fetch', '-q', 'origin']);
       const remote = git(['ls-remote', '--heads', 'origin', branch]);
       git(remote ? ['checkout', '-q', '-B', branch, `origin/${branch}`] : ['checkout', '-q', '-B', branch, from === 'main' ? 'origin/main' : from]);
@@ -164,18 +165,21 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       git(['push', '-q', 'origin', branch]);
       const sha = git(['rev-parse', 'HEAD']);
       git(['checkout', '-q', 'main']);
+      fresh();
       return sha;
     },
     open(p) {
       const target = p.target ?? 'main';
       const pr: FakePr = { id: p.id, title: p.title, description: p.description, author: p.author, branch: p.branch, target, draft: p.draft, reviewers: p.reviewers, status: 'active', sha: '', base: '', iterations: [] };
       az.prs.push(pr);
+      fresh();
       follow(pr);
       return pr;
     },
     say(pr, author, content, at, replies = [], status = 'active') {
       const list = az.threads.get(pr) ?? [];
       const of = az.prs.find((x) => x.id === pr);
+      fresh();
       if (of) follow(of);
       const t: FakeThread = {
         id: threadId++,
@@ -206,14 +210,25 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
   };
 
   /** the pull request's head follows its branch: a new head is a new iteration (and its merge ref follows) */
+  // the branch tips, read once per request (one git process, not three per pull request: on Windows
+  // each process costs tens of milliseconds, and a list asks about every pull request)
+  let tipsNow: Map<string, string> | undefined;
+  const tip = (branch: string): string | undefined => {
+    tipsNow ??= new Map(
+      git(['for-each-ref', '--format=%(refname:lstrip=2) %(objectname)', 'refs/heads'], bare)
+        .split('\n')
+        .filter(Boolean)
+        .map((l) => l.split(' ') as [string, string]),
+    );
+    return tipsNow.get(branch);
+  };
+  const fresh = () => void (tipsNow = undefined);
+  /** a file at a commit (it never changes) */
+  const contents = new Map<string, string | null>();
+
   function follow(pr: FakePr): void {
-    let sha: string;
-    try {
-      sha = git(['rev-parse', `refs/heads/${pr.branch}`], bare);
-    } catch {
-      return;
-    }
-    if (sha === pr.sha) return;
+    const sha = tip(pr.branch);
+    if (!sha || sha === pr.sha) return;
     pr.sha = sha;
     pr.base = git(['merge-base', `refs/heads/${pr.target}`, sha], bare);
     git(['update-ref', `refs/pull/${pr.id}/merge`, sha], bare);
@@ -234,7 +249,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       sourceRefName: `refs/heads/${pr.branch}`,
       targetRefName: `refs/heads/${pr.target}`,
       lastMergeSourceCommit: { commitId: pr.sha },
-      lastMergeTargetCommit: { commitId: git(['rev-parse', `refs/heads/${pr.target}`], bare) },
+      lastMergeTargetCommit: { commitId: tip(pr.target) ?? '' },
       isDraft: pr.draft === true,
       status: pr.status,
       reviewers: (pr.reviewers ?? []).map((u) => ({ ...identity(u), vote: 0 })),
@@ -275,6 +290,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     const url = new URL(req.url ?? '/', 'http://x');
     const path = decodeURIComponent(url.pathname);
     const q = url.searchParams;
+    fresh();
     az.hits.push(`${req.method} ${path}`);
     const send = (status: number, value: unknown) => res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(value));
     const auth = req.headers.authorization ?? '';
@@ -303,11 +319,16 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       return send(200, { value: has ? [{ name: has }] : [] });
     }
     if (p === `/_apis/git/repositories/${az.repoId}/items`) {
-      try {
-        return send(200, { content: execFileSync('git', ['show', `${q.get('versionDescriptor.version')}:${q.get('path')!.replace(/^\//, '')}`], { cwd: bare, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) });
-      } catch {
-        return send(404, { message: 'TF401174: The item could not be found' });
+      const key = `${q.get('versionDescriptor.version')}:${q.get('path')!.replace(/^\//, '')}`;
+      if (!contents.has(key)) {
+        try {
+          contents.set(key, execFileSync('git', ['show', key], { cwd: bare, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
+        } catch {
+          contents.set(key, null);
+        }
       }
+      const text = contents.get(key);
+      return text === null || text === undefined ? send(404, { message: 'TF401174: The item could not be found' }) : send(200, { content: text });
     }
     // opening a pull request (the Jira work): one active per source branch
     if (p === `/${project}/_apis/git/repositories/${az.repoId}/pullRequests`) {
@@ -415,6 +436,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       }
       res.writeHead(status, headers).end(all.subarray(sep + (crlf >= 0 ? 4 : 2)));
       // a push moved a branch: the pull requests of it follow
+      fresh();
       for (const pr of az.prs) follow(pr);
     });
   };
