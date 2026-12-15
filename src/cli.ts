@@ -316,6 +316,9 @@ async function cmdJira(args: Args) {
           guidance: agentGuidance(root, app.stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify }),
           onStart: (title, version) => out(color.dim(`  ${title} ${version} works on it, on ${model.model}`)),
           onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); },
+          // a change of the issue while it works: the agent gets it at once
+          inbox: rctx.inbox,
+          onNote: (texts) => out(color.dim(`  · handed to the agent now: ${texts.map((t) => t.split('\n')[0]).join(' · ').slice(0, 160)}`)),
         });
       } finally {
         await host.close().catch(() => undefined);

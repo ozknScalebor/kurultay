@@ -1,5 +1,6 @@
 import type { GitLabConfig } from '../config.js';
 import { projectOf } from './gitlab.js';
+import type { HostRepo } from './git-host.js';
 
 /**
  * The merge requests of a GitLab server, for the review: the open ones the token can see, what
@@ -244,6 +245,13 @@ export class GitLabMrs {
       next = b.r.headers.get('x-next-page')?.trim();
     }
     return { items, more: !!next };
+  }
+
+  /** The projects the token's user is a member of, the newest work first. */
+  async repos(search?: string, signal?: AbortSignal): Promise<HostRepo[]> {
+    const q = `/projects?membership=true&simple=true&archived=false&order_by=last_activity_at${search?.trim() ? `&search=${encodeURIComponent(search.trim())}` : ''}`;
+    const { items } = await this.pages<{ path_with_namespace?: string; http_url_to_repo?: string; default_branch?: string | null }>(q, signal, 5);
+    return items.filter((p) => p.path_with_namespace && p.http_url_to_repo).map((p) => ({ path: p.path_with_namespace!, url: p.http_url_to_repo!, ...(p.default_branch ? { defaultBranch: p.default_branch } : {}) }));
   }
 
   /** Who the token belongs to (for "mine" and "for me to review"). */

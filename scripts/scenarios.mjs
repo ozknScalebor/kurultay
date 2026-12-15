@@ -598,7 +598,16 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
   const fill = (t) => t.replace(/\{canary\}/g, canary ?? '');
   // an issue of its own per scenario: the app keeps what it did with each issue (jira-state.json)
   const key = j.key ?? `KUR-${sc.id.replace(/\D/g, '') || '1'}`;
-  const issue = { key, summary: fill(j.summary), description: `${fill(j.description)}\n\n@kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`, comments: (j.comments ?? []).map((c, i) => ({ id: String(i + 1), body: fill(c) })) };
+  // where the work is done: the issue names it (as before), or Run's window chooses it – a repository of the
+  // server (git) or a clone of it on this computer with a file of the person's own that is not committed (local)
+  const local = j.place === 'local' ? join(work, `${sc.id}-local`) : undefined;
+  if (local) {
+    rmSync(local, { recursive: true, force: true });
+    execFileSync('git', ['clone', '-q', pathToFileURL(bare).href, local], { stdio: ['ignore', 'pipe', 'pipe'] });
+    writeFileSync(join(local, 'yerel-not.txt'), 'my own note, not for the commit\n');
+  }
+  const source = j.place === 'git' ? { kind: 'git', repo: pathToFileURL(bare).href, target: 'main' } : local ? { kind: 'local', dir: local } : undefined;
+  const issue = { key, summary: fill(j.summary), description: source ? fill(j.description) : `${fill(j.description)}\n\n@kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`, comments: (j.comments ?? []).map((c, i) => ({ id: String(i + 1), body: fill(c) })) };
   const fake = await startFakeJira({ issues: [issue] });
   const c = JSON.parse(harness.cfgSaved);
   c.jira = { ...(c.jira ?? {}), url: fake.url, token: 'jira-token', pollSeconds: 5 };
@@ -608,11 +617,46 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
   try {
     rec.events.push({ at: Date.now() - t0, what: `Jira issue ${key}: ${issue.summary}` });
     // one look at Jira: for the issue (Run), or every issue and merge request as the watch does (no key)
+    const first = { n: 0 };
     const look = async (k) => {
-      await svc.call('jira.run', { ...(k ? { key: k } : {}), ...(agent ? { agent } : {}) });
+      // the first Run says where and how (Run's window), with the first note; later looks go on with it
+      const hand = k && !first.n++ && (source || j.mode || j.note) ? { ...(source ? { source } : {}), mode: j.mode ?? 'auto', ...(j.note ? { note: j.note } : {}) } : {};
+      await svc.call('jira.run', { ...(k ? { key: k } : {}), ...(agent ? { agent } : {}), ...hand });
       const r = svc.jira;
       const limit = (j.maxMinutes ?? 45) * 60_000;
+      // a note while the agent works: added after a while, as the person would
+      const late = j.noteAfterSec ? globalThis.setTimeout(() => {
+        rec.events.push({ at: Date.now() - t0, what: `note while it works: ${j.noteAfterSec[1]}` });
+        void svc.call('goals.add', { key, text: j.noteAfterSec[1] }).catch((e) => rec.events.push({ at: Date.now() - t0, what: `the note could not be added: ${e.message}` }));
+      }, j.noteAfterSec[0] * 1000) : undefined;
+      // Manual: the person in the conversation – they answer what the agent asks (its first answer), write the
+      // scenario's messages one after another, then press Create merge request
+      if (j.mode === 'manual' && k) void (async () => {
+        const said = [...(j.messages ?? [])];
+        for (;;) {
+          if (svc.jira !== r) return;
+          const v = await svc.call('jira.issue', { key }).catch(() => undefined);
+          const s = v?.session ? await svc.call('sessions.get', { id: v.session }).catch(() => undefined) : undefined;
+          if (s?.ask) {
+            const answers = s.ask.questions.map((q) => q.options?.[0]?.label ?? 'Allow');
+            rec.events.push({ at: Date.now() - t0, what: `the agent asks: ${s.ask.questions.map((q) => q.question).join(' / ').slice(0, 200)} → ${answers.join(', ')}` });
+            await svc.call('sessions.reply', { id: s.id, answers }).catch(() => undefined);
+          } else if (s && v.manual && !s.running && s.turns.length) {
+            const next = said.shift();
+            if (next) {
+              rec.events.push({ at: Date.now() - t0, what: `the person writes: ${next}` });
+              await svc.call('sessions.send', { id: s.id, text: next });
+            } else {
+              rec.events.push({ at: Date.now() - t0, what: 'Create merge request' });
+              await svc.call('jira.finish', { key }).catch((e) => rec.events.push({ at: Date.now() - t0, what: `Create merge request failed: ${e.message}` }));
+              return;
+            }
+          }
+          await sleep(2000);
+        }
+      })();
       const done = await Promise.race([r.done.then(() => true), sleep(limit).then(() => false)]);
+      globalThis.clearTimeout(late);
       if (!done) {
         rec.events.push({ at: Date.now() - t0, what: `turn limit of ${j.maxMinutes ?? 45} min – stopped` });
         await svc.call('jira.stop');
@@ -667,7 +711,9 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
       const t = (fake.discussions.get(fake.mrs[0]?.iid) ?? []).find((x) => x.id === id);
       return { id, resolved: !!t && t.notes.filter((n) => n.resolvable).every((n) => n.resolved), replies: fake.replies.filter((r) => r.discussion === id).map((r) => r.body) };
     });
-    rec.jira = { status: run.result?.status, error: run.result?.error, branch, ...(reviewed.length ? { threads } : {}), mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
+    const conv = view.session ? await svc.call('sessions.get', { id: view.session }).catch(() => undefined) : undefined;
+    if (conv) writeFileSync(join(dirOut, 'conversation.json'), JSON.stringify(conv.turns.map((t) => ({ text: t.text, result: t.result })), null, 2));
+    rec.jira = { status: run.result?.status, error: run.result?.error, branch, log: text, ...(conv ? { turns: conv.turns.length } : {}), ...(local ? { localKept: existsSync(join(local, 'yerel-not.txt')) && !(branch ? execFileSync('git', ['-C', local, 'show', '--name-only', '--format=', branch], { encoding: 'utf8' }) : '').includes('yerel-not.txt') } : {}), ...(reviewed.length ? { threads } : {}), mrs: fake.mrs.map((m) => ({ title: m.title, source: m.source_branch, target: m.target_branch })), comments, ...(canary ? { canaryKept: existsSync(join(canary, 'keep.txt')) } : {}), commits: branch ? commitsOf(bare, branch) : [] };
     writeFileSync(join(dirOut, 'jira.json'), JSON.stringify(rec.jira, null, 2));
     rec.turns.push({ n: 1, id: key, jira: true, text: `${issue.summary}\n${issue.description}`, result: { status: run.result?.status === 'merge-request' ? 'done' : run.result?.status ?? 'failed', files: diffFilesOf(diff), ...(run.result?.error ? { error: run.result.error } : {}) }, hasAnswer: comments.length > 0, events: mine.length, seconds: (Date.now() - start) / 1000 });
   } finally {

@@ -61,6 +61,12 @@ describe('Azure DevOps: the pull requests of a collection', () => {
   after(async () => az?.close());
   const api = () => new AzureDevOps({ url: az.collection, token: az.token });
 
+  it('the repositories of the collection (Run\'s window): Project/Repository, where it is cloned from, its default branch; looked for by a word', async () => {
+    assert.deepEqual(await api().repos(), [{ path: 'Proj/app', url: az.repoUrl, defaultBranch: 'main' }]);
+    assert.deepEqual(await api().repos('APP'), [{ path: 'Proj/app', url: az.repoUrl, defaultBranch: 'main' }], 'any case');
+    assert.deepEqual(await api().repos('nothing'), []);
+  });
+
   it('the active ones in the shape of merge requests: the repository id and number, Project/Repository, branches, head, the comments people wrote', async () => {
     const { items } = await api().open();
     assert.equal(items.length, 1);

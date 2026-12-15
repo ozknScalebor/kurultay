@@ -312,6 +312,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     if (p === '/_apis/connectionData') return send(200, { deploymentType: 'onPremises', authenticatedUser: { providerDisplayName: identity(me).displayName, properties: { Account: { $value: me } } } });
     if (p === '/_apis/projects') return send(200, { count: 1, value: [{ name: project }] });
     if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: az.prs.filter((x) => x.status === 'active').map(view) });
+    if (p === '/_apis/git/repositories') return send(200, { count: 1, value: [repository()] });
     if (p === `/_apis/git/repositories/${az.repoId}` || p.toLowerCase() === `/${project}/_apis/git/repositories/${repo}`.toLowerCase()) return send(200, repository());
     if (p === `/_apis/git/repositories/${az.repoId}/refs`) {
       const name = `refs/${q.get('filter')}`;

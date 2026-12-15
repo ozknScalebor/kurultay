@@ -55,7 +55,7 @@ export interface IssueRunContext {
   /** longest pause between two tries */
   retryMs: number;
   /** the repository's shared clone (at the target branch) and its project folder: the analysis is made there */
-  project?: { clone: string; dir: string; target: string };
+  project?: { clone: string; dir: string; target: string; local?: boolean };
 }
 
 /** What a run of an issue's work gives back. */
@@ -105,9 +105,64 @@ export interface JiraRunOptions {
   home?: string;
   /** the run of one issue's work by the chosen agent */
   run: (root: string, task: string, ctx: IssueRunContext) => Promise<IssueRunReport>;
+  /** issues a pass leaves alone unless it is for them (`issue`): the ones worked on with the person (manual) */
+  skip?: (key: string) => boolean;
 }
 
 type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting' | 'cleaned';
+
+/**
+ * Where an issue's work is done, as the person chose it when they handed it over (Run): a
+ * repository of the git server and its target branch (cloned by Kurultay), or a folder on this
+ * computer that is a git repository – the work is done in it, on the issue's branch, and goes to
+ * its remote (origin) as a merge request.
+ */
+export type IssueSource = { kind: 'git'; repo: string; target: string } | { kind: 'local'; dir: string };
+
+/** How the person had it done: by itself to the merge request (auto), or with them in a conversation (manual). */
+export type IssueMode = 'auto' | 'manual';
+
+export interface IssueChoice {
+  source: IssueSource;
+  mode: IssueMode;
+  /** manual: the conversation of the work */
+  session?: string;
+  at: string;
+}
+
+/** the choices of the issues, kept beside their state (the desktop app writes them when the person hands one over) */
+export function readChoice(key: string, home = kurultayHome()): IssueChoice | undefined {
+  try {
+    const f = join(home, 'jira-state.json');
+    return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as StateFile).choices?.[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveChoice(key: string, choice: IssueChoice | undefined, home = kurultayHome()): void {
+  const f = join(home, 'jira-state.json');
+  let st: StateFile = { issues: {} };
+  try {
+    if (existsSync(f)) st = JSON.parse(readFileSync(f, 'utf8')) as StateFile;
+  } catch {
+    /* a broken file is written anew */
+  }
+  st.choices = { ...(st.choices ?? {}) };
+  if (choice) st.choices[key] = choice;
+  else delete st.choices[key];
+  mkdirSync(home, { recursive: true });
+  writeFileSync(f, JSON.stringify(st, null, 2));
+}
+
+/** the remote of a local repository (origin) – where its branch is pushed and its merge request goes */
+export function remoteOf(dir: string): string | undefined {
+  try {
+    return execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 interface IssueState {
   hash: string;
@@ -132,6 +187,10 @@ interface IssueState {
   requests?: string[];
   /** why the last attempt stopped (shown when it goes on) */
   stopped?: string;
+  /** a local folder's work: the branch the issue's branch started from (its merge request goes there) */
+  localTarget?: string;
+  /** a local folder's work: what the person had changed there before it started (path → git hash; never committed) */
+  localBefore?: Record<string, string>;
   /** the "no model answers" comment was written for this pause */
   notified?: boolean;
   /** the merge request's pipeline being followed (gitlab.followPipeline) */
@@ -173,6 +232,8 @@ interface CiFollow {
 
 interface StateFile {
   issues: Record<string, IssueState>;
+  /** how each issue was handed over (Run): where its work is done, and how */
+  choices?: Record<string, IssueChoice>;
 }
 
 export interface JiraPassResult {
@@ -278,6 +339,11 @@ export class JiraWorker {
   /** Why an issue needs work now (undefined: it does not). */
   private nudgeGoals?: () => void;
 
+  /** an issue this pass leaves alone (it is worked on with the person, and this pass is not for it) */
+  private skipped(key: string): boolean {
+    return this.opts.issue !== key && !!this.opts.skip?.(key);
+  }
+
   /** A goal was added in the app: the issue being worked on takes it at once. */
   nudge(): void {
     this.nudgeGoals?.();
@@ -299,7 +365,7 @@ export class JiraWorker {
   async pass(): Promise<JiraPassResult> {
     const issues = (await this.client.pending()).filter((i) => !this.opts.issue || i.key === this.opts.issue);
     const state = this.state();
-    const todo = issues.map((i) => ({ issue: i, why: this.opts.issue ? 'asked for' : this.reason(i, state.issues[i.key]) })).filter((x) => x.why);
+    const todo = issues.map((i) => ({ issue: i, why: this.opts.issue ? 'asked for' : this.skipped(i.key) ? undefined : this.reason(i, state.issues[i.key]) })).filter((x) => x.why);
     const out: JiraPassResult = { seen: issues.length, done: [] };
     if (todo.length) this.log(`${plural(todo.length, 'issue')} to do: ${todo.map((x) => `${x.issue.key} (${x.why})`).join(', ')}`, 'pass');
     for (const { issue } of todo) {
@@ -329,7 +395,7 @@ export class JiraWorker {
    */
   private async followPipelines(out: JiraPassResult): Promise<void> {
     for (const [key, st] of Object.entries(this.state().issues)) {
-      if ((this.opts.issue && key !== this.opts.issue) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
+      if ((this.opts.issue && key !== this.opts.issue) || this.skipped(key) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
       // a fix round that was interrupted: goes on (the issue may have left the Jira query)
       const interrupted = (st.status === 'working' || st.status === 'waiting') && !!st.ciFixRound;
       if (!interrupted && (!st.ci || st.status !== 'merge-request')) continue;
@@ -441,7 +507,7 @@ ${mine[0].excerpt.slice(-1500)}
   private async followMrComments(out: JiraPassResult): Promise<void> {
     if (this.gitlab.followMrComments === false || !this.gitlab.token) return;
     for (const [key, st] of Object.entries(this.state().issues)) {
-      if ((this.opts.issue && key !== this.opts.issue) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
+      if ((this.opts.issue && key !== this.opts.issue) || this.skipped(key) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
       // a round for the comments that was interrupted: goes on (the issue may have left the Jira query)
       const interrupted = (st.status === 'working' || st.status === 'waiting') && !!st.mrRound?.length;
       if (!interrupted && (!st.mrNotes || !['merge-request', 'no-change', 'failed'].includes(st.status))) continue;
@@ -536,39 +602,55 @@ ${mine[0].excerpt.slice(-1500)}
     };
     const forMr = () => !!cur.mrRound?.length;
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
-    const url = repoFor(issue, this.jira.repos, this.gitlab.repo, this.client.mention);
-    const wanted = targetBranchFor(issue, this.client.mention);
+    // where the work is done: what the person chose when they handed it over (Run), else what the issue says
+    const src = readChoice(issue.key, this.home)?.source;
+    const local = src?.kind === 'local' ? src.dir : undefined;
+    if (local && !existsSync(join(local, '.git'))) {
+      this.log(`${local} is not a git repository (any more) – choose the place of the work again (Run)`, 'fail');
+      return finish({ status: 'failed', error: `${local} is not a git repository – choose the place of the work again` });
+    }
+    const url = src?.kind === 'git' ? src.repo : local ? remoteOf(local) : repoFor(issue, this.jira.repos, this.gitlab.repo, this.client.mention);
+    const wanted = src?.kind === 'git' ? src.target : src ? undefined : targetBranchFor(issue, this.client.mention);
     const example = 'repo: <url> and target_branch: <branch>, each on a line of its own,';
     // what the description does not say, first of all (the desktop app takes both from the issue only)
-    const lacks = missingSettings(issue, this.client.mention);
+    const lacks = src ? [] : missingSettings(issue, this.client.mention);
     if (this.opts.fromIssueOnly && url && lacks.length) this.log(`the description does not give ${lacks.join(' and ')} – write ${example}${lacks.includes('repo') ? `; the repository is ${url} (jira.repos)` : ''}${!wanted ? "; the target branch is the repository's default branch" : ''}`, 'warn');
-    if (!url) {
+    if (!url && !local) {
       this.log(`no repository for project ${issue.project}`, 'fail');
       if (this.opts.fromIssueOnly) this.log(`the description does not give repo – write ${example}`, 'warn');
       await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it in the description, each on a line of its own – for example:\nrepo: https://gitlab.company.local/group/project.git\ntarget_branch: dev`);
       return finish({ status: 'no-repo' });
     }
-    const slug = repoSlug(url);
+    const slug = repoSlug(url ?? local!);
     const work = resolve(this.gitlab.workDir ?? join(this.home, 'jira-work'));
-    const shared = new GitRepo(join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
-    const project = projectFolder(url, this.home);
-    const treeDir = join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
+    const shared = new GitRepo(local ?? join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
+    // a local folder is its own work tree, and its project folder is the one Kurultay keeps for it
+    const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home);
+    const treeDir = local ?? join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
     try {
       // the branch: kept from the first run; a new issue gets a few English words from a model
       // (issues worked on before this existed keep their plain kurultay/<KEY>)
       const work = prev?.branch ? (prev.words && prev.type ? { words: prev.words, type: prev.type } : undefined) : prev ? undefined : await this.describe(issue);
       const branch = prev?.branch ?? branchName(issue.key, this.gitlab.branchPrefix, work?.words);
       write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
-      await shared.sync(url);
-      const { tree, target, continued, submodules } = await shared.issueTree(treeDir, branch, resuming);
-      this.log(`repo\t${url}`, 'info');
-      this.log(`branch\t${branch} → ${target}${continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
+      let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
+      if (local) {
+        opened = await this.localTree(shared, branch, cur, resuming, write);
+        this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed there, not pushed)'}`, 'info');
+        this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder`, 'info');
+      } else {
+        await shared.sync(url!);
+        opened = await shared.issueTree(treeDir, branch, resuming);
+        this.log(`repo\t${url}`, 'info');
+        this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
+      }
+      const { tree, target, continued, submodules } = opened;
       // the project folder of the repository: index, analysis, skills and rules – made from the
       // shared clone at the target branch, used by every issue of the repository
       mkdirSync(join(project, 'skills'), { recursive: true });
       // the same folder the agent of this tree will use (createApp reads the configuration the same way)
       const treeState = loadConfig(treeDir, this.opts.config).config.stateDir;
-      copySharedState(project, treeState);
+      if (!local) copySharedState(project, treeState);
       // submodules that could not be fetched: the analysis (the project folder's ARCHITECTURE.md) and
       // the agent (the work tree's state) know their code is not here – a fact, not a warning
       const subs = await prepareSubmodules(treeDir, treeState, { error: submodules.error });
@@ -600,7 +682,7 @@ ${mine[0].excerpt.slice(-1500)}
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
 
       const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
-      const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target });
+      const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
       const onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       if (onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
@@ -624,7 +706,10 @@ ${mine[0].excerpt.slice(-1500)}
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
       const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
-      const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
+      // a local folder: what the person had changed there before the work started stays theirs (not committed), unless the work changed it again
+      const theirs = local ? await this.unchangedSince(tree, cur.localBefore ?? {}) : new Set<string>();
+      if (theirs.size) this.log(`not committed – your own changes in the folder from before the work: ${listed([...theirs].sort())}`, 'info');
+      const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f) && !theirs.has(f));
       // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
       for (const f of files) {
         try {
@@ -673,6 +758,13 @@ ${mine[0].excerpt.slice(-1500)}
       if (files.length) await tree.commit(`${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
+      if (!url) {
+        // a local folder with no remote: the work is committed on its branch there, nothing goes anywhere
+        rmSync(this.progressPath(issue.key), { force: true });
+        this.log(`committed on ${branch} in ${local} – the folder has no remote: push it and open the merge request yourself`, 'warn');
+        await this.comment(issue, cur, `Kurultay committed the work on the branch {{${branch}}} (from {{${target}}}) in a local folder that has no remote; it is not pushed.\nChanged files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}`);
+        return finish({ status: 'merge-request', mr: `${branch} (local, not pushed)` });
+      }
       const mr: MergeRequest | undefined = await openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch);
       const what = requestName(this.gitKind);
       const link = mr?.url ?? `branch ${branch} (the server did not return a ${what} link)`;
@@ -735,6 +827,39 @@ ${mine[0].excerpt.slice(-1500)}
    * before an agent could read it is followed by one more run for it. No model answering for
    * maxWaitMinutes stops the run (ModelsDownError).
    */
+  /**
+   * A local folder as the issue's work tree: the issue's branch is made there from the branch it is
+   * on (or taken up again), carrying what the person changed and did not commit. Nothing is reset,
+   * cleaned or fetched – it is their folder. What they had changed is noted, so it is not committed.
+   */
+  private async localTree(repo: GitRepo, branch: string, cur: IssueState, resuming: boolean, write: (s: Partial<IssueState>) => void): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
+    const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+    if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
+    const exists = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
+    const target = cur.localTarget && cur.localTarget !== branch ? cur.localTarget : on === branch ? (await repo.defaultBranch().catch(() => 'main')) : on;
+    if (on !== branch) {
+      const r = await repo.git(exists ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true });
+      if (r.code !== 0) throw new Error(`could not switch ${repo.dir} to ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]} – commit or stash your changes there, or choose another place`);
+    }
+    // what the person had changed before the work (kept over interruptions: the work's own changes are not theirs)
+    const before = resuming && cur.localBefore ? cur.localBefore : await this.hashes(repo, await repo.changed());
+    write({ localTarget: target, localBefore: before });
+    return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules() };
+  }
+
+  /** git's hash of each file as it is now (a deleted one: '-') */
+  private async hashes(repo: GitRepo, files: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    for (const f of files) out[f] = existsSync(join(repo.dir, f)) ? (await repo.git(['hash-object', '--', f], { allowFail: true })).stdout.trim() || '?' : '-';
+    return out;
+  }
+
+  /** the files the person had changed before the work that are still as they were */
+  private async unchangedSince(repo: GitRepo, before: Record<string, string>): Promise<Set<string>> {
+    const now = await this.hashes(repo, Object.keys(before));
+    return new Set(Object.keys(before).filter((f) => now[f] === before[f]));
+  }
+
   /** every changed file existed before and differs only in comments or spacing */
   private async onlyComments(tree: GitRepo, files: string[]): Promise<boolean> {
     for (const f of files) {

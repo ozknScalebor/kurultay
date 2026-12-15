@@ -3,6 +3,7 @@ import { unifiedDiff } from '../util/diff.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { GitError, type GitRepo, type MergeRequest } from './gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
+import type { HostRepo } from './git-host.js';
 
 /**
  * Azure DevOps Server (2022 and later, REST api-version 7.0) – and Azure DevOps Services – for the
@@ -142,7 +143,7 @@ const isText = (c: RawComment) => !c.isDeleted && String(c.commentType ?? 'text'
 
 export class AzureDevOps {
   readonly collection: string;
-  private readonly repos = new Map<string, Promise<{ name: string; project: string; remoteUrl: string; sshUrl: string }>>();
+  private readonly repoInfo = new Map<string, Promise<{ name: string; project: string; remoteUrl: string; sshUrl: string }>>();
 
   constructor(
     private readonly cfg: GitLabConfig,
@@ -197,11 +198,11 @@ export class AzureDevOps {
 
   /** a repository by its id: its name, project and where it is cloned from (read once) */
   repository(repoId: string, signal?: AbortSignal): Promise<{ name: string; project: string; remoteUrl: string; sshUrl: string }> {
-    let p = this.repos.get(repoId);
+    let p = this.repoInfo.get(repoId);
     if (!p) {
       p = this.get<{ name?: string; project?: { name?: string }; remoteUrl?: string; sshUrl?: string }>(`/_apis/git/repositories/${encodeURIComponent(repoId)}`, signal).then((r) => ({ name: r.name ?? '', project: r.project?.name ?? '', remoteUrl: r.remoteUrl ?? '', sshUrl: r.sshUrl ?? '' }));
-      this.repos.set(repoId, p);
-      p.catch(() => this.repos.delete(repoId));
+      this.repoInfo.set(repoId, p);
+      p.catch(() => this.repoInfo.delete(repoId));
     }
     return p;
   }
@@ -231,6 +232,17 @@ export class AzureDevOps {
       labels: (p.labels ?? []).map((l) => l.name ?? '').filter(Boolean),
       ...(p.status ? { state: STATES[p.status] ?? p.status } : {}),
     };
+  }
+
+  /** The repositories of every project of the collection (a word of the project or repository to look for). */
+  async repos(search?: string, signal?: AbortSignal): Promise<HostRepo[]> {
+    const list = (await this.get<{ value?: Array<{ name?: string; project?: { name?: string }; remoteUrl?: string; defaultBranch?: string; isDisabled?: boolean }> }>('/_apis/git/repositories', signal)).value ?? [];
+    const word = search?.trim().toLowerCase();
+    return list
+      .filter((r) => r.name && r.remoteUrl && !r.isDisabled)
+      .map((r) => ({ path: `${r.project?.name ?? ''}/${r.name}`, url: r.remoteUrl!, ...(r.defaultBranch ? { defaultBranch: unref(r.defaultBranch) } : {}) }))
+      .filter((r) => !word || r.path.toLowerCase().includes(word))
+      .sort((a, b) => a.path.localeCompare(b.path));
   }
 
   /** Who the token belongs to (for "mine" and "for me to review"). */

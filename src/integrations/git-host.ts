@@ -23,6 +23,17 @@ export interface MrApi {
   resolve(projectId: number | string, iid: number, discussionId: string, signal?: AbortSignal): Promise<void>;
   /** the ref a request's head is fetched by */
   headRef(iid: number): string;
+  /** the repositories the token can reach (the newest work first), with a word of the name or path to look for */
+  repos(search?: string, signal?: AbortSignal): Promise<HostRepo[]>;
+}
+
+/** a repository of the git server, as the Run window lists it */
+export interface HostRepo {
+  /** group/project on GitLab, Project/Repository on Azure DevOps */
+  path: string;
+  /** what it is cloned from (HTTPS) */
+  url: string;
+  defaultBranch?: string;
 }
 
 export interface CiApi {

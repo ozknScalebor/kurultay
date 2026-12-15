@@ -86,6 +86,9 @@ function agentScript(r) {
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
   // a Jira issue, done unattended: ABC-7 implements clamp, ABC-9 adds a line to a log
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
+  // a Jira issue worked on with the person (Manual): it asks first, then writes; a message of theirs adds a line
+  if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
+  if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
@@ -185,6 +188,8 @@ async function fakeServers() {
     if (url === '/api/v4/user') return json(200, person('oz'));
     if (url.startsWith('/api/v4/merge_requests?')) return gitlabDown ? json(503, { message: '503 Service Unavailable' }) : json(200, Object.values(MRS).map(mrView));
     if (url === '/api/v4/projects/7') return json(200, { path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href });
+    // the repositories the token reaches (Run's window)
+    if (url.startsWith('/api/v4/projects?')) return json(200, [{ path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href, default_branch: 'main' }, { path_with_namespace: 'team/docs', http_url_to_repo: pathToFileURL(join(tmpdir(), 'k-ui-no-docs.git')).href, default_branch: 'main' }].filter((p) => p.path_with_namespace.includes(new URL(url, 'http://x').searchParams.get('search') ?? '')));
     // the change of a merge request file by file (for the lines a comment stands on); no earlier versions are kept
     const df = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)\/(diffs|versions)(?:\?.*)?$/.exec(url);
     if (df) {
@@ -214,7 +219,7 @@ async function fakeServers() {
     if (url.includes('/merge_requests')) {
       // the second issue takes a while, so that it can be stopped while it runs
       if (/ABC-9/.test(raw)) await new Promise((r) => setTimeout(r, 3000));
-      return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${/ABC-9/.test(raw) ? 9 : 7}`, iid: 7 });
+      return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${/ABC-9/.test(raw) ? 9 : /ABC-11/.test(raw) ? 11 : 7}`, iid: 7 });
     }
     if (url.includes('/repository/branches/')) return json(200, { name: 'main' });
     if (url.includes('/repository/files/')) return json(404, {});
@@ -487,7 +492,10 @@ test('settings: models, save, quick test, full probe', async () => {
   }
   assert.equal(await w.locator('.side .status .model').count(), 0);
   // the fold key: a 20 px rounded key with a chevron pointing up while closed, turned down when open
-  const fold = () => w.locator('.side .status button.minfo .mfold').evaluate((e) => {
+  // found and measured in one script: the sidebar is drawn again as the models' status changes, and a key found in one
+  // call and measured in the next may be one that was just replaced (0 px wide)
+  const fold = () => w.evaluate(() => {
+    const e = document.querySelector('.side .status button.minfo .mfold');
     const r = e.getBoundingClientRect();
     return { w: r.width, h: r.height, radius: parseFloat(window.getComputedStyle(e).borderTopLeftRadius), turn: window.getComputedStyle(e.querySelector('svg')).transform, path: e.querySelector('svg path').getAttribute('d') };
   });
@@ -1677,7 +1685,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // assigned to you, not handed over yet: a tab of their own; none waits for Kurultay
   await w.getByRole('tab', { name: /^Assigned/ }).click();
   assert.equal(await w.locator('.table .tr:not(.th)').count(), 2);
-  assert.match(await w.locator('.table .tr', { hasText: 'ABC-7' }).textContent(), /assigned to you – Run or Queue hands it to Kurultay/);
+  assert.match(await w.locator('.table .tr', { hasText: 'ABC-7' }).textContent(), /assigned to you – Run hands it to Kurultay/);
   await w.getByRole('tab', { name: /^Waiting/ }).click();
   await w.getByText('No issue is waiting.').waitFor();
   await w.getByRole('tab', { name: /^Failed/ }).click();
@@ -1687,10 +1695,19 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // the sidebar's refresh button reads Jira again
   await w.getByRole('button', { name: 'Refresh Jira issues' }).click();
   await w.locator('.side .item', { hasText: 'ABC-9' }).waitFor();
-  // run one issue from its row, then follow it on its own screen
+  // run one issue from its row: Run's window starts from what the description says (Git, its repository and branch), then its own screen
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByRole('button', { name: 'Run' }).click();
-  await w.locator('.table .tr', { hasText: 'ABC-7' }).click();
+  const runDlg = w.getByRole('dialog', { name: 'Run ABC-7' });
+  await runDlg.waitFor();
+  assert.equal(await runDlg.locator('[data-where="git"]').getAttribute('aria-pressed'), 'true');
+  await runDlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  assert.equal(await runDlg.getByLabel('Repository', { exact: true }).inputValue(), pathToFileURL(bare).href);
+  assert.equal(await runDlg.getByLabel('Branch', { exact: true }).inputValue(), 'main');
+  assert.equal(await runDlg.locator('[data-mode="auto"]').getAttribute('aria-pressed'), 'true');
+  await runDlg.locator('[data-run]').click();
+  await runDlg.waitFor({ state: 'detached' });
   await w.getByRole('link', { name: '← Jira' }).waitFor();
+  await w.locator('.issuehead [data-mode-chip="auto"]').waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 180_000 });
   const stages = await w.locator('.worklog .bar .prog').allTextContents();
   assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Deliver']);
@@ -1749,6 +1766,11 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.waitForFunction(async () => { const j = (await window.kurultay.call('jira.list')).value; return j.watching && !j.busy; }, undefined, { polling: 100 });
   assert.equal((await w.evaluate(() => window.kurultay.call('jira.list'))).value.issues.find((i) => i.key === 'ABC-9').state, 'assigned');
   await row9.getByRole('button', { name: 'Run' }).click();
+  // its description gives the repository but no branch: the window takes the repository's default one
+  const dlg9 = w.getByRole('dialog', { name: 'Run ABC-9' });
+  await dlg9.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  await dlg9.locator('[data-run]').click();
+  await w.getByRole('link', { name: '← Jira' }).click();
   await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
   // while it runs: an orange mark, and its model is kept for it – no session may choose it
   assert.equal(await row9.locator('.smark.running').count(), 1);
@@ -1789,6 +1811,79 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   const left = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-7' }))).value.local;
   assert.ok(left && !left.tree && left.clone && left.project && left.shared === true, JSON.stringify(left));
   await shot('12-jira-after');
+});
+
+test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manual – the conversation in the middle, the agent asks the person, Create merge request', async () => {
+  fake.issues.push({ key: 'ABC-11', fields: { summary: 'Manual issue', description: 'Write a helper.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const row = w.locator('.table .tr', { hasText: 'ABC-11' });
+  await row.waitFor({ timeout: 30_000 });
+  assert.match(await row.textContent(), /assigned to you – Run hands it to Kurultay and asks where the work is done/);
+  await row.getByRole('button', { name: 'Run' }).click();
+  const dlg = w.getByRole('dialog', { name: 'Run ABC-11' });
+  await dlg.waitFor();
+  // where: Local or Git; how: Auto or Manual – each says what it means when hovered
+  assert.deepEqual(await dlg.getByRole('group', { name: 'Where the work is done' }).getByRole('button').allTextContents(), ['Local', 'Git']);
+  assert.deepEqual(await dlg.getByRole('group', { name: 'How' }).getByRole('button').allTextContents(), ['Auto', 'Manual']);
+  assert.match(await dlg.locator('[data-mode="auto"]').getAttribute('title'), /^Auto: the agent does the issue by itself and opens the merge request\. It asks you nothing/);
+  assert.match(await dlg.locator('[data-mode="manual"]').getAttribute('title'), /^Manual: you work on the issue with the agent in a conversation, as in a project\. It asks you before/);
+  assert.match(await dlg.locator('[data-where="local"]').getAttribute('title'), /An open project on this computer/);
+  // Local: the open projects; a folder that is not a git repository cannot be chosen
+  await dlg.locator('[data-where="local"]').click();
+  assert.equal(await dlg.locator('[data-where="local"]').getAttribute('aria-pressed'), 'true');
+  await dlg.locator('[data-pane="local"]').getByLabel('Project', { exact: true }).waitFor();
+  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /The work goes on a branch of its own in .*what you changed there and did not commit stays yours/s);
+  // Git: the repositories of the server (looked for by a word), and the branches of the one chosen
+  await dlg.locator('[data-where="git"]').click();
+  const repoSel = dlg.getByLabel('Repository', { exact: true });
+  await repoSel.locator('option', { hasText: 'team/app' }).waitFor({ state: 'attached' });
+  assert.deepEqual(await repoSel.locator('option').allTextContents(), ['team/app', 'team/docs']);
+  await dlg.getByLabel('Look for a repository').fill('docs');
+  await w.waitForFunction(() => [...document.querySelectorAll('.rundlg select[aria-label="Repository"] option')].map((o) => o.textContent).join() === 'team/docs');
+  await dlg.getByLabel('Look for a repository').fill('');
+  await repoSel.locator('option', { hasText: 'team/app' }).waitFor({ state: 'attached' });
+  await repoSel.selectOption(pathToFileURL(bare).href);
+  await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  await dlg.locator('[data-mode="manual"]').click();
+  assert.match(await dlg.locator('.askbody').textContent(), /Manual: you work on the issue with the agent/);
+  await dlg.getByLabel('First note').fill('Keep it short');
+  await shot('13-jira-run-window');
+  await designCheck('Run\'s window');
+  await dlg.locator('[data-run]').click();
+  await dlg.waitFor({ state: 'detached' });
+  // Manual: the conversation is the middle of the issue – the box to write in, not the note box; Create merge request on top
+  await w.locator('.issuehead [data-mode-chip="manual"]').waitFor();
+  await w.getByRole('tab', { name: 'Conversation' }).waitFor();
+  assert.equal(await w.locator('.goalbox').isVisible(), false);
+  await w.getByLabel('Message').waitFor();
+  const box = w.getByRole('group', { name: 'The agent asks' });
+  await box.waitFor({ timeout: 60_000 });
+  assert.match(await w.locator('.turn').first().textContent(), /ABC-11: Manual issue/);
+  // nobody answers for the person: it waits for them
+  await w.waitForTimeout(1200);
+  assert.equal(await box.count(), 1);
+  await shot('14-jira-manual-asks');
+  await box.getByRole('button', { name: /^Allow/ }).click();
+  await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1; }, undefined, { polling: 100, timeout: 60_000 });
+  // the person writes more
+  await w.getByLabel('Message').fill('Add a line about it to README.md');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 2; }, undefined, { polling: 100, timeout: 60_000 });
+  // the work log is beside it
+  await w.getByRole('tab', { name: 'Work log' }).click();
+  await w.locator('.worklog').waitFor();
+  assert.equal(await w.locator('.goalbox').isVisible(), false, 'no note box in Manual');
+  await w.getByRole('tab', { name: 'Conversation' }).click();
+  await w.locator('[data-finish]').click();
+  await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 120_000 });
+  assert.ok(fake.comments.some((c) => /merge_requests\/11/.test(c)), fake.comments.join('\n'));
+  // the conversation stays with the issue
+  assert.equal(await w.getByLabel('Message').isVisible(), true);
+  assert.equal(await w.locator('[data-finish]').count(), 0);
+  await shot('15-jira-manual-done');
+  // its note is done with: off the list (the notes test starts from none)
+  await w.evaluate(async () => { for (const g of (await window.kurultay.call('goals.list', { key: 'ABC-11' })).value.goals) await window.kurultay.call('goals.remove', { id: g.id }); });
 });
 
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {

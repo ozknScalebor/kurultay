@@ -268,6 +268,13 @@ describe('scenario audit: a Jira issue', () => {
     assert.deepEqual(jira(undefined), [['jira', 'fail']]);
   });
 
+  it('handed over in Run\'s window: the merge request to the chosen branch, the work log, the person\'s own changes, the conversation', async () => {
+    const a = await load();
+    const audit = (j: unknown) => a.auditExpect({ expect: { jira: { status: 'merge-request', target: 'dev', log: ['new note while working', 'handed to the agent now'], localKept: true, turns: 2 } }, turns: [], jira: j }).filter((x) => /merge|work log|your own|conversation/.test(x.check)).map((x) => [x.check, x.level]);
+    assert.deepEqual(audit({ status: 'merge-request', branch: 'b', mrs: [{ source: 'b', target: 'dev', title: 't' }], log: 'x\nnew note while working – y\nhanded to the agent now – it goes on', localKept: true, turns: 2 }), [['merge request', 'ok'], ['work log', 'ok'], ['work log', 'ok'], ['your own changes', 'ok'], ['conversation', 'ok']]);
+    assert.deepEqual(audit({ status: 'merge-request', branch: 'b', mrs: [{ source: 'b', target: 'main', title: 't' }], log: 'new note while working', localKept: false, turns: 1 }), [['merge request', 'fail'], ['work log', 'ok'], ['work log', 'fail'], ['your own changes', 'fail'], ['conversation', 'fail']]);
+  });
+
   it('every commit is named the repository\'s way – the agent\'s own too', async () => {
     const a = await load();
     const commit = (commits: string[]) => a.auditExpect({ expect: { jira: { commit: '^(fix|feat)(\\(.+\\))?: ' } }, turns: [], jira: { status: 'merge-request', commits } }).find((x) => x.check === 'commit')!.level;

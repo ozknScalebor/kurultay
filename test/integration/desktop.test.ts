@@ -453,7 +453,7 @@ describe('desktop service', () => {
     const list = (await svc.call('jira.list', { refresh: true })) as { configured: boolean; issues: Array<{ key: string; state: string; detail: string; project: string }>; watching: boolean };
     assert.equal(list.configured, true);
     // assigned to you, not handed over yet
-    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'assigned', 'assigned to you – Run or Queue hands it to Kurultay']]);
+    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'assigned', 'assigned to you – Run hands it to Kurultay']]);
     // "Run all waiting" does not take an issue that was never handed over
     await svc.call('jira.run');
     await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 30_000, 'the pass');

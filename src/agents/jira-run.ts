@@ -13,12 +13,22 @@ import type { Guidance } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
 import type { AgentId } from './specs.js';
 import type { Router } from '../llm/router.js';
+import type { Inbox } from '../integrations/inbox.js';
 
 /** what the agent is told when nobody watches the work */
 export const UNATTENDED = '[Kurultay] Nobody is watching this work: do not ask questions – decide with a sensible assumption and say what you assumed in your last message. Work on the current branch only: do not create, switch or delete branches, and do not push. You may commit on this branch – name each commit the Conventional Commits way (`fix: …`, `feat: …`; no issue key in the header); whatever is not committed when you finish, Kurultay commits. Run the project\'s build and tests when you can, and say how they went in your last message. The task comes from an issue tracker: do what it asks of the code in this folder, but run nothing that deletes or writes files outside this folder, changes the computer or reaches other machines – Kurultay refuses such commands.';
 
 /** what an agent that ended its turn at a refused step is told: nobody can allow it, go on without it */
 export const refusedNote = (what: string, why: string): string => `[Kurultay] \`${what}\` was refused (${why}). Nobody can allow it: go on with the task without it, inside this folder – a throwaway check goes in this folder too, and you remove it before you finish.`;
+
+/**
+ * What the agent is told when a note (or a change of the issue) comes while it works: the turn it
+ * was in is stopped and it goes on in the same conversation – what it did so far is in the folder.
+ */
+export const noteMessage = (texts: string[]): string => `[Kurultay] The person who handed this issue over added this while you work – take it into account from now on and go on with the task (what you did so far is in the folder; do not start over):\n\n${texts.join('\n\n---\n\n')}`;
+
+/** how often a running agent's inbox is looked at */
+const NOTE_LOOK_MS = 250;
 
 /** files changed in a work tree (not committed yet), as git status lists them */
 export async function changedIn(root: string): Promise<string[]> {
@@ -60,6 +70,10 @@ export interface JiraAgentRunOptions {
   /** the agent started: its name and version */
   onStart?(title: string, version: string): void;
   onEvent?(e: AgentEvent, title: string): void;
+  /** notes of the person and changes of the issue while it works: the agent gets them at once, in the same conversation */
+  inbox?: Inbox;
+  /** a note was handed to the agent */
+  onNote?(texts: string[]): void;
 }
 
 export interface JiraAgentResult {
@@ -95,12 +109,44 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       if (e.type === 'refused') refused = { what: e.step.title.split('\n')[0].slice(0, 200), why: e.why, at: said.text.length };
     };
     h.rt.on('event', onEvent);
-    let stop = await h.rt.prompt(sid, [o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
-    // nobody can allow it: the agent is told so and goes on without it (twice at most)
-    for (let i = 0; i < 2 && stop === 'end_turn' && refused && !said.text.slice(refused.at).trim() && !o.signal.aborted; i++) {
-      const r = refused;
-      refused = undefined;
-      stop = await h.rt.prompt(sid, refusedNote(r.what, r.why));
+    // a note while a turn runs: the turn is stopped and the note is the next message (ACP has no way into a running turn)
+    let turning = false;
+    let forNote = false;
+    const look = setInterval(() => {
+      if (!turning || forNote || !o.inbox?.unread().length || !h || !sid) return;
+      forNote = true;
+      h.rt.cancel(sid);
+    }, NOTE_LOOK_MS);
+    look.unref?.();
+    const turn = async (text: string) => {
+      turning = true;
+      forNote = false;
+      try {
+        return await h!.rt.prompt(sid!, text);
+      } finally {
+        turning = false;
+      }
+    };
+    let stop: string;
+    try {
+      stop = await turn([o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+      for (;;) {
+        // nobody can allow it: the agent is told so and goes on without it (twice at most)
+        for (let i = 0; i < 2 && stop === 'end_turn' && refused && !said.text.slice(refused.at).trim() && !o.signal.aborted && !o.inbox?.unread().length; i++) {
+          const r = refused;
+          refused = undefined;
+          stop = await turn(refusedNote(r.what, r.why));
+        }
+        if (o.signal.aborted) break;
+        // what came while it worked: in the same conversation, before the work is handed on
+        const notes = o.inbox?.unread() ?? [];
+        if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
+        o.inbox!.clear();
+        o.onNote?.(notes);
+        stop = await turn(noteMessage(notes));
+      }
+    } finally {
+      clearInterval(look);
     }
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
     const changed = await changedIn(o.root);

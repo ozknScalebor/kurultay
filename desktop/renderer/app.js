@@ -1411,7 +1411,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
-  const el = h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
+  // embedded (a Jira issue worked on with the person): the conversation only – the issue's screen has the head and the side
+  const el = opts.embed ? conv : h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   let wasTesting = testingNow();
   async function send() {
@@ -2158,10 +2159,140 @@ function jiraAction(row, after, agentOf) {
     void act(e.currentTarget, async () => {
       if (row.state === 'running') await call('jira.stop');
       else if (row.state === 'mr') await api.openExternal(row.mr);
-      else await call('jira.run', { key: row.key, ...(agentOf?.() ? { agent: agentOf() } : {}) });
+      // Run asks where the work is done and how (Run's window)
+      else if (!(await runDialog(row, agentOf?.()))) return;
       await after?.();
     });
   } }, label);
+}
+
+const MODE_TIP = {
+  auto: 'Auto: the agent does the issue by itself and opens the merge request. It asks you nothing – it decides with sensible assumptions. A note you add while it works reaches it at once.',
+  manual: 'Manual: you work on the issue with the agent in a conversation, as in a project. It asks you before it does what needs your yes, and you write to it as you like. Create merge request hands the work on when you are done.',
+};
+
+/**
+ * Run's window: where the work of an issue is done – Local (an open project: the work goes on a
+ * branch of its own in that folder) or Git (a repository of the git server and the branch it goes
+ * to) – and how: Auto or Manual. A first note for the agent goes with it. Resolves true when it ran.
+ */
+async function runDialog(row, agent) {
+  const place = await call('jira.place', { key: row.key });
+  const start = place.choice ?? (place.fromIssue ? { source: { kind: 'git', repo: place.fromIssue.repo, target: place.fromIssue.target }, mode: 'auto' } : place.sibling ? { source: place.sibling.source, mode: place.sibling.mode } : undefined);
+  let where = start?.source.kind ?? (place.server.ready ? 'git' : 'local');
+  let mode = start?.mode ?? 'auto';
+  const err = h('div', { class: 'banner fail', role: 'alert', style: 'display:none;margin:0' });
+  const whereSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Where the work is done' });
+  const modeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'How' });
+  // Local: an open project
+  const projects = place.projects;
+  const projSel = h('select', { class: 'inp', 'aria-label': 'Project', style: 'width:100%' },
+    projects.length ? projects.map((p) => h('option', { value: p.path, disabled: !p.git, selected: start?.source.kind === 'local' ? start.source.dir === p.path : undefined }, `${p.name}${p.git ? ` · ${p.branch ?? 'detached'}` : ' – not a git repository'}`)) : h('option', { value: '' }, 'No project is open'));
+  const projInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
+  const paintProj = () => {
+    const p = projects.find((x) => x.path === projSel.value);
+    set(projInfo, !p ? 'Open a project folder first (Projects).' : `The work goes on a branch of its own in ${p.path}, from ${p.branch ?? 'its branch'}; what you changed there and did not commit stays yours. ${p.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed there, not pushed.'}`);
+  };
+  projSel.addEventListener('change', paintProj);
+  const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), projSel, projInfo);
+  // Git: a repository of the server, and the branch the work goes to
+  const search = h('input', { class: 'inp', type: 'search', placeholder: `Look for a repository of ${place.server.name} …`, 'aria-label': 'Look for a repository' });
+  const repoSel = h('select', { class: 'inp', 'aria-label': 'Repository', style: 'width:100%' });
+  const branchSel = h('select', { class: 'inp', 'aria-label': 'Branch', style: 'width:100%' });
+  const gitInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
+  let repos = [];
+  const startRepo = start?.source.kind === 'git' ? start.source.repo : undefined;
+  const startTarget = start?.source.kind === 'git' ? start.source.target : undefined;
+  async function loadRepos() {
+    if (!place.server.ready) {
+      set(repoSel, h('option', { value: '' }, `${place.server.name} is not set up`));
+      set(gitInfo, h('span', {}, 'Its address and token are in ', h('a', { href: '#/settings/git' }, 'Settings › Git'), '.'));
+      return;
+    }
+    try {
+      repos = (await call('jira.repos', { search: search.value })).repos;
+    } catch (e) {
+      set(gitInfo, e.message);
+      repos = [];
+    }
+    const keep = repoSel.value || startRepo;
+    // the repository chosen before stays in the list (also when the server does not list it) – unless a word is looked for
+    const all = keep && !search.value.trim() && !repos.some((r) => r.url === keep) ? [{ path: keep, url: keep }, ...repos] : repos;
+    set(repoSel, all.length ? all.map((r) => h('option', { value: r.url, selected: r.url === keep }, r.path)) : h('option', { value: '' }, 'No repository found'));
+    await loadBranches();
+  }
+  async function loadBranches() {
+    const repo = repoSel.value;
+    if (!repo) return set(branchSel, h('option', { value: '' }, '–'));
+    set(branchSel, h('option', { value: '' }, 'Reading the branches …'));
+    try {
+      const b = await call('jira.branches', { repo });
+      const want = branchSel.dataset.want || (repo === startRepo ? startTarget : undefined) || b.default;
+      set(branchSel, b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
+      set(gitInfo, `Kurultay works in its own copy of ${repos.find((r) => r.url === repo)?.path ?? repo}: a branch of its own from the branch below, and the merge request to it.`);
+    } catch (e) {
+      set(branchSel, h('option', { value: '' }, 'The branches could not be read'));
+      set(gitInfo, e.message);
+    }
+  }
+  search.addEventListener('input', debounce(() => void loadRepos(), 300));
+  repoSel.addEventListener('change', () => { delete branchSel.dataset.want; void loadBranches(); });
+  branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
+  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
+  const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
+  const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
+  const paneHost = h('div');
+  function paint() {
+    set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); } }, label)));
+    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: MODE_TIP[k], 'data-mode': k, onclick: () => { mode = k; paint(); } }, label)));
+    set(modeInfo, MODE_TIP[mode]);
+    set(paneHost, where === 'local' ? localPane : gitPane);
+    err.style.display = 'none';
+  }
+  paint();
+  paintProj();
+  void loadRepos();
+  const body = h('div', { class: 'runbody', style: 'display:flex;flex-direction:column;gap:10px' },
+    h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, h('b', { class: 'mono', style: 'font-size:13px' }, row.key), h('span', { class: 'muted ell', style: 'font-size:13px;flex:1;min-width:0' }, row.title ?? '')),
+    h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'Where'), whereSeg),
+    paneHost,
+    h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'How'), modeSeg),
+    modeInfo,
+    note,
+    err);
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const close = (v) => {
+      back.remove();
+      document.removeEventListener('keydown', key, true);
+      prev?.focus?.();
+      resolve(v);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); close(false); }
+    };
+    const run = h('button', { class: 'btn primary', 'data-run': '', onclick: () => act(run, async () => {
+      const source = where === 'local' ? { kind: 'local', dir: projSel.value } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
+      try {
+        await call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) });
+      } catch (e) {
+        err.textContent = e.message;
+        err.style.display = '';
+        return;
+      }
+      toast(`${row.key} is handed over – ${mode === 'manual' ? 'work on it with the agent' : 'the agent does it by itself'}.`);
+      close(true);
+      location.hash = `#/jira/${encodeURIComponent(row.key)}`;
+    }) }, 'Run');
+    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close(false) },
+      h('div', { class: 'modal ask rundlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': `Run ${row.key}` },
+        h('header', {}, h('b', {}, `Run ${row.key}`)),
+        h('div', { class: 'askbody' }, body),
+        h('footer', {}, h('button', { class: 'btn', onclick: () => close(false) }, 'Cancel'), run)));
+    document.body.append(back);
+    document.addEventListener('keydown', key, true);
+    run.focus();
+  });
 }
 
 /** Add an issue to the queue, or take it off (a queued one shows its place). */
@@ -2810,7 +2941,7 @@ function jiraScreen() {
   const watchLabel = h('span', {}, 'Watch every 5 min');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
-  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Every issue assigned to you that is not done. Run or Queue hands one to Kurultay; the watch goes on with the ones handed over (a changed description, new comments, pipelines). One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). The queue and the watch go on with the ones handed over (a changed description, new comments, pipelines) – not the Manual ones. One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
     tabs, body, note));
@@ -2883,9 +3014,31 @@ function issueScreen(key) {
     });
   }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
+  // Auto: the work log and the note box; Manual: the conversation with the agent (and the work log beside it)
+  const autoView = h('div', { class: 'logwrap' }, logcol, goalBox);
+  const middle = h('div', { class: 'issuemid' }, autoView);
+  const midTabs = h('div', { class: 'tabs issuetabs', role: 'tablist', 'aria-label': 'Issue view', style: 'display:none' });
+  let conv;
+  let tab = 'conversation';
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions, rightToggle()),
-    h('div', { class: 'issuebody' }, h('div', { class: 'logwrap' }, logcol, goalBox), rightBar(aside)));
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), midTabs, pill, actions, rightToggle()),
+    h('div', { class: 'issuebody' }, middle, rightBar(aside)));
+  /** the conversation of a manual issue in the middle (made once per conversation) */
+  function showManual(sid) {
+    if (conv?.id !== sid) {
+      const v = sessionScreen(sid, undefined, { embed: true });
+      conv = { id: sid, v };
+    }
+    set(midTabs, ...[['conversation', 'Conversation'], ['log', 'Work log']].map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), 'data-tab': k, onclick: () => { tab = k; showManual(sid); } }, label)));
+    midTabs.style.display = '';
+    set(middle, tab === 'conversation' ? conv.v.el : autoView);
+    goalBox.style.display = 'none';
+  }
+  function showAuto() {
+    midTabs.style.display = 'none';
+    goalBox.style.display = '';
+    if (!middle.contains(autoView)) set(middle, autoView);
+  }
   let mention = '@kurultay';
   async function refresh() {
     let d;
@@ -2919,7 +3072,11 @@ function issueScreen(key) {
           await refresh();
         }) }, 'Clean')
       : null;
-    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, jiraAction(d.row, refresh, () => pick.value));
+    // manual, while it is worked on with you: what was done goes on as a merge request
+    const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', title: 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
+    set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
+    if (d.mode === 'manual' && d.session) showManual(d.session);
+    else showAuto();
     if (d.log) {
       wl.update(d.log);
       if (!logcol.contains(wl.el)) {
@@ -2936,7 +3093,14 @@ function issueScreen(key) {
     );
   }
   void refresh();
-  return { el, refresh: (topic, id) => ((topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined) };
+  return {
+    el,
+    refresh: (topic, id) => {
+      conv?.v.refresh(topic, id);
+      return (topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined;
+    },
+    status: () => conv?.v.status?.(),
+  };
 }
 
 // ---------- notes (goals in the code: what the user adds to an issue) ----------
