@@ -139,6 +139,12 @@ const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'bra
 
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
+/** what is new in the task of an issue worked on before: what follows its first "# " heading (a follow-up, a changed description) */
+const newPart = (task: string) => {
+  const at = task.indexOf('\n\n# ');
+  return at >= 0 ? task.slice(at + 2) : '';
+};
+
 /** A turn that runs: its stop, its log and what it waits for. */
 interface LiveTurn {
   ctl: AbortController;
@@ -486,6 +492,8 @@ export class DesktopService extends EventEmitter {
   private readonly jiraLogs = new Map<string, WorkLog>();
   /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
   private readonly manualRuns = new Map<string, NonNullable<DesktopService['jira']>>();
+  /** the turn of an Auto Jira issue's conversation that runs now (by session): its steps as in a project session */
+  private readonly autoTurns = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
   private jiraFetchedAt = 0;
   /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
@@ -1213,8 +1221,8 @@ export class DesktopService extends EventEmitter {
 
   private session(id: string) {
     const s = this.get(id);
-    const live = this.running.get(id);
-    const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.log.snapshot(), todos: live.log.todos, todoOwner: live.log.todoOwner } : t));
+    const live = this.running.get(id)?.log ?? this.autoTurns.get(id);
+    const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.snapshot(), todos: live.todos, todoOwner: live.todoOwner } : t));
     const dt = this.diffTurn(s);
     return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id) };
   }
@@ -1452,6 +1460,8 @@ export class DesktopService extends EventEmitter {
   }
 
   private stopSession(id: string) {
+    // the conversation of an Auto Jira issue: Stop stops the issue's work
+    if (this.autoTurns.has(id)) return this.jiraStop(this.sessions.get(id)?.jira?.key);
     const live = this.running.get(id);
     if (!live) return { ok: false };
     live.ctl.abort(new Error('stopped by you'));
@@ -2879,10 +2889,15 @@ export class DesktopService extends EventEmitter {
     run.model = pick.model;
     this.changed('usage', '', 0);
     const label = `jira:${run.key ?? ''}`;
+    // the work as a conversation, as in a project: the issue (or what is new) and the agent's steps and answer
+    const { s, first } = this.issueSession(run, root);
+    let cur = this.autoTurn(s, first ? task : newPart(task) || task, root);
+    this.changed('issue', run.key);
     this.runEvents.set(label, (e) => {
       track(e);
       if (e.type === 'llm.request' && e.source) {
         const m = short(e.source);
+        cur.turn.model = m;
         if (m !== run.model) {
           run.model = m;
           this.changed('usage', '', 0);
@@ -2890,19 +2905,120 @@ export class DesktopService extends EventEmitter {
       }
     });
     try {
-      return await jiraAgentRun({
+      const r = await jiraAgentRun({
         host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(),
         // a Jira issue goes through every step: the skills tagged for one are given in full
         guidance: this.guidance(root, stateDirFor(root), agent, WORK_STEPS),
-        onStart: (title, version) => run.log?.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' }),
-        onEvent: (e, title) => run.log?.onAgentEvent(e, title, root),
+        onStart: (title, version) => {
+          run.log?.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' });
+          cur.log.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' });
+        },
+        onEvent: (e, title) => {
+          run.log?.onAgentEvent(e, title, root);
+          cur.event(e, title);
+        },
         // a note (or a change of the issue) while it works: the agent gets it now, in the same conversation
         inbox: ctx.inbox,
-        onNote: (texts) => run.log?.step('change', `handed to the agent now – it goes on with ${texts.length === 1 ? 'it' : `these ${texts.length}`} in the same conversation`, texts.map((t) => t.split('\n').slice(-1)[0].slice(0, 300)), { stage: 'agent' }),
+        onNote: (texts) => {
+          run.log?.step('change', `handed to the agent now – it goes on with ${texts.length === 1 ? 'it' : `these ${texts.length}`} in the same conversation`, texts.map((t) => t.split('\n').slice(-1)[0].slice(0, 300)), { stage: 'agent' });
+          // in the conversation: the turn so far ends, the note is the next message
+          void cur.end('done');
+          cur = this.autoTurn(s, texts.join('\n\n---\n\n'), root);
+        },
       });
+      await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
+      return r;
+    } catch (e) {
+      const stopped = ctx.signal.aborted;
+      await cur.end(stopped ? 'stopped' : 'failed', stopped ? errorMessage(ctx.signal.reason ?? e) : connectionText(errorMessage(e)));
+      throw e;
     } finally {
       this.runEvents.delete(label);
     }
+  }
+
+  /**
+   * The conversation of an issue's work in its work tree (Auto and Manual alike): the one it had, or a
+   * new one. It is shown in the issue's screen as a project session is.
+   */
+  private issueSession(run: NonNullable<DesktopService['jira']>, root: string): { s: SessionData; first: boolean } {
+    const key = run.key!;
+    const choice = readChoice(key);
+    let s = this.issueSessionOf(key, root);
+    const first = !s;
+    if (!s) {
+      const now = new Date().toISOString();
+      const issue = this.jiraIssues.find((i) => i.key === key);
+      s = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: resolve(root), title: `${key}: ${issue?.summary ?? ''}`.trim().slice(0, 80), createdAt: now, updatedAt: now, status: 'done', turns: [], jira: { key }, ...(run.agent && isAgentId(run.agent) ? { agent: { id: run.agent } } : {}) };
+      this.sessions.set(s.id, s);
+      this.save(s);
+    }
+    if (choice && choice.session !== s.id) saveChoice(key, { ...choice, session: s.id });
+    return { s, first };
+  }
+
+  /** an issue's conversation (in this work tree, when one is named): the one its choice names, else the latest of the issue */
+  private issueSessionOf(key: string, root?: string): SessionData | undefined {
+    const at = (x: SessionData | undefined) => (x && x.jira?.key === key && (!root || resolve(x.project) === resolve(root)) ? x : undefined);
+    const named = readChoice(key)?.session;
+    return at(named ? this.sessions.get(named) : undefined) ?? [...this.sessions.values()].filter((x) => at(x)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+  }
+
+  /**
+   * A turn of an Auto issue's conversation: what the agent was told (the issue, a note, a change),
+   * its steps and answer as in a project session, and what it changed (View diff). Nobody answers in
+   * it: the agent decides by itself; Stop stops the issue's work.
+   */
+  private autoTurn(s: SessionData, text: string, root: string) {
+    const log = new WorkLog('session');
+    const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode: 'task', at: new Date().toISOString(), log: log.snapshot(), todos: [] };
+    s.turns.push(t);
+    s.status = 'running';
+    s.updatedAt = t.at;
+    this.autoTurns.set(s.id, log);
+    log.onChange = () => this.changed('session', s.id, 150);
+    log.begin('agent');
+    const said = new AnswerText();
+    const stateDir = stateDirFor(root);
+    t.work = turnWorkDir(stateDir, s.id, t.id);
+    // the folder before the turn: what it changed, and its diff
+    const snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
+    const before = (async () => {
+      mkdirSync(t.work!, { recursive: true });
+      return snap.take();
+    })().catch(() => undefined);
+    this.save(s);
+    this.changed('session', s.id);
+    let ended: Promise<void> | undefined;
+    return {
+      log,
+      turn: t,
+      event: (e: AgentEvent, title: string) => {
+        log.onAgentEvent(e, title, root);
+        said.add(e);
+        if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
+      },
+      /** the turn ends: stopped, failed or done – what it changed is shown */
+      end: (status: 'done' | 'stopped' | 'failed', error?: string): Promise<void> =>
+        (ended ??= (async () => {
+          if (said.text.trim()) t.answer = said.text.trim();
+          if (error) log.step(status === 'stopped' ? 'warn' : 'fail', error);
+          log.finish(status === 'done' ? 'done' : 'failed');
+          // the log is the turn's from now on: a next turn may run already
+          t.log = log.snapshot();
+          t.todos = log.todos;
+          t.todoOwner = log.todoOwner;
+          if (this.autoTurns.get(s.id) === log) {
+            this.autoTurns.delete(s.id);
+            s.status = status;
+          }
+          const b = await before;
+          const files = b ? await this.turnChanges(snap, b, t).catch(() => [] as FileChange[]) : [];
+          t.result = { status: files.length || !t.answer ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}) };
+          this.save(s);
+          this.changed('session', s.id);
+        })()),
+    };
   }
 
   /**
@@ -2913,23 +3029,10 @@ export class DesktopService extends EventEmitter {
    */
   private async jiraManualRun(run: NonNullable<DesktopService['jira']>, root: string, task: string, ctx: IssueRunContext): Promise<IssueRunReport> {
     const key = run.key!;
-    const choice = readChoice(key);
-    let s = choice?.session ? this.sessions.get(choice.session) : undefined;
-    if (s && resolve(s.project) !== resolve(root)) s = undefined;
-    const first = !s;
-    if (!s) {
-      const now = new Date().toISOString();
-      const issue = this.jiraIssues.find((i) => i.key === key);
-      s = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: resolve(root), title: `${key}: ${issue?.summary ?? ''}`.trim().slice(0, 80), createdAt: now, updatedAt: now, status: 'done', turns: [], jira: { key }, ...(run.agent && isAgentId(run.agent) ? { agent: { id: run.agent } } : {}) };
-      this.sessions.set(s.id, s);
-      this.save(s);
-      if (choice) saveChoice(key, { ...choice, session: s.id });
-    }
-    const sess = s;
+    const { s: sess, first } = this.issueSession(run, root);
     run.log?.step('agent', first ? 'you work on it with the agent in the conversation – Create merge request hands it on' : 'the conversation goes on – Create merge request hands it on', [], { stage: 'agent' });
     // the issue first (with its notes); later only what is new (a follow-up, a changed description)
-    const extra = task.indexOf('\n\n# ');
-    const text = first ? task : extra >= 0 ? task.slice(extra + 2) : '';
+    const text = first ? task : newPart(task);
     if (text && !this.running.has(sess.id)) this.turn(sess, text, 'task');
     else if (text) this.send(sess.id, text, 'task');
     this.changed('jira');
@@ -3517,7 +3620,8 @@ export class DesktopService extends EventEmitter {
       // how it was handed over: auto or manual, where; manual: its conversation, and whether Create merge request can hand it on now
       mode: choice?.mode,
       source: src,
-      session: choice?.mode === 'manual' ? choice.session : undefined,
+      // the conversation of the work (Auto and Manual): shown as a project session is
+      session: this.issueSessionOf(key)?.id,
       manual: !!this.manualRuns.get(key)?.manual,
       // the repository's local copy for this issue (Clean deletes it); none for the work in the person's own folder
       local: (() => {

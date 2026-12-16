@@ -491,6 +491,12 @@ test('settings: models, save, quick test, full probe', async () => {
     assert.ok(/radial-gradient/.test(l.img) && /px/.test(l.glow), JSON.stringify(l));
   }
   assert.equal(await w.locator('.side .status .model').count(), 0);
+  // the rail is drawn again often (a place, a model's usage): Models' key stays the same element – one drawn anew under the pointer flickered
+  const key = await w.locator('.side .status .minfo').elementHandle();
+  await w.locator('.side .status .minfo').hover();
+  await go('#/jira');
+  await go('#/settings/models');
+  assert.equal(await key.evaluate((e) => e.isConnected), true, 'Models\' key is not drawn anew');
   // the fold key: a 20 px rounded key with a chevron pointing up while closed, turned down when open
   // found and measured in one script: the sidebar is drawn again as the models' status changes, and a key found in one
   // call and measured in the next may be one that was just replaced (0 px wide)
@@ -1709,26 +1715,43 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.getByRole('link', { name: '← Jira' }).waitFor();
   await w.locator('.issuehead [data-mode-chip="auto"]').waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 180_000 });
-  const stages = await w.locator('.worklog .bar .prog').allTextContents();
-  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Project', '✓Agent', '✓Deliver']);
-  await w.locator('.worklog .ln', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).waitFor();
+  // Auto: the work is a conversation as in a project – the issue, the agent's steps and answer, what it changed; nothing to write but notes
+  const conv = w.locator('.issuemid .conv');
+  await conv.locator('.turn').first().waitFor();
+  assert.match(await conv.locator('.turn .bubble').first().textContent(), /ABC-7/);
+  await w.waitForFunction(() => /mathutil\.js/.test(document.querySelector('.issuemid .conv .turn')?.textContent ?? ''), undefined, { timeout: 30_000 });
+  assert.equal(await w.getByRole('tab').count(), 0, 'no tabs: the conversation only');
+  assert.equal(await w.getByLabel('Message').count(), 0, 'nothing to write to an Auto agent');
+  assert.equal(await w.locator('.goalbox').isVisible(), true, 'the note box under it');
+  assert.equal(await conv.getByRole('button', { name: 'Discard' }).count(), 0, 'its changes are the merge request\'s');
+  // Kurultay's own steps above it: fetch, work tree, merge request – not the agent's stages
+  const own = w.locator('.issuemid .issuegit');
+  assert.match(await own.textContent(), /Prepare.*Deliver/s);
+  assert.doesNotMatch(await own.textContent(), /\bAgent\b|\bProject\b/);
+  assert.equal(await w.locator('.issuemid .worklog').count(), 0);
+  await own.locator('.sth', { hasText: 'Deliver' }).click().catch(() => undefined);
+  await own.getByText(/merge request opened/i).first().waitFor();
   // the description gives repo and target_branch: no warning; the branch goes to it
   assert.equal(await w.locator('[data-issue-warning]').count(), 0);
   assert.match(await w.locator('aside.details').textContent(), /Branch.*→ main/s);
-  // the stages fold and unfold
-  const agent = w.locator('.worklog .stage[data-stage="agent"]');
-  const steps = await agent.locator('.step').count();
-  assert.ok(steps > 0);
-  await agent.getByRole('button', { expanded: true }).click();
-  await w.locator('.worklog .stage.folded[data-stage="agent"]').waitFor();
-  assert.equal(await agent.locator('.step').count(), 0);
-  assert.match(await agent.locator('.sum').textContent(), /steps? hidden/);
-  await agent.getByRole('button', { expanded: false }).click();
-  await agent.locator('.step').first().waitFor();
-  await w.getByRole('button', { name: 'Collapse all' }).click();
-  assert.equal(await w.locator('.worklog .stage:not(.folded)').count(), 0);
-  await w.getByRole('button', { name: 'Expand all' }).click();
-  assert.equal(await w.locator('.worklog .stage.folded').count(), 0);
+  // the full log, stage by stage, and its folding
+  await own.getByRole('button', { name: 'Full log' }).click();
+  const full = w.getByRole('dialog', { name: 'Full log' });
+  const stages = await full.locator('.worklog .bar .prog').allTextContents();
+  assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Deliver']);
+  await full.locator('.worklog .ln', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).waitFor();
+  const prep = full.locator('.worklog .stage[data-stage="prepare"]');
+  assert.ok((await prep.locator('.step').count()) > 0);
+  await prep.getByRole('button', { expanded: true }).click();
+  await full.locator('.worklog .stage.folded[data-stage="prepare"]').waitFor();
+  assert.equal(await prep.locator('.step').count(), 0);
+  await prep.getByRole('button', { expanded: false }).click();
+  await prep.locator('.step').first().waitFor();
+  await full.getByRole('button', { name: 'Collapse all' }).click();
+  assert.equal(await full.locator('.worklog .stage:not(.folded)').count(), 0);
+  await full.getByRole('button', { name: 'Expand all' }).click();
+  assert.equal(await full.locator('.worklog .stage.folded').count(), 0);
+  await full.getByRole('button', { name: 'Close' }).click();
   assert.match(await w.locator('aside.details').textContent(), /DESCRIPTION.*@kurultay/s);
   assert.match(await w.locator('.mention').textContent(), /^@kurultay\{repo:file:.*,target_branch:main\}$/);
   // Jira's {code:javascript} block in the description is coloured
@@ -1738,12 +1761,11 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await designCheck('a Jira issue');
   await w.getByRole('button', { name: 'Open in Jira' }).click();
   await w.getByRole('button', { name: 'Open MR' }).click();
-  // in the log, the merge request's step has a button and its link opens too
-  await w.locator('.worklog .stage[data-stage="deliver"]').getByRole('button', { name: 'Open merge request' }).click();
-  await w.locator('.worklog .ln a', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).click();
+  // in Kurultay's steps above the conversation, the merge request's step has a button
+  await w.locator('.issuemid .issuegit').getByRole('button', { name: 'Open merge request', exact: true }).click();
   const opened = await app.evaluate(() => globalThis.__kurultayOpened);
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
-  assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 3, JSON.stringify(opened));
+  assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 2, JSON.stringify(opened));
   // an issue whose description does not give the target branch: warned about before it runs
   await go('#/jira/ABC-9');
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
@@ -1860,7 +1882,8 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await dlg.waitFor({ state: 'detached' });
   // Manual: the conversation is the middle of the issue – the box to write in, not the note box; Create merge request on top
   await w.locator('.issuehead [data-mode-chip="manual"]').waitFor();
-  await w.getByRole('tab', { name: 'Conversation' }).waitFor();
+  await w.locator('.issuemid .conv').waitFor();
+  assert.equal(await w.getByRole('tab').count(), 0, 'no tabs: the conversation only');
   assert.equal(await w.locator('.goalbox').isVisible(), false);
   await w.getByLabel('Message').waitFor();
   const box = w.getByRole('group', { name: 'The agent asks' });
@@ -1876,11 +1899,13 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.getByLabel('Message').fill('Add a line about it to README.md');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 2; }, undefined, { polling: 100, timeout: 60_000 });
-  // the work log is beside it
-  await w.getByRole('tab', { name: 'Work log' }).click();
-  await w.locator('.worklog').waitFor();
+  // Kurultay's own steps (fetch, work tree) are above the conversation, without the stages of the agent
+  const own = w.locator('.issuemid .issuegit');
+  await own.waitFor();
+  assert.match(await own.textContent(), /Prepare/);
+  assert.doesNotMatch(await own.textContent(), /\bAgent\b|\bProject\b/);
+  assert.equal(await w.locator('.issuemid .worklog').count(), 0, 'no work log of stages');
   assert.equal(await w.locator('.goalbox').isVisible(), false, 'no note box in Manual');
-  await w.getByRole('tab', { name: 'Conversation' }).click();
   // the buttons stay the same elements while the screen is read again (a button drawn anew under the pointer loses the click)
   const finishBtn = await w.locator('[data-finish]').elementHandle();
   await w.evaluate(async () => {

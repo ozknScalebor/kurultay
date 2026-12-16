@@ -503,6 +503,21 @@ function workRow(x) {
 }
 
 /**
+ * The parts of a block drawn again that did not change stay the same elements (the rail is drawn again
+ * many times a second while models work): a part under the pointer drawn anew loses its hover – Models'
+ * key flickered – and a click on it may be lost.
+ */
+function sameParts(old, next) {
+  if (!old) return next;
+  const kids = [...old.children];
+  for (const [i, n] of [...next.children].entries()) {
+    const o = kids.find((k, j) => j >= i - 1 && k.outerHTML === n.outerHTML);
+    if (o) n.replaceWith(o);
+  }
+  return next;
+}
+
+/**
  * The rail's Models: a line that opens upwards to the models – each with its name, role and usage
  * bar (the speed is in its tooltip). Closed, the line keeps one mark per model, so a model that does
  * not answer is seen at once. Closed by default; the choice is kept in settings.json (ui.modelInfo).
@@ -713,12 +728,13 @@ function renderSide() {
   // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
   const keep = side.dataset.place === p ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
   side.dataset.place = p;
+  const before = side.querySelector(':scope > .status');
   set(side,
     brand,
     places,
     head,
     body,
-    h('div', { class: 'status' },
+    sameParts(before, h('div', { class: 'status' },
       // only while a test runs; when it ends the marks say the rest
       status.testing ? h('div', { class: 'testing', role: 'status', 'data-testing': status.testing }, mark('running', 'testing'), status.testing === 'full' ? 'Measuring the models …' : 'Testing the models …') : null,
       // Models: the models with their usage bars, opening upwards; closed by default (Settings keeps the choice)
@@ -728,7 +744,7 @@ function renderSide() {
         h('a', { class: `ri${p === 'settings' ? ' on' : ''}`, href: '#/settings', title: 'Settings', 'aria-label': 'Settings', 'aria-current': p === 'settings' ? 'page' : undefined }, icon('settings')),
         h('span', { class: 'grow' }),
         ...[['jira', status.jira, status.jiraOk], [status.gitKind === 'azure' ? 'azure' : 'gitlab', status.git, status.gitOk]].map(([k, name, ok]) => serviceMark(k, name, ok))),
-    ),
+    )),
   );
   if (keep) {
     const list = side.querySelector('.scroll');
@@ -1409,7 +1425,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
   });
   const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
-  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, h('div', { class: 'box' }, composer));
+  // read only (a Jira issue's Auto work): the agent decides by itself – nothing to write here, the issue's note box is under it
+  const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
   // embedded (a Jira issue worked on with the person): the conversation only – the issue's screen has the head and the side
   const el = opts.embed ? conv : h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
@@ -1595,7 +1612,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const viewDiff = h('button', { class: 'btn small', onclick: () => showDiff() }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
     // the last turn whose changes are still in the folder can be discarded – when nothing is working
-    const canDiscard = !data.running && r.applied && files.length && !r.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
+    const canDiscard = !opts.readOnly && !data.running && r.applied && files.length && !r.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
     const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null;
     const lost = r.unrestorable?.length ? h('div', { class: 'note', style: 'color:var(--orange);padding:4px 0 0', title: r.unrestorable.join('\n') }, `A command changed ${plural(r.unrestorable.length, 'file')} that Discard cannot put back: ${r.unrestorable.slice(0, 4).join(', ')}${r.unrestorable.length > 4 ? ' …' : ''}`) : null;
     if (r.discarded) {
@@ -3005,7 +3022,6 @@ function mentionRe(mention) {
 function issueScreen(key) {
   // the agent picked for the next run of this issue (none: the one of the settings)
   const pick = {};
-  const wl = workLog(Math.max(400, window.innerHeight - 220));
   const pill = h('span', { class: 'pill' }, h('i'), h('span'));
   const title = h('h1', {}, '');
   const actions = h('span', { style: 'display:contents' });
@@ -3025,29 +3041,35 @@ function issueScreen(key) {
     });
   }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
-  // Auto: the work log and the note box; Manual: the conversation with the agent (and the work log beside it)
+  // before the work has a conversation: Kurultay's steps (fetch, work tree) or that nothing ran yet, and the note box
   const autoView = h('div', { class: 'logwrap' }, logcol, goalBox);
+  const convWrap = h('div', { class: 'logwrap convwrap' });
   const middle = h('div', { class: 'issuemid' }, autoView);
-  const midTabs = h('div', { class: 'tabs issuetabs', role: 'tablist', 'aria-label': 'Issue view', style: 'display:none' });
   let conv;
-  let tab = 'conversation';
+  // Kurultay's own steps around the agent's work (fetch, work tree, commit, push, merge request): above the conversation
+  const git = flowLog();
+  git.el.setAttribute('aria-label', 'Git');
+  git.el.classList.add('issuegit');
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), midTabs, pill, actions, rightToggle()),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions, rightToggle()),
     h('div', { class: 'issuebody' }, middle, rightBar(aside)));
-  /** the conversation of a manual issue in the middle (made once per conversation) */
-  function showManual(sid) {
-    if (conv?.id !== sid) {
-      const v = sessionScreen(sid, undefined, { embed: true });
-      conv = { id: sid, v };
+  /**
+   * The conversation of the work in the middle, as in a project session (made once per conversation, and
+   * per mode): Manual – you write to the agent and answer it; Auto – it works by itself, notes go in the box
+   * under it. Kurultay's own steps (fetch, work tree, merge request) are above it.
+   */
+  function showConversation(sid, manual) {
+    if (conv?.id !== sid || conv.manual !== manual) {
+      const v = sessionScreen(sid, undefined, { embed: true, readOnly: !manual });
+      conv = { id: sid, manual, v };
     }
-    set(midTabs, ...[['conversation', 'Conversation'], ['log', 'Work log']].map(([k, label]) => h('button', { role: 'tab', 'aria-selected': String(tab === k), 'data-tab': k, onclick: () => { tab = k; showManual(sid); } }, label)));
-    midTabs.style.display = '';
-    set(middle, tab === 'conversation' ? conv.v.el : autoView);
-    goalBox.style.display = 'none';
+    goalBox.style.display = manual ? 'none' : '';
+    if (conv.v.el.parentNode !== convWrap || git.el.parentNode !== convWrap || goalBox.parentNode !== convWrap) set(convWrap, git.el, conv.v.el, goalBox);
+    if (!middle.contains(convWrap)) set(middle, convWrap);
   }
   function showAuto() {
-    midTabs.style.display = 'none';
     goalBox.style.display = '';
+    if (goalBox.parentNode !== autoView) autoView.append(goalBox);
     if (!middle.contains(autoView)) set(middle, autoView);
   }
   let mention = '@kurultay';
@@ -3091,14 +3113,14 @@ function issueScreen(key) {
     // manual, while it is worked on with you: what was done goes on as a merge request
     const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', title: 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
     if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
-    if (d.mode === 'manual' && d.session) showManual(d.session);
+    if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();
-    if (d.log) {
-      wl.update(d.log);
-      if (!logcol.contains(wl.el)) {
-        set(logcol, wl.el);
-        wl.stick();
-      }
+    // before the agent starts (fetch, work tree) and after it (commit, push, merge request): Kurultay's own steps
+    const own = d.log ? { ...d.log, stages: d.log.stages.filter((x) => x.id !== 'agent' && x.id !== 'project' && x.lines.length) } : undefined;
+    git.update(own ?? { kind: 'jira', stages: [] });
+    git.el.style.display = own?.stages.length ? '' : 'none';
+    if (own?.stages.length && !d.session) {
+      if (!logcol.contains(git.el)) set(logcol, git.el);
     } else set(logcol, h('div', { class: 'empty' }, 'Kurultay has not worked on this issue yet. ', d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'));
     set(aside,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
