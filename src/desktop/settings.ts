@@ -59,7 +59,21 @@ export const sendKeyOf = (v: unknown): SendKey => (v === 'enter' ? 'enter' : 'ct
 export interface UiPrefs {
   sendKey?: SendKey;
   modelInfo?: boolean;
+  /** the text size of a diff's window (px), its A− / A+ */
+  diffText?: number;
+  /** the size of a diff's window (px), as it was last made by dragging its corner */
+  diffBox?: { w: number; h: number };
 }
+
+/** a diff's text: 10–24 px, 13 by default */
+export const DIFF_TEXT = { min: 10, max: 24, base: 13 } as const;
+export const diffTextOf = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(DIFF_TEXT.max, Math.max(DIFF_TEXT.min, Math.round(v))) : DIFF_TEXT.base);
+/** a diff window's size: at least 480 × 320 px; none (the default size) when not given as two numbers */
+export const diffBoxOf = (v: unknown): { w: number; h: number } | undefined => {
+  const b = v as { w?: unknown; h?: unknown } | undefined;
+  if (!b || typeof b.w !== 'number' || typeof b.h !== 'number' || !Number.isFinite(b.w) || !Number.isFinite(b.h)) return undefined;
+  return { w: Math.max(480, Math.round(b.w)), h: Math.max(320, Math.round(b.h)) };
+};
 
 /** One setting on the screen: its description and its value in the screen's units. */
 export type SettingField = SettingDef & {
@@ -87,6 +101,9 @@ export interface SettingsView {
   sendKey: SendKey;
   /** the models' lines in the rail (Model info) are open; closed by default */
   modelInfo: boolean;
+  /** a diff window's text size (px) and its size when it was made larger or smaller */
+  diffText: number;
+  diffBox?: { w: number; h: number };
   /** every setting with a default (settings.json), described for the screen */
   fields: SettingField[];
   /** settings of an earlier version that are no longer used (Kurultay's own agent): taken out of settings.json at the next save */
@@ -151,6 +168,8 @@ export function readSettingsView(): SettingsView {
   const textSize = textSizeOf(obj(settings.ui).textSize);
   const sendKey = sendKeyOf(obj(settings.ui).sendKey);
   const modelInfo = obj(settings.ui).modelInfo === true;
+  const diffText = diffTextOf(obj(settings.ui).diffText);
+  const diffBox = diffBoxOf(obj(settings.ui).diffBox);
   const fields: SettingField[] = SETTINGS_CATALOG.map((d) => {
     const inConfig = getPath(raw, d.path);
     const inSettings = getPath(settings, d.path);
@@ -181,6 +200,8 @@ export function readSettingsView(): SettingsView {
     textSize,
     sendKey,
     modelInfo,
+    diffText,
+    ...(diffBox ? { diffBox } : {}),
     fields,
     obsolete: obsoleteIn(settings),
   };
@@ -427,6 +448,8 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
     const ui: Record<string, unknown> = { ...obj(next.ui) };
     if (input.ui?.sendKey !== undefined) ui.sendKey = sendKeyOf(input.ui.sendKey);
     if (typeof input.ui?.modelInfo === 'boolean') ui.modelInfo = input.ui.modelInfo;
+    if (input.ui?.diffText !== undefined) ui.diffText = diffTextOf(input.ui.diffText);
+    if (input.ui?.diffBox !== undefined) ui.diffBox = diffBoxOf(input.ui.diffBox);
     if (Object.keys(ui).length) next.ui = ui;
     writeJson(settingsPath(), next);
   }

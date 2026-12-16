@@ -520,6 +520,56 @@ function workRow(x) {
 }
 
 /**
+ * A diff's window: its text larger or smaller (A− / A+, kept in settings.json for the next start) and its size
+ * by dragging its lower right corner (kept too). The text size is a variable of the page, so every diff
+ * window – and the one already open – follows it.
+ */
+const DIFF_TEXT = { min: 10, max: 24, base: 13 };
+function setDiffText(px, save = true) {
+  const n = Math.min(DIFF_TEXT.max, Math.max(DIFF_TEXT.min, Math.round(px)));
+  document.documentElement.style.setProperty('--dvfs', `${n}px`);
+  if (S.info) S.info.diffText = n;
+  for (const el of document.querySelectorAll('[data-diff-text]')) el.textContent = `${n}px`;
+  for (const el of document.querySelectorAll('[data-diff-zoom]')) el.disabled = el.dataset.diffZoom === '-' ? n <= DIFF_TEXT.min : n >= DIFF_TEXT.max;
+  if (save) void call('settings.save', { ui: { diffText: n } }).catch((e) => toast(e.message, true));
+  return n;
+}
+function diffZoom() {
+  const now = () => S.info?.diffText ?? DIFF_TEXT.base;
+  const btn = (sign, label, title) => h('button', { class: 'btn small dvzoom', type: 'button', 'data-diff-zoom': sign, title, 'aria-label': title, disabled: sign === '-' ? now() <= DIFF_TEXT.min : now() >= DIFF_TEXT.max, onclick: () => setDiffText(now() + (sign === '-' ? -1 : 1)) }, label);
+  return h('span', { class: 'dvzoomgrp', role: 'group', 'aria-label': 'Text size' },
+    btn('-', 'A−', 'Smaller text'),
+    h('button', { class: 'linkbtn mono', type: 'button', 'data-diff-text': '', title: 'The text size – click for the usual one', 'aria-label': 'Usual text size', onclick: () => setDiffText(DIFF_TEXT.base) }, `${now()}px`),
+    btn('+', 'A+', 'Larger text'));
+}
+function diffSized(box) {
+  const b = S.info?.diffBox;
+  if (b) {
+    box.style.width = `${Math.min(b.w, window.innerWidth - 16)}px`;
+    box.style.height = `${Math.min(b.h, window.innerHeight - 16)}px`;
+  }
+  // its size, once it was changed by hand (dragged), for the next diff window and the next start
+  let first = true;
+  let timer;
+  new window.ResizeObserver(() => {
+    if (first) return void (first = false);
+    if (!box.isConnected || !box.dataset.dragged) return;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      const r = box.getBoundingClientRect();
+      const diffBox = { w: Math.round(r.width), h: Math.round(r.height) };
+      if (S.info) S.info.diffBox = diffBox;
+      void call('settings.save', { ui: { diffBox } }).catch(() => undefined);
+    }, 400);
+  }).observe(box);
+  // a drag of the corner (the browser's resize handle): only then is a new size kept – not a smaller window
+  box.addEventListener('pointerdown', (e) => {
+    const r = box.getBoundingClientRect();
+    if (e.clientX > r.right - 24 && e.clientY > r.bottom - 24) box.dataset.dragged = '1';
+  });
+}
+
+/**
  * The parts of a block drawn again that did not change stay the same elements (the rail is drawn again
  * many times a second while models work): a part under the pointer drawn anew loses its hover – Models'
  * key flickered – and a click on it may be lost.
@@ -1754,10 +1804,11 @@ function sessionScreen(id, projectArg, opts = {}) {
           await refresh();
         }) }, n ? `Send ${plural(n, 'comment')} to the agent` : 'Send to the agent'));
     }
-    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
-      h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': given?.title ?? 'Changes' },
-        h('header', {}, h('b', {}, given?.title ?? 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), h('button', { class: 'btn small', onclick: close }, 'Close')),
-        h('div', { class: 'dvbody' }, files.length > 1 ? nav : null, body), foot));
+    const box = h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': given?.title ?? 'Changes' },
+      h('header', {}, h('b', {}, given?.title ?? 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), diffZoom(), h('button', { class: 'btn small', onclick: close }, 'Close')),
+      h('div', { class: 'dvbody' }, files.length > 1 ? nav : null, body), foot);
+    diffSized(box);
+    const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() }, box);
     paint();
     document.addEventListener('keydown', esc, true);
     document.body.append(back);
@@ -4087,6 +4138,7 @@ document.addEventListener('click', (e) => {
     S.info = await call('app.info');
     setTheme(S.info.theme);
     setTextSize(S.info.textSize);
+    setDiffText(S.info.diffText ?? DIFF_TEXT.base, false);
   } catch (e) {
     toast(e.message, true);
   }

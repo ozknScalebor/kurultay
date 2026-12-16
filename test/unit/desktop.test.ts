@@ -368,6 +368,16 @@ describe('desktop: settings', () => {
     saveSettings({ ui: { sendKey: 'ctrl-enter' } });
     assert.deepEqual([readSettingsView().sendKey, readSettingsView().modelInfo], ['ctrl-enter', true]);
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).ui, { theme: 'light', sendKey: 'ctrl-enter', modelInfo: true });
+    // a diff window's text size (10–24 px, 13 by default) and its size (at least 480 × 320, none by default)
+    assert.deepEqual([readSettingsView().diffText, readSettingsView().diffBox], [13, undefined]);
+    saveSettings({ ui: { diffText: 16, diffBox: { w: 900.4, h: 600 } } });
+    assert.deepEqual([readSettingsView().diffText, readSettingsView().diffBox], [16, { w: 900, h: 600 }]);
+    saveSettings({ ui: { diffText: 99, diffBox: { w: 100, h: 100 } } });
+    assert.deepEqual([readSettingsView().diffText, readSettingsView().diffBox], [24, { w: 480, h: 320 }]);
+    saveSettings({ ui: { diffText: 2, diffBox: null as never } });
+    assert.deepEqual([readSettingsView().diffText, readSettingsView().diffBox], [10, undefined], 'null: the usual size again');
+    saveSettings({ theme: 'dark' });
+    assert.equal(readSettingsView().diffText, 10, 'another save keeps it');
   });
 
   it('the settings of Kurultay\'s own agent (an earlier version): named once, then taken out of settings.json by the next save', () => {

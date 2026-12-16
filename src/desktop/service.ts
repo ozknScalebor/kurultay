@@ -898,7 +898,7 @@ export class DesktopService extends EventEmitter {
 
   private info() {
     const v = readSettingsView();
-    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, sendKey: v.sendKey, modelInfo: v.modelInfo, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
+    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, sendKey: v.sendKey, modelInfo: v.modelInfo, diffText: v.diffText, diffBox: v.diffBox, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
   }
 
   /** whether Jira is watched: kept in jira-state.json with the issues */
@@ -3783,6 +3783,8 @@ function uiPrefs(v: unknown): UiPrefs | undefined {
   const out: UiPrefs = {};
   if (u.sendKey === 'enter' || u.sendKey === 'ctrl-enter') out.sendKey = u.sendKey;
   if (typeof u.modelInfo === 'boolean') out.modelInfo = u.modelInfo;
+  if (typeof u.diffText === 'number') out.diffText = u.diffText;
+  if (u.diffBox && typeof u.diffBox === 'object') out.diffBox = u.diffBox as UiPrefs['diffBox'];
   return Object.keys(out).length ? out : undefined;
 }
 

@@ -936,6 +936,46 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // the changed line is tinted, the code in it coloured as JavaScript (from the file's name)
   assert.ok((await w.locator('.diff .dl.add .tk-k', { hasText: 'return' }).count()) >= 1);
   await shot('07-diff');
+  // the diff's text larger and smaller (kept for the next start), and its window larger by its corner (kept too)
+  const dvw = w.getByRole('dialog', { name: 'Changes' });
+  const lineSize = () => dvw.locator('.dvl.add').first().evaluate((e) => window.getComputedStyle(e).fontSize);
+  assert.equal(await lineSize(), '13px');
+  await dvw.getByRole('button', { name: 'Larger text' }).click();
+  await dvw.getByRole('button', { name: 'Larger text' }).click();
+  assert.equal(await lineSize(), '15px');
+  assert.equal(await dvw.locator('[data-diff-text]').textContent(), '15px');
+  const uiOf = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui ?? {};
+  for (let i = 0; i < 50 && uiOf().diffText !== 15; i++) await w.waitForTimeout(100);
+  assert.equal(uiOf().diffText, 15);
+  for (let i = 0; i < 20 && !(await dvw.getByRole('button', { name: 'Smaller text' }).isDisabled()); i++) await dvw.getByRole('button', { name: 'Smaller text' }).click();
+  assert.equal(await lineSize(), '10px', 'no smaller than 10 px');
+  assert.equal(await dvw.getByRole('button', { name: 'Smaller text' }).isDisabled(), true);
+  await dvw.getByRole('button', { name: 'Usual text size' }).click();
+  assert.equal(await lineSize(), '13px');
+  await dvw.getByRole('button', { name: 'Larger text' }).click();
+  // its corner dragged: a smaller window, kept
+  const win = dvw;
+  const r0 = await win.boundingBox();
+  assert.equal(await win.evaluate((e) => window.getComputedStyle(e).resize), 'both');
+  await w.mouse.move(r0.x + r0.width - 4, r0.y + r0.height - 4);
+  await w.mouse.down();
+  await w.mouse.move(r0.x + r0.width - 204, r0.y + r0.height - 104, { steps: 5 });
+  await w.mouse.up();
+  const r1 = await win.boundingBox();
+  assert.ok(r1.width < r0.width - 100 && r1.height < r0.height - 50, `${JSON.stringify(r0)} → ${JSON.stringify(r1)}`);
+  for (let i = 0; i < 50 && !uiOf().diffBox; i++) await w.waitForTimeout(100);
+  assert.deepEqual(uiOf().diffBox, { w: Math.round(r1.width), h: Math.round(r1.height) });
+  await w.getByRole('button', { name: 'Close' }).click();
+  // opened again: the same size and text
+  await w.locator('.turns').getByRole('button', { name: 'View diff' }).click();
+  const r2 = await dvw.boundingBox();
+  assert.ok(Math.abs(r2.width - r1.width) <= 1 && Math.abs(r2.height - r1.height) <= 1, `${JSON.stringify(r1)} → ${JSON.stringify(r2)}`);
+  assert.equal(await lineSize(), '14px');
+  // what the next start reads
+  for (let i = 0; i < 50 && uiOf().diffText !== 14; i++) await w.waitForTimeout(100);
+  const info = (await w.evaluate(() => window.kurultay.call('app.info'))).value;
+  assert.deepEqual([info.diffText, info.diffBox], [14, uiOf().diffBox]);
+  await dvw.getByRole('button', { name: 'Usual text size' }).click();
   await w.getByRole('button', { name: 'Close' }).click();
   assert.equal(await w.getByRole('dialog').count(), 0);
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
