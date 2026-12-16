@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.13
 
 - **Works share models; the Jira work no longer comes first.** A project session, a review and the Jira work – Auto or Manual – can run with the same agent on the same model at the same time; none waits for another, and a session no longer moves off the model the Jira work runs on. The model lists still show which works a model runs for, as information, and every model can be chosen. With a single model, you can work in a project while a Jira issue is done.
 - **Tested end to end:** a project session working while a Jira issue – Auto, then Manual – runs to its merge request on the only model; an Auto issue working while project sessions on its model (Auto, and chosen by name) answer; an Auto issue, a Manual conversation and a project session at once on one model. Each checks the answers, the models asked, and what the server got: the branch, its commit and `Refs:`, its files and the merge request.
