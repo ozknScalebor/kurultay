@@ -403,8 +403,8 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
   const opts = { detached: false, stdio: 'ignore' as const, windowsHide: true, env };
   // the app may end once the launcher has ended: the script runs outside the app's job by then
   return new Promise<void>((resolve) => {
+    // not unref'd: the app waits for the launcher (a Node app with nothing else to do would end before it)
     const timer = setTimeout(resolve, o.waitMs ?? 30_000);
-    timer.unref?.();
     const done = () => {
       clearTimeout(timer);
       resolve();
@@ -412,7 +412,6 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
     const ended = (c: ChildProcess) => {
       c.once?.('exit', done);
       c.once?.('error', done);
-      c.unref();
     };
     let fellBack = false;
     const cmdScript = () => {
@@ -431,7 +430,6 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
     // PowerShell could not be started (removed), or could not start the script (blocked by policy): the cmd script does it
     child.once?.('error', () => cmdScript());
     child.once?.('exit', (code) => (code === 0 ? done() : cmdScript()));
-    child.unref();
   });
 }
 

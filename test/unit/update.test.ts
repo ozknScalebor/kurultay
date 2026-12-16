@@ -230,7 +230,7 @@ describe('updates: putting the new exe in place', () => {
       return { unref: () => undefined, once: () => undefined };
     }) as unknown as typeof spawn;
     const exe = 'C:\\Users\\b.kurt\\Downloads\\Kurultay.exe';
-    applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, platform: 'win32', spawnImpl, tmp });
+    applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, platform: 'win32', spawnImpl, tmp, waitMs: 1 });
     assert.equal(calls.length, 1);
     assert.match(calls[0].cmd, /[\\/]WindowsPowerShell[\\/]v1\.0[\\/]powershell\.exe$/);
     const at = calls[0].args.indexOf('-EncodedCommand');
@@ -257,7 +257,7 @@ describe('updates: putting the new exe in place', () => {
     assert.match(WINDOWS_UPDATE_SCRIPT, /Start-Sleep -Seconds 1/);
     assert.match(WINDOWS_UPDATE_SCRIPT, /AddMinutes\(15\)/, 'up to 15 minutes: the portable exe deletes what it unpacked first');
     assert.match(WINDOWS_UPDATE_SCRIPT, /^[\x20-\x7e\r\n]*$/);
-    applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp });
+    applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp, waitMs: 1 });
     assert.equal(calls[1].opts.env.KURULTAY_UPD_RUN, '0');
   });
 
@@ -302,7 +302,7 @@ describe('updates: putting the new exe in place', () => {
       calls.push({ cmd, args });
       return { unref: () => undefined, once: (ev: string, f: () => void) => (ev === 'error' && /powershell/i.test(cmd) ? f() : undefined) };
     }) as unknown as typeof spawn;
-    applyUpdate({ exe: 'C:\\K\\Kurultay.exe', pending: 'C:\\K\\Kurultay.exe.download', relaunch: true, platform: 'win32', spawnImpl, tmp });
+    applyUpdate({ exe: 'C:\\K\\Kurultay.exe', pending: 'C:\\K\\Kurultay.exe.download', relaunch: true, platform: 'win32', spawnImpl, tmp, waitMs: 1 });
     assert.equal(calls.length, 2);
     const [script] = readdirSync(tmp);
     assert.equal(readFileSync(join(tmp, script), 'utf8'), WINDOWS_UPDATE_CMD);
