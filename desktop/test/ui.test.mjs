@@ -1226,29 +1226,43 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await side.getByRole('tab', { name: 'Git' }).click();
   const gp = side.locator('[data-git]');
   await gp.locator('.gbranch', { hasText: 'main' }).first().waitFor();
-  assert.match(await gp.locator('.gbranch').first().textContent(), /main↑0 ↓0 origin\/main/);
+  assert.match(await gp.locator('.gbranch').first().textContent(), /main▾↑0 ↓0 origin\/main/);
+  // the top: the branch's button only – Pull, Push and New branch are in its menu and under Commit
+  assert.deepEqual(await gp.locator('section').first().locator('button').allTextContents(), ['main▾']);
   await gp.getByText('nothing to commit – the work tree is clean').waitFor();
   assert.equal(await gp.getByRole('button', { name: 'Commit' }).isDisabled(), true);
-  // a change made outside: Refresh shows it; ticked, it is staged
+  // a change made outside: the tab shows it by itself (Refresh at once); ticked, it is staged
   writeFileSync(join(gproj, 'NOTES.md'), 'notes\n');
   writeFileSync(join(gproj, 'src/app.js'), 'export const x = 2;\n');
+  await gp.locator('.gfile[data-path="NOTES.md"]').waitFor({ timeout: 10_000 });
   await gp.getByRole('button', { name: 'Refresh' }).click();
-  await gp.locator('.gfile[data-path="NOTES.md"]').waitFor();
   assert.match(await gp.locator('.gfile[data-path="src/app.js"]').textContent(), /Msrc\/app\.js\+1 −1/);
-  // a changed file's name opens its diff against the last commit, to read – the name does not stage it
+  // Stage all is a button of the app, not a blue link
+  assert.equal(await gp.getByRole('button', { name: 'Stage all' }).evaluate((b) => b.className), 'btn small');
+  // a changed file's name opens the Changes window – every changed file on the left, their diff on the right – at that file;
+  // the name does not stage it
   await gp.locator('.gfile[data-path="src/app.js"] button.p').click();
-  const fileWin = w.getByRole('dialog', { name: 'src/app.js' });
-  await fileWin.locator('.dvl.del', { hasText: 'export const x = 1;' }).waitFor();
-  await fileWin.locator('.dvl.add', { hasText: 'export const x = 2;' }).waitFor();
+  const fileWin = w.getByRole('dialog', { name: /^Changes/ });
+  await fileWin.locator('.dvfile[data-file="src/app.js"] .dvl.del', { hasText: 'export const x = 1;' }).waitFor();
+  await fileWin.locator('.dvfile[data-file="src/app.js"] .dvl.add', { hasText: 'export const x = 2;' }).waitFor();
+  await fileWin.locator('.dvfile[data-file="NOTES.md"] .dvl.add', { hasText: 'notes' }).waitFor();
+  assert.deepEqual(await fileWin.locator('nav button').evaluateAll((b) => b.map((x) => x.dataset.nav).sort()), ['NOTES.md', 'src/app.js']);
   assert.equal(await fileWin.locator('button.lc').count(), 0, 'no comments to the agent on it');
+  // its list of files folds away and back; its text size and corner as every diff window's
+  await fileWin.getByRole('button', { name: 'The list of files' }).click();
+  assert.equal(await fileWin.locator('nav').isVisible(), false);
+  await fileWin.getByRole('button', { name: 'The list of files' }).click();
+  assert.equal(await fileWin.locator('nav').isVisible(), true);
+  await fileWin.getByRole('button', { name: 'Larger text' }).waitFor();
+  assert.equal(await fileWin.evaluate((e) => window.getComputedStyle(e).resize), 'both');
   await fileWin.getByRole('button', { name: 'Close' }).click();
   await fileWin.waitFor({ state: 'detached' });
   assert.equal(await gp.getByLabel('Stage src/app.js').isChecked(), false, 'not staged by the click');
   assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), '');
-  // a new file: all its lines added
-  await gp.locator('.gfile[data-path="NOTES.md"] button.p').click();
-  await w.getByRole('dialog', { name: 'NOTES.md' }).locator('.dvl.add', { hasText: 'notes' }).waitFor();
-  await w.getByRole('dialog', { name: 'NOTES.md' }).press('Escape');
+  // the button beside Changes opens the same window
+  await gp.getByRole('button', { name: 'Open the changes in a window' }).click();
+  await w.getByRole('dialog', { name: /^Changes/ }).locator('.dvfile[data-file="NOTES.md"] .dvl.add', { hasText: 'notes' }).waitFor();
+  await w.getByRole('dialog', { name: /^Changes/ }).press('Escape');
   await gp.getByLabel('Stage NOTES.md').check();
   await w.waitForFunction(() => document.querySelector('[data-git] .btn.primary')?.textContent === 'Commit 1 file');
   assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'NOTES.md');
@@ -1297,7 +1311,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   const srv = await gitHttpServer(dirname(server), 'dev', 's3cret');
   try {
     git(gproj, 'remote', 'set-url', 'origin', `${srv.url}/srv.git`);
-    await gp.getByRole('button', { name: 'Push' }).click();
+    await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
     const creds = gp.getByRole('group', { name: 'Git credentials' });
     await creds.waitFor();
     await creds.getByLabel('Git user name').fill('dev');
@@ -1318,23 +1332,32 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await side.getByRole('tab', { name: 'Session' }).click();
   await side.getByText('Context').waitFor();
   await side.getByRole('tab', { name: 'Git' }).click();
-  // switch branch: refused while a change would be lost? (src/app.js is the same on both: git takes it along)
-  await gp.getByRole('button', { name: 'Branch ▾' }).click();
-  await gp.getByLabel('Switch to branch').waitFor();
-  await insidePanel('with the branch list');
-  await gp.getByLabel('Switch to branch').selectOption('feature/y');
+  // the branch's menu: Update project and New branch from it, then the branches – a click switches
+  // (src/app.js is the same on both: git takes it along)
+  const menu = w.getByRole('menu', { name: 'Branch' });
+  await gp.getByRole('button', { name: 'Branch: main' }).click();
+  await menu.getByRole('menuitemradio', { name: 'feature/y' }).waitFor();
+  assert.deepEqual(await menu.locator('.selopt .sv').allTextContents(), ['Update project', 'New branch from main …', 'feature/y', 'main']);
+  assert.equal(await menu.getByRole('menuitemradio', { name: 'main' }).getAttribute('aria-checked'), 'true');
+  await shot('09h-git-branch-menu');
+  await menu.getByRole('menuitemradio', { name: 'feature/y' }).click();
   await w.waitForFunction(() => /feature\/y/.test(document.querySelector('[data-git] .gbranch')?.textContent ?? ''));
   assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/y');
-  // Pull without an upstream: the button is off; an error of git is shown in the panel
-  assert.equal(await gp.getByRole('button', { name: 'Pull' }).isDisabled(), true);
+  // Update project without an upstream: off
+  await gp.getByRole('button', { name: 'Branch: feature/y' }).click();
+  assert.equal(await menu.getByRole('menuitem', { name: 'Update project' }).getAttribute('aria-disabled'), 'true');
   // a new branch from here: a name git refuses is said, a good one is made and switched to
-  await gp.getByRole('button', { name: 'New branch' }).click();
+  await menu.getByRole('menuitem', { name: 'New branch from feature/y …' }).click();
+  assert.equal(await menu.count(), 0, 'the menu closes');
   const nb = gp.getByRole('group', { name: 'New branch' });
   await shot('09g-git-new-branch');
   await insidePanel('with the new branch box');
   assert.match(await nb.textContent(), /A new branch from feature\/y – the changes not committed go with it\./);
   assert.equal(await w.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'New branch name', 'the name box has the focus');
-  assert.equal(await gp.getByRole('button', { name: 'New branch' }).isDisabled(), true, 'one at a time');
+  await gp.getByRole('button', { name: 'Branch: feature/y' }).click();
+  assert.equal(await menu.getByRole('menuitem', { name: 'New branch from feature/y …' }).getAttribute('aria-disabled'), 'true', 'one at a time');
+  await w.keyboard.press('Escape');
+  assert.equal(await menu.count(), 0);
   await nb.getByLabel('New branch name').fill('bad name');
   await nb.getByRole('button', { name: 'Create branch' }).click();
   await gp.getByRole('alert').filter({ hasText: /"bad name" cannot be a branch name/ }).waitFor();
@@ -1343,7 +1366,8 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('status').filter({ hasText: 'on the new branch feature/ui-new – it is only here until you push it' }).waitFor();
   assert.equal(await nb.count(), 0, 'the box closes');
   assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/ui-new');
-  assert.match(await gp.locator('.gbranch').first().textContent(), /feature\/ui-new\s*no upstream/);
+  assert.match(await gp.locator('.gbranch').first().textContent(), /feature\/ui-new▾\s*no upstream/);
+  assert.equal(await gp.getByRole('button', { name: 'Branch: feature/ui-new' }).count(), 1, 'the branch button follows at once');
   // on a branch of its own: committed at once, and told which push puts it on the server
   writeFileSync(join(gproj, 'NEW.md'), 'new\n');
   await gp.getByRole('button', { name: 'Refresh' }).click();
@@ -1352,12 +1376,28 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: 'Commit 1 file' }).click();
   await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on feature\/ui-new: feature\/ui-new is not on the server yet – push to share them \(Push runs git push -u origin feature\/ui-new\)\.$/ }).waitFor();
   assert.equal(await w.getByRole('alertdialog').count(), 0, 'not asked on a branch of its own');
-  await gp.getByRole('button', { name: 'Push' }).click();
+  await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
   await gp.getByRole('status').filter({ hasText: 'pushed feature/ui-new to origin/feature/ui-new with git push -u origin feature/ui-new (it was not on the server) – its upstream from now on' }).waitFor();
   assert.equal(git(server, 'log', '-1', '--format=%s', 'feature/ui-new').trim(), 'docs: new');
   assert.match(await gp.locator('.gbranch').first().textContent(), /↑0 ↓0 origin\/feature\/ui-new/);
-  // back on main: a commit there – "Make a branch first" opens the box, the staged change goes along
+  // the commit rewritten: Push is refused by the server, Force push (asked first) replaces the server's branch
+  git(gproj, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--amend', '-m', 'docs: new, said better');
+  git(gproj, 'fetch', '-q', 'origin');
+  await gp.getByRole('button', { name: 'Refresh' }).click();
+  await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
+  await gp.getByRole('alert').filter({ hasText: /the server has commits your branch does not have – pull first \(or force push to replace them\)/ }).waitFor();
+  await gp.getByRole('button', { name: 'Force push' }).click();
+  const fp = w.getByRole('alertdialog', { name: 'Force push feature/ui-new?' });
+  await fp.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(git(server, 'log', '-1', '--format=%s', 'feature/ui-new').trim(), 'docs: new', 'Cancel pushes nothing');
+  await gp.getByRole('button', { name: 'Force push' }).click();
+  await fp.getByRole('button', { name: 'Force push' }).click();
+  await gp.getByRole('status').filter({ hasText: 'force pushed feature/ui-new to origin/feature/ui-new' }).waitFor();
+  assert.equal(git(server, 'log', '-1', '--format=%s', 'feature/ui-new').trim(), 'docs: new, said better');
+  // back on main – switched outside the app: the branch button follows by itself
   git(gproj, 'switch', '-q', 'main');
+  await gp.getByRole('button', { name: 'Branch: main' }).waitFor({ timeout: 10_000 });
+  // a commit there – "Make a branch first" opens the box, the staged change goes along
   writeFileSync(join(gproj, 'MAIN.md'), 'main\n');
   await gp.getByRole('button', { name: 'Refresh' }).click();
   await gp.getByLabel('Stage MAIN.md').check();

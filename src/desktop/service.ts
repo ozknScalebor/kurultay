@@ -666,7 +666,8 @@ export class DesktopService extends EventEmitter {
       case 'git.status':
         return gitStatus(this.gitRoot(s('project')));
       case 'git.diff':
-        return gitFileDiff(this.gitRoot(s('project')), s('path'));
+        // no path: every changed file (the Changes window)
+        return gitFileDiff(this.gitRoot(s('project')), typeof p.path === 'string' && p.path ? p.path : undefined);
       case 'git.stage':
         return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false));
       case 'git.commit':
@@ -679,7 +680,7 @@ export class DesktopService extends EventEmitter {
         return this.gitDo(s('project'), (root) => gitCheckout(root, s('branch')));
       case 'git.pull':
       case 'git.push':
-        return this.gitNet(method === 'git.pull' ? 'pull' : 'push', s('project'), typeof p.pass === 'string' && p.pass ? { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: p.pass } : undefined);
+        return this.gitNet(method === 'git.pull' ? 'pull' : 'push', s('project'), typeof p.pass === 'string' && p.pass ? { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: p.pass } : undefined, p.force === true);
       case 'git.message':
         return this.gitMessage(s('project'));
       case 'sessions.remove':
@@ -1656,7 +1657,7 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Pull or push: the user's git credentials, else GitLab's token on its host, else what the user typed (kept in memory). */
-  private async gitNet(kind: 'pull' | 'push', project: string, typed?: GitSecret) {
+  private async gitNet(kind: 'pull' | 'push', project: string, typed?: GitSecret, force = false) {
     return this.gitDo(project, async (root) => {
       const url = (await upstreamOf(root).catch(() => undefined)) as { url?: string } | undefined;
       let cfg: KurultayConfig | undefined;
@@ -1667,7 +1668,7 @@ export class DesktopService extends EventEmitter {
       }
       const known = url?.url ? (this.gitSecrets.get(url.url) ?? (cfg ? gitlabSecret(cfg, url.url) : undefined)) : undefined;
       const secret = typed ?? known;
-      const r = await (kind === 'pull' ? gitPull : gitPush)(root, { secret, askpassDir: join(kurultayHome(), 'bin') });
+      const r = await (kind === 'pull' ? gitPull : gitPush)(root, { secret, askpassDir: join(kurultayHome(), 'bin'), force: kind === 'push' && force });
       if (r.url && secret && (r.ok || !r.auth)) this.gitSecrets.set(r.url, secret);
       if (r.url && !r.ok && r.auth) this.gitSecrets.delete(r.url);
       const { url: _u, ...out } = r;

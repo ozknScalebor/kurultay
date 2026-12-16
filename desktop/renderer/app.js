@@ -1784,7 +1784,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         const k = comments.filter((c) => c.path === f.path).length;
         const add = f.lines.filter((l) => l.kind === 'add').length;
         const del = f.lines.filter((l) => l.kind === 'del').length;
-        return h('button', { type: 'button', onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
+        return h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
       }));
       const top = body.scrollTop;
       set(body, sofar ? h('div', { class: 'banner dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
@@ -1804,9 +1804,25 @@ function sessionScreen(id, projectArg, opts = {}) {
           await refresh();
         }) }, n ? `Send ${plural(n, 'comment')} to the agent` : 'Send to the agent'));
     }
+    // the list of files on the left: folded away and back (kept for the next window, in this browser)
+    const withNav = files.length > 1 || !!given?.files;
+    const dvbody = h('div', { class: 'dvbody' }, withNav ? nav : null, body);
+    let navShut = false;
+    try {
+      navShut = window.localStorage.getItem('kurultay.diffNav') === 'shut';
+    } catch {
+      /* per viewer only */
+    }
+    const navBtn = withNav ? h('button', { class: 'iconbtn ghost', type: 'button', 'aria-pressed': String(!navShut), title: 'Show or hide the list of files', 'aria-label': 'The list of files', onclick: (e) => {
+      navShut = !navShut;
+      dvbody.classList.toggle('nonav', navShut);
+      e.currentTarget.setAttribute('aria-pressed', String(!navShut));
+      try { window.localStorage.setItem('kurultay.diffNav', navShut ? 'shut' : 'open'); } catch { /* per viewer only */ }
+    } }, icon('panelLeft')) : null;
+    dvbody.classList.toggle('nonav', withNav && navShut);
     const box = h('div', { class: 'modal diffview', role: 'dialog', 'aria-label': given?.title ?? 'Changes' },
-      h('header', {}, h('b', {}, given?.title ?? 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), diffZoom(), h('button', { class: 'btn small', onclick: close }, 'Close')),
-      h('div', { class: 'dvbody' }, files.length > 1 ? nav : null, body), foot);
+      h('header', {}, navBtn, h('b', {}, given?.title ?? 'Changes'), h('span', { class: 'muted', style: 'font-size:12px' }, `${plural(files.length, 'file')} · +${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'add').length, 0)} −${files.reduce((a, f) => a + f.lines.filter((l) => l.kind === 'del').length, 0)}`), diffZoom(), h('button', { class: 'btn small', onclick: close }, 'Close')),
+      dvbody, foot);
     diffSized(box);
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() }, box);
     paint();
@@ -1815,10 +1831,43 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (focus) [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === focus)?.scrollIntoView({ block: 'start' });
   }
 
-  /** A file of the Git panel against the last commit, to read. */
-  async function gitFileDiff(f) {
-    const { diff } = await call('git.diff', { project: data.project, path: f.path });
-    await showDiff(f.path, { diff, title: f.path, note: f.untracked ? 'A new file, not added to git yet.' : f.staged && f.unstaged ? 'Against the last commit: what is staged and what is not, together.' : 'Against the last commit.' });
+  /** Every changed file of the Git panel against the last commit, in a window – at one file when it was clicked. */
+  async function gitAllDiff(focus) {
+    const { diff } = await call('git.diff', { project: data.project });
+    await showDiff(focus, { diff, title: `Changes · ${data.name ?? ''}`.trim(), note: 'Against the last commit: what is staged and what is not, together; a new file as a whole.', files: true });
+  }
+
+  /** The branch's menu: Update project (pull) and New branch from it, then the branches – a click switches to one. */
+  function branchMenu(anchor, st, busy) {
+    document.querySelector('.gmenu')?.remove();
+    const r = anchor.getBoundingClientRect();
+    const list = h('div', { class: 'selitems', role: 'group', 'aria-label': 'Branches' }, h('div', { class: 'selnone' }, 'Reading the branches …'));
+    const item = (label, sub, on, { disabled = false, current = false, role = 'menuitem' } = {}) => h('div', { class: 'selopt', role, tabindex: '-1', 'aria-disabled': disabled ? 'true' : undefined, 'aria-checked': role === 'menuitemradio' ? String(current) : undefined, title: sub || undefined, onclick: () => { if (disabled) return; close(); on(); } },
+      h('span', { class: 'ck' }, current ? icon('check') : null), h('span', { class: 'sv' }, label));
+    const pop = h('div', { class: 'selpop gmenu', role: 'menu', 'aria-label': 'Branch', style: `left:${Math.max(8, r.left)}px;top:${r.bottom + 4}px;min-width:${Math.max(240, r.width)}px` },
+      item('Update project', st.upstream ? `Fetch ${st.upstream} and bring ${st.branch} up to it (fast-forward only)` : 'the branch has no upstream', () => gitAct(null, 'git.pull'), { disabled: busy || !st.upstream }),
+      item(`New branch from ${st.branch ?? 'here'} …`, 'A new branch from this one, switched to – the changes not committed go with it', () => { G.newBranch = ''; renderAside(); document.querySelector('.gitp input[aria-label="New branch name"]')?.focus(); }, { disabled: busy || G.newBranch !== null }),
+      h('div', { class: 'selgrp' }, 'Branches'),
+      list);
+    const close = () => {
+      pop.remove();
+      document.removeEventListener('pointerdown', away, true);
+      document.removeEventListener('keydown', esc, true);
+    };
+    const away = (e) => { if (!pop.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) close(); };
+    const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); anchor.focus(); } };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', esc, true);
+    document.body.append(pop);
+    void call('git.branches', { project: data.project }).then((b) => {
+      set(list, b.branches.length ? b.branches.map((name) => item(name, name === st.branch ? 'checked out now' : `Switch to ${name}`, () => (name === st.branch ? undefined : gitAct(null, 'git.checkout', { branch: name })), { disabled: busy && name !== st.branch, current: name === st.branch, role: 'menuitemradio' })) : h('div', { class: 'selnone' }, 'no branch'));
+    }).catch((e) => set(list, h('div', { class: 'selnone' }, e.message)));
+  }
+
+  /** Force push: asked first – the server's branch is replaced by this one. */
+  async function forcePush(btn, st) {
+    const sure = await ask(`Force push ${st.branch}?`, [h('p', {}, `The branch on the server${st.upstream ? ` (${st.upstream})` : ''} is replaced by yours: commits only on the server are gone from it.`), h('p', { class: 'muted' }, 'It is refused when the server\'s branch changed since it was last fetched (git push --force-with-lease) – Update project first then.')], { ok: 'Force push', danger: true });
+    if (sure) await gitAct(btn, 'git.push', { force: true });
   }
 
   /** The Session card on the right: the context, the project, the todo list, the changes, the skills, the log. */
@@ -1876,9 +1925,10 @@ function sessionScreen(id, projectArg, opts = {}) {
     } }, label);
     return h('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Session details' }, tab('session', 'Session'), tab('git', 'Git'));
   }
-  async function loadGit() {
+  async function loadGit(quiet = false) {
     if (!data?.project) return;
     G.loading = true;
+    const was = JSON.stringify([G.status, G.error]);
     try {
       G.status = await call('git.status', { project: data.project });
       G.error = '';
@@ -1886,9 +1936,28 @@ function sessionScreen(id, projectArg, opts = {}) {
       G.error = e.message || String(e);
     } finally {
       G.loading = false;
-      if (sideTab === 'git') renderAside();
+      // a look of the clock that found nothing new draws nothing (the box being typed in stays as it is)
+      if (sideTab === 'git' && !(quiet && was === JSON.stringify([G.status, G.error]))) keepFocus(renderAside);
     }
   }
+  /** draw the card again with the text box being typed in still focused, its caret where it was */
+  function keepFocus(draw) {
+    const a = document.activeElement;
+    const label = aside.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') ? a.getAttribute('aria-label') : null;
+    const at = label ? [a.selectionStart, a.selectionEnd] : null;
+    draw();
+    if (!label) return;
+    const b = aside.querySelector(`[aria-label="${label}"]`);
+    if (!b) return;
+    b.focus();
+    try { b.setSelectionRange(at[0], at[1]); } catch { /* a box without a caret */ }
+  }
+  // the Git tab follows the folder by itself: its branch, its files – also what was done outside the app
+  const gitClock = window.setInterval(() => {
+    if (!aside.isConnected) return void (el.isConnected || window.clearInterval(gitClock));
+    if (sideTab !== 'git' || document.hidden || G.loading || G.creds || document.querySelector('.gmenu, .modal-back')) return;
+    void loadGit(true);
+  }, 3000);
   /** a change of the repository: the panel shows what came of it (and the status after) */
   async function gitAct(btn, method, args = {}) {
     let out;
@@ -1949,7 +2018,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const fileRow = (f) => h('label', { class: 'gfile', title: f.from ? `${f.from} → ${f.path}` : f.path, 'data-path': f.path },
       h('input', { type: 'checkbox', checked: f.staged && !f.unstaged ? true : undefined, disabled: busy || f.conflict ? true : undefined, 'aria-label': `Stage ${f.path}`, onchange: (e) => gitAct(e.currentTarget, 'git.stage', { paths: [f.path], on: e.currentTarget.checked }) }),
       h('span', { class: `st ${ST(f) === '?' ? 'Q' : ST(f)}` }, ST(f)),
-      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitFileDiff(f)); } }, f.path),
+      h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitAllDiff(f.path)); } }, f.path),
       f.binary ? h('span', { class: 'dim' }, 'bin') : f.added !== undefined ? h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)) : f.untracked ? h('span', { class: 'dim' }, 'new') : null);
     const credBox = G.creds ? (() => {
       const user = G.creds.kind === 'ssh' ? null : h('input', { class: 'inp', type: 'text', value: G.creds.user ?? '', 'aria-label': 'Git user name', placeholder: 'user name', autocomplete: 'off' });
@@ -1971,19 +2040,15 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('span', { class: 'muted', style: 'font-size:12px' }, `A new branch from ${st.branch ?? 'here'} – the changes not committed go with it.`), name,
         h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.newBranch = null; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', disabled: busy ? true : undefined, onclick: go }, 'Create branch')));
     })();
-    const branchSel = G.branches ? h('select', { class: 'inp', 'aria-label': 'Switch to branch', disabled: busy ? true : undefined, onchange: (e) => { const b = e.currentTarget.value; G.branches = null; if (b && b !== st.branch) void gitAct(null, 'git.checkout', { branch: b }); else renderAside(); } },
-      G.branches.branches.map((b) => h('option', { value: b, selected: b === st.branch ? true : undefined }, b))) : null;
+    // the branch: always the one checked out now; its menu – Update project, New branch from it, then the branches to switch to
+    const branchBtn = h('button', { class: 'btn small gbranchbtn', type: 'button', 'aria-haspopup': 'menu', 'aria-label': `Branch: ${st.branch ?? 'detached'}`, title: 'Update the project, a new branch from this one, or another branch', disabled: st.empty ? true : undefined, onclick: (e) => branchMenu(e.currentTarget, st, busy) },
+      h('span', { class: 'mono gbname' }, st.branch ?? `detached at ${st.detached ?? '?'}`), h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'));
     return h('div', { class: 'gitp', 'data-git': '' },
       h('section', {},
-        h('div', { class: 'gbranch' }, h('span', { class: 'mono sval' }, st.branch ?? `detached at ${st.detached ?? '?'}`), h('span', { class: 'mono muted', style: 'font-size:12px', title: st.upstream ? `against ${st.upstream} (as last fetched)` : 'no upstream branch' }, st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream')),
+        h('div', { class: 'gbranch' }, branchBtn, h('span', { class: 'mono muted', style: 'font-size:12px', title: st.upstream ? `against ${st.upstream} (as last fetched)` : 'no upstream branch' }, st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream')),
         st.behind && !st.ahead ? h('div', { class: 'gwarn' }, `${plural(st.behind, 'commit')} on the server you do not have`) : st.behind && st.ahead ? h('div', { class: 'gwarn' }, 'your branch and the server\'s have diverged – merge or rebase them yourself') : null,
         st.inProgress ? h('div', { class: 'gwarn' }, `a ${st.inProgress} is not finished`) : null,
-        h('div', { class: 'sbtns gacts' },
-          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.upstream ? true : undefined, title: st.upstream ? 'Fetch and bring the branch up to the server (fast-forward only)' : 'the branch has no upstream', onclick: (e) => gitAct(e.currentTarget, 'git.pull') }, 'Pull'),
-          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, onclick: (e) => gitAct(e.currentTarget, 'git.push') }, 'Push'),
-          branchSel ?? h('button', { class: 'btn small', type: 'button', disabled: busy || st.empty ? true : undefined, onclick: (e) => act(e.currentTarget, async () => { G.branches = await call('git.branches', { project: data.project }); renderAside(); }) }, 'Branch ▾'),
-          h('button', { class: 'btn small', type: 'button', disabled: busy || G.newBranch !== null ? true : undefined, title: 'Make a branch from here and switch to it', onclick: () => { G.newBranch = ''; renderAside(); document.querySelector('.gitp input[aria-label="New branch name"]')?.focus(); } }, icon('plus'), 'New branch')),
-        st.gone ? h('div', { class: 'gwarn' }, `${st.upstream} is not on the server any more – Push puts the branch there again`) : null,
+        st.gone ? h('div', { class: 'gwarn' }, `${st.upstream} is not on the server any more – Push (under Commit) puts the branch there again`) : null,
         newBranch,
         lock ? h('div', { class: 'gwarn' }, lock) : null,
         G.error && !G.creds ? h('div', { class: 'gerr', role: 'alert' }, G.error) : null,
@@ -1991,13 +2056,18 @@ function sessionScreen(id, projectArg, opts = {}) {
         credBox),
       h('section', {},
         h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'CHANGES', h('span', { class: 'tcount' }, ` · ${st.files.length}`)),
-          st.files.some((f) => !f.staged || f.unstaged) && !busy ? h('button', { class: 'linkbtn', type: 'button', onclick: (e) => gitAct(e.currentTarget, 'git.stage', { paths: st.files.filter((f) => !f.conflict).map((f) => f.path), on: true }) }, 'Stage all') : null),
+          h('span', { class: 'grow' }),
+          st.files.some((f) => !f.staged || f.unstaged) && !busy ? h('button', { class: 'btn small', type: 'button', onclick: (e) => gitAct(e.currentTarget, 'git.stage', { paths: st.files.filter((f) => !f.conflict).map((f) => f.path), on: true }) }, 'Stage all') : null,
+          st.files.length ? h('button', { class: 'iconbtn ghost', type: 'button', title: 'The changes in a window: the files on the left, their diff on the right', 'aria-label': 'Open the changes in a window', onclick: () => act(null, () => gitAllDiff()) }, icon('maximize')) : null),
         st.files.length ? h('div', { class: 'gfiles', role: 'group', 'aria-label': 'Changed files' }, st.files.map(fileRow)) : h('span', { class: 'dim' }, 'nothing to commit – the work tree is clean')),
       h('section', {},
         h('h2', { class: 'cap' }, 'COMMIT'), msg,
         h('div', { class: 'sbtns' },
           h('button', { class: 'btn small', type: 'button', disabled: busy || !staged.length ? true : undefined, title: 'A model writes the message from what is staged', onclick: (e) => act(e.currentTarget, async () => { const r = await call('git.message', { project: data.project }); G.message = r.message; renderAside(); }) }, 'Write it with the agent'),
-          h('button', { class: 'btn small primary', type: 'button', disabled: busy || !staged.length ? true : undefined, title: st.branch && ['main', 'master', 'dev', 'develop', 'development'].includes(st.branch) ? `${st.branch} is a shared branch – you are asked before the commit` : 'Commit what is staged (Push shares it)', onclick: (e) => gitCommitAsk(e.currentTarget) }, staged.length ? `Commit ${plural(staged.length, 'file')}` : 'Commit'))),
+          h('button', { class: 'btn small primary', type: 'button', disabled: busy || !staged.length ? true : undefined, title: st.branch && ['main', 'master', 'dev', 'develop', 'development'].includes(st.branch) ? `${st.branch} is a shared branch – you are asked before the commit` : 'Commit what is staged (Push shares it)', onclick: (e) => gitCommitAsk(e.currentTarget) }, staged.length ? `Commit ${plural(staged.length, 'file')}` : 'Commit')),
+        h('div', { class: 'sbtns gpush' },
+          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: st.upstream ? `Push ${st.branch} to ${st.upstream}` : 'Push the branch to the server (its upstream from then on)', onclick: (e) => gitAct(e.currentTarget, 'git.push') }, st.ahead ? `Push ${st.ahead}` : 'Push'),
+          h('button', { class: 'btn small danger', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: 'Replace the server\'s branch with this one (git push --force-with-lease) – only when it is as last fetched', onclick: (e) => forcePush(e.currentTarget, st) }, 'Force push'))),
       h('section', {},
         h('h2', { class: 'cap' }, 'RECENT COMMITS'),
         st.commits.length ? st.commits.map((c) => h('div', { class: 'gcommit', title: `${c.author} · ${c.at}` }, h('span', { class: 'sha' }, c.sha), h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim', style: 'font-size:12px' }, relTime(c.at)))) : h('span', { class: 'dim' }, 'none yet'),

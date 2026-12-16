@@ -228,6 +228,8 @@ interface NetOpts {
   secret?: GitSecret;
   askpassDir: string;
   signal?: AbortSignal;
+  /** push: replace the server's branch (--force-with-lease) */
+  force?: boolean;
 }
 
 async function remoteOf(root: string): Promise<{ remote: string; url: string; upstream?: string; branch?: string; other?: string; gone?: boolean }> {
@@ -277,15 +279,19 @@ export async function gitPush(root: string, o: NetOpts): Promise<NetResult & { u
   const r = await remoteOf(root);
   const { env, pre } = await netEnv(root, r.url, o);
   const fresh = !r.upstream || r.gone || !!r.other;
-  const args = fresh ? ['push', '--quiet', '--porcelain', '-u', r.remote, `HEAD:refs/heads/${r.branch}`] : ['push', '--quiet', '--porcelain', r.remote, `HEAD:refs/heads/${r.branch}`];
-  const command = fresh ? `git push -u ${r.remote} ${r.branch}` : 'git push';
+  // force: the server's branch is replaced by this one – only while it is what was last fetched (--force-with-lease),
+  // so commits someone else pushed meanwhile are not lost
+  const force = o.force ? ['--force-with-lease'] : [];
+  const args = fresh ? ['push', '--quiet', '--porcelain', ...force, '-u', r.remote, `HEAD:refs/heads/${r.branch}`] : ['push', '--quiet', '--porcelain', ...force, r.remote, `HEAD:refs/heads/${r.branch}`];
+  const command = `${fresh ? `git push -u ${r.remote} ${r.branch}` : 'git push'}${o.force ? ' --force-with-lease' : ''}`;
   const p = await git(root, [...pre, ...args], env, 180_000, o.signal);
   if (p.code) {
-    if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server has commits your branch does not have – pull first`, url: r.url, command };
+    if (o.force && /stale info|\[rejected\]/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server's branch changed since it was last fetched – Update project first, then force push again`, url: r.url, command };
+    if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server has commits your branch does not have – pull first (or force push to replace them)`, url: r.url, command };
     return { ...netFailure(p.stderr || p.stdout, r.url, o.secret), url: r.url, command };
   }
   const why = !r.upstream ? 'it was not on the server' : r.gone ? `${r.upstream} was gone from the server` : `it tracked ${r.upstream}, another branch`;
-  return { ok: true, text: fresh ? `pushed ${r.branch} to ${r.remote}/${r.branch} with ${command} (${why}) – its upstream from now on` : `pushed ${r.branch} to ${r.upstream}`, url: r.url, command };
+  return { ok: true, text: fresh ? `pushed ${r.branch} to ${r.remote}/${r.branch} with ${command} (${why}) – its upstream from now on` : `${o.force ? 'force pushed' : 'pushed'} ${r.branch} to ${r.upstream}`, url: r.url, command };
 }
 
 /** Branches a commit on which is most likely a slip: the shared ones (main, master, dev, develop) and the merge requests' target. */
@@ -323,13 +329,22 @@ export async function stagedDiff(root: string, max = 24_000): Promise<{ diff: st
  * not, together; a new file not yet added as all added lines. The path must be one git lists as
  * changed (nothing outside the work tree is read).
  */
-export async function gitFileDiff(root: string, path: string, max = 400_000): Promise<{ diff: string }> {
+export async function gitFileDiff(root: string, path?: string, max = 400_000): Promise<{ diff: string }> {
   // only the status (a rename shows with both names) and whether there is a commit at all – not the whole panel's
   // seven commands: a click opens the file at once
   const [all, head] = await Promise.all([git(root, ['status', '--porcelain=v2', '-z', '--untracked-files=all']), git(root, ['rev-parse', '--verify', '-q', 'HEAD'])]);
   if (all.code) throw new Error(short(all.stderr) || 'not a git repository');
-  const f = parseStatus(all.stdout).files.find((x) => x.path === path);
   const st = { empty: head.code !== 0 };
+  const cut = (diff: string) => ({ diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff });
+  // no path: every changed file – the tracked ones against the last commit, then each new one
+  if (path === undefined) {
+    const files = parseStatus(all.stdout).files;
+    const base = st.empty ? ['--cached', '--root'] : ['HEAD'];
+    const parts = [files.some((f) => !f.untracked) ? await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base], 'git diff') : ''];
+    for (const f of files.filter((x) => x.untracked)) parts.push((await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-index', '--', '/dev/null', f.path], process.env, 60_000)).stdout);
+    return cut(parts.join(''));
+  }
+  const f = parseStatus(all.stdout).files.find((x) => x.path === path);
   if (!f) throw new Error(`${path} has no change`);
   let diff: string;
   if (f.untracked) {
@@ -339,7 +354,7 @@ export async function gitFileDiff(root: string, path: string, max = 400_000): Pr
     const base = st.empty ? ['--cached', '--root'] : ['HEAD'];
     diff = await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base, '--', ...(f.from ? [f.from] : []), path], 'git diff');
   }
-  return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff };
+  return cut(diff);
 }
 
 /** A model's answer as a commit message: no fences, quotes or "Commit message:" in front. */

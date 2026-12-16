@@ -46,6 +46,12 @@ describe('a changed file of the Git panel as a diff (a click on its name)', () =
     assert.match(a, /^\+three$/m, 'what is not staged too');
     assert.match((await gitFileDiff(root, 'new.txt')).diff, /^\+fresh$/m);
     assert.match((await gitFileDiff(root, 'moved.txt')).diff, /rename from old\.txt/);
+    // no path: every changed file in one diff (the Changes window) – the tracked ones, the rename, the new file
+    const all = (await gitFileDiff(root)).diff;
+    assert.deepEqual([...all.matchAll(/^diff --git a\/(\S+)/gm)].map((m) => m[1]).sort(), ['a.txt', 'new.txt', 'old.txt'].sort());
+    assert.match(all, /^\+TWO$/m);
+    assert.match(all, /^\+fresh$/m);
+    assert.match(all, /rename to moved\.txt/);
   });
   it('a path git does not list as changed is not read', async () => {
     const root = repo();
@@ -218,13 +224,20 @@ describe('Git panel: what it does', () => {
     await gitStage(root, ['a.txt'], true);
     await gitCommit(root, 'fix: mine 2');
     const rej = await gitPush(root, opts);
-    assert.deepEqual([rej.ok, !rej.ok && rej.error], [false, 'the server has commits your branch does not have – pull first']);
+    assert.deepEqual([rej.ok, !rej.ok && rej.error], [false, 'the server has commits your branch does not have – pull first (or force push to replace them)']);
+    // force push: only while the server's branch is as last fetched (--force-with-lease) – not yet fetched, refused
+    const stale = await gitPush(root, { ...opts, force: true });
+    assert.deepEqual([stale.ok, !stale.ok && stale.error], [false, 'the server\'s branch changed since it was last fetched – Update project first, then force push again']);
+    assert.equal(run(bare, 'log', '-1', '--format=%s', 'main').trim(), 'feat: theirs 2', 'nothing replaced');
     const div = await gitPull(root, opts);
     assert.equal(div.ok, false);
     assert.match(!div.ok ? div.error : '', /main and origin\/main have diverged \(1 commit\(s\) only here, 1 only there\) – Kurultay does not merge them/);
     s = ok(await gitStatus(root));
     assert.deepEqual([s.ahead, s.behind], [1, 1], 'the fetch updated how far apart they are');
-
+    // fetched: force push replaces the server's branch with this one
+    const forced = await gitPush(root, { ...opts, force: true });
+    assert.deepEqual([forced.ok, forced.ok && forced.text, forced.command], [true, 'force pushed main to origin/main', 'git push --force-with-lease']);
+    assert.equal(run(bare, 'log', '-1', '--format=%s', 'main').trim(), 'fix: mine 2');
   });
 
   it('a branch without upstream: Pull says to push first, Push sets it; no remote, a detached HEAD are refused', async () => {
