@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { after, describe, it } from 'node:test';
 import { AzureDevOps } from '../../src/integrations/azure.js';
 import { GitLabMrs, readAgain } from '../../src/integrations/gitlab-mr.js';
+import { JiraClient } from '../../src/integrations/jira.js';
 
 /**
  * A read of the git server whose connection broke before the answer (a kept-alive connection the
@@ -64,5 +65,14 @@ describe('a read of the git server is asked again once when its connection break
     const az = await dropsFirst();
     assert.deepEqual(await new AzureDevOps({ url: `${az.url}/Coll`, token: 't' }).repos(), [{ path: 'Proj/app', url: 'https://x/Coll/Proj/_git/app', defaultBranch: 'main' }]);
     assert.equal(az.hits.filter((h) => h.startsWith('GET /Coll/_apis/git/repositories')).length, 2);
+  });
+
+  it('Jira: an issue is read although the first connection was dropped; a comment (a write) is not sent twice', async () => {
+    const j = await dropsFirst();
+    const jira = new JiraClient({ url: j.url, token: 't' } as never);
+    await jira.issue('ABC-1').catch(() => undefined);
+    assert.equal(j.hits.filter((h) => h === 'GET /rest/api/2/issue/ABC-1').length, 2, j.hits.join(', '));
+    await assert.rejects(() => jira.comment('ABC-1', 'hello'));
+    assert.equal(j.hits.filter((h) => h.startsWith('POST')).length, 1, 'not sent again');
   });
 });
