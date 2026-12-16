@@ -69,6 +69,8 @@ export interface IssueRunReport {
   reportPath: string;
   /** the work found nothing to change: why */
   noChange?: string;
+  /** the name the person gave the branch (Manual, Create merge request): the branch is renamed to it before it is pushed */
+  branch?: string;
 }
 
 export interface JiraRunOptions {
@@ -298,7 +300,8 @@ export class JiraWorker {
     this.jira = config.jira;
     const { kind, cfg: gl } = activeGit(config);
     this.gitKind = kind;
-    this.gitlab = opts.fromIssueOnly ? { ...gl, repo: undefined, targetBranch: undefined, branchPrefix: undefined } : gl;
+    // the app (fromIssueOnly): the repository and target come from the issue (Run's window); the branch from Settings › Git
+    this.gitlab = opts.fromIssueOnly ? { ...gl, repo: undefined, targetBranch: undefined } : gl;
     // without gitlab.repo or jira.repos every issue names its repository: @kurultay{repo: <url>}
     // a branch prefix git would refuse is reported at once, not on every issue
     branchName('ABC-1', this.gitlab.branchPrefix);
@@ -655,7 +658,7 @@ ${mine[0].excerpt.slice(-1500)}
       // the branch: kept from the first run; a new issue gets a few English words from a model
       // (issues worked on before this existed keep their plain kurultay/<KEY>)
       const work = prev?.branch ? (prev.words && prev.type ? { words: prev.words, type: prev.type } : undefined) : prev ? undefined : await this.describe(issue);
-      const branch = prev?.branch ?? branchName(issue.key, this.gitlab.branchPrefix, work?.words);
+      let branch = prev?.branch ?? branchName(issue.key, this.gitlab.branchPrefix, work?.words);
       write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
       let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
       if (local) {
@@ -710,7 +713,19 @@ ${mine[0].excerpt.slice(-1500)}
       const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
-      const onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      let onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      // the name the person gave it at Create merge request (Manual): the branch is renamed before it is pushed
+      if (report.branch && report.branch !== branch && onBranch === branch) {
+        const next = report.branch;
+        await inRepo(repoKey, async () => {
+          const r = await tree.git(['branch', '-m', branch, next], { allowFail: true });
+          if (r.code) throw new Error(`the branch could not be named ${next}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+        });
+        this.log(`branch\t${branch} → ${next} (the name you gave it)`, 'info');
+        branch = next;
+        onBranch = next;
+        write({ branch });
+      }
       if (onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
       // an agent may commit on the branch itself: those commits are part of the work (the merge request has
       // them) – named the Conventional Commits way, the issue key in the body; a header that is not gets renamed
@@ -1017,7 +1032,8 @@ ${mine[0].excerpt.slice(-1500)}
    * (the branch is the plain kurultay/<KEY>).
    */
   private async describe(issue: JiraIssue): Promise<{ type: string; words: string } | undefined> {
-    if (this.jira.describeBranch === false) return undefined;
+    // only when asked for (Settings › Jira): the branch is as Settings › Git says, the title the issue's summary
+    if (this.jira.describeBranch !== true) return undefined;
     try {
       const app = await createApp({ root: this.home, config: this.opts.config, requireModels: true, discoverTimeoutMs: 15_000, learn: false });
       if (!app.router.size) return undefined;

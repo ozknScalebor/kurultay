@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
-import { branchName, GitRepo, projectOf } from '../integrations/gitlab.js';
+import { branchName, branchProblem, GitRepo, projectOf } from '../integrations/gitlab.js';
 import { hostName, mrApi, serverOf } from '../integrations/git-host.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource } from '../integrations/jira-worker.js';
@@ -450,7 +450,7 @@ export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; finish: () => Promise<void> } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; finish: (branch?: string) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -695,7 +695,9 @@ export class DesktopService extends EventEmitter {
       case 'jira.branches':
         return this.jiraBranches(s('repo'));
       case 'jira.finish':
-        return this.jiraFinish(s('key'));
+        return this.jiraFinish(s('key'), typeof p.branch === 'string' ? p.branch : undefined);
+      case 'jira.finishInfo':
+        return this.jiraFinishInfo(s('key'));
       case 'jira.stop':
         return this.jiraStop(s('key') || undefined);
       case 'jira.watch':
@@ -2782,11 +2784,35 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Manual work: what was done in the conversation goes on – commit, push, merge request, a comment on the issue. */
-  private async jiraFinish(key: string) {
+  private async jiraFinish(key: string, branch?: string) {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
-    await run.manual.finish();
+    const name = branch?.trim();
+    if (name !== undefined) {
+      const info = await this.jiraFinishInfo(key);
+      if (name !== info.branch) {
+        const why = branchProblem(name);
+        if (why) throw new Error(`git does not take the branch name "${name}": ${why}`);
+        if (info.pushed) throw new Error(`${info.branch} is on the server already (its merge request goes on) – its name stays`);
+        const tree = new GitRepo(run.manual.root, activeGit(this.userConfig()).cfg);
+        if ((await tree.git(['rev-parse', '--verify', '-q', `refs/heads/${name}`], { allowFail: true })).code === 0) throw new Error(`a branch ${name} is there already – give another name`);
+        const there = await tree.git(['ls-remote', '--heads', 'origin', name], { allowFail: true, timeoutMs: 30_000 });
+        if (there.code === 0 && there.stdout.trim()) throw new Error(`the server has a branch ${name} already – give another name`);
+      }
+    }
+    await run.manual.finish(name || undefined);
     return { ok: true };
+  }
+
+  /** what Create merge request asks: the branch of the work and whether it is on the server already (then its name stays) */
+  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean }> {
+    const run = this.manualRuns.get(key);
+    if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
+    const tree = new GitRepo(run.manual.root, activeGit(this.userConfig()).cfg);
+    const branch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+    const st = this.issueState().issues[key] as { mr?: string } | undefined;
+    const tracked = (await tree.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}`], { allowFail: true })).code === 0;
+    return { branch, pushed: !!st?.mr || tracked };
   }
 
   /** Work on one issue, or on every waiting one (one after another). */
@@ -3091,11 +3117,12 @@ export class DesktopService extends EventEmitter {
       ctx.signal.addEventListener('abort', stop, { once: true });
       run.manual = {
         session: sess.id,
-        finish: async () => {
+        root,
+        finish: async (branch?: string) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it, then Create merge request');
           const changedFiles = await changedIn(root);
           end();
-          done({ status: 'completed', changedFiles, finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(changedFiles.length ? {} : { noChange: 'nothing was changed in the conversation' }) });
+          done({ status: 'completed', changedFiles, finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(changedFiles.length ? {} : { noChange: 'nothing was changed in the conversation' }), ...(branch ? { branch } : {}) });
         },
       };
       this.changed('issue', key);
@@ -3636,7 +3663,7 @@ export class DesktopService extends EventEmitter {
     const target = src?.kind === 'git' ? src.target : src?.kind === 'local' ? ((st as { localTarget?: string } | undefined)?.localTarget ?? branchOf(src.dir)) : targetBranchFor(issue, mention);
     let branch = '';
     try {
-      branch = st?.branch ?? `${branchName(key)}${cfg.jira.describeBranch === false ? '' : '-<words of the work>'}`;
+      branch = st?.branch ?? `${branchName(key, activeGit(cfg).cfg.branchPrefix)}${cfg.jira.describeBranch === true ? '-<words of the work>' : ''}`;
     } catch (e) {
       branch = errorMessage(e);
     }

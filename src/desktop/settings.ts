@@ -381,10 +381,9 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
   else delete out.helper;
   section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
   if (!str(obj(out.jira).url)) delete out.jira;
-  // the branch prefix is no longer set on the screen: an old one is dropped (branches are kurultay/<KEY>-<words>)
   // one git server: GitLab or Azure DevOps – the one with a token is used, so both cannot have one
   if (a.azure && a.gitlab.token.trim() && a.azure.token.trim()) throw new Error('GitLab and Azure DevOps cannot both have a token: the one with a token is the git server Kurultay uses – remove one');
-  section('gitlab', { url: String(a.gitlab.url ?? '').replace(/\/+$/, ''), token: a.gitlab.token, branchPrefix: '' });
+  section('gitlab', { url: String(a.gitlab.url ?? '').replace(/\/+$/, ''), token: a.gitlab.token });
   if (a.azure) section('azure', { url: String(a.azure.url ?? '').replace(/\/+$/, ''), token: a.azure.token });
   return out;
 }

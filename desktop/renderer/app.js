@@ -3092,6 +3092,40 @@ function mentionRe(mention) {
   return new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s*(?:\\{(?:\\{\\{[^}]*\\}\\}|[^}])*\\}|\\([^)]*\\)))?`, 'gi');
 }
 
+/**
+ * Create merge request (Manual): the branch it goes on – the name Settings › Git gives, to change as you like
+ * while it is not on the server yet; Enter or Create hands the work on (commit, the branch renamed, push, merge request).
+ */
+async function finishDialog(key) {
+  const info = await call('jira.finishInfo', { key });
+  const input = h('input', { class: 'inp mono', 'aria-label': 'Branch', value: info.branch, spellcheck: 'false', disabled: info.pushed });
+  const err = h('div', { class: 'note', style: 'color:var(--red);min-height:18px', role: 'alert' });
+  const body = [
+    h('p', {}, 'What was done in the conversation is committed, pushed on this branch and a merge request is opened (with a comment on the issue).'),
+    h('label', { class: 'field' }, h('span', {}, 'Branch'), input),
+    h('p', { class: 'muted', style: 'font-size:12px' }, info.pushed ? `${info.branch} is on the server already – its merge request goes on, its name stays.` : 'Not on the server yet: push goes to the name you write here (Settings › Git › Branch of a Jira issue gives the first one).'),
+    err,
+  ];
+  for (;;) {
+    const go = ask(`Create the merge request of ${key}`, body, { ok: 'Create merge request', focus: info.pushed ? undefined : input });
+    input.onkeydown = (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      document.querySelector('.modal.ask footer .btn.primary')?.click();
+    };
+    if (!info.pushed) window.queueMicrotask(() => input.select());
+    if (!(await go)) return false;
+    try {
+      await call('jira.finish', { key, branch: input.value.trim() });
+      toast('The merge request is being opened.');
+      return true;
+    } catch (e) {
+      // said under the name, and asked again
+      err.textContent = e.message;
+    }
+  }
+}
+
 function issueScreen(key) {
   // the agent picked for the next run of this issue (none: the one of the settings)
   const pick = {};
@@ -3182,7 +3216,7 @@ function issueScreen(key) {
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
-    const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
+    const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
     if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
     if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();

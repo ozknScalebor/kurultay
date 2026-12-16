@@ -172,6 +172,8 @@ describe('desktop service', () => {
     const raw = JSON.parse(readFileSync(saved.view.configPath, 'utf8'));
     assert.equal(raw.gitlab.url, fake.url);
     raw.gitlab.workDir = join(home, 'jira-work');
+    // these tests name the branch after the work (a model's words; off by default: kurultay/<KEY>)
+    raw.jira.describeBranch = true;
     writeFileSync(saved.view.configPath, JSON.stringify(raw));
     assert.equal(((await svc.call('app.info')) as { configured: boolean; theme: string }).configured, true);
     assert.equal(((await svc.call('app.info')) as { theme: string }).theme, 'light');

@@ -315,17 +315,23 @@ function redact(text: string, env: NodeJS.ProcessEnv): string {
  * are reported before anything is cloned.
  */
 export function branchName(key: string, prefix = 'kurultay/', words?: string): string {
-  const base = prefix.includes('{key}') ? prefix.split('{key}').join(key) : `${prefix}${key}`;
+  const p = prefix.trim() || 'kurultay/';
+  const base = p.includes('{key}') ? p.split('{key}').join(key) : `${p}${key}`;
   const name = words ? `${base}-${words}` : base;
-  const bad =
-    !name ||
-    /[\s~^:?*[\\\x00-\x1f\x7f]/.test(name) ||
-    name.includes('..') ||
-    name.includes('//') ||
-    name.includes('@{') ||
-    /^[/.-]|[/.]$|\.lock$|\/\./.test(name);
-  if (bad) throw new GitError(`gitlab.branchPrefix "${prefix}" gives the branch name "${name}", which git does not accept`);
+  const why = branchProblem(name);
+  if (why) throw new GitError(`Settings › Git › Branch of a Jira issue "${prefix}" gives the branch name "${name}", which git does not accept (${why})`);
   return name;
+}
+
+/** why git would refuse a branch name (git check-ref-format), or nothing */
+export function branchProblem(name: string): string | undefined {
+  if (!name) return 'it is empty';
+  if (/[\s~^:?*[\\\x00-\x1f\x7f]/.test(name)) return 'no spaces or ~ ^ : ? * [ \\';
+  if (name.includes('..')) return 'no ".."';
+  if (name.includes('//')) return 'no "//"';
+  if (name.includes('@{') || name === '@') return 'no "@{"';
+  if (/^[/.-]|[/.]$|\.lock$|\/\./.test(name)) return 'it may not begin with / . - or end with / . .lock';
+  return undefined;
 }
 
 /** A folder name for a repository URL. */

@@ -588,7 +588,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const fake = await fakeServers([issue]);
     const home = tmpProject({});
     const cfg = join(home, 'config.json');
-    writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], jira: { url: fake.url, token: 't', pollSeconds: 0.05 }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl', workDir: join(home, 'work') } }));
+    writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }], jira: { url: fake.url, token: 't', pollSeconds: 0.05, describeBranch: true }, gitlab: { repo: pathToFileURL(bare).href, url: fake.url, token: 'gl', workDir: join(home, 'work') } }));
     // the run of the command line and the desktop app: the chosen agent on the kept model
     const runs: string[] = [];
     const run = async (root: string, task: string, ctx: { signal: AbortSignal }) => {

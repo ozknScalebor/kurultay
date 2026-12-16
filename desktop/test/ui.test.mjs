@@ -1972,6 +1972,18 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.waitForTimeout(500);
   assert.equal(await finishBtn.evaluate((e) => e.isConnected), true, 'Create merge request is not drawn anew');
   await w.locator('[data-finish]').click();
+  // it asks for the branch: the one Settings › Git gives, to change while it is not on the server; a name git refuses is said and asked again
+  const fin = w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' });
+  await fin.waitFor();
+  const branchIn = fin.getByLabel('Branch', { exact: true });
+  assert.equal(await branchIn.inputValue(), 'kurultay/ABC-11');
+  await shot('15b-jira-finish-branch');
+  await branchIn.fill('bad name');
+  await fin.getByRole('button', { name: 'Create merge request' }).click();
+  await w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' }).getByRole('alert').getByText(/git does not take the branch name "bad name"/).waitFor();
+  await w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' }).getByLabel('Branch', { exact: true }).fill('feature/ABC-11-ui');
+  await w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' }).getByLabel('Branch', { exact: true }).press('Enter');
+  await w.getByRole('alertdialog').waitFor({ state: 'detached' });
   // what the click said at once (a refusal is a toast that goes away)
   const said = await w.locator('.toast').last().textContent({ timeout: 5000 }).catch(() => '(no toast)');
   await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 120_000 }).catch(async (e) => {

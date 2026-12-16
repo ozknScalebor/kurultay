@@ -50,8 +50,11 @@ describe('Jira: Auto – by itself to the merge request', () => {
     fake.issues.push(issue('ABC-11', 'Add a greeting', 'Write a greeting function.'));
     prompts.length = 0;
     ctl.script = (user, step) => (/Nobody is watching this work/.test(user) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'src/greet.js', content: 'export const greet = (n) => `Merhaba ${n}`;\n' } } } : undefined);
+    // Settings › Git › Branch of a Jira issue: the branch Auto work pushes
+    assert.deepEqual(((await svc.call('settings.save', { values: { 'gitlab.branchPrefix': 'feature/{key}-auto' } })) as { problems: string[] }).problems, []);
     await svc.call('jira.run', { key: 'ABC-11', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto', note: 'Greet in Turkish: Merhaba' });
     await idle();
+    await svc.call('settings.save', { values: { 'gitlab.branchPrefix': '' } });
     // the task: the issue, then the note – one message, at the start
     const first = prompts.find((p) => /Nobody is watching this work/.test(p))!;
     assert.ok(first, prompts.join('\n---\n'));
@@ -62,7 +65,7 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.deepEqual([v.mode, v.source?.kind, v.source?.target], ['auto', 'git', 'dev']);
     const mr = fake.mrs.at(-1)!;
     assert.equal(mr.target_branch, 'dev', 'to the branch chosen in the window');
-    assert.match(mr.source_branch, /^kurultay\/ABC-11/);
+    assert.equal(mr.source_branch, 'feature/ABC-11-auto');
     assert.equal(git(bare, 'show', `${mr.source_branch}:src/greet.js`), 'export const greet = (n) => `Merhaba ${n}`;');
     assert.equal(git(bare, 'show', `${mr.source_branch}:DEV.md`), 'dev', 'the branch starts from dev');
     // the note was worked on
@@ -244,11 +247,19 @@ describe('Jira: Manual – a conversation with the person', () => {
     const tree = (await session(sid)).project;
     assert.match(readFileSync(join(tree, 'README.md'), 'utf8'), /titleCase\(s\) makes a title/);
     assert.equal(fake.mrs.filter((m) => /ABC-14/.test(m.source_branch)).length, 0, 'nothing goes to the server before Create merge request');
-    await svc.call('jira.finish', { key: 'ABC-14' });
+    // Create merge request asks for the branch: the one Settings › Git gives (kurultay/{key}), not on the server yet – any name git takes
+    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-14' }), { branch: 'kurultay/ABC-14', pushed: false });
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14', branch: 'my branch' }), /git does not take the branch name "my branch"/);
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14', branch: 'dev' }), /the server has a branch dev already|a branch dev is there already/);
+    assert.equal((await view('ABC-14')).manual, true, 'a name refused: still with you');
+    await svc.call('jira.finish', { key: 'ABC-14', branch: 'feature/ABC-14-title-case' });
     await settled('ABC-14');
+    assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/ABC-14-title-case', 'the branch renamed in its work tree');
+    assert.throws(() => git(bare, 'rev-parse', '--verify', '-q', 'refs/heads/kurultay/ABC-14'), 'the first name never went to the server');
     v = await view('ABC-14');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const mr = fake.mrs.find((m) => /ABC-14/.test(m.source_branch))!;
+    assert.equal(mr.source_branch, 'feature/ABC-14-title-case', 'pushed as the name given');
     assert.equal(mr.target_branch, 'main');
     assert.deepEqual(git(bare, 'show', '--name-only', '--format=', mr.source_branch).split('\n').sort(), ['README.md', 'src/title.js']);
     assert.ok(fake.comments.some((c) => c.key === 'ABC-14' && /opened a merge request/.test(c.body)));
