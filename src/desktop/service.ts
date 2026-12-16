@@ -479,6 +479,8 @@ export class DesktopService extends EventEmitter {
   private readonly jiraLogs = new Map<string, WorkLog>();
   /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
   private readonly manualRuns = new Map<string, NonNullable<DesktopService['jira']>>();
+  /** the looks into an Auto conversation's snapshots, one after another (by session) */
+  private readonly snapLooks = new Map<string, Promise<void>>();
   /** the turn of an Auto Jira issue's conversation that runs now (by session): its steps as in a project session */
   private readonly autoTurns = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
@@ -3023,7 +3025,11 @@ export class DesktopService extends EventEmitter {
             s.status = status;
           }
           const b = await before;
-          const files = b ? await this.turnChanges(snap, b, t).catch(() => [] as FileChange[]) : [];
+          // one look into the folder's snapshots at a time (a note's turn may end while the one before it is still
+          // looking: two at once on one snapshot store failed on Windows, and the turn showed no change)
+          const look = (this.snapLooks.get(s.id) ?? Promise.resolve()).then(() => (b ? this.turnChanges(snap, b, t) : ([] as FileChange[])));
+          this.snapLooks.set(s.id, look.then(() => undefined, () => undefined));
+          const files = await look.catch(() => [] as FileChange[]);
           t.result = { status: files.length || !t.answer ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}) };
           this.save(s);
           this.changed('session', s.id);
