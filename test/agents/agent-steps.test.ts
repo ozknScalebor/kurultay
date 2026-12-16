@@ -5,8 +5,8 @@
  * model request and no step to show (a probe: 38 s for six steps, then 316 s for the next six).
  *
  * Two things now: the agent's folder is never inside the project (agentHomeFor), and OpenCode's own record is
- * off (Kurultay records the changes itself). This runs the real OpenCode with its folder INSIDE the project –
- * the worst case – and holds every round of six steps to a few seconds.
+ * off (Kurultay records the changes itself). This runs the real OpenCode – and Qwen Code, to be sure of it too –
+ * with its folder INSIDE the project (the worst case) and holds every round of six steps to a few seconds.
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -25,11 +25,14 @@ import { startMockServer, type MockServerHandle, type Msg } from '../../src/mock
 import { caps, config, routerFor } from '../helpers.js';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
-const installDir = join(process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents'), 'opencode');
-let installed = false;
-try { installed = existsSync(join(installDir, AGENTS.opencode.bin())); } catch { installed = false; }
 
-describe('OpenCode in a Jira work tree: every step stays quick', { skip: installed ? false : 'OpenCode is not installed – run: node scripts/fetch-agents.mjs opencode', timeout: 110_000 }, () => {
+for (const agent of ['opencode', 'qwen'] as const) {
+const title = AGENTS[agent].title;
+const installDir = join(process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents'), agent);
+let installed = false;
+try { installed = existsSync(join(installDir, AGENTS[agent].bin())); } catch { installed = false; }
+
+describe(`${title} in a Jira work tree: every step stays quick`, { skip: installed ? false : `${title} is not installed – run: node scripts/fetch-agents.mjs ${agent}`, timeout: 110_000 }, () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'k-oc-steps-')));
   const work = join(base, 'tree');
   const homeBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
@@ -51,8 +54,11 @@ describe('OpenCode in a Jira work tree: every step stays quick', { skip: install
       id: 'm-strong', quality: 'good' as const, tools: true, ctx: 200_000,
       handler: (r: { tools?: unknown[]; messages: Msg[] }) => {
         if (!r.tools?.length) return { content: 'Steps' };
+        // the agent's own shell tool (bash, run_shell_command)
+        const names = (r.tools as Array<{ function?: { name: string }; name?: string }>).map((t) => t.function?.name ?? t.name ?? '');
+        const shell = names.find((x) => /^(bash|run_shell_command|shell)$/i.test(x)) ?? 'bash';
         const n = r.messages.slice(lastUser(r.messages) + 1).filter((m) => m.role === 'tool').length;
-        return n < 6 ? { toolCall: { name: 'bash', args: { command: `echo ${round}-${n} > f${round}-${n}.txt`, description: 'write a file' } } } : { content: 'DONE' };
+        return n < 6 ? { toolCall: { name: shell, args: { command: `echo ${round}-${n} > f${round}-${n}.txt`, description: 'write a file', is_background: false } } } : { content: 'DONE' };
       },
     };
     mock = await startMockServer([model, { ...model, id: 'm-quick' }]);
@@ -64,9 +70,9 @@ describe('OpenCode in a Jira work tree: every step stays quick', { skip: install
     const key = gateway.issueKey({ purpose: 'test', label: 'steps' });
     fence = new NetworkFence();
     await fence.start();
-    // the worst case: OpenCode's folder inside the project, as it was in a Jira work tree
+    // the worst case: the agent's folder inside the project, as it was in a Jira work tree
     rt = new AgentRuntime({
-      agent: 'opencode', cwd: work, clientVersion: 'steps', installDir, home: join(work, '.kurultay', 'agents', 'opencode'),
+      agent, cwd: work, clientVersion: 'steps', installDir, home: join(work, '.kurultay', 'agents', agent),
       ...(process.env.KURULTAY_AGENT_NODE ? { node: { command: process.env.KURULTAY_AGENT_NODE, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
       baseUrl: gateway.baseUrl, apiKey: key, models: gateway.models(), fenceEnv: fence.env(), permissions: 'auto',
       activity: () => gateway.activity(key),
@@ -80,11 +86,11 @@ describe('OpenCode in a Jira work tree: every step stays quick', { skip: install
     await mock?.close();
     process.env.HOME = homeBefore.HOME;
     process.env.USERPROFILE = homeBefore.USERPROFILE;
-    rmSync(base, { recursive: true, force: true, maxRetries: 5 });
+    if (!process.env.KEEP_PROBE) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
   });
 
-  it('OpenCode does not record the project before every step: three rounds of six steps, each a few seconds', async () => {
-    assert.equal(JSON.parse(readFileSync(join(work, '.kurultay', 'agents', 'opencode', 'opencode.json'), 'utf8')).snapshot, false);
+  it(`${title} does not record the project before every step: three rounds of six steps, each a few seconds`, async () => {
+    if (agent === 'opencode') assert.equal(JSON.parse(readFileSync(join(work, '.kurultay', 'agents', 'opencode', 'opencode.json'), 'utf8')).snapshot, false);
     const sid = (await rt.newSession(work)).sessionId;
     const took: number[] = [];
     for (round = 0; round < 3; round++) {
@@ -95,14 +101,15 @@ describe('OpenCode in a Jira work tree: every step stays quick', { skip: install
     }
     // before: 38 s, then 316 s for a round
     assert.ok(Math.max(...took) < 20_000, `rounds took ${took.map((t) => `${Math.round(t / 1000)} s`).join(', ')}`);
-    assert.ok(!existsSync(join(work, '.kurultay', 'agents', 'opencode', 'data', 'opencode', 'snapshot')), 'no record of its own');
+    if (agent === 'opencode') assert.ok(!existsSync(join(work, '.kurultay', 'agents', 'opencode', 'data', 'opencode', 'snapshot')), 'no record of its own');
   });
 
   it('the agent\'s folder is outside a work tree of Kurultay\'s own, inside the state folder of a project of yours', () => {
     const tree = join(kurultayHome(), 'jira-work', 'app.git.issues', 'ABC-1');
-    const h = agentHomeFor(tree, 'opencode');
+    const h = agentHomeFor(tree, agent);
     assert.ok(!h.startsWith(tree), h);
-    assert.equal(h, join(kurultayHome(), 'agent-homes', h.split(/[\\/]/).at(-2)!, 'opencode'));
-    assert.match(agentHomeFor(join(base, 'my-project'), 'qwen'), /[\\/]projects[\\/]my-project-[0-9a-f]{10}[\\/]agents[\\/]qwen$/);
+    assert.equal(h, join(kurultayHome(), 'agent-homes', h.split(/[\\/]/).at(-2)!, agent));
+    assert.match(agentHomeFor(join(base, 'my-project'), agent), new RegExp(`[\\\\/]projects[\\\\/]my-project-[0-9a-f]{10}[\\\\/]agents[\\\\/]${agent}$`));
   });
 });
+}
