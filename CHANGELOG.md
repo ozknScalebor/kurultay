@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.9
+
+The release of v0.5.8 (its pre-release), after every real-model scenario passed on Windows with both bundled agents.
+
 ## v0.5.8
 
 - **Run asks where and how.** An issue names no repository any more: Run opens a window – **Local** (an open project: the work goes on a branch of its own in a work tree of that repository (git worktree) – your folder, its branch and what you did not commit stay as they are, so you can go on with other work there; the merge request goes to its origin and the branch the folder was on) or **Git** (a repository of GitLab or Azure DevOps, looked for by a word, and the branch the work goes to) – and **Auto** or **Manual**, each explained when hovered, with a first note. The choice is kept for the queue and later runs; another issue of the same Jira project starts from it.
