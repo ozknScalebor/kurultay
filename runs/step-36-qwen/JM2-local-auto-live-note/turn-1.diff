@@ -1,0 +1,47 @@
+diff --git a/README.md b/README.md
+index dbac115..05a7364 100644
+--- a/README.md
++++ b/README.md
+@@ -4,3 +4,16 @@ Small order library (plain Java, no build tool).
+ 
+     javac -d out src/siparis/*.java test/siparis/*.java
+     java -cp out siparis.SiparisTest
++
++## Satır indirimi
++
++İndirim satır bazında uygulanır. Bir satırın tutarı şu şekilde hesaplanır:
++
++    satır tutarı = birimFiyat x adet x (1 - indirimYuzde / 100.0)
++
++Örnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim:
++
++    19,90 x 3 = 59,70 TL
++    59,70 x (1 - 15 / 100) = 59,70 x 0,85 = 50,75 TL
++
++Sipariş toplamı, satır tutarlarının toplamının kuruşa (iki ondalık basamağa) yuvarlanmış halidir. Satırda indirim yüzdesi belirtilmezse 0 kabul edilir.
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d4a1168..5af1766 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,9 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        Urun kitap = new Urun("Kitap", 19.90);
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "discounted line: 3 books with 15% off");
++        esit(75.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2).toplam(), "mixed order with a discounted line");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

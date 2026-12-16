@@ -1,0 +1,11 @@
+{"ts":1797380675062,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":615,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380675175,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":33691,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380675507,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 429 (glm-4.5-air@zai): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}","data":{"kind":"rate_limit","purpose":"agent.session","via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380675507,"type":"llm.request","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","prompt":33691,"window":200000,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380677463,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2401,"in":596,"out":131,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380686614,"type":"llm.response","source":"minimaxai/minimax-m3.1-flash@nvidia","data":{"purpose":"agent.session","ms":11107,"in":29442,"out":118,"window":200000,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380692484,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":17930,"in":13650,"out":1617,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380692484,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":40150,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380719495,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":27011,"in":34267,"out":2491,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380719620,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":22774,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}
+{"ts":1797380720293,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":43112,"window":202752,"via":"gateway","label":"2026-12-16T00-24-04-137a1c"}}

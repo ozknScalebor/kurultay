@@ -1,0 +1,138 @@
+## Work – 13 steps (0:33) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting Qwen Code
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:07 SEARCH searching: Glob: 'pdfsam-tools/pdfsam-extract/src/main/java/**/*.java'
+    Found 6 file(s) matching "pdfsam-tools/pdfsam-extract/src/main/java/**/*.java" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractToolPanel.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractTool.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractParametersBuilder.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractOptionsPane.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\module-info.java
+0:07 SEARCH searching: Grep: 'LongColumn.SIZE' in pdfsam-tools\pdfsam-extract
+    Found 1 match for pattern "LongColumn.SIZE" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:46:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+0:09 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    /*
+     * This file is part of the PDF Split And Merge source code
+     * Created on 28 ago 2016
+     * Copyright 2017 by Sober Lemur S.r.l. (info@soberlemur.com).
+     *
+     * This program is free software: you can redistribute it and/or modify
+     * it under the terms of the GNU Affero General Public License as
+     * published by the Free Software Foundation, either version 3 of the
+     * License, or (at your option) any later version.
+     *
+     * This program is distributed in the hope that it will be useful,
+     * but WITHOUT ANY WARRANTY; without even the implied warranty of
+     * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     * GNU General Public License for more details.
+     *
+     * You should have received a copy of the GNU Affero General Public License
+     * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+     */
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+        public void apply(ExtractParametersBuilder builder, Consumer<String> onError) {
+            try {
+                table().getItems().forEach(i -> builder.addSource(i.descriptor().toPdfFileSource()));
+                if (!builder.hasInput()) {
+                    onError.accept(i18n().tr("No PDF document has been selected"));
+                }
+            } catch (ConversionException e) {
+                LOG.error(e.getMessage());
+                onError.accept(e.getMessage());
+            }
+0:12 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -46,2 +46,2 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+    +                LongColumn.LAST_MODIFIED);
+0:14 SEARCH searching: Glob: 'pdfsam-tools/pdfsam-extract/src/test/**/*.java'
+    Found 4 file(s) matching "pdfsam-tools/pdfsam-extract/src/test/**/*.java" in the workspace directory, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\TestCycles.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractSelectionPaneTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractParametersBuilderTest.java
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractOptionsPaneTest.java
+0:16 SEARCH searching: Grep: 'SIZE|LongColumn|columns|Column' in pdfsam-tools\...\java\org\pdfsam\tools\extract\ExtractSelectionPaneTest.java
+    No matches found for pattern "SIZE|LongColumn|columns|Column" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractSelectionPaneTest.java".
+0:19 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Showing lines 43-50 of 63 total lines.
+    
+    ---
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+                    LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+0:27 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/extract-size-column-removal-completed.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/extract-size-column-removal-completed.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/extract-size-column-removal-completed.md
+    @@ -1,0 +1,23 @@
+    +---
+    +name: extract-size-column-removal-completed
+    +description: On 2026-12-16 the Size column was removed from the Extract tool's file table by editing only ExtractSelectionPane; the shared LongColumn enum was left intact
+    +type: project
+    +category: task_summary
+    +keywords:
+    +  - "Extract"
+    +  - "Size column"
+    +  - "ExtractSelectionPane"
+    +  - "file table"
+    +usage_scenarios:
+    +  - "Check which columns the Extract tool's file table currently shows"
+    +  - "Decide whether the shared LongColumn enum in pdfsam-ui-components may be changed"
+    +  - "Answer follow-up requests to remove columns from other tools' tables"
+    +---
+    +
+    +Completed on 2026-12-16: the "Size" column was removed from the Extract tool's file selection table. The change touched only `pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java` — `LongColumn.SIZE` was deleted from the `super(...)` column list in the constructor, and the `LongColumn` import was kept because `LongColumn.LAST_MODIFIED` is still used. The E…
+    +
+    +The shared `LongColumn` enum in pdfsam-ui-components was deliberately not modified: the merge, alternatemix selection panes still use `LongColumn.SIZE` (rotate already lost only LAST_MODIFIED on the same date; rotate's table still has SIZE).
+    +
+    +**Why:** The user asked on 2026-12-16 for the Size column to be removed from the Extract tool's file table ("Extract aracının dosya tablosundan Size sütununu kaldır"), in the same style as the earlier Rotate Last modified column removal. No deeper reason was given.
+    +
+    +**How to apply:** Treat the Extract table as already lacking the Size column; do not re-remove it or restore it. If a column removal is requested for another tool, edit that tool's own selection pane and leave the shared `LongColumn` enum intact unless every user of the column is gone.
+0:33 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +2/-2
+0:33 INFO you wrote while this turn ended – it is the next turn: Last modified sütununu da kaldır

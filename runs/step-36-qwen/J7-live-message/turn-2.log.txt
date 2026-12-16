@@ -1,0 +1,179 @@
+## Work – 14 steps (1:10) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:07 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    Wasted call — file pdfsam-tools\...\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java unchanged since it was last read in this conversation. Refer to that earlier content instead. If you cannot retrieve it (e.g. after context compaction) or suspect the file was modified outside the read/edit tools, re-read with a different offset/limit.
+0:17 SEARCH searching: Grep: 'super\(ownerModule' in pdfsam-tools\...\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java
+    Found 1 match for pattern "super\(ownerModule" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java:46:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+0:17 SEARCH searching: Grep: 'FOLDER|Folder' in pdfsam-tools\pdfsam-extract
+    Found 5 matches for pattern "FOLDER|Folder" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractSelectionPaneTest.java:58:    private Path folder;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractSelectionPaneTest.java:95:        File file = Files.createTempFile(folder, null, "temp.pdf").toFile();
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractParametersBuilderTest.java:49:    public void build(@TempDir Path folder) throws IOException {
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractParametersBuilderTest.java:59:        PdfFileSource source = PdfFileSource.newInstanceNoPassword(Files.createTempFile(folder, null, ".pdf").toFile());
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\test\java\org\pdfsam\tools\extract\ExtractParametersBuilderTest.java:61:        victim.addSource(PdfFileSource.newInstanceNoPassword(Files.createTempFile(folder, null, ".pdf").toFile()));
+0:25 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -46,2 +46,1 @@
+    -        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES,
+    -                LongColumn.LAST_MODIFIED);
+    +        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, IntColumn.PAGES);
+0:26 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -25,1 +25,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:28 SEARCH searching: Grep: 'LongColumn' in pdfsam-tools\...\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java
+    No matches found for pattern "LongColumn" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-extract\src\main\java\org\pdfsam\tools\extract\ExtractSelectionPane.java".
+0:34 SEARCH searching: Grep: 'super\(ownerModule|LongColumn|FOLDER' in pdfsam-tools\...\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java
+    Found 3 matches for pattern "super\(ownerModule|LongColumn|FOLDER" in path "D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java":
+    ---
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:25:import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:49:        super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+    D:\a\_temp\run-work\pdfsam\pdfsam\pdfsam-tools\pdfsam-rotate\src\main\java\org\pdfsam\tools\rotate\RotateSelectionPane.java:52:                LongColumn.LAST_MODIFIED);
+0:37 READ reading pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    Showing lines 45-56 of 69 total lines.
+    
+    ---
+    
+    
+        private static final Logger LOG = LoggerFactory.getLogger(RotateSelectionPane.class);
+    
+        public RotateSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME, LongColumn.SIZE,
+                    IntColumn.PAGES,
+                    new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+                    LongColumn.LAST_MODIFIED);
+        }
+    
+        @Override
+        public void apply(RotateParametersBuilder builder, Consumer<String> onError) {
+0:53 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal-pending.md
+    ---
+    name: Rotate Last modified column removal completed
+    description: On 2026-12-16 the Last modified column was removed from the Rotate tool's file table by editing only RotateSelectionPane; the shared LongColumn.LAST_MODIFIED enum was intentionally left intact for merge, extract and alternatemix
+    type: project
+    category: task_summary
+    keywords:
+      - "rotate tool selection table"
+      - "Last modified column removal"
+      - "pdfsam rotate completed change"
+      - "RotateSelectionPane"
+      - "LongColumn.LAST_MODIFIED"
+    usage_scenarios:
+      - "Checking which columns the rotate table shows now"
+      - "Questions about why other tools still show Modified"
+      - "Applying the same column removal to other tools"
+    ---
+    
+    Completed on 2026-12-16: the "Last modified" column was removed from the Rotate tool's file selection table. The change touched only `pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java` — `LongColumn.LAST_MODIFIED` was deleted from the `super(...)` column list in the constructor, and the `LongColumn` import was kept because `LongColumn.SIZE` is still used. T…
+    
+    The shared `LongColumn.LAST_MODIFIED` enum in pdfsam-ui-components was deliberately not modified: the merge, extract and alternatemix selection panes still use it. `RotateSelectionPaneTest` asserts nothing about columns, so no test was changed.
+    
+    **Why:** The user asked on 2026-12-16 for the column to be removed from the Rotate tool only ("Rotate aracının dosya tablosundan Last modified sütununu kaldırmak"), first requesting a plan without edits, then approving the plan. No deeper reason for the removal was given.
+    
+    **How to apply:** Treat the Rotate table as already lacking the column; do not re-remove it or restore it. If the same removal is later requested for other tools, edit each tool's own selection pane rather than the shared `LongColumn` enum. Verify changes by reading the code, since Maven builds cannot run offline in this environment (see maven-build-cannot-run-offline).
+    
+0:59 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/extract-size-column-removal-completed.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/extract-size-column-removal-completed.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/extract-size-column-removal-completed.md
+    @@ -3,21 +3,22 @@
+    -description: On 2026-12-16 the Size column was removed from the Extract tool's file table by editing only ExtractSelectionPane; the shared LongColumn enum was left intact
+    -type: project
+    -category: task_summary
+    -keywords:
+    -  - "Extract"
+    -  - "Size column"
+    -  - "ExtractSelectionPane"
+    -  - "file table"
+    -usage_scenarios:
+    -  - "Check which columns the Extract tool's file table currently shows"
+    -  - "Decide whether the shared LongColumn enum in pdfsam-ui-components may be changed"
+    -  - "Answer follow-up requests to remove columns from other tools' tables"
+    ----
+    -
+    -Completed on 2026-12-16: the "Size" column was removed from the Extract tool's file selection table. The change touched only `pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java` — `LongColumn.SIZE` was deleted from the `super(...)` column list in the constructor, and the `LongColumn` import was kept because `LongColumn.LAST_MODIFIED` is still used. The E…
+    -
+    -The shared `LongColumn` enum in pdfsam-ui-components was deliberately not modified: the merge, alternatemix selection panes still use `LongColumn.SIZE` (rotate already lost only LAST_MODIFIED on the same date; rotate's table still has SIZE).
+    -
+    -**Why:** The user asked on 2026-12-16 for the Size column to be removed from the Extract tool's file table ("Extract aracının dosya tablosundan Size sütununu kaldır"), in the same style as the earlier Rotate Last modified column removal. No deeper reason was given.
+    -
+    -**How to apply:** Treat the Extract table as already lacking the Size column; do not re-remove it or restore it. If a column removal is requested for another tool, edit that tool's own selection pane and leave the shared `LongColumn` enum intact unless every user of the column is gone.
+    +description: On 2026-12-16 both Size and Last modified columns were removed from the Extract tool's file table, editing only ExtractSelectionPane; Extract no longer uses LongColumn at all
+    +type: project
+    +category: task_summary
+    +keywords:
+    +  - "Extract"
+    +  - "Size column"
+    +  - "Last modified column"
+    +  - "ExtractSelectionPane"
+    +  - "file table"
+    +usage_scenarios:
+    +  - "Check which columns the Extract tool's file table currently shows"
+    +  - "Decide whether the shared LongColumn enum in pdfsam-ui-components may be changed"
+    +  - "Answer follow-up requests to remove columns from other tools' tables"
+    +---
+    +
+    +Completed on 2026-12-16, both in this same working tree: first the "Size" column, then (same day, follow-up request "Last modified sütununu da kaldır") the "Last modified" column were removed from the Extract tool's file selection table. Both changes touched only `pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java`: the `super(...)` column list went from…
+    +
+    +The shared `LongColumn` enum in pdfsam-ui-components was deliberately not modified. In this tree the merge and alternatemix selection panes still use `LongColumn.SIZE` and `LongColumn.LAST_MODIFIED`, and Rotate still uses both as well.
+    +
+    +**Why:** The user asked on 2026-12-16 for the Size column removal from Extract ("Extract aracının dosya tablosundan Size sütununu kaldır") and then, in the same conversation, "Last modified sütununu da kaldır" — meaning Extract, in the style of the earlier Rotate Last modified removal request. No deeper reason was given.
+    +
+    +**How to apply:** Treat the Extract table as showing Loading, Name, Pages; do not re-remove or restore those columns. Column removals are per-tool: edit that tool's own selection pane, never the shared `LongColumn` enum. Beware that memories about changes made in OTHER sessions (e.g. rotate's Last modified removal, the Folder column addition) may not be present in this working tree — always veri…
+1:03 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal-pending.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal-pending.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/pdfsam-2c2745512e/agents/qwen/qwen/projects/d--a--temp-run-work-pdfsam-pdfsam-2c2745512e50d068/memory/project/rotate-last-modified-column-removal-pending.md
+    @@ -2,23 +2,23 @@
+    -name: Rotate Last modified column removal completed
+    -description: On 2026-12-16 the Last modified column was removed from the Rotate tool's file table by editing only RotateSelectionPane; the shared LongColumn.LAST_MODIFIED enum was intentionally left intact for merge, extract and alternatemix
+    -type: project
+    -category: task_summary
+    -keywords:
+    -  - "rotate tool selection table"
+    -  - "Last modified column removal"
+    -  - "pdfsam rotate completed change"
+    -  - "RotateSelectionPane"
+    -  - "LongColumn.LAST_MODIFIED"
+    -usage_scenarios:
+    -  - "Checking which columns the rotate table shows now"
+    -  - "Questions about why other tools still show Modified"
+    -  - "Applying the same column removal to other tools"
+    ----
+    -
+    -Completed on 2026-12-16: the "Last modified" column was removed from the Rotate tool's file selection table. The change touched only `pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java` — `LongColumn.LAST_MODIFIED` was deleted from the `super(...)` column list in the constructor, and the `LongColumn` import was kept because `LongColumn.SIZE` is still used. …
+    -
+    -The shared `LongColumn.LAST_MODIFIED` enum in pdfsam-ui-components was deliberately not modified: the merge, extract and alternatemix selection panes still use it. `RotateSelectionPaneTest` asserts nothing about columns, so no test was changed.
+    -
+    -**Why:** The user asked on 2026-12-16 for the column to be removed from the Rotate tool only ("Rotate aracının dosya tablosundan Last modified sütununu kaldırmak"), first requesting a plan without edits, then approving the plan. No deeper reason for the removal was given.
+    -
+    -**How to apply:** Treat the Rotate table as already lacking the column; do not re-remove it or restore it. If the same removal is later requested for other tools, edit each tool's own selection pane rather than the shared `LongColumn` enum. Verify changes by reading the code, since Maven builds cannot run offline in this environment (see maven-build-cannot-run-offline).
+    +name: rotate-last-modified-column-removal-pending
+    +description: An earlier session removed Last modified from the Rotate table on 2026-12-16, but that change is NOT present in this working tree — RotateSelectionPane still has both SIZE and LAST_MODIFIED
+    +type: project
+    +category: task_summary
+    +keywords:
+    +  - "rotate tool selection table"
+    +  - "Last modified column removal"
+    +  - "RotateSelectionPane"
+    +  - "LongColumn.LAST_MODIFIED"
+    +  - "stale change"
+    +usage_scenarios:
+    +  - "Checking which columns the rotate table shows now"
+    +  - "Deciding whether to redo the rotate column removal in this tree"
+    +  - "Distrusting memories of changes made by other sessions"
+    +---
+    +
+    +An earlier session on 2026-12-16 recorded that the "Last modified" column was removed from the Rotate tool's file selection table (editing only `pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java`, keeping the `LongColumn` import for `SIZE`). Later the same day, in a different session, the live file was checked and the change is NOT in this working tree: th…
+    +
+    +The shared `LongColumn` enum in pdfsam-ui-components was never modified.
+    +
+    +**Why:** Sessions on this project apparently work in different (possibly reset or per-session) working trees; a recorded completion elsewhere does not guarantee the change exists here. Verified 2026-12-16 by grepping RotateSelectionPane in this tree.
+    +
+    +**How to apply:** Do not assume the Rotate removal is present or absent — check the live file first. If the user asks to remove Rotate's Last modified column in this tree, it still needs doing (delete `LongColumn.LAST_MODIFIED` from the constructor, keep the import for `SIZE`). Never edit the shared `LongColumn` enum while other tools use the column.
+1:10 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-3

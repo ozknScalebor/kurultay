@@ -1,0 +1,919 @@
+## Work – 46 steps (3:27) [done]
+0:00 INFO git: no branch is checked out (a detached HEAD) – not compared with a server
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 RUN starting Qwen Code
+0:03 MODEL Qwen Code 0.29.10 works on it
+0:03 RUN recording the project folder before the first turn (the next turns are quicker)
+0:06 SEARCH searching: Grep: 'def intword' in src
+    Found 1 match for pattern "def intword" in path "D:\a\_temp\run-work\humanize\humanize\src":
+    ---
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\number.py:224:def intword(value: NumberOrString, format: str = "%.1f") -> str:
+0:06 SEARCH searching: Glob: 'src/**/*.py' in .
+    Found 6 file(s) matching "src/**/*.py" within D:\a\_temp\run-work\humanize\humanize, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\time.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\number.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\__init__.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\lists.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\i18n.py
+    D:\a\_temp\run-work\humanize\humanize\src\humanize\filesize.py
+0:08 READ reading src/humanize/number.py
+    """Humanizing functions for numbers."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {"bisect"}
+    
+    import bisect
+    
+    from .i18n import _gettext as _
+    from .i18n import _gettext_noop as N_
+    from .i18n import _ngettext, decimal_separator, thousands_separator
+    from .i18n import _ngettext_noop as NS_
+    from .i18n import _pgettext as P_
+    from .i18n import _pgettext_noop as PS_
+    
+    TYPE_CHECKING = False
+    if TYPE_CHECKING:
+        from collections.abc import Callable
+        from typing import TypeAlias
+    
+        # This type can be better defined by typing.SupportsFloat
+        # but that's a Python 3.8 only typing option.
+        NumberOrString: TypeAlias = float | str
+    
+    
+    _SUPERSCRIPT_MAP = {
+        "0": "⁰",
+        "1": "¹",
+        "2": "²",
+        "3": "³",
+        "4": "⁴",
+        "5": "⁵",
+        "6": "⁶",
+        "7": "⁷",
+        "8": "⁸",
+        "9": "⁹",
+        "-": "⁻",
+    }
+    _SUPERSCRIPT_TRANS = str.maketrans(_SUPERSCRIPT_MAP)
+    
+    _ORDINAL_SUFFIXES = {
+        "male": (
+            PS_("0 (male)", "th"),
+            PS_("1 (male)", "st"),
+            PS_("2 (male)", "nd"),
+            PS_("3 (male)", "rd"),
+            PS_("4 (male)", "th"),
+            PS_("5 (male)", "th"),
+            PS_("6 (male)", "th"),
+            PS_("7 (male)", "th"),
+            PS_("8 (male)", "th"),
+            PS_("9 (male)", "th"),
+        ),
+        "female": (
+            PS_("0 (female)", "th"),
+            PS_("1 (female)", "st"),
+            PS_("2 (female)", "nd"),
+            PS_("3 (female)", "rd"),
+            PS_("4 (female)", "th"),
+            PS_("5 (female)", "th"),
+0:09 SEARCH searching: Grep: 'intword' in tests
+    Found 16 matches for pattern "intword" in path "D:\a\_temp\run-work\humanize\humanize\tests":
+    ---
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:93:def test_intword_powers() -> None:
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:147:def test_intword(test_args: list[str], expected: str) -> None:
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:148:    assert humanize.intword(*test_args) == expected
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:151:def test_intword_rounding_rollover() -> None:
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:176:        assert humanize.intword(value) == f"1.0 {units[i]}"
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:177:        assert humanize.intword(value, "%.0f") == f"1 {units[i]}"
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:183:        rendered = humanize.intword(10**exponent - 1)
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:188:    assert humanize.intword(10**36) == "1000.0 decillion"
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:189:    assert humanize.intword(2 * 10**100) == "2.0 googol"
+    D:\a\_temp\run-work\humanize\humanize\tests\test_number.py:290:        ([1, humanize.intword, 1e6, None, "under "], "under 1.0 million"),
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:282:def test_intword_i18n(locale: str, number: int, expected_result: str) -> None:
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:288:        assert humanize.intword(number) == expected_result
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:482:def test_intword_unit_has_no_format_placeholder(locale: str) -> None:
+    D:\a\_temp\run-work\humanize\humanize\tests\test_i18n.py:486:            assert "%" not in humanize.intword(value)
+    D:\a\_temp\run-work\humanize\humanize\tests\test_benchmarks.py:40:def test_intword(benchmark: BenchmarkFixture) -> None:
+    D:\a\_temp\run-work\humanize\humanize\tests\test_benchmarks.py:41:    benchmark(humanize.intword, 1_234_567_890)
+0:11 READ reading tests/test_number.py
+    Showing lines 81-300 of 380 total lines.
+    
+    ---
+    
+        test_args: list[int] | list[float] | list[str], expected: str
+    ) -> None:
+        assert humanize.intcomma(*test_args) == expected
+    
+    
+    @pytest.mark.parametrize("sign", [1, -1])
+    def test_intcomma_large_integer(sign: int) -> None:
+        value = sign * (10**400 + 123)
+        expected = ("-" if sign < 0 else "") + "10" + ",000" * 132 + ",123"
+        assert humanize.intcomma(value) == expected
+    
+    
+    def test_intword_powers() -> None:
+        # make sure that powers & human_powers have the same number of items
+        assert len(number.powers) == len(number.human_powers)
+    
+    
+    @pytest.mark.parametrize(
+        "test_args, expected",
+        [
+            (["0"], "0"),
+            (["100"], "100"),
+            (["-100"], "-100"),
+            (["1000"], "1.0 thousand"),
+            (["12400"], "12.4 thousand"),
+            (["12490"], "12.5 thousand"),
+            (["1000000"], "1.0 million"),
+            (["-1000000"], "-1.0 million"),
+            (["1200000"], "1.2 million"),
+            (["1290000"], "1.3 million"),
+            (["999999999"], "1.0 billion"),
+            (["1000000000"], "1.0 billion"),
+            (["-1000000000"], "-1.0 billion"),
+            (["2000000000"], "2.0 billion"),
+            (["999999999999"], "1.0 trillion"),
+            (["1000000000000"], "1.0 trillion"),
+            (["6000000000000"], "6.0 trillion"),
+            (["-6000000000000"], "-6.0 trillion"),
+            (["999999999999999"], "1.0 quadrillion"),
+            (["1000000000000000"], "1.0 quadrillion"),
+            (["1300000000000000"], "1.3 quadrillion"),
+            (["-1300000000000000"], "-1.3 quadrillion"),
+            (["3500000000000000000000"], "3.5 sextillion"),
+            (["8100000000000000000000000000000000"], "8.1 decillion"),
+            (["-8100000000000000000000000000000000"], "-8.1 decillion"),
+            ([1_000_000_000_000_000_000_000_000_000_000_000_000], "1000.0 decillion"),
+            ([1_100_000_000_000_000_000_000_000_000_000_000_000], "1100.0 decillion"),
+            ([2_100_000_000_000_000_000_000_000_000_000_000_000], "2100.0 decillion"),
+            ([2e100], "2.0 googol"),
+            ([None], "None"),
+            (["1230000", "%0.2f"], "1.23 million"),
+            ([10**100], "1.0 googol"),
+            ([10**101], "10.0 googol"),
+            ([math.nan], "NaN"),
+            ([math.inf], "+Inf"),
+            ([-math.inf], "-Inf"),
+0:21 READ reading tests/test_i18n.py
+    Showing lines 256-305 of 491 total lines.
+    
+    ---
+    
+            ("fr_FR", "1_300_000_000_000_000", "1,3 billiards"),
+            ("fr_FR", "-1_300_000_000_000_000", "-1,3 billiards"),
+            ("fr_FR", "3_500_000_000_000_000_000_000", "3,5 trilliards"),
+            ("fr_FR", "8_100_000_000_000_000_000_000_000_000_000_000", "8,1 quintilliards"),
+            (
+                "fr_FR",
+                "-8_100_000_000_000_000_000_000_000_000_000_000",
+                "-8,1 quintilliards",
+            ),
+            (
+                "fr_FR",
+                1_000_000_000_000_000_000_000_000_000_000_000_000,
+                "1000,0 quintilliards",
+            ),
+            (
+                "fr_FR",
+                1_100_000_000_000_000_000_000_000_000_000_000_000,
+                "1100,0 quintilliards",
+            ),
+            (
+                "fr_FR",
+                2_100_000_000_000_000_000_000_000_000_000_000_000,
+                "2100,0 quintilliards",
+            ),
+        ],
+    )
+    def test_intword_i18n(locale: str, number: int, expected_result: str) -> None:
+        try:
+            humanize.i18n.activate(locale)
+        except FileNotFoundError:
+            pytest.skip("Generate .mo with tox -e compile-translations")
+        else:
+            assert humanize.intword(number) == expected_result
+        finally:
+            humanize.i18n.deactivate()
+    
+    
+    @pytest.mark.parametrize(
+        "locale, value, expected_result",
+        [
+            ("fr_FR", 1, "1 octet"),
+            ("fr_FR", 42, "42 octets"),
+            ("fa_IR", 0, "0 بایت"),
+            ("fa_IR", 1, "1 بایت"),
+            ("fa_IR", -1, "-1 بایت"),
+            ("fa_IR", 42, "42 بایت"),
+            ("fa_IR", -42, "-42 بایت"),
+            ("si_LK", 1, "බයිට් 1"),
+            ("si_LK", 42, "බයිට් 42"),
+            ("bn_BD", 1, "1 বাইট"),
+0:21 READ reading tests/test_i18n.py
+    Showing lines 466-491 of 491 total lines.
+    
+    ---
+    
+    
+                humanize.i18n.activate(None)
+                test_str = humanize.naturaltime(three_seconds)
+                assert test_str == "3 seconds ago"
+            except FileNotFoundError:
+                pytest.skip("Generate .mo with tox -e compile-translations")
+    
+            finally:
+                humanize.i18n.deactivate()
+    
+            assert test_str == humanize.naturaltime(three_seconds)
+    
+    
+    @pytest.mark.parametrize(
+        "locale", sorted(p.name for p in LOCALE_DIR.iterdir() if p.is_dir())
+    )
+    def test_intword_unit_has_no_format_placeholder(locale: str) -> None:
+        try:
+            humanize.i18n.activate(locale)
+            for value in (1_000, 1_000_000, 1_000_000_000, 10**12, 10**15, 10**100):
+                assert "%" not in humanize.intword(value)
+        except FileNotFoundError:
+            pytest.skip("Generate .mo with tox -e compile-translations")
+        finally:
+            humanize.i18n.deactivate()
+    
+0:37 SEARCH searching: Glob: 'scripts/*' in .
+    Found 1 file(s) matching "scripts/*" within D:\a\_temp\run-work\humanize\humanize, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\humanize\humanize\scripts\update-translations.sh
+0:38 SEARCH searching: Grep: 'intword' in README.md
+    Found 3 matches for pattern "intword" in path "D:\a\_temp\run-work\humanize\humanize\README.md":
+    ---
+    D:\a\_temp\run-work\humanize\humanize\README.md:81:>>> humanize.intword(123455913)
+    D:\a\_temp\run-work\humanize\humanize\README.md:83:>>> humanize.intword(12345591313)
+    D:\a\_temp\run-work\humanize\humanize\README.md:225:>>> humanize.intword(1_200_000)
+0:39 READ reading README.md
+    Showing lines 61-100 of 264 total lines.
+    
+    ---
+    
+    ```bash
+    python3 -m pip install --upgrade humanize
+    ```
+    
+    ### From source
+    
+    ```bash
+    git clone https://github.com/python-humanize/humanize
+    cd humanize
+    python3 -m pip install -e .
+    ```
+    
+    ## Usage
+    
+    ### Integer humanization
+    
+    ```pycon
+    >>> import humanize
+    >>> humanize.intcomma(12345)
+    '12,345'
+    >>> humanize.intword(123455913)
+    '123.5 million'
+    >>> humanize.intword(12345591313)
+    '12.3 billion'
+    >>> humanize.apnumber(4)
+    'four'
+    >>> humanize.apnumber(41)
+    '41'
+    ```
+    
+    ### Date & time humanization
+    
+    ```pycon
+    >>> import humanize
+    >>> import datetime as dt
+    >>> humanize.naturalday(dt.datetime.now())
+    'today'
+    >>> humanize.naturaldelta(dt.timedelta(seconds=1001))
+    '17 minutes'
+    >>> humanize.naturalday(dt.datetime.now() - dt.timedelta(days=1))
+0:39 READ reading README.md
+    Showing lines 216-240 of 264 total lines.
+    
+    ---
+    
+    '3 seconds ago'
+    ```
+    
+    Number formatting also uses the locale's configured numeric separators:
+    
+    ```pycon
+    >>> _t = humanize.i18n.activate("tr_TR")
+    >>> humanize.intcomma(1_234_567.89)
+    '1.234.567,89'
+    >>> humanize.intword(1_200_000)
+    '1,2 milyon'
+    >>> humanize.i18n.deactivate()
+    ```
+    
+    You can pass additional parameter `path` to `activate` to specify a path to search
+    locales in.
+    
+    ```pycon
+    >>> import humanize
+    >>> humanize.i18n.activate("xx_XX")
+    <...>
+    FileNotFoundError: [Errno 2] No translation file found for domain: 'humanize'
+    >>> humanize.i18n.activate("pt_BR", path="path/to/my/own/translation/")
+    <gettext.GNUTranslations instance ...>
+    ```
+0:41 READ reading pyproject.toml
+    [build-system]
+    build-backend = "hatchling.build"
+    requires = [
+      "hatch-vcs",
+      "hatchling>=1.27",
+    ]
+    
+    [project]
+    name = "humanize"
+    description = "Python humanize utilities"
+    readme = "README.md"
+    keywords = [
+      "humanize time size",
+    ]
+    license = "MIT"
+    license-files = [ "LICENCE" ]
+    maintainers = [ { name = "Hugo van Kemenade" } ]
+    authors = [ { name = "Jason Moiron", email = "jmoiron@jmoiron.net" } ]
+    requires-python = ">=3.11"
+    classifiers = [
+      "Development Status :: 5 - Production/Stable",
+      "Intended Audience :: Developers",
+      "Operating System :: OS Independent",
+      "Programming Language :: Python",
+      "Programming Language :: Python :: 3 :: Only",
+      "Programming Language :: Python :: 3.11",
+      "Programming Language :: Python :: 3.12",
+      "Programming Language :: Python :: 3.13",
+      "Programming Language :: Python :: 3.14",
+      "Programming Language :: Python :: 3.15",
+      "Programming Language :: Python :: 3.16",
+      "Programming Language :: Python :: Implementation :: CPython",
+      "Programming Language :: Python :: Implementation :: PyPy",
+      "Topic :: Text Processing",
+      "Topic :: Text Processing :: General",
+    ]
+    dynamic = [ "version" ]
+    optional-dependencies.tests = [
+      "freezegun",
+      "pytest>=9",
+      "pytest-benchmark",
+      "pytest-codspeed",
+      "pytest-cov",
+    ]
+    urls."Issue tracker" = "https://github.com/python-humanize/humanize/issues"
+    urls."Release notes" = "https://github.com/python-humanize/humanize/releases"
+    urls.Documentation = "https://humanize.readthedocs.io/"
+    urls.Funding = "https://github.com/sponsors/hugovk"
+    urls.Homepage = "https://github.com/python-humanize/humanize"
+    urls.Source = "https://github.com/python-humanize/humanize"
+    
+    [tool.hatch]
+    version.source = "vcs"
+    version.raw-options.local_scheme = "no-local-version"
+    build.artifacts = [ "*.mo" ]
+    build.hooks.vcs.version-file = "src/humanize/_version.py"
+    
+    [tool.ruff]
+    fix = true
+    lint.extend-select = [
+1:13 SEARCH searching: Glob: '**/*' in docs
+    Found 8 file(s) matching "**/*" within D:\a\_temp\run-work\humanize\humanize\docs, sorted by modification time (newest first):
+    ---
+    D:\a\_temp\run-work\humanize\humanize\docs\time.md
+    D:\a\_temp\run-work\humanize\humanize\docs\requirements.txt
+    D:\a\_temp\run-work\humanize\humanize\docs\number.md
+    D:\a\_temp\run-work\humanize\humanize\docs\lists.md
+    D:\a\_temp\run-work\humanize\humanize\docs\index.md
+    D:\a\_temp\run-work\humanize\humanize\docs\i18n.md
+    D:\a\_temp\run-work\humanize\humanize\docs\filesize.md
+    D:\a\_temp\run-work\humanize\humanize\docs\css\code_select.css
+1:13 READ reading mkdocs.yml
+    site_name: humanize
+    site_url: https://humanize.readthedocs.io
+    repo_url: https://github.com/python-humanize/humanize
+    theme:
+      name: material
+      palette:
+        - media: "(prefers-color-scheme: light)"
+          scheme: default
+          toggle:
+            icon: material/toggle-switch-off-outline
+            name: Switch to dark mode
+        - media: "(prefers-color-scheme: dark)"
+          scheme: slate
+          toggle:
+            icon: material/toggle-switch
+            name: Switch to light mode
+    
+    nav:
+      - Home: index.md
+      - Number: number.md
+      - Time: time.md
+      - Filesize: filesize.md
+      - Lists: lists.md
+      - Internationalisation: i18n.md
+    
+    plugins:
+      - search
+      - mkdocstrings:
+      - include-markdown
+    
+    markdown_extensions:
+      - pymdownx.highlight:
+          use_pygments: true
+          pygments_lang_class: true
+      - pymdownx.superfences
+    
+    extra_css:
+      - css/code_select.css
+    
+    watch:
+      - src/humanize
+    
+1:18 EDIT editing src/humanize/number.py
+1:28 EDIT editing src/humanize/number.py
+1:34 READ reading tests/test_number.py
+    Showing lines 1-95 of 380 total lines.
+    
+    ---
+    
+    """Number tests."""
+    
+    from __future__ import annotations
+    
+    import math
+    import typing
+    
+    import pytest
+    
+    import humanize
+    from humanize import number
+    
+    
+    @pytest.mark.parametrize(
+        "test_input, expected",
+        [
+            ("1", "1st"),
+            ("2", "2nd"),
+            ("3", "3rd"),
+            ("4", "4th"),
+            ("11", "11th"),
+            ("12", "12th"),
+            ("13", "13th"),
+            ("101", "101st"),
+            ("102", "102nd"),
+            ("103", "103rd"),
+            ("111", "111th"),
+            ("something else", "something else"),
+            (None, "None"),
+            (math.nan, "NaN"),
+            (math.inf, "+Inf"),
+            (-math.inf, "-Inf"),
+            ("nan", "NaN"),
+            ("-inf", "-Inf"),
+        ],
+    )
+    def test_ordinal(test_input: str, expected: str) -> None:
+        assert humanize.ordinal(test_input) == expected
+    
+    
+    @pytest.mark.parametrize(
+        "test_args, expected",
+        [
+            ([100], "100"),
+            ([1000], "1,000"),
+            ([10123], "10,123"),
+            ([10311], "10,311"),
+            ([1_000_000], "1,000,000"),
+            ([1_234_567.25], "1,234,567.25"),
+            (["100"], "100"),
+            (["1000"], "1,000"),
+            (["10123"], "10,123"),
+            (["10311"], "10,311"),
+            (["1000000"], "1,000,000"),
+            (["1234567.1234567"], "1,234,567.1234567"),
+            (["1234567.1234567", 0], "1,234,567"),
+2:05 WAIT still working
+2:11 EDIT editing tests/test_number.py
+    --- a/tests/test_number.py
+    +++ b/tests/test_number.py
+    @@ -96,0 +96,1 @@
+    +    assert len(number.powers) == len(number.human_powers_short)
+2:20 EDIT editing tests/test_number.py
+    --- a/tests/test_number.py
+    +++ b/tests/test_number.py
+    @@ -152,27 +152,71 @@
+    -def test_intword_rounding_rollover() -> None:
+    -    """Values that round up to the next power must carry to the next unit.
+    -
+    -    Regression: for magnitudes above ~10**22 the carry was checked in floating
+    -    point (``rounded_value * power == powers[ordinal + 1]``) and no longer
+    -    matched the exact integer power, so e.g. ``10**24 - 1`` was rendered as
+    -    "1000.0 sextillion" instead of "1.0 septillion".
+    -    """
+    -    units = [
+    -        "thousand",
+    -        "million",
+    -        "billion",
+    -        "trillion",
+    -        "quadrillion",
+    -        "quintillion",
+    -        "sextillion",
+    -        "septillion",
+    -        "octillion",
+    -        "nonillion",
+    -        "decillion",
+    -    ]
+    -    # value = 10**e - 1 rounds up to 10**e with "%.1f"/"%.0f", i.e. exactly 1.0
+    -    # of the unit sitting at 10**e (units[i] where 10**e == powers[i]).
+    -    for i, exponent in enumerate(range(6, 34, 3), start=1):
+    -        value = 10**exponent - 1
+    -        assert humanize.intword(value) == f"1.0 {units[i]}"
+    -        assert humanize.intword(value, "%.0f") == f"1 {units[i]}"
+    +@pytest.mark.parametrize(
+    +    "value, format, expected",
+    +    [
+    +        (100, "%.1f", "100"),
+    +        ("-100", "%.1f", "-100"),
+    +        ("1000", "%.1f", "1.0K"),
+    +        ("12400", "%.1f", "12.4K"),
+    +        ("12490", "%.1f", "12.5K"),
+    +        (1_000_000, "%.1f", "1.0M"),
+    +        (-1_000_000, "%.1f", "-1.0M"),
+    +        (1_200_000, "%.1f", "1.2M"),
+    +        (1_290_000, "%.1f", "1.3M"),
+    +        (999_999_999, "%.1f", "1.0B"),
+    +        (1_000_000_000, "%.1f", "1.0B"),
+    +        (-1_000_000_000, "%.1f", "-1.0B"),
+    +        (2_000_000_000, "%.1f", "2.0B"),
+    +        (999_999_999_999, "%.1f", "1.0T"),
+    +        (1_000_000_000_000, "%.1f", "1.0T"),
+    +        (6_000_000_000_000, "%.1f", "6.0T"),
+    +        (999_999_999_999_999, "%.1f", "1.0Qa"),
+    +        (1_300_000_000_000_000, "%.1f", "1.3Qa"),
+    +        (3_500_000_000_000_000_000_000, "%.1f", "3.5Sx"),
+    +        (8_100_000_000_000_000_000_000_000_000_000_000, "%.1f", "8.1Dc"),
+    +        (-8_100_000_000_000_000_000_000_000_000_000_000, "%.1f", "-8.1Dc"),
+    +        (1_000_000_000_000_000_000_000_000_000_000_000_000, "%.1f", "1000.0Dc"),
+    +        (10**100, "%.1f", "1.0 googol"),
+    +        (2e100, "%.1f", "2.0 googol"),
+    +        (None, "%.1f", "None"),
+    +        (math.nan, "%.1f", "NaN"),
+    +        (math.inf, "%.1f", "+Inf"),
+    +        (-math.inf, "%.1f", "-Inf"),
+    +        (1234567, "%.0f", "1M"),
+    +        (1234567, "%.2f", "1.23M"),
+    +        (1234567, "%.3f", "1.235M"),
+    +        (999_999_999_999_999_999_999_999, "%.1f", "1.0Sp"),
+    +    ],
+    +)
+    +def test_intword_short(value: typing.Any, format: str, expected: str) -> None:
+    +    assert humanize.intword(value, format=format, short=True) == expected
+    +
+    +
+    +def test_intword_rounding_rollover() -> None:
+    +    """Values that round up to the next power must carry to the next unit.
+    +
+    +    Regression: for magnitudes above ~10**22 the carry was checked in floating
+    +    point (``rounded_value * power == powers[ordinal + 1]``) and no longer
+    +    matched the exact integer power, so e.g. ``10**24 - 1`` was rendered as
+    +    "1000.0 sextillion" instead of "1.0 septillion".
+    +    """
+    +    units = [
+    +        "thousand",
+    +        "million",
+    +        "billion",
+    +        "trillion",
+    +        "quadrillion",
+    +        "quintillion",
+    +        "sextillion",
+    +        "septillion",
+    +        "octillion",
+    +        "nonillion",
+    +        "decillion",
+    +    ]
+    +    short_units: list[str] = [s for s in number.human_powers_short if s is not None]
+    +    # value = 10**e - 1 rounds up to 10**e with "%.1f"/"%.0f", i.e. exactly 1.0
+    +    # of the unit sitting at 10**e (units[i] where 10**e == powers[i]).
+    +    for i, exponent in enumerate(range(6, 34, 3), start=1):
+    +        value = 10**exponent - 1
+    +        assert humanize.intword(value) == f"1.0 {units[i]}"
+    +        assert humanize.intword(value, "%.0f") == f"1 {units[i]}"
+    +        assert humanize.intword(value, short=True) == f"1.0{short_units[i]}"
+    +        assert humanize.intword(value, "%.0f", short=True) == f"1{short_units[i]}"
+2:24 RUN running `python -c "import pytest, sys; print(sys.version); print(pytest.__version__)"`
+    Directory: (root)
+    Output (stdout and stderr combined): Traceback (most recent call last):
+      File "<string>", line 1, in <module>
+    ModuleNotFoundError: No module named 'pytest'
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 3368
+    ! failed
+2:24 WAIT the agent asks: The agent wants to run: python -c "import pytest, sys; print(sys.version); print(pytest.__version__)" (Check Python and pytest availability)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:25 CHANGE you answered: Allow
+    The agent wants to run: python -c "import pytest, sys; print(sys.version); print(pytest.__version__)" (Check Python and pytest availability)
+2:28 RUN running `python --version && dir /b "D:\a\_temp\run-work\humanize\humanize" | findstr /i "venv tox .pytest"`
+    Directory: (root)
+    Output (stdout and stderr combined): Python 3.12.10
+    tox.ini
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 2932
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:28 WAIT the agent asks: The agent wants to run: python --version && dir /b "D:\a\_temp\run-work\humanize\humanize" | findstr /i "venv tox .pytest" (Check Python version and look for existing venv/tox dirs)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:29 CHANGE you answered: Allow
+    The agent wants to run: python --version && dir /b "D:\a\_temp\run-work\humanize\humanize" | findstr /i "venv tox .pytest" (Check Python version and look for existing venv/tox dirs)
+2:36 READ reading src/humanize/__init__.py
+    """Main package for humanize."""
+    
+    from __future__ import annotations
+    
+    __lazy_modules__ = {
+        "humanize._version",
+        "humanize.filesize",
+        "humanize.i18n",
+        "humanize.lists",
+        "humanize.number",
+        "humanize.time",
+    }
+    
+    from humanize.filesize import naturalsize
+    from humanize.i18n import activate, deactivate, decimal_separator, thousands_separator
+    from humanize.lists import natural_list
+    from humanize.number import (
+        apnumber,
+        clamp,
+        fractional,
+        intcomma,
+        intword,
+        metric,
+        ordinal,
+        scientific,
+    )
+    from humanize.time import (
+        naturaldate,
+        naturalday,
+        naturaldelta,
+        naturaltime,
+        precisedelta,
+    )
+    
+    from ._version import __version__
+    
+    __all__ = [
+        "__version__",
+        "activate",
+        "apnumber",
+        "clamp",
+        "deactivate",
+        "decimal_separator",
+        "fractional",
+        "intcomma",
+        "intword",
+        "metric",
+        "natural_list",
+        "naturaldate",
+        "naturalday",
+        "naturaldelta",
+        "naturalsize",
+        "naturaltime",
+        "ordinal",
+        "precisedelta",
+        "scientific",
+        "thousands_separator",
+    ]
+    
+2:37 RUN running `dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize"`
+    Directory: (root)
+    Output (stdout and stderr combined): filesize.py
+    i18n.py
+    lists.py
+    locale
+    number.py
+    py.typed
+    time.py
+    __init__.py
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 8912
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+2:37 WAIT the agent asks: The agent wants to run: dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize" (List humanize package files)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:39 CHANGE you answered: Allow
+    The agent wants to run: dir /b "D:\a\_temp\run-work\humanize\humanize\src\humanize" (List humanize package files)
+3:05 EDIT editing _verify_intword_short.py
+    --- a/_verify_intword_short.py
+    +++ b/_verify_intword_short.py
+    @@ -1,0 +1,131 @@
+    +# Temporary verification for intword short param. Not part of the work; deleted after run.
+    +import doctest
+    +import math
+    +import sys
+    +import types
+    +
+    +sys.path.insert(0, r"D:\a\_temp\run-work\humanize\humanize\src")
+    +
+    +fake = types.ModuleType("humanize._version")
+    +fake.__version__ = "0.0.0"
+    +sys.modules["humanize._version"] = fake
+    +
+    +import humanize
+    +from humanize import number
+    +
+    +failures = 0
+    +
+    +# 1. Docstring doctests
+    +res = doctest.testmod(number, verbose=False)
+    +print(f"doctest: attempted={res.attempted} failed={res.failed}")
+    +failures += res.failed
+    +
+    +# 2. Default behaviour unchanged
+    +default_cases = [
+    +    (["0"], "0"),
+    +    (["100"], "100"),
+    +    (["-100"], "-100"),
+    +    (["1000"], "1.0 thousand"),
+    +    (["12400"], "12.4 thousand"),
+    +    (["12490"], "12.5 thousand"),
+    +    (["1000000"], "1.0 million"),
+    +    (["-1000000"], "-1.0 million"),
+    +    (["1200000"], "1.2 million"),
+    +    (["1290000"], "1.3 million"),
+    +    (["999999999"], "1.0 billion"),
+    +    (["1000000000"], "1.0 billion"),
+    +    (["-1000000000"], "-1.0 billion"),
+    +    (["2000000000"], "2.0 billion"),
+    +    (["999999999999"], "1.0 trillion"),
+    +    (["1000000000000"], "1.0 trillion"),
+    +    (["6000000000000"], "6.0 trillion"),
+    +    (["999999999999999"], "1.0 quadrillion"),
+    +    (["1000000000000000"], "1.0 quadrillion"),
+    +    (["1300000000000000"], "1.3 quadrillion"),
+    +    (["3500000000000000000000"], "3.5 sextillion"),
+    +    (["8100000000000000000000000000000000"], "8.1 decillion"),
+    +    ([1_000_000_000_000_000_000_000_000_000_000_000_000], "1000.0 decillion"),
+    +    ([2e100], "2.0 googol"),
+    +    ([None], "None"),
+    +    ([10**100], "1.0 googol"),
+    +    ([10**101], "10.0 googol"),
+    +    ([math.nan], "NaN"),
+    +    ([math.inf], "+Inf"),
+    +    ([-math.inf], "-Inf"),
+    +    (["1234567", "%.0f"], "1 million"),
+    +    (["1234567", "%.1f"], "1.2 million"),
+    +    (["1234567", "%.3f"], "1.235 million"),
+    +    (["999500", "%.0f"], "1 million"),
+    +    (["999499", "%.0f"], "999 thousand"),
+    +]
+    +for args, expected in default_cases:
+    +    got = humanize.intword(*args)
+    +    if got != expected:
+    +        print(f"DEFAULT FAIL: intword{args} = {got!r}, expected {expected!r}")
+    +        failures += 1
+    +
+    +assert humanize.intword(1_200_000, short=False) == "1.2 million"
+    +
+    +# 3. short=True cases (mirror of test_intword_short)
+    +short_cases = [
+    +    (100, "%.1f", "100"),
+    +    ("-100", "%.1f", "-100"),
+    +    ("1000", "%.1f", "1.0K"),
+    +    ("12400", "%.1f", "12.4K"),
+    +    ("12490", "%.1f", "12.5K"),
+    +    (1_000_000, "%.1f", "1.0M"),
+    +    (-1_000_000, "%.1f", "-1.0M"),
+    +    (1_200_000, "%.1f", "1.2M"),
+    +    (1_290_000, "%.1f", "1.3M"),
+    +    (999_999_999, "%.1f", "1.0B"),
+    +    (1_000_000_000, "%.1f", "1.0B"),
+    +    (-1_000_000_000, "%.1f", "-1.0B"),
+    +    (2_000_000_000, "%.1f", "2.0B"),
+    +    (999_999_999_999, "%.1f", "1.0T"),
+    +    (1_000_000_000_000, "%.1f", "1.0T"),
+    +    (6_000_000_000_000, "%.1f", "6.0T"),
+    +    (999_999_999_999_999, "%.1f", "1.0Qa"),
+    +    (1_300_000_000_000_000, "%.1f", "1.3Qa"),
+    +    (3_500_000_000_000_000_000_000, "%.1f", "3.5Sx"),
+    +    (8_100_000_000_000_000_000_000_000_000_000_000, "%.1f", "8.1Dc"),
+    +    (-8_100_000_000_000_000_000_000_000_000_000_000, "%.1f", "-8.1Dc"),
+    +    (1_000_000_000_000_000_000_000_000_000_000_000_000, "%.1f", "1000.0Dc"),
+    +    (10**100, "%.1f", "1.0 googol"),
+    +    (2e100, "%.1f", "2.0 googol"),
+    +    (None, "%.1f", "None"),
+    +    (math.nan, "%.1f", "NaN"),
+    +    (math.inf, "%.1f", "+Inf"),
+    +    (-math.inf, "%.1f", "-Inf"),
+    +    (1234567, "%.0f", "1M"),
+    +    (1234567, "%.2f", "1.23M"),
+    +    (1234567, "%.3f", "1.235M"),
+    +    (999_999_999_999_999_999_999_999, "%.1f", "1.0Sp"),
+    +]
+    +for value, fmt, expected in short_cases:
+    +    got = humanize.intword(value, format=fmt, short=True)
+    +    if got != expected:
+    +        print(
+    +            f"SHORT FAIL: intword({value!r}, format={fmt!r}, short=True)"
+    +            f" = {got!r}, expected {expected!r}"
+    +        )
+    +        failures += 1
+    +
+    +# 4. Powers alignment
+    +assert len(number.powers) == len(number.human_powers)
+    +assert len(number.powers) == len(number.human_powers_short)
+    +
+    +# 5. Rounding rollover with short suffixes
+    +short_units: list[str] = [s for s in number.human_powers_short if s is not None]
+    +for i, exponent in enumerate(range(6, 34, 3), start=1):
+    +    value = 10**exponent - 1
+    +    checks = [
+    +        (humanize.intword(value, short=True), f"1.0{short_units[i]}"),
+    +        (humanize.intword(value, "%.0f", short=True), f"1{short_units[i]}"),
+    +    ]
+    +    for got, want in checks:
+    +        if got != want:
+    +            print(f"ROLL FAIL: 10**{exponent}-1: {got!r} != {want!r}")
+    +            failures += 1
+    +
+    +print("FAILURES:", failures)
+    +sys.exit(1 if failures else 0)
+3:07 RUN running `python "D:\a\_temp\run-work\humanize\humanize\_verify_intword_short.py"`
+    Directory: (root)
+    Output (stdout and stderr combined): doctest: attempted=64 failed=0
+    FAILURES: 0
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 748
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:07 WAIT the agent asks: The agent wants to run: python "D:\a\_temp\run-work\humanize\humanize\_verify_intword_short.py" (Run temp verification script for intword short)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+3:07 CHANGE you answered: Allow
+    The agent wants to run: python "D:\a\_temp\run-work\humanize\humanize\_verify_intword_short.py" (Run temp verification script for intword short)
+3:10 RUN running `del "D:\a\_temp\run-work\humanize\humanize\_verify_intword_short.py"`
+    Directory: (root)
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 7056
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:10 WAIT the agent asks: The agent wants to run: del "D:\a\_temp\run-work\humanize\humanize\_verify_intword_short.py" (Delete temporary verification script)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+3:11 CHANGE you answered: Allow
+    The agent wants to run: del "D:\a\_temp\run-work\humanize\humanize\_verify_intword_short.py" (Delete temporary verification script)
+3:13 RUN running `git -C "D:\a\_temp\run-work\humanize\humanize" status --short && git -C "D:\a\_temp\run-work\humanize\humanize" diff --stat`
+    Directory: (root)
+    Output (stdout and stderr combined):  M src/humanize/number.py
+     M tests/test_number.py
+     src/humanize/number.py | 47 ++++++++++++++++++++++++++++++++++++++++++++---
+     tests/test_number.py   | 45 +++++++++++++++++++++++++++++++++++++++++++++
+     2 files changed, 89 insertions(+), 3 deletions(-)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 5688
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+3:13 WAIT the agent asks: The agent wants to run: git -C "D:\a\_temp\run-work\humanize\humanize" status --short && git -C "D:\a\_temp\run-work\humanize\humanize" diff --stat (Show changed files summary)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+3:15 CHANGE you answered: Allow
+    The agent wants to run: git -C "D:\a\_temp\run-work\humanize\humanize" status --short && git -C "D:\a\_temp\run-work\humanize\humanize" diff --stat (Show changed files summary)
+3:27 CHANGE 2 files changed in your folder – Discard puts them back
+    src/humanize/number.py +44/-3
+    tests/test_number.py +45/-0

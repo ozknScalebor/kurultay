@@ -1,0 +1,14 @@
+{
+  "status": "draft",
+  "findings": [
+    {
+      "path": "src/ring.hpp",
+      "line": 13,
+      "severity": "blocker",
+      "body": "`% (N + 1)` yüzünden `head_` 0..N arasında dolaşır, oysa `data_` yalnızca N elemanlı (`std::array<double, N>`). N push'tan sonra `head_ == N` olur ve bir sonraki push 12. satırda `data_[N]`'e yazar: dizinin dışına yazı, tanımsız davranış. Tipik yerleşimde bu yazım `data_`'ın hemen ardından gelen `head_` üyesinin üzerine düşer ve `head_` çöp değer alır; üstelik yeni örnek hiçbir geçerli yuvaya yazılmadığı için kaybolur. N=4 için 1,2,3,4,5 push'landıktan sonra `average()` 3.5 yerine 2.5 döner, `last()` çöp indeksle okuyabilir — `tests/test_ring.cpp`'deki \"the oldest sample is pushed out\" ve \"the newest sample\" testleri bu yüzden düşer. Çağrıcı `Filter` (`Ring<8>`) cihazda sürekli push yaptığı için tampon dolduktan sonraki ilk push'ta her seferinde yaşanır.",
+      "suggestion": "head_ = (head_ + 1) % N;"
+    }
+  ],
+  "summary": "Değişiklik, `push`'taki indeks ilerletmesini `% N` yerine `% (N + 1)` yaparak \"sadeleştiriyor\"; geri kalan her şey aynı kalıyor. Maalesef sağlam değil: `data_` yalnızca N elemanlı olduğu için `head_` N'e ulaştığında (yani tampon dolduktan sonraki ilk push'ta) `data_[N]`'e yazılıyor — tanımsız davranış, tipik yerleşimde `head_` üyesinin ezilmesi, yeni örneğin kaybolması ve `average()`/`last()`'ın yanlış dönmesi (blocker, `src/ring.hpp:13`). Bu durumu `tests/test_ring.cpp` zaten kapsıyor; mevcut test bu değişiklikle düşer. Ayrıca not: `N` derleme zamanı sabiti olduğu için derleyiciler `% N`'i genellikle zaten çarpanla değiştirir; hız kazanım beklentisi büyük olasılıkla hayalete dayanıyor.\n\nBurada derleyip çalıştıramadığım için test çıktısını göremedim; build dosyalarında standart belirtilmemiş, README C++17 varsayıyor. Bunlar dışında `last()`, `average()`, `size()`, `full()` ve `Filter` tarafında sorun görmedim.",
+  "posts": 0
+}

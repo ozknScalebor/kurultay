@@ -1,0 +1,3 @@
+{"ts":1797381074658,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":31470,"window":202752,"via":"gateway","label":"2026-12-16T00-30-16-62b8dc"}}
+{"ts":1797381093298,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":18640,"in":26957,"out":1819,"window":202752,"via":"gateway","label":"2026-12-16T00-30-16-62b8dc"}}
+{"ts":1797381093820,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":33373,"window":202752,"via":"gateway","label":"2026-12-16T00-30-16-62b8dc"}}

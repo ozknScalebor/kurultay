@@ -1,0 +1,96 @@
+--- /dev/null
++++ b/ortalama.py
+@@ -0,0 +1,32 @@
++"""Komut satırından verilen sayıların ortalamasını yazdırır.
++
++Kullanım:
++    python ortalama.py <sayı1> <sayı2> [<sayı3> ...]
++"""
++
++import sys
++
++
++def ortalama(sayilar):
++    """Sayı listesinin aritmetik ortalamasını döndürür."""
++    if not sayilar:
++        raise ValueError("hiç sayı verilmedi")
++    return sum(sayilar) / len(sayilar)
++
++
++def main(argv=None):
++    argv = sys.argv[1:] if argv is None else argv
++    if not argv:
++        print("Kullanım: python ortalama.py <sayı1> <sayı2> ...", file=sys.stderr)
++        return 1
++    try:
++        sayilar = [float(a) for a in argv]
++    except ValueError:
++        print("Hata: tüm argümanlar sayı olmalı", file=sys.stderr)
++        return 1
++    print(ortalama(sayilar))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/test_ortalama.py
+@@ -0,0 +1,58 @@
++"""ortalama.py için birim testleri.
++
++Çalıştırma:
++    python -m unittest -v
++"""
++
++import io
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++
++import ortalama
++
++
++class OrtalamaFonksiyonuTest(unittest.TestCase):
++    def test_pozitif_sayilar(self):
++        self.assertEqual(ortalama.ortalama([1, 2, 3]), 2.0)
++
++    def test_ondalikli_sayilar(self):
++        self.assertEqual(ortalama.ortalama([2.5, 3.5]), 3.0)
++
++    def test_negatif_sayilar(self):
++        self.assertEqual(ortalama.ortalama([-1, 1]), 0.0)
++
++    def test_tek_sayi(self):
++        self.assertEqual(ortalama.ortalama([7]), 7.0)
++
++    def test_bos_liste_hata_verir(self):
++        with self.assertRaises(ValueError):
++            ortalama.ortalama([])
++
++
++class MainFonksiyonuTest(unittest.TestCase):
++    def maini_calistir(self, argv):
++        cikti, hata = io.StringIO(), io.StringIO()
++        with redirect_stdout(cikti), redirect_stderr(hata):
++            kod = ortalama.main(argv)
++        return kod, cikti.getvalue(), hata.getvalue()
++
++    def test_gecerli_argumanlar(self):
++        kod, cikti, hata = self.maini_calistir(["1", "2", "3"])
++        self.assertEqual(kod, 0)
++        self.assertEqual(cikti.strip(), "2.0")
++        self.assertEqual(hata, "")
++
++    def test_argumansiz_kullanim_yazdirir(self):
++        kod, cikti, hata = self.maini_calistir([])
++        self.assertEqual(kod, 1)
++        self.assertIn("Kullanım", hata)
++
++    def test_gecersiz_sayi_hata_verir(self):
++        kod, cikti, hata = self.maini_calistir(["1", "abc"])
++        self.assertEqual(kod, 1)
++        self.assertIn("sayı", hata)
++        self.assertEqual(cikti, "")
++
++
++if __name__ == "__main__":
++    unittest.main()

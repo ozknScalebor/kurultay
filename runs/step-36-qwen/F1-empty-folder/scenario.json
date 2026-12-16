@@ -1,0 +1,76 @@
+{
+  "id": "F1-empty-folder",
+  "group": "fixtures",
+  "title": "A new tool in an empty folder",
+  "agent": "qwen",
+  "expect": {
+    "changes": {
+      "include": [
+        "\\.py$"
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-16T00:12:17.260Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-16T00-12-17-1",
+      "text": "Bu klasöre Python ile, komut satırından verilen sayıların ortalamasını yazan küçük bir araç ve onun testini yaz",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "__pycache__/ortalama.cpython-312.pyc",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "__pycache__/test_ortalama.cpython-312.pyc",
+            "added": 0,
+            "removed": 0
+          },
+          {
+            "path": "ortalama.py",
+            "added": 32,
+            "removed": 0
+          },
+          {
+            "path": "test_ortalama.py",
+            "added": 58,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "D:\\a\\kurultay\\kurultay\\.scenario-home\\projects\\bo_proje-6c78936e09\\sessions\\desktop-2026-12-16T00-12-17-259dc6-2026-12-16T00-12-17-1\\changes.diff",
+        "tokens": 124526,
+        "requests": 5
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 50.202
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 30118,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 34128,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 38149,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 42167,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "D:\\a\\_temp\\run-work\\empty-1797379937260\\boş proje",
+  "seconds": 50.209
+}

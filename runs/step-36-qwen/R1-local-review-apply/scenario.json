@@ -1,0 +1,70 @@
+{
+  "id": "R1-local-review-apply",
+  "group": "review",
+  "title": "Local review: the agent finds a bug in a change not committed yet, Apply all puts its fix into the file",
+  "agent": "qwen",
+  "expect": {
+    "review": {
+      "findings": 1,
+      "withFix": 1,
+      "applied": 1,
+      "fixed": [
+        {
+          "path": "src/humanize/bounds.py",
+          "has": "def limit",
+          "not": "> high:\\s*\\n\\s*return low\\b"
+        }
+      ]
+    }
+  },
+  "platform": "win32",
+  "started": "2026-12-16T00:53:22.886Z",
+  "turns": [],
+  "models": [],
+  "events": [],
+  "project": "D:\\a\\_temp\\run-work\\humanize-1797382402886\\humanize",
+  "review": {
+    "status": "done",
+    "agent": "Qwen Code 0.29.10",
+    "summary": "Değişikliğin özeti: Sunulan diff, 88 dosyanın tamamını birebir aynı içerikle yeniden yazıyor (çalışma dizininde LF→CRLF satır sonu dönüşümü) ve tek gerçek içerik değişikliği olarak 7 satırlık yeni `src/humanize/bounds.py` (`limit` yardımcı fonksiyonu) ekliyor. Git durumuna göre (`?? src/humanize/bounds.py`) commit'e girecek tek dosya bu — satır sonu gürültüsü git tarafından normalize edildiği için depoya yansımayacak; yeniden yazılan dosyalarda içerik değişikliği bulunmuyor (gösterilen diff'leri karşılaştırarak ve tox.ini, number.py, filesize.py'yi okuyarak doğruladım).\n\nAncak yeni dosya sağlam değil; en önemli sorunlar:\n\n- **Blocker:** `limit`, üst sınır aşıldığında (`value > high`) `high` yerine `low` döndürüyor — `limit(100, 0, 10)` sonucu `0` olur. Tek satırlık düzeltme önerildi.\n- **Minor (2 adet):** Modül hiçbir yerden import edilmiyor, `__init__.py`'de export edilmiyor ve testi yok (ölü kod); ayrıca dosya projenin kendi lint/mypy kapılarını geçemiyor (zorunlu `from __future__ import annotations`, modül docstring'i ve `strict = true` mypy ile anotasyonlar).\n\nKontrol edemediklerim: Komut çalıştırma iznim olmadığından `.po` katalogları, testler, `number.py` ve `time.py` gibi \"diff buraya sığmadı\" listesindeki dosyaları eski sürümleriyle satır satır karşılaştıramadım — satır sayılarının birebir eşleşmesi ve rastgele yaptığım okumalar bunların da yalnızca satır sonu dönüşümü olduğunu destekliyor; ayrıca test/lint çalıştırıp sonucu doğrulayamadım (yalnızca okuma ortamı).",
+    "findings": [
+      {
+        "id": "f1",
+        "path": "src/humanize/bounds.py",
+        "line": 6,
+        "severity": "blocker",
+        "body": "`value > high` durumunda `low` döndürülüyor: `limit(100, 0, 10)` çağrısı `10` yerine `0` döndürür. Docstring'e göre değer `[low, high]` aralığına kırpılmalı; üst sınır aşıldığında `high` dönmeli.",
+        "text": "        return low",
+        "suggestion": "        return high"
+      },
+      {
+        "id": "f2",
+        "path": "src/humanize/bounds.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Depoda `humanize.bounds` için hiçbir referans yok: hiçbir modül import etmiyor, `humanize/__init__.py` içindeki `__all__` listesinde `limit` yer almıyor ve test de yok. Bu haliyle modül pakete ölü kod olarak girer ve içindeki hatalar (yukarıdaki dahil) testlerde asla görünmez. Genel API olması isteniyorsa `__init__.py`'ye eklenmeli; yoksa bu değişiklikten çıkarılmalı.",
+        "text": "def limit(value, low, high):"
+      },
+      {
+        "id": "f3",
+        "path": "src/humanize/bounds.py",
+        "line": 1,
+        "severity": "minor",
+        "body": "Dosya projenin zorunlu kontrollerini geçmez: pyproject.toml'daki `lint.isort.required-imports` her dosyada `from __future__ import annotations` ister, seçili ruff \"D\" kuralları modül docstring'i ister (D100) ve `tox -e mypy`, `mypy .` komutunu `strict = true` ile çalıştırdığından anotasyonsuz `def limit(...)` satırı `disallow_untyped_defs` hatası verir. `tox -e lint` ve mypy job'ları bu dosya nedeniyle düşer.",
+        "text": "def limit(value, low, high):",
+        "suggestion": "\"\"\"Limit values to a range.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:"
+      }
+    ],
+    "before": {
+      "src/humanize/bounds.py": "def limit(value, low, high):\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return low\n    return value\n"
+    },
+    "applied": {
+      "done": 2,
+      "skipped": []
+    },
+    "after": {
+      "src/humanize/bounds.py": "\"\"\"Limit values to a range.\"\"\"\n\nfrom __future__ import annotations\n\n\ndef limit(value: float, low: float, high: float) -> float:\n    \"\"\"Return value limited to the range [low, high].\"\"\"\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+    }
+  },
+  "seconds": 125.822
+}

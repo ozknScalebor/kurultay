@@ -1,0 +1,153 @@
+## Work – 16 steps (1:00) [done]
+0:00 MODEL works on glm-4.5-air (the best free model)
+0:00 MODEL Qwen Code 0.29.10 works on it
+0:18 EDIT editing tests/test_ring.cpp
+    --- a/tests/test_ring.cpp
+    +++ b/tests/test_ring.cpp
+    @@ -28,0 +28,7 @@
+    +  olcum::Ring<8> partial;
+    +  for (double v : {10.0, 20.0, 30.0}) partial.push(v);
+    +  eq(20.0, partial.average(), "a partially filled ring averages over its samples");
+    +  olcum::Filter f;
+    +  f.add(10.0);
+    +  f.add(20.0);
+    +  eq(20.0, f.add(30.0), "the screen average while the ring fills up");
+0:21 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring.exe && test_ring.exe`
+    Directory: D:\a\_temp\run-work\cpp-olcum\cpp-olcum
+    Output (stdout and stderr combined): ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    FAIL a partially filled ring averages over its samples: expected 20, got 7.5
+    FAIL the screen average while the ring fills up: expected 20, got 7.5
+    2 test(s) failed
+    Execution Error: (none)
+    Exit Code: 1
+    Signal: (none)
+    Process Group PGID: 10020
+    ! failed
+0:21 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring.exe && test_ring.exe [in D:\a\_temp\run-work\cpp-olcum\cpp-olcum] (Compile and run tests against unfixed code)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:22 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring.exe && test_ring.exe [in D:\a\_temp\run-work\cpp-olcum\cpp-olcum] (Compile and run tests against unfixed code)
+0:29 EDIT editing src/ring.hpp
+    --- a/src/ring.hpp
+    +++ b/src/ring.hpp
+    @@ -25,1 +25,1 @@
+    -    return sum / N;
+    +    return sum / count_;
+0:31 RUN running `g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring.exe && test_ring.exe`
+    Directory: D:\a\_temp\run-work\cpp-olcum\cpp-olcum
+    Output (stdout and stderr combined): ok   a full ring
+    ok   the oldest sample is pushed out
+    ok   the newest sample
+    ok   an empty ring
+    ok   a partially filled ring averages over its samples
+    ok   the screen average while the ring fills up
+    all tests passed
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 2436
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:31 WAIT the agent asks: The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring.exe && test_ring.exe [in D:\a\_temp\run-work\cpp-olcum\cpp-olcum] (Compile and run tests after the fix)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:32 CHANGE you answered: Allow
+    The agent wants to run: g++ -std=c++17 -Wall -Isrc tests/test_ring.cpp -o test_ring.exe && test_ring.exe [in D:\a\_temp\run-work\cpp-olcum\cpp-olcum] (Compile and run tests after the fix)
+0:35 RUN running `del test_ring.exe`
+    Directory: D:\a\_temp\run-work\cpp-olcum\cpp-olcum
+    Output (stdout and stderr combined): (empty)
+    Execution Error: (none)
+    Exit Code: 0
+    Signal: (none)
+    Process Group PGID: 604
+    
+    If this command created or rewrote a deliverable file (csv, html, sql, py, md, json, notebook, image, pdf, or an office document), call record_artifact for each one. workspacePath is relative to the current execution directory, and title is required. Do not call it for files already recorded by write_file, edit, or notebook_edit.
+0:35 WAIT the agent asks: The agent wants to run: del test_ring.exe [in D:\a\_temp\run-work\cpp-olcum\cpp-olcum] (Delete the helper test executable)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:36 CHANGE you answered: Allow
+    The agent wants to run: del test_ring.exe [in D:\a\_temp\run-work\cpp-olcum\cpp-olcum] (Delete the helper test executable)
+0:43 READ reading D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-startup-bug.md
+    ---
+    name: Açılışta düşük ortalama teşhisi (Ring::average)
+    description: Cihaz açılışının ilk saniyelerinde ekrandaki ortalamanın düşük görünmesinin teşhisi — Ring::average() toplamı kapasite N'e bölüyor; düzeltme önerildi ama uygulanmadı
+    type: project
+    category: common_pitfall
+    keywords:
+      - "Ring::average division bug"
+      - "açıldıktan sonra düşük ortalama"
+      - "kısmen dolu halka testi"
+      - "moving average ring buffer"
+      - "ring.hpp"
+    usage_scenarios:
+      - "Ring::average düzeltmesini uygulama"
+      - "Kısmen dolu halka testi ekleme"
+      - "Cihaz açılışındaki düşük değer şikâyeti"
+    ---
+    
+    2026-12-16'da kullanıcı bildirdi: cihaz açıldıktan sonraki ilk birkaç saniyede ekrandaki ortalama değer çok düşük görünüyor, sonra kendiliğinden düzeliyor. Yalnızca inceleme istendi, hiçbir kod değişikliği yapılmadı.
+    
+    Teşhis (src/ring.hpp; src/filter.hpp içindeki Filter bunu Ring<8> ile kullanıyor): `Ring::average()` toplamı yalnızca mevcut `count_` örnek üzerinden hesaplıyor ama sabit kapasiteye bölüyor (`return sum / N;`). Halka kısmen doluyken (0 < count_ < N) görünen ortalama count_/N oranında düşük çıkıyor (örn. ilk örnek 100,0 ise 12,5 görünür). 8 örnek birikince count_ == N olur ve değer doğru hale geli…
+    
+    **Why:** tests/test_ring.cpp yalnızca dolu halkayı ve boş halkanın özel durumunu (0,0 döner) deniyor; kısmen dolu durumu (0 < count_ < N) hiç test edilmediği için hata testlerden kaçıyor.
+    
+    **How to apply:** düzeltme istenirse `return sum / N;` satırını `return sum / count_;` yapın ve kısmen dolu halka için test ekleyin. 2026-12-16 itibarıyla hiçbir değişiklik uygulanmadı; bellek yalnızca düzeltme hâlâ uygulanmamışken geçerli.
+    
+0:52 EDIT editing D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-startup-bug.md
+    --- a/D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-startup-bug.md
+    +++ b/D:/a/kurultay/kurultay/.scenario-home/projects/cpp-olcum-c67db8755e/agents/qwen/qwen/projects/d--a--temp-run-work-cpp-olcum-cpp-olcum-c67db8755e81aef5/memory/project/ring-average-startup-bug.md
+    @@ -3,22 +3,22 @@
+    -description: Cihaz açılışının ilk saniyelerinde ekrandaki ortalamanın düşük görünmesinin teşhisi — Ring::average() toplamı kapasite N'e bölüyor; düzeltme önerildi ama uygulanmadı
+    -type: project
+    -category: common_pitfall
+    -keywords:
+    -  - "Ring::average division bug"
+    -  - "açıldıktan sonra düşük ortalama"
+    -  - "kısmen dolu halka testi"
+    -  - "moving average ring buffer"
+    -  - "ring.hpp"
+    -usage_scenarios:
+    -  - "Ring::average düzeltmesini uygulama"
+    -  - "Kısmen dolu halka testi ekleme"
+    -  - "Cihaz açılışındaki düşük değer şikâyeti"
+    ----
+    -
+    -2026-12-16'da kullanıcı bildirdi: cihaz açıldıktan sonraki ilk birkaç saniyede ekrandaki ortalama değer çok düşük görünüyor, sonra kendiliğinden düzeliyor. Yalnızca inceleme istendi, hiçbir kod değişikliği yapılmadı.
+    -
+    -Teşhis (src/ring.hpp; src/filter.hpp içindeki Filter bunu Ring<8> ile kullanıyor): `Ring::average()` toplamı yalnızca mevcut `count_` örnek üzerinden hesaplıyor ama sabit kapasiteye bölüyor (`return sum / N;`). Halka kısmen doluyken (0 < count_ < N) görünen ortalama count_/N oranında düşük çıkıyor (örn. ilk örnek 100,0 ise 12,5 görünür). 8 örnek birikince count_ == N olur ve değer doğru hale gel…
+    -
+    -**Why:** tests/test_ring.cpp yalnızca dolu halkayı ve boş halkanın özel durumunu (0,0 döner) deniyor; kısmen dolu durumu (0 < count_ < N) hiç test edilmediği için hata testlerden kaçıyor.
+    -
+    -**How to apply:** düzeltme istenirse `return sum / N;` satırını `return sum / count_;` yapın ve kısmen dolu halka için test ekleyin. 2026-12-16 itibarıyla hiçbir değişiklik uygulanmadı; bellek yalnızca düzeltme hâlâ uygulanmamışken geçerli.
+    +description: Cihaz açılışında ekrandaki ortalamanın düşük görünmesinin nedeni Ring::average() bölme hatasıydı; 2026-12-16'da düzeltildi ve testlerle doğrulandı
+    +type: project
+    +category: common_pitfall
+    +keywords:
+    +  - "Ring::average division bug"
+    +  - "açıldıktan sonra düşük ortalama"
+    +  - "kısmen dolu halka testi"
+    +  - "moving average ring buffer"
+    +  - "ring.hpp"
+    +usage_scenarios:
+    +  - "Ekrandaki ölçüm değeriyle ilgili yeni şikâyetler"
+    +  - "Yeni eklenen Ring/Filter davranışlarının test kapsamı"
+    +  - "Kısmen dolu halka kenar durumları"
+    +---
+    +
+    +2026-12-16'da kullanıcı bildirdi: cihaz açıldıktan sonraki ilk birkaç saniyede ekrandaki ortalama çok düşük görünüyor, sonra kendiliğinden düzeliyor. Kullanıcının ölçüsü: açılıştan sonra 10, 20, 30 geldi, ekranda 20 beklenirken 7,5 göründü — bu tam olarak sum(60)/N(8) sonucuydu.
+    +
+    +Kök neden (src/ring.hpp): `Ring::average()` toplamı yalnızca mevcut `count_` örnek üzerinden hesaplıyor ama sabit kapasiteye bölüyordu (`return sum / N;`). Halka kısmen doluyken (0 < count_ < N) ortalama count_/N oranında düşük çıkıyordu; 8 örnek birikince kendiliğinden düzeliyordu. Aynı hata tests/test_ring.cpp'nin kör noktasıydı: kısmen dolu durum (0 < count_ < N) hiç test edilmediği için hata…
+    +
+    +**Why:** bölme işleminin paydası örnek sayısına değil kapasiteye sabitlenmişti; sadece dolu/boş uç durumları test edildiği için hata görünmezdi.
+    +
+    +**How to apply:** 2026-12-16'da `sum / count_` düzeltmesi uygulandı ve tests/test_ring.cpp'ye iki test eklendi ("a partially filled ring averages over its samples" ve "the screen average while the ring fills up" — 10,20,30 → 20). Düzeltmeden önce yeni testler tam olarak 7,5 hatasıyla başarısız oldu, düzeltmeden sonra 6/6 test geçti. Benzer bölme/kapansite karışımı hatalarında önce kısmen dolu du…
+1:00 CHANGE 2 files changed in your folder – Discard puts them back
+    src/ring.hpp +1/-1
+    tests/test_ring.cpp +7/-0
