@@ -23,7 +23,9 @@ const MAX_FILE = 4 * 1024 * 1024;
 const BULK = 200;
 /** the longest the reading of a record keeps the event loop to itself (ms) */
 export const SLICE_MS = 12;
-const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'gc.auto=0', ...(process.platform === 'win32' ? ['-c', 'core.fscache=true'] : [])];
+// core.untrackedCache: the folders that did not change are not read again for new files (each record looked
+// through the whole folder: seconds in a big project on Windows)
+const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'gc.auto=0', '-c', 'core.untrackedCache=true', ...(process.platform === 'win32' ? ['-c', 'core.fscache=true'] : [])];
 
 export interface SnapshotDiff {
   files: Array<{ path: string; status: 'added' | 'modified' | 'deleted' }>;

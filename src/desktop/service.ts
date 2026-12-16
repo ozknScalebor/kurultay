@@ -1851,14 +1851,21 @@ export class DesktopService extends EventEmitter {
       const first = !this.preparedProjects.has(key);
       // a project of an earlier version: its .kurultay folder moves to Kurultay's own folder once
       if (first) adoptLegacyState(root, stateDir);
-      if (first || Date.now() - (this.upstreamAt.get(key) ?? 0) >= (this.opts.upstreamEveryMs ?? 30 * 60_000)) {
+      // a Jira issue's conversation: its work tree was fetched, made on its branch and given its submodules by the
+      // Jira work just before – not again before its messages
+      if (!s.jira && (first || Date.now() - (this.upstreamAt.get(key) ?? 0) >= (this.opts.upstreamEveryMs ?? 30 * 60_000))) {
         await this.upToDate(s, live, cfg);
         this.upstreamAt.set(key, Date.now());
       }
-      if (first) await this.submodules(s, root, stateDir, live, true);
+      if (first && !s.jira) await this.submodules(s, root, stateDir, live, true);
       this.preparedProjects.add(key);
       // one turn at a time in a folder: each turn's changes (and what its Discard puts back) are its own
       releaseFolder = await this.takeFolder(key, log, ctl.signal);
+      // the folder is recorded once while the agent starts (the slow part: new and changed files go into the
+      // store); the record the turn counts from is taken again just before its message, and is quick then
+      const warm = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
+      if (!existsSync(join(stateDir, 'snapshot.git', 'HEAD'))) log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
+      const warming = warm.take().catch(() => undefined);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       await this.waitForModel(router, s, log, ctl.signal);
@@ -1930,9 +1937,9 @@ export class DesktopService extends EventEmitter {
       // the session's id in the name: two sessions' turns of the same second must not share a folder
       t.work = turnWorkDir(stateDir, s.id, t.id);
       mkdirSync(t.work, { recursive: true });
-      // the first record of a project reads all of it (a big one: a while) – said, so the wait is not silent
-      if (!existsSync(join(stateDir, 'snapshot.git', 'HEAD'))) log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
-      snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
+      // (the record that began while the agent started has done the work: this one only looks again)
+      await warming;
+      snap = warm;
       before = await snap.take().catch((e: unknown) => {
         log.step('warn', 'git is not available here – the turn\'s changes cannot be shown or discarded', [errorMessage(e)]);
         return undefined;

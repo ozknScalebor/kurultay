@@ -81,6 +81,7 @@ export const WHY = {
   permissions: 'Kurultay decides what the agent asks before it acts (Settings › Agents › Ask before; the Jira work never asks, a review only reads).',
   mcp: 'Kurultay gives the agent its MCP servers: its own and those of Settings › Agents › MCP servers.',
   acp: 'Kurultay runs the agent over ACP, in its own folder: this is part of how it is started.',
+  changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
 
 /** is the setting key locked for this agent (the key itself or one under a locked key)? */
@@ -190,6 +191,7 @@ export const opencode: AgentSpec = {
     ...['permission', 'tools'].map((key) => ({ key, why: WHY.permissions })),
     { key: 'mcp', why: WHY.mcp },
     { key: 'server', why: WHY.acp },
+    { key: 'snapshot', why: WHY.changes },
   ],
   prepare(ctx) {
     const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
@@ -198,6 +200,9 @@ export const opencode: AgentSpec = {
       $schema: 'https://opencode.ai/config.json',
       autoupdate: false,
       share: 'disabled',
+      // Kurultay records the folder before a turn and shows what changed: OpenCode's own record of it before every
+      // step (a git store of the whole project) took seconds a step in a big project, for nothing Kurultay uses
+      snapshot: false,
       enabled_providers: ['kurultay'],
       provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey }, models } },
       model: `kurultay/${autoOf(ctx).id}`,

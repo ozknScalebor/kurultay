@@ -34,7 +34,7 @@ describe('bundled agents', () => {
   });
 
   it('OpenCode: one provider (the gateway), the local key, auto and fast models with their windows, commands asked, no web fetch', () => {
-    const c = ctx({ settings: { provider: { kurultay: { options: { apiKey: 'REAL-SECRET' } } }, autoupdate: true, theme: 'tokyonight' } });
+    const c = ctx({ settings: { provider: { kurultay: { options: { apiKey: 'REAL-SECRET' } } }, autoupdate: true, snapshot: true, theme: 'tokyonight' } });
     const l = AGENTS.opencode.prepare(c);
     assert.equal(l.command, join('/opt/agent', AGENTS.opencode.bin()));
     assert.deepEqual(l.args, ['acp']);
@@ -47,6 +47,8 @@ describe('bundled agents', () => {
     assert.deepEqual(cfg.provider.kurultay.models.fast.limit, { context: 16384, output: 2048 });
     assert.equal(cfg.autoupdate, false, 'locked');
     assert.equal(cfg.share, 'disabled');
+    // Kurultay records the changes: OpenCode's own record before every step is off (it took seconds a step in a big project)
+    assert.equal(cfg.snapshot, false, 'locked');
     assert.equal(cfg.theme, 'tokyonight', 'other settings pass through');
     assert.deepEqual(cfg.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny', task: 'deny' });
     assert.equal(l.env.HTTPS_PROXY, 'http://127.0.0.1:9');

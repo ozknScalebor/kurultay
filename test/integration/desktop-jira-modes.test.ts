@@ -203,6 +203,8 @@ describe('Jira: Manual – a conversation with the person', () => {
       throw new Error(`${(e as Error).message}: ${JSON.stringify(await session(sid)).slice(0, 3000)}`);
     });
     assert.match(s0.turns[0].text, /^ABC-14: Add a title case helper/);
+    // the Jira work fetched the repository and made the work tree just before: the conversation does not fetch again
+    assert.ok(!(s0.turns[0].log.stages.flatMap((x) => x.lines).some((l) => /git: fetching|submodule/i.test(l.what))), JSON.stringify(s0.turns[0].log.stages.flatMap((x) => x.lines.map((l) => l.what))));
     assert.match(s0.turns[0].text, /Note added by the user in Kurultay[^\n]*\nKeep it short/);
     assert.ok(!/Nobody is watching/.test(prompts.join('\n')), 'a person is watching');
     assert.equal(s0.ask!.questions[0].question.includes('Should titleCase keep the small words lower case?'), true);

@@ -45,13 +45,15 @@ describe('Agent Core', () => {
     assert.match(f('opencode', 'autoupdate').locked!, /fixed version/);
     assert.match(f('opencode', 'permission').locked!, /Ask before/);
     assert.match(f('opencode', 'mcp').locked!, /MCP servers/);
+    // Kurultay records the changes itself: OpenCode's own record before every step is off
+    assert.match(f('opencode', 'snapshot').locked!, /records what the agent changes itself/);
     assert.equal(f('opencode', 'compaction.auto').locked, undefined);
     assert.match(f('qwen', 'privacy.usageStatisticsEnabled').locked!, /telemetry/);
     assert.match(f('qwen', 'tools.approvalMode').locked!, /Ask before/);
   });
 
   it('the screen\'s values: kept by key, checked by type; locked and unknown ones refused by name; empty takes the setting out', () => {
-    const r = applyCore('opencode', { snapshot: false }, { 'compaction.auto': 'false', 'tool_output.max_lines': '500', logLevel: 'WARN', instructions: 'a.md\n\nb.md', provider: '{}', nope: 1, snapshot: null, 'compaction.reserved': 'lots' });
+    const r = applyCore('opencode', { 'compaction.prune': false }, { 'compaction.auto': 'false', 'tool_output.max_lines': '500', logLevel: 'WARN', instructions: 'a.md\n\nb.md', provider: '{}', nope: 1, 'compaction.prune': null, 'compaction.reserved': 'lots' });
     assert.deepEqual(r.values, { 'compaction.auto': false, 'tool_output.max_lines': 500, logLevel: 'WARN', instructions: ['a.md', 'b.md'] });
     assert.equal(r.problems.length, 3);
     assert.match(r.problems.join('\n'), /provider: Kurultay connects the agent to its own local gateway/);
