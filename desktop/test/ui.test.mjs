@@ -1966,7 +1966,8 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.locator('.issuemid .conv').waitFor();
   assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
   assert.equal(await w.locator('.goalbox').isVisible(), false);
-  await w.getByLabel('Message').waitFor();
+  // the box to write in (named "Your answer" once the agent asks – on a slow machine that may come first)
+  await w.locator('.issuemid .conv textarea[aria-label="Message"], .issuemid .conv textarea[aria-label="Your answer"]').first().waitFor();
   const box = w.getByRole('group', { name: 'The agent asks' });
   await box.waitFor({ timeout: 60_000 });
   assert.match(await w.locator('.turn').first().textContent(), /ABC-11: Manual issue/);
