@@ -514,8 +514,8 @@ describe('desktop service: no new work while the models are tested', () => {
         return v.running || !v.turns.length ? undefined : v;
       }, 60_000, 'the end of the turn');
       const steps = s.turns[0].log.stages.flatMap((st) => [...(st.steps ?? []), ...(st.lines ?? [])]).map((x) => x.what);
-      const line = steps.find((w) => /^no model is free now/.test(w));
-      assert.match(line ?? steps.join(' | '), /^no model is free now – works on flaky once its pause ends \(\d+ s\)$/);
+      const line = steps.find((w) => /^no model can take it now/.test(w));
+      assert.match(line ?? steps.join(' | '), /^no model can take it now – works on flaky once its pause ends \(\d+ s\)$/);
       assert.ok(!steps.some((w) => /undefined/.test(w)), steps.join(' | '));
       assert.equal(s.turns[0].result?.status, 'answered', 'the gateway waited for the pause to end');
       assert.equal(s.turns[0].result?.error, undefined);

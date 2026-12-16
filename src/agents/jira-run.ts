@@ -91,7 +91,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
   const cancel = () => { if (h && sid) h.rt.cancel(sid); };
   o.signal.addEventListener('abort', cancel, { once: true });
   try {
-    h = await o.host.run(o.agent, o.label, { cwd: o.root, purpose: 'jira', label: o.label, unattendedRoot: o.root, ownsReserved: true, mcpServers: o.mcpServers });
+    h = await o.host.run(o.agent, o.label, { cwd: o.root, purpose: 'jira', label: o.label, unattendedRoot: o.root, mcpServers: o.mcpServers });
     o.host.pin(h, o.model.key);
     o.host.active(h, true);
     const title = h.rt.spec.title;

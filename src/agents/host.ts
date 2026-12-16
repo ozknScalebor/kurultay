@@ -44,8 +44,6 @@ export interface RunOptions {
   unattendedRoot?: string;
   askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>;
   permissions?: PermissionPolicy;
-  /** the run the reserved models are kept for (the Jira work) */
-  ownsReserved?: boolean;
   /** tools of Kurultay's own MCP server for this run (a review's findings): never asked about */
   tools?: KurultayTool[];
   /** the user's own MCP servers (Settings › Agents), given to the agent next to Kurultay's */
@@ -215,7 +213,7 @@ export class AgentHost {
   private async start(agent: AgentId, o: RunOptions): Promise<RunHandle> {
     const g = await this.gw();
     const spec = this.spec(agent);
-    const key = g.issueKey({ purpose: o.purpose, label: o.label, ownsReserved: o.ownsReserved, ...(o.tools?.length ? { tools: o.tools } : {}) });
+    const key = g.issueKey({ purpose: o.purpose, label: o.label, ...(o.tools?.length ? { tools: o.tools } : {}) });
     const mcp = [...(o.tools?.length ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
     const rt = new AgentRuntime({
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
@@ -278,13 +276,13 @@ export class AgentHost {
     this.gateway?.pin(h.key, model);
   }
 
-  /** a run starts or ends its work: while it works, its model is not given to another run */
+  /** a run starts or ends its work: while it works, it is shown on its model (works share models) */
   active(h: RunHandle, on: boolean): void {
     this.gateway?.setActive(h.key, on);
   }
 
-  /** the models working runs hold now (router key → the run's label); `except`: not this run's own */
-  held(except?: RunHandle): Map<string, string> {
+  /** the models working runs use now (router key → the labels of the runs on it); `except`: not this run's own */
+  held(except?: RunHandle): Map<string, string[]> {
     return this.gateway?.held(except?.key) ?? new Map();
   }
 

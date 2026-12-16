@@ -96,7 +96,7 @@ export function reviewSuite(kind: HostKind): void {
     gl.commit('feat/header', { 'src/total.h': FILES['src/total.h'] + 'int count(const std::vector<int>& v);\n' }, 'Declare count');
     gl.open({ iid: 3, title: 'Declare count', author: 'ayse', branch: 'feat/header', assignees: ['ozkan'], draft: true });
 
-    // a second model for two reviews at once (one model works for one work at a time)
+    // a second model (a backup when one stops answering)
     mock = await startMockServer(['reviewer', 'reviewer-two'].map((id) => ({
       id,
       quality: 'good' as const,
@@ -494,7 +494,7 @@ export function reviewSuite(kind: HostKind): void {
     assert.equal(posts().length, before);
   });
 
-  it('two reviews of one repository at once share its clone without stepping on each other – each on a model of its own; a review started by hand that the queue reaches is published when done', async () => {
+  it('two reviews of one repository at once share its clone without stepping on each other – both on the best model; a review started by hand that the queue reaches is published when done', async () => {
     const svc = service();
     await setup(svc, gl.token, ['reviewer', 'reviewer-two']);
     await list(svc);
@@ -527,7 +527,7 @@ export function reviewSuite(kind: HostKind): void {
     const three = (await ended(svc, id(3))).review!;
     assert.deepEqual([two.error, two.status, two.mode, two.findings.map((f) => [f.path, f.state])], [undefined, 'draft', 'manual', [['README.md', 'draft']]]);
     assert.deepEqual([three.error, three.status, three.mode, three.findings.map((f) => [f.path, f.state])], [undefined, 'published', 'queue', [['src/total.h', 'published']]]);
-    assert.deepEqual([two.model, three.model].sort(), ['reviewer', 'reviewer-two'], 'never the same model at once');
+    assert.deepEqual([two.model, three.model], ['reviewer', 'reviewer'], 'both on the best model at once: works share a model');
     assert.deepEqual(posts().slice(before).map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']], 'only the one of the queue was sent');
     const after = await until(async () => {
       const v = (await svc.call('jira.queue')) as Queue;

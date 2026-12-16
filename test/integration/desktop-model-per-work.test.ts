@@ -6,14 +6,14 @@ import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 
 /**
- * One model, one work: two works at once (two sessions with the same agent, a session and a
- * review…) never share a model; a model chosen for a session that another work runs on is used
- * once it is free; the model list says which work a model runs for.
+ * Works share models: two works at once (two sessions with the same agent, a session and a
+ * review, a session and the Jira work) may run on the same model at the same time – none waits
+ * for another; the model list says which works a model runs for, as information only.
  */
 
 const steps = (log: WorkLogSnapshot) => log.stages.flatMap((s) => s.lines);
 
-describe('desktop: one model for one work at a time', () => {
+describe('desktop: works share a model', () => {
   let kit: DesktopAgentKit;
   let svc: DesktopService;
   before(async () => {
@@ -22,7 +22,7 @@ describe('desktop: one model for one work at a time', () => {
   });
   after(async () => kit?.close());
 
-  it('two sessions with the same agent at once work on two models; the second one says which work the first model runs for', async () => {
+  it('two sessions with the same agent at once work on the same model side by side; the list tells both on it', async () => {
     const served = new Map<string, Set<string>>();
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
@@ -37,22 +37,26 @@ describe('desktop: one model for one work at a time', () => {
     const b = kit.project({ 'b.txt': 'b\n' });
     const { id: one } = (await svc.call('sessions.start', { project: a, text: 'The first work' })) as { id: string };
     await until(async () => served.get('first'), 60_000, 'the first session asks its model');
-    const models = (await svc.call('models.list')) as { models: Array<{ name: string; works?: string }> };
     const first = [...served.get('first')!][0];
-    assert.deepEqual(models.models.filter((m) => m.works).map((m) => [m.name, m.works]), [[first, 'the session "The first work"']], 'the list says which work holds the model');
     const { id: two } = (await svc.call('sessions.start', { project: b, text: 'The second work' })) as { id: string };
+    // the second ends while the first still waits for its answer: on the same model, not after it
     const s2 = await kit.ended(svc, two);
     assert.equal(s2.turns[0].answer, 'second done');
-    assert.deepEqual([...served.get('second')!], [first === 'm1' ? 'm2' : 'm1'], 'the second session never asked the first one\'s model');
+    assert.deepEqual([...served.get('second')!], [first], 'the second session worked on the first one\'s model');
+    assert.ok(!steps(s2.turns[0].log).some((l) => /free model/.test(l.what)), 'it did not wait for a free model');
+    assert.match(steps(s2.turns[0].log).find((l) => l.k === 'model')?.logs.join(' ') ?? '', new RegExp(`${first} also works for the session "The first work" – works share a model`));
+    const models = (await svc.call('models.list')) as { models: Array<{ name: string; works?: string[] }> };
+    assert.deepEqual(models.models.filter((m) => m.works).map((m) => [m.name, m.works]), [[first, ['the session "The first work"']]], 'the list says which works run on the model');
+    assert.equal((await svc.call('sessions.get', { id: one }) as { running: boolean }).running, true, 'the first still works');
     release();
     const s1 = await kit.ended(svc, one);
     assert.equal(s1.turns[0].answer, 'first done');
     assert.deepEqual([...served.get('first')!], [first]);
-    const free = (await svc.call('models.list')) as { models: Array<{ works?: string }> };
-    assert.ok(free.models.every((m) => !m.works), 'both works ended: no model is held');
+    const free = (await svc.call('models.list')) as { models: Array<{ works?: string[] }> };
+    assert.ok(free.models.every((m) => !m.works), 'both works ended: no model is told busy');
   });
 
-  it('a model chosen for a session that another work runs on: the session says so and works on a free one until it is free', async () => {
+  it('a model chosen for a session that another work runs on: it works on it at once, and says who else does', async () => {
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
     const served = new Map<string, string[]>();
@@ -69,9 +73,10 @@ describe('desktop: one model for one work at a time', () => {
     const { id: chosen } = (await svc.call('sessions.start', { project: b, text: 'Use my model', model: taken })) as { id: string };
     const s = await kit.ended(svc, chosen);
     assert.equal(s.turns[0].answer, 'chosen done');
-    assert.ok(served.get('chosen')!.every((m) => m !== taken), `never on the busy one: ${served.get('chosen')}`);
+    assert.ok(served.get('chosen')!.every((m) => m === taken), `only on the chosen one: ${served.get('chosen')}`);
     const line = steps(s.turns[0].log).find((l) => l.k === 'model');
-    assert.match(line?.what ?? '', new RegExp(`^${taken} \\(your choice\\) works for the session "Keep busy" now – m\\d until it is free$`));
+    assert.equal(line?.what, `works on ${taken} (your choice)`);
+    assert.deepEqual(line?.logs, [`${taken} also works for the session "Keep busy" – works share a model`]);
     release();
     await kit.ended(svc, busy);
   });

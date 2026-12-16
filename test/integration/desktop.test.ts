@@ -807,40 +807,40 @@ describe('desktop service: the Jira work keeps its model', () => {
     }
   });
 
-  it('never gives a project session the model the Jira work runs on: the same agent may work, not on the same model', async () => {
+  it('gives a project session the model the Jira work runs on: works share a model, the session does not wait', async () => {
     // what the models can do, as the app's quick test found (the test before left other rows)
     await svc.call('test.models', { kind: 'quick' });
     hold('mock-coder-strong');
     try {
+      // the Jira work's model is still told (status and the picker), only as information
       const st = (await svc.call('status.get')) as { jiraModel: string; jiraKey: string; models: Array<{ name: string; jira?: string }> };
       assert.deepEqual([st.jiraModel, st.jiraKey], ['mock-coder-strong', 'ABC-1']);
       assert.equal(st.models.find((m) => m.name === 'mock-coder-strong')?.jira, 'ABC-1');
       const list = (await svc.call('models.list')) as { models: Array<{ name: string; jira?: string }> };
       assert.equal(list.models.find((m) => m.name === 'mock-coder-strong')?.jira, 'ABC-1');
-      await assert.rejects(() => svc.call('sessions.start', { project, text: 'x', model: 'mock-coder-strong' }), /works for Jira ABC-1 now – pick another model, or Auto/);
-      // Auto: the other model cannot work with an agent (no native tool calls) – the session waits for the Jira model
-      const waiting = new DesktopService({ reservedPollMs: 20 });
-      (waiting as unknown as Internal).jira = (svc as unknown as Internal).jira;
-      const r = (await waiting.call('sessions.start', { project, text: 'Where is clamp?', mode: 'question' })) as { id: string };
-      await assert.rejects(() => waiting.call('sessions.setModel', { id: r.id, model: 'mock-coder-strong' }), /works for Jira/);
-      const get = () => waiting.call('sessions.get', { id: r.id }) as Promise<SessionData & { running: boolean; turns: Array<SessionData['turns'][number] & { log: WorkLogSnapshot }> }>;
-      await until(async () => stage((await get()).turns[0].log, 'project').lines.some((l) => l.k === 'wait' && /waiting for a free model – mock-coder-strong works for Jira ABC-1/.test(l.what)), 30_000, 'the wait');
-      assert.equal((await get()).running, true);
-      (waiting as unknown as Internal).jira = undefined;
-      const done = await until(async () => {
-        const x = await get();
-        return !x.running ? x : undefined;
-      }, 60_000, 'the answer after the wait');
-      assert.ok(stage(done.turns[0].log, 'project').lines.some((l) => l.logs.includes('a model is free again')));
-      assert.equal(done.turns[0].model, 'mock-coder-strong');
+      // chosen for a session while the Jira work runs on it: allowed, and the session works on it at once
+      const other = new DesktopService();
+      (other as unknown as Internal).jira = (svc as unknown as Internal).jira;
+      const chosen = (await other.call('sessions.start', { project, text: 'Where is clamp?', mode: 'question', model: 'mock-coder-strong' })) as { id: string };
+      const get = (id: string) => other.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; turns: Array<SessionData['turns'][number] & { log: WorkLogSnapshot }> }>;
+      const done1 = await until(async () => { const x = await get(chosen.id); return !x.running ? x : undefined; }, 60_000, 'the answer on the Jira model');
+      assert.equal(done1.turns[0].model, 'mock-coder-strong');
+      const lines1 = stage(done1.turns[0].log, 'project').lines;
+      assert.ok(!lines1.some((l) => l.k === 'wait'), lines1.map((l) => l.what).join(' | '));
+      assert.ok(lines1.some((l) => l.k === 'model' && l.what === 'works on mock-coder-strong (your choice)'), lines1.map((l) => l.what).join(' | '));
+      // Auto: the only model an agent can use is the Jira work's – the session takes it, no wait
+      const auto = (await other.call('sessions.start', { project, text: 'Where is clamp?', mode: 'question' })) as { id: string };
+      await other.call('sessions.setModel', { id: auto.id, model: 'mock-coder-strong' });
+      await other.call('sessions.setModel', { id: auto.id, model: '' });
+      const done2 = await until(async () => { const x = await get(auto.id); return !x.running ? x : undefined; }, 60_000, 'the Auto answer');
+      assert.equal(done2.turns[0].model, 'mock-coder-strong');
+      assert.ok(!stage(done2.turns[0].log, 'project').lines.some((l) => l.k === 'wait'));
       // a model chosen that an agent cannot use: said, and the work goes on with one that can
-      const { id } = (await waiting.call('sessions.start', { project, text: 'Where is clamp?', model: 'mock-coder-weak' })) as { id: string };
-      const weak = await until(async () => {
-        const x = (await waiting.call('sessions.get', { id })) as SessionData & { running: boolean; turns: Array<SessionData['turns'][number] & { log: WorkLogSnapshot }> };
-        return !x.running ? x : undefined;
-      }, 60_000, 'the answer');
+      const { id } = (await other.call('sessions.start', { project, text: 'Where is clamp?', model: 'mock-coder-weak' })) as { id: string };
+      const weak = await until(async () => { const x = await get(id); return !x.running ? x : undefined; }, 60_000, 'the answer');
       assert.ok(weak.turns[0].log.stages[0].lines.some((l) => l.k === 'model' && l.what === 'mock-coder-weak (your choice) cannot work with an agent – it does not call tools natively; mock-coder-strong works on it'), weak.turns[0].log.stages[0].lines.map((l) => l.what).join(' | '));
-      await waiting.dispose();
+      (other as unknown as Internal).jira = undefined;
+      await other.dispose();
     } finally {
       hold(undefined);
     }

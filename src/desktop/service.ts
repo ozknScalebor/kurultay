@@ -185,7 +185,7 @@ export interface SessionData {
   ask?: { questions: AskQuestion[] };
   /** a git server asks for credentials before the branch is compared with it */
   credentials?: { kind: 'https' | 'ssh'; host: string; remote: string; user?: string; retry: boolean };
-  /** the model chosen for this session (a model name); none: the best free model */
+  /** the model chosen for this session (a model name); none: the best model */
   model?: string;
   /** the bundled agent this session works with, and its own session (it keeps the conversation); what that session was told: the instructions (a hash) and the skills given in full */
   agent?: { id: AgentId; sessionId?: string; guide?: string; skills?: string[] };
@@ -259,8 +259,6 @@ export interface DesktopOptions {
   quietMs?: number;
   /** discovery timeout of a run without a capability profile (default 20 s) */
   discoverTimeoutMs?: number;
-  /** how often a session waiting for a free model looks again (default 2 s; tests) */
-  reservedPollMs?: number;
   /** how long a project's comparison with its remote holds before a message checks again (default 30 min) */
   upstreamEveryMs?: number;
   /** the exe updates replace (default: the portable exe, PORTABLE_EXECUTABLE_FILE); null = none */
@@ -270,7 +268,6 @@ export interface DesktopOptions {
 }
 
 const short = (m: string) => m.split('@')[0];
-const NO_MODELS: ReadonlySet<string> = new Set();
 // one layout with the console and the command line, all in ~/.kurultay:
 //   sessions/        the app's sessions (conversations with their work logs)
 //   jira-logs/       the work log of every Jira issue (next to jira.log, jira-state.json, jira-progress/)
@@ -1225,7 +1222,6 @@ export class DesktopService extends EventEmitter {
 
   private startSession(project: string, text: string, mode: Turn['mode'], model = '', agent = '') {
     if (!text.trim()) throw new Error('write what to do');
-    this.checkChoice(model);
     const use = agent ? this.agentOf(agent) : undefined;
     const root = resolve(project);
     if (!project || !existsSync(root)) throw new Error('open a project folder first');
@@ -1283,10 +1279,9 @@ export class DesktopService extends EventEmitter {
     return { agent: next };
   }
 
-  /** The model of a session: a model name, or '' for the best free model (used from the next turn on). */
+  /** The model of a session: a model name, or '' for the best model (used from the next turn on). */
   private setModel(id: string, model: string) {
     const s = this.get(id);
-    this.checkChoice(model);
     if (model) s.model = model;
     else delete s.model;
     this.save(s);
@@ -1294,14 +1289,7 @@ export class DesktopService extends EventEmitter {
     return { model: s.model ?? '' };
   }
 
-  /** A model the Jira work uses cannot be chosen for a project (the Jira work comes first). */
-  private checkChoice(model: string): void {
-    if (!model) return;
-    const jm = this.jiraModel();
-    if (jm && model === jm) throw new Error(`${model} works for Jira ${this.jira?.key ?? ''} now – pick another model, or Auto`.replace('  ', ' '));
-  }
-
-  // ---------- models: who uses which, and which one the Jira work keeps ----------
+  // ---------- models: who uses which (the Jira work's too – works share models) ----------
 
   /** Count the model requests of one owner (a session, the Jira work, a test) for the usage bars. */
   private track(owner: string, label: string | (() => string), kind: 'jira' | 'session' | 'test'): (e: KEvent) => void {
@@ -1426,13 +1414,6 @@ export class DesktopService extends EventEmitter {
     return model;
   }
 
-  /** The models of a project's router the Jira work keeps for itself (matched by model name). */
-  private reservedIn(router: Router): ReadonlySet<string> {
-    const jm = this.jiraModel();
-    if (!jm) return NO_MODELS;
-    return new Set(router.list().filter((h) => h.caps.model === jm).map((h) => h.caps.key));
-  }
-
   /** Models for the picker of a session: performance, usage, and which one the Jira work keeps. */
   private modelList() {
     let cfg: KurultayConfig;
@@ -1444,14 +1425,14 @@ export class DesktopService extends EventEmitter {
     const rows = this.profileRows();
     const quick = this.checks().models;
     const jm = this.jiraModel();
-    const held = this.host?.held() ?? new Map<string, string>();
+    const held = this.host?.held() ?? new Map<string, string[]>();
     const models = cfg.endpoints
       .filter((e) => !e.disabled && !e.rolesOnly)
       .flatMap((e) => (e.models ?? []).map((m) => `${m}@${e.name}`))
       .map((key) => {
         const r = currentRow(key, rows, quick);
         const name = short(key);
-        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: this.workName(held.get(key)!) } : {}) };
+        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: held.get(key)!.map((w) => this.workName(w)) } : {}) };
       });
     return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel() };
   }
@@ -1687,7 +1668,6 @@ export class DesktopService extends EventEmitter {
     bus.on('event', this.track('git:message', 'Commit message', 'session'));
     try {
       const app = await createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
-      app.router.reserved = () => this.reservedIn(app.router);
       const r = await app.router.chat(
         {
           messages: [{ role: 'user', content: `Write the git commit message for this staged change, in the Conventional Commits form: a header "type: summary" (type one of feat, fix, refactor, perf, docs, test, build, ci, style, chore; summary in English, imperative, at most 72 characters, no scope), then – only when it helps – a blank line and a short body. Answer with the message only.\n\nFiles: ${files.join(', ')}\n\n${diff}` }],
@@ -2363,9 +2343,7 @@ export class DesktopService extends EventEmitter {
 
   private async openProject(root: string, bus: EventBus, s?: SessionData): Promise<App> {
     const app = await createApp({ root, bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000 });
-    app.router.reserved = () => this.reservedIn(app.router);
     app.router.pinned = s?.model;
-    if (this.opts.reservedPollMs) app.router.reservedPollMs = this.opts.reservedPollMs;
     this.pauseSilent(app.router);
     return app;
   }
@@ -2380,34 +2358,29 @@ export class DesktopService extends EventEmitter {
     }
   }
 
-  /** Say which model the work runs on; with every model kept by the Jira work, wait for one. */
-  private async waitForModel(router: Router, s: SessionData, log: WorkLog, signal: AbortSignal): Promise<void> {
-    // a model another work runs on now (a session, a review, the Jira work) is not this one's: one model, one work
-    const held = () => this.host?.held() ?? new Map<string, string>();
-    const free = () => { const busy = held(); return router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && !busy.has(h.caps.key)); };
-    if (!free().length && (router.reserved().size || held().size)) {
-      const busy = [...held()].map(([k, by]) => `${short(k)} works for ${this.workName(by)}`);
-      const why = router.reserved().size ? `${this.jiraModel()} works for Jira ${this.jira?.key ?? ''}`.trim() : busy.join(', ');
-      const step = log.step('wait', `waiting for a free model – ${why}`, [router.reserved().size ? 'The Jira work comes first; this session starts when it is done or moves to another model.' : 'One model works for one work at a time: this session starts when one of them is free.', ...(router.reserved().size ? busy : [])], { stage: 'project' });
-      while (!free().length) await sleep(this.opts.reservedPollMs ?? 2000, signal);
-      log.add(step, ['a model is free again']);
-    }
-    // every model that fits is paused (one stopped answering a moment ago): the first back, and when
+  /**
+   * Say which model the work runs on. Works share models: the Jira work (Auto or Manual), sessions and reviews may all
+   * run on one model at once, so a session never waits for another work.
+   */
+  private async waitForModel(router: Router, s: SessionData, log: WorkLog, _signal: AbortSignal): Promise<void> {
     const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
+    const ready = router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+    // every model that fits is paused (one stopped answering a moment ago): the first back, and when
     const next = router.list().filter((h) => fits(h) && h.health.circuitOpenUntil > Date.now()).sort((a, b) => a.health.circuitOpenUntil - b.health.circuitOpenUntil)[0];
-    const best = free()[0]?.caps.model ?? (next ? `${next.caps.model} once its pause ends (${Math.ceil((next.health.circuitOpenUntil - Date.now()) / 1000)} s)` : 'no model');
-    const jm = this.jiraModel();
-    const jira = jm ? `${jm} works for Jira ${this.jira?.key ?? ''}`.trim() : '';
+    const best = ready[0]?.caps.model ?? (next ? `${next.caps.model} once its pause ends (${Math.ceil((next.health.circuitOpenUntil - Date.now()) / 1000)} s)` : 'no model');
+    // the other works on the model, told only (they do not keep it from this one)
+    const held = this.host?.held() ?? new Map<string, string[]>();
+    const also = (model: string | undefined): string[] => {
+      const by = [...held].filter(([k]) => router.get(k)?.caps.model === model).flatMap(([, w]) => w.map((x) => this.workName(x)));
+      return by.length ? [`${model} also works for ${by.join(', ')} – works share a model`] : [];
+    };
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
     const unfit = chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
-    const takenBy = chosen ? held().get(chosen.caps.key) : undefined;
-    if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, jira ? [jira] : [], { stage: 'project' });
-    else if (takenBy) log.step('model', `${s.model} (your choice) works for ${this.workName(takenBy)} now – ${best} until it is free`, jira ? [jira] : [], { stage: 'project' });
-    else if (s.model && s.model === jm) log.step('model', `${s.model} (your choice) works for Jira now – ${best} until it is free`, [jira], { stage: 'project' });
-    else if (s.model) log.step('model', `works on ${s.model} (your choice)`, jira ? [jira] : [], { stage: 'project' });
-    else if (!free().length) log.step('model', `no model is free now – works on ${best}`, jira ? [jira] : [], { stage: 'project' });
-    else log.step('model', `works on ${best} (the best free model)`, jira ? [jira] : [], { stage: 'project' });
+    if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, also(ready[0]?.caps.model), { stage: 'project' });
+    else if (s.model) log.step('model', `works on ${s.model} (your choice)`, also(s.model), { stage: 'project' });
+    else if (!ready.length) log.step('model', `no model can take it now – works on ${best}`, [], { stage: 'project' });
+    else log.step('model', `works on ${best} (the best model)`, also(best), { stage: 'project' });
   }
 
   /** a work by the label of its run: a session's title, a review, a Jira issue */
@@ -2516,8 +2489,6 @@ export class DesktopService extends EventEmitter {
       return { ...c, ...(r.nativeTools !== undefined ? { nativeTools: r.nativeTools } : {}), ...(r.contextWindow ? { contextWindow: r.contextWindow } : {}), ...(r.tokensPerSec ? { tokensPerSec: r.tokensPerSec, ttftMs: r.ttftMs ?? 0 } : {}) };
     });
     router.register([...profile, ...fresh]);
-    router.reserved = () => this.reservedIn(router);
-    if (this.opts.reservedPollMs) router.reservedPollMs = this.opts.reservedPollMs;
     this.pauseSilent(router);
     this.routerCache = { at: Date.now(), router, sig };
     return router;
@@ -3166,7 +3137,7 @@ export class DesktopService extends EventEmitter {
     let steps = 0;
     try {
       h = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools: [reviewTool(r.onComment, counted)], mcpServers: this.userMcp() });
-      // the model chosen for this review goes first (the others stay as backups); none: the best free one
+      // the model chosen for this review goes first (the others stay as backups); none: the best one
       host.pin(h, r.model ? this.modelKey(this.agentRouter(), r.model) : undefined);
       host.active(h, true);
       r.signal.throwIfAborted();
@@ -3276,7 +3247,6 @@ export class DesktopService extends EventEmitter {
         const bus = new EventBus();
         bus.on('event', this.track(`ask:${t.id}`, `Ask: ${t.title}`, 'session'));
         const app = await createApp({ root: join(askDir(), 'work'), bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
-        app.router.reserved = () => this.reservedIn(app.router);
         app.router.pinned = t.model;
         this.pauseSilent(app.router);
         const history = t.turns.slice(0, -1).filter((x) => x.a).slice(-6).flatMap((x) => [{ role: 'user' as const, content: x.q }, { role: 'assistant' as const, content: x.a! }]);

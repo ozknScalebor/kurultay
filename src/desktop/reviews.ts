@@ -73,7 +73,7 @@ export interface ReviewState {
   agent?: string;
   /** the agent chosen for this one review (none: the one of Settings › Agents) */
   use?: AgentId;
-  /** the model chosen for this review (a model name); none: the best free one */
+  /** the model chosen for this review (a model name); none: the best one */
   useModel?: string;
   steps?: number;
   languages: ChangeLanguage[];

@@ -408,13 +408,6 @@ export class WorkLog {
         this.step('fail', (e.message ?? '').split('\n')[0]);
         break;
       case 'log.info':
-        // every allowed model works for the Jira issue: one waiting step, not one per look
-        if (e.source === 'router' && /^waiting for a free model/.test(e.message ?? '')) {
-          const s = this.current ? this.stage(this.current) : undefined;
-          const last = s?.lines[s.lines.length - 1];
-          if (last?.k !== 'wait' || last.what !== e.message) this.step('wait', e.message ?? '', ['The Jira work comes first; this work goes on when a model is free.']);
-          break;
-        }
         if (e.source === 'verify' && typeof d.source === 'string') {
           this.step('run', `build/test commands from ${d.source}`, [d.build ? `build: ${String(d.build)}` : '', d.test ? `test: ${String(d.test)}` : ''].filter(Boolean), { stage: 'project' });
         }
