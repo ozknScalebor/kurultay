@@ -1,0 +1,16 @@
+## Prepare – fetch · work tree · submodules (0:09) [done]
+0:05 WAIT still working
+0:09 GIT repo: file:///D:/a/_temp/run-work/JM3-git-manual-remote.git
+0:09 GIT branch: kurultay/KUR-3 → main (new)
+0:09 CHANGE request: Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:
+
+## Project – skills · rules (0:00) [done]
+0:09 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\_D__a__temp_run-work_JM3-git-manual-remote
+
+## Agent (1:48) [done]
+0:09 AGENT you work on it with the agent in the conversation – Create merge request hands it on
+0:40 WAIT still working
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+1:57 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1
