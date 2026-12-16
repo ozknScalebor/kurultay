@@ -44,6 +44,22 @@ export function longPaths(platform: NodeJS.Platform = process.platform): string[
   return platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
 }
 
+const SCHANNEL = ['-c', 'http.sslBackend=schannel'];
+const CERT_TROUBLE = /SSL certificate problem|unable to get local issuer certificate|self[- ]signed certificate|certificate verify failed|server certificate verification failed|SSL peer certificate or SSH remote key was not OK/i;
+
+/**
+ * A git command that failed on the server's certificate while git used its own list (a backend the
+ * user chose: Git for Windows set up with OpenSSL writes http.sslBackend=openssl, so the Windows store –
+ * with the company's certificate – was not asked): the same command with the Windows store. Its
+ * arguments, or none when it is not that. From then on every git command of Kurultay uses the store.
+ */
+export function schannelRetry(args: string[], stderr: string, platform: NodeJS.Platform = process.platform): string[] | undefined {
+  if (platform !== 'win32' || process.env.KURULTAY_GIT_SCHANNEL === '0') return undefined;
+  if (!CERT_TROUBLE.test(stderr) || args.some((a) => /^http\.sslBackend=/i.test(a))) return undefined;
+  tlsArgs = Promise.resolve(SCHANNEL);
+  return [...SCHANNEL, ...args];
+}
+
 function gitConfigCode(args: string[]): Promise<number> {
   return new Promise((resolve) => {
     execFile('git', args, { timeout: 10_000 }, (err) => resolve(err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0));
@@ -76,15 +92,21 @@ export class GitRepo {
     const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
-    return new Promise((resolve, reject) => {
-      execFile('git', [...tls, ...longPaths(), ...pre, ...args], { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
-        if (this.signal?.aborted) return reject(this.signal.reason ?? err);
-        const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
-        const r = { code, stdout: String(stdout), stderr: redact(String(stderr), env) };
-        if (code && !opts.allowFail) reject(new GitError(`git ${args[0]} failed (${code}): ${r.stderr.trim().slice(0, 600)}`));
-        else resolve(r);
+    const run = (all: string[]) =>
+      new Promise<GitResult>((resolve, reject) => {
+        execFile('git', all, { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
+          if (this.signal?.aborted) return reject(this.signal.reason ?? err);
+          const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
+          resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), env) });
+        });
       });
-    });
+    const all = [...tls, ...longPaths(), ...pre, ...args];
+    let r = await run(all);
+    // the server's certificate refused by git's own list: once more with the Windows store
+    const again = r.code ? schannelRetry(all, r.stderr) : undefined;
+    if (again) r = await run(again);
+    if (r.code && !opts.allowFail) throw new GitError(`git ${args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
+    return r;
   }
 
   /** Clone once, then fetch; afterwards the work tree is the issue's branch as on the server, or the target branch for a new one. */

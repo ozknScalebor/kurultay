@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
-import { longPaths, windowsTls } from '../../src/integrations/gitlab.js';
+import { longPaths, windowsTls, schannelRetry } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
@@ -728,6 +728,13 @@ describe('desktop: checks', () => {
     assert.deepEqual(await windowsTls('linux'), []);
     assert.deepEqual(await windowsTls('win32', async () => 1), ['-c', 'http.sslBackend=schannel']);
     assert.deepEqual(await windowsTls('win32', async () => 0), []);
+    // a backend the user chose (Git for Windows with OpenSSL) refused the company's certificate: once more with the Windows store
+    const certFail = "fatal: unable to access 'https://dev.azure/Coll/_git/app/': SSL certificate problem: unable to get local issuer certificate";
+    assert.equal(schannelRetry(['fetch', 'origin'], certFail, 'linux'), undefined, 'only on Windows');
+    assert.equal(schannelRetry(['fetch', 'origin'], 'fatal: Could not resolve host: g', 'win32'), undefined, 'only a certificate trouble');
+    assert.equal(schannelRetry(['-c', 'http.sslBackend=schannel', 'fetch'], certFail, 'win32'), undefined, 'not when the store was asked already');
+    assert.deepEqual(schannelRetry(['fetch', 'origin'], certFail, 'win32'), ['-c', 'http.sslBackend=schannel', 'fetch', 'origin']);
+    assert.deepEqual(await windowsTls('win32', async () => 0), [], 'a test run of its own is not changed');
     assert.match(weak.rows[4].detail, /dev: HTTP 404 – no such branch/);
     const expired = await testGitLab({ repo: 'https://gitlab.local/team/app.git', token: 'x' }, {
       fetch: routes({ '/personal_access_tokens/self': { status: 200, body: { scopes: ['api'], expires_at: '2020-01-01' } }, '/api/v4/projects/': { status: 404 }, '/repository/files/.gitmodules': { status: 500 } }),

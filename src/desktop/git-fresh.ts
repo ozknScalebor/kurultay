@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { longPaths, windowsTls } from '../integrations/gitlab.js';
+import { longPaths, schannelRetry, windowsTls } from '../integrations/gitlab.js';
 
 /**
  * Is the project's branch behind its remote? Before a task in a project session Kurultay fetches
@@ -32,7 +32,14 @@ export type FetchResult = { ok: true } | { ok: false; error: string; auth?: 'htt
 
 type Run = { code: number; stdout: string; stderr: string };
 
-export function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
+export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
+  const r = await gitOnce(root, args, env, timeoutMs, signal);
+  // the server's certificate refused by git's own list: once more with the Windows store (see schannelRetry)
+  const again = r.code ? schannelRetry(args, r.stderr) : undefined;
+  return again ? gitOnce(root, again, env, timeoutMs, signal) : r;
+}
+
+function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
     // a fast-forward checks files out: long paths on Windows as in the Jira work
     execFile('git', [...longPaths(), ...args], { cwd: root, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
