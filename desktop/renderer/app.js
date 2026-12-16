@@ -1424,7 +1424,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       void send();
     }
   });
-  const aside = h('aside', { class: 'details', 'aria-label': 'Session details' });
+  // embedded: the card goes into the issue's side, as a part of it
+  const aside = opts.embed ? h('div', { class: 'embedcard', 'aria-label': 'Session details' }) : h('aside', { class: 'details', 'aria-label': 'Session details' });
   // read only (a Jira issue's Auto work): the agent decides by itself – nothing to write here, the issue's note box is under it
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
@@ -2109,6 +2110,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   void refresh();
   return {
     el,
+    // its card (the context, the changes, Git): a Jira issue's screen shows it beside the issue
+    aside,
     refresh: (topic, cid) => {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'usage' || topic === 'status') showChoice();
@@ -3107,11 +3110,11 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.local, d.running, d.issue.url]);
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
-    const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', title: 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
+    const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
     if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
     if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();
@@ -3128,6 +3131,8 @@ function issueScreen(key) {
       goalsSection(goals, refresh),
       todoSection(d.todos, d.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
+      // the work's conversation, as beside a project session: its context, what changed (View diff), Git
+      conv && d.session === conv.id ? h('section', { class: 'issuesess', 'aria-label': 'The work' }, conv.v.aside) : null,
     );
   }
   void refresh();

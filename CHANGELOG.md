@@ -3,6 +3,9 @@
 ## Unreleased
 
 - **A Jira issue's work is a conversation, as in a project.** Auto and Manual both show the issue, the agent's steps with each edit, its answer and what it changed (View diff) in the middle, as a project session does – not the stages of before (Prepare, Project, Agent, Deliver) or a Work log tab. A note in Auto is the next message of the conversation. Kurultay's own steps around the agent's (fetch, work tree, commit, push, merge request) are a short list above it, with the full log a click away. In Auto nothing is asked and there is nothing to write but notes; Stop stops the issue's work.
+- **Beside the issue, the work's card.** As beside a project session: the context of the last request, what changed (View diff) and the Git tab of the work tree – its branch, its files.
+- **Create merge request waits for the agent.** While the agent works in a Manual conversation, the button is greyed out and says why; it can be pressed once the agent has finished (or was stopped).
+- **The models' usage moves while they answer.** A long answer is one request: the bars at the foot of the rail were told only when a request began or ended, so they hardly moved – for a project session and a Jira issue alike. They are now told every second while a model answers, and until its speed has fallen back to nothing.
 - **Models' key does not flicker.** The rail is drawn again many times a second while models work; the key under the pointer was drawn anew each time and lost its hover. The parts that did not change now stay as they are.
 
 ## v0.5.10

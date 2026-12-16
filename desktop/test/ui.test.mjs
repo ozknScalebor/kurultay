@@ -1720,7 +1720,7 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await conv.locator('.turn').first().waitFor();
   assert.match(await conv.locator('.turn .bubble').first().textContent(), /ABC-7/);
   await w.waitForFunction(() => /mathutil\.js/.test(document.querySelector('.issuemid .conv .turn')?.textContent ?? ''), undefined, { timeout: 30_000 });
-  assert.equal(await w.getByRole('tab').count(), 0, 'no tabs: the conversation only');
+  assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
   assert.equal(await w.getByLabel('Message').count(), 0, 'nothing to write to an Auto agent');
   assert.equal(await w.locator('.goalbox').isVisible(), true, 'the note box under it');
   assert.equal(await conv.getByRole('button', { name: 'Discard' }).count(), 0, 'its changes are the merge request\'s');
@@ -1883,7 +1883,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   // Manual: the conversation is the middle of the issue – the box to write in, not the note box; Create merge request on top
   await w.locator('.issuehead [data-mode-chip="manual"]').waitFor();
   await w.locator('.issuemid .conv').waitFor();
-  assert.equal(await w.getByRole('tab').count(), 0, 'no tabs: the conversation only');
+  assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
   assert.equal(await w.locator('.goalbox').isVisible(), false);
   await w.getByLabel('Message').waitFor();
   const box = w.getByRole('group', { name: 'The agent asks' });
@@ -1892,6 +1892,9 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   // nobody answers for the person: it waits for them
   await w.waitForTimeout(1200);
   assert.equal(await box.count(), 1);
+  // while the agent works, Create merge request waits for it (it says why)
+  await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === true, undefined, { timeout: 10_000 });
+  assert.match(await w.locator('[data-finish]').getAttribute('title'), /The agent is working/);
   await shot('14-jira-manual-asks');
   await box.getByRole('button', { name: /^Allow/ }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1; }, undefined, { polling: 100, timeout: 60_000 });
@@ -1899,6 +1902,15 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.getByLabel('Message').fill('Add a line about it to README.md');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 2; }, undefined, { polling: 100, timeout: 60_000 });
+  // it has finished: Create merge request can be pressed
+  await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 10_000 });
+  // beside the issue, the work's card as beside a project session: what changed, and Git
+  const card = w.locator('aside.details .issuesess');
+  await card.getByText('CHANGES').waitFor();
+  await w.waitForFunction(() => /README\.md/.test(document.querySelector('aside.details .issuesess')?.textContent ?? ''), undefined, { timeout: 10_000 });
+  await card.getByRole('tab', { name: 'Git' }).click();
+  await w.waitForFunction(() => /kurultay\/ABC-11/.test(document.querySelector('aside.details .issuesess')?.textContent ?? ''), undefined, { timeout: 20_000 });
+  await card.getByRole('tab', { name: 'Session' }).click();
   // Kurultay's own steps (fetch, work tree) are above the conversation, without the stages of the agent
   const own = w.locator('.issuemid .issuegit');
   await own.waitFor();

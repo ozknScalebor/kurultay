@@ -260,6 +260,8 @@ export interface DesktopOptions {
   reservedPollMs?: number;
   /** how long a project's comparison with its remote holds before a message checks again (default 30 min) */
   upstreamEveryMs?: number;
+  /** how often the rail is told the models' usage while they answer (ms) */
+  usageEveryMs?: number;
   /** the exe updates replace (default: the portable exe, PORTABLE_EXECUTABLE_FILE); null = none */
   updateExe?: string | null;
   /** how often the app looks for an update while it runs (default 6 h) */
@@ -838,6 +840,7 @@ export class DesktopService extends EventEmitter {
 
   /** Stop everything (the window closes). */
   async dispose(): Promise<void> {
+    if (this.usageTicker) clearInterval(this.usageTicker);
     this.closing = true;
     clearInterval(this.meter);
     clearTimeout(this.gitLook);
@@ -1321,7 +1324,30 @@ export class DesktopService extends EventEmitter {
       if (n > 0) u.models.set(m, n);
       else u.models.delete(m);
       this.changed('usage', '', 400);
+      this.usageTick();
     };
+  }
+
+  /**
+   * While a model answers, its usage (the tokens it streams now, of its highest speed) changes with no
+   * event of its own – a long answer is one request: the rail is told every second, and once more when
+   * the last request has ended and the speed window has passed.
+   */
+  private usageTicker?: ReturnType<typeof setInterval>;
+  private usageTick(): void {
+    if (this.usageTicker || this.disposed) return;
+    let idle = 0;
+    this.usageTicker = setInterval(() => {
+      const busy = [...this.usage.values()].some((u) => u.models.size > 0);
+      idle = busy ? 0 : idle + 1;
+      this.changed('usage', '', 0);
+      // the speed is of the last 3 seconds: told until it is 0
+      if (idle > 4 || this.disposed) {
+        clearInterval(this.usageTicker);
+        this.usageTicker = undefined;
+      }
+    }, this.opts.usageEveryMs ?? 1000);
+    this.usageTicker.unref?.();
   }
 
   /**
@@ -1756,6 +1782,8 @@ export class DesktopService extends EventEmitter {
     this.save(s);
     this.changed('session', s.id);
     this.changed('projects');
+    // an issue's conversation: its screen follows (Create merge request waits while the agent works)
+    if (s.jira) this.changed('issue', s.jira.key);
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
@@ -1767,6 +1795,7 @@ export class DesktopService extends EventEmitter {
       this.save(s);
       this.changed('session', s.id);
       this.changed('projects');
+      if (s.jira) this.changed('issue', s.jira.key);
       // a message nothing could read while this turn ran is the next turn (unless it was stopped)
       if (next) this.turn(s, next.text, next.mode);
     });
@@ -3623,6 +3652,11 @@ export class DesktopService extends EventEmitter {
       // the conversation of the work (Auto and Manual): shown as a project session is
       session: this.issueSessionOf(key)?.id,
       manual: !!this.manualRuns.get(key)?.manual,
+      // the agent works in the conversation now: Create merge request waits for it
+      busy: (() => {
+        const m = this.manualRuns.get(key)?.manual;
+        return !!m && this.running.has(m.session);
+      })(),
       // the repository's local copy for this issue (Clean deletes it); none for the work in the person's own folder
       local: (() => {
         if (src?.kind === 'local') {
