@@ -123,7 +123,9 @@ describe('Jira Manual: stopped, cleaned, started anew', () => {
     assert.ok(existsSync(join(tree1, 'c32-1.txt')));
     await svc.call('jira.stop', { key: 'ABC-32' });
     await settled('ABC-32');
-    await svc.call('jira.clean', { key: 'ABC-32' });
+    const cleaned = (await svc.call('jira.clean', { key: 'ABC-32' })) as { failed: string[] };
+    // nothing held (on Windows the conversation's agent, running in the tree, kept it)
+    assert.deepEqual(cleaned.failed, []);
     assert.ok(!existsSync(tree1), 'the work tree is gone');
     assert.equal((await view('ABC-32')).session, undefined, 'and its conversation');
     // Run: a new conversation, the issue as its first message, a work tree without the old file

@@ -3606,6 +3606,9 @@ export class DesktopService extends EventEmitter {
     const copy = this.issueCopy(key);
     const src = readChoice(key)?.source;
     if (!copy && src?.kind !== 'local') throw new Error(`no repository is known for ${key}`);
+    // its conversation goes first: its agent ends – on Windows a process that runs in the work tree keeps it
+    // from being deleted (Clean after Stop left the tree, and Run could not start again)
+    for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && !this.running.has(y.id))) await this.dropSession(x);
     // a local repository's work tree for the issue: git lets it go, its folder goes; the branch stays in the repository
     const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(copy!.url, key, activeGit(this.userConfig()).cfg);
     // the issue starts again from the start (Run): its branch name, merge request and the
@@ -3618,8 +3621,6 @@ export class DesktopService extends EventEmitter {
       writeJson(file, all);
     }
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
-    // its conversation goes too: the next Run starts it anew (the work tree it named is gone)
-    for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && !this.running.has(y.id))) await this.dropSession(x);
     const choice = readChoice(key);
     if (choice?.session) saveChoice(key, { ...choice, session: undefined });
     this.changed('issue', key);
