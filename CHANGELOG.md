@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.11
 
 - **A Jira issue's work is a conversation, as in a project.** Auto and Manual both show the issue, the agent's steps with each edit, its answer and what it changed (View diff) in the middle, as a project session does – not the stages of before (Prepare, Project, Agent, Deliver) or a Work log tab. A note in Auto is the next message of the conversation. Kurultay's own steps around the agent's (fetch, work tree, commit, push, merge request) are a short list above it, with the full log a click away. In Auto nothing is asked and there is nothing to write but notes; Stop stops the issue's work.
 - **Beside the issue, the work's card.** As beside a project session: the context of the last request, what changed (View diff) and the Git tab of the work tree – its branch, its files.
