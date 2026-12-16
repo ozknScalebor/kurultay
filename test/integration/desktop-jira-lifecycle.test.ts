@@ -1,0 +1,205 @@
+/**
+ * A Jira issue's life with the person: stopped in the middle and run again, cleaned and started anew, two at
+ * once with the same agent and model, followed up after its merge request. After each: what the server got –
+ * the branch, its commits, its files – and the merge request.
+ */
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { asked, bare, ctl, fake, git, issue, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+
+useJiraKit();
+
+/** a reply the test lets go when it wants: the agent's request stays open meanwhile (it is "working") */
+function gate() {
+  let open!: () => void;
+  const p = new Promise<void>((r) => (open = r));
+  return { p, open };
+}
+const write = (path: string, content: string) => ({ content: '', toolCall: { name: 'write_file', args: { path, content } } });
+const gitSource = { kind: 'git', repo: '', target: 'main' };
+const src = () => ({ ...gitSource, repo: repoUrl() });
+/** what the server's branch has against main: its commits' subjects and its files */
+const onServer = (branch: string) => ({
+  commits: git(bare, 'log', '--format=%s', `main..${branch}`).split('\n').filter(Boolean),
+  bodies: git(bare, 'log', '--format=%B%x00', `main..${branch}`).split('\0').map((b) => b.trim()).filter(Boolean),
+  files: git(bare, 'diff', '--name-only', `main...${branch}`).split('\n').filter(Boolean).sort(),
+});
+const turnsDone = (sid: string, n: number) =>
+  until(async () => {
+    const x = await session(sid);
+    return !x.running && x.turns.length === n && x.turns[n - 1].result ? x : undefined;
+  }, 60_000, `turn ${n}`).catch(async (e) => {
+    const x = await session(sid);
+    throw new Error(`${(e as Error).message}: running ${x.running}; ${x.turns.map((t) => `${t.text.slice(0, 50)} → ${t.result?.status}`).join(' | ')}`);
+  });
+
+describe('Jira Manual: stopped in the middle, run again', () => {
+  it('Stop while the agent works keeps what it did; Run goes on in the same conversation; the merge request has one commit with all of it, on kurultay/<key>', async () => {
+    fake.issues.push(issue('ABC-31', 'Two files', 'Write a.txt and b.txt.'));
+    const held = gate();
+    ctl.script = (user, step) => {
+      if (/ABC-31: Two files/.test(user)) return step === 0 ? write('a31.txt', 'one\n') : step === 1 ? { ...write('b31.txt', 'never\n'), after: held.p } : undefined;
+      if (/Go on with ABC-31 where you stopped/.test(user)) return step === 0 ? write('b31.txt', 'two\n') : { content: 'Both are written.' };
+      return undefined;
+    };
+    await svc.call('jira.run', { key: 'ABC-31', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-31')).session, 60_000, 'the conversation');
+    // the agent wrote a31.txt and works on its next step: Stop
+    await until(() => asked.filter((a) => /ABC-31: Two files/.test(a.user)).length >= 2, 60_000, 'the second step').catch((e) => {
+      throw new Error(`${(e as Error).message}: ${asked.map((a) => a.user.slice(0, 80)).join(' | ')}`);
+    });
+    const tree = (await session(sid)).project;
+    await until(() => existsSync(join(tree, 'a31.txt')), 30_000, 'a31.txt');
+    await svc.call('jira.stop', { key: 'ABC-31' });
+    held.open();
+    await settled('ABC-31');
+    let v = await view('ABC-31');
+    assert.notEqual(v.row.state, 'running');
+    assert.equal(v.manual, false, 'no longer with you');
+    const s1 = await turnsDone(sid, 1);
+    assert.equal(s1.turns[0].result?.status, 'stopped');
+    assert.ok(existsSync(join(tree, 'a31.txt')) && !existsSync(join(tree, 'b31.txt')), 'what it did stays, what it did not do is not there');
+    // nothing went to the server
+    assert.throws(() => git(bare, 'rev-parse', '--verify', '-q', 'refs/heads/kurultay/ABC-31'));
+    // Run again: the same conversation and work tree; it goes on where it stopped
+    await svc.call('jira.run', { key: 'ABC-31', source: src(), mode: 'manual' });
+    const s2 = await turnsDone(sid, 2);
+    assert.equal((await view('ABC-31')).session, sid, 'the same conversation');
+    assert.equal(s2.project, tree, 'the same work tree');
+    assert.match(s2.turns[1].text, /Go on with ABC-31 where you stopped/);
+    assert.equal(readFileSync(join(tree, 'b31.txt'), 'utf8'), 'two\n');
+    v = await view('ABC-31');
+    assert.deepEqual([v.row.state, v.manual], ['yours', true]);
+    // Create merge request: one commit of the issue with both files, on kurultay/ABC-31, to main
+    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: false });
+    await svc.call('jira.finish', { key: 'ABC-31' });
+    await settled('ABC-31');
+    const on = onServer('kurultay/ABC-31');
+    assert.deepEqual(on.files, ['a31.txt', 'b31.txt']);
+    assert.equal(on.commits.length, 1, on.commits.join(' | '));
+    assert.equal(on.commits[0], 'feat: Two files');
+    assert.match(on.bodies[0], /^Refs: ABC-31$/m);
+    const mr = fake.mrs.filter((m) => m.source_branch === 'kurultay/ABC-31');
+    assert.equal(mr.length, 1);
+    assert.equal(mr[0].target_branch, 'main');
+    assert.equal((await view('ABC-31')).row.state, 'mr');
+  });
+
+  it('after its merge request: Run again (Manual) goes on on the same branch – a second commit, the name asked no more, the same merge request', async () => {
+    ctl.script = (user, step) => (/^Add a changelog line/.test(user) && step === 0 ? write('CHANGES.md', '- two files\n') : undefined);
+    await svc.call('jira.run', { key: 'ABC-31', source: src(), mode: 'manual' });
+    await until(async () => (await view('ABC-31')).manual, 60_000, 'with you again');
+    const sid = (await view('ABC-31')).session!;
+    const n = (await session(sid)).turns.length;
+    // nothing new from Jira, and its last turn ended well: it waits for the person
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal((await session(sid)).turns.length, n, 'nothing sent by itself');
+    await svc.call('sessions.send', { id: sid, text: 'Add a changelog line' });
+    await turnsDone(sid, n + 1);
+    // on the server already: its name is not asked again
+    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: true });
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31', branch: 'other/name' }), /is on the server already/);
+    const before = fake.mrs.length;
+    await svc.call('jira.finish', { key: 'ABC-31' });
+    await settled('ABC-31');
+    const on = onServer('kurultay/ABC-31');
+    assert.deepEqual(on.files, ['CHANGES.md', 'a31.txt', 'b31.txt']);
+    assert.equal(on.commits.length, 2, on.commits.join(' | '));
+    assert.ok(fake.mrs.length - before <= 1 && fake.mrs.every((m) => m.source_branch !== 'other/name'));
+  });
+});
+
+describe('Jira Manual: stopped, cleaned, started anew', () => {
+  it('Clean after Stop: a new conversation and a new work tree from the target – nothing of before in the branch', async () => {
+    fake.issues.push(issue('ABC-32', 'A fresh start', 'Write c.txt.'));
+    let round = 1;
+    ctl.script = (user, step) => (/ABC-32: A fresh start/.test(user) && step === 0 ? write(`c32-${round}.txt`, `round ${round}\n`) : undefined);
+    await svc.call('jira.run', { key: 'ABC-32', source: src(), mode: 'manual' });
+    const sid1 = await until(async () => (await view('ABC-32')).session, 60_000, 'the conversation');
+    await turnsDone(sid1, 1);
+    const tree1 = (await session(sid1)).project;
+    assert.ok(existsSync(join(tree1, 'c32-1.txt')));
+    await svc.call('jira.stop', { key: 'ABC-32' });
+    await settled('ABC-32');
+    await svc.call('jira.clean', { key: 'ABC-32' });
+    assert.ok(!existsSync(tree1), 'the work tree is gone');
+    assert.equal((await view('ABC-32')).session, undefined, 'and its conversation');
+    // Run: a new conversation, the issue as its first message, a work tree without the old file
+    round = 2;
+    await svc.call('jira.run', { key: 'ABC-32', source: src(), mode: 'manual' });
+    const sid2 = await until(async () => (await view('ABC-32')).session, 60_000, 'the new conversation');
+    assert.notEqual(sid2, sid1);
+    const s = await turnsDone(sid2, 1);
+    assert.match(s.turns[0].text, /^ABC-32: A fresh start/);
+    assert.ok(!existsSync(join(s.project, 'c32-1.txt')) && existsSync(join(s.project, 'c32-2.txt')));
+    await svc.call('jira.finish', { key: 'ABC-32' });
+    await settled('ABC-32');
+    const on = onServer('kurultay/ABC-32');
+    assert.deepEqual(on.files, ['c32-2.txt']);
+    assert.equal(on.commits.length, 1);
+  });
+});
+
+describe('Jira Manual: two issues at once, the same agent and model, the same repository', () => {
+  it('one waits for its person: the other works on the same model meanwhile and is handed on; then the first – each merge request with its own branch, commit and file', async () => {
+    fake.issues.push(issue('ABC-35', 'Left', 'Write left.txt.'), issue('ABC-36', 'Right', 'Write right.txt.'));
+    ctl.script = (user, step) => {
+      if (/ABC-35: Left/.test(user)) return step === 0 ? { content: '', toolCall: { name: 'ask_user', args: { question: 'Left of what?' } } } : step === 1 ? write('left.txt', 'ABC-35\n') : undefined;
+      if (/ABC-36: Right/.test(user)) return step === 0 ? write('right.txt', 'ABC-36\n') : undefined;
+      return undefined;
+    };
+    await svc.call('jira.run', { key: 'ABC-35', source: src(), mode: 'manual', agent: 'opencode' });
+    const sid35 = await until(async () => (await view('ABC-35')).session, 60_000, 'the first conversation');
+    await until(async () => (await session(sid35)).ask, 60_000, 'its question to the person');
+    // the first waits for its person (its turn runs, its model idle): the second works on the same model meanwhile
+    await svc.call('jira.run', { key: 'ABC-36', source: src(), mode: 'manual', agent: 'opencode' });
+    const sid36 = await until(async () => (await view('ABC-36')).session, 60_000, 'the second conversation');
+    const s36 = await turnsDone(sid36, 1);
+    assert.ok((await session(sid35)).running && (await session(sid35)).ask, 'the first still waits for its person');
+    const models = new Set(asked.filter((a) => /ABC-3[56]: (Left|Right)/.test(a.user)).map((a) => a.model));
+    assert.equal(models.size, 1, `the same model: ${[...models].join(', ')}`);
+    await svc.call('jira.finish', { key: 'ABC-36', branch: 'feature/ABC-36-right' });
+    await settled('ABC-36');
+    // the person answers the first: it goes on and is handed on too
+    await svc.call('sessions.reply', { id: sid35, answers: ['Of the page'] });
+    const s35 = await turnsDone(sid35, 1);
+    assert.notEqual(s35.project, s36.project, 'a work tree each');
+    assert.ok(existsSync(join(s35.project, 'left.txt')) && !existsSync(join(s35.project, 'right.txt')));
+    assert.ok(existsSync(join(s36.project, 'right.txt')) && !existsSync(join(s36.project, 'left.txt')));
+    await svc.call('jira.finish', { key: 'ABC-35' });
+    await settled('ABC-35');
+    const l = onServer('kurultay/ABC-35');
+    const r = onServer('feature/ABC-36-right');
+    assert.deepEqual([l.files, r.files], [['left.txt'], ['right.txt']]);
+    assert.equal(l.commits.length, 1);
+    assert.equal(r.commits.length, 1);
+    assert.match(l.bodies[0], /^Refs: ABC-35$/m);
+    assert.doesNotMatch(l.bodies[0], /ABC-36/);
+    assert.match(r.bodies[0], /^Refs: ABC-36$/m);
+    assert.doesNotMatch(r.bodies[0], /ABC-35/);
+    assert.deepEqual(fake.mrs.filter((m) => /ABC-3[56]/.test(m.source_branch)).map((m) => [m.source_branch, m.target_branch]).sort(), [['feature/ABC-36-right', 'main'], ['kurultay/ABC-35', 'main']]);
+  });
+
+  it('both handed on at the same moment: two merge requests, nothing of one in the other', async () => {
+    fake.issues.push(issue('ABC-39', 'Up', 'Write up.txt.'), issue('ABC-40', 'Down', 'Write down.txt.'));
+    ctl.script = (user, step) => {
+      const k = /(ABC-39|ABC-40): (?:Up|Down)/.exec(user)?.[1];
+      return k && step === 0 ? write(k === 'ABC-39' ? 'up.txt' : 'down.txt', `${k}\n`) : undefined;
+    };
+    await Promise.all(['ABC-39', 'ABC-40'].map((key) => svc.call('jira.run', { key, source: src(), mode: 'manual' })));
+    const sids = await until(async () => {
+      const a = (await view('ABC-39')).session;
+      const b = (await view('ABC-40')).session;
+      return a && b ? [a, b] : undefined;
+    }, 60_000, 'both conversations');
+    await turnsDone(sids[0], 1);
+    await turnsDone(sids[1], 1);
+    await Promise.all([svc.call('jira.finish', { key: 'ABC-39' }), svc.call('jira.finish', { key: 'ABC-40' })]);
+    await settled('ABC-39');
+    await settled('ABC-40');
+    assert.deepEqual([onServer('kurultay/ABC-39').files, onServer('kurultay/ABC-40').files], [['up.txt'], ['down.txt']]);
+    assert.deepEqual([onServer('kurultay/ABC-39').commits.length, onServer('kurultay/ABC-40').commits.length], [1, 1]);
+  });
+});

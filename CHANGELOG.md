@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Two conversations on one model take turns by requests, not by whole turns.** A conversation keeps its model for its turn, so two never share one. But a conversation waiting for its person (a question, a permission) or running a long command kept it too – the other one waited, and after 5 minutes its request failed. A conversation that has asked its model for nothing for 30 seconds now lets another use it meanwhile. With a single model, two Manual Jira issues – or a session and an issue – go on side by side.
+- **The life of a Jira issue, tested end to end.** Stopped while the agent works and run again (it goes on where it stopped); cleaned and started anew (a new conversation, nothing of before in the branch); two Manual issues at once on the same agent and model, one waiting for its person, and two handed on at the same moment; followed up after its merge request (a second commit, the same branch, its name not asked again); Auto paused and resumed on another Jira model; a Manual conversation moved to another model; Manual work handed to Auto; the app closed in the middle of a conversation and while the agent worked. Each checks what the server got: the branch, its commits and their `Refs:`, its files, and the merge request.
+
 ## v0.5.11
 
 - **A Jira issue's work is a conversation, as in a project.** Auto and Manual both show the issue, the agent's steps with each edit, its answer and what it changed (View diff) in the middle, as a project session does – not the stages of before (Prepare, Project, Agent, Deliver) or a Work log tab. A note in Auto is the next message of the conversation. Kurultay's own steps around the agent's (fetch, work tree, commit, push, merge request) are a short list above it, with the full log a click away. In Auto nothing is asked and there is nothing to write but notes; Stop stops the issue's work.

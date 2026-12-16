@@ -41,6 +41,10 @@ export type Script = (user: string, step: number, last: string) => MockReply | u
 export const ctl: { script: Script } = { script: () => undefined };
 /** every message a turn of the agent started with (the task, a note, a message of the person) */
 export const prompts: string[] = [];
+/** every request of the agent's stand-in: the model it went to and the turn's message */
+export const asked: Array<{ model: string; user: string }> = [];
+/** a second model that can use tools (a choice for the Jira work, or a conversation's) */
+export const SECOND = 'mock-coder-second';
 
 async function fakeServers(bare: string) {
   const issues: Issue[] = [];
@@ -137,20 +141,40 @@ export const settled = (key: string) => until(async () => ((await view(key)).row
 export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean }>;
 export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
 
+const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300 };
+
+/** the app closed and opened again (its settings, state and conversations stay on disk) */
+export async function restartApp(): Promise<void> {
+  await svc.dispose();
+  svc = new DesktopService(SVC_OPTS);
+  await svc.call('test.models', { kind: 'quick' });
+}
+
+/** the models of the settings: the first one, or both (the second one a choice) */
+export async function useModels(models: string[]): Promise<void> {
+  const r = (await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models, helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { url: fake.url, token: 'gl' } } })) as { problems: string[]; view: { configPath: string } };
+  assert.deepEqual(r.problems, []);
+  const cfg = JSON.parse(readFileSync(r.view.configPath, 'utf8'));
+  cfg.gitlab.workDir = join(home, 'jira-work');
+  writeFileSync(r.view.configPath, JSON.stringify(cfg));
+  await svc.call('test.models', { kind: 'quick' });
+}
+
 /** the app with its fakes for the tests of one file: made before them, closed after */
 export function useJiraKit(): void {
   before(async () => {
     bare = remote();
-    mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r: MockRequest) => {
+    mock = await startMockServer([...DEFAULT_MOCK_MODELS, { id: SECOND, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }].map((m) => ({ ...m, handler: (r: MockRequest) => {
       if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
       const at = r.messages.map((x) => x.role).lastIndexOf('user');
       const user = String(r.messages[at]?.content ?? '');
+      asked.push({ model: m.id, user });
       const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
       if (step === 0 && !r.messages.slice(at + 1).length) prompts.push(user);
       return ctl.script(user, step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? '')) ?? { content: 'Done.' };
     } })));
     fake = await fakeServers(bare);
-    svc = new DesktopService({ heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0 });
+    svc = new DesktopService(SVC_OPTS);
     const saved = (await svc.call('settings.save', {
       access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { url: fake.url, token: 'gl' } },
       general: { jiraReadSeconds: 1 },

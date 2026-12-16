@@ -59,6 +59,11 @@ export interface GatewayOptions {
   gaveUpMs?: number;
   /** a request every fitting model of which is only paused waits this long at most for the first back (default 5 min) */
   pauseWaitMs?: number;
+  /**
+   * a working run that has asked its model for nothing this long holds it no more (default 30 s): it waits for the
+   * person (a question, a permission) or runs a long command – another run may use the model meanwhile
+   */
+  holdIdleMs?: number;
 }
 
 interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
@@ -117,7 +122,17 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   private heldBy(me: GatewayKey | undefined): Map<string, string> {
     const out = new Map<string, string>();
-    for (const [k, m] of this.holds) if (m && k !== me) out.set(m, k.label ?? k.purpose);
+    const now = Date.now();
+    const idle = this.opts.holdIdleMs ?? 30_000;
+    for (const [k, m] of this.holds) {
+      if (!m || k === me) continue;
+      // a run that asks its model for nothing now and has not for a while (it waits for the person, or a long command
+      // runs) does not keep it from another run: two conversations on one model took turns by whole turns, and one
+      // waiting for its person stopped the other – after 5 minutes its request failed
+      const b = this.busy.get(k);
+      if (b && b.open === 0 && now - b.at >= idle) continue;
+      out.set(m, k.label ?? k.purpose);
+    }
     return out;
   }
 

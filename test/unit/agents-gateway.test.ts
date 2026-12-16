@@ -266,6 +266,28 @@ describe('LLM gateway', () => {
     assert.deepEqual([...g.held()], [['other@a', 's2']]);
   });
 
+  it('a working run that asks its model for nothing a while (it waits for its person, or a long command runs) lets another run use it – while it asks, it keeps it', async () => {
+    const { g } = await setup({ a: [good('only')] }, {}, { pauseWaitMs: 3000, holdIdleMs: 400 });
+    const one = g.issueKey({ purpose: 'session', label: 's1' });
+    const two = g.issueKey({ purpose: 'session', label: 's2' });
+    g.setActive(one, true);
+    g.setActive(two, true);
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'only@a');
+    // just asked: held – the second waits
+    assert.deepEqual([...g.held(two)], [['only@a', 's1']]);
+    const t0 = Date.now();
+    const r = await chat(g, two, { model: 'auto', messages: msg() });
+    assert.equal(r.status, 200);
+    assert.equal(r.model, 'only@a');
+    const waited = Date.now() - t0;
+    assert.ok(waited >= 300 && waited < 2500, `it waited for the first run to be idle (${waited} ms), not for its turn to end`);
+    // the second now holds it; the first, back at work, waits as long in turn
+    assert.deepEqual([...g.held(one)], [['only@a', 's2']]);
+    await new Promise((rs) => setTimeout(rs, 450));
+    assert.deepEqual([...g.held(one)], [], 'idle: held no more');
+    assert.deepEqual([...g.held()].length, 0);
+  });
+
   it('every model that would take it is kept for the Jira work: the request waits until the Jira work lets it go, not a 503', async () => {
     const { g, router, bus } = await setup({ a: [good('only')] }, {}, { pauseWaitMs: 5000 });
     let kept = true;

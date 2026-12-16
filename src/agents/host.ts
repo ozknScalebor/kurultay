@@ -31,6 +31,8 @@ export interface AgentHostOptions {
   stuckMs?: number;
   /** a running step with no end or word of the agent this long is taken for hung (default 30 min) */
   commandMs?: number;
+  /** a working run idle this long lets another run use its model (the gateway's holdIdleMs; tests set it short) */
+  holdIdleMs?: number;
 }
 
 export interface RunOptions {
@@ -169,7 +171,7 @@ export class AgentHost {
   async gw(): Promise<LlmGateway> {
     const r = this.opts.router();
     if (!this.gateway) {
-      this.gateway = new LlmGateway(r, this.opts.bus);
+      this.gateway = new LlmGateway(r, this.opts.bus, this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {});
       await this.gateway.start();
       await this.fence.start();
     } else if (r !== this.routerRef) this.gateway.setRouter(r);
