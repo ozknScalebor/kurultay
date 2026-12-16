@@ -10,7 +10,7 @@ import { onlyComments } from './comment-only.js';
 import { looksLikeScratch } from './scratch.js';
 import { safeRelPath } from '../util/paths.js';
 import { createApp } from '../app.js';
-import { activeGit, kurultayHome, loadConfig, type GitKind, type GitLabConfig, type JiraConfig } from '../config.js';
+import { activeGit, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type JiraConfig } from '../config.js';
 import { LlmError } from '../llm/types.js';
 import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
@@ -1126,6 +1126,8 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
   // the folders go directly (git worktree remove would ask "try again?" on Windows when a file is held); git forgets the tree after
   await rm(p.tree);
   await rm(p.progress);
+  // the agents' own folders for this work tree (their logs, sessions, caches) – kept outside it (agentHomeFor)
+  await rm(join(home, 'agent-homes', projectSlug(p.tree)));
   const others = existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== TRASH).length : 0;
   if (!others) {
     await rm(p.clone);

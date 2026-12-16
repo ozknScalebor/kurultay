@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { tmpProject } from '../helpers.js';
 import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { projectSlug } from '../../src/config.js';
 
 /**
  * A Jira issue handed over with Run's window: where the work is done – a repository of the git
@@ -165,12 +166,17 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.match(conv.turns[0].text, /^ABC-13/);
     assert.deepEqual(conv.turns[0].result?.files.map((f) => f.path), ['src/count.js']);
     assert.equal(conv.running, false);
+    // the agent's own folder (its logs, sessions, caches) is not in the work tree it works on
+    assert.ok(!existsSync(join(tree, '.kurultay', 'agents')), 'nothing of the agent in the work tree');
+    const agentHome = join(home, 'agent-homes', projectSlug(tree));
+    assert.ok(existsSync(agentHome), agentHome);
     // Clean: the work tree goes (at once), the branch and the person's folder stay; the conversation goes with it
     const t0 = Date.now();
     const c = (await svc.call('jira.clean', { key: 'ABC-13' })) as { removed: string[] };
     assert.ok(Date.now() - t0 < 3000, 'Clean does not hold the app while files are deleted');
     assert.equal((await view('ABC-13')).session, undefined);
     await assert.rejects(() => session(sid));
+    assert.ok(!existsSync(agentHome), 'the agent\'s folder for it goes too');
     assert.deepEqual(c.removed, [tree]);
     assert.ok(!existsSync(tree));
     assert.ok(!git(local, 'worktree', 'list').includes('ABC-13'));

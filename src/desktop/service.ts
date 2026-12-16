@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'nod
 import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
-import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
+import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, branchProblem, GitRepo, projectOf } from '../integrations/gitlab.js';
 import { hostName, mrApi, serverOf } from '../integrations/git-host.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
@@ -3633,6 +3633,8 @@ export class DesktopService extends EventEmitter {
     try {
       if (existsSync(tree)) await removeTree(tree);
       await repo.git(['worktree', 'prune'], { allowFail: true });
+      // the agents' own folders for it (agentHomeFor keeps them outside the work tree)
+      await removeTree(join(kurultayHome(), 'agent-homes', projectSlug(tree)));
       return { removed: [tree], failed: [] };
     } catch (e) {
       return { removed: [], failed: [`${tree} (${errorMessage(e).split('\n')[0].slice(0, 160)})`] };

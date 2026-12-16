@@ -10,6 +10,7 @@ import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { CLAMP_PROJECT, tmpProject, stateOf } from '../helpers.js';
 import { TEST_AGENT } from '../desktop-agent.js';
+import { projectSlug } from '../../src/config.js';
 
 /**
  * The desktop app's service end to end: settings and their tests, a project session against the
@@ -668,7 +669,9 @@ describe('desktop service', () => {
     mkdirSync(join(home, 'skills', 'mine'), { recursive: true });
     writeFileSync(join(home, 'skills', 'mine', 'SKILL.md'), '---\ndescription: mine\n---\n');
     const cleaned = (await svc.call('jira.clean', { key: 'ABC-7' })) as { removed: string[]; failed: string[] };
-    assert.deepEqual(cleaned.removed.filter((f) => !f.endsWith('.json')).slice(0, 3), [copy.local.tree, copy.local.clone, copy.local.project]);
+    assert.deepEqual(cleaned.removed.filter((f) => !f.endsWith('.json') && !f.includes('agent-homes')).slice(0, 3), [copy.local.tree, copy.local.clone, copy.local.project]);
+    // the agents' own folder for the work tree (kept outside it) goes too
+    assert.ok(cleaned.removed.includes(join(home, 'agent-homes', projectSlug(copy.local.tree))), cleaned.removed.join(', '));
     assert.ok(!existsSync(join(home, 'jira-work')), 'the empty jira-work folder goes too');
     assert.ok(!existsSync(copy.local.tree) && !existsSync(copy.local.clone) && !existsSync(copy.local.project));
     assert.ok(existsSync(join(home, 'skills', 'mine', 'SKILL.md')));

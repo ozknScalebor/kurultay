@@ -7,14 +7,14 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswer, type PermissionAsk } from './driver.js';
 import { NetworkFence, withoutProxies } from './fence.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
-import { projectStateDir } from '../config.js';
+import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
 
@@ -53,12 +53,24 @@ export interface RunOptions {
 }
 
 /**
- * The agent's own folder for a project – its settings, sessions, caches: in Kurultay's folder of
- * the project (~/.kurultay/projects/<project>/agents/<agent>), never in the project itself.
+ * The agent's own folder for a project – its settings, sessions, caches, logs: in Kurultay's folder of
+ * the project (~/.kurultay/projects/<project>/agents/<agent>), never in the project itself – for a folder
+ * that keeps Kurultay's state inside it (a Jira issue's work tree), ~/.kurultay/agent-homes/<tree>/<agent>.
  */
 export function agentHomeFor(root: string, agent: AgentId): string {
-  return join(projectStateDir(root), 'agents', agent);
+  const state = projectStateDir(root);
+  // a folder of Kurultay's own (a Jira issue's work tree) keeps its state inside it: the agent's folder – its
+  // database, logs, caches – must not be part of the project it works on. In it, the agent's own record of the
+  // project before every step took its own record in too, grew with every step and took minutes a step (an
+  // OpenCode that "did nothing" for 10 minutes); its file watcher saw its own writes; and Clean took its log away.
+  if (isInside(state, root)) return join(kurultayHome(), 'agent-homes', projectSlug(root), agent);
+  return join(state, 'agents', agent);
 }
+
+const isInside = (p: string, dir: string) => {
+  const r = relative(resolve(dir), resolve(p));
+  return r === '' || (!!r && !r.startsWith('..') && !isAbsolute(r));
+};
 
 /** an MCP server the agent starts (stdio) */
 export interface McpStdio { name: string; command: string; args: string[]; env: Record<string, string> }
