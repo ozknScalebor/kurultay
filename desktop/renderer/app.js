@@ -30,6 +30,19 @@ function h(tag, props, ...kids) {
 }
 
 /**
+ * The text boxes that are as tall as their text: measured again when a font has loaded – a box measured with
+ * the fallback font (wider letters, more lines) kept that height when the app's font came (Windows: a
+ * one-line summary in a box of three lines).
+ */
+const FITS = new Set();
+document.fonts?.addEventListener?.('loadingdone', () => {
+  for (const ta of FITS) {
+    if (ta.isConnected) ta.fit();
+    else if (ta.dataset.fitted) FITS.delete(ta);
+  }
+});
+
+/**
  * A text box as tall as its text (up to `max` px, then it scrolls): when it is shown, when its text
  * changes – typed or set by the app (a review that ends fills its summary) – and when it gets wider
  * or narrower (the window resized, a full screen).
@@ -39,6 +52,7 @@ function autosize(ta, max = 520) {
   let width = -1;
   const fit = () => {
     if (!ta.isConnected) return;
+    ta.dataset.fitted = '1';
     // measured from nothing (not from its rows): a short text gets a short box
     ta.style.height = '0px';
     const extra = ta.offsetHeight - ta.clientHeight;
@@ -46,6 +60,7 @@ function autosize(ta, max = 520) {
   };
   ta.fit = fit;
   ta.addEventListener('input', fit);
+  FITS.add(ta);
   new window.ResizeObserver(() => {
     if (ta.clientWidth === width) return;
     width = ta.clientWidth;
