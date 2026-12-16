@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { createReadStream, createWriteStream, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -342,6 +342,8 @@ export const WINDOWS_UPDATE_SCRIPT = [
 /** the same in cmd, when PowerShell cannot be started (it is blocked): it waits with ping, whose window shows */
 export const WINDOWS_UPDATE_CMD = [
   '@echo off',
+  // started by the app it is in the app's job and ends with it: it starts itself again, out of the job (see applyUpdate)
+  'if not "%KURULTAY_UPD_OUT%"=="1" (set KURULTAY_UPD_OUT=1& start "" /b cmd /d /c "%~f0"& exit /b 0)',
   'set /a n=0',
   ':again',
   'move /y "%KURULTAY_UPD_SRC%" "%KURULTAY_UPD_DST%" >nul 2>&1',
@@ -361,34 +363,76 @@ export const WINDOWS_UPDATE_CMD = [
 export const encodedCommand = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
 
 /**
+ * What the app starts: a PowerShell that starts the update script in a PowerShell of its own and ends.
+ * Node (libuv) puts every process it starts, but a detached one, in a job object that ends them all
+ * when the app ends – the update script with it, before the exe was free. The job lets the processes
+ * in it start others outside it ("silent breakaway"): the script runs in such a one, hidden.
+ */
+export const WINDOWS_UPDATE_LAUNCHER = [
+  "$ErrorActionPreference = 'Stop'",
+  'try {',
+  "  Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', '" +
+    encodedCommand(WINDOWS_UPDATE_SCRIPT) +
+    "')",
+  '} catch {',
+  "  try { Add-Content -LiteralPath \"$env:KURULTAY_UPD_DST.update.log\" -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' could not start the update: ' + $_.Exception.Message) -Encoding UTF8 } catch {}",
+  '  exit 1',
+  '}',
+  '',
+].join('\r\n');
+
+/**
  * Put the downloaded exe (`pending`) in the place of `exe`, and start it when `relaunch`. On
  * Windows a hidden PowerShell does it after the app has closed (see WINDOWS_UPDATE_SCRIPT); called from
  * the app's main process, which no job object of a utility process ends with the app. Not "detached":
  * on Windows that starts it without a console, and a PowerShell without one ends at once (exit 0) without
  * running the script; a cmd without one opens a window for every console program it runs (ping). It gets
- * a console of its own, hidden, and outlives the app all the same (Windows does not end a child with
- * its parent).
+ * a console of its own, hidden; it outlives the app only out of the job Node puts it in, so a
+ * launcher starts it outside the job (WINDOWS_UPDATE_LAUNCHER; the cmd script starts itself again). It
+ * resolves once the launcher has ended (or after `waitMs`): the app may end only then.
  * Elsewhere a running file can be replaced at once.
  */
-export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean; platform?: NodeJS.Platform; spawnImpl?: typeof spawn; tmp?: string }): void {
+export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean; platform?: NodeJS.Platform; spawnImpl?: typeof spawn; tmp?: string; waitMs?: number }): Promise<void> {
   const sp = o.spawnImpl ?? spawn;
   if ((o.platform ?? process.platform) !== 'win32') {
     renameSync(o.pending, o.exe);
     if (o.relaunch) sp(o.exe, ['--kurultay-updated'], { detached: true, stdio: 'ignore' }).unref();
-    return;
+    return Promise.resolve();
   }
   const env = { ...process.env, KURULTAY_UPD_SRC: o.pending, KURULTAY_UPD_DST: o.exe, KURULTAY_UPD_RUN: o.relaunch ? '1' : '0', KURULTAY_UPDATED: '1' };
   const opts = { detached: false, stdio: 'ignore' as const, windowsHide: true, env };
-  const cmdScript = () => {
-    const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
-    writeFileSync(script, WINDOWS_UPDATE_CMD);
-    sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], opts).unref();
-  };
-  const ps = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const child = sp(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedCommand(WINDOWS_UPDATE_SCRIPT)], opts);
-  // PowerShell could not be started (removed, or blocked by policy): the cmd script does it
-  child.once?.('error', () => cmdScript());
-  child.unref();
+  // the app may end once the launcher has ended: the script runs outside the app's job by then
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, o.waitMs ?? 30_000);
+    timer.unref?.();
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const ended = (c: ChildProcess) => {
+      c.once?.('exit', done);
+      c.once?.('error', done);
+      c.unref();
+    };
+    let fellBack = false;
+    const cmdScript = () => {
+      if (fellBack) return;
+      fellBack = true;
+      try {
+        const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
+        writeFileSync(script, WINDOWS_UPDATE_CMD);
+        ended(sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], opts));
+      } catch {
+        done();
+      }
+    };
+    const ps = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const child = sp(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedCommand(WINDOWS_UPDATE_LAUNCHER)], opts);
+    // PowerShell could not be started (removed), or could not start the script (blocked by policy): the cmd script does it
+    child.once?.('error', () => cmdScript());
+    child.once?.('exit', (code) => (code === 0 ? done() : cmdScript()));
+    child.unref();
+  });
 }
 
 /** Delete what earlier updates left next to the exe (".old", a broken ".part"); a locked file stays. */

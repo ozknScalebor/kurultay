@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Restart now puts the new version in place.** The app closed, but did not come back, and opened as the old version the next time: the script that waits for the exe to be free and puts the new one in place ended with the app. Node puts every program it starts in a job object of the app's, which Windows ends with the app – the script with it, before the exe was free. The app now starts a short launcher that starts the script outside that job, and closes only once the launcher has ended; without PowerShell the cmd script starts itself again outside it. *Later* (the new version put in place when the app closes) had the same fault and is fixed with it. An app before this one is updated to this one by hand once: close it and put the new exe in its place.
+
 ## v0.5.9
 
 The release of v0.5.8 (its pre-release), after every real-model scenario passed on Windows with both bundled agents.

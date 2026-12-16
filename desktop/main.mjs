@@ -276,7 +276,8 @@ async function applyUpdate(relaunch) {
   const st = await service.call('update.status').catch(() => undefined);
   if (st?.state !== 'ready' || !st.exe || !st.pending) return false;
   const update = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'update.js')).href);
-  update.applyUpdate({ exe: st.exe, pending: st.pending, relaunch });
+  // the app ends only once the script runs outside it: what the app started ends with it
+  await update.applyUpdate({ exe: st.exe, pending: st.pending, relaunch });
   await service.call('update.applied');
   return true;
 }

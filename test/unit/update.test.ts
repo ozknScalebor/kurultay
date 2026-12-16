@@ -6,9 +6,10 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
+import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_LAUNCHER, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
 import { extractEntry, pickEntry, zipEntries } from '../../src/desktop/unzip.js';
 import { deflateRawSync } from 'node:zlib';
+import { EventEmitter } from 'node:events';
 import { tmpProject } from '../helpers.js';
 
 const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
@@ -234,7 +235,17 @@ describe('updates: putting the new exe in place', () => {
     assert.match(calls[0].cmd, /[\\/]WindowsPowerShell[\\/]v1\.0[\\/]powershell\.exe$/);
     const at = calls[0].args.indexOf('-EncodedCommand');
     assert.deepEqual(calls[0].args.slice(0, at), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden']);
-    assert.equal(Buffer.from(calls[0].args[at + 1], 'base64').toString('utf16le'), WINDOWS_UPDATE_SCRIPT);
+    assert.equal(Buffer.from(calls[0].args[at + 1], 'base64').toString('utf16le'), WINDOWS_UPDATE_LAUNCHER);
+    // the launcher starts the script in a PowerShell of its own (out of the app's job), hidden, and nothing else
+    const inner = /-EncodedCommand', '([A-Za-z0-9+/=]+)'/.exec(WINDOWS_UPDATE_LAUNCHER);
+    assert.ok(inner, 'the script in the launcher');
+    assert.equal(Buffer.from(inner[1], 'base64').toString('utf16le'), WINDOWS_UPDATE_SCRIPT);
+    assert.match(WINDOWS_UPDATE_LAUNCHER, /Start-Process -FilePath \(Join-Path \$PSHOME 'powershell\.exe'\) -WindowStyle Hidden /);
+    assert.doesNotMatch(WINDOWS_UPDATE_LAUNCHER, /-NoNewWindow|-Wait/);
+    assert.match(WINDOWS_UPDATE_LAUNCHER, /^[\x20-\x7e\r\n]*$/);
+    assert.ok(Buffer.from(WINDOWS_UPDATE_LAUNCHER, 'utf16le').toString('base64').length < 30_000, 'within the command line of Windows');
+    // the cmd script starts itself again, out of the job, and that one does the work
+    assert.match(WINDOWS_UPDATE_CMD, /^@echo off\r\nif not "%KURULTAY_UPD_OUT%"=="1" \(set KURULTAY_UPD_OUT=1& start "" \/b cmd \/d \/c "%~f0"& exit \/b 0\)\r\n/);
     assert.deepEqual(readdirSync(tmp), [], 'no script file');
     assert.equal(calls[0].opts.detached, false, 'a detached PowerShell has no console and ends without running the script');
     assert.equal(calls[0].opts.windowsHide, true);
@@ -248,6 +259,40 @@ describe('updates: putting the new exe in place', () => {
     assert.match(WINDOWS_UPDATE_SCRIPT, /^[\x20-\x7e\r\n]*$/);
     applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp });
     assert.equal(calls[1].opts.env.KURULTAY_UPD_RUN, '0');
+  });
+
+  it('on Windows the app may end once the launcher has ended – not before; a launcher that failed leaves it to the cmd script', async () => {
+    const tmp = tmpProject({}, { prefix: 'k-upd-wait-' });
+    const kids: Array<{ cmd: string; c: EventEmitter & { unref: () => void } }> = [];
+    const spawnImpl = ((cmd: string) => {
+      const c = Object.assign(new EventEmitter(), { unref: () => undefined });
+      kids.push({ cmd, c });
+      return c;
+    }) as unknown as typeof spawn;
+    const state = (p: Promise<void>) => Promise.race([p.then(() => 'done'), new Promise((r) => setTimeout(() => r('waiting'), 50))]);
+    const o = { exe: 'C:\\K\\Kurultay.exe', pending: 'C:\\K\\Kurultay.exe.download', relaunch: true, platform: 'win32' as const, spawnImpl, tmp };
+    // the launcher ended well: done, and nothing else started
+    let p = applyUpdate(o);
+    assert.equal(await state(p), 'waiting', 'not before the launcher has ended');
+    kids[0].c.emit('exit', 0);
+    assert.equal(await state(p), 'done');
+    assert.equal(kids.length, 1);
+    // the launcher could not start the script (a policy): the cmd script, and done once it has ended
+    p = applyUpdate(o);
+    kids[1].c.emit('exit', 1);
+    assert.equal(kids.length, 3);
+    assert.match(kids[2].cmd, /cmd/i);
+    assert.equal(await state(p), 'waiting');
+    kids[2].c.emit('exit', 0);
+    assert.equal(await state(p), 'done');
+    // a launcher that does not end: the app ends all the same, after a while
+    p = applyUpdate({ ...o, waitMs: 100 });
+    assert.equal(await state(p), 'waiting');
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(await state(p), 'done');
+    // elsewhere at once
+    const dir = tmpProject({ 'k.bin': 'old', 'k.bin.download': 'new' }, { prefix: 'k-upd-now-' });
+    assert.equal(await state(applyUpdate({ exe: join(dir, 'k.bin'), pending: join(dir, 'k.bin.download'), relaunch: false, platform: 'linux' })), 'done');
   });
 
   it('on Windows without PowerShell (blocked): the cmd script does it', () => {
@@ -264,8 +309,9 @@ describe('updates: putting the new exe in place', () => {
     assert.deepEqual(calls[1].args, ['/d', '/c', join(tmp, script)]);
   });
 
-  // the case of the portable exe: its file is open without sharing while it runs ("EBUSY: resource busy or locked, rename")
-  it('on Windows waits until the exe is free, puts the new one in place and starts it', { skip: process.platform !== 'win32' }, async () => {
+  // the case of the portable exe: its file is open without sharing while it runs ("EBUSY: resource busy or locked, rename");
+  // the update is started by a process that ends at once, as the app does: Node ends what it started with it (a job object)
+  const realUpdate = async (viaCmd: boolean) => {
     const dir = tmpProject({ 'folder with ö/x': '' }, { prefix: 'k-upd-win-' });
     const home = join(dir, 'folder with ö');
     // a ".cmd" stands for the exe: when started it writes what it was started with
@@ -282,16 +328,25 @@ describe('updates: putting the new exe in place', () => {
       assert.throws(() => renameSync(exe, `${exe}.old`), /EBUSY|EPERM/);
       const tmp = join(dir, 'tmp');
       mkdirSync(tmp);
-      // what was started, and its exit: said when the new exe does not start
-      let started: { cmd: string; args: readonly string[]; env?: NodeJS.ProcessEnv; exit?: unknown } | undefined;
-      const spawnImpl = ((cmd: string, args: readonly string[], opts: { env?: NodeJS.ProcessEnv }) => {
-        const c = spawn(cmd, args, opts as never);
-        started = { cmd, args, env: opts.env };
-        c.once('exit', (code, sig) => (started!.exit = { code, sig }));
-        c.once('error', (e) => (started!.exit = String(e)));
-        return c;
-      }) as unknown as typeof spawn;
-      applyUpdate({ exe, pending: `${exe}.download`, relaunch: true, tmp, spawnImpl });
+      // the app: starts the update and ends (without PowerShell – blocked – the cmd script)
+      const app = join(dir, 'app.mjs');
+      writeFileSync(
+        app,
+        [
+          `import { spawn } from 'node:child_process';`,
+          `import { EventEmitter } from 'node:events';`,
+          `const { applyUpdate } = await import(${JSON.stringify(new URL('../../src/desktop/update.js', import.meta.url).href)});`,
+          `const [exe, tmp, viaCmd] = process.argv.slice(2);`,
+          `const spawnImpl = (cmd, args, opts) => {`,
+          `  if (viaCmd === '1' && /powershell/i.test(cmd)) { const e = new EventEmitter(); e.unref = () => undefined; setImmediate(() => e.emit('error', new Error('blocked'))); return e; }`,
+          `  return spawn(cmd, args, opts);`,
+          `};`,
+          `await applyUpdate({ exe, pending: exe + '.download', relaunch: true, tmp, spawnImpl });`,
+          `process.exit(0);`,
+        ].join('\n'),
+      );
+      const ran = spawnSync(process.execPath, [app, exe, tmp, viaCmd ? '1' : '0'], { encoding: 'utf8', timeout: 30_000 });
+      assert.equal(ran.status, 0, `the app: ${ran.stderr}`);
       // the exe is let go only once the update tried it while it was in use (PowerShell may take seconds to start on a busy machine)
       // (the log is read when the script is not writing it: open for writing, it is not to be read on Windows)
       const logSays = (re: RegExp) => {
@@ -301,19 +356,23 @@ describe('updates: putting the new exe in place', () => {
           return false;
         }
       };
-      await until(() => logSays(/still in use \(1\)/), 60_000, 'a try while the exe is in use');
+      if (viaCmd) await new Promise((r) => setTimeout(r, 4000));
+      else await until(() => logSays(/still in use \(1\)/), 60_000, 'a try while the exe is in use, after the app ended');
       assert.equal(readFileSync(exe, 'utf8'), '@echo old\r\n', 'not while the exe is in use');
       assert.ok(existsSync(`${exe}.download`));
       locker.kill();
       await until(() => existsSync(join(home, 'started.txt')), 30_000, 'the new exe to start').catch((e: Error) => {
         const log = existsSync(`${exe}.update.log`) ? readFileSync(`${exe}.update.log`, 'utf8') : '(no log)';
-        // the same once more, in the open: what it says
-        const again = started && !existsSync(join(home, 'started.txt')) ? spawnSync(started.cmd, started.args.filter((a) => a !== 'Hidden' && a !== '-WindowStyle'), { env: started.env, encoding: 'utf8', timeout: 20_000 }) : undefined;
-        throw new Error(`${e.message}\nstarted: ${started?.cmd} ${started?.args.slice(0, -1).join(' ')}; exit ${JSON.stringify(started?.exit)}\nlog: ${log}\ndir: ${readdirSync(home).join(', ')}\nrun again: ${JSON.stringify({ status: again?.status, out: again?.stdout, err: again?.stderr, error: again?.error?.message })}\nstarted.txt now: ${existsSync(join(home, 'started.txt'))}`);
+        throw new Error(`${e.message}\nlog: ${log}\ndir: ${readdirSync(home).join(', ')}\ntmp: ${readdirSync(tmp).join(', ')}`);
       });
       assert.match(readFileSync(exe, 'utf8'), /started\.txt/);
       assert.equal(existsSync(`${exe}.download`), false);
       assert.equal(readFileSync(join(home, 'started.txt'), 'utf8').trim(), '--kurultay-updated');
+      if (viaCmd) {
+        // the script deletes itself
+        await until(() => readdirSync(tmp).length === 0, 10_000, 'the cmd script to go');
+        return;
+      }
       // what it did is written next to the exe: waited, replaced, started – and the next start clears it
       await until(() => existsSync(`${exe}.update.log`) && /started\s*$/.test(readFileSync(`${exe}.update.log`, 'utf8')), 10_000, 'the log');
       assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /waiting for the exe to be free[\s\S]*still in use \(1\)[\s\S]*replaced after \d+ tries[\s\S]*started/);
@@ -323,7 +382,37 @@ describe('updates: putting the new exe in place', () => {
     } finally {
       locker.kill();
     }
+  };
+
+  // why the launcher: what the app starts ends with the app; what that starts in turn does not
+  it('on Windows a PowerShell started by the app ends with it, one it starts does not', { skip: process.platform !== 'win32' }, async () => {
+    const dir = tmpProject({ x: '' }, { prefix: 'k-upd-job-' });
+    const mark = (n: string) => join(dir, n).replace(/'/g, "''");
+    const later = (n: string) => `Start-Sleep -Seconds 3; Set-Content -LiteralPath '${mark(n)}' -Value done`;
+    const app = join(dir, 'app.mjs');
+    writeFileSync(
+      app,
+      [
+        `import { spawn } from 'node:child_process';`,
+        `const enc = (s) => Buffer.from(s, 'utf16le').toString('base64');`,
+        `const ps = (s) => spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', enc(s)], { stdio: 'ignore', windowsHide: true }).unref();`,
+        `ps(${JSON.stringify(later('direct.txt'))});`,
+        `const inner = enc(${JSON.stringify(later('launched.txt'))});`,
+        "const launcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', enc(`Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -ArgumentList @('-NoProfile', '-EncodedCommand', '${inner}')`)], { stdio: 'ignore', windowsHide: true });",
+        // the app ends once the launcher has ended – the direct one is still waiting then
+        `launcher.once('exit', () => setTimeout(() => process.exit(0), 500));`,
+      ].join('\n'),
+    );
+    const ran = spawnSync(process.execPath, [app], { encoding: 'utf8', timeout: 30_000 });
+    assert.equal(ran.status, 0, ran.stderr);
+    await until(() => existsSync(join(dir, 'launched.txt')), 30_000, 'the launched PowerShell to finish');
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(existsSync(join(dir, 'direct.txt')), false, 'the PowerShell the app started ended with the app');
   });
+
+  it('on Windows waits until the exe is free, puts the new one in place and starts it – after the app that started it ended', { skip: process.platform !== 'win32' }, () => realUpdate(false));
+
+  it('on Windows without PowerShell the cmd script does the same – after the app ended', { skip: process.platform !== 'win32' }, () => realUpdate(true));
 
   it('cleans up what earlier updates left, and nothing else', () => {
     const dir = tmpProject({ 'Kurultay.exe': 'x', 'Kurultay.exe.old': 'o', 'Kurultay.exe.old-17': 'o', 'Kurultay.exe.download.part': 'p', 'Other.exe.old': 'keep', 'notes.txt': 'keep' }, { prefix: 'k-upd-clean-' });
