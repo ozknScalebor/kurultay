@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.5.10
 
-- **Restart now puts the new version in place.** The app closed, but did not come back, and opened as the old version the next time: the script that waits for the exe to be free and puts the new one in place ended with the app. Node puts every program it starts in a job object of the app's, which Windows ends with the app – the script with it, before the exe was free. The app now starts a short launcher that starts the script outside that job, and closes only once the launcher has ended; without PowerShell the cmd script starts itself again outside it. *Later* (the new version put in place when the app closes) had the same fault and is fixed with it. An app before this one is updated to this one by hand once: close it and put the new exe in its place.
+- **Restart now puts the new version in place.** The app closed, but did not come back, and opened as the old version the next time: the script that waits for the exe to be free and puts the new one in place ended with the app. Node puts every program it starts in a job object of the app's, which Windows ends with the app – the script with it, before the exe was free. The app now starts a short launcher that starts the script outside that job, and closes only once the launcher has ended; without PowerShell the cmd script starts itself again outside it. *Later* (the new version put in place when the app closes) had the same fault and is fixed with it. An app before this one is updated to this one by hand once: when the bar says the new version is ready, close Kurultay and, before starting it again, put `Kurultay.exe.download` (the new exe, checked) in place of `Kurultay.exe` next to it – or put the new exe there from the download server.
 
 ## v0.5.9
 
