@@ -873,7 +873,7 @@ describe('desktop service: the Jira work keeps its model', () => {
     const u2 = weak() as { measured?: number; tps?: number; pct: number };
     assert.deepEqual([u2.measured, u2.tps, u2.pct], [u1.measured, 0, 0], 'the highest stays once the model is idle');
     // kept for the next start
-    const peaks = (JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')) as { peaks?: Record<string, number> }).peaks ?? {};
+    const peaks = (JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')) as { speedPeaks?: Record<string, number> }).speedPeaks ?? {};
     assert.equal(Math.round(peaks['mock-coder-weak'] ?? 0), u1.measured);
     ev({ ts: 0, type: 'llm.response', source: 'mock-coder-weak@main' });
     ev({ ts: 0, type: 'llm.error', source: 'mock-coder-weak@main' });

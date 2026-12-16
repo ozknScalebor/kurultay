@@ -1158,3 +1158,5 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .rundlg .runpane { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r); background: color-mix(in srgb, var(--text) 4%, transparent); }
 .rundlg .seg button[disabled] { opacity: .45; cursor: not-allowed; }
 .issuegit { margin: 12px 24px 0; max-height: 40%; overflow: auto; flex: none; }
+.issuemid > .issueconv { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.issueconv > .logcol, .issueconv > .conv { flex: 1; min-height: 0; }

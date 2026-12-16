@@ -284,18 +284,20 @@ const relTime = (iso) => {
 const STATE = {
   assigned: ['Assigned', 's-nochange'],
   running: ['Running', 's-running'],
+  // Manual: the agent waits for you in its conversation
+  yours: ['Your turn', 's-waiting'],
   waiting: ['Waiting', 's-waiting'],
   paused: ['Paused', 's-paused'],
   mr: ['Merge request', 's-mr'],
   failed: ['Failed', 's-failed'],
   nochange: ['No change', 's-nochange'],
 };
-const DOT = { assigned: 'var(--dim)', running: 'var(--cyan)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
+const DOT = { assigned: 'var(--dim)', running: 'var(--cyan)', yours: 'var(--orange)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
 
 /** One look at the state of a piece of work: green done, orange running, red failed, hollow waiting. */
 const MARKS = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
 const MARK_WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
-const jiraMark = (state) => ({ assigned: 'waiting', running: 'running', waiting: 'waiting', paused: 'waiting', mr: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
+const jiraMark = (state) => ({ assigned: 'waiting', running: 'running', yours: 'waiting', waiting: 'waiting', paused: 'waiting', mr: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
 const sessionMark = (x) => (x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting');
 const mark = (m, what) => h('span', { class: `smark ${MARKS[m]}`, role: 'img', 'aria-label': MARK_WORD[m], title: `${what}: ${MARK_WORD[m]}` });
 const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orange)' : 'var(--green)');
@@ -388,7 +390,7 @@ function jiraItems(r, list) {
 
 function jiraSection(r, refreshBtn, all) {
   const jira = S.jira ?? { issues: [] };
-  const open = jira.issues.filter((i) => ['running', 'waiting', 'paused'].includes(i.state)).length;
+  const open = jira.issues.filter((i) => ['running', 'yours', 'waiting', 'paused'].includes(i.state)).length;
   return [
     h('div', { class: 'head' }, h('a', { href: '#/jira', class: r.name === 'jira' && !r.arg ? 'on' : '' }, h('span', {}, 'Jira'), h('span', { class: 'badge' }, String(open))), refreshBtn),
     jira.configured
@@ -482,9 +484,9 @@ function workRows(r) {
   for (const i of S.jira?.issues ?? []) {
     const q = queue.find((y) => !y.review && y.key === i.key);
     // assigned to you but not handed over: waiting for you to hand it over
-    const group = i.state === 'running' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' || i.state === 'assigned' ? 'waiting' : 'done';
+    const group = i.state === 'running' || i.state === 'yours' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' || i.state === 'assigned' ? 'waiting' : 'done';
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
   // merge requests: in the queue, or being reviewed now
   const running = (S.reviews?.items ?? []).filter((m) => m.running);
@@ -2172,12 +2174,14 @@ function modelPicker(state) {
 // ---------- Jira ----------
 
 function jiraAction(row, after, agentOf) {
-  const label = { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
+  // Manual (running with you, or your turn): Stop leaves the conversation to go on later; Auto: Pause
+  const manual = row.mode === 'manual' && (row.state === 'running' || row.state === 'yours');
+  const label = manual ? 'Stop' : { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
-  return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' ? ' danger' : ''}`, onclick: (e) => {
+  return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' || manual ? ' danger' : ''}`, ...(manual ? { title: 'Stop working on it with the agent now – Run goes on in the same conversation later' } : {}), onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
-      if (row.state === 'running') await call('jira.stop', { key: row.key });
+      if (row.state === 'running' || manual) await call('jira.stop', { key: row.key });
       else if (row.state === 'mr') await api.openExternal(row.mr);
       // Run asks where the work is done and how (Run's window)
       else if (!(await runDialog(row, agentOf?.()))) return;
@@ -2976,7 +2980,7 @@ function jiraScreen() {
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
     tabs, body, note));
-  const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
+  const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
     last = j;
@@ -3044,15 +3048,15 @@ function issueScreen(key) {
     });
   }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
-  // before the work has a conversation: Kurultay's steps (fetch, work tree) or that nothing ran yet, and the note box
-  const autoView = h('div', { class: 'logwrap' }, logcol, goalBox);
-  const convWrap = h('div', { class: 'logwrap convwrap' });
-  const middle = h('div', { class: 'issuemid' }, autoView);
   let conv;
   // Kurultay's own steps around the agent's work (fetch, work tree, commit, push, merge request): above the conversation
   const git = flowLog();
   git.el.setAttribute('aria-label', 'Git');
   git.el.classList.add('issuegit');
+  // the middle: Kurultay's steps, the conversation (or that nothing ran yet), the note box – each part stays where it
+  // is while the screen is read again (a part moved under the pointer loses the click: a note was not added)
+  const body = h('div', { class: 'issueconv' }, logcol);
+  const middle = h('div', { class: 'issuemid' }, git.el, body, goalBox);
   const el = h('main', { class: 'screen' },
     h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions, rightToggle()),
     h('div', { class: 'issuebody' }, middle, rightBar(aside)));
@@ -3067,13 +3071,11 @@ function issueScreen(key) {
       conv = { id: sid, manual, v };
     }
     goalBox.style.display = manual ? 'none' : '';
-    if (conv.v.el.parentNode !== convWrap || git.el.parentNode !== convWrap || goalBox.parentNode !== convWrap) set(convWrap, git.el, conv.v.el, goalBox);
-    if (!middle.contains(convWrap)) set(middle, convWrap);
+    if (body.firstChild !== conv.v.el) set(body, conv.v.el);
   }
   function showAuto() {
     goalBox.style.display = '';
-    if (goalBox.parentNode !== autoView) autoView.append(goalBox);
-    if (!middle.contains(autoView)) set(middle, autoView);
+    if (body.firstChild !== logcol) set(body, logcol);
   }
   let mention = '@kurultay';
   async function refresh() {
@@ -3115,16 +3117,19 @@ function issueScreen(key) {
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
     const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { await call('jira.finish', { key }); toast('The merge request is being opened.'); await refresh(); }) }, 'Create merge request') : null;
-    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
+    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
     if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();
     // before the agent starts (fetch, work tree) and after it (commit, push, merge request): Kurultay's own steps
     const own = d.log ? { ...d.log, stages: d.log.stages.filter((x) => x.id !== 'agent' && x.id !== 'project' && x.lines.length) } : undefined;
     git.update(own ?? { kind: 'jira', stages: [] });
     git.el.style.display = own?.stages.length ? '' : 'none';
-    if (own?.stages.length && !d.session) {
-      if (!logcol.contains(git.el)) set(logcol, git.el);
-    } else set(logcol, h('div', { class: 'empty' }, 'Kurultay has not worked on this issue yet. ', d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'));
+    // nothing ran yet (or only Kurultay's steps so far): said in the middle
+    const nothing = own?.stages.length ? '' : `Kurultay has not worked on this issue yet. ${d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'}`;
+    if (logcol.dataset.said !== nothing) {
+      logcol.dataset.said = nothing;
+      set(logcol, nothing ? h('div', { class: 'empty' }, nothing) : null);
+    }
     set(aside,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),

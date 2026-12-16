@@ -592,7 +592,8 @@ test('settings: Jira and GitLab with their tests', async () => {
   await w.locator('.side .status [data-service="jira"][data-state="on"]').waitFor();
   await w.locator('.side .status [data-service="gitlab"][data-state="on"]').waitFor();
   assert.equal(await mark('jira').getAttribute('aria-label'), 'Jira 8.20 · connected');
-  assert.match(await mark('gitlab').getAttribute('aria-label'), /^GitLab 19\.2.* · connected$/);
+  // (its name with the version comes with the status after the test: waited for)
+  await w.waitForFunction(() => /^GitLab 19\.2.* · connected$/.test(document.querySelector('.side .status [data-service="gitlab"]')?.getAttribute('aria-label') ?? ''), undefined, { timeout: 10_000 });
   assert.equal((await mark('jira').textContent()).trim(), '', 'no text beside the logo');
   // (the sidebar is drawn again as the status comes: read from the logo that is there)
   for (const k of ['jira', 'gitlab']) await w.waitForFunction((x) => { const i = document.querySelector(`.side .status [data-service="${x}"] img`); return !!i && window.getComputedStyle(i).filter === 'none'; }, k);
@@ -1902,8 +1903,11 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.getByLabel('Message').fill('Add a line about it to README.md');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 2; }, undefined, { polling: 100, timeout: 60_000 });
-  // it has finished: Create merge request can be pressed
+  // it has finished: Create merge request can be pressed; it is the person's turn (not "Running"), Stop instead of Pause
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 10_000 });
+  await w.locator('.issuehead .pill', { hasText: 'Your turn' }).waitFor({ timeout: 10_000 });
+  await w.locator('.issuehead').getByRole('button', { name: 'Stop', exact: true }).waitFor();
+  assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Pause' }).count(), 0);
   // beside the issue, the work's card as beside a project session: what changed, and Git
   const card = w.locator('aside.details .issuesess');
   await card.getByText('CHANGES').waitFor();

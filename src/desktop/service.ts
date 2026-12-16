@@ -2,7 +2,7 @@ import { findSubmodules, prepareSubmodules, readSubmoduleState, writeSubmoduleSt
 import { AnswerText } from '../agents/answer.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
@@ -33,6 +33,7 @@ import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agents/ask.js';
 import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
+import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
@@ -197,7 +198,7 @@ export interface SessionData {
 }
 
 /** assigned: an issue assigned to you that was never handed to Kurultay (Run or the queue does) */
-export type JiraRowState = 'assigned' | 'waiting' | 'running' | 'paused' | 'mr' | 'failed' | 'nochange';
+export type JiraRowState = 'assigned' | 'waiting' | 'running' | 'yours' | 'paused' | 'mr' | 'failed' | 'nochange';
 
 export interface JiraRow {
   key: string;
@@ -260,8 +261,6 @@ export interface DesktopOptions {
   reservedPollMs?: number;
   /** how long a project's comparison with its remote holds before a message checks again (default 30 min) */
   upstreamEveryMs?: number;
-  /** how often the rail is told the models' usage while they answer (ms) */
-  usageEveryMs?: number;
   /** the exe updates replace (default: the portable exe, PORTABLE_EXECUTABLE_FILE); null = none */
   updateExe?: string | null;
   /** how often the app looks for an update while it runs (default 6 h) */
@@ -444,22 +443,8 @@ function conversationFile(s: SessionData): string {
  * A folder of Kurultay's, deleted. Git keeps its objects read-only, and on Windows a read-only file
  * may refuse to go: when the first try fails, every file is made writable and it is tried again.
  */
-export function removeTree(target: string): void {
-  try {
-    rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    return;
-  } catch {
-    // made writable below, then once more
-  }
-  for (const f of readdirSync(target, { recursive: true }).map(String)) {
-    try {
-      if (statSync(join(target, f)).isFile()) chmodSync(join(target, f), 0o666);
-    } catch {
-      // gone meanwhile
-    }
-  }
-  rmSync(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-}
+/** delete a folder of Kurultay's without holding the app (see removeSoon) */
+export const removeTree = (target: string): Promise<void> => removeSoon(target, kurultayHome());
 
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
@@ -510,6 +495,8 @@ export class DesktopService extends EventEmitter {
     super();
     migrateDesktopFolder();
     this.loadSessions();
+    // what an earlier run was deleting when it closed (Clean, a deleted project): gone in the background
+    void sweepTrash(kurultayHome());
     // the bundled agents of the package: unpacked once into the Kurultay folder (a start of the same ones only looks)
     void this.agentsReady();
     if (this.opts.gitLookMs) {
@@ -840,7 +827,6 @@ export class DesktopService extends EventEmitter {
 
   /** Stop everything (the window closes). */
   async dispose(): Promise<void> {
-    if (this.usageTicker) clearInterval(this.usageTicker);
     this.closing = true;
     clearInterval(this.meter);
     clearTimeout(this.gitLook);
@@ -849,7 +835,7 @@ export class DesktopService extends EventEmitter {
     if (this.peaksTimer) {
       clearTimeout(this.peaksTimer);
       this.peaksTimer = undefined;
-      if (this.peaks) writeJson(checksFile(), { ...this.checks(), peaks: this.peaks });
+      if (this.peaks) writeJson(checksFile(), { ...this.checks(), speedPeaks: this.peaks });
     }
     clearInterval(this.updateTimer);
     for (const r of this.running.values()) {
@@ -933,7 +919,7 @@ export class DesktopService extends EventEmitter {
   private savedPeaks: Record<string, number> = {};
   private peaksTimer?: ReturnType<typeof setTimeout>;
 
-  private checks(): { jira?: CheckResult; gitlab?: CheckResult; azure?: CheckResult; models?: { at: string; rows: ModelRow[] }; peaks?: Record<string, number> } {
+  private checks(): { jira?: CheckResult; gitlab?: CheckResult; azure?: CheckResult; models?: { at: string; rows: ModelRow[] }; speedPeaks?: Record<string, number> } {
     return readJson(checksFile()) ?? {};
   }
 
@@ -1166,7 +1152,7 @@ export class DesktopService extends EventEmitter {
     if (existsSync(p)) {
       const target = ours ? p : stateDirFor(p);
       try {
-        if (existsSync(target)) removeTree(target);
+        if (existsSync(target)) await removeTree(target);
       } catch (e) {
         failed.push(`${target} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
       }
@@ -1324,30 +1310,7 @@ export class DesktopService extends EventEmitter {
       if (n > 0) u.models.set(m, n);
       else u.models.delete(m);
       this.changed('usage', '', 400);
-      this.usageTick();
     };
-  }
-
-  /**
-   * While a model answers, its usage (the tokens it streams now, of its highest speed) changes with no
-   * event of its own – a long answer is one request: the rail is told every second, and once more when
-   * the last request has ended and the speed window has passed.
-   */
-  private usageTicker?: ReturnType<typeof setInterval>;
-  private usageTick(): void {
-    if (this.usageTicker || this.disposed) return;
-    let idle = 0;
-    this.usageTicker = setInterval(() => {
-      const busy = [...this.usage.values()].some((u) => u.models.size > 0);
-      idle = busy ? 0 : idle + 1;
-      this.changed('usage', '', 0);
-      // the speed is of the last 3 seconds: told until it is 0
-      if (idle > 4 || this.disposed) {
-        clearInterval(this.usageTicker);
-        this.usageTicker = undefined;
-      }
-    }, this.opts.usageEveryMs ?? 1000);
-    this.usageTicker.unref?.();
   }
 
   /**
@@ -1404,7 +1367,8 @@ export class DesktopService extends EventEmitter {
    */
   private peakOf(model: string, live: number, measured: number): number {
     if (!this.peaks) {
-      this.peaks = this.checks().peaks ?? {};
+      // speedPeaks: kept since answers in one piece are spread over their request (the peaks of before were bursts)
+      this.peaks = this.checks().speedPeaks ?? {};
       this.savedPeaks = { ...this.peaks };
     }
     const best = Math.max(this.peaks[model] ?? 0, measured);
@@ -1416,7 +1380,7 @@ export class DesktopService extends EventEmitter {
     const save = () => {
       this.peaksSavedAt = Date.now();
       this.savedPeaks = { ...this.peaks };
-      writeJson(checksFile(), { ...this.checks(), peaks: this.peaks });
+      writeJson(checksFile(), { ...this.checks(), speedPeaks: this.peaks });
     };
     if (live > saved * 1.1 || Date.now() - this.peaksSavedAt > 10_000) save();
     else if (!this.peaksTimer) {
@@ -1783,7 +1747,10 @@ export class DesktopService extends EventEmitter {
     this.changed('session', s.id);
     this.changed('projects');
     // an issue's conversation: its screen follows (Create merge request waits while the agent works)
-    if (s.jira) this.changed('issue', s.jira.key);
+    if (s.jira) {
+      this.changed('issue', s.jira.key);
+      this.changed('jira');
+    }
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
@@ -1795,7 +1762,10 @@ export class DesktopService extends EventEmitter {
       this.save(s);
       this.changed('session', s.id);
       this.changed('projects');
-      if (s.jira) this.changed('issue', s.jira.key);
+      if (s.jira) {
+        this.changed('issue', s.jira.key);
+        this.changed('jira');
+      }
       // a message nothing could read while this turn ran is the next turn (unless it was stopped)
       if (next) this.turn(s, next.text, next.mode);
     });
@@ -2702,7 +2672,14 @@ export class DesktopService extends EventEmitter {
     const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}) };
     if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
     const man = this.manualRuns.get(i.key);
-    if (man) return { ...base, state: 'running', detail: man.manual ? 'with you in its conversation – Create merge request hands it on' : 'getting its work tree ready', last: 'now' };
+    if (man) {
+      // Manual: the agent works now, or it is your turn in the conversation (also when its last turn failed – it says why)
+      const sess = man.manual ? this.sessions.get(man.manual.session) : undefined;
+      if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : 'getting its work tree ready', last: 'now' };
+      const last = sess.turns.at(-1)?.result;
+      const why = last?.error && (last.status === 'failed' || last.status === 'stopped') ? `the agent ${last.status === 'stopped' ? 'was stopped' : 'stopped'}: ${last.error.split('\n')[0].slice(0, 200)} – write to it to go on` : 'your turn in its conversation – write to the agent, or Create merge request';
+      return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt) };
+    }
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
@@ -3589,6 +3566,10 @@ export class DesktopService extends EventEmitter {
       writeJson(file, all);
     }
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
+    // its conversation goes too: the next Run starts it anew (the work tree it named is gone)
+    for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && !this.running.has(y.id))) await this.dropSession(x);
+    const choice = readChoice(key);
+    if (choice?.session) saveChoice(key, { ...choice, session: undefined });
     this.changed('issue', key);
     this.changed('jira', '');
     return r;
@@ -3600,7 +3581,7 @@ export class DesktopService extends EventEmitter {
     const repo = new GitRepo(dir);
     await repo.git(['worktree', 'remove', '--force', tree], { allowFail: true });
     try {
-      if (existsSync(tree)) removeTree(tree);
+      if (existsSync(tree)) await removeTree(tree);
       await repo.git(['worktree', 'prune'], { allowFail: true });
       return { removed: [tree], failed: [] };
     } catch (e) {

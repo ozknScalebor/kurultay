@@ -148,8 +148,19 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.deepEqual([mr.source_branch, mr.target_branch], [branch, 'dev']);
     assert.ok(!existsSync(join(home, 'jira-work', 'app.git.issues', 'ABC-13')), 'no clone of Kurultay\'s');
     assert.ok(v.details.some((d) => d.k === 'Project' && /\(your repository – a work tree of its own\)$/.test(d.v)));
-    // Clean: the work tree goes, the branch and the person's folder stay
+    // Auto's conversation: the issue's task, the agent's steps and its changes
+    const sid = (await view('ABC-13')).session!;
+    const conv = await session(sid);
+    assert.equal(conv.jira?.key, 'ABC-13');
+    assert.match(conv.turns[0].text, /^ABC-13/);
+    assert.deepEqual(conv.turns[0].result?.files.map((f) => f.path), ['src/count.js']);
+    assert.equal(conv.running, false);
+    // Clean: the work tree goes (at once), the branch and the person's folder stay; the conversation goes with it
+    const t0 = Date.now();
     const c = (await svc.call('jira.clean', { key: 'ABC-13' })) as { removed: string[] };
+    assert.ok(Date.now() - t0 < 3000, 'Clean does not hold the app while files are deleted');
+    assert.equal((await view('ABC-13')).session, undefined);
+    await assert.rejects(() => session(sid));
     assert.deepEqual(c.removed, [tree]);
     assert.ok(!existsSync(tree));
     assert.ok(!git(local, 'worktree', 'list').includes('ABC-13'));
@@ -168,6 +179,7 @@ describe('Jira: Manual – a conversation with the person', () => {
         if (step === 1) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/title.js', content: `// answer: ${last.slice(0, 40)}\nexport const titleCase = (s) => s;\n` } } };
         return { content: 'titleCase is written.' };
       }
+      if (/^Break now/.test(user)) return { status: 400, error: 'this model does not take it' };
       if (/^Also add a line about it to README\.md/.test(user) && step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: 'README.md', content: '# app\n\ntitleCase(s) makes a title.\n' } } };
       return undefined;
     };
@@ -194,12 +206,32 @@ describe('Jira: Manual – a conversation with the person', () => {
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14' }), /the agent is working – wait for it to finish/);
     await svc.call('sessions.reply', { id: sid, answers: ['Allow'] });
     await until(async () => !(await session(sid)).running, 60_000, 'the first turn');
+    // the agent has finished its turn: it is the person's turn – not "running"
+    v = await until(async () => ((await view('ABC-14')).row.state === 'yours' ? view('ABC-14') : undefined), 10_000, 'your turn');
+    assert.match(v.row.detail, /your turn in its conversation/);
+    assert.equal((await list(true)).issues.find((r) => r.key === 'ABC-14')?.state, 'yours');
+    // a turn that fails (the model refuses the request): still the person's turn, and it says why
+    await svc.call('sessions.send', { id: sid, text: 'Break now' });
+    await until(async () => {
+      const x = await session(sid);
+      return !x.running && x.turns.length === 2 ? x : undefined;
+    }, 60_000, 'the failed turn');
+    v = await until(async () => {
+      const x = await view('ABC-14');
+      return x.row.state === 'yours' && /stopped/.test(x.row.detail) ? x : undefined;
+    }, 10_000, 'why it stopped').catch(async (e) => {
+      throw new Error(`${(e as Error).message}: ${JSON.stringify((await view('ABC-14')).row)} ${JSON.stringify((await session(sid)).turns.at(-1)?.result)}`);
+    });
+    assert.match(v.row.detail, /write to it to go on/);
     // the person writes more – a message of the conversation
     await svc.call('sessions.send', { id: sid, text: 'Also add a line about it to README.md' });
     await until(async () => {
       const x = await session(sid);
-      return !x.running && x.turns.length === 2 ? x : undefined;
-    }, 60_000, 'the second turn');
+      return !x.running && x.turns.length === 3 ? x : undefined;
+    }, 60_000, 'the second turn').catch(async (e) => {
+      const x = await session(sid);
+      throw new Error(`${(e as Error).message}: running ${x.running}; ${x.turns.map((t) => `${t.text.slice(0, 40)} → ${JSON.stringify(t.result)}`).join(' | ')}`);
+    });
     const tree = (await session(sid)).project;
     assert.match(readFileSync(join(tree, 'README.md'), 'utf8'), /titleCase\(s\) makes a title/);
     assert.equal(fake.mrs.filter((m) => /ABC-14/.test(m.source_branch)).length, 0, 'nothing goes to the server before Create merge request');
@@ -259,7 +291,10 @@ describe('Jira: Manual – a conversation with the person', () => {
     await until(async () => {
       const x = await session(sid);
       return !x.running && x.turns.length === 2 ? x : undefined;
-    }, 60_000, 'the second turn');
+    }, 60_000, 'the second turn').catch(async (e) => {
+      const x = await session(sid);
+      throw new Error(`${(e as Error).message}: running ${x.running}; ${x.turns.map((t) => `${t.text.slice(0, 40)} → ${JSON.stringify(t.result)}`).join(' | ')}`);
+    });
     await svc.call('jira.finish', { key: 'ABC-15' });
     await settled('ABC-15');
     const v = await view('ABC-15');

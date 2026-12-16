@@ -1,4 +1,5 @@
 import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js';
+import { removeSoon, TRASH } from '../util/remove.js';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { keepEncoding } from '../agents/encoding-guard.js';
@@ -1094,10 +1095,11 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
   const failed: string[] = [];
   // Windows: git's read-only pack files and a handle closing late (EBUSY/EPERM) – tried again a few
   // times; what still cannot be deleted (a program has a file open) is reported, not waited for
-  const rm = (f: string) => {
+  // the folder is moved away at once and deleted in the background (a clone of many files took long and held the app)
+  const rm = async (f: string) => {
     if (!existsSync(f)) return;
     try {
-      rmSync(f, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await removeSoon(f, home);
       removed.push(f);
     } catch (e) {
       failed.push(`${f} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
@@ -1106,18 +1108,18 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
   // a git file-system monitor (core.fsmonitor) keeps the folder open on Windows: stopped first
   for (const dir of [p.tree, p.clone]) if (existsSync(join(dir, '.git'))) await new GitRepo(dir, gitlab).git(['fsmonitor--daemon', 'stop'], { allowFail: true, timeoutMs: 15_000 }).catch(() => undefined);
   // the folders go directly (git worktree remove would ask "try again?" on Windows when a file is held); git forgets the tree after
-  rm(p.tree);
-  rm(p.progress);
-  const others = existsSync(p.trees) ? readdirSync(p.trees).length : 0;
+  await rm(p.tree);
+  await rm(p.progress);
+  const others = existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== TRASH).length : 0;
   if (!others) {
-    rm(p.clone);
-    if (existsSync(p.trees)) rmSync(p.trees, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    rm(projectFolder(url, home));
+    await rm(p.clone);
+    if (existsSync(p.trees)) await removeSoon(p.trees, home);
+    await rm(projectFolder(url, home));
   } else if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
   // the folders that held them go when nothing else is left in them (jira-work, jira-progress)
   for (const dir of [dirname(p.clone), dirname(p.progress)]) {
     try {
-      if (existsSync(dir) && !readdirSync(dir).length) {
+      if (existsSync(dir) && !readdirSync(dir).filter((f) => f !== TRASH).length) {
         rmSync(dir, { recursive: true, force: true });
         removed.push(dir);
       }

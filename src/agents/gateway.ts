@@ -437,7 +437,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       clearTimeout(timer);
       res.end();
       const u = usage.result(stream);
-      if (!stream) recordTokens(h.caps.key, u.completion ?? 0);
+      if (!stream) recordTokens(h.caps.key, u.completion ?? 0, Date.now(), Date.now() - started);
       const durationMs = Date.now() - started;
       this.router.noteSuccess(h, { durationMs, usage: { promptTokens: u.prompt ?? promptTokens, completionTokens: u.completion ?? 0 } });
       this.bus?.emitEvent('llm.response', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, ms: durationMs, in: u.prompt ?? promptTokens, out: u.completion ?? 0, window: h.caps.contextWindow, via: 'gateway', label: key.label } });

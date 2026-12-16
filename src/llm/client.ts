@@ -108,7 +108,7 @@ export class OpenAICompatClient {
       // non-streaming (or server ignored stream=true)
       const json = (await res.json()) as OpenAIResponse;
       const out = fromNonStream(json, started, modelKey, req.onToken);
-      recordTokens(modelKey, out.usage.completionTokens);
+      recordTokens(modelKey, out.usage.completionTokens, Date.now(), Date.now() - started);
       return (req.stopOnRepetition ?? req.agentic === true) ? markRepetition(out) : out;
     } catch (e) {
       if (req.signal?.aborted) throw new LlmError('aborted', 'aborted', undefined, modelKey);
