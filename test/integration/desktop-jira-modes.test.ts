@@ -310,6 +310,48 @@ describe('Jira: Manual – a conversation with the person', () => {
   });
 });
 
+describe('Jira: Manual – a turn that did not end well', () => {
+  it('the agent stopped (its model refused): your turn, and why; Run again – with another agent – goes on with it in the same conversation', async () => {
+    fake.issues.push(issue('ABC-21', 'Add a pad helper', 'Write pad(s, n).'));
+    let refuse = true;
+    ctl.script = (user, step) => {
+      if (/ABC-21/.test(user) && refuse) return { status: 400, error: 'this model does not take it' };
+      if (/ABC-21 where you stopped/.test(user) && step === 0) return { content: '', toolCall: { name: 'write_file', args: { path: 'src/pad.js', content: 'export const pad = (s, n) => s.padStart(n);\n' } } };
+      return undefined;
+    };
+    await svc.call('jira.run', { key: 'ABC-21', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual', agent: 'opencode' });
+    const sid = await until(async () => (await view('ABC-21')).session, 60_000, 'the conversation');
+    await until(async () => {
+      const x = await session(sid);
+      return !x.running && x.turns[0]?.result ? x : undefined;
+    }, 60_000, 'the first turn');
+    let v = await until(async () => {
+      const x = await view('ABC-21');
+      return x.row.state === 'yours' ? x : undefined;
+    }, 10_000, 'your turn');
+    assert.match(v.row.detail, /the agent stopped: .* – write to it to go on/);
+    // Stop, then Run again with the other agent: the conversation goes on by itself, with that agent
+    await svc.call('jira.stop', { key: 'ABC-21' });
+    await settled('ABC-21');
+    refuse = false;
+    await svc.call('jira.run', { key: 'ABC-21', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual', agent: 'qwen' });
+    const s2 = await until(async () => {
+      const x = await session(sid);
+      return !x.running && x.turns.length === 2 && x.turns[1].result ? x : undefined;
+    }, 60_000, 'the turn that goes on').catch(async (e) => {
+      const x = await session(sid);
+      throw new Error(`${(e as Error).message}: running ${x.running}; ${x.turns.map((t) => `${t.text.slice(0, 40)} → ${JSON.stringify(t.result)}`).join(' | ')}`);
+    });
+    assert.match(s2.turns[1].text, /Go on with ABC-21 where you stopped/);
+    assert.equal(s2.agent?.id, 'qwen', 'the agent chosen at Run');
+    assert.deepEqual(s2.turns[1].result?.files.map((f) => f.path), ['src/pad.js']);
+    v = await view('ABC-21');
+    assert.equal(v.row.state, 'yours');
+    await svc.call('jira.stop', { key: 'ABC-21' });
+    await settled('ABC-21');
+  });
+});
+
 describe('Jira: several at once – Manual ones side by side, the queue one after another', () => {
   it('three Manual issues at once in the same repository (two from the server, one from the person\'s folder): each its own work tree and branch, they know of each other; the queue goes on by itself, one after another; every merge request has its own work only', async () => {
     for (const [k, t] of [['ABC-16', 'Add a min helper'], ['ABC-17', 'Add a max helper'], ['ABC-18', 'Add a sum helper'], ['ABC-19', 'Add a first queued file'], ['ABC-20', 'Add a second queued file']]) fake.issues.push(issue(k, t, `${t}.`));

@@ -39,7 +39,8 @@ describe('desktop service: the models\' usage', () => {
   it('a streamed answer: its tokens of the last seconds', () => {
     resetThroughput();
     const now = Date.now();
-    for (let i = 0; i < 60; i++) recordTokens('m3@local', 1, now - i * 50);
+    // (within 2.4 s: every half-second bucket they fall in began inside the window)
+    for (let i = 0; i < 60; i++) recordTokens('m3@local', 1, now - i * 40);
     // 60 pieces in the last 3 s: 20 a second
     assert.equal(Math.round(tokensPerSecond('m3@local', 3000, now)), 20);
     // what came before the window is not counted

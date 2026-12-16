@@ -3037,8 +3037,13 @@ export class DesktopService extends EventEmitter {
     const key = run.key!;
     const { s: sess, first } = this.issueSession(run, root);
     run.log?.step('agent', first ? 'you work on it with the agent in the conversation – Create merge request hands it on' : 'the conversation goes on – Create merge request hands it on', [], { stage: 'agent' });
-    // the issue first (with its notes); later only what is new (a follow-up, a changed description)
-    const text = first ? task : newPart(task);
+    // Run with another agent (Run's menu): the conversation goes on with it
+    if (!first && run.agent && isAgentId(run.agent) && sess.agent?.id !== run.agent && !this.running.has(sess.id)) this.setAgent(sess.id, run.agent);
+    // the issue first (with its notes); later only what is new (a follow-up, a changed description) – and when
+    // nothing is new but the agent's last turn did not end well (stopped, failed, the app closed), Run goes on with it
+    const lastTurn = sess.turns.at(-1);
+    const broke = !lastTurn || (lastTurn.result && ['failed', 'stopped'].includes(lastTurn.result.status)) || !lastTurn.result;
+    const text = first ? task : newPart(task) || (!this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
     if (text && !this.running.has(sess.id)) this.turn(sess, text, 'task');
     else if (text) this.send(sess.id, text, 'task');
     this.changed('jira');
