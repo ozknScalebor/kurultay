@@ -115,6 +115,13 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.equal(git(bare, 'show', `${mr.source_branch}:src/bye.js`), 'export const bye = () => "Hoşça kal";', 'the note was done');
     const goals = (await svc.call('goals.list', { key: 'ABC-12' })) as { goals: Array<{ state: string }> };
     assert.deepEqual(goals.goals.map((g) => g.state), ['done']);
+    // in the conversation, as in a project: the issue, then the note as the next message; what it changed
+    const conv = await session(v.session!);
+    assert.equal(conv.turns.length, 2, conv.turns.map((t) => t.text.slice(0, 60)).join(' | '));
+    assert.match(conv.turns[0].text, /^ABC-12/);
+    assert.match(conv.turns[1].text, /Say goodbye in Turkish: Hoşça kal/);
+    assert.ok(conv.turns[1].result?.files.some((f) => f.path === 'src/bye.js'), JSON.stringify(conv.turns[1].result));
+    assert.equal(conv.running, false);
   });
 
   it('Local: a work tree of the person\'s repository – their folder, its branch and their own changes stay as they are; the branch from the one it is on, pushed to its origin, the merge request to it; Clean takes the work tree away', async () => {
@@ -377,7 +384,8 @@ describe('Jira: several at once – Manual ones side by side, the queue one afte
       return vs.every((v) => v.manual && v.session) ? vs.map((v) => v.session!) : undefined;
     }, 60_000, 'three conversations');
     assert.equal(new Set(sids).size, 3);
-    for (const v of await Promise.all(keys.map((k) => view(k)))) assert.equal(v.row.state, 'running');
+    // each is with the agent, or – its first turn done – with the person
+    for (const v of await Promise.all(keys.map((k) => view(k)))) assert.ok(['running', 'yours'].includes(v.row.state), v.row.state);
     // each in a work tree of its own, on a branch of its own
     const trees = await Promise.all(sids.map(async (id) => (await session(id)).project));
     assert.equal(new Set(trees).size, 3);

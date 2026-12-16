@@ -2897,7 +2897,8 @@ export class DesktopService extends EventEmitter {
     const label = `jira:${run.key ?? ''}`;
     // the work as a conversation, as in a project: the issue (or what is new) and the agent's steps and answer
     const { s, first } = this.issueSession(run, root);
-    let cur = this.autoTurn(s, first ? task : newPart(task) || task, root);
+    let cur = await this.autoTurn(s, first ? task : newPart(task) || task, root);
+    const runStart = cur.before;
     this.changed('issue', run.key);
     this.runEvents.set(label, (e) => {
       track(e);
@@ -2929,7 +2930,8 @@ export class DesktopService extends EventEmitter {
           run.log?.step('change', `handed to the agent now – it goes on with ${texts.length === 1 ? 'it' : `these ${texts.length}`} in the same conversation`, texts.map((t) => t.split('\n').slice(-1)[0].slice(0, 300)), { stage: 'agent' });
           // in the conversation: the turn so far ends, the note is the next message
           void cur.end('done');
-          cur = this.autoTurn(s, texts.join('\n\n---\n\n'), root);
+          // (its own start is not waited for: the agent goes on at once)
+          void this.autoTurn(s, texts.join('\n\n---\n\n'), root, runStart).then((next) => (cur = next));
         },
       });
       await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
@@ -2975,7 +2977,7 @@ export class DesktopService extends EventEmitter {
    * its steps and answer as in a project session, and what it changed (View diff). Nobody answers in
    * it: the agent decides by itself; Stop stops the issue's work.
    */
-  private autoTurn(s: SessionData, text: string, root: string) {
+  private async autoTurn(s: SessionData, text: string, root: string, since?: Promise<string | undefined>) {
     const log = new WorkLog('session');
     const t: Turn = { id: `${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}-${s.turns.length + 1}`, text, mode: 'task', at: new Date().toISOString(), log: log.snapshot(), todos: [] };
     s.turns.push(t);
@@ -2987,18 +2989,20 @@ export class DesktopService extends EventEmitter {
     const said = new AnswerText();
     const stateDir = stateDirFor(root);
     t.work = turnWorkDir(stateDir, s.id, t.id);
-    // the folder before the turn: what it changed, and its diff
+    // the folder before the turn: what it changed, and its diff – taken before the agent starts (a slow disk
+    // took it after the agent's first edit, and the turn showed no change); a note's turn, which begins while
+    // the agent goes on, counts from the run's start
     const snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
-    const before = (async () => {
-      mkdirSync(t.work!, { recursive: true });
-      return snap.take();
-    })().catch(() => undefined);
+    mkdirSync(t.work, { recursive: true });
+    const before = since ?? snap.take().catch(() => undefined);
     this.save(s);
     this.changed('session', s.id);
+    if (!since) await before;
     let ended: Promise<void> | undefined;
     return {
       log,
       turn: t,
+      before,
       event: (e: AgentEvent, title: string) => {
         log.onAgentEvent(e, title, root);
         said.add(e);
