@@ -542,13 +542,13 @@ jobs:
           done
           files="$named"
           # the Windows app as Kurultay.exe (the name the download server keeps) with its update file
-          # Kurultay.json – which lists the exe zipped in parts of 40 MB (Kurultay.zip.001, .002 …): an
+          # Kurultay.json – which lists the exe zipped in parts of 99 MB (Kurultay.zip.001, .002 …): an
           # attachment of the download server (Confluence) may not be as large as the exe
           exe=$(find dist-artifacts -type f -name 'Kurultay-*-desktop-portable.exe' | head -1)
           if [ -n "$exe" ]; then
             mkdir -p update
             cp "$exe" update/Kurultay.exe
-            node scripts/update-manifest.mjs update/Kurultay.exe --out update/Kurultay.json --parts 40
+            node scripts/update-manifest.mjs update/Kurultay.exe --out update/Kurultay.json --parts 99
             cat update/Kurultay.json
             files="$files update/Kurultay.exe update/Kurultay.json $(ls update/Kurultay.zip.* | tr '\n' ' ')"
           fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes Kurultay.json, the update file of the desktop app, for a portable exe:
-//   node scripts/update-manifest.mjs <Kurultay.exe> [--version 0.3.12] [--changelog CHANGELOG.md] [--out Kurultay.json] [--parts 40]
+//   node scripts/update-manifest.mjs <Kurultay.exe> [--version 0.3.12] [--changelog CHANGELOG.md] [--out Kurultay.json] [--parts 99]
 // The version defaults to package.json's; the notes are the first lines of that version's
 // section of the changelog. Put Kurultay.json and the exe (named Kurultay.exe) side by side on the
 // download server. With --parts N the exe is zipped and cut into parts of N MB (Kurultay.zip.001,
