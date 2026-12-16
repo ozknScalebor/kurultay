@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.12
 
 - **Update parts of 99 MB.** Kurultay.json now lists the exe zipped in parts of 99 MB (Kurultay.zip.001, .002, .003) – fewer files to upload to the download server.
 - **Clean after Stop works on Windows.** The issue's conversation and its agent now end before its work tree is deleted: the agent, still running in the tree, kept it, so the tree stayed and Run could not start again.
