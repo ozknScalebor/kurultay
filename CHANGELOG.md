@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.19
 
 - **Work tree or In project.** Run's window has, for Local, **Work tree** (as before: a copy of the repository of its own beside your folder, which stays as it is) or **In project** – the work is done in your folder itself, so the project your IDE has open sees it as it is done, to build and try at once. Each says what it means when hovered. In project: Auto makes the issue's branch in the folder from its branch; Manual stays on the folder's branch and makes the branch at Create merge request. Your changes that were there before are not committed with the work (Create merge request lists them, to leave out). One issue at a time in a folder, and not while a session works in it; a work tree beside it may run.
 - **A merge request of your own commits is named by them.** When you committed the work yourself (Manual), the merge request takes your (first) commit's subject as its title.
