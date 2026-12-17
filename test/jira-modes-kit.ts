@@ -50,6 +50,8 @@ async function fakeServers(bare: string) {
   const issues: Issue[] = [];
   const comments: Array<{ key: string; body: string }> = [];
   const mrs: Array<{ source_branch: string; target_branch: string; title: string; description: string }> = [];
+  /** how the stand-in GitLab answers (a test sets these) */
+  const flags = { noMrUrl: false };
   const body = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -85,6 +87,8 @@ async function fakeServers(bare: string) {
     if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
     if (url.includes('/merge_requests') && req.method === 'POST') {
       mrs.push(b as (typeof mrs)[number]);
+      // a server that answers without the request's address (an older or odd GitLab)
+      if (flags.noMrUrl) return json(201, {});
       return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${mrs.length}`, iid: mrs.length });
     }
     if (url.includes('/repository/files/')) return json(404, {});
@@ -92,7 +96,7 @@ async function fakeServers(bare: string) {
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, flags, close: () => server.close() };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */

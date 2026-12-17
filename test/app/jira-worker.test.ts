@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { bare, ctl, fake, git, issue, lines, localProject, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+
+/**
+ * The Jira work's less common paths: a folder that stopped being a repository, In project going on after its merge
+ * request (the folder switched to the issue's branch – or not, when a change of the person's would be lost), a change
+ * of many files in the comment and the log, a server that opens the merge request but gives no link, a branch name
+ * git cannot make at Create merge request.
+ */
+
+useJiraKit();
+
+const write = (path: string, content: string) => ({ content: '', toolCall: { name: 'write_file', args: { path, content } } });
+const src = () => ({ kind: 'git', repo: repoUrl(), target: 'main' });
+
+describe('Jira work: the less common paths', () => {
+  it('a local folder that is no longer a git repository: the work does not start and says to choose the place again', async () => {
+    fake.issues.push(issue('ABC-90', 'Gone repo', 'Write g.txt.'));
+    const local = localProject(bare);
+    await svc.call('jira.run', { key: 'ABC-90', source: { kind: 'local', dir: local }, mode: 'auto' });
+    await settled('ABC-90');
+    rmSync(join(local, '.git'), { recursive: true, force: true });
+    fake.issues.find((i) => i.key === 'ABC-90')!.fields.description += '\nMore.';
+    await svc.call('jira.list', { refresh: true });
+    // Run's window refuses it at once; a run of the place chosen before says it when it starts
+    await assert.rejects(() => svc.call('jira.run', { key: 'ABC-90', source: { kind: 'local', dir: local }, mode: 'auto' }), /is not a git repository/);
+    await svc.call('jira.run', { key: 'ABC-90' });
+    await settled('ABC-90');
+    const v = await view('ABC-90');
+    assert.equal(v.row.state, 'failed');
+    assert.match(v.row.detail, /is not a git repository – choose the place of the work again/);
+  });
+
+  it('In project, after its merge request: the next Run switches the folder to the issue\'s branch – unless a change of the person\'s would be lost, then it says what to do and the folder stays as it is', async () => {
+    fake.issues.push(issue('ABC-91', 'Two rounds', 'Write r1.txt.'));
+    const local = localProject(bare);
+    ctl.script = (user, step) => (/ABC-91/.test(user) && /r2/.test(user) && step === 0 ? write('r2.txt', 'two\n') : /ABC-91/.test(user) && step === 0 ? write('r1.txt', 'one\n') : undefined);
+    await svc.call('jira.run', { key: 'ABC-91', source: { kind: 'local', dir: local, inPlace: true }, mode: 'auto' });
+    await settled('ABC-91');
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'kurultay/ABC-91');
+    // the person goes back to dev with their own work; the issue asks for more
+    git(local, '-c', 'core.autocrlf=false', 'stash', '-u', '-q');
+    git(local, 'checkout', '-q', 'dev');
+    git(local, '-c', 'core.autocrlf=false', 'stash', 'pop', '-q');
+    fake.issues.find((i) => i.key === 'ABC-91')!.fields.description += '\nAlso r2.';
+    await svc.call('jira.list', { refresh: true });
+    // a change of theirs to a file the branch has differently: git will not switch – said, nothing touched
+    writeFileSync(join(local, 'r1.txt'), 'my own r1\n');
+    await svc.call('jira.run', { key: 'ABC-91' });
+    await settled('ABC-91');
+    let v = await view('ABC-91');
+    assert.equal(v.row.state, 'failed', lines(v.log).join('\n'));
+    assert.match(v.row.detail, /could not switch to kurultay\/ABC-91 in .*(commit or put aside your changes there first|overwritten)/s);
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev', 'the folder stays as it is');
+    // the person puts it aside: the next Run switches and goes on on the same branch
+    rmSync(join(local, 'r1.txt'));
+    await svc.call('jira.run', { key: 'ABC-91' });
+    await settled('ABC-91');
+    v = await view('ABC-91');
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'kurultay/ABC-91');
+    assert.deepEqual(git(bare, 'diff', '--name-only', 'dev...kurultay/ABC-91').split('\n').sort(), ['r1.txt', 'r2.txt']);
+  });
+
+  it('a change of 25 files: the issue\'s comment names 20 and how many more; a server that opens the merge request but gives no link: the branch is named instead', async () => {
+    fake.issues.push(issue('ABC-92', 'Many files', 'Write f01..f25.'));
+    // (the files made by one command of the agent: a turn of the stand-in agent takes 20 steps at most)
+    const make = "require('fs').mkdirSync('many',{recursive:true});for(let i=1;i<=25;i++)require('fs').writeFileSync('many/f'+String(i).padStart(2,'0')+'.txt',i+String.fromCharCode(10))";
+    ctl.script = (user, step) => (/ABC-92/.test(user) && step === 0 ? { content: '', toolCall: { name: 'run_command', args: { command: `node -e "${make}"` } } } : undefined);
+    fake.flags.noMrUrl = true;
+    try {
+      await svc.call('jira.run', { key: 'ABC-92', source: src(), mode: 'auto' });
+      await settled('ABC-92');
+    } finally {
+      fake.flags.noMrUrl = false;
+    }
+    const v = await view('ABC-92');
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    const c = fake.comments.filter((x) => x.key === 'ABC-92').map((x) => x.body).join('\n');
+    assert.match(c, /Changed files: \{\{many\/f01\.txt\}\}.*\{\{many\/f20\.txt\}\} \(\+5\)/);
+    assert.doesNotMatch(c, /f21\.txt/);
+    assert.ok(lines(v.log).some((l) => /merge request opened: branch kurultay\/ABC-92[^ ]* \(the server did not return a merge request link\)/.test(l)), lines(v.log).join('\n'));
+  });
+
+  it('Create merge request with a branch name git cannot make (it would sit under a branch already there): the work fails with git\'s reason – nothing pushed – and goes on when written to', async () => {
+    fake.issues.push(issue('ABC-93', 'Bad name', 'Write b.txt.'));
+    ctl.script = (user, step) => (/ABC-93: Bad name/.test(user) && step === 0 ? write('b.txt', 'b\n') : undefined);
+    await svc.call('jira.run', { key: 'ABC-93', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-93')).session, 60_000, 'the conversation');
+    await until(async () => {
+      const s = await session(sid);
+      return !s.running && s.turns.length === 1 ? s : undefined;
+    }, 60_000, 'the first turn');
+    const tree = (await session(sid)).project;
+    // a branch "team/x" is there: "team" cannot be made beside it
+    git(tree, 'branch', 'team/x');
+    await svc.call('jira.finish', { key: 'ABC-93', branch: 'team', files: ['b.txt'] });
+    await settled('ABC-93');
+    const v = await view('ABC-93');
+    assert.equal(v.row.state, 'failed', lines(v.log).join('\n'));
+    assert.match(v.row.detail, /the branch team could not be made:/);
+    assert.equal(git(bare, 'for-each-ref', 'refs/heads/team'), '', 'nothing pushed');
+  });
+});
