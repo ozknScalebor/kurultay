@@ -3,6 +3,7 @@ import { removeSoon, TRASH } from '../util/remove.js';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { keepEncoding } from '../agents/encoding-guard.js';
+import { changedIn } from '../agents/jira-run.js';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from './inbox.js';
@@ -124,7 +125,8 @@ type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' |
  * computer that is a git repository – the work is done in it, on the issue's branch, and goes to
  * its remote (origin) as a merge request.
  */
-export type IssueSource = { kind: 'git'; repo: string; target: string } | { kind: 'local'; dir: string };
+/** local: in a work tree of the folder's repository (git worktree), or – inPlace – in the folder itself, on its branch */
+export type IssueSource = { kind: 'git'; repo: string; target: string } | { kind: 'local'; dir: string; inPlace?: boolean };
 
 /** How the person had it done: by itself to the merge request (auto), or with them in a conversation (manual). */
 export type IssueMode = 'auto' | 'manual';
@@ -633,6 +635,8 @@ ${mine[0].excerpt.slice(-1500)}
     // where the work is done: what the person chose when they handed it over (Run), else what the issue says
     const src = readChoice(issue.key, this.home)?.source;
     const local = src?.kind === 'local' ? src.dir : undefined;
+    // In project: the work is done in the person's folder itself (their IDE sees it at once), not in a work tree
+    const inPlace = src?.kind === 'local' && src.inPlace === true;
     if (local && !existsSync(join(local, '.git'))) {
       this.log(`${local} is not a git repository (any more) – choose the place of the work again (Run)`, 'fail');
       return finish({ status: 'failed', error: `${local} is not a git repository – choose the place of the work again` });
@@ -655,7 +659,7 @@ ${mine[0].excerpt.slice(-1500)}
     // a local folder is its own work tree, and its project folder is the one Kurultay keeps for it
     const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home);
     // a local folder: the work is done in a work tree of its own repository (git worktree) – the person's folder and its branch stay as they are
-    const treeDir = local ? localWorkTree(local, issue.key, this.gitlab, this.home) : join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
+    const treeDir = local ? (inPlace ? resolve(local) : localWorkTree(local, issue.key, this.gitlab, this.home)) : join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
     // more than one issue in the same repository at once (Manual ones beside the one running by itself): each has
     // its own work tree and branch; what touches the repository itself (fetch, a new work tree, a push) waits its turn
     const repoKey = resolve(local ?? shared.dir).toLowerCase();
@@ -672,7 +676,12 @@ ${mine[0].excerpt.slice(-1500)}
       // made at Create merge request with the name the person gives it (an issue whose branch is there goes on with it)
       const manual = readChoice(issue.key, this.home)?.mode === 'manual';
       let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
-      if (local) {
+      if (local && inPlace) {
+        opened = await inRepo(repoKey, () => this.inProject(shared, branch, cur, write, manual));
+        this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
+        const on = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+        this.log(on === branch ? `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: it is made at Create merge request (${branch} unless you name it otherwise); your IDE sees the work as it is done`, 'info');
+      } else if (local) {
         opened = await inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write, manual));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
@@ -693,7 +702,7 @@ ${mine[0].excerpt.slice(-1500)}
         if (r.code) throw new Error(`the branch ${branch} could not be made in the work tree: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
         this.log(`branch\t${branch} made – Auto goes on with the work tree`, 'info');
       }
-      if (local) letGo = () => {
+      if (local && !inPlace) letGo = () => {
         try {
           execFileSync('git', ['-C', tree.dir, 'checkout', '--quiet', '--detach'], { stdio: 'ignore', windowsHide: true });
           this.log(`the work tree let go of ${branch}: you can check it out in your folder (an IDE) – a later run of ${issue.key} takes it again`, 'info');
@@ -737,12 +746,17 @@ ${mine[0].excerpt.slice(-1500)}
       else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
 
+      // In project: the person's own changes, there before the work began – theirs, not committed with it (unless the work
+      // changed such a file further)
+      const before = inPlace ? await changedContents(tree.dir) : new Map<string, string>();
       const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+      const startOn = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
       let onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       // Manual work with no branch yet: made now, with the name the person gave at Create merge request (or the planned one)
-      if (onBranch === 'HEAD' && manual) {
+      // – a work tree on no branch, or the person's folder (In project) still on the branch it started from
+      if (manual && (onBranch === 'HEAD' || (inPlace && onBranch !== branch && onBranch === startOn))) {
         const name = report.branch ?? branch;
         await inRepo(repoKey, async () => {
           const r = await tree.git(['checkout', '-b', name], { allowFail: true });
@@ -784,7 +798,8 @@ ${mine[0].excerpt.slice(-1500)}
       // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
       // (the person's choice at Create merge request is taken as it is)
       const chosen = report.onlyFiles;
-      const own = new Set(chosen ?? [...report.changedFiles, ...Object.keys(progress?.files ?? {})]);
+      const now = before.size ? await changedContents(tree.dir) : new Map<string, string>();
+      const own = new Set((chosen ?? [...report.changedFiles, ...Object.keys(progress?.files ?? {})]).filter((f) => chosen || !before.has(f) || before.get(f) !== now.get(f)));
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
       const scratch = chosen ? [] : all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
@@ -941,6 +956,27 @@ ${mine[0].excerpt.slice(-1500)}
     }
     write({ localTarget: target });
     return { tree, target, continued: exists, kept: true, submodules: await tree.submodules() };
+  }
+
+  /**
+   * In project: the person's folder itself. Auto works on the issue's branch there (made from the branch the folder is
+   * on, their changes not committed go along and stay theirs: only the work's own files are committed); Manual stays on
+   * the folder's branch and the branch is made at Create merge request. A follow-up switches the folder to the issue's
+   * branch (git refuses when a change of theirs would be lost: then it says so).
+   */
+  private async inProject(repo: GitRepo, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void, manual: boolean): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
+    const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+    if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
+    const exists = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
+    const target = cur.localTarget ?? (on === branch ? await repo.defaultBranch().catch(() => 'main') : on);
+    const go = async (args: string[], what: string) => {
+      const r = await repo.git(args, { allowFail: true });
+      if (r.code !== 0) throw new Error(`${what} in ${repo.dir}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/would be overwritten|already (checked out|used by worktree)/.test(r.stderr) ? ` – ${/already/.test(r.stderr) ? `${branch} is checked out in a work tree: Clean it, or run the issue in its work tree` : 'commit or put aside your changes there first'}` : ''}`);
+    };
+    if (exists && on !== branch) await go(['checkout', '--quiet', branch], `could not switch to ${branch}`);
+    else if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
+    write({ localTarget: target });
+    return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules() };
   }
 
   /** every changed file existed before and differs only in comments or spacing */
@@ -1302,6 +1338,8 @@ const SHARED_STATE = ['rules', 'skills', 'review_rules.md', 'PROJECT_NOTES.md', 
 
 /** Copy the shared state folders/files from one state dir to another (missing ones are skipped). */
 export function copySharedState(src: string, dst: string): number {
+  // the same folder (In project: the folder's own state): nothing to copy
+  if (resolve(src) === resolve(dst)) return 0;
   let n = 0;
   for (const item of SHARED_STATE) {
     if (!existsSync(join(src, item))) continue;
@@ -1341,4 +1379,17 @@ export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: strin
   const where = d.path ? `on ${d.path}${d.line ? ` line ${d.line}` : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
   const thread = d.notes.map((n) => `${mine.has(n.id) ? 'Kurultay' : n.author.name || n.author.username || 'Reviewer'}: ${withoutMention(n.body, mention)}`).join('\n\n');
   return `Review comment ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}\n${thread}\n\nMake the change it asks for on this branch. If no change is needed, or it would be wrong, change nothing and say why – that answer goes back to the reviewer.`;
+}
+
+/** the changed files of a folder (git's view) with a hash of what each holds now ('' for a deleted one) */
+async function changedContents(dir: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const f of await changedIn(dir)) {
+    try {
+      out.set(f, createHash('sha256').update(readFileSync(join(dir, f))).digest('hex'));
+    } catch {
+      out.set(f, '');
+    }
+  }
+  return out;
 }

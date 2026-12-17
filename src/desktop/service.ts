@@ -2797,7 +2797,7 @@ export class DesktopService extends EventEmitter {
       const dir = typeof src.dir === 'string' && src.dir ? resolve(src.dir) : '';
       if (!dir || !existsSync(dir)) throw new Error('choose an open project');
       if (!existsSync(join(dir, '.git'))) throw new Error(`${basename(dir)} is not a git repository – the work goes on a branch of its own there`);
-      source = { kind: 'local', dir };
+      source = { kind: 'local', dir, ...(src.inPlace === true ? { inPlace: true } : {}) };
     } else if (src) throw new Error('where should the work be done? Local or Git');
     const prev = readChoice(key);
     // no place chosen now: the one chosen before (the mode may change)
@@ -2900,10 +2900,29 @@ export class DesktopService extends EventEmitter {
     const summary = this.jiraIssues.find((i) => i.key === key)?.summary || this.issueSessionOf(key)?.title.replace(`${key}:`, '').trim() || key;
     const message = commitHeader(summary, st?.words && st.type ? { words: st.words, type: st.type } : undefined);
     const base = { changes, ahead, files, message };
-    // no branch yet (Manual works on the commit it started from): the planned name, made when the person says OK
-    if (head === 'HEAD') return { branch: st?.branch ?? branchName(key, cfg.branchPrefix), pushed: false, ...base };
+    // no branch yet (Manual works on the commit it started from – or In project, on the folder's own branch): the planned
+    // name, made when the person says OK
+    const src = readChoice(key)?.source;
+    const planned = st?.branch ?? branchName(key, cfg.branchPrefix);
+    if (head === 'HEAD' || (src?.kind === 'local' && src.inPlace && head !== planned)) return { branch: planned, pushed: false, ...base };
     const tracked = (await tree.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/${head}`], { allowFail: true })).code === 0;
     return { branch: head, pushed: !!st?.mr || tracked, ...base };
+  }
+
+  /**
+   * In project: the work is done in the person's folder itself – one issue at a time there, and not while a session of
+   * theirs works in it (two would write into the same files).
+   */
+  private inProjectFree(key: string, source: IssueSource | undefined): void {
+    if (source?.kind !== 'local' || !source.inPlace) return;
+    const dir = resolve(source.dir);
+    const busy = [this.jira?.key, ...this.manualRuns.keys()].filter((k): k is string => !!k && k !== key).find((k) => {
+      const o = readChoice(k)?.source;
+      return o?.kind === 'local' && o.inPlace === true && resolve(o.dir) === dir;
+    });
+    if (busy) throw new Error(`${busy} is worked on in ${basename(dir)} itself (In project) now – one issue at a time in a folder: wait for it, or run ${key} in a work tree`);
+    const session = [...this.running.keys()].map((id) => this.sessions.get(id)).find((x) => x && !x.jira && resolve(x.project) === dir);
+    if (session) throw new Error(`a session works in ${basename(dir)} now – wait until it is done, or run ${key} in a work tree`);
   }
 
   /** Work on one issue, or on every waiting one (one after another). */
@@ -2914,6 +2933,7 @@ export class DesktopService extends EventEmitter {
     if (manual && this.jira?.key === key) throw new Error(`${key} is being worked on – wait for it or stop it`);
     if (!manual && this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
     if (!manual && key && this.manualRuns.has(key)) throw new Error(`${key} is being worked on with you – stop it first to hand it over to Auto`);
+    if (key) this.inProjectFree(key, hand?.choice?.source ?? readChoice(key)?.source);
     this.notTesting('press Run');
     this.userConfig();
     // what Run's window said: kept for this issue (the queue and later runs go on with it), and the first note
@@ -3814,7 +3834,13 @@ export class DesktopService extends EventEmitter {
         return !!m && this.running.has(m.session);
       })(),
       // the repository's local copy for this issue (Clean deletes it); none for the work in the person's own folder
+      // where the work is, to open in an IDE or a file manager: its work tree, or the person's folder (In project)
+      folder: (() => {
+        const path = src?.kind === 'local' ? (src.inPlace ? src.dir : localWorkTree(src.dir, key, activeGit(cfg).cfg)) : repo ? issueWorkPaths(repo, key, activeGit(cfg).cfg)?.tree : undefined;
+        return path && existsSync(path) ? { path, kind: src?.kind === 'local' && src.inPlace ? 'project' : 'tree' } : undefined;
+      })(),
       local: (() => {
+        if (src?.kind === 'local' && src.inPlace) return undefined;
         if (src?.kind === 'local') {
           const tree = localWorkTree(src.dir, key, activeGit(cfg).cfg);
           return existsSync(tree) ? { tree, shared: true, own: true } : undefined;

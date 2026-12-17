@@ -191,6 +191,16 @@ async function start() {
       return { ok: false, cwd: dir, error: e instanceof Error ? e.message : String(e) };
     }
   });
+  // an issue's work tree (or its project folder) in the system's file manager – to open it in an IDE from there
+  ipcMain.handle('openFolder', async (_e, path) => {
+    if (typeof path !== 'string' || !path || !existsSync(path)) return { ok: false, error: 'the folder is not there' };
+    if (test) {
+      opened.push(`folder:${path}`);
+      return { ok: true };
+    }
+    const err = await shell.openPath(path);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
   ipcMain.handle('copy', (_e, text) => {
     clipboard.writeText(String(text ?? ''));
     return true;

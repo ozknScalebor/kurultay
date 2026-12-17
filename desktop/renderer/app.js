@@ -248,6 +248,7 @@ const ICON = {
   panelLeft: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>',
   panelRight: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></svg>',
   search: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+  copy: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="13" height="13" x="9" y="9" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   terminal: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg>',
   folderPlus: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
   dots: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>',
@@ -2400,12 +2401,23 @@ async function runDialog(row, agent, opts = {}) {
   const projSel = h('select', { class: 'inp', 'aria-label': 'Project', style: 'width:100%' },
     projects.length ? projects.map((p) => h('option', { value: p.path, disabled: !p.git, selected: start?.source.kind === 'local' ? start.source.dir === p.path : undefined }, `${p.name}${p.git ? ` · ${p.branch ?? 'detached'}` : ' – not a git repository'}`)) : h('option', { value: '' }, 'No project is open'));
   const projInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
+  // a work tree of the folder's repository (the folder stays yours), or the folder itself (your IDE sees the work at once)
+  let inPlace = start?.source.kind === 'local' && start.source.inPlace === true;
+  const placeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Work tree or in the project' });
+  const PLACE_TIP = {
+    tree: 'Work tree: Kurultay works in a copy of this repository of its own (git worktree), beside your folder. Your folder, its branch and your changes stay as they are – you go on working there meanwhile. To build and try the work, open the work tree in your IDE (the Work tree button on the issue).',
+    project: 'In project: Kurultay works in this folder itself – the project your IDE has open sees the work as it is done, to build and try at once. The folder is the work\'s while it runs: no other issue in it, nor a session; your changes not committed stay yours (only the work\'s files are committed). Manual stays on the folder\'s branch and makes the branch at Create merge request; Auto makes it at once.',
+  };
   const paintProj = () => {
     const p = projects.find((x) => x.path === projSel.value);
-    set(projInfo, !p ? 'Open a project folder first (Projects).' : `The work goes on a branch of its own, from ${p.branch ?? 'its branch'}, in a work tree of this repository (git worktree) – ${p.name} and its branch stay as they are, so you can go on working there. ${p.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed, not pushed.'}`);
+    set(placeSeg, ...[['tree', 'Work tree'], ['project', 'In project']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(inPlace === (k === 'project')), title: PLACE_TIP[k], 'data-place': k, onclick: () => { inPlace = k === 'project'; paintProj(); } }, label)));
+    const remote = p?.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed, not pushed.';
+    set(projInfo, !p ? 'Open a project folder first (Projects).' : inPlace
+      ? `The work is done in ${p.name} itself, on ${mode === 'manual' ? `${p.branch ?? 'its branch'} until Create merge request makes the branch` : `a branch of its own made from ${p.branch ?? 'its branch'}`} – your IDE sees it as it is done. ${remote}`
+      : `The work goes on a branch of its own, from ${p.branch ?? 'its branch'}, in a work tree of this repository (git worktree) – ${p.name} and its branch stay as they are, so you can go on working there. ${remote}`);
   };
   projSel.addEventListener('change', paintProj);
-  const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), projSel, projInfo);
+  const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), projSel, h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'In'), placeSeg), projInfo);
   // Git: a repository of the server, and the branch the work goes to
   const search = h('input', { class: 'inp', type: 'search', placeholder: `Look for a repository of ${place.server.name} …`, 'aria-label': 'Look for a repository' });
   const repoSel = h('select', { class: 'inp', 'aria-label': 'Repository', style: 'width:100%' });
@@ -2455,7 +2467,7 @@ async function runDialog(row, agent, opts = {}) {
   const paneHost = h('div');
   function paint() {
     set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); } }, label)));
-    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); } }, label)));
+    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); paintProj(); } }, label)));
     set(modeInfo, MODE_TIP[mode]);
     set(paneHost, where === 'local' ? localPane : gitPane);
     err.style.display = 'none';
@@ -2483,7 +2495,7 @@ async function runDialog(row, agent, opts = {}) {
       if (e.key === 'Escape') { e.preventDefault(); close(false); }
     };
     const run = h('button', { class: 'btn primary', 'data-run': '', onclick: () => act(run, async () => {
-      const source = where === 'local' ? { kind: 'local', dir: projSel.value } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
+      const source = where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
       try {
         if (note.value.trim() && opts.queue) await call('goals.add', { key: row.key, text: note.value });
         await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
@@ -3413,12 +3425,17 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv]);
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
     const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
-    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
+    // where the work is: open it (an IDE opens it from there), its path, a command window in it
+    const where = d.folder ? h('span', { class: 'btngroup', 'data-folder': d.folder.path },
+      h('button', { class: 'btn small', title: `${d.folder.kind === 'project' ? 'Your folder – the work is done in it (In project)' : 'The work tree of this issue – a full copy of the project: open it in your IDE to build and try the work while it is done'}\n${d.folder.path}`, onclick: (e) => act(e.currentTarget, async () => { const r = await api.openFolder(d.folder.path); if (!r.ok) throw new Error(r.error); }) }, d.folder.kind === 'project' ? 'Folder' : 'Work tree'),
+      h('button', { class: 'btn small icon', title: 'Copy its path', 'aria-label': 'Copy the path of the work', onclick: (e) => act(e.currentTarget, async () => { await api.copy(d.folder.path); toast(`Copied: ${d.folder.path}`); }) }, icon('copy')),
+      h('button', { class: 'btn small icon', title: 'A command window in it', 'aria-label': 'A command window in the work', onclick: (e) => act(e.currentTarget, async () => { const r = await api.openTerminal(d.folder.path); toast(r.ok ? `A command window opened in ${r.cwd}.` : `No command window: ${r.error}`, !r.ok); }) }, icon('terminal'))) : null;
+    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), where, d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
     if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();
     // before the agent starts (fetch, work tree) and after it (commit, push, merge request): Kurultay's own steps

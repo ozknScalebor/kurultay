@@ -2044,6 +2044,20 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.equal(await dlg.locator('[data-where="local"]').getAttribute('aria-pressed'), 'true');
   await dlg.locator('[data-pane="local"]').getByLabel('Project', { exact: true }).waitFor();
   assert.match(await dlg.locator('[data-pane="local"]').textContent(), /a work tree of this repository \(git worktree\) – .* and its branch stay as they are, so you can go on working there/s);
+  // in a work tree (the default) or in the project itself – each says what it means when hovered
+  const placeSeg = dlg.getByRole('group', { name: 'Work tree or in the project' });
+  assert.deepEqual(await placeSeg.getByRole('button').allTextContents(), ['Work tree', 'In project']);
+  assert.equal(await dlg.locator('[data-place="tree"]').getAttribute('aria-pressed'), 'true');
+  assert.match(await dlg.locator('[data-place="tree"]').getAttribute('title'), /^Work tree: Kurultay works in a copy of this repository of its own \(git worktree\), beside your folder\..*open the work tree in your IDE/s);
+  assert.match(await dlg.locator('[data-place="project"]').getAttribute('title'), /^In project: Kurultay works in this folder itself – the project your IDE has open sees the work as it is done/);
+  await dlg.locator('[data-place="project"]').click();
+  assert.equal(await dlg.locator('[data-place="project"]').getAttribute('aria-pressed'), 'true');
+  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /The work is done in .* itself, on a branch of its own made from .* – your IDE sees it as it is done/s);
+  await dlg.locator('[data-mode="manual"]').click();
+  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /until Create merge request makes the branch/);
+  await dlg.locator('[data-mode="auto"]').click();
+  await dlg.locator('[data-place="tree"]').click();
+  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /in a work tree of this repository/);
   // Git: the repositories of the server (looked for by a word), and the branches of the one chosen
   await dlg.locator('[data-where="git"]').click();
   const repoSel = dlg.getByLabel('Repository', { exact: true });
@@ -2109,6 +2123,20 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.doesNotMatch(await card.textContent(), /\.kurultay/);
   await card.getByRole('tab', { name: 'Session' }).click();
   await card.locator('[data-issue-part="description"]').waitFor();
+  // where the work is: the work tree – opened in the file manager (an IDE opens it from there), its path copied
+  const wt = w.locator('.issuehead [data-folder]');
+  await wt.waitFor();
+  const wtPath = await wt.getAttribute('data-folder');
+  assert.equal(wtPath, (await w.evaluate(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; return (await window.kurultay.call('sessions.get', { id: d.session })).value.project; })), 'the conversation\'s folder');
+  assert.match(await wt.getByRole('button', { name: 'Work tree', exact: true }).getAttribute('title'), /open it in your IDE to build and try the work while it is done/);
+  await wt.getByRole('button', { name: 'Work tree', exact: true }).click();
+  for (let i = 0; i < 50 && !(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`folder:${p}`), wtPath)); i++) await w.waitForTimeout(50);
+  assert.ok(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`folder:${p}`), wtPath));
+  await wt.getByRole('button', { name: 'Copy the path of the work' }).click();
+  await w.locator('.toast', { hasText: `Copied: ${wtPath}` }).waitFor();
+  await wt.getByRole('button', { name: 'A command window in the work' }).click();
+  for (let i = 0; i < 50 && !(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`terminal:${p}`), wtPath)); i++) await w.waitForTimeout(50);
+  assert.ok(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`terminal:${p}`), wtPath));
   // Kurultay's own steps (fetch, work tree) are above the conversation, without the stages of the agent
   const own = w.locator('.issuemid .issuegit');
   await own.waitFor();

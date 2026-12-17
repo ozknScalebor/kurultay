@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('kurultay', {
   pickFolder: () => ipcRenderer.invoke('pickFolder'),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),
   openTerminal: (path) => ipcRenderer.invoke('openTerminal', path),
+  openFolder: (path) => ipcRenderer.invoke('openFolder', path),
   copy: (text) => ipcRenderer.invoke('copy', text),
   confirm: (message) => ipcRenderer.invoke('confirm', message),
   theme: (t) => ipcRenderer.invoke('theme', t),

@@ -1197,3 +1197,8 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .gitp .gbranchbtn .chev { color: var(--dim); font-size: 11px; }
 .gitp .gbranch .grow { flex: 1; }
 .gitp .gpush { margin-top: 6px; }
+
+/* the work's folder on an issue's head: open it, copy its path, a command window in it */
+.btngroup { display: inline-flex; gap: 4px; }
+.btn.small.icon { padding: 0 7px; display: inline-flex; align-items: center; }
+.btn.small.icon svg { width: 14px; height: 14px; }
