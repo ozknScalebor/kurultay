@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A model coming back from a pause is not missed.** When a model's pause ended just between two looks at the clock, a waiting request got a 503 instead of going to it.
+
 - **Auto takes a free model.** Auto – of a session, a review or the Jira work – takes the best model no other work uses now; when every model is in use, the one with the fewest works (the better one on a tie) – the works are spread over the models, and none waits. A model chosen by name (the model picker, *Jira model*) is used even when another work runs on it, as in v0.5.13. A work waiting for its person or running a long command does not count as using its model after 30 s. The turn says which: *Auto: the best free model*, or that it shares one.
 
 ## v0.5.14

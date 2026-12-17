@@ -301,7 +301,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     let said = false;
     while (!list.length && !ctrl.signal.aborted) {
       const back = this.backAt(promptTokens, tools);
-      if (!back || back > waitUntil) break;
+      // none is paused any more: the pause may have ended between the two looks at the clock – look again (a 503
+      // here failed a request whose model had just come back)
+      if (!back) { list = this.candidates(asked, key, promptTokens, tools); break; }
+      if (back > waitUntil) break;
       if (!said) this.bus?.info('gateway', `no model can take a request of ${promptTokens} tokens now: it waits ${Math.ceil((back - Date.now()) / 1000)} s for a paused one`);
       said = true;
       this.touch(key);

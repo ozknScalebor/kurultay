@@ -329,6 +329,18 @@ describe('LLM gateway', () => {
     assert.ok(Date.now() - t1 < 1000, 'a pause past the limit: at once');
   });
 
+  it('a pause that ends between the look at the models and the look at the pauses: the request goes to the model, not a 503', async () => {
+    const { g, router } = await setup({ a: [good('only')] }, {}, { pauseWaitMs: 5000 });
+    const k = g.issueKey({ purpose: 'session', label: 's1' });
+    const h = router.get('only@a')!;
+    h.health.circuitOpenUntil = Date.now() + 60_000;
+    // the clock passes the end of the pause just after the models were looked at (CI hit it with a real clock)
+    const backAt = g.backAt.bind(g);
+    g.backAt = (p: number, t: boolean) => { h.health.circuitOpenUntil = Date.now() - 1; return backAt(p, t); };
+    const r = await chat(g, k, { model: 'auto', messages: msg() });
+    assert.deepEqual([r.status, r.model], [200, 'only@a']);
+  });
+
   it('the agent hanging up stops the model request and frees its slot', async () => {
     const { g, router } = await setup({ a: [good('long', { handler: () => ({ hangMs: 30_000 }) })] }, {}, { firstByteMs: 60_000 });
     const ctrl = new AbortController();
