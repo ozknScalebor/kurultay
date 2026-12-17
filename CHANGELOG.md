@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **An update that does not take the exe's place says why.** Every step of putting a downloaded version in place on Windows is written to `Kurultay.exe.update.log` next to the exe – the app starting the PowerShell launcher, how it ended, the cmd script tried instead, a launcher that did not end – not only what the script itself does. When the next start finds the download still there, it says so once (and in Settings › General) with the last line of that log, keeps the log and downloads the version again. Before, a script that never ran left nothing to read, and the download was cleared without a word.
+
 ## v0.5.16
 
 - **Tested where the notes changed:** the store of review notes (its key, empty and unreadable cases); a local review's notes, at its start and while it runs; a merge request's notes never reach another's review, a queued review gets its own, a stopped one is given no later note, and the notes outlive the app; the box takes a note added elsewhere at once and keeps what is typed while the screen is read again; + Add note on a Jira row; and the merge request's comments keep their own look beside the note rows.

@@ -241,7 +241,8 @@ const update = {
     return { version: this.version, exe: 'Kurultay.exe', sha256: createHash('sha256').update(this.exe).digest('hex'), size: this.exe.length, notes: '- **Updates**: the app updates itself' };
   },
 };
-const portableExe = join(write(tmp('k-ui-exe-'), { 'Kurultay.exe': 'MZ this version' }), 'Kurultay.exe');
+// the update before this start was downloaded but not put in place: its download and its log are still next to the exe
+const portableExe = join(write(tmp('k-ui-exe-'), { 'Kurultay.exe': 'MZ this version', 'Kurultay.exe.download': 'MZ not put in place', 'Kurultay.exe.update.log': '2026-12-17 09:00:00 the app puts Kurultay.exe.download in place of Kurultay.exe: starting PowerShell\r\n2026-12-17 09:00:01 the PowerShell launcher ended (1) – it could not start the script (blocked?)\r\n' }), 'Kurultay.exe');
 
 let app;
 let w;
@@ -387,6 +388,10 @@ after(async () => {
 
 test('first start: the settings ask for the model server', async () => {
   await w.getByRole('heading', { name: 'Settings' }).waitFor();
+  // the update before was not put in place: said once at the start, with where it stopped; its download cleared, its log kept
+  await toast(/^The last update was not put in place: the PowerShell launcher ended \(1\) – it could not start the script \(blocked\?\) \(Kurultay\.exe\.update\.log\)$/);
+  assert.equal(existsSync(`${portableExe}.download`), false);
+  assert.match(readFileSync(`${portableExe}.update.log`, 'utf8'), /started again with the update not in place/);
   await w.getByText('Welcome. Enter the address of your model server').waitFor();
   // the settings panel lists the tabs
   await w.locator('.side a.q', { hasText: /^Git$/ }).waitFor();
@@ -3018,6 +3023,7 @@ test('updates: a newer version is downloaded, then put in place of the exe by "R
   await go('#/settings/general');
   const state = w.locator('.updstate');
   await state.filter({ hasText: `Up to date – the server has ${appVersion}` }).waitFor();
+  assert.match(await state.first().textContent(), /The last update was not put in place: the PowerShell launcher ended \(1\)/, 'and in Settings › General, for this run');
   assert.equal(await w.locator('.updatebar').count(), 0);
   // the address is a setting of the General tab
   assert.match(await w.locator('.setrow[data-path="update.url"] input').inputValue(), /\/download\/attachments\/1\/Kurultay\.json$/);

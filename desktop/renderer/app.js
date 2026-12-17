@@ -4200,6 +4200,9 @@ function skillsScreen(arg) {
 function updateText(u) {
   if (!u) return '';
   const when = u.checkedAt ? ` · looked ${relTime(u.checkedAt)}` : '';
+  const failed = u.notApplied ? ` · The last update was not put in place: ${u.notApplied}` : '';
+  return stateText() + failed;
+  function stateText() {
   switch (u.state) {
     case 'checking': return 'Looking for a new version …';
     case 'current': return `Up to date – the server has ${u.latest}${when}`;
@@ -4210,12 +4213,18 @@ function updateText(u) {
     case 'error': return `Could not update: ${u.error}${when}`;
     default: return u.exe ? 'Not looked yet' : 'Not looked yet – only the Windows exe looks by itself';
   }
+  }
 }
 
 /** "vX is ready – Restart now / Later": the new exe is in place; Later opens it the next time */
 async function refreshUpdate() {
   S.update = await call('update.status').catch(() => S.update);
   const u = S.update;
+  // the update before did not take the exe's place: said once, with where it stopped (its log next to the exe)
+  if (u?.notApplied && !S.toldNotApplied) {
+    S.toldNotApplied = true;
+    toast(`The last update was not put in place: ${u.notApplied}`, true);
+  }
   document.querySelector('.updatebar')?.remove();
   if (u?.state === 'ready' && S.updateLater !== u.latest) {
     const restart = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, async () => {

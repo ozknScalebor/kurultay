@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { createReadStream, createWriteStream, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createReadStream, createWriteStream, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -359,6 +359,36 @@ export const WINDOWS_UPDATE_CMD = [
   '',
 ].join('\r\n');
 
+/**
+ * A line in the update's log next to the exe (Kurultay.exe.update.log), as the script writes it: what the app did
+ * to put the new exe in place, so a failed update says where it stopped – also when the script never ran.
+ */
+export function updateLog(exe: string, message: string): void {
+  try {
+    const t = new Date();
+    const p = (n: number) => String(n).padStart(2, '0');
+    appendFileSync(`${exe}.update.log`, `${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())} ${message}\r\n`);
+  } catch {
+    /* a folder that cannot be written: the update goes on */
+  }
+}
+
+/**
+ * Why the last update was not put in place, at the next start: its download is still next to the exe. The last
+ * lines of its log say where it stopped; no log: the app did not start it (it was ended before it closed).
+ */
+export function notApplied(exe: string): string | undefined {
+  if (!existsSync(`${exe}.download`)) return undefined;
+  let lines: string[] = [];
+  try {
+    lines = readFileSync(`${exe}.update.log`, 'utf8').trim().split(/\r?\n/).filter(Boolean);
+  } catch {
+    return 'the app did not start putting it in place (it was ended before it closed) – nothing was written';
+  }
+  const last = lines.at(-1)?.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, '') ?? '';
+  return last ? `${last} (${basename(exe)}.update.log)` : 'its log is empty';
+}
+
 /** PowerShell's -EncodedCommand: the script as UTF-16LE in base64 (no file, nothing to quote) */
 export const encodedCommand = (script: string) => Buffer.from(script, 'utf16le').toString('base64');
 
@@ -400,11 +430,13 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
     return Promise.resolve();
   }
   const env = { ...process.env, KURULTAY_UPD_SRC: o.pending, KURULTAY_UPD_DST: o.exe, KURULTAY_UPD_RUN: o.relaunch ? '1' : '0', KURULTAY_UPDATED: '1' };
+  const say = (m: string) => updateLog(o.exe, m);
+  say(`the app puts ${basename(o.pending)} in place of ${basename(o.exe)}${o.relaunch ? ' and starts it' : ''}: starting PowerShell`);
   const opts = { detached: false, stdio: 'ignore' as const, windowsHide: true, env };
   // the app may end once the launcher has ended: the script runs outside the app's job by then
   return new Promise<void>((resolve) => {
     // not unref'd: the app waits for the launcher (a Node app with nothing else to do would end before it)
-    const timer = setTimeout(resolve, o.waitMs ?? 30_000);
+    const timer = setTimeout(() => (say('the launcher did not end in time – the app closes anyway'), resolve()), o.waitMs ?? 30_000);
     const done = () => {
       clearTimeout(timer);
       resolve();
@@ -420,16 +452,21 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
       try {
         const script = join(o.tmp ?? tmpdir(), `kurultay-update-${process.pid}-${Date.now()}.cmd`);
         writeFileSync(script, WINDOWS_UPDATE_CMD);
-        ended(sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], opts));
-      } catch {
+        say(`trying the cmd script instead (${script})`);
+        const c = sp(process.env.ComSpec || 'cmd.exe', ['/d', '/c', script], opts);
+        c.once?.('error', (e: unknown) => say(`cmd could not be started: ${e instanceof Error ? e.message : String(e)}`));
+        c.once?.('exit', (code: number | null) => say(`the cmd launcher ended (${code})`));
+        ended(c);
+      } catch (e) {
+        say(`the cmd script could not be written or started: ${e instanceof Error ? e.message : String(e)}`);
         done();
       }
     };
     const ps = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
     const child = sp(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodedCommand(WINDOWS_UPDATE_LAUNCHER)], opts);
     // PowerShell could not be started (removed), or could not start the script (blocked by policy): the cmd script does it
-    child.once?.('error', () => cmdScript());
-    child.once?.('exit', (code) => (code === 0 ? done() : cmdScript()));
+    child.once?.('error', (e: unknown) => (say(`PowerShell could not be started: ${e instanceof Error ? e.message : String(e)}`), cmdScript()));
+    child.once?.('exit', (code) => (say(`the PowerShell launcher ended (${code})${code === 0 ? ' – the script runs now and waits for the exe' : ' – it could not start the script (blocked?)'}`), code === 0 ? done() : cmdScript()));
   });
 }
 
@@ -482,6 +519,8 @@ export interface UpdateStatus {
   exe?: string;
   /** the checked download that takes the exe's place when the app closes ("ready") */
   pending?: string;
+  /** the last update was downloaded but not put in place: where it stopped (from its log) */
+  notApplied?: string;
   url: string;
 }
 
@@ -500,13 +539,20 @@ export class Updater {
   private running?: Promise<UpdateStatus>;
   private lastProgress = 0;
 
+  /** why the last update was not put in place (read once, at the start) */
+  private readonly failed?: string;
+
   constructor(private readonly o: UpdaterOptions) {
     this.st = { state: 'idle', current: o.current, url: '', ...(o.exe ? { exe: o.exe } : {}) };
-    if (o.exe) cleanupUpdate(o.exe);
+    if (o.exe) {
+      this.failed = notApplied(o.exe);
+      if (this.failed) updateLog(o.exe, `started again with the update not in place – the next one tries anew`);
+      cleanupUpdate(o.exe);
+    }
   }
 
   status(): UpdateStatus {
-    return { ...this.st };
+    return { ...this.st, ...(this.failed ? { notApplied: this.failed } : {}) };
   }
 
   check(signal?: AbortSignal): Promise<UpdateStatus> {

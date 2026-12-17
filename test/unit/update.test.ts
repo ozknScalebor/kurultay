@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { applyUpdate, cleanupUpdate, compareVersions, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_LAUNCHER, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
+import { applyUpdate, cleanupUpdate, compareVersions, notApplied, updateLog, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_LAUNCHER, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
 import { extractEntry, pickEntry, zipEntries } from '../../src/desktop/unzip.js';
 import { deflateRawSync } from 'node:zlib';
 import { EventEmitter } from 'node:events';
@@ -293,6 +293,65 @@ describe('updates: putting the new exe in place', () => {
     // elsewhere at once
     const dir = tmpProject({ 'k.bin': 'old', 'k.bin.download': 'new' }, { prefix: 'k-upd-now-' });
     assert.equal(await state(applyUpdate({ exe: join(dir, 'k.bin'), pending: join(dir, 'k.bin.download'), relaunch: false, platform: 'linux' })), 'done');
+  });
+
+  it('on Windows every step of putting the update in place is written to its log: the launcher\'s end, a blocked one, the cmd script, one that does not end', async () => {
+    const tmp = tmpProject({}, { prefix: 'k-upd-steps-' });
+    const dir = tmpProject({ 'Kurultay.exe': 'old', 'Kurultay.exe.download': 'new' }, { prefix: 'k-upd-steplog-' });
+    const exe = join(dir, 'Kurultay.exe');
+    const kids: Array<EventEmitter & { unref: () => void }> = [];
+    const spawnImpl = (() => {
+      const c = Object.assign(new EventEmitter(), { unref: () => undefined });
+      kids.push(c);
+      return c;
+    }) as unknown as typeof spawn;
+    const log = () => readFileSync(`${exe}.update.log`, 'utf8').trim().split(/\r?\n/).map((l) => l.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, ''));
+    const o = { exe, pending: `${exe}.download`, relaunch: true, platform: 'win32' as const, spawnImpl, tmp };
+    let p = applyUpdate(o);
+    kids[0].emit('exit', 0);
+    await p;
+    assert.deepEqual(log(), ['the app puts Kurultay.exe.download in place of Kurultay.exe and starts it: starting PowerShell', 'the PowerShell launcher ended (0) – the script runs now and waits for the exe']);
+    assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d the app puts/, 'each line with its time, as the script writes');
+    // blocked: PowerShell ends with an error code, then cmd cannot be started either
+    p = applyUpdate({ ...o, relaunch: false });
+    kids[1].emit('exit', 1);
+    kids[2].emit('error', new Error('spawn cmd.exe ENOENT'));
+    await p;
+    const l = log().slice(2);
+    assert.equal(l[0], 'the app puts Kurultay.exe.download in place of Kurultay.exe: starting PowerShell');
+    assert.equal(l[1], 'the PowerShell launcher ended (1) – it could not start the script (blocked?)');
+    assert.match(l[2], /^trying the cmd script instead \(.*kurultay-update-\d+-\d+\.cmd\)$/);
+    assert.equal(l[3], 'cmd could not be started: spawn cmd.exe ENOENT');
+    // PowerShell not there at all; a launcher that never ends
+    p = applyUpdate(o);
+    kids[3].emit('error', new Error('spawn powershell.exe ENOENT'));
+    kids[4].emit('exit', 0);
+    await p;
+    assert.deepEqual(log().slice(7, 10).map((x) => x.replace(/\(.*\.cmd\)/, '(…)')), ['PowerShell could not be started: spawn powershell.exe ENOENT', 'trying the cmd script instead (…)', 'the cmd launcher ended (0)']);
+    await applyUpdate({ ...o, waitMs: 30 });
+    assert.equal(log().at(-1), 'the launcher did not end in time – the app closes anyway');
+  });
+
+  it('at the next start: an update not put in place is said – where it stopped, or that it never started – and its log kept; a done one leaves nothing', () => {
+    const dir = tmpProject({ 'Kurultay.exe': 'old' }, { prefix: 'k-upd-notapplied-' });
+    const exe = join(dir, 'Kurultay.exe');
+    assert.equal(notApplied(exe), undefined, 'no download left: nothing to say');
+    writeFileSync(`${exe}.download`, 'new');
+    assert.equal(notApplied(exe), 'the app did not start putting it in place (it was ended before it closed) – nothing was written');
+    updateLog(exe, 'the app puts it in place: starting PowerShell');
+    updateLog(exe, 'gave up: the exe stayed in use for 15 minutes - start Kurultay again');
+    assert.equal(notApplied(exe), 'gave up: the exe stayed in use for 15 minutes - start Kurultay again (Kurultay.exe.update.log)');
+    // the updater of the next start: says it, notes it in the log, clears the download – the log stays to be read
+    const u = new Updater({ current: '0.5.15', exe, settings: () => ({ url: '', auth: {} }) });
+    assert.equal(u.status().notApplied, 'gave up: the exe stayed in use for 15 minutes - start Kurultay again (Kurultay.exe.update.log)');
+    assert.equal(existsSync(`${exe}.download`), false);
+    assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /started again with the update not in place – the next one tries anew\r\n$/);
+    // a later start (nothing left to put in place): nothing said
+    assert.equal(new Updater({ current: '0.5.15', exe, settings: () => ({ url: '', auth: {} }) }).status().notApplied, undefined);
+    // an update that went well: its log ends with the start of the new exe – cleared, nothing said
+    writeFileSync(`${exe}.update.log`, '2026-12-17 10:00:00 replaced after 3 tries\r\n2026-12-17 10:00:01 started\r\n');
+    assert.equal(new Updater({ current: '0.5.16', exe, settings: () => ({ url: '', auth: {} }) }).status().notApplied, undefined);
+    assert.equal(existsSync(`${exe}.update.log`), false);
   });
 
   it('on Windows without PowerShell (blocked): the cmd script does it', () => {
