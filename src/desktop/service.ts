@@ -38,7 +38,7 @@ import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
-import { changedIn, jiraAgentRun, jiraModel } from '../agents/jira-run.js';
+import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
 import { AgentHost, agentFor, agentInstalled, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
@@ -474,7 +474,7 @@ export class DesktopService extends EventEmitter {
   private testQueued = 0;
   /** the app is closing: nothing new starts */
   private closing = false;
-  private best?: { at: number; model?: string };
+  private best?: { at: number; ranked: Array<{ key: string; model: string }> };
   private readonly jiraLogs = new Map<string, WorkLog>();
   /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
   private readonly manualRuns = new Map<string, NonNullable<DesktopService['jira']>>();
@@ -1396,22 +1396,30 @@ export class DesktopService extends EventEmitter {
     return this.jira.model ?? this.bestModel();
   }
 
-  /** The best coder of the configuration by the measured profile (what a Jira run starts on). */
-  private bestModel(): string | undefined {
-    if (this.best && Date.now() - this.best.at < 30_000) return this.best.model;
-    let model: string | undefined;
+  /**
+   * What Auto takes now: of the coders of the configuration (best first by the measured profile), the one the fewest
+   * other works use (`used`: router key → the works on it).
+   */
+  private bestModel(used: ReadonlyMap<string, readonly unknown[]> = new Map()): string | undefined {
+    return leastUsed(this.rankedModels(), (m) => m.key, used)?.model;
+  }
+
+  /** the coders of the configuration, best first by the measured profile */
+  private rankedModels(): Array<{ key: string; model: string }> {
+    if (this.best && Date.now() - this.best.at < 30_000) return this.best.ranked;
+    let ranked: Array<{ key: string; model: string }> = [];
     try {
       const cfg = this.userConfig();
       const router = new Router(cfg);
       const eps = cfg.endpoints.filter((e) => !e.disabled);
       const profile = (loadProfile()?.models ?? []).filter((m) => m.reachable && eps.some((e) => e.name === m.endpoint && (!e.models?.length || e.models.includes(m.model))));
       router.register(profile.length ? profile : eps.flatMap((e) => (e.models ?? []).map((m) => defaultCapabilities(m, e.name))));
-      model = router.rank('coder')[0]?.caps.model;
+      ranked = router.rank('coder').map((h) => ({ key: h.caps.key, model: h.caps.model }));
     } catch {
       /* not configured */
     }
-    this.best = { at: Date.now(), model };
-    return model;
+    this.best = { at: Date.now(), ranked };
+    return ranked;
   }
 
   /** Models for the picker of a session: performance, usage, and which one the Jira work keeps. */
@@ -1434,7 +1442,7 @@ export class DesktopService extends EventEmitter {
         const name = short(key);
         return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: held.get(key)!.map((w) => this.workName(w)) } : {}) };
       });
-    return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel() };
+    return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel(held) };
   }
 
   private stopSession(id: string) {
@@ -2359,17 +2367,19 @@ export class DesktopService extends EventEmitter {
   }
 
   /**
-   * Say which model the work runs on. Works share models: the Jira work (Auto or Manual), sessions and reviews may all
-   * run on one model at once, so a session never waits for another work.
+   * Say which model the work runs on. Auto takes a model no other work uses; a model chosen by name is used even when
+   * the Jira work, another session or a review runs on it – so a session never waits for another work.
    */
   private async waitForModel(router: Router, s: SessionData, log: WorkLog, _signal: AbortSignal): Promise<void> {
     const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
     const ready = router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
     // every model that fits is paused (one stopped answering a moment ago): the first back, and when
     const next = router.list().filter((h) => fits(h) && h.health.circuitOpenUntil > Date.now()).sort((a, b) => a.health.circuitOpenUntil - b.health.circuitOpenUntil)[0];
-    const best = ready[0]?.caps.model ?? (next ? `${next.caps.model} once its pause ends (${Math.ceil((next.health.circuitOpenUntil - Date.now()) / 1000)} s)` : 'no model');
-    // the other works on the model, told only (they do not keep it from this one)
+    // the other works on a model: Auto takes a free one first; a model chosen by name is shared with them
     const held = this.host?.held() ?? new Map<string, string[]>();
+    const auto = leastUsed(ready, (h) => h.caps.key, held);
+    const free = auto && !held.has(auto.caps.key) ? auto : undefined;
+    const best = auto?.caps.model ?? (next ? `${next.caps.model} once its pause ends (${Math.ceil((next.health.circuitOpenUntil - Date.now()) / 1000)} s)` : 'no model');
     const also = (model: string | undefined): string[] => {
       const by = [...held].filter(([k]) => router.get(k)?.caps.model === model).flatMap(([, w]) => w.map((x) => this.workName(x)));
       return by.length ? [`${model} also works for ${by.join(', ')} – works share a model`] : [];
@@ -2377,10 +2387,11 @@ export class DesktopService extends EventEmitter {
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
     const unfit = chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
-    if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, also(ready[0]?.caps.model), { stage: 'project' });
+    if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, also(auto?.caps.model), { stage: 'project' });
     else if (s.model) log.step('model', `works on ${s.model} (your choice)`, also(s.model), { stage: 'project' });
     else if (!ready.length) log.step('model', `no model can take it now – works on ${best}`, [], { stage: 'project' });
-    else log.step('model', `works on ${best} (the best model)`, also(best), { stage: 'project' });
+    else if (free) log.step('model', `works on ${best} (Auto: the best free model)`, [], { stage: 'project' });
+    else log.step('model', `works on ${best} (Auto: every model works for another work now – it shares the one with the fewest works)`, also(best), { stage: 'project' });
   }
 
   /** a work by the label of its run: a session's title, a review, a Jira issue */
@@ -2897,7 +2908,7 @@ export class DesktopService extends EventEmitter {
     const agent = this.runnable(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
     const host = await this.agentHost();
     const router = this.agentRouter();
-    const pick = jiraModel(router, this.jiraModelChoice());
+    const pick = jiraModel(router, this.jiraModelChoice(), host.held());
     // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
     if (!router.size) throw new ModelsDownError('no model could be reached');
     if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');

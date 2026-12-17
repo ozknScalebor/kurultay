@@ -47,10 +47,29 @@ export async function changedIn(root: string): Promise<string[]> {
   }
 }
 
-/** the model of the Jira work: the chosen one (Settings › Agents › Model of the Jira work), else the best one an agent can work with */
-export function jiraModel(router: Router, chosen?: string): { key: string; model: string } | undefined {
+/**
+ * Auto's pick: of `ranked` (best first), the one the fewest works use now (`used`: key → the works on it), the better
+ * one of those – a free model while there is one; when every model is in use, the best gets a second work, then the
+ * next one, and so on.
+ */
+export function leastUsed<T>(ranked: readonly T[], key: (x: T) => string, used: ReadonlyMap<string, readonly unknown[]>): T | undefined {
+  let pick: T | undefined;
+  let least = Infinity;
+  for (const x of ranked) {
+    const n = used.get(key(x))?.length ?? 0;
+    if (n < least) { pick = x; least = n; }
+  }
+  return pick;
+}
+
+/**
+ * The model of the Jira work: the chosen one (Settings › Agents › Model of the Jira work) even when another work uses
+ * it, else (Auto) of the models an agent can work with the one the fewest other works use now, the better one first.
+ */
+export function jiraModel(router: Router, chosen?: string, used: ReadonlyMap<string, readonly unknown[]> = new Map()): { key: string; model: string } | undefined {
   const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
-  const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? router.rank('coder', { ignoreReserved: true }).find(fit);
+  const ranked = router.rank('coder', { ignoreReserved: true }).filter(fit);
+  const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? leastUsed(ranked, (h) => h.caps.key, used);
   return pick ? { key: pick.caps.key, model: pick.caps.model } : undefined;
 }
 

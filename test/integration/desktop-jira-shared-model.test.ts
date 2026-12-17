@@ -2,13 +2,13 @@
  * Works share a model: while the person works in a Project session, a Jira issue – Auto or Manual – runs with
  * the same agent on the same (only) model at the same time, and the other way round. Neither waits for the
  * other; each ends as it would alone: the session with its answer, the issue with its branch, commit and merge
- * request on the server.
+ * request on the server. With two models, Auto takes the free one; a model chosen by name is shared.
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import { tmpProject } from '../helpers.js';
-import { asked, bare, ctl, fake, git, idle, issue, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { asked, bare, ctl, fake, git, idle, issue, repoUrl, SECOND, session, settled, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
 
 useJiraKit();
 
@@ -67,7 +67,7 @@ describe('Project session and Jira Auto at once, the same agent and the only mod
     g.open();
     const s = await ended(sid);
     assert.equal(s.turns[0].answer, 'project answer 51');
-    assert.ok(!steps(s.turns[0].log).some((l) => /free model|comes first/.test(l.what)));
+    assert.ok(!steps(s.turns[0].log).some((l) => /waiting for a free model|comes first/.test(l.what)));
   });
 
   it('the Auto issue works (its model answer pending): a Project session on the same model answers meanwhile – also with that model chosen by name', async () => {
@@ -87,7 +87,7 @@ describe('Project session and Jira Auto at once, the same agent and the only mod
       const s = await ended(id);
       assert.equal(s.turns[0].answer, 'project answer 53');
       const line = steps(s.turns[0].log).find((l) => l.k === 'model');
-      assert.match(line?.what ?? '', new RegExp(`^works on ${MODEL} \\((your choice|the best model)\\)$`));
+      assert.match(line?.what ?? '', new RegExp(`^works on ${MODEL} \\((your choice|Auto: every model works for another work now – it shares the one with the fewest works)\\)$`));
       assert.ok(line?.logs.some((x) => x === `${MODEL} also works for Jira ABC-53 – works share a model`), line?.logs.join(' | '));
     }
     assert.equal((await view('ABC-53')).row.state, 'running', 'the issue still works');
@@ -120,7 +120,7 @@ describe('Project session and Jira Manual at once, the same agent and the only m
     const jsid = await until(async () => (await view('ABC-52')).session, 60_000, 'the conversation');
     const turn = await ended(jsid);
     assert.equal(turn.turns.length, 1);
-    assert.ok(!steps(turn.turns[0].log).some((l) => /free model|comes first/.test(l.what)), 'it did not wait');
+    assert.ok(!steps(turn.turns[0].log).some((l) => /waiting for a free model|comes first/.test(l.what)), 'it did not wait');
     assert.equal((await session(sid)).running, true, 'the session still works');
     await svc.call('jira.finish', { key: 'ABC-52' });
     await settled('ABC-52');
@@ -159,5 +159,89 @@ describe('Project session and Jira Manual at once, the same agent and the only m
       assert.equal(mrOf(key).length, 1);
       assert.deepEqual(modelsOf(new RegExp(key)), [MODEL]);
     }
+  });
+});
+
+describe('two models: Auto takes the free one, a model chosen by name is shared', () => {
+  it('a Project session works on the best model: the Jira Auto issue starts on the free one and runs to its merge request', async () => {
+    await useModels([MODEL, SECOND]);
+    fake.issues.push(issue('ABC-56', 'Free auto', 'Write f56.txt.'));
+    const g = gate();
+    ctl.script = (user, step) => {
+      if (user.includes('Project work 56')) return step === 0 ? { content: 'project answer 56', after: g.p } : undefined;
+      if (/ABC-56: Free auto/.test(user)) return step === 0 ? write('f56.txt', 'auto\n') : undefined;
+      return undefined;
+    };
+    const sid = await projectSession('Project work 56', g);
+    const [first] = modelsOf(/Project work 56/);
+    await svc.call('jira.run', { key: 'ABC-56', source: src(), mode: 'auto' });
+    await idle();
+    assert.equal((await view('ABC-56')).row.state, 'mr');
+    const [other] = modelsOf(/ABC-56/);
+    assert.notEqual(other, first, 'the Jira work took the free model');
+    assert.deepEqual(modelsOf(/ABC-56/), [other], 'only that one');
+    assert.deepEqual(onServer('kurultay/ABC-56').files, ['f56.txt']);
+    assert.equal(mrOf('ABC-56').length, 1);
+    g.open();
+    assert.equal((await ended(sid)).turns[0].answer, 'project answer 56');
+    assert.deepEqual(modelsOf(/Project work 56/), [first]);
+  });
+
+  it('the Jira Auto issue works on a model: a Project session on Auto takes the free one, one that chose the Jira model shares it', async () => {
+    fake.issues.push(issue('ABC-57', 'Busy auto', 'Write f57.txt.'));
+    const g = gate();
+    ctl.script = (user, step) => {
+      if (/ABC-57: Busy auto/.test(user)) return step === 0 ? { ...write('f57.txt', 'auto\n'), after: g.p } : undefined;
+      if (user.includes('Project work 57')) return { content: 'project answer 57' };
+      return undefined;
+    };
+    await svc.call('jira.run', { key: 'ABC-57', source: src(), mode: 'auto' });
+    await until(() => asked.some((a) => /ABC-57: Busy auto/.test(a.user)), 60_000, 'the issue asks its model');
+    const [jiraOn] = modelsOf(/ABC-57/);
+    const free = jiraOn === MODEL ? SECOND : MODEL;
+    const auto = await ended(await projectSession('Project work 57 auto'));
+    assert.deepEqual(modelsOf(/Project work 57 auto/), [free], 'Auto: the free model');
+    const autoLine = steps(auto.turns[0].log).find((l) => l.k === 'model');
+    assert.equal(autoLine?.what, `works on ${free} (Auto: the best free model)`);
+    const named = await ended(await projectSession('Project work 57 named', undefined, jiraOn));
+    assert.deepEqual(modelsOf(/Project work 57 named/), [jiraOn], 'chosen: the Jira work\'s model, shared');
+    const line = steps(named.turns[0].log).find((l) => l.k === 'model');
+    assert.equal(line?.what, `works on ${jiraOn} (your choice)`);
+    assert.deepEqual(line?.logs, [`${jiraOn} also works for Jira ABC-57 – works share a model`]);
+    // the picker's Auto names the free model
+    const list = (await svc.call('models.list')) as { best?: string; models: Array<{ name: string; jira?: string; works?: string[] }> };
+    assert.equal(list.best, free);
+    assert.deepEqual(list.models.find((m) => m.name === jiraOn)?.works, ['Jira ABC-57']);
+    assert.equal((await view('ABC-57')).row.state, 'running', 'the issue still works');
+    g.open();
+    await idle();
+    assert.equal((await view('ABC-57')).row.state, 'mr');
+    assert.deepEqual(onServer('kurultay/ABC-57').files, ['f57.txt']);
+    assert.deepEqual(modelsOf(/ABC-57/), [jiraOn]);
+  });
+
+  it('a Project session works on the best model: a Manual Jira conversation on Auto takes the free one and is handed on', async () => {
+    fake.issues.push(issue('ABC-58', 'Free manual', 'Write f58.txt.'));
+    const g = gate();
+    ctl.script = (user, step) => {
+      if (user.includes('Project work 58')) return step === 0 ? { content: 'project answer 58', after: g.p } : undefined;
+      if (/ABC-58: Free manual/.test(user)) return step === 0 ? write('f58.txt', 'manual\n') : undefined;
+      return undefined;
+    };
+    const sid = await projectSession('Project work 58', g);
+    const [first] = modelsOf(/Project work 58/);
+    await svc.call('jira.run', { key: 'ABC-58', source: src(), mode: 'manual' });
+    const jsid = await until(async () => (await view('ABC-58')).session, 60_000, 'the conversation');
+    const turn = await ended(jsid);
+    const [other] = modelsOf(/ABC-58/);
+    assert.notEqual(other, first);
+    assert.equal(steps(turn.turns[0].log).find((l) => l.k === 'model')?.what, `works on ${other} (Auto: the best free model)`);
+    await svc.call('jira.finish', { key: 'ABC-58' });
+    await settled('ABC-58');
+    assert.deepEqual(onServer('kurultay/ABC-58').files, ['f58.txt']);
+    assert.equal(mrOf('ABC-58').length, 1);
+    g.open();
+    assert.equal((await ended(sid)).turns[0].answer, 'project answer 58');
+    await useModels([MODEL]);
   });
 });

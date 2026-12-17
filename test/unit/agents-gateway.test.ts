@@ -219,32 +219,73 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'gpt-4o', messages: msg() })).model, 'quick@a', 'an unknown name is auto (with the pin)');
   });
 
-  it('works share a model: a session pinned to the model the Jira work runs on gets it – also when the router would keep it', async () => {
-    const { g, router } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
-    // the app keeps nothing for the Jira work any more; a router that still says so does not stop a run
-    router.reserved = () => new Set(['strong@a']);
+  it('Auto takes the model with the fewest works: a free one first; with every one in use the works are spread, the better model first – none waits', async () => {
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
+    const jira = g.issueKey({ purpose: 'jira', label: 'jira:ABC-1' });
+    const s1 = g.issueKey({ purpose: 'session', label: 's1' });
+    const rv = g.issueKey({ purpose: 'review', label: 'review:1!2' });
+    for (const k of [jira, s1, rv]) g.setActive(k, true);
+    assert.equal((await chat(g, jira, { model: 'auto', messages: msg() })).model, 'strong@a', 'the first: the best');
+    assert.equal((await chat(g, s1, { model: 'auto', messages: msg() })).model, 'other@a', 'the second: the free one');
+    // a run stays on its model while it works: the best is still the Jira work's, the other the session's
+    assert.equal((await chat(g, jira, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.equal((await chat(g, s1, { model: 'auto', messages: msg() })).model, 'other@a');
+    const t0 = Date.now();
+    assert.equal((await chat(g, rv, { model: 'auto', messages: msg() })).model, 'strong@a', 'every model has one work: the best gets a second');
+    assert.ok(Date.now() - t0 < 1000, 'it did not wait');
+    assert.deepEqual([...g.held()].map(([m, by]) => [m, [...by].sort()]).sort(), [['other@a', ['s1']], ['strong@a', ['jira:ABC-1', 'review:1!2']]]);
+    // the best has two works, the other one: the next goes to the other; then both have two – the best again
+    const s3 = g.issueKey({ purpose: 'session', label: 's3' });
+    const s4 = g.issueKey({ purpose: 'session', label: 's4' });
+    g.setActive(s3, true);
+    g.setActive(s4, true);
+    assert.equal((await chat(g, s3, { model: 'auto', messages: msg() })).model, 'other@a', 'the one with fewer works');
+    assert.equal((await chat(g, s4, { model: 'auto', messages: msg() })).model, 'strong@a', 'two each: the better one');
+    assert.deepEqual([...g.held()].map(([m, by]) => [m, by.length]).sort(), [['other@a', 2], ['strong@a', 3]]);
+    g.setActive(s3, false);
+    g.setActive(s4, false);
+    // the Jira work ends: its model is free again – Auto takes it
+    g.setActive(jira, false);
+    g.setActive(rv, false);
+    const s2 = g.issueKey({ purpose: 'session', label: 's2' });
+    g.setActive(s2, true);
+    assert.equal((await chat(g, s2, { model: 'auto', messages: msg() })).model, 'strong@a');
+  });
+
+  it('a model chosen by name is used even when another work runs on it – pinned or asked by name', async () => {
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
     const jira = g.issueKey({ purpose: 'jira', label: 'jira:ABC-1' });
     const k = g.issueKey({ purpose: 'session', label: 's1', pinned: 'strong@a' });
     g.setActive(jira, true);
-    g.setActive(k, true);
     assert.equal((await chat(g, jira, { model: 'auto', messages: msg() })).model, 'strong@a');
-    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'strong@a', 'pinned');
-    assert.equal((await chat(g, k, { model: 'strong@a', messages: msg() })).model, 'strong@a', 'asked by name');
-    const auto = g.issueKey({ purpose: 'review', label: 'review:1!2' });
-    g.setActive(auto, true);
-    assert.equal((await chat(g, auto, { model: 'auto', messages: msg() })).model, 'strong@a', 'Auto: the best model, whoever works on it');
-    router.reserved = () => new Set();
+    // the session chose the model the Jira work runs on
+    g.setActive(k, true);
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'strong@a', 'pinned: shared with the Jira work');
+    const named = g.issueKey({ purpose: 'review', label: 'review:1!2' });
+    g.setActive(named, true);
+    assert.equal((await chat(g, named, { model: 'strong@a', messages: msg() })).model, 'strong@a', 'asked by name');
   });
 
-  it('works share a model: the Jira work, a session and a review on one model answer at the same time – none waits for another', async () => {
+  it('a working run counts on the model chosen for it before it asks anything (a Jira issue starts on its model): Auto goes to another', async () => {
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
+    const jira = g.issueKey({ purpose: 'jira', label: 'jira:ABC-1', pinned: 'strong@a' });
+    g.setActive(jira, true);
+    assert.deepEqual([...g.held()], [['strong@a', ['jira:ABC-1']]]);
+    const s1 = g.issueKey({ purpose: 'session', label: 's1' });
+    g.setActive(s1, true);
+    assert.equal((await chat(g, s1, { model: 'auto', messages: msg() })).model, 'other@a');
+  });
+
+  it('works on one chosen model answer at the same time: the Jira work, a session and a review – none waits for another', async () => {
     const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
     // each answer takes 400 ms: three after one another would take 1.2 s
     const { g, router } = await setup({ a: [good('strong', { handler: () => ({ content: 'ok', delayMs: 400 }) }), good('other')] }, { 'strong@a': best }, { pauseWaitMs: 5000 });
     router.slotsFor('a').setLimit(3);
-    const runs = [g.issueKey({ purpose: 'jira', label: 'jira:ABC-1' }), g.issueKey({ purpose: 'session', label: 's1' }), g.issueKey({ purpose: 'review', label: 'review:1!2' })];
+    const runs = [g.issueKey({ purpose: 'jira', label: 'jira:ABC-1', pinned: 'strong@a' }), g.issueKey({ purpose: 'session', label: 's1', pinned: 'strong@a' }), g.issueKey({ purpose: 'review', label: 'review:1!2', pinned: 'strong@a' })];
     for (const k of runs) g.setActive(k, true);
-    // each has worked on the model before: all three are on it now
-    await Promise.all(runs.map((k) => chat(g, k, { model: 'auto', messages: msg() })));
     assert.deepEqual([...g.held()].map(([m, by]) => [m, [...by].sort()]), [['strong@a', ['jira:ABC-1', 'review:1!2', 's1']]], 'every work is told on the model');
     assert.deepEqual(g.held(runs[0]).get('strong@a')?.sort(), ['review:1!2', 's1'], 'not its own run');
     const t0 = Date.now();
@@ -254,24 +295,22 @@ describe('LLM gateway', () => {
     assert.ok(took < 1000, `side by side (${took} ms), not one after another`);
   });
 
-  it('a working run that asks its model for nothing a while (it waits for its person, or a long command runs) is not told on it any more', async () => {
-    const { g } = await setup({ a: [good('only')] }, {}, { holdIdleMs: 400 });
+  it('a working run that asks its model for nothing a while (it waits for its person, or a long command runs) does not count on it: Auto may take it', async () => {
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best }, { holdIdleMs: 400 });
     const one = g.issueKey({ purpose: 'session', label: 's1' });
     const two = g.issueKey({ purpose: 'jira', label: 'jira:ABC-2' });
     g.setActive(one, true);
     g.setActive(two, true);
     assert.deepEqual([...g.held()], [], 'working, but no model asked yet');
-    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'only@a');
-    const t0 = Date.now();
-    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'only@a');
-    assert.ok(Date.now() - t0 < 300, 'the second did not wait for the first');
-    assert.deepEqual([...g.held()], [['only@a', ['s1', 'jira:ABC-2']]]);
+    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'strong@a');
+    assert.equal((await chat(g, two, { model: 'auto', messages: msg() })).model, 'other@a', 'busy: the free one');
     await new Promise((rs) => setTimeout(rs, 450));
     assert.deepEqual([...g.held()], [], 'idle: told no more');
-    // the work ends: it lets go of the model
-    assert.equal((await chat(g, one, { model: 'auto', messages: msg() })).model, 'only@a');
+    const three = g.issueKey({ purpose: 'review', label: 'review:1!3' });
+    g.setActive(three, true);
+    assert.equal((await chat(g, three, { model: 'auto', messages: msg() })).model, 'strong@a', 'the idle one\'s model is free for Auto');
     g.setActive(one, false);
-    assert.deepEqual([...g.held()], []);
     g.revokeKey(two);
   });
 

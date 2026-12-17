@@ -1309,7 +1309,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   };
   const hint = h('span', { class: 'muted hint', style: 'font-size:12px' });
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
-  // the model of the session: Auto (the best one) or one the user picks
+  // the model of the session: Auto (the best free one) or one the user picks
   let chosen = '';
   const modelBtn = h('button', { class: 'btn small modelbtn', 'aria-label': 'Model', title: 'The model of this session', onclick: () => pickModel() });
   /** Auto names the model it takes now: the first one that answers and does not work for Jira */
@@ -1451,12 +1451,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       set(body,
         h('div', { class: 'modelgrid pick' },
           h('div', { class: 'tr th' }, ...['Model', 'Role', 'In use', 'Speed', 'First token', 'Tool calls', 'Code edit', 'Context'].map((x) => h('span', {}, x))),
-          h('button', { class: `tr pickrow${chosen ? '' : ' on'}`, 'data-model': 'auto', onclick: () => act(null, () => choose('')) }, h('b', {}, 'Auto'), h('span', { class: 'muted', style: 'grid-column:2/-1' }, `the best model${d.best ? ` – now ${d.best}` : ''}`)),
+          h('button', { class: `tr pickrow${chosen ? '' : ' on'}`, 'data-model': 'auto', onclick: () => act(null, () => choose('')) }, h('b', {}, 'Auto'), h('span', { class: 'muted', style: 'grid-column:2/-1' }, `the best free model${d.best ? ` – now ${d.best}` : ''}`)),
           d.models.map((m) => {
             const u = m.usage;
-            // the works on it are told only: works share a model, so any model can be chosen
+            // the works on it are told: Auto takes a free model, a model chosen here is shared with them
             const by = worksOn(m);
-            return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, title: by.length ? `also works for ${by.join(', ')} – works share a model` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
+            return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, title: by.length ? `also works for ${by.join(', ')} – chosen here, it is shared with them` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
               h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.name }, modelLabel(m.name), modelLabel(m.name) !== m.name ? h('span', { class: 'muted', style: 'margin-left:8px;font-size:11.5px' }, m.name) : null, ...by.map((b) => h('span', { class: `jtag${/^Jira /.test(b) ? '' : ' worktag'}`, style: 'margin-left:8px' }, b))),
               h('span', { style: 'color:var(--text2)' }, m.role),
               h('span', { class: 'inuse' }, h('span', { class: 'ubar' }, h('span', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })), h('span', { class: 'muted', style: 'font-size:12px' }, `${u.active}/${u.capacity}`)),
@@ -1466,7 +1466,7 @@ function sessionScreen(id, projectArg, opts = {}) {
               m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
               m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'));
           })),
-        h('p', { class: 'muted', style: 'margin:0;padding:12px 18px 16px;font-size:12px;line-height:1.6' }, 'A model you choose here is used from the next task on. Works share models: a session, a review and the Jira work (Auto or Manual) can run on the same model at the same time. Numbers from the last Quick test or Full probe (Settings › Models).'),
+        h('p', { class: 'muted', style: 'margin:0;padding:12px 18px 16px;font-size:12px;line-height:1.6' }, 'Auto takes the best model no other work uses now (when every one is in use, the one with the fewest works). A model you choose here is used from the next task on, even when another work – the Jira work (Auto or Manual), a session, a review – runs on it: the two share it. Numbers from the last Quick test or Full probe (Settings › Models).'),
       );
     };
     picker = fill;
@@ -2290,18 +2290,18 @@ function agentPicker(kind, state) {
   return sel;
 }
 
-/** the works a model works for now (the Jira work first) – told only: works share a model */
+/** the works a model works for now (the Jira work first) */
 function worksOn(m) {
   const jira = m.jira ? [`Jira ${m.jira}`] : [];
   return [...jira, ...(m.works ?? []).filter((w) => !jira.includes(w))];
 }
 
 /**
- * The model of one review: Auto (the best one) or a model by name. A model that works for other
- * work now (the Jira work, a session, another review) says so – works share a model.
+ * The model of one review: Auto (the best free one) or a model by name. A model that works for other
+ * work now (the Jira work, a session, another review) says so – chosen, it is shared with them.
  */
 function modelPicker(state) {
-  const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this review', title: 'The model of this one review – Auto takes the best one; works share a model' }, h('option', { value: '' }, 'Auto model'));
+  const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this review', title: 'The model of this one review – Auto takes the best free one; a model chosen here is shared with the works on it' }, h('option', { value: '' }, 'Auto model'));
   void call('models.list').then((d) => set(sel,
     h('option', { value: '', selected: !state.model }, `Auto model${d.best ? ` (${d.best})` : ''}`),
     ...d.models.map((m) => {

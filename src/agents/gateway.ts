@@ -111,11 +111,19 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   /** the models working runs use now (router key → the labels of the runs on it), but not the given run's own */
   held(except?: string): Map<string, string[]> {
-    const me = except ? this.keys.get(except) : undefined;
+    return this.usedBy(except ? this.keys.get(except) : undefined);
+  }
+
+  /**
+   * The models working runs use now, but not `me`'s own: the one a run asked last, or – before it asks – the one
+   * chosen for it (a Jira issue starts on its model).
+   */
+  private usedBy(me?: GatewayKey): Map<string, string[]> {
     const out = new Map<string, string[]>();
     const now = Date.now();
     const idle = this.opts.holdIdleMs ?? 30_000;
-    for (const [k, m] of this.holds) {
+    for (const [k, asked] of this.holds) {
+      const m = asked ?? k.pinned;
       if (!m || k === me) continue;
       // a run that asks its model for nothing now and has not for a while (it waits for the person, or a long command
       // runs) is not shown on it
@@ -186,9 +194,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   /** the models to try for a request, in order */
   candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean): ModelHandle[] {
     const fits = (h: ModelHandle): boolean => h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools);
-    // every model serves every work: the Jira work, sessions and reviews may run on one model at once
     const ranked = this.router.rank('coder', { ignoreReserved: true }).filter(fits);
-    const ordered = asked === 'fast' ? this.fastOrder(ranked) : ranked;
+    const best = asked === 'fast' ? this.fastOrder(ranked) : ranked;
+    // Auto takes the model with the fewest other works on it, the better one of those first: a free one while there is
+    // one; when every model is in use, the works are spread – the best gets a second work, then the next one, and so
+    // on (none waits). A model chosen by name is used even when other works use it.
+    const used = this.usedBy(key);
+    const load = (h: ModelHandle): number => used.get(h.caps.key)?.length ?? 0;
+    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || a.i - b.i).map((x) => x.h);
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
     const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
     if (!pinned) return ordered;

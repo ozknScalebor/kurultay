@@ -22,7 +22,7 @@ describe('desktop: works share a model', () => {
   });
   after(async () => kit?.close());
 
-  it('two sessions with the same agent at once work on the same model side by side; the list tells both on it', async () => {
+  it('two sessions with the same agent on Auto at once: the second takes the free model and works side by side; the list tells each', async () => {
     const served = new Map<string, Set<string>>();
     let release = () => {};
     const held = new Promise<void>((r) => (release = r));
@@ -39,14 +39,18 @@ describe('desktop: works share a model', () => {
     await until(async () => served.get('first'), 60_000, 'the first session asks its model');
     const first = [...served.get('first')!][0];
     const { id: two } = (await svc.call('sessions.start', { project: b, text: 'The second work' })) as { id: string };
-    // the second ends while the first still waits for its answer: on the same model, not after it
+    // the second ends while the first still waits for its answer: on the other model, not after it
     const s2 = await kit.ended(svc, two);
     assert.equal(s2.turns[0].answer, 'second done');
-    assert.deepEqual([...served.get('second')!], [first], 'the second session worked on the first one\'s model');
-    assert.ok(!steps(s2.turns[0].log).some((l) => /free model/.test(l.what)), 'it did not wait for a free model');
-    assert.match(steps(s2.turns[0].log).find((l) => l.k === 'model')?.logs.join(' ') ?? '', new RegExp(`${first} also works for the session "The first work" – works share a model`));
-    const models = (await svc.call('models.list')) as { models: Array<{ name: string; works?: string[] }> };
+    const second = [...served.get('second')!];
+    assert.equal(second.length, 1);
+    assert.notEqual(second[0], first, 'Auto: the free model, not the first one\'s');
+    assert.ok(!steps(s2.turns[0].log).some((l) => /waiting for a free model/.test(l.what)), 'it did not wait for a free model');
+    const line = steps(s2.turns[0].log).find((l) => l.k === 'model');
+    assert.equal(line?.what, `works on ${second[0]} (Auto: the best free model)`);
+    const models = (await svc.call('models.list')) as { best?: string; models: Array<{ name: string; works?: string[] }> };
     assert.deepEqual(models.models.filter((m) => m.works).map((m) => [m.name, m.works]), [[first, ['the session "The first work"']]], 'the list says which works run on the model');
+    assert.equal(models.best, second[0], 'the picker\'s Auto names the free one');
     assert.equal((await svc.call('sessions.get', { id: one }) as { running: boolean }).running, true, 'the first still works');
     release();
     const s1 = await kit.ended(svc, one);
