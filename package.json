@@ -1,6 +1,6 @@
 {
   "name": "kurultay",
-  "version": "0.5.19",
+  "version": "0.5.20",
   "description": "Offline coding with ready-made agents on every local LLM: a local gateway with model fallback, the agents kept off the network, Jira and GitLab work, a desktop app.",
   "license": "MIT",
   "type": "module",
