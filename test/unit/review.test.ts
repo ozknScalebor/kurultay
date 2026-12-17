@@ -424,7 +424,7 @@ describe('review: what goes to GitLab', () => {
     );
     assert.equal(body, `## Kurultay incelemesi\n\nDeğişiklik doğru görünüyor.\n\n**3 satır yorumu:** 2 önemli, 1 öneri\nDiller: C++ 17, CMake\nKurallar: review-general, team-cpp\nİncelenen commit: abcdef0123\n\n<sub>${REVIEW_MARK} · qwen</sub>`);
     const none = summaryBody({ summary: '', findings: [], languages: [], skills: [], sha: 'abcdef0123456789', since: '1234567890abcdef' }, 'English');
-    assert.equal(none, `## Kurultay review\n\nNo line comments.\n\n**No line comments.**\nReviewed commit: abcdef0123 (Looked at what changed since the review before: 1234567890)\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(none, `## Kurultay review\n\n**No line comments.**\nReviewed commit: abcdef0123 (Looked at what changed since the review before: 1234567890)\n\n<sub>${REVIEW_MARK}</sub>`);
   });
 });
 

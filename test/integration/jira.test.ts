@@ -207,12 +207,13 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const done = await new JiraWorker({ handedOver: () => true,  config: cfgFile, home: tmpProject({}), issue: 'XY-9', run: async () => ({ status: 'completed', changedFiles: [], reportPath: '', noChange: 'look() already does it – nothing to change' }) }).pass();
     assert.equal(done.done[0].status, 'no-change');
     assert.match(JSON.stringify(fake.calls.at(-1)?.body), /found nothing to change:\\nlook\(\) already does it/);
-    // a repository that cannot be reached: failed, with a comment
+    // a repository that cannot be reached: failed – said in the app, nothing written on the issue
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, username: 'oz', password: 'pw' }, gitlab: { repo: 'https://127.0.0.1:9/none.git', username: 'oz', password: 'sekret-pass', workDir: join(home, 'work2') } }));
     const failed = await new JiraWorker({ handedOver: () => true,  config: cfgFile, home: tmpProject({}), run: async () => ({ status: 'completed', changedFiles: [], reportPath: '' }) }).pass();
     assert.equal(failed.done[0].status, 'failed');
     assert.doesNotMatch(JSON.stringify(fake.calls), /sekret-pass/);
-    assert.match(JSON.stringify(fake.calls.at(-1)?.body), /could not finish/);
+    assert.doesNotMatch(JSON.stringify(fake.calls), /could not finish/);
+    assert.match(failed.done[0].error ?? '', /./, 'the reason is kept for the app');
   });
 
   it('dry run lists, watch mode keeps looking, an issue without a repository gets a comment', async () => {

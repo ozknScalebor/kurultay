@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Unfinished work is not handed on.** An Auto run whose agent did not end its work (it reached its limit of steps, the model refused or its answer was cut) commits nothing, pushes nothing, opens no merge request and writes nothing on the issue – before, the part it had done went to a merge request marked "failed". The reason is in the issue's row and log, and Run goes on from the work tree as it was.
+- **A failure is not written on the Jira issue.** "Kurultay could not finish this issue: …" no longer goes on the issue; the reason is in the app.
+- **A review's closing note with no closing word.** The note said "No line comments." above "1 line comment"; with no closing word it now has no such line.
 - **app_scenarios.** A new suite and workflow (*app_scenarios*, Linux and Windows) that takes every path of the app as a scenario, area by area, from the branches no other test reaches (`scripts/branch-gaps.mjs` lists them). First: the Git panel – a repository git cannot read, a merge, rebase, cherry-pick or revert left in the middle, a file changed twice (binary once either part is), the Changes window of a repository with no commit and of every kind of new file, Discard in every case (the folders it empties, a conflicted file, while a session works in the folder), Pull that git cannot finish, Push and force push against a server that moved, Branch ▾.
 - **Every call of the window, every input (app_scenarios).** Each of the 103 calls with nothing given, with names of things that are not there, and with numbers, null, lists, objects and true in every parameter: each answers or says what is missing – none crashes. What this found and fixed:
   - A local review with no project named reviewed the folder the app runs in (and one named but not there "ran" for ever); it now asks *which project?* or says the folder is not there.

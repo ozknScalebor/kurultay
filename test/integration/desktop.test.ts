@@ -745,7 +745,11 @@ describe('desktop service', () => {
       assert.match(JSON.stringify(((await svc.call('jira.issue', { key: 'ABC-7' })) as { log?: unknown }).log), /Test agent \(Qwen Code\) 1\.0\.0 works on it/);
       assert.deepEqual(done.issues.map((i) => [i.key, i.state]), [['ABC-7', 'failed']]);
       assert.equal(fake.mrs.length, mrsBefore, 'no merge request');
-      assert.ok(fake.comments.some((c) => /the agent left the branch kurultay\/ABC-7[\w-]* for agent-own-branch/.test(c)), fake.comments.at(-1));
+      // the reason in the app, nothing on the issue
+      const commentsNow = fake.comments.length;
+      assert.match(JSON.stringify(await svc.call('jira.issue', { key: 'ABC-7' })), /the agent left the branch kurultay\/ABC-7[\w-]* for agent-own-branch/);
+      assert.ok(!fake.comments.some((c) => /the agent left the branch/.test(c)), 'not written on the issue');
+      assert.equal(fake.comments.length, commentsNow);
     } finally {
       jiraScript = undefined;
     }

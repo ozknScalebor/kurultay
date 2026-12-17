@@ -171,6 +171,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     const changed = await changedIn(o.root);
     return {
       status: stop === 'end_turn' ? 'completed' : 'failed',
+      ...(stop === 'end_turn' ? {} : { error: unfinished(stop, title) }),
       changedFiles: changed,
       finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
       reportPath: '',
@@ -183,4 +184,12 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     // the agent's process of this issue ends with the run: the next run of the issue starts it again
     await o.host.end(o.agent, o.label).catch(() => undefined);
   }
+}
+
+/** why an agent's work did not end, in words: the reason its turn stopped */
+export function unfinished(stop: string, title: string): string {
+  if (stop === 'max_turn_requests') return `${title} reached its limit of steps before it ended its work`;
+  if (stop === 'max_tokens') return `the model's answer was cut at its length limit before ${title} ended its work`;
+  if (stop === 'refusal') return `the model refused to go on`;
+  return `${title} stopped before it ended its work (${stop})`;
 }

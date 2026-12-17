@@ -70,6 +70,8 @@ export interface IssueRunReport {
   reportPath: string;
   /** the work found nothing to change: why */
   noChange?: string;
+  /** why the work did not end (an agent that stopped before it was done) */
+  error?: string;
   /** the name the person gave the branch (Manual, Create merge request): the branch is renamed to it before it is pushed */
   branch?: string;
   /** the files the person checked at Create merge request (Manual): only these are committed */
@@ -214,6 +216,8 @@ interface IssueState {
   requests?: string[];
   /** why the last attempt stopped (shown when it goes on) */
   stopped?: string;
+  /** the agent did not end the work (failed): the next Run goes on from the work tree as it is */
+  unfinished?: boolean;
   /** a local folder's work: the branch the issue's branch started from (its merge request goes there) */
   localTarget?: string;
   /** the "no model answers" comment was written for this pause */
@@ -577,7 +581,8 @@ ${mine[0].excerpt.slice(-1500)}
 
   private async doIssue(issue: JiraIssue): Promise<Pick<IssueState, 'status' | 'mr' | 'error'>> {
     const prev = this.state().issues[issue.key];
-    const resuming = prev?.status === 'working' || prev?.status === 'waiting';
+    // (an unfinished one too: the agent stopped before its work was done – the next Run goes on with it)
+    const resuming = prev?.status === 'working' || prev?.status === 'waiting' || (prev?.status === 'failed' && prev.unfinished === true);
     const cur: IssueState = {
       ...prev,
       hash: issueHash(issue),
@@ -599,7 +604,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (letGo && s.status === 'merge-request') letGo();
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (s.status !== 'failed') this.opts.goals?.done(issue.key);
-      write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined });
+      write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined }) });
       return s;
     };
     // the merge request discussions this run was for: answered, and resolved when a commit addressed them
@@ -752,6 +757,14 @@ ${mine[0].excerpt.slice(-1500)}
       const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
       const startOn = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
+      // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
+      // issue; the work tree stays as it is and the next Run goes on from there (the reason is in the app)
+      if (report.status !== 'completed' && report.status !== 'dry-run') {
+        const why = report.error ?? `the agent ended its work ${report.status}`;
+        this.log(`not handed on – ${why}; nothing was committed, pushed or written on the issue – Run goes on from the work tree as it is`, 'fail');
+        write({ unfinished: true });
+        return finish({ status: 'failed', error: `the agent did not finish: ${why}` });
+      }
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
       let onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       // Manual work with no branch yet: made now, with the name the person gave at Create merge request (or the planned one)
@@ -915,8 +928,8 @@ ${mine[0].excerpt.slice(-1500)}
         write({ status: 'working', stopped: 'Kurultay was stopped' });
         return { status: 'working', error };
       }
+      // said in the app (the issue's row and log), not on the issue: a failure is the person's to look at, not the issue's readers'
       this.log(`failed – ${error}`, 'fail');
-      await this.comment(issue, cur, `Kurultay could not finish this issue: ${error}`);
       if (forMr()) await answerMr(`Kurultay could not finish this: ${error}. Reply here to hand it over again.`, false).catch(() => undefined);
       return finish({ status: 'failed', error });
     } finally {

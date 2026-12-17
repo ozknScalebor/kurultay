@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import { DesktopService } from '../../src/desktop/service.js';
+import type { ReviewState } from '../../src/desktop/reviews.js';
+import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { fakeHost, type FakeHost } from '../fake-git-host.js';
+import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
+import { tmpProject } from '../helpers.js';
+
+/**
+ * A merge request review, the paths around a draft: a finding's comment, fix and severity changed, its fix taken out,
+ * an empty comment refused, one already published left alone; a closing word left empty (the summary says there is
+ * nothing to add) and one finding counted as one; the agent and the model chosen for one review; a merge request whose
+ * head commit never reached the repository.
+ */
+
+const home = tmpProject({}, { prefix: 'k-app-rev-home-' });
+process.env.KURULTAY_HOME = home;
+process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+const CODE = `int total(int a, int b) {\n  return a - b;\n}\n${Array.from({ length: 20 }, (_, i) => `// line ${i + 4}`).join('\n')}\n`;
+
+describe('a merge request review around its draft', () => {
+  let gl: FakeHost;
+  let mock: MockServerHandle;
+  let svc: DesktopService;
+  let script: (step: number, req: MockRequest) => MockReply | undefined = () => undefined;
+  const asked: string[] = [];
+  const call = (name: string, args: Record<string, unknown>): MockReply => ({ content: '', toolCall: { name, args } });
+  type Detail = { running: boolean; error?: string; review?: ReviewState };
+  const get = (id: string) => svc.call('reviews.get', { id, refresh: true }) as Promise<Detail>;
+  const ended = (id: string) => until(async () => {
+    const d = await get(id);
+    return d.running ? undefined : d;
+  }, 120_000, `the end of the review of ${id}`);
+
+  before(async () => {
+    gl = await fakeHost('gitlab', { files: { 'src/total.c': CODE.replace('a - b', 'a + b') }, me: 'ozkan' });
+    gl.commit('fix/total', { 'src/total.c': CODE }, 'Change total');
+    gl.open({ iid: 1, title: 'Change total', author: 'ali', branch: 'fix/total' });
+    mock = await startMockServer(['reviewer', 'other'].map((id) => ({
+      id, quality: 'good' as const, tools: true, ctx: 65_536,
+      handler: (r: MockRequest) => {
+        const reply = reviewerTurn(r, /You review a merge request/, script);
+        if (reply) asked.push(id);
+        return reply;
+      },
+    })));
+    svc = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0 });
+    await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer', 'other'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, ...gl.access(gl.token) } });
+  });
+  after(async () => {
+    await svc?.dispose();
+    await mock?.close();
+    await gl?.close();
+  });
+
+  it('the agent and the model chosen for one review are the ones it runs with; the draft: comment, fix and severity changed, the fix taken out, an empty comment refused; one finding and no closing word published as such', async () => {
+    script = (step) => [call('review_comment', { path: 'src/total.c', line: 2, severity: 'minor', comment: 'total subtracts', suggestion: '  return a + b;   ' }), call('finish', { summary: 'Otherwise fine.' })][step];
+    asked.length = 0;
+    const id = gl.id(1);
+    await svc.call('reviews.start', { id, agent: 'opencode', model: 'other' });
+    let d = await ended(id);
+    assert.equal(d.review!.status, 'draft', d.review!.error);
+    assert.deepEqual([d.review!.use, d.review!.useModel], ['opencode', 'other']);
+    assert.ok(asked.length && asked.every((m) => m === 'other'), `asked: ${asked.join(', ')}`);
+    const f = d.review!.findings[0];
+    assert.equal(f.suggestion, '  return a + b;', 'the fix without trailing spaces');
+    let st = (await svc.call('reviews.edit', { id, finding: f.id, body: '  total subtracts – it should add  ', severity: 'major', suggestion: '  return a + b; // sum  ' })) as ReviewState;
+    assert.deepEqual([st.findings[0].body, st.findings[0].severity, st.findings[0].suggestion], ['total subtracts – it should add', 'major', '  return a + b; // sum']);
+    st = (await svc.call('reviews.edit', { id, finding: f.id, suggestion: null })) as ReviewState;
+    assert.equal(st.findings[0].suggestion, undefined, 'the fix taken out');
+    await assert.rejects(() => svc.call('reviews.edit', { id, finding: f.id, body: '   ' }), /an empty comment – take it out instead/);
+    await assert.rejects(() => svc.call('reviews.edit', { id, finding: 'nope' }), /no such finding/);
+    await svc.call('reviews.summary', { id, summary: '   ' });
+    await svc.call('reviews.publish', { id });
+    d = await until(async () => {
+      const x = await get(id);
+      return x.review?.findings.every((y) => y.state === 'published') && x.review.summaryPublished ? x : undefined;
+    }, 60_000, 'published');
+    const posts = gl.posts();
+    const line = posts.find((p) => p.kind === 'line')!;
+    assert.match(line.body, /total subtracts – it should add/);
+    const note = posts.find((p) => p.kind === 'note')!;
+    // a review in Turkish (the setting's default): one comment counted, no "Satır yorumu yok." above it when the closing word is empty
+    assert.match(note.body, /^## Kurultay incelemesi\n\n\*\*1 satır yorumu:\*\* 1 önemli\n/);
+    assert.doesNotMatch(note.body, /Satır yorumu yok/);
+    // published: left alone
+    await assert.rejects(() => svc.call('reviews.edit', { id, finding: f.id, body: 'later' }), /this comment is already on the merge request – change it there/);
+    await assert.rejects(() => svc.call('reviews.summary', { id, summary: 'later' }), /the summary is already on the merge request/);
+  });
+
+  it('a merge request whose head commit never reached the repository: the review says it cannot be read, nothing is posted', async () => {
+    gl.ghost(9, 'Lost head', 'ali', 'f'.repeat(40));
+    const before = gl.posts().length;
+    script = () => call('finish', { summary: 'should not run' });
+    await svc.call('reviews.start', { id: gl.id(9) }).catch(() => undefined);
+    const d = await ended(gl.id(9));
+    assert.equal(d.review?.status ?? 'failed', 'failed');
+    assert.ok(d.review?.error || d.error, JSON.stringify(d.review));
+    assert.equal(gl.posts().length, before);
+  });
+});

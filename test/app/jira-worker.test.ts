@@ -104,4 +104,35 @@ describe('Jira work: the less common paths', () => {
     assert.match(v.row.detail, /the branch team could not be made:/);
     assert.equal(git(bare, 'for-each-ref', 'refs/heads/team'), '', 'nothing pushed');
   });
+
+  it('Auto whose agent does not finish (it reaches its limit of steps): no commit, no push, no merge request, nothing on the issue – the reason in the app; Run again goes on from the work tree as it was and hands it all on', async () => {
+    fake.issues.push(issue('ABC-94', 'Long work', 'Write w01..w21.'));
+    const names = Array.from({ length: 21 }, (_, i) => `work/w${String(i + 1).padStart(2, '0')}.txt`);
+    let second = false;
+    // the first run writes a file a step, and its turn ends at the stand-in agent's 20 steps; the second writes the last and ends
+    ctl.script = (user, step) => {
+      if (!/ABC-94/.test(user)) return undefined;
+      if (!second) return step < 20 ? write(names[step], `${step}\n`) : undefined;
+      return step === 0 ? write(names[20], 'last\n') : { content: 'All 21 are written.' };
+    };
+    const comments = () => fake.comments.filter((c) => c.key === 'ABC-94');
+    await svc.call('jira.run', { key: 'ABC-94', source: src(), mode: 'auto' });
+    await settled('ABC-94');
+    let v = await view('ABC-94');
+    assert.equal(v.row.state, 'failed', lines(v.log).join('\n'));
+    assert.match(v.row.detail, /the agent did not finish: .* reached its limit of steps before it ended its work/);
+    assert.ok(lines(v.log).some((l) => /not handed on – .*nothing was committed, pushed or written on the issue – Run goes on from the work tree as it is/.test(l)), lines(v.log).join('\n'));
+    assert.deepEqual(comments(), [], 'nothing on the issue');
+    assert.equal(fake.mrs.filter((m) => /ABC-94/.test(m.source_branch)).length, 0, 'no merge request');
+    assert.equal(git(bare, 'for-each-ref', 'refs/heads/kurultay/ABC-94'), '', 'nothing pushed');
+    // Run again: the same work tree, its 20 files still there; the agent goes on, the whole work goes to one merge request
+    second = true;
+    await svc.call('jira.run', { key: 'ABC-94', source: src(), mode: 'auto' });
+    await settled('ABC-94');
+    v = await view('ABC-94');
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    assert.deepEqual(git(bare, 'diff', '--name-only', 'main...kurultay/ABC-94').split('\n').sort(), names);
+    assert.equal(comments().length, 1, 'one comment: the merge request');
+    assert.match(comments()[0].body, /merge_requests\/\d+/);
+  });
 });

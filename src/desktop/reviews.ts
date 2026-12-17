@@ -179,7 +179,9 @@ export function summaryBody(st: Pick<ReviewState, 'summary' | 'findings' | 'lang
   const sev = SEVERITY_WORDS[k]!;
   const placed = st.findings.filter((f) => f.state !== 'failed');
   const counts = (['blocker', 'major', 'minor', 'nit'] as Severity[]).map((s) => [s, placed.filter((f) => f.severity === s).length] as const).filter(([, n]) => n);
-  const lines = [`## ${w.title}`, '', (st.summary ?? '').trim() || w.none, ''];
+  // the closing word when there is one (none: no paragraph – "No line comments." was said above one comment)
+  const said = (st.summary ?? '').trim();
+  const lines = [`## ${w.title}`, '', ...(said ? [said, ''] : [])];
   lines.push(placed.length ? `**${w.comments(placed.length)}:** ${counts.map(([s, n]) => `${n} ${sev[s].toLowerCase()}`).join(', ')}` : `**${w.none}**`);
   if (st.languages.length) lines.push(`${w.languages}: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version}` : ''}`).join(', ')}`);
   if (st.skills.length) lines.push(`${w.skills}: ${st.skills.map((s) => s.name).join(', ')}`);
