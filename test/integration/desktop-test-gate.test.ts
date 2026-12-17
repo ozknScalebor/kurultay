@@ -113,33 +113,32 @@ describe('desktop service: no new work while the models are tested', () => {
   const quiet = (svc: DesktopService) => until(async () => ((await svc.call('jira.stop')) as { ok: boolean }).ok === false, 20_000, 'the end of the Jira work');
   const testing = (svc: DesktopService) => svc.call('test.status') as Promise<{ running: boolean }>;
 
-  it('when the app opens every mark is grey – also with results of an earlier run – and the start-up test gives the colours', async () => {
-    slowMs = 0;
-    const first = service();
-    await save(first, ['work', 'slow']);
-    await first.call('test.models', { kind: 'quick' });
-    assert.deepEqual(await marks(first), [['work', true], ['slow', true]]);
-    await first.dispose();
+  /** the results of the last model test are gone (as on a first start) */
+  const forget = () => {
+    const f = join(home, 'checks.json');
+    if (!existsSync(f)) return;
+    const c = JSON.parse(readFileSync(f, 'utf8')) as Record<string, unknown>;
+    delete c.models;
+    writeFileSync(f, JSON.stringify(c));
+  };
 
-    // the app opens again: the saved results are there (Settings shows them), the marks wait
+  it('nothing measured yet: the start-up test tests every model, the marks grey until it ends – then their colours', async () => {
+    slowMs = 0;
+    forget();
     holdTest();
     const svc = service();
-    const saved = (await svc.call('settings.get')) as { checks: { models?: { rows: unknown[] } } };
-    assert.equal(saved.checks.models?.rows.length, 2);
+    await save(svc, ['work', 'slow']);
     assert.deepEqual(await marks(svc), [['work', undefined], ['slow', undefined]]);
-    assert.equal((await status(svc)).testing, undefined);
-
     const topics: string[] = [];
     const steps1: string[] = [];
     svc.on('change', (c: { topic: string; id: string }) => (topics.push(c.topic), c.topic === 'test' && steps1.push(c.id)));
     const done = svc.startupChecks();
     // at once, before anything else of the app could start: the test runs and the marks stay grey
-    assert.equal((await testing(svc)).running, true);
+    await until(async () => ((await testing(svc)).running ? true : undefined), 5_000, 'the test');
     const during = await status(svc);
     assert.equal(during.testing, 'quick');
     assert.deepEqual(during.models.map((m) => m.ok), [undefined, undefined]);
     assert.ok(topics.includes('status'), 'the window is told that the test began');
-    // "work" has been tested by now, but its colour comes with the end of the test
     await until(() => steps1.some((x) => /^slow: connect/.test(x)), 20_000, 'the test of slow');
     assert.deepEqual((await status(svc)).models.map((m) => m.ok), [undefined, undefined]);
     openTest();
@@ -147,6 +146,36 @@ describe('desktop service: no new work while the models are tested', () => {
     const end = await status(svc);
     assert.equal(end.testing, undefined);
     assert.deepEqual(end.models.map((m) => [m.name, m.ok]), [['work', true], ['slow', true]]);
+  });
+
+  it('when the app opens again: the models that answered last time are green at once and not tested; a red one and one never measured are – only they', async () => {
+    slowMs = 0;
+    // the results of the test before (work and slow answered)
+    const again = service();
+    await save(again, ['work', 'slow']);
+    const steps: string[] = [];
+    again.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && c.id && steps.push(c.id));
+    await again.startupChecks();
+    assert.deepEqual(steps, [], 'no model tested');
+    assert.equal((await status(again)).testing, undefined);
+    assert.deepEqual(await marks(again), [['work', true], ['slow', true]], 'green at once, as last measured');
+    // two models more: "mute" (does not answer) and "fresh" – never measured: only they are tested
+    const more = service({ quickAnswerMs: 150, startupRetryMs: 20 });
+    await save(more, ['work', 'slow', 'mute', 'fresh']);
+    const steps2: string[] = [];
+    more.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && c.id && steps2.push(c.id));
+    await more.startupChecks();
+    assert.deepEqual([...new Set(steps2.map((x) => x.split(':')[0]))].sort(), ['fresh', 'mute']);
+    assert.deepEqual(await marks(more), [['work', true], ['slow', true], ['mute', false], ['fresh', true]]);
+    const kept = JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')).models.rows.map((r: { key: string; reachable: boolean }) => [r.key.split('@')[0], r.reachable]).sort();
+    assert.deepEqual(kept, [['fresh', true], ['mute', false], ['slow', true], ['work', true]], 'the rows of the models not tested are kept');
+    // the next start: only the red one
+    const third = service({ quickAnswerMs: 150, startupRetryMs: 20 });
+    const steps3: string[] = [];
+    third.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && c.id && steps3.push(c.id));
+    await third.startupChecks();
+    assert.deepEqual([...new Set(steps3.map((x) => x.split(':')[0]))], ['mute']);
+    assert.deepEqual(await marks(third), [['work', true], ['slow', true], ['mute', false], ['fresh', true]]);
   });
 
   it('refuses what a person starts during the test, with the reason – and takes it when the test is done', async () => {
@@ -203,6 +232,7 @@ describe('desktop service: no new work while the models are tested', () => {
 
   it('a person can stop the test: the boxes open at once, the tested models have their colour, the others stay grey', async () => {
     holdTest();
+    forget();
     const svc = service();
     await save(svc, ['work', 'slow']);
     const steps: string[] = [];
@@ -224,6 +254,7 @@ describe('desktop service: no new work while the models are tested', () => {
 
   it('the start-up test is repeated only when no model answered; one silent model among others is not a reason', async () => {
     slowMs = 0;
+    forget();
     const count = async (models: string[], o: ConstructorParameters<typeof DesktopService>[0]) => {
       const svc = service(o);
       await save(svc, models);
@@ -233,8 +264,10 @@ describe('desktop service: no new work while the models are tested', () => {
       return { tests, marks: await marks(svc) };
     };
     assert.deepEqual(await count(['work', 'mute'], { startupRetryMs: 20, quickAnswerMs: 150 }), { tests: 1, marks: [['work', true], ['mute', false]] });
+    // work answered at the first start: green at once, not tested again
+    assert.deepEqual(await count(['work'], { startupRetryMs: 20 }), { tests: 0, marks: [['work', true]] });
+    // mute alone, red last time: tested – and when no model answered, once more a bit later
     assert.deepEqual(await count(['mute'], { startupRetryMs: 20, quickAnswerMs: 150 }), { tests: 2, marks: [['mute', false]] });
-    assert.deepEqual(await count(['work'], { startupRetryMs: 20 }), { tests: 1, marks: [['work', true]] });
     // a test a person stopped before any model answered is not started again behind their back
     holdTest();
     const svc = service({ startupRetryMs: 20 });
@@ -342,6 +375,8 @@ describe('desktop service: no new work while the models are tested', () => {
 
   it('a queue that waits for the test does not start when the app closes during the test', async () => {
     holdTest();
+    // nothing measured: the start-up test runs (and holds the queue)
+    forget();
     const svc = service();
     await save(svc, ['work', 'slow'], true);
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-9', title: 'waits', added: new Date().toISOString() }], history: [] }));

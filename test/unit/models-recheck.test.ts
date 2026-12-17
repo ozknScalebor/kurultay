@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { modelsToRecheck } from '../../src/desktop/service.js';
+import { config } from '../helpers.js';
+
+/** Which models the app tests when it opens: the red ones and the ones never measured – not the green ones. */
+describe('the models tested when the app opens', () => {
+  const cfg = config({
+    endpoints: [
+      { name: 'a', baseUrl: 'http://a:1/v1', models: ['m1', 'm2', 'm3'] },
+      { name: 'all', baseUrl: 'http://b:1/v1' },
+      { name: 'off', baseUrl: 'http://c:1/v1', models: ['x'], disabled: true },
+    ],
+  });
+  const keys = (rows: Array<{ key: string; reachable?: boolean }>) => [...modelsToRecheck(cfg, rows)].sort();
+
+  it('nothing measured: every model (an endpoint without a list as a whole); a switched-off endpoint not', () => {
+    assert.deepEqual(keys([]), ['*@all', 'm1@a', 'm2@a', 'm3@a']);
+  });
+
+  it('green last time: not tested; red or never measured: tested', () => {
+    assert.deepEqual(keys([{ key: 'm1@a', reachable: true }, { key: 'm2@a', reachable: false }, { key: 'z@all', reachable: true }]), ['m2@a', 'm3@a']);
+    assert.deepEqual(keys([{ key: 'm1@a', reachable: true }, { key: 'm2@a', reachable: true }, { key: 'm3@a', reachable: true }, { key: 'z@all', reachable: true }, { key: 'y@all', reachable: false }]), ['*@all'], 'one red model of an endpoint without a list: that endpoint');
+    assert.deepEqual(keys([{ key: 'm1@a', reachable: true }, { key: 'm2@a', reachable: true }, { key: 'm3@a', reachable: true }, { key: 'z@all', reachable: true }]), [], 'all green: no test at all');
+  });
+});

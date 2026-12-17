@@ -755,7 +755,26 @@ export function loadConfig(projectRoot: string, explicit?: string, opts: { ownFo
   // the state folder as a whole path; what an earlier version kept in the project moves there once
   config.stateDir = projectStateDir(projectRoot, config.stateDir, [config.gitlab?.workDir, opts.ownFolder ? projectRoot : undefined]);
   if (!inside(config.stateDir, projectRoot)) adoptLegacyState(projectRoot, config.stateDir);
+  else keepOutOfGit(config.stateDir, projectRoot);
   return { config, path: existsSync(path) ? path : (findConfigFile(projectRoot, explicit) ?? path) };
+}
+
+/**
+ * Kurultay's state folder inside a git work tree (a Jira issue's work tree in Kurultay's own folder) is no change of
+ * the work: a .gitignore of "*" in it hides it – and itself – from git, in every work tree of the repository, without
+ * a line in the repository (its info/exclude is the person's when the tree is a work tree of their folder). Before,
+ * a Local issue's Changes listed its thousands of files.
+ */
+export function keepOutOfGit(stateDir: string, root: string): void {
+  try {
+    if (!existsSync(join(root, '.git'))) return;
+    const ignore = join(stateDir, '.gitignore');
+    if (existsSync(ignore)) return;
+    mkdirSync(stateDir, { recursive: true });
+    writeFileSync(ignore, '# Kurultay\'s own folder: not part of the work\n*\n');
+  } catch {
+    /* a folder that cannot be written: git shows it, the commit still leaves it out */
+  }
 }
 
 /** Values of the template still written as <...> (the user has not filled them in), as paths like jira.url or models[1]. */

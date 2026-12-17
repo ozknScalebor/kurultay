@@ -73,7 +73,7 @@ describe('Jira Manual: stopped in the middle, run again', () => {
     v = await view('ABC-31');
     assert.deepEqual([v.row.state, v.manual], ['yours', true]);
     // Create merge request: one commit of the issue with both files, on kurultay/ABC-31, to main
-    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: false });
+    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: false, changes: 2 });
     await svc.call('jira.finish', { key: 'ABC-31' });
     await settled('ABC-31');
     const on = onServer('kurultay/ABC-31');
@@ -96,10 +96,16 @@ describe('Jira Manual: stopped in the middle, run again', () => {
     // nothing new from Jira, and its last turn ended well: it waits for the person
     await new Promise((r) => setTimeout(r, 500));
     assert.equal((await session(sid)).turns.length, n, 'nothing sent by itself');
+    // nothing done yet: Create merge request says so before anything is committed or pushed – the person need not commit
+    const head = onServer('kurultay/ABC-31').commits;
+    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: true, changes: 0 });
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31' }), /nothing has changed in the work tree yet – there is nothing for a merge request\. You do not commit yourself: Kurultay commits what changed/);
+    assert.deepEqual([(await view('ABC-31')).manual, (await view('ABC-31')).row.state], [true, 'yours'], 'still with the person, not failed');
+    assert.deepEqual(onServer('kurultay/ABC-31').commits, head, 'nothing pushed');
     await svc.call('sessions.send', { id: sid, text: 'Add a changelog line' });
     await turnsDone(sid, n + 1);
     // on the server already: its name is not asked again
-    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: true });
+    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: true, changes: 1 });
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31', branch: 'other/name' }), /is on the server already/);
     const before = fake.mrs.length;
     await svc.call('jira.finish', { key: 'ABC-31' });

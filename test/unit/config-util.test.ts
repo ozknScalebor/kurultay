@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ConfigError, findConfigFile, loadConfig, modelKey, parseConfig } from '../../src/config.js';
@@ -41,6 +42,37 @@ describe('config', () => {
     const empty = tmpProject({});
     mkdirSync(join(empty, 'sub'));
     if (!findConfigFile(empty)) assert.throws(() => loadConfig(empty), /kurultay init/);
+  });
+
+  it('a work tree in Kurultay\'s own folder keeps its state inside, hidden from git by a .gitignore of its own – nothing in the repository', () => {
+    const prev = process.env.KURULTAY_HOME;
+    const home = tmpProject({ 'config.json': JSON.stringify({ endpoints: [{ name: 'gpu', baseUrl: 'http://g:1/v1' }] }) });
+    process.env.KURULTAY_HOME = home;
+    try {
+      const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' });
+      // the person's repository, and a work tree of it in Kurultay's own folder (a Local Jira issue)
+      const repo = tmpProject({ 'a.txt': 'a\n' });
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, '-c', 'user.name=T', '-c', 'user.email=t@t', 'add', '.');
+      git(repo, '-c', 'user.name=T', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+      const tree = join(home, 'jira-work', 'local', 'repo-1', 'ABC-1');
+      git(repo, 'worktree', 'add', '-q', '--detach', tree);
+      const state = loadConfig(tree).config.stateDir;
+      assert.equal(state, join(tree, '.kurultay'), 'inside the tree: it goes with it');
+      mkdirSync(join(state, 'sessions'), { recursive: true });
+      for (let i = 0; i < 5; i++) writeFileSync(join(state, 'sessions', `s${i}.json`), '{}');
+      writeFileSync(join(tree, 'a.txt'), 'changed\n');
+      assert.equal(git(tree, 'status', '--porcelain', '--untracked-files=all').trim(), 'M a.txt', 'only the work\'s change – not the state folder');
+      assert.match(readFileSync(join(state, '.gitignore'), 'utf8'), /^\*$/m);
+      assert.equal(existsSync(join(repo, '.git', 'info', 'exclude')) ? /kurultay/.test(readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf8')) : false, false, 'nothing written in the person\'s repository');
+      assert.equal(git(repo, 'status', '--porcelain').trim(), '', 'their folder is clean');
+      // a project of the person (its state in Kurultay's home): no .gitignore anywhere in it
+      loadConfig(repo);
+      assert.equal(existsSync(join(repo, '.kurultay')), false);
+    } finally {
+      if (prev === undefined) delete process.env.KURULTAY_HOME;
+      else process.env.KURULTAY_HOME = prev;
+    }
   });
 
   it('a project config without endpoints extends the user config', () => {
@@ -174,7 +206,6 @@ describe('event bus and capability report', () => {
   });
 });
 
-import { readFileSync } from 'node:fs';
 function require_lines(file: string): string[] {
   return readFileSync(file, 'utf8').trim().split('\n');
 }

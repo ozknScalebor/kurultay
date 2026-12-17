@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The app does not test every model when it opens.** Only a model that did not answer at the last test (red) or was never measured is tested; the others are green at once. With nothing to test, no test runs and no work waits. A model that stops answering in the middle of a work turns red and the work goes on with another one, as before.
+- **A Jira issue's side has Session and Git tabs**, as a project session: the issue's description, notes and details are on top of the Session tab, the work tree's Git panel is the Git tab.
+- **Kurultay's folder is not among the changes.** A work tree's `.kurultay` folder (Kurultay's own state of the work) is hidden from git by a `.gitignore` of `*` in it; it showed as thousands of new files in Changes.
+- **The Changes window opens with thousands of new files.** New files are read straight from the disk instead of a git call per file, and what does not fit is listed by name; with 11 649 files the window did not open.
+- **Manual makes no branch until Create merge request.** The work tree of a Manual issue stands on the target branch's commit without a branch; *Create merge request* asks the branch's name (the default from *Settings › Git › Branch of a Jira issue*, editable) and makes it. An Auto run that takes a Manual issue over makes its branch first.
+- **Create merge request with nothing done says so first.** When nothing has changed in the work tree (and no commit is waiting to be pushed), it says that there is nothing for a merge request – and that you do not commit yourself: Kurultay commits what changed – instead of handing the work on; the issue stays with you.
+- **The branch of a local work tree can be checked out.** When the work on a project on this computer is done, its work tree lets the branch go (it stays on the commit), so an IDE or git can switch your folder to the branch; before, git refused it as checked out in the work tree.
+
 ## v0.5.17
 
 - **The update waits for a slow PowerShell.** When Kurultay closes with an update to put in place, its window goes at once and it waits up to 3 minutes (was 30 s) for the PowerShell that starts the update script – on a machine whose antivirus looks at PowerShell first, it took longer, and ended with the app before it could start the script, leaving `Kurultay.exe.download` where it was.

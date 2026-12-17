@@ -1504,6 +1504,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   });
   // embedded: the card goes into the issue's side, as a part of it
   const aside = opts.embed ? h('div', { class: 'embedcard', 'aria-label': 'Session details' }) : h('aside', { class: 'details', 'aria-label': 'Session details' });
+  let extra;
   // read only (a Jira issue's Auto work): the agent decides by itself – nothing to write here, the issue's note box is under it
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
@@ -1913,6 +1914,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     const tabs = id ? sideTabs() : null;
     if (id && sideTab === 'git') return set(aside, h('div', { class: 'scard' }, tabs, gitPanel()));
     set(aside, h('div', { class: 'scard' }, tabs,
+      // what the screen around it shows first (a Jira issue: its description, notes, details)
+      ...(extra?.() ?? []),
       h('section', { class: 'ctx' }, id ? null : h('b', { class: 'stitle' }, 'Session'),
         h('div', { class: 'srow' }, h('span', {}, 'Context'), h('span', { class: 'mono sval' }, ctx ? `${k(ctx.used)} / ${k(ctx.window)} · ${pct}%` : '–')),
         h('div', { class: 'meter', role: 'meter', 'aria-label': 'Context of the last request', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('div', { style: `width:${pct}%;background:${usageColor(pct)}` })),
@@ -2279,6 +2282,11 @@ function sessionScreen(id, projectArg, opts = {}) {
     el,
     // its card (the context, the changes, Git): a Jira issue's screen shows it beside the issue
     aside,
+    /** sections the Session tab shows on top (a Jira issue's), drawn again with the card */
+    setExtra: (fn) => {
+      extra = fn;
+      renderAside();
+    },
     refresh: (topic, cid) => {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'usage' || topic === 'status') showChoice();
@@ -3244,6 +3252,14 @@ function mentionRe(mention) {
  */
 async function finishDialog(key) {
   const info = await call('jira.finishInfo', { key });
+  // nothing done yet: said at once – the person does not commit, Kurultay does; there is just nothing to commit
+  if (!info.changes) {
+    await ask(`Nothing to hand on for ${key}`, [
+      h('p', { 'data-nothing': '' }, 'Nothing has changed in the work tree yet, so there is nothing for a merge request.'),
+      h('p', { class: 'muted' }, 'You do not need to commit: Create merge request commits what changed itself, pushes it and opens the merge request. Work on it with the agent (or change the files) first.'),
+    ], { ok: 'OK', cancel: 'Close' });
+    return false;
+  }
   const input = h('input', { class: 'inp mono', 'aria-label': 'Branch', value: info.branch, spellcheck: 'false', disabled: info.pushed });
   const err = h('div', { class: 'note', style: 'color:var(--red);min-height:18px', role: 'alert' });
   const body = [
@@ -3376,15 +3392,21 @@ function issueScreen(key) {
       logcol.dataset.said = nothing;
       set(logcol, nothing ? h('div', { class: 'empty' }, nothing) : null);
     }
-    set(aside,
+    // the issue's own sections: on top of the Session tab once the work has a conversation (Session and Git tabs, as
+    // beside a project session); alone before it ran
+    const inConv = !!conv && d.session === conv.id;
+    const issueParts = () => [
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
-      h('section', {}, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
-      todoSection(d.todos, d.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
-      // the work's conversation, as beside a project session: its context, what changed (View diff), Git
-      conv && d.session === conv.id ? h('section', { class: 'issuesess', 'aria-label': 'The work' }, conv.v.aside) : null,
-    );
+      // with a conversation, its own card shows the plan (once, below)
+      inConv ? null : todoSection(d.todos, d.todoOwner),
+      h('section', { 'data-issue-part': 'details' }, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
+    ];
+    if (inConv) {
+      if (aside.firstChild !== conv.v.aside) set(aside, conv.v.aside);
+      conv.v.setExtra(issueParts);
+    } else set(aside, h('div', { class: 'scard' }, ...issueParts()));
   }
   void refresh();
   return {

@@ -174,25 +174,27 @@ export class GitRepo {
   /**
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
-   * on), otherwise it is reset to where the branch is on the server.
+   * on), otherwise it is reset to where the branch is on the server. `detached`: no branch yet (Manual work – the
+   * branch is made with the name given at Create merge request), unless the server has it already.
    */
-  async issueTree(dir: string, branch: string, keep: boolean): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
+  async issueTree(dir: string, branch: string, keep: boolean, detached = false): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
     const tree = new GitRepo(dir, this.cfg, this.signal);
+    const noBranch = detached && !continued;
     let kept = false;
     if (existsSync(join(dir, '.git'))) {
       if (keep) kept = true;
       else {
         await tree.git(['reset', '--quiet', '--hard']);
         await tree.git(['clean', '-fdq', '-e', '.kurultay']);
-        await tree.git(['checkout', '--quiet', '-B', branch, start]);
+        await tree.git(noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start]);
       }
     } else {
       // the shared clone stays detached so every branch can live in a work tree of its own
       await this.git(['checkout', '--quiet', '--detach'], { allowFail: true });
       await this.git(['worktree', 'prune']);
       mkdirSync(join(dir, '..'), { recursive: true });
-      await this.git(['worktree', 'add', '--quiet', '--force', '-B', branch, dir, start]);
+      await this.git(noBranch ? ['worktree', 'add', '--quiet', '--force', '--detach', dir, start] : ['worktree', 'add', '--quiet', '--force', '-B', branch, dir, start]);
     }
     return { tree, target, continued, kept, submodules: await tree.submodules() };
   }

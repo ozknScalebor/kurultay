@@ -470,6 +470,8 @@ export class DesktopService extends EventEmitter {
   private readonly reviews: Reviews;
   /** reviews of the projects open in the app, on this computer (no GitLab) */
   private readonly local: LocalReviews;
+  /** work trees whose state folder was hidden from git (once per run of the app) */
+  private readonly hidden = new Set<string>();
   /** the person's notes on the reviews (read where the home is now: tests move it) */
   private get reviewNotes(): ReviewNotes {
     return new ReviewNotes();
@@ -668,8 +670,15 @@ export class DesktopService extends EventEmitter {
         return this.sendDiffComments(s('id'));
       case 'sessions.diffComments.clear':
         return this.clearDiffComments(s('id'));
-      case 'git.status':
-        return gitStatus(this.gitRoot(s('project')));
+      case 'git.status': {
+        const root = this.gitRoot(s('project'));
+        // a Jira issue's work tree keeps Kurultay's state inside: hidden from git before it is read (an older tree too)
+        if (!this.hidden.has(root)) {
+          this.hidden.add(root);
+          stateDirFor(root);
+        }
+        return gitStatus(root);
+      }
       case 'git.diff':
         // no path: every changed file (the Changes window)
         return gitFileDiff(this.gitRoot(s('project')), typeof p.path === 'string' && p.path ? p.path : undefined);
@@ -1064,7 +1073,10 @@ export class DesktopService extends EventEmitter {
    * probe asked during a quick test starts when that one ends. A quick test is stopped after
    * quickLimitMs (5 min) with a reason, and test.stop stops either.
    */
-  private async testModels(kind: 'quick' | 'full'): Promise<ModelTestResult> {
+  /**
+   * `only`: the models to test (router keys) – the others keep the result they have; none: every model.
+   */
+  private async testModels(kind: 'quick' | 'full', only?: ReadonlySet<string>): Promise<ModelTestResult> {
     for (let i = 0; i < 3 && this.modelTest; i++) {
       const cur = this.modelTest;
       if (cur.kind === kind || cur.kind === 'full') return cur.done;
@@ -1087,7 +1099,13 @@ export class DesktopService extends EventEmitter {
     test.done = (async () => {
       await Promise.resolve();
       try {
-        const cfg = this.userConfig();
+        const all = this.userConfig();
+        // only some models: each endpoint with just those of its models (one without a list is tested whole)
+        const cfg = only ? { ...all, endpoints: all.endpoints.flatMap((e) => {
+          if (!e.models?.length) return only.has(`*@${e.name}`) ? [e] : [];
+          const models = e.models.filter((m) => only.has(`${m}@${e.name}`));
+          return models.length ? [{ ...e, models }] : [];
+        }) } : all;
         const bus = new EventBus();
         bus.on('event', this.track('test', 'model test', 'test'));
         // the models whose test ended before a stop: what they showed stands
@@ -1118,6 +1136,13 @@ export class DesktopService extends EventEmitter {
           return { ...r, rows, error: errorMessage(ctl.signal.reason) };
         }
         for (const x of r.rows) this.tested.set(x.key, Date.now());
+        if (only) {
+          // the models not tested keep their rows (of the models still set up)
+          const keep = (this.checks().models?.rows ?? []).filter((x) => !r.rows.some((y) => y.key === x.key) && setUp(all, x.key));
+          const merged = { ...r, rows: [...keep, ...r.rows] };
+          this.saveCheck('models', merged);
+          return merged;
+        }
         this.saveCheck('models', r);
         return r;
       } catch (e) {
@@ -2795,6 +2820,8 @@ export class DesktopService extends EventEmitter {
   private async jiraFinish(key: string, branch?: string) {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
+    // (while the agent works, finish says that first: what it changes is not known yet)
+    if (!this.running.has(run.manual.session) && !(await this.jiraFinishInfo(key)).changes) throw new Error(NOTHING_TO_HAND_ON);
     const name = branch?.trim();
     if (name !== undefined) {
       const info = await this.jiraFinishInfo(key);
@@ -2813,14 +2840,20 @@ export class DesktopService extends EventEmitter {
   }
 
   /** what Create merge request asks: the branch of the work and whether it is on the server already (then its name stays) */
-  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean }> {
+  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean; changes: number }> {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
-    const tree = new GitRepo(run.manual.root, activeGit(this.userConfig()).cfg);
-    const branch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-    const st = this.issueState().issues[key] as { mr?: string } | undefined;
-    const tracked = (await tree.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}`], { allowFail: true })).code === 0;
-    return { branch, pushed: !!st?.mr || tracked };
+    const { cfg } = activeGit(this.userConfig());
+    const tree = new GitRepo(run.manual.root, cfg);
+    const head = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+    const st = this.issueState().issues[key] as { mr?: string; branch?: string } | undefined;
+    // what there is to hand on: the files changed (Kurultay commits them itself) and commits the server does not have
+    const ahead = Number((await tree.git(['rev-list', '--count', 'HEAD', '--not', '--remotes'], { allowFail: true })).stdout.trim()) || 0;
+    const changes = (await changedIn(run.manual.root)).length + ahead;
+    // no branch yet (Manual works on the commit it started from): the planned name, made when the person says OK
+    if (head === 'HEAD') return { branch: st?.branch ?? branchName(key, cfg.branchPrefix), pushed: false, changes };
+    const tracked = (await tree.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/${head}`], { allowFail: true })).code === 0;
+    return { branch: head, pushed: !!st?.mr || tracked, changes };
   }
 
   /** Work on one issue, or on every waiting one (one after another). */
@@ -3562,14 +3595,23 @@ export class DesktopService extends EventEmitter {
     // side by side: a Jira or GitLab that answers slowly does not hold the models' test back
     const models = async () => {
       if (!cfg.endpoints.some((e) => !e.disabled)) return;
-      const r = (await this.call('test.models', { kind: 'quick' }).catch((e: unknown) => ({ rows: [], error: errorMessage(e) }))) as ModelTestResult;
+      // only the models that did not answer last time (red) or were never measured: a green one stays green – its
+      // mark follows the work from now on (a model that stops answering turns red and the work moves on)
+      const rows = this.checks().models?.rows ?? [];
+      const only = modelsToRecheck(cfg, rows);
+      // the ones that answered last time are green at once, as last measured
+      for (const r of rows) if (r.reachable && !only.has(r.key) && !this.tested.has(r.key)) this.tested.set(r.key, 1);
+      this.changed('status');
+      if (!only.size) return;
+      const test = () => this.testModels('quick', only);
+      const r: ModelTestResult = await test().catch((e: unknown) => ({ at: new Date().toISOString(), rows: [], error: errorMessage(e) }));
       // right after the PC starts, the network (VPN, Wi-Fi) or the model server may not be ready
       // yet: when no model answered, once more a bit later. One silent model among others is that
       // model's trouble – its mark follows the work, and a second test would close the boxes again
       // a minute after the app opened.
       if (r.rows.some((x) => x.reachable) || /^stopped$/.test(r.error ?? '')) return;
       await sleep(this.opts.startupRetryMs ?? 60_000, this.startupCtl.signal).catch(() => undefined);
-      if (!this.disposed && !this.startupCtl.signal.aborted) await run('test.models', { kind: 'quick' });
+      if (!this.disposed && !this.startupCtl.signal.aborted) await test().catch(() => undefined);
     };
     await Promise.all([cfg.jira?.url ? run('test.jira') : undefined, serverOf(activeGit(cfg).kind, activeGit(cfg).cfg) ? run(`test.${activeGit(cfg).kind}`) : undefined, models(), update]);
   }
@@ -3842,4 +3884,35 @@ function uiPrefs(v: unknown): UiPrefs | undefined {
 /** a short hash of a text: whether what an agent was told has changed */
 function textHash(text: string): string {
   return createHash('sha1').update(text).digest('hex').slice(0, 12);
+}
+
+/** is this model (router key) still one of the configuration's? */
+/** Create merge request with nothing done yet: said before anything is committed or pushed */
+export const NOTHING_TO_HAND_ON = 'nothing has changed in the work tree yet – there is nothing for a merge request. You do not commit yourself: Kurultay commits what changed. Work on it with the agent (or change the files) first.';
+
+function setUp(cfg: KurultayConfig, key: string): boolean {
+  const at = key.lastIndexOf('@');
+  const e = cfg.endpoints.find((x) => !x.disabled && x.name === key.slice(at + 1));
+  return !!e && (!e.models?.length || e.models.includes(key.slice(0, at)));
+}
+
+/**
+ * The models the app tests when it opens: the ones that did not answer at the last test (red) and the ones never
+ * measured – the others keep their result. An endpoint without a list of models (every model its server reports) is
+ * tested whole ("*@name") when one of its models is red or none was measured yet.
+ */
+export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean }>): Set<string> {
+  const out = new Set<string>();
+  for (const e of cfg.endpoints.filter((x) => !x.disabled)) {
+    const mine = rows.filter((r) => r.key.endsWith(`@${e.name}`));
+    if (!e.models?.length) {
+      if (!mine.length || mine.some((r) => !r.reachable)) out.add(`*@${e.name}`);
+      continue;
+    }
+    for (const m of e.models) {
+      const row = mine.find((r) => r.key === `${m}@${e.name}`);
+      if (!row || !row.reachable) out.add(`${m}@${e.name}`);
+    }
+  }
+  return out;
 }

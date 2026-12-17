@@ -1,4 +1,4 @@
-import { existsSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
 
@@ -382,8 +382,22 @@ export async function gitFileDiff(root: string, path?: string, max = 400_000): P
     const files = parseStatus(all.stdout).files;
     const base = st.empty ? ['--cached', '--root'] : ['HEAD'];
     const parts = [files.some((f) => !f.untracked) ? await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base], 'git diff') : ''];
-    for (const f of files.filter((x) => x.untracked)) parts.push((await git(root, ['diff', '--no-color', '--no-ext-diff', '--no-index', '--', '/dev/null', f.path], process.env, 60_000)).stdout);
-    return cut(parts.join(''));
+    // the new files are read here, not one git each: thousands of them took minutes and the window never opened;
+    // once the window's text is full, the rest are only named
+    let size = parts[0].length;
+    const left: string[] = [];
+    for (const f of files.filter((x) => x.untracked)) {
+      if (size > max) {
+        left.push(f.path);
+        continue;
+      }
+      const d = newFileDiff(root, f.path);
+      size += d.length;
+      parts.push(d);
+    }
+    const out = cut(parts.join(''));
+    if (left.length) out.diff += `\n… ${left.length} more new file${left.length === 1 ? '' : 's'} not shown here (click one in the list): ${left.slice(0, 20).join(', ')}${left.length > 20 ? ', …' : ''}\n`;
+    return out;
   }
   const f = parseStatus(all.stdout).files.find((x) => x.path === path);
   if (!f) throw new Error(`${path} has no change`);
@@ -396,6 +410,25 @@ export async function gitFileDiff(root: string, path?: string, max = 400_000): P
     diff = await must(root, ['diff', '--no-color', '--no-ext-diff', '-M', ...base, '--', ...(f.from ? [f.from] : []), path], 'git diff');
   }
   return cut(diff);
+}
+
+/** A new file as git shows it (all lines added) – read directly; a binary or very large one is only named. */
+function newFileDiff(root: string, path: string): string {
+  const head = `diff --git a/${path} b/${path}\nnew file mode 100644\n`;
+  let buf: Buffer;
+  try {
+    const st = statSync(join(root, path));
+    if (!st.isFile()) return '';
+    if (st.size > 2_000_000) return `${head}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+(a large file: ${Math.round(st.size / 1024)} KB – not shown)\n`;
+    buf = readFileSync(join(root, path));
+  } catch {
+    return '';
+  }
+  if (buf.subarray(0, 8000).includes(0)) return `${head}Binary files /dev/null and b/${path} differ\n`;
+  const text = buf.toString('utf8');
+  if (!text.length) return head;
+  const lines = text.replace(/\r?\n$/, '').split(/\r?\n/);
+  return `${head}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@\n${lines.map((l) => `+${l}`).join('\n')}\n${/\r?\n$/.test(text) ? '' : '\\ No newline at end of file\n'}`;
 }
 
 /** A model's answer as a commit message: no fences, quotes or "Commit message:" in front. */

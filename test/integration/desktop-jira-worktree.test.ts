@@ -16,6 +16,13 @@ useJiraKit();
 
 const write = (k: string, path: string, content: string) => (user: string, step: number) => (new RegExp(k).test(user) && step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path, content } } } : undefined);
 const treeOf = async (key: string) => ((await view(key)).local as { tree?: string } | undefined)?.tree;
+/** the issue's branch: when the work is done the work tree lets it go (it stays on the commit, on no branch), so the person can check it out */
+const branchOf = (tree: string, key: string) => {
+  assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD', 'the work tree let the branch go');
+  const b = `kurultay/${key}`;
+  assert.equal(git(tree, 'rev-parse', b), git(tree, 'rev-parse', 'HEAD'), 'the work tree stands on its branch\'s commit');
+  return b;
+};
 const clean = (local: string) => {
   // the person's folder as it was: on dev, their own changes not committed
   assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
@@ -31,7 +38,7 @@ describe('Jira, Local: the work tree over time', () => {
     await settled('ABC-30');
     assert.equal((await view('ABC-30')).row.state, 'mr', lines((await view('ABC-30')).log).join('\n'));
     const tree = (await treeOf('ABC-30'))!;
-    const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
+    const branch = branchOf(tree, 'ABC-30');
     const first = git(tree, 'rev-parse', 'HEAD');
     // the issue changes: Run again – the same work tree, the same branch, one more commit
     fake.issues.find((i) => i.key === 'ABC-30')!.fields.description += '\nAlso a tick function.';
@@ -49,7 +56,7 @@ describe('Jira, Local: the work tree over time', () => {
     let v = await view('ABC-30');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     assert.equal(await treeOf('ABC-30'), tree, 'the same work tree');
-    assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), branch);
+    assert.equal(branchOf(tree, 'ABC-30'), branch);
     assert.equal(git(tree, 'rev-parse', 'HEAD~1'), first, 'on top of the first commit');
     assert.equal(git(bare, 'rev-parse', branch), git(tree, 'rev-parse', 'HEAD'), 'pushed: the merge request has it');
     assert.ok(lines(v.log).some((l) => /branch: .* \(goes on\) – in a work tree of your repository/.test(l)), lines(v.log).join('\n'));
@@ -79,7 +86,7 @@ describe('Jira, Local: the work tree over time', () => {
     const v = await view('ABC-31');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     assert.match(v.row.detail, /\(local, not pushed\)/);
-    const branch = git((await treeOf('ABC-31'))!, 'rev-parse', '--abbrev-ref', 'HEAD');
+    const branch = branchOf((await treeOf('ABC-31'))!, 'ABC-31');
     assert.deepEqual(git(local, 'show', '--name-only', '--format=', branch).split('\n'), ['src/flag.js'], 'the branch is in the person\'s repository');
     assert.equal(fake.mrs.length, before, 'no merge request');
     assert.ok(fake.comments.some((c) => c.key === 'ABC-31' && /local folder that has no remote; it is not pushed/.test(c.body)));
@@ -104,7 +111,7 @@ describe('Jira, Local: the work tree over time', () => {
     v = await view('ABC-32');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const tree = (await treeOf('ABC-32'))!;
-    const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
+    const branch = branchOf(tree, 'ABC-32');
     await svc.call('jira.clean', { key: 'ABC-32' });
     assert.ok(!existsSync(tree));
     git(local, 'stash', '-q', '-u');
@@ -142,7 +149,7 @@ describe('Jira, Local: the work tree over time', () => {
     for (const [i, k] of ['ABC-33', 'ABC-34'].entries()) {
       const v = await view(k);
       assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
-      const branch = git(trees[i], 'rev-parse', '--abbrev-ref', 'HEAD');
+      const branch = branchOf(trees[i], k);
       assert.deepEqual(git(bare, 'diff', '--name-only', `dev...${branch}`).split('\n'), [`src/${k}.js`]);
       assert.equal(fake.mrs.find((m) => m.source_branch === branch)?.target_branch, 'dev');
     }

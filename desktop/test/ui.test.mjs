@@ -2090,13 +2090,21 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.locator('.issuehead .pill', { hasText: 'Your turn' }).waitFor({ timeout: 10_000 });
   await w.locator('.issuehead').getByRole('button', { name: 'Stop', exact: true }).waitFor();
   assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Pause' }).count(), 0);
-  // beside the issue, the work's card as beside a project session: what changed, and Git
-  const card = w.locator('aside.details .issuesess');
+  // beside the issue, Session and Git tabs as beside a project session: the issue's own parts are in the Session tab
+  const card = w.locator('aside.details .scard');
+  await card.getByRole('tab', { name: 'Session' }).waitFor();
   await card.getByText('CHANGES').waitFor();
-  await w.waitForFunction(() => /README\.md/.test(document.querySelector('aside.details .issuesess')?.textContent ?? ''), undefined, { timeout: 10_000 });
+  for (const part of ['description', 'details']) await card.locator(`[data-issue-part="${part}"]`).waitFor();
+  assert.equal(await card.locator('[data-issue-part]').evaluateAll((els) => els.every((e) => e.closest('.scard')?.querySelector('[role=tablist]'))), true, 'the issue parts are under the tabs');
+  await w.waitForFunction(() => /README\.md/.test(document.querySelector('aside.details .scard')?.textContent ?? ''), undefined, { timeout: 10_000 });
+  assert.equal(await card.getByText('DESCRIPTION', { exact: true }).count(), 1);
   await card.getByRole('tab', { name: 'Git' }).click();
-  await w.waitForFunction(() => /kurultay\/ABC-11/.test(document.querySelector('aside.details .issuesess')?.textContent ?? ''), undefined, { timeout: 20_000 });
+  // the Git tab: the work tree's own panel, without Kurultay's folder in it
+  await w.waitForFunction(() => /kurultay\/ABC-11|no branch yet|README\.md/.test(document.querySelector('aside.details .scard')?.textContent ?? ''), undefined, { timeout: 20_000 });
+  assert.equal(await card.locator('[data-issue-part]').count(), 0, 'the issue parts are only in the Session tab');
+  assert.doesNotMatch(await card.textContent(), /\.kurultay/);
   await card.getByRole('tab', { name: 'Session' }).click();
+  await card.locator('[data-issue-part="description"]').waitFor();
   // Kurultay's own steps (fetch, work tree) are above the conversation, without the stages of the agent
   const own = w.locator('.issuemid .issuegit');
   await own.waitFor();

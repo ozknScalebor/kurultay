@@ -53,6 +53,29 @@ describe('a changed file of the Git panel as a diff (a click on its name)', () =
     assert.match(all, /^\+fresh$/m);
     assert.match(all, /rename to moved\.txt/);
   });
+  it('the Changes window with thousands of new files opens at once: each new file read here (no git each), the text cut with the rest named; a new file as git shows it', async () => {
+    const root = repo({ 'a.txt': 'one\n' });
+    writeFileSync(join(root, 'a.txt'), 'two\n');
+    mkdirSync(join(root, 'many'));
+    for (let i = 0; i < 3000; i++) writeFileSync(join(root, 'many', `f${String(i).padStart(4, '0')}.txt`), `line ${i}\nsecond\n`);
+    writeFileSync(join(root, 'bin.dat'), Buffer.from([1, 0, 2]));
+    writeFileSync(join(root, 'nonl.txt'), 'no newline');
+    const t0 = Date.now();
+    const all = (await gitFileDiff(root, undefined, 40_000)).diff;
+    const took = Date.now() - t0;
+    assert.ok(took < 8000, `at once: ${took} ms`);
+    assert.match(all, /^\+two$/m, 'the tracked change first');
+    assert.match(all, /diff --git a\/bin\.dat b\/bin\.dat\nnew file mode 100644\nBinary files \/dev\/null and b\/bin\.dat differ/);
+    assert.match(all, /\+\+\+ b\/many\/f0000\.txt\n@@ -0,0 \+1,2 @@\n\+line 0\n\+second\n/);
+    const left = /… (\d+) more new files not shown here \(click one in the list\): many\/f\d+\.txt/.exec(all);
+    assert.ok(left && Number(left[1]) > 2000, 'the rest named, not read');
+    // the same as git shows for one file: its own diff by its path
+    assert.match((await gitFileDiff(root, 'nonl.txt')).diff, /\+no newline\n\\ No newline at end of file/);
+    const small = repo({ 'x.txt': 'x\n' });
+    writeFileSync(join(small, 'nonl.txt'), 'no newline');
+    assert.match((await gitFileDiff(small)).diff, /@@ -0,0 \+1 @@\n\+no newline\n\\ No newline at end of file/);
+  });
+
   it('a path git does not list as changed is not read', async () => {
     const root = repo();
     await assert.rejects(gitFileDiff(root, 'a.txt'), /a\.txt has no change/);

@@ -586,7 +586,11 @@ ${mine[0].excerpt.slice(-1500)}
       Object.assign(cur, s, { at: new Date().toISOString() });
       this.save(issue.key, cur);
     };
+    let letGo: (() => void) | undefined;
     const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error'>) => {
+      // a work tree of the person's folder lets go of the branch: they can check it out there (an IDE) – a later
+      // run takes it again
+      if (letGo && s.status === 'merge-request') letGo();
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (s.status !== 'failed') this.opts.goals?.done(issue.key);
       write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined });
@@ -660,20 +664,39 @@ ${mine[0].excerpt.slice(-1500)}
       const work = prev?.branch ? (prev.words && prev.type ? { words: prev.words, type: prev.type } : undefined) : prev ? undefined : await this.describe(issue);
       let branch = prev?.branch ?? branchName(issue.key, this.gitlab.branchPrefix, work?.words);
       write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
+      // Manual work makes no branch while it runs: the work tree stands on the commit it starts from, and the branch is
+      // made at Create merge request with the name the person gives it (an issue whose branch is there goes on with it)
+      const manual = readChoice(issue.key, this.home)?.mode === 'manual';
       let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
       if (local) {
-        opened = await inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write));
+        opened = await inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write, manual));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
-        this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
+        const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
+        this.log(bare ? `work tree\t${treeDir} – on ${opened.target}, no branch yet: it is made at Create merge request (${branch} unless you name it otherwise); your folder stays as it is` : `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
       } else {
         opened = await inRepo(repoKey, async () => {
           await shared.sync(url!);
-          return shared.issueTree(treeDir, branch, resuming);
+          return shared.issueTree(treeDir, branch, resuming, manual);
         });
         this.log(`repo\t${url}`, 'info');
         this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
       }
       const { tree, target, continued, submodules } = opened;
+      // Auto taking over a Manual work tree that has no branch yet: the branch is made now, on what was done so far
+      if (!manual && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
+        const has = (await tree.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
+        const r = await inRepo(repoKey, () => tree.git(has ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true }));
+        if (r.code) throw new Error(`the branch ${branch} could not be made in the work tree: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
+        this.log(`branch\t${branch} made – Auto goes on with the work tree`, 'info');
+      }
+      if (local) letGo = () => {
+        try {
+          execFileSync('git', ['-C', tree.dir, 'checkout', '--quiet', '--detach'], { stdio: 'ignore', windowsHide: true });
+          this.log(`the work tree let go of ${branch}: you can check it out in your folder (an IDE) – a later run of ${issue.key} takes it again`, 'info');
+        } catch {
+          /* it stays on the branch */
+        }
+      };
       // the project folder of the repository: index, analysis, skills and rules – made from the
       // shared clone at the target branch, used by every issue of the repository
       mkdirSync(join(project, 'skills'), { recursive: true });
@@ -714,6 +737,18 @@ ${mine[0].excerpt.slice(-1500)}
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
       let onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      // Manual work with no branch yet: made now, with the name the person gave at Create merge request (or the planned one)
+      if (onBranch === 'HEAD' && manual) {
+        const name = report.branch ?? branch;
+        await inRepo(repoKey, async () => {
+          const r = await tree.git(['checkout', '-b', name], { allowFail: true });
+          if (r.code) throw new Error(`the branch ${name} could not be made: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+        });
+        this.log(`branch\t${name} made${name !== branch ? ' (the name you gave it)' : ''}`, 'info');
+        branch = name;
+        onBranch = name;
+        write({ branch });
+      }
       // the name the person gave it at Create merge request (Manual): the branch is renamed before it is pushed
       if (report.branch && report.branch !== branch && onBranch === branch) {
         const next = report.branch;
@@ -872,7 +907,7 @@ ${mine[0].excerpt.slice(-1500)}
    * made from the branch the person's folder is on – their folder, its branch and what they did not
    * commit are not touched, so they can go on working there. Taken up again when it is there.
    */
-  private async localTree(repo: GitRepo, dir: string, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
+  private async localTree(repo: GitRepo, dir: string, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void, manual = false): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
     const tree = new GitRepo(dir, this.gitlab, this.opts.signal);
     const exists = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
     let target = cur.localTarget;
@@ -885,8 +920,13 @@ ${mine[0].excerpt.slice(-1500)}
       // a work tree that was deleted by hand: git forgets it first
       await repo.git(['worktree', 'prune'], { allowFail: true });
       mkdirSync(dirname(dir), { recursive: true });
-      const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
-      if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
+      // Manual with no branch yet: the tree stands on the commit it starts from (the branch comes at Create merge request)
+      const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : manual ? ['worktree', 'add', '--quiet', '--detach', dir, target] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
+      if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/already (checked out|used by worktree)/.test(r.stderr) ? ` – ${branch} is checked out in your folder: switch it to another branch, then run the issue again` : ''}`);
+    } else if (exists && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
+      // the tree let go of its branch when the work ended (so the person could check it out): it takes it again
+      const r = await tree.git(['checkout', '--quiet', branch], { allowFail: true });
+      if (r.code !== 0) throw new Error(`${branch} is checked out in your folder – switch it to another branch, then run ${basename(dir)} again (${(r.stderr || r.stdout).trim().split('\n')[0]})`);
     }
     write({ localTarget: target });
     return { tree, target, continued: exists, kept: true, submodules: await tree.submodules() };

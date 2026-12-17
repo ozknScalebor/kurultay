@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { tmpProject } from '../helpers.js';
 import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
@@ -146,9 +146,12 @@ describe('Jira: Auto – by itself to the merge request', () => {
     // the work tree of its repository: the issue's branch from dev, one commit with the agent's file only
     const tree = (v.local as { tree: string }).tree;
     assert.ok(tree && existsSync(join(tree, 'src', 'count.js')), JSON.stringify(v.local));
-    const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
+    // the work done, the work tree let go of the branch: the person can check it out in their folder (an IDE)
+    assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+    const branch = git(local, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/kurultay/');
     assert.match(branch, /^kurultay\/ABC-13/);
     assert.equal(git(tree, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'));
+    assert.equal(git(tree, 'rev-parse', 'HEAD'), git(local, 'rev-parse', branch), 'the tree stands on the branch\'s commit');
     assert.deepEqual(git(tree, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/count.js']);
     assert.equal(git(local, 'rev-parse', branch), git(tree, 'rev-parse', 'HEAD'), 'the branch is in the person\'s repository');
     // a work tree of the person's repository: its git folder is theirs (paths compared as the disk has them – Windows has short names too)
@@ -170,6 +173,15 @@ describe('Jira: Auto – by itself to the merge request', () => {
     assert.ok(!existsSync(join(tree, '.kurultay', 'agents')), 'nothing of the agent in the work tree');
     const agentHome = join(home, 'agent-homes', projectSlug(tree));
     assert.ok(existsSync(agentHome), agentHome);
+    // the person checks the branch out in their folder (as IntelliJ does) – git lets them – and back
+    const clone2 = join(local, '..', `${basename(local)}-check`);
+    git(local, 'stash', '-u', '-q');
+    git(local, 'checkout', '-q', branch);
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), branch);
+    assert.ok(existsSync(join(local, 'src', 'count.js')), 'the work, to try in their own folder');
+    git(local, 'checkout', '-q', 'dev');
+    git(local, 'stash', 'pop', '-q');
+    void clone2;
     // Clean: the work tree goes (at once), the branch and the person's folder stay; the conversation goes with it
     const t0 = Date.now();
     const c = (await svc.call('jira.clean', { key: 'ABC-13' })) as { removed: string[] };
@@ -254,7 +266,11 @@ describe('Jira: Manual – a conversation with the person', () => {
     assert.match(readFileSync(join(tree, 'README.md'), 'utf8'), /titleCase\(s\) makes a title/);
     assert.equal(fake.mrs.filter((m) => /ABC-14/.test(m.source_branch)).length, 0, 'nothing goes to the server before Create merge request');
     // Create merge request asks for the branch: the one Settings › Git gives (kurultay/{key}), not on the server yet – any name git takes
-    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-14' }), { branch: 'kurultay/ABC-14', pushed: false });
+    {
+      const { changes, ...info } = (await svc.call('jira.finishInfo', { key: 'ABC-14' })) as { branch: string; pushed: boolean; changes: number };
+      assert.deepEqual(info, { branch: 'kurultay/ABC-14', pushed: false });
+      assert.ok(changes > 0, 'there is work to hand on');
+    }
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14', branch: 'my branch' }), /git does not take the branch name "my branch"/);
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14', branch: 'dev' }), /the server has a branch dev already|a branch dev is there already/);
     assert.equal((await view('ABC-14')).manual, true, 'a name refused: still with you');
@@ -291,8 +307,17 @@ describe('Jira: Manual – a conversation with the person', () => {
     }, 60_000, 'the first turn');
     const tree = (await session(sid)).project;
     assert.notEqual(tree, local, 'a work tree of the repository, not the person\'s folder');
-    assert.match(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), /^kurultay\/ABC-15/);
+    // Manual: no branch while it is worked on – the tree stands on dev's commit, the branch comes at Create merge request
+    assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+    assert.equal(git(tree, 'rev-parse', 'HEAD'), git(bare, 'rev-parse', 'dev'));
+    assert.equal(git(local, 'for-each-ref', 'refs/heads/kurultay/'), '', 'no branch made in the person\'s repository');
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
+    // Create merge request asks for the planned name (it is not made yet)
+    {
+      const { changes, ...info } = (await svc.call('jira.finishInfo', { key: 'ABC-15' })) as { branch: string; pushed: boolean; changes: number };
+      assert.deepEqual(info, { branch: 'kurultay/ABC-15', pushed: false });
+      assert.ok(changes > 0, 'there is work to hand on');
+    }
     // meanwhile the person does another job in their folder: a file, a commit on their branch – none of it goes into this issue
     writeFileSync(join(local, 'other-job.txt'), 'another job\n');
     git(local, 'add', 'other-job.txt');
@@ -325,7 +350,11 @@ describe('Jira: Manual – a conversation with the person', () => {
     await settled('ABC-15');
     const v = await view('ABC-15');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
-    const branch = git(tree, 'rev-parse', '--abbrev-ref', 'HEAD');
+    // the branch was made at Create merge request; the tree let go of it again (the person may check it out)
+    assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+    const branch = git(local, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/kurultay/');
+    assert.equal(branch, 'kurultay/ABC-15');
+    assert.ok(lines(v.log).some((l) => /^branch: kurultay\/ABC-15 made/.test(l)), lines(v.log).join("\n"));
     assert.deepEqual(git(tree, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/slug.js'], 'only the issue\'s work');
     assert.match(git(tree, 'show', 'HEAD:src/slug.js'), /replace\(\/ \/g, "-"\)/);
     assert.equal(git(bare, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'), 'from dev as it was – the person\'s commit is not in it');
@@ -409,8 +438,9 @@ describe('Jira: several at once – Manual ones side by side, the queue one afte
     const trees = await Promise.all(sids.map(async (id) => (await session(id)).project));
     assert.equal(new Set(trees).size, 3);
     assert.ok(!trees.includes(local));
-    const branches = trees.map((t) => git(t, 'rev-parse', '--abbrev-ref', 'HEAD'));
-    keys.forEach((k, i) => assert.match(branches[i], new RegExp(`^kurultay/${k}`)));
+    // Manual: no branch while they are worked on – each tree on the commit it started from; the branches come at Create merge request
+    for (const t of trees) assert.equal(git(t, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+    const branches = keys.map((k) => `kurultay/${k}`);
     // they know of each other: the second one in the repository says so
     const logs = (await Promise.all(keys.map((k) => view(k)))).map((v) => lines(v.log).join('\n'));
     assert.ok(logs.some((l) => /(ABC-16|ABC-18) is worked on in this repository now too – this issue has a work tree and a branch of its own/.test(l)), logs.join('\n---\n'));

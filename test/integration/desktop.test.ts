@@ -761,6 +761,9 @@ describe('desktop service: the Jira work keeps its model', () => {
   it('lists the models with their usage, and lets a session choose one', async () => {
     // when the app opens: Jira, GitLab and the models' quick test run by themselves
     const before = (await svc.call('settings.get')) as { checks: Record<string, { at: string } | undefined> };
+    // no model measured yet (an earlier test measured them: the app would leave those alone)
+    const checks = join(home, 'checks.json');
+    if (existsSync(checks)) writeFileSync(checks, JSON.stringify({ ...JSON.parse(readFileSync(checks, 'utf8')), models: undefined }));
     await svc.startupChecks();
     const after = (await svc.call('settings.get')) as typeof before;
     for (const k of ['jira', 'gitlab', 'models']) assert.ok(after.checks[k] && after.checks[k]!.at !== before.checks[k]?.at, k);
