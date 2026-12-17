@@ -125,6 +125,8 @@ const CALLS: Array<[string, Expect, Expect]> = [
 const UNKNOWN = { id: 'nope', key: 'NOPE-1', root: '/nope', project: '/nope', path: '/nope', name: 'nope', scope: 'nope', finding: 'nope', branch: 'nope', repo: 'nope', note: 'nope', turn: 'nope' };
 const KEYS = ['id', 'key', 'root', 'project', 'path', 'name', 'scope', 'finding', 'branch', 'repo', 'note', 'turn', 'text', 'paths', 'files', 'message', 'source', 'mode', 'values', 'answers', 'log', 'by', 'step', 'line', 'yes', 'on', 'refresh', 'kind', 'agent', 'model', 'summary', 'body', 'severity', 'suggestion', 'folder', 'title', 'label', 'search', 'pass', 'user', 'action', 'side', 'code', 'stepText', 'paused', 'skip', 'force', 'anyway', 'remove', 'target', 'previousTarget', 'tag', 'keywords', 'enabled', 'always', 'previous', 'access', 'general', 'git'];
 const every = (v: unknown) => Object.fromEntries(KEYS.map((k) => [k, v]));
+/** a message as on Linux: /nope is D:\\nope on Windows once resolved */
+const norm = (m: string) => m.replace(/[A-Za-z]:\\nope/g, '/nope');
 
 describe('every call of the window', () => {
   let kit: DesktopAgentKit;
@@ -157,7 +159,7 @@ describe('every call of the window', () => {
       if (empty === OK) assert.ok(r.ok, `${method}: ${r.ok ? '' : r.error.message}`);
       else {
         assert.ok(!r.ok, `${method} should refuse: ${JSON.stringify(r.ok && r.value).slice(0, 200)}`);
-        assert.match(r.error.message, empty, method);
+        assert.match(norm(r.error.message), empty, method);
       }
     }
   });
@@ -169,7 +171,7 @@ describe('every call of the window', () => {
       if (unknown === OK) assert.ok(r.ok, `${method}: ${r.ok ? '' : r.error.message}`);
       else {
         assert.ok(!r.ok, `${method} should refuse: ${JSON.stringify(r.ok && r.value).slice(0, 200)}`);
-        assert.match(r.error.message, unknown, method);
+        assert.match(norm(r.error.message), unknown, method);
       }
     }
   });
