@@ -320,7 +320,7 @@ const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orang
 // ---------- app state ----------
 
 const app = document.getElementById('app');
-const S = { info: null, status: null, projects: [], jira: null, queue: null, goals: null, asks: null, skills: null, reviews: null, screen: null, refreshing: false };
+const S = { info: null, status: null, projects: [], jira: null, queue: null, asks: null, skills: null, reviews: null, screen: null, refreshing: false };
 
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
@@ -373,17 +373,16 @@ async function loadSide(refreshJira = false) {
           renderSide();
         })
     : undefined;
-  const [status, projects, jira, queue, goals, asks, skills, local] = await Promise.all([
+  const [status, projects, jira, queue, asks, skills, local] = await Promise.all([
     call('status.get').catch(() => null),
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
     call('jira.queue').catch(() => null),
-    S.goals,
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
     p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
   ]);
-  Object.assign(S, { status, projects, jira, queue, goals, asks, skills, local });
+  Object.assign(S, { status, projects, jira, queue, asks, skills, local });
   renderSide();
   S.screen?.status?.();
   await reviews;
@@ -2987,7 +2986,7 @@ function reviewNotesBox(where) {
     const sig = JSON.stringify(notes);
     if (sig === shown) return;
     shown = sig;
-    set(list, notes.map((n) => h('div', { class: 'rvnote', role: 'listitem', 'data-note': n.id },
+    set(list, notes.map((n) => h('div', { class: 'rvpnote', role: 'listitem', 'data-note': n.id },
       h('span', { class: 'txt' }, n.text), h('small', { class: 'muted' }, relTime(n.at)),
       h('button', { class: 'iconbtn', title: 'Delete the note', 'aria-label': `Delete note ${n.text.slice(0, 40)}`, onclick: (e) => act(e.currentTarget, async () => paint(await call('reviews.removeNote', { ...where, note: n.id }))) }, icon('x')))));
   }
@@ -3402,17 +3401,14 @@ function issueScreen(key) {
 
 const GOAL_STATE = { waiting: ['Waiting', 's-waiting'], 'in-use': ['In use', 's-running'], done: ['Done', 's-mr'] };
 
-/** A goal for an issue: asked in a small window (the issue picked, or chosen there). */
+/** A note for an issue (+ Add note on its row in Jira): asked in a small window. */
 async function addGoalDialog(key) {
-  const issues = (S.jira?.issues ?? []).map((i) => [i.key, i.title]);
-  const pick = h('select', { class: 'inp', 'aria-label': 'Issue', style: 'width:100%' }, issues.map(([k, t]) => h('option', { value: k, selected: k === key }, `${k} – ${t}`)));
-  if (key && !issues.some(([k]) => k === key)) pick.prepend(h('option', { value: key, selected: true }, key));
   const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Note', placeholder: 'A clarification, or what should be done too …' });
   const ok = await ask('Add a note', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     h('p', { class: 'muted', style: 'margin:0' }, 'A clarification or an extra goal on top of the description. The agent takes it at its next step when the issue is running; otherwise when it runs.'),
-    key ? h('b', { class: 'mono' }, key) : pick, text), { ok: 'Add note', focus: text });
+    h('b', { class: 'mono' }, key), text), { ok: 'Add note', focus: text });
   if (!ok) return false;
-  await call('goals.add', { key: key || pick.value, text: text.value });
+  await call('goals.add', { key, text: text.value });
   toast('The note is added.');
   return true;
 }
@@ -4264,7 +4260,7 @@ function show() {
   set(app, side, screen.el);
   renderSide();
   sideTop = undefined;
-  // the panel of goals, questions and skills reads its list when it opens
+  // the panel of questions, skills and reviews reads its list when it opens
   if (['ask', 'skills', 'review'].includes(place(r))) void loadSide();
   screen.focus?.();
 }
@@ -4278,7 +4274,7 @@ const refreshStatus = debounce(async () => {
 }, 300);
 selectMenus();
 api.onChange((c) => {
-  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'goals', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
+  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'update') return void refreshUpdate();
   S.screen?.refresh?.(c.topic, c.id);

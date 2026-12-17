@@ -246,6 +246,37 @@ describe('desktop service: a local review', () => {
     writeFileSync(join(proj, 'src/new.js'), neu);
   });
 
+  it('notes on a local review: the project\'s own (not a merge request\'s); given when it starts, a later one when its turn ends – it reviews again', async () => {
+    await svc.call('reviews.addNote', { root: proj, text: 'Mind the empty list' });
+    await svc.call('reviews.addNote', { id: '7!1', text: 'A merge request note' });
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const later: string[] = [];
+    script = (step, r) => {
+      const last = String(r.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
+      if (/^\[Kurultay\] The person added a note to this review while you worked/.test(last)) {
+        if (step === 0) later.push(last);
+        return [comment('src/new.js', 1, 'minor', 'twice multiplies by 3 (from the note).'), call('finish', { summary: 'With the note: two problems.' })][step];
+      }
+      return [comment('src/math.js', 3, 'major', 'Upper bound (noted review).'), { ...call('finish', { summary: 'first look' }), after: held } as MockReply][step];
+    };
+    const n0 = briefs.length;
+    await svc.call('local.start', { root: proj });
+    await until(async () => ((await get()).review?.findings.length === 1 ? true : undefined), 60_000, 'the first finding');
+    const task = briefs.slice(n0).map((b) => b.task).join('\n');
+    assert.match(task, /Notes from the person who asked for this review – follow them[^\n]*\n- Mind the empty list(\n|$)/);
+    assert.doesNotMatch(task, /A merge request note/, 'a merge request\'s notes are its own');
+    await svc.call('reviews.addNote', { root: proj, text: 'Check new.js too' });
+    release();
+    const r = await ended();
+    assert.equal(later.length, 1);
+    assert.match(later[0], /- Check new\.js too/);
+    assert.deepEqual([r.findings.map((f) => f.path), r.summary], [['src/math.js', 'src/new.js'], 'With the note: two problems.']);
+    await svc.call('local.discard', { root: proj }).catch(() => undefined);
+    for (const n of (await svc.call('reviews.notes', { root: proj })) as Array<{ id: string }>) await svc.call('reviews.removeNote', { root: proj, note: n.id });
+    assert.deepEqual(await svc.call('reviews.notes', { root: proj }), []);
+  });
+
   it('a finding without a fix goes to the agent: a session of the project gets it, the next one goes to the same session', async () => {
     script = (step) => [comment('src/math.js', 2, 'minor', 'Swapped bounds return the value unclamped.'), comment('src/new.js', 1, 'minor', 'twice multiplies by 3.'), call('finish', { summary: 'two' })][step];
     await svc.call('local.start', { root: proj });

@@ -2219,6 +2219,21 @@ test('notes on an issue, and a question with no project', async () => {
   await w.locator('aside', { hasText: 'No note yet' }).waitFor();
   await go('#/notes');
   assert.equal(await w.getByRole('heading', { name: 'Notes', exact: true }).count(), 0, 'the Notes screen is gone');
+  // + Add note on an issue's row in Jira: a small window for that issue (no issue to choose) – the note is on its screen
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-9' }).click();
+  const noteDlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await noteDlg.waitFor();
+  assert.equal(await noteDlg.locator('b.mono').textContent(), 'ABC-9');
+  assert.equal(await noteDlg.getByLabel('Issue').count(), 0, 'no issue to pick');
+  await noteDlg.getByLabel('Note').fill('From the row');
+  await noteDlg.getByRole('button', { name: 'Add note' }).click();
+  await toast(/The note is added/);
+  await go('#/jira/ABC-9');
+  const fromRow = w.locator('aside .goal', { hasText: 'From the row' });
+  await fromRow.waitFor();
+  await fromRow.getByRole('button', { name: /Delete note/ }).click();
+  await fromRow.waitFor({ state: 'detached' });
   // Ask: no project, the model answers; the panel keeps it under Today
   await w.getByRole('link', { name: 'Ask', exact: true }).click();
   await w.getByLabel('Question', { exact: true }).fill('What is a mutex?');
@@ -2502,6 +2517,8 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.deepEqual(await ds.locator('.rvloc').allTextContents(), ['README.md:3', 'General']);
   assert.deepEqual(await ds.first().locator('.rvnote').evaluateAll((els) => els.map((e) => [e.classList.contains('reply'), e.querySelector('.rvwho b').textContent, e.querySelector('.rvbody').textContent.trim()])), [[false, 'Ayşe', 'Bir cümle daha iyi olur.'], [true, 'Test User', 'Ekledim.']]);
   assert.equal(await ds.nth(1).locator('.rvbody b').textContent(), 'tamam', 'a comment is shown as Markdown');
+  // a comment keeps its own look – the rows of the person's review notes are another thing
+  assert.deepEqual(await ds.first().locator('.rvnote').first().evaluate((e) => [window.getComputedStyle(e).flexDirection, window.getComputedStyle(e).paddingLeft, window.getComputedStyle(e).alignItems]), ['column', '0px', 'normal']);
   // the lines the comment stands on, as on the merge request's page: both line numbers, the commented line last and marked
   const hunk = ds.first().locator('.rvhunk .dl');
   assert.ok(await hunk.count() >= 1);
@@ -2538,13 +2555,21 @@ test('review: the open merge requests in their groups, what was said on one, a r
   const notesBox = w.locator('.rvnotes');
   await notesBox.getByLabel('Add a note to the review').fill('Look at the bounds of clamp first');
   await notesBox.getByRole('button', { name: 'Add note', exact: true }).click();
-  await notesBox.locator('.rvnote', { hasText: 'Look at the bounds of clamp first' }).waitFor();
+  await notesBox.locator('.rvpnote', { hasText: 'Look at the bounds of clamp first' }).waitFor();
   await notesBox.getByLabel('Add a note to the review').fill('A note to delete');
   await notesBox.getByLabel('Add a note to the review').press('Enter');
-  await notesBox.locator('.rvnote', { hasText: 'A note to delete' }).waitFor();
-  await notesBox.locator('.rvnote', { hasText: 'A note to delete' }).getByRole('button', { name: /Delete note/ }).click();
-  await notesBox.locator('.rvnote', { hasText: 'A note to delete' }).waitFor({ state: 'detached' });
-  assert.equal(await notesBox.locator('.rvnote').count(), 1);
+  await notesBox.locator('.rvpnote', { hasText: 'A note to delete' }).waitFor();
+  await notesBox.locator('.rvpnote', { hasText: 'A note to delete' }).getByRole('button', { name: /Delete note/ }).click();
+  await notesBox.locator('.rvpnote', { hasText: 'A note to delete' }).waitFor({ state: 'detached' });
+  assert.equal(await notesBox.locator('.rvpnote').count(), 1);
+  // a note added elsewhere (the service) shows up at once; what is being typed in the box stays while the screen is read again
+  await notesBox.getByLabel('Add a note to the review').fill('typed, not sent');
+  const rvId = await w.evaluate(() => decodeURIComponent(location.hash.replace(/^#\/review\//, '')));
+  await w.evaluate((id) => window.kurultay.call('reviews.addNote', { id, text: 'From elsewhere' }), rvId);
+  await notesBox.locator('.rvpnote', { hasText: 'From elsewhere' }).waitFor();
+  assert.equal(await notesBox.getByLabel('Add a note to the review').inputValue(), 'typed, not sent');
+  await notesBox.locator('.rvpnote', { hasText: 'From elsewhere' }).getByRole('button', { name: /Delete note/ }).click();
+  await notesBox.locator('.rvpnote', { hasText: 'From elsewhere' }).waitFor({ state: 'detached' });
   const notesFile = () => JSON.parse(readFileSync(join(home, 'reviews', 'notes.json'), 'utf8'));
   assert.deepEqual(Object.values(notesFile()).flat().map((n) => n.text), ['Look at the bounds of clamp first'], 'kept on the disk');
   await shot('47b-review-note');
@@ -2555,7 +2580,9 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await draft.getByText('Draft – not on the merge request yet').waitFor({ timeout: 120_000 });
   const brief = reviewBriefs.slice(briefsBefore).find((b) => /Title: Implement clamp/.test(b)) ?? '';
   assert.match(brief, /Notes from the person who asked for this review – follow them[^\n]*\n- Look at the bounds of clamp first/, 'the review got the note');
-  assert.doesNotMatch(brief, /A note to delete/);
+  assert.doesNotMatch(brief, /A note to delete|typed, not sent/);
+  assert.equal(await notesBox.getByLabel('Add a note to the review').inputValue(), 'typed, not sent', 'what was typed stays while the review runs and the screen is read again and again');
+  await notesBox.getByLabel('Add a note to the review').fill('');
   await w.locator('[data-agent]', { hasText: /^Test agent \(OpenCode\) 1\.0\.0$/ }).waitFor();
   const f = draft.locator('.rvf');
   await f.waitFor();
@@ -2804,7 +2831,7 @@ test('review, Local: a project open here – what is not committed, its findings
   // a note on the local review too: the same box under the middle
   await w.locator('.rvnotes').getByLabel('Add a note to the review').fill('Check the rounding');
   await w.locator('.rvnotes').getByRole('button', { name: 'Add note', exact: true }).click();
-  await w.locator('.rvnotes .rvnote', { hasText: 'Check the rounding' }).waitFor();
+  await w.locator('.rvnotes .rvpnote', { hasText: 'Check the rounding' }).waitFor();
   const localBefore = reviewBriefs.length;
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the findings under their lines, the files of the change with both line numbers

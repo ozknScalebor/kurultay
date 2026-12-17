@@ -463,6 +463,50 @@ export function reviewSuite(kind: HostKind): void {
     await svc.call('reviews.discard', { id: id(1) });
   });
 
+  it('notes stay with their review: a queued review gets its own, not another merge request\'s; a stopped review is not given a later note; the notes outlive the app', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    // !1 has notes from the test before; !3 gets its own – the queue's review of !3 is given only those
+    await svc.call('reviews.addNote', { id: id(3), text: 'Only the header matters here' });
+    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    script = (step) => [call('finish', { summary: 'Başlık doğru.' })][step];
+    const n0 = briefs.length;
+    await svc.call('reviews.queue', { id: id(3), label: 'team/app!3', title: 'Declare count' });
+    await svc.call('jira.queue.pause', { paused: false });
+    await until(async () => (((await svc.call('jira.queue')) as Queue).history.length ? true : undefined), 120_000, 'the queued review');
+    const queued = briefs.slice(n0).map((b) => b.task).find((t) => /Title: Declare count/.test(t)) ?? '';
+    assert.match(queued, /Notes from the person who asked for this review[^\n]*\n- Only the header matters here(\n|$)/);
+    assert.doesNotMatch(queued, /Look at the division first|Also check count/, 'not the notes of another merge request');
+    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+
+    // stopped while it works: a note written then is kept, but no turn is asked for it
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let laterAsked = 0;
+    script = (step, r) => {
+      const last = String(r.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
+      if (/^\[Kurultay\] The person added/.test(last)) return (laterAsked++, call('finish', { summary: 'olmamalı' }));
+      return [{ content: '', after: held } as MockReply][step];
+    };
+    await svc.call('reviews.start', { id: id(2) });
+    await until(async () => ((await get(svc, id(2))).review?.phase === 'reviewing' ? true : undefined), 60_000, 'the review works');
+    await svc.call('reviews.addNote', { id: id(2), text: 'Written while it works' });
+    await svc.call('reviews.stop', { id: id(2) });
+    release();
+    const stopped = (await ended(svc, id(2))).review!;
+    assert.equal(stopped.status, 'stopped');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(laterAsked, 0, 'a stopped review is not given the note');
+    await svc.call('reviews.discard', { id: id(2) }).catch(() => undefined);
+
+    // a new start of the app reads them
+    await svc.dispose();
+    const again = service();
+    assert.deepEqual(((await again.call('reviews.notes', { id: id(2) })) as Array<{ text: string }>).map((n) => n.text), ['Written while it works']);
+    assert.deepEqual(((await again.call('reviews.notes', { id: id(3) })) as Array<{ text: string }>).map((n) => n.text), ['Only the header matters here']);
+  });
+
   it('a review can be stopped: what it found so far stays a draft, nothing is sent; a reviewer that fails says why', async () => {
     const svc = service();
     await setup(svc);

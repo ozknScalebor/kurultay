@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Tested where the notes changed:** the store of review notes (its key, empty and unreadable cases); a local review's notes, at its start and while it runs; a merge request's notes never reach another's review, a queued review gets its own, a stopped one is given no later note, and the notes outlive the app; the box takes a note added elsewhere at once and keeps what is typed while the screen is read again; + Add note on a Jira row; and the merge request's comments keep their own look beside the note rows.
+
 - **Notes on a review.** The review screen – Git and Local – has a note box under the middle, as a Jira issue has: what to look at, what to leave alone. A review is given its notes when it starts; a note added while it runs reaches the agent when its turn ends, and it reviews again with it (its new closing word is the summary). The notes stay for the next reviews; each can be deleted.
 - **No Notes screen.** The notes of a Jira issue are added and deleted on its own screen; the separate Notes place in the rail is gone.
 - **Discard the checked files.** The Git panel has Discard beside Stage all: only the checked files go back to the last commit (a new file is deleted, a renamed one gets its old name back), asked first; with no file checked it cannot be pressed.
