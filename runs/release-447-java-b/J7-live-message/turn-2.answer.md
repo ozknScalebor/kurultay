@@ -1,0 +1,1 @@
+`LongColumn.LAST_MODIFIED` da kaldırıldı (`ExtractSelectionPane.java:45-46`); artık tabloda Loading, Name ve Pages sütunları var, kullanılmayan `LongColumn` import'u da temizlendi. Derleme doğrulaması yine JDK 25 toolchain eksikliği nedeniyle yapılamıyor.
