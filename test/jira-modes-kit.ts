@@ -50,8 +50,27 @@ async function fakeServers(bare: string) {
   const issues: Issue[] = [];
   const comments: Array<{ key: string; body: string }> = [];
   const mrs: Array<{ source_branch: string; target_branch: string; title: string; description: string }> = [];
+  /** every merge request asked for – a second one of a branch too (the server answers 409: the open one is updated) */
+  const posts: typeof mrs = [];
   /** how the stand-in GitLab answers (a test sets these) */
   const flags = { noMrUrl: false };
+  /** what the reviewers say on the merge requests (by iid), Kurultay's replies, the threads resolved, the looks at them */
+  type Note = { id: number; body: string; author: { username: string; name: string }; created_at: string; resolvable: boolean; resolved?: boolean; position?: Record<string, unknown> };
+  const threads = new Map<number, Array<{ id: string; notes: Note[] }>>();
+  const review = {
+    next: 900,
+    replies: [] as Array<{ iid: number; discussion: string; body: string }>,
+    resolved: [] as Array<{ iid: number; discussion: string }>,
+    reads: [] as number[],
+    /** a reviewer's comment on a line of merge request iid (a thread that can be resolved) */
+    add(iid: number, text: string, at: { path: string; line: number }): string {
+      const list = threads.get(iid) ?? [];
+      threads.set(iid, list);
+      const d = { id: `d${iid}-${list.length + 1}`, notes: [{ id: review.next++, body: text, author: { username: 'rev', name: 'Reviewer' }, created_at: new Date().toISOString(), resolvable: true, resolved: false, position: { new_path: at.path, old_path: at.path, new_line: at.line, head_sha: 'feedc0de1234' } }] };
+      list.push(d);
+      return d.id;
+    },
+  };
   const body = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
@@ -85,7 +104,39 @@ async function fakeServers(bare: string) {
       return json(200, all.filter((p) => p.path_with_namespace.includes(q)));
     }
     if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
+    // a merge request's discussions: read, replied to, resolved; the merge request itself (open)
+    const dm = /\/merge_requests\/(\d+)(\/discussions)?(?:\/([^/?]+))?(\/notes)?(?:\?(.*))?$/.exec(url);
+    if (dm) {
+      const iid = Number(dm[1]);
+      if (!dm[2]) return json(200, { iid, project_id: 1, state: 'opened', web_url: `https://gitlab.local/team/app/-/merge_requests/${iid}` });
+      const list = threads.get(iid) ?? [];
+      if (!dm[3] && req.method === 'GET') {
+        review.reads.push(iid);
+        return json(200, list);
+      }
+      const d = list.find((x) => x.id === decodeURIComponent(dm[3] ?? ''));
+      if (!d) return json(404, {});
+      if (dm[4] && req.method === 'POST') {
+        const n: Note = { id: review.next++, body: String(b.body), author: { username: 'kurultay', name: 'Kurultay' }, created_at: new Date().toISOString(), resolvable: true };
+        d.notes.push(n);
+        review.replies.push({ iid, discussion: d.id, body: n.body });
+        return json(201, { id: n.id });
+      }
+      if (req.method === 'PUT' && /resolved=true/.test(dm[5] ?? '')) {
+        for (const n of d.notes) n.resolved = true;
+        review.resolved.push({ iid, discussion: d.id });
+        return json(200, {});
+      }
+      return json(404, {});
+    }
+    // the open merge request of a branch (GitLab answers 409 to a second one)
+    if (/\/merge_requests\?/.test(url) && req.method === 'GET') {
+      const branch = new URL(url, 'http://x').searchParams.get('source_branch');
+      return json(200, mrs.map((m, i) => ({ ...m, iid: i + 1, web_url: `https://gitlab.local/team/app/-/merge_requests/${i + 1}` })).filter((m) => m.source_branch === branch));
+    }
     if (url.includes('/merge_requests') && req.method === 'POST') {
+      posts.push(b as (typeof mrs)[number]);
+      if (mrs.some((m) => m.source_branch === b.source_branch)) return json(409, { message: ['Another open merge request already exists for this source branch'] });
       mrs.push(b as (typeof mrs)[number]);
       // a server that answers without the request's address (an older or odd GitLab)
       if (flags.noMrUrl) return json(201, {});
@@ -96,7 +147,7 @@ async function fakeServers(bare: string) {
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, flags, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, close: () => server.close() };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */

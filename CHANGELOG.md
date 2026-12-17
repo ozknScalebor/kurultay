@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Merge request comments: Auto work only.** The comments on the merge request of an issue worked on with you (Manual) are no longer read or acted on – that merge request is yours. Auto work's are, as before: after the app is closed and opened again too, by the watch or Run all.
 - **Unfinished work is not handed on.** An Auto run whose agent did not end its work (it reached its limit of steps, the model refused or its answer was cut) commits nothing, pushes nothing, opens no merge request and writes nothing on the issue – before, the part it had done went to a merge request marked "failed". The reason is in the issue's row and log, and Run goes on from the work tree as it was.
 - **A failure is not written on the Jira issue.** "Kurultay could not finish this issue: …" no longer goes on the issue; the reason is in the app.
 - **A review's closing note with no closing word.** The note said "No line comments." above "1 line comment"; with no closing word it now has no such line.

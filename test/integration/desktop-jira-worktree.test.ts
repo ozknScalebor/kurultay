@@ -47,12 +47,13 @@ describe('Jira, Local: the work tree over time', () => {
     // meanwhile the person is on another branch in their folder: the work still goes to the branch it started from
     git(local, 'stash', '-q', '-u');
     git(local, 'checkout', '-q', 'main');
-    const mrs = fake.mrs.length;
+    const mrs = fake.posts.length;
     await svc.call('jira.run', { key: 'ABC-30', source: { kind: 'local', dir: local }, mode: 'auto' });
     await settled('ABC-30');
     git(local, 'checkout', '-q', 'dev');
     git(local, 'stash', 'pop', '-q');
-    assert.deepEqual(fake.mrs.slice(mrs).map((m) => m.target_branch), ['dev'], 'still to dev');
+    assert.deepEqual(fake.posts.slice(mrs).map((m) => m.target_branch), ['dev'], 'still to dev');
+    assert.equal(fake.mrs.filter((m) => m.source_branch === branch).length, 1, 'the same merge request, updated');
     let v = await view('ABC-30');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     assert.equal(await treeOf('ABC-30'), tree, 'the same work tree');

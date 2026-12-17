@@ -538,6 +538,8 @@ ${mine[0].excerpt.slice(-1500)}
     if (this.gitlab.followMrComments === false || !this.gitlab.token) return;
     for (const [key, st] of Object.entries(this.state().issues)) {
       if ((this.opts.issue && key !== this.opts.issue) || this.skipped(key) || this.opts.signal?.aborted || out.done.some((d) => d.key === key)) continue;
+      // work done with the person (Manual): they read their merge request themselves – only Auto work is followed
+      if (readChoice(key, this.home)?.mode === 'manual') continue;
       // a round for the comments that was interrupted: goes on (the issue may have left the Jira query)
       const interrupted = (st.status === 'working' || st.status === 'waiting') && !!st.mrRound?.length;
       if (!interrupted && (!st.mrNotes || !['merge-request', 'no-change', 'failed'].includes(st.status))) continue;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { saveChoice } from '../../src/integrations/jira-worker.js';
 import type { HostKind } from '../fake-git-host.js';
 import { commentsSetup, pipelineSetup, type CiScenario } from './jira-hosts.js';
 
@@ -215,6 +216,26 @@ export function jiraMrSuite(kind: HostKind): void {
     await worker.pass();
     assert.equal(mr.reads(), reads, 'its discussions are not read any more');
     assert.equal(tasks.length, 2);
+  });
+
+  it('work done with the person (Manual): its merge request\'s comments are not read – they read it themselves; handed back to Auto, the comment is taken', async () => {
+    const { worker, tasks, mr, state, home, repo } = await setup();
+    await worker.pass();
+    assert.ok(state().mrNotes, 'opened by Auto: followed');
+    const source = { kind: 'git' as const, repo, target: 'main' };
+    saveChoice('MR-1', { source, mode: 'manual', at: new Date().toISOString() }, home);
+    const d1 = mr.add('Bunu düzelt', { path: 'calc.c', line: 1 });
+    await worker.pass();
+    await worker.pass();
+    assert.equal(tasks.length, 1, 'nothing handed to the agent');
+    assert.equal(mr.reads(), 0, 'its discussions are not even read');
+    assert.deepEqual(mr.replies(), []);
+    // the person hands it to Auto again: the comment that came meanwhile is taken
+    saveChoice('MR-1', { source, mode: 'auto', at: new Date().toISOString() }, home);
+    await worker.pass();
+    assert.equal(tasks.length, 2);
+    assert.match(tasks[1], /Bunu düzelt/);
+    assert.deepEqual(mr.resolved(), [d1]);
   });
 
   it('off: the merge request\'s comments are not read', async () => {
