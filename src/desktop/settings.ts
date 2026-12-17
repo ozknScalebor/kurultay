@@ -40,6 +40,27 @@ export interface AccessForm {
   envTokens?: { gitlab: boolean; azure: boolean };
 }
 
+/**
+ * The servers' form as the window sends it – each part there with its text: anything else is refused before a file is
+ * written (a form with parts missing would have written a config.json without the model server).
+ */
+export function accessFormOf(v: unknown): AccessForm {
+  const o = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : undefined);
+  const text = (x: unknown) => typeof x === 'string';
+  const names = (x: unknown) => Array.isArray(x) && x.every((n) => typeof n === 'string');
+  const a = o(v);
+  const helper = o(a?.helper);
+  const jira = o(a?.jira);
+  const gitlab = o(a?.gitlab);
+  const azure = a?.azure === undefined ? undefined : o(a.azure);
+  const ok = !!a && text(a.baseUrl) && text(a.apiKey) && names(a.models) && !!helper && text(helper.baseUrl) && names(helper.models)
+    && !!jira && ['url', 'token', 'username', 'mention'].every((k) => text(jira[k])) && !!gitlab && text(gitlab.url) && text(gitlab.token)
+    && (a.azure === undefined || (!!azure && text(azure.url) && text(azure.token)))
+    && (a.aliases === undefined || (!!o(a.aliases) && Object.values(o(a.aliases)!).every(text)));
+  if (!ok) throw new Error('the form of the servers is not complete – nothing was saved');
+  return a as unknown as AccessForm;
+}
+
 /** The General tab: the settings a user changes, in the units the screen shows. */
 export interface GeneralForm {
   firstTokenSeconds: number;

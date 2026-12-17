@@ -3,6 +3,13 @@
 ## Unreleased
 
 - **app_scenarios.** A new suite and workflow (*app_scenarios*, Linux and Windows) that takes every path of the app as a scenario, area by area, from the branches no other test reaches (`scripts/branch-gaps.mjs` lists them). First: the Git panel – a repository git cannot read, a merge, rebase, cherry-pick or revert left in the middle, a file changed twice (binary once either part is), the Changes window of a repository with no commit and of every kind of new file, Discard in every case (the folders it empties, a conflicted file, while a session works in the folder), Pull that git cannot finish, Push and force push against a server that moved, Branch ▾.
+- **Every call of the window, every input (app_scenarios).** Each of the 103 calls with nothing given, with names of things that are not there, and with numbers, null, lists, objects and true in every parameter: each answers or says what is missing – none crashes. What this found and fixed:
+  - A local review with no project named reviewed the folder the app runs in (and one named but not there "ran" for ever); it now asks *which project?* or says the folder is not there.
+  - A Run that could not start (no Jira in the settings) left a run behind: every later Run was refused as if one were working until the app restarted.
+  - Settings › Servers saved with parts of its form missing wrote a config.json without the model server; such a form is now refused and nothing is written.
+  - Copy log with no log, and a skill saved with a project that is not text, failed with a programming error; they now say what is wrong.
+  - The branches of a repository that cannot be read said only "and the repository exists."; now git's reason ("'x' does not appear to be a git repository").
+  - Calls with no name of what they act on now say *which session / issue / project / merge request / agent / folder?* instead of "no such session: ".
 - **A pull that would overwrite your change says why.** "could not pull" now gives git's whole short message ("Your local changes to the following files would be overwritten by merge: a.txt Please commit your changes or stash them before you merge.") – before only its last lines, without the reason.
 
 ## v0.5.19

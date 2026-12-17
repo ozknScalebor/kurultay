@@ -212,7 +212,7 @@ function diffBudget(app: App): number {
 /** A merge request's id as the app gives it – `${project}!${iid}`: GitLab's project number, or an Azure DevOps repository's id (a GUID) – or an error. */
 export function parseReviewId(id: string): { projectId: number | string; iid: number } {
   const m = /^(\d+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})!(\d+)$/i.exec(id);
-  if (!m) throw new Error(`not a merge request: ${id}`);
+  if (!m) throw new Error(id ? `not a merge request: ${id}` : 'which merge request?');
   return { projectId: /^\d+$/.test(m[1]) ? Number(m[1]) : m[1], iid: Number(m[2]) };
 }
 

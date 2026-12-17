@@ -23,7 +23,7 @@ import { defaultCapabilities } from '../llm/models.js';
 import { plural } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
-import { readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
+import { accessFormOf, readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { LocalReviews, type LocalScope } from './local-review.js';
@@ -641,7 +641,7 @@ export class DesktopService extends EventEmitter {
       case 'projects.add':
         return this.addProject(s('path'));
       case 'projects.remove':
-        return this.removeProject(s('path'));
+        return this.removeProject(named(s('path'), 'project'));
       case 'sessions.start':
         return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'), s('agent'));
       case 'sessions.send':
@@ -653,7 +653,7 @@ export class DesktopService extends EventEmitter {
       case 'sessions.get':
         return this.session(s('id'));
       case 'sessions.stop':
-        return this.stopSession(s('id'));
+        return this.stopSession(named(s('id'), 'session'));
       case 'sessions.discard':
         return this.discard(s('id'), p.mode === 'keep' || p.mode === 'all' ? p.mode : 'ask');
       case 'sessions.answer':
@@ -716,12 +716,12 @@ export class DesktopService extends EventEmitter {
       case 'jira.branches':
         return this.jiraBranches(s('repo'));
       case 'jira.finish':
-        return this.jiraFinish(s('key'), typeof p.branch === 'string' ? p.branch : undefined, {
+        return this.jiraFinish(named(s('key'), 'issue'), typeof p.branch === 'string' ? p.branch : undefined, {
           ...(Array.isArray(p.files) ? { files: p.files.filter((f): f is string => typeof f === 'string') } : {}),
           ...(typeof p.message === 'string' ? { message: p.message } : {}),
         });
       case 'jira.finishInfo':
-        return this.jiraFinishInfo(s('key'));
+        return this.jiraFinishInfo(named(s('key'), 'issue'));
       case 'jira.stop':
         return this.jiraStop(s('key') || undefined);
       case 'jira.watch':
@@ -782,7 +782,7 @@ export class DesktopService extends EventEmitter {
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
         return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
       case 'reviews.stop':
-        return this.reviews.stop(s('id'));
+        return this.reviews.stop(named(s('id'), 'merge request'));
       case 'reviews.publish':
         return this.reviews.publish(s('id'));
       case 'reviews.edit':
@@ -808,22 +808,24 @@ export class DesktopService extends EventEmitter {
       }
       case 'local.list':
         return this.local.list();
+      // a local review is named by its project folder: one that is there to read or review; the others (stop, apply,
+      // remove…) by the folder of a review that may be gone from the disk since
       case 'local.get':
-        return { project: await this.local.project(s('root')), review: this.local.state(s('root')) ?? null };
+        return { project: await this.local.project(this.gitRoot(s('root'))), review: this.local.state(this.gitRoot(s('root'))) ?? null };
       case 'local.start':
-        return this.local.start(s('root'), localScope(p), this.agentArg(s('agent')), s('model') || undefined);
+        return this.local.start(this.gitRoot(s('root')), localScope(p), this.agentArg(s('agent')), s('model') || undefined);
       case 'local.stop':
-        return this.local.stop(s('root'));
+        return this.local.stop(named(s('root'), 'project'));
       case 'local.apply':
-        return this.local.apply(s('root'), s('finding'));
+        return this.local.apply(named(s('root'), 'project'), s('finding'));
       case 'local.applyAll':
-        return this.local.applyAll(s('root'));
+        return this.local.applyAll(named(s('root'), 'project'));
       case 'local.discard':
-        return this.local.discard(s('root'));
+        return this.local.discard(named(s('root'), 'project'));
       case 'local.toAgent':
-        return this.local.toAgent(s('root'), s('finding'));
+        return this.local.toAgent(named(s('root'), 'project'), s('finding'));
       case 'local.remove':
-        return this.local.remove(s('root'));
+        return this.local.remove(named(s('root'), 'project'));
       case 'reviews.queue':
         return this.queueReview(s('id'), s('label') || undefined, s('title') || undefined);
       case 'skills.list':
@@ -839,6 +841,7 @@ export class DesktopService extends EventEmitter {
       case 'skills.import':
         return this.importSkills(s('scope'), s('project'), s('folder'));
       case 'log.text':
+        if (!p.log || typeof p.log !== 'object' || !Array.isArray((p.log as WorkLogSnapshot).stages)) throw new Error('no log to copy');
         return { text: WorkLog.text(p.log as WorkLogSnapshot) };
       case 'update.status':
         return this.updateStatus();
@@ -1020,7 +1023,7 @@ export class DesktopService extends EventEmitter {
 
   private saveSettings(p: Record<string, unknown>) {
     const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
-    const r = saveSettings({ access: p.access as AccessForm | undefined, general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
+    const r = saveSettings({ access: p.access === undefined ? undefined : accessFormOf(p.access), general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
     this.jiraFetchedAt = 0;
     this.changed('status');
     this.changed('settings');
@@ -1187,7 +1190,8 @@ export class DesktopService extends EventEmitter {
 
   private addProject(path: string) {
     const p = resolve(path);
-    if (!path || !existsSync(p) || !statSync(p).isDirectory()) throw new Error(`not a folder: ${path}`);
+    if (!path) throw new Error('which folder?');
+    if (!existsSync(p) || !statSync(p).isDirectory()) throw new Error(`not a folder: ${path}`);
     const st = loadState();
     rememberWorkspace(st, p);
     saveState(st);
@@ -1263,7 +1267,7 @@ export class DesktopService extends EventEmitter {
 
   private get(id: string): SessionData {
     const s = this.sessions.get(id);
-    if (!s) throw new Error(`no such session: ${id}`);
+    if (!s) throw new Error(id ? `no such session: ${id}` : 'which session?');
     return s;
   }
 
@@ -2612,7 +2616,7 @@ export class DesktopService extends EventEmitter {
 
   /** "Check": the agent is started, answers the ACP handshake, and is stopped again – no model is asked */
   private async agentCheck(id: string): Promise<{ ok: boolean; version?: string; ms: number; error?: string }> {
-    if (!isAgentId(id)) throw new Error(`no such agent: ${id}`);
+    if (!isAgentId(id)) throw new Error(id ? `no such agent: ${id}` : 'which agent?');
     const t0 = Date.now();
     const host = await this.agentHost();
     const label = `check:${id}`;
@@ -2630,7 +2634,7 @@ export class DesktopService extends EventEmitter {
 
   /** an agent the window names */
   private agentId(v: string): AgentId {
-    if (!isAgentId(v)) throw new Error(`no such agent: ${v}`);
+    if (!isAgentId(v)) throw new Error(v ? `no such agent: ${v}` : 'which agent?');
     return v;
   }
 
@@ -2843,7 +2847,10 @@ export class DesktopService extends EventEmitter {
     if (!repo.trim()) throw new Error('which repository?');
     const { cfg: git } = activeGit(this.userConfig());
     const r = await new GitRepo(kurultayHome(), git).git(['ls-remote', '--symref', repo.trim(), 'HEAD', 'refs/heads/*'], { allowFail: true, timeoutMs: 60_000 });
-    if (r.code !== 0) throw new Error(`the branches of ${repo} could not be read: ${r.stderr.trim().split('\n').slice(-1)[0] || `git ls-remote failed (${r.code})`}`);
+    // git's own reason (its fatal line – the last one is often only "and the repository exists.")
+    const lines = r.stderr.trim().split('\n').map((l) => l.trim()).filter(Boolean);
+    const why = (lines.find((l) => /^(fatal|error):/.test(l)) ?? lines.at(-1) ?? '').replace(/^(fatal|error):\s*/, '');
+    if (r.code !== 0) throw new Error(`the branches of ${repo} could not be read: ${why || `git ls-remote failed (${r.code})`}`);
     const def = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(r.stdout)?.[1];
     const names = r.stdout.split('\n').map((l) => /\trefs\/heads\/(.+)$/.exec(l)?.[1]).filter((n): n is string => !!n);
     return { branches: def && names.includes(def) ? [def, ...names.filter((n) => n !== def)] : names, default: def };
@@ -2941,8 +2948,6 @@ export class DesktopService extends EventEmitter {
     if (key && hand?.note) this.addGoal(key, hand.note);
     const ctl = new AbortController();
     const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}) };
-    if (manual) this.manualRuns.set(key!, run);
-    else this.jira = run;
     const finishLog = (st: 'done' | 'failed' | 'waiting') => {
       if (!run.log || !run.key) return;
       if (run.log.stages.some((x) => x.st === 'running')) run.log.finish(st);
@@ -2990,6 +2995,10 @@ export class DesktopService extends EventEmitter {
       },
     });
     run.worker = worker;
+    // registered once the worker is made: a settings problem it finds (no Jira section) is said, and the next Run
+    // is not refused as if one were running
+    if (manual) this.manualRuns.set(key!, run);
+    else this.jira = run;
     const beat = setInterval(() => run.log?.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
     run.done = worker
@@ -3455,7 +3464,7 @@ export class DesktopService extends EventEmitter {
   }
 
   private addGoal(key: string, text: string) {
-    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(`not a Jira issue key: ${key}`);
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(key ? `not a Jira issue key: ${key}` : 'which issue?');
     if (!text.trim()) throw new Error('write the note first');
     this.editGoals((g) => g.push({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, key, text: text.trim().slice(0, 4000), added: new Date().toISOString(), state: 'waiting' }));
     // the issue being worked on takes it at once
@@ -3488,7 +3497,7 @@ export class DesktopService extends EventEmitter {
   }
 
   private queueAdd(key: string, title?: string) {
-    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(`not a Jira issue key: ${key}`);
+    if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(key ? `not a Jira issue key: ${key}` : 'which issue?');
     // the queue is done by itself, one after another: an issue worked on with you is not for it
     if (readChoice(key)?.mode === 'manual' || this.manualRuns.has(key)) throw new Error(`${key} is worked on with you (Manual) – Run it; the queue does issues by themselves (Auto), one after another`);
     return this.queueEdit((q) => {
@@ -3899,17 +3908,19 @@ export class DesktopService extends EventEmitter {
   private dirOf(scope: string, project: string): string {
     if (scope === 'global') return globalSkillsDir();
     const p = this.skillProject(project);
-    if (!p) throw new Error(`no such project: ${project}`);
+    if (!p) throw new Error(project ? `no such project: ${project}` : 'which project?');
     return p.skillsDir;
   }
 
   private saveSkill(p: Record<string, unknown>) {
     // `target` (global or a project's path) is where it applies; `previousTarget` where it was
-    const where = (t: unknown) => (t === 'global' ? this.dirOf('global', '') : this.dirOf('project', String(t ?? '')));
-    const dir = p.target !== undefined ? where(p.target) : this.dirOf(String(p.scope ?? ''), String(p.project ?? ''));
+    // (a name of the window is text: anything else is no name)
+    const text = (v: unknown) => (typeof v === 'string' ? v : '');
+    const where = (t: unknown) => (t === 'global' ? this.dirOf('global', '') : this.dirOf('project', text(t)));
+    const dir = p.target !== undefined ? where(p.target) : this.dirOf(text(p.scope), text(p.project));
     const previousDir = p.previousTarget !== undefined && p.previousTarget !== '' ? where(p.previousTarget) : undefined;
     const tag = typeof p.tag === 'string' && (SKILL_TAGS as readonly string[]).includes(p.tag) ? (p.tag as SkillTag) : undefined;
-    const file = saveSkill({ dir, name: String(p.name ?? ''), body: String(p.body ?? ''), enabled: p.enabled !== false, always: p.always === true, keywords: Array.isArray(p.keywords) ? p.keywords.map(String) : [], tag, previous: typeof p.previous === 'string' && p.previous ? p.previous : undefined, previousDir });
+    const file = saveSkill({ dir, name: text(p.name), body: text(p.body), enabled: p.enabled !== false, always: p.always === true, keywords: Array.isArray(p.keywords) ? p.keywords.map(String) : [], tag, previous: typeof p.previous === 'string' && p.previous ? p.previous : undefined, previousDir });
     this.changed('skills');
     return { path: file };
   }
@@ -3991,6 +4002,12 @@ async function changedWithStatus(root: string): Promise<Array<{ path: string; st
   } catch {
     return [];
   }
+}
+
+/** a call's name of a thing it needs (an issue, a project, a session): not empty – which one is asked */
+function named(v: string, what: string): string {
+  if (!v.trim()) throw new Error(`which ${what}?`);
+  return v;
 }
 
 /** Create merge request with nothing done yet: said before anything is committed or pushed */
