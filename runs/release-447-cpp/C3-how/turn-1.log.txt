@@ -1,0 +1,129 @@
+## Work – 7 steps (0:17) [done]
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting OpenCode
+0:01 MODEL OpenCode 1.19.6 works on it
+0:04 SEARCH searching: glob
+    /home/runner/work/_temp/run-work/nanogui/nanogui/src/textbox.cpp
+0:04 SEARCH searching: glob
+    /home/runner/work/_temp/run-work/nanogui/nanogui/include/nanogui/textbox.h
+0:05 SEARCH searching: draw|font|text
+    Found 100 matches (more matches available)
+    /home/runner/work/_temp/run-work/nanogui/nanogui/src/label.cpp:
+      Line 2:     src/label.cpp -- Text label with an arbitrary font, color, and size
+    
+      Line 5:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 19: Label::Label(Widget *parent, const std::string &caption, const std::string &font, int fontSize)
+    
+      Line 20:     : Widget(parent), mCaption(caption), mFont(font) {
+    
+      Line 25:     if (fontSize >= 0) mFontSize = fontSize;
+    
+      Line 36: Vector2i Label::preferredSize(NVGcontext *ctx) const {
+    
+      Line 40:     nvgFontSize(ctx, fontSize());
+    
+      Line 50:             fontSize()
+    
+      Line 55: void Label::draw(NVGcontext *ctx) {
+    
+      Line 56:     Widget::draw(ctx);
+    
+      Line 58:     nvgFontSize(ctx, fontSize());
+    
+      Line 72:     s.set("font", mFont);
+    
+      Line 79:     if (!s.get("font", mFont)) return false;
+    
+    
+    /home/runner/work/_temp/run-work/nanogui/nanogui/src/colorpicker.cpp:
+      Line 7:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 69:         Color fg = this->mResetButton->textColor();
+    
+    
+    /home/runner/work/_temp/run-work/nanogui/nanogui/src/example4.cpp:
+      Line 7:     The widget drawing code is based on the NanoVG demo application
+    
+      Line 28: #include <nanogui/textbox.h>
+    
+      Line 154:     virtual void drawGL() override {
+    
+      Line 170:         mShader.drawIndexed(GL_TRIANGLES, 0, 12);
+    
+      Line 216:     virtual void draw(NVGcontext *ctx) {
+    
+      Line 218:         Screen::draw(ctx);
+    
+      Line 230:             app->drawAll();
+    
+    
+    /home/runner/work/_temp/run-work/nanogui/nanogui/src/example_icons.cpp:
+      Line 7:     The widget drawing code is based on the NanoVG demo application
+    
+    
+    /home/runner/work/_temp/run-work/nanogui/nanogui/src/textbox.cpp:
+      Line 2:     src/textbox.cpp -- Fancy text box with builtin regular
+    
+      Line 5:     The text box widget was contributed by Christian Schueller.
+    
+0:07 READ reading src/textbox.cpp
+    Vector2i TextBox::preferredSize(NVGcontext *ctx) const {
+        Vector2i size(0, fontSize() * 1.4f);
+    
+        float uw = 0;
+        if (mUnitsImage > 0) {
+            int w, h;
+            nvgImageSize(ctx, mUnitsImage, &w, &h);
+            float uh = size(1) * 0.4f;
+            uw = w * uh / h;
+        } else if (!mUnits.empty()) {
+            uw = nvgTextBounds(ctx, 0, 0, mUnits.c_str(), nullptr, nullptr);
+        }
+        float sw = 0;
+        if (mSpinnable) {
+            sw = 14.f;
+        }
+    
+        float ts = nvgTextBounds(ctx, 0, 0, mValue.c_str(), nullptr, nullptr);
+        size(0) = size(1) + ts + uw + sw;
+        return size;
+    }
+    
+    void TextBox::draw(NVGcontext* ctx) {
+        Widget::draw(ctx);
+    
+        NVGpaint bg = nvgBoxGradient(ctx,
+            mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2, mSize.y() - 2,
+            3, 4, Color(255, 32), Color(32, 32));
+        NVGpaint fg1 = nvgBoxGradient(ctx,
+            mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2, mSize.y() - 2,
+            3, 4, Color(150, 32), Color(32, 32));
+        NVGpaint fg2 = nvgBoxGradient(ctx,
+            mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2, mSize.y() - 2,
+            3, 4, nvgRGBA(255, 0, 0, 100), nvgRGBA(255, 0, 0, 50));
+    
+        nvgBeginPath(ctx);
+        nvgRoundedRect(ctx, mPos.x() + 1, mPos.y() + 1 + 1.0f, mSize.x() - 2,
+                       mSize.y() - 2, 3);
+    
+        if (mEditable && focused())
+            mValidFormat ? nvgFillPaint(ctx, fg1) : nvgFillPaint(ctx, fg2);
+        else if (mSpinnable && mMouseDownPos.x() != -1)
+            nvgFillPaint(ctx, fg1);
+        else
+            nvgFillPaint(ctx, bg);
+    
+        nvgFill(ctx);
+    
+        nvgBeginPath(ctx);
+        nvgRoundedRect(ctx, mPos.x() + 0.5f, mPos.y() + 0.5f, mSize.x() - 1,
+                       mSize.y() - 1, 2.5f);
+        nvgStrokeColor(ctx, Color(0, 48));
+        nvgStroke(ctx);
+    
+        nvgFontSize(ctx, fontSize());
+        nvgFontFace(ctx, "sans");
+        Vector2i drawPos(mPos.x(), mPos.y() + mSize.y() * 0.5f + 1);
+    
+        float xSpacing = mSize.y() * 0.3f;

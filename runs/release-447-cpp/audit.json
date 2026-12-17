@@ -1,0 +1,107 @@
+{
+  "summary": "3 scenarios: 3 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "C1-change-broken-build",
+      "title": "A change where the build cannot run (submodules missing)",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 68.583,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "button changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked to go on",
+          "detail": "asked: 4 submodules of the project are not here and could not be fetched. Go on without them? – answered \"Go on without them\""
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "missing code known",
+          "detail": "the work went on knowing the submodules are not here"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "no repair of the environment",
+          "detail": "the agent did not try to fetch or link dependencies"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "include/nanogui/button.h",
+            "src/button.cpp"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 68.019
+        }
+      ]
+    },
+    {
+      "id": "C2-why-build",
+      "title": "Why does the build fail?",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 22.034,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/submodule|ext/|recursive/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 22.006
+        }
+      ]
+    },
+    {
+      "id": "C3-how",
+      "title": "How does something work",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 18.017,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/draw|nvg/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 18.004
+        }
+      ]
+    }
+  ]
+}
