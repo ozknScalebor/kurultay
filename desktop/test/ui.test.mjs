@@ -2699,7 +2699,13 @@ test('review: the open merge requests in their groups, what was said on one, a r
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1));
   }
   await sum.fill('clamp eklendi; üst sınır yanlış.');
-  await w.waitForFunction((t) => document.querySelector('.rvsection textarea[aria-label="Summary"]').clientHeight <= t + 1, short);
+  await w.waitForFunction((t) => document.querySelector('.rvsection textarea[aria-label="Summary"]').clientHeight <= t + 1, short).catch(async (e) => {
+    // what the box came to (once seen on Windows after the zoom went back): its size, the zoom, the width it was fitted at
+    const at = await sum.evaluate((el) => ({ h: el.clientHeight, s: el.scrollHeight, w: el.clientWidth, style: el.style.height, dpr: window.devicePixelRatio, fitted: el.dataset.fitted }));
+    const zoom = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.getZoomFactor());
+    e.message += `\nshort ${short}px; the box: ${JSON.stringify(at)}; zoom ${zoom}`;
+    throw e;
+  });
   await sum.press('Tab');
   assert.match(await draft.locator('.rvfacts').textContent(), /JavaScript.*review-general/);
   await w.locator('.issuehead .pill', { hasText: 'Draft – not published' }).waitFor();
