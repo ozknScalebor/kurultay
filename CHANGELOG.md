@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.16
 
 - **Tested where the notes changed:** the store of review notes (its key, empty and unreadable cases); a local review's notes, at its start and while it runs; a merge request's notes never reach another's review, a queued review gets its own, a stopped one is given no later note, and the notes outlive the app; the box takes a note added elsewhere at once and keeps what is typed while the screen is read again; + Add note on a Jira row; and the merge request's comments keep their own look beside the note rows.
 
