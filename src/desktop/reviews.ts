@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ReviewComment } from '../review/comment.js';
@@ -15,6 +15,7 @@ import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
+import { replaceFile } from '../util/replace-file.js';
 
 /**
  * Merge request reviews of the desktop app: the open merge requests of the GitLab server, what
@@ -154,7 +155,7 @@ function writeJson(file: string, v: unknown): void {
   mkdirSync(join(file, '..'), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(v, null, 1));
-  renameSync(tmp, file);
+  replaceFile(tmp, file);
 }
 
 export function reviewsDir(): string {

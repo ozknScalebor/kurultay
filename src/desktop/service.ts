@@ -47,6 +47,7 @@ import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL,
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
 import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
+import { replaceFile } from '../util/replace-file.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -355,7 +356,7 @@ function writeJson(file: string, v: unknown): void {
   mkdirSync(join(file, '..'), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(v));
-  renameSync(tmp, file);
+  replaceFile(tmp, file);
 }
 
 function readJson<T>(file: string): T | undefined {

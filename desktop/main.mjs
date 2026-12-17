@@ -205,6 +205,7 @@ async function start() {
       if (r.response !== 1) return false;
     }
     // the UI tests: the exe is replaced, nothing is closed or started
+    if (!test) win?.hide();
     await applyUpdate(!test);
     if (test) {
       opened.push(`restart:${st.exe}`);
@@ -296,6 +297,8 @@ app.on('before-quit', (e) => {
   quitting = true;
   // "Later": the new version is put in place when the app closes, and opens the next time
   // a running task stops cleanly: its session can be continued later
+  // the window goes at once: putting the update in place may wait for a slow PowerShell, out of sight
+  if (!test) win?.hide();
   void (test ? Promise.resolve() : applyUpdate(false).catch(() => undefined))
     .then(() => service.dispose())
     .finally(() => app.quit());

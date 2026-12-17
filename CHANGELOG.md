@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The update waits for a slow PowerShell.** When Kurultay closes with an update to put in place, its window goes at once and it waits up to 3 minutes (was 30 s) for the PowerShell that starts the update script – on a machine whose antivirus looks at PowerShell first, it took longer, and ended with the app before it could start the script, leaving `Kurultay.exe.download` where it was.
+- **Saving a file does not fail while Windows holds it.** Settings, reviews, review notes and the app's state are written to a temporary file and put in place in one step; on Windows that step fails for a moment while another program has the file open (an antivirus, a reader), and the save was lost – a change shown in the window was not in the file. It is now tried again for about 2 seconds. A test of the app on Windows found it.
+
 - **An update that does not take the exe's place says why.** Every step of putting a downloaded version in place on Windows is written to `Kurultay.exe.update.log` next to the exe – the app starting the PowerShell launcher, how it ended, the cmd script tried instead, a launcher that did not end – not only what the script itself does. When the next start finds the download still there, it says so once (and in Settings › General) with the last line of that log, keeps the log and downloads the version again. Before, a script that never ran left nothing to read, and the download was cleared without a word.
 
 ## v0.5.16

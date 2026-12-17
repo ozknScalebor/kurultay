@@ -419,7 +419,7 @@ export const WINDOWS_UPDATE_LAUNCHER = [
  * running the script; a cmd without one opens a window for every console program it runs (ping). It gets
  * a console of its own, hidden; it outlives the app only out of the job Node puts it in, so a
  * launcher starts it outside the job (WINDOWS_UPDATE_LAUNCHER; the cmd script starts itself again). It
- * resolves once the launcher has ended (or after `waitMs`): the app may end only then.
+ * resolves once the launcher has ended (or after `waitMs`, 3 minutes): the app may end only then.
  * Elsewhere a running file can be replaced at once.
  */
 export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean; platform?: NodeJS.Platform; spawnImpl?: typeof spawn; tmp?: string; waitMs?: number }): Promise<void> {
@@ -436,7 +436,9 @@ export function applyUpdate(o: { exe: string; pending: string; relaunch: boolean
   // the app may end once the launcher has ended: the script runs outside the app's job by then
   return new Promise<void>((resolve) => {
     // not unref'd: the app waits for the launcher (a Node app with nothing else to do would end before it)
-    const timer = setTimeout(() => (say('the launcher did not end in time – the app closes anyway'), resolve()), o.waitMs ?? 30_000);
+    // PowerShell may take long to start on a machine whose antivirus looks at it first: the app (its window gone)
+    // waits for it up to 3 minutes – ended before, the launcher ends with the app and nothing is put in place
+    const timer = setTimeout(() => (say('the launcher did not end in time – the app closes anyway'), resolve()), o.waitMs ?? 180_000);
     const done = () => {
       clearTimeout(timer);
       resolve();

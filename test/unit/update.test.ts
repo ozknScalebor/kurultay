@@ -295,6 +295,38 @@ describe('updates: putting the new exe in place', () => {
     assert.equal(await state(applyUpdate({ exe: join(dir, 'k.bin'), pending: join(dir, 'k.bin.download'), relaunch: false, platform: 'linux' })), 'done');
   });
 
+  it('on Windows the app waits up to 3 minutes for the launcher – a PowerShell slow to start (an antivirus looks at it) is not ended with the app at 30 s', async (t) => {
+    const tmp = tmpProject({}, { prefix: 'k-upd-slow-' });
+    const dir = tmpProject({ 'Kurultay.exe': 'old', 'Kurultay.exe.download': 'new' }, { prefix: 'k-upd-slowlog-' });
+    const exe = join(dir, 'Kurultay.exe');
+    const kids: EventEmitter[] = [];
+    const spawnImpl = (() => {
+      const c = Object.assign(new EventEmitter(), { unref: () => undefined });
+      kids.push(c);
+      return c;
+    }) as unknown as typeof spawn;
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    let done = false;
+    const p = applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp }).then(() => (done = true));
+    t.mock.timers.tick(60_000);
+    await Promise.resolve();
+    assert.equal(done, false, 'still waiting after a minute');
+    // the launcher ends after 90 s: the app goes on then, nothing else started
+    t.mock.timers.tick(30_000);
+    kids[0].emit('exit', 0);
+    await p;
+    assert.equal(kids.length, 1);
+    // one that never ends: the app closes after 3 minutes
+    done = false;
+    const q = applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp }).then(() => (done = true));
+    t.mock.timers.tick(179_000);
+    await Promise.resolve();
+    assert.equal(done, false);
+    t.mock.timers.tick(1_000);
+    await q;
+    assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /the launcher did not end in time – the app closes anyway\r\n$/);
+  });
+
   it('on Windows every step of putting the update in place is written to its log: the launcher\'s end, a blocked one, the cmd script, one that does not end', async () => {
     const tmp = tmpProject({}, { prefix: 'k-upd-steps-' });
     const dir = tmpProject({ 'Kurultay.exe': 'old', 'Kurultay.exe.download': 'new' }, { prefix: 'k-upd-steplog-' });

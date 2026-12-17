@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { kurultayHome } from '../config.js';
+import { replaceFile } from '../util/replace-file.js';
 
 /**
  * The person's notes on a review – of a merge request (Git) or of a project's own changes (Local): what to look at,
@@ -36,7 +37,7 @@ export class ReviewNotes {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(v, null, 1));
-    renameSync(tmp, this.file);
+    replaceFile(tmp, this.file);
   }
 
   list(key: string): ReviewNote[] {

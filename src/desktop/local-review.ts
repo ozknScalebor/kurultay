@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
@@ -14,6 +14,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
 import type { Severity } from './reviews.js';
+import { replaceFile } from '../util/replace-file.js';
 
 /**
  * A review of a project open in the app, on this computer – no GitLab: what is not committed yet,
@@ -223,7 +224,7 @@ export class LocalReviews {
     mkdirSync(join(f, '..'), { recursive: true });
     const tmp = `${f}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(st));
-    renameSync(tmp, f);
+    replaceFile(tmp, f);
     this.deps.changed('local-review', st.root, 150);
   }
 

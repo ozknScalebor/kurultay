@@ -79,7 +79,9 @@ describe('kurultay CLI (end-to-end against a mock LLM server)', () => {
     // the bundled agent's stand-in (test/scripted-acp-agent.ts) asks this "model" what to do
     mock = await startMockServer([
       { id: 'cli-strong', quality: 'good', tools: true, ctx: 65536, handler: agentScript },
-      { id: 'cli-weak', quality: 'bad', tools: false, ctx: 16384 },
+      // the terminal interface's request carries no tools, so either model may take it (which one: the router's
+      // ranking, which moves with the speed measured on a busy machine) – both answer it the same way
+      { id: 'cli-weak', quality: 'bad', tools: false, ctx: 16384, handler: (r: MockRequest) => (r.messages[0]?.content === 'You are the test agent (terminal).' ? agentScript(r) : undefined) },
     ]);
     root = tmpProject(CLAMP_PROJECT, { git: true });
   });

@@ -1,10 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ConfigError, ensureSettingsFile, kurultayHome, normalizeRawConfig, parseConfig, placeholdersIn, SETTINGS_TEMPLATE, settingsPath } from '../config.js';
 import { errorMessage } from '../util/async.js';
 import { gitlabBase } from '../integrations/gitlab-mr.js';
 import { azureBase } from '../integrations/azure.js';
 import { deletePath, getPath, isUnset, OBSOLETE_SETTINGS, SETTINGS_CATALOG, setPath, type SettingDef } from '../settings-catalog.js';
+import { replaceFile } from '../util/replace-file.js';
 
 /**
  * Settings screen of the desktop app: ~/.kurultay/config.json holds what has to be entered (the
@@ -331,7 +332,7 @@ function writeJson(file: string, value: unknown): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}`;
   writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n');
-  renameSync(tmp, file);
+  replaceFile(tmp, file);
 }
 
 /**
