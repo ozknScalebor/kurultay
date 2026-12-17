@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { JiraWorker } from '../../src/integrations/jira-worker.js';
+import { JiraWorker, type IssueRunContext, type IssueRunReport } from '../../src/integrations/jira-worker.js';
 import { fakeAzure, type FakeAzure, type FakeBuild } from '../fake-azure.js';
 import type { HostKind } from '../fake-git-host.js';
 import { tmpProject } from '../helpers.js';
@@ -184,13 +184,16 @@ export interface MrScript {
 }
 
 /** a Jira issue worked on, its merge request's comments followed (no pipeline) */
-export async function commentsSetup(kind: HostKind, extra: Record<string, unknown> = {}, act?: (root: string, task: string, n: number) => ReturnType<typeof ok> | { status: 'completed'; changedFiles: string[]; reportPath: string; noChange: string } | undefined, key = 'MR-1') {
+/** what the stand-in agent does for one run: a report of its own, or nothing (it writes calc.c) */
+export type CommentsAct = (root: string, task: string, n: number, ctx: IssueRunContext) => IssueRunReport | undefined | Promise<IssueRunReport | undefined>;
+
+export async function commentsSetup(kind: HostKind, extra: Record<string, unknown> = {}, act?: CommentsAct, key = 'MR-1') {
   const home = tmpProject({});
   const cfgFile = join(home, 'config.json');
   const tasks: string[] = [];
-  const run = async (root: string, task: string) => {
+  const run = async (root: string, task: string, ctx: IssueRunContext): Promise<IssueRunReport> => {
     tasks.push(task);
-    const r = act?.(root, task, tasks.length);
+    const r = await act?.(root, task, tasks.length, ctx);
     if (r) return r;
     writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; }\nint round = ${tasks.length};\n`);
     return ok(['calc.c']);
@@ -247,7 +250,7 @@ export async function commentsSetup(kind: HostKind, extra: Record<string, unknow
       madeOn: () => 'abc1234def',
       iid: () => 7,
     };
-    return { kind, name: 'GitLab', worker, home, tasks, fake, state, mr, repo: pathToFileURL(bare).href, head: (len = 8) => git(bare, 'rev-parse', `--short=${len}`, `kurultay/${key}`).trim(), show: (rev: string, path: string) => git(bare, 'show', `${rev}:${path}`) };
+    return { kind, name: 'GitLab', worker, home, tasks, fake, state, mr, key, run, cfgFile, repo: pathToFileURL(bare).href, head: (len = 8) => git(bare, 'rev-parse', `--short=${len}`, `kurultay/${key}`).trim(), show: (rev: string, path: string) => git(bare, 'show', `${rev}:${path}`) };
   }
   const az = await fakeAzure({ files: { 'calc.c': CALC } });
   closers.push(() => void az.close());
@@ -276,5 +279,5 @@ export async function commentsSetup(kind: HostKind, extra: Record<string, unknow
     madeOn: () => az.git(['rev-parse', `refs/heads/${pr().branch}`], az.bare),
     iid: () => pr().id,
   };
-  return { kind, name: 'Azure DevOps', worker, home, tasks, fake, state, mr, repo: az.repoUrl, head: (len = 8) => az.git(['rev-parse', `--short=${len}`, `refs/heads/${pr().branch}`], az.bare), show: (rev: string, path: string) => az.git(['show', `${rev}:${path}`], az.bare), az };
+  return { kind, name: 'Azure DevOps', worker, home, tasks, fake, state, mr, key, run, cfgFile, repo: az.repoUrl, head: (len = 8) => az.git(['rev-parse', `--short=${len}`, `refs/heads/${pr().branch}`], az.bare), show: (rev: string, path: string) => az.git(['show', `${rev}:${path}`], az.bare), az };
 }

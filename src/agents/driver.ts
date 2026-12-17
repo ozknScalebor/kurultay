@@ -136,6 +136,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private client?: AcpClient;
   private steps = new Map<string, ToolStep>();
   private turnsRunning = new Set<string>();
+  /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
+  readonly readOnly = new Set<string>();
   /** the folder each session works in (permissions are judged against it) */
   private cwds = new Map<string, string>();
   /** per session: when the agent last told something, the steps it has running, the questions open */
@@ -343,11 +345,12 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
     };
     if (!this.turnsRunning.has(req.sessionId)) return { outcome: 'cancelled' };
+    const policy = this.readOnly.has(req.sessionId) ? 'read-only' : this.opts.permissions;
     // the agent's plan, to be approved before any change: always the person's decision – never a rule's,
     // whatever was allowed before (unattended, nobody approves it: the agent goes on planning)
     if (isPlanApproval(req, known?.title)) {
       const ask = this.opts.askPermission;
-      if (!ask || this.opts.unattendedRoot || this.opts.permissions === 'read-only') return pick('reject_once');
+      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
       const plan = contentText(req.toolCall.content).trim() || (req.toolCall.title ?? '').replace(/^plan:\s*/i, '').trim();
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), plan });
       if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
@@ -359,9 +362,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
     // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
     // question about a folder outside the project (external_directory, a step of kind "other")
-    if (step.kind !== 'execute' && this.opts.permissions !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
+    if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');
     // read only (a review): reading in the session's folder, nothing else – and nobody is asked
-    if (this.opts.permissions === 'read-only') {
+    if (policy === 'read-only') {
       const inside = step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd));
       return pick((step.kind === 'read' || step.kind === 'search' || step.kind === 'think') && inside ? 'allow_once' : 'reject_once');
     }
@@ -382,8 +385,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.emit('event', req.sessionId, { type: 'refused', step, why: inside ? 'not done – nobody watches this work and only edits and commands are allowed in it' : 'not done – nobody watches this work and it is outside the work folder' });
       return pick('reject_once');
     }
-    if (this.opts.permissions === 'auto') return pick('allow_once');
-    if (this.opts.permissions === 'ask-commands' && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
+    if (policy === 'auto') return pick('allow_once');
+    if (policy === 'ask-commands' && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
     const ask = this.opts.askPermission;
     if (!ask) return pick('reject_once');
     const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });

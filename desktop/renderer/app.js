@@ -399,7 +399,7 @@ function panelHead(title, ...actions) {
 }
 
 function jiraItems(r, list) {
-  return list.map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state)));
+  return list.map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), i.comments ? h('span', { class: 'badge', 'data-comments': String(i.comments), title: `${plural(i.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(i.comments)) : null, h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state)));
 }
 
 function jiraSection(r, refreshBtn, all) {
@@ -2744,7 +2744,8 @@ function gitlabPanel(r) {
         return [h('div', { class: 'day', 'data-group': g }, `${label} `, h('span', { class: 'badge' }, String(items.length))),
           items.map((m) => h('a', { class: `item${r.name === 'review' && r.arg === m.id ? ' on' : ''}`, href: `#/review/${encodeURIComponent(m.id)}`, title: `${m.project}!${m.iid} · ${m.author.name} · ${m.sourceBranch} → ${m.targetBranch}` },
             mark(reviewMark(m), m.running ? 'being reviewed' : label),
-            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null), h('span', { class: 't' }, m.title))))];
+            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', {}, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
+            m.jira?.comments ? h('span', { class: 'badge', 'data-comments': String(m.jira.comments), title: `${plural(m.jira.comments, 'comment')} not answered – Kurultay's work for ${m.jira.key}: Fix with AI hands ${m.jira.comments === 1 ? 'it' : 'them'} to it` }, String(m.jira.comments)) : null))];
       }),
       shown.length || data.error ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));
   };
@@ -2917,12 +2918,28 @@ function reviewScreen(id) {
       !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, 'No line comments: the reviewer found nothing to put on a line.') : null);
   }
 
+  /** Fix with AI: every comment waiting goes to the issue's work – its page opens, the conversation goes on there */
+  async function fixWithAi(btn) {
+    const key = data.jira.key;
+    await act(btn, async () => {
+      const r = await call('jira.mrFix', { key });
+      toast(`${plural(r.comments, 'comment')} sent to ${key} – the agent weighs them with you first${r.switched ? ' (the work goes on with you: Manual)' : ''}`);
+      location.hash = `#/jira/${encodeURIComponent(key)}`;
+    });
+  }
+
   function conversation() {
     const ds = data.discussions;
     if (!ds.length) return null;
+    const inWork = new Set(data.jira?.inWork ?? []);
+    const waiting = new Set((data.jira?.waiting ?? []).filter((x) => !inWork.has(x)));
     return h('section', { class: 'rvsection', 'aria-label': 'Comments on the merge request' },
-      h('div', { class: 'toolbar' }, h('h2', {}, 'On the merge request'), h('small', { style: 'color:var(--muted)' }, `${plural(ds.length, 'discussion')} · ${plural(ds.reduce((n, d) => n + d.notes.length, 0), 'comment')}`)),
-      ds.map((d) => h('article', { class: `rvd${d.resolved ? ' resolved' : ''}`, 'data-discussion': d.id },
+      h('div', { class: 'toolbar' }, h('h2', {}, 'On the merge request'), h('small', { style: 'color:var(--muted)' }, `${plural(ds.length, 'discussion')} · ${plural(ds.reduce((n, d) => n + d.notes.length, 0), 'comment')}`),
+        h('span', { class: 'grow' }),
+        inWork.size ? h('a', { class: 'btn small', 'data-in-work': '', href: `#/jira/${encodeURIComponent(data.jira.key)}`, title: `${plural(inWork.size, 'comment')} with ${data.jira.key}'s work now – answered when you Create merge request there` }, `With ${data.jira.key}'s work (${inWork.size})`) : null,
+        waiting.size ? h('button', { class: 'btn small primary', 'data-fix-ai': '', title: `Every comment waiting goes to ${data.jira.key}'s conversation with the code it is on: the agent weighs each with you – is it a better solution? – and does what you decide. Create merge request updates this ${requestWord()} and answers them.`, onclick: (e) => fixWithAi(e.currentTarget) }, icon('send'), `Fix with AI (${waiting.size})`) : null),
+      data.jira ? h('div', { class: 'note', style: 'padding:0 0 8px', 'data-jira-of': data.jira.key }, `Kurultay's work for `, h('a', { href: `#/jira/${encodeURIComponent(data.jira.key)}` }, data.jira.key), waiting.size || inWork.size ? ` – ${plural(waiting.size + inWork.size, 'comment')} not answered yet${inWork.size ? ` (${inWork.size} with its work now)` : ''}.` : ' – every comment is answered.') : null,
+      ds.map((d) => h('article', { class: `rvd${d.resolved ? ' resolved' : ''}${waiting.has(d.id) ? ' waiting' : ''}`, 'data-discussion': d.id },
         h('div', { class: 'rvfhead' },
           (() => {
             const where = d.path ? `${d.path}${d.line ? `:${d.line}` : d.oldLine ? `:${d.oldLine} (old)` : ''}` : 'General';
@@ -2931,7 +2948,10 @@ function reviewScreen(id) {
           h('span', { class: 'grow' }),
           d.kurultay ? h('span', { class: 'chip', title: 'written by a Kurultay review' }, 'Kurultay') : null,
           d.outdated ? h('span', { class: 'chip', title: 'made on an earlier commit of the merge request' }, 'earlier commit') : null,
-          d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null),
+          d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null,
+          waiting.has(d.id) ? h('span', { class: 'chip', 'data-waiting': '', title: 'not answered by Kurultay yet' }, 'Not answered') : null,
+          inWork.has(d.id) ? h('span', { class: 'chip', 'data-in-work': '', title: `with ${data.jira.key}'s work – answered when it is handed on` }, 'With the work') : null,
+          (waiting.has(d.id) || inWork.has(d.id)) && d.url ? h('button', { class: 'btn small', title: `Open this comment in ${gitName()}`, onclick: () => api.openExternal(d.url) }, `Open in ${gitName()}`) : null),
         // the lines of the change the comment stands on, as on the merge request's page: the commented line last
         d.code?.length ? hunkLines(d.code, d.path) : null,
         d.notes.map((n, i) => h('div', { class: `rvnote${i ? ' reply' : ''}` },
@@ -3244,7 +3264,7 @@ function jiraScreen() {
           h('span', { class: 'k', style: 'display:flex;align-items:center;gap:8px' }, mark(jiraMark(r.state), r.key), r.key),
           h('span', { class: 'sum' }, h('span', {}, r.title), h('small', {}, r.detail)),
           h('span', { class: 'ell' }, r.project),
-          h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0])),
+          h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0]), r.comments ? h('span', { class: 'badge', 'data-comments': String(r.comments), style: 'margin-left:6px', title: `${plural(r.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(r.comments)) : null),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
           h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
         )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
@@ -3266,8 +3286,39 @@ function mentionRe(mention) {
  * (the Conventional Commits header Auto would write, to change) – and the branch it goes on (the name Settings › Git
  * gives, to change while it is not on the server yet). Create hands the work on: commit, branch, push, merge request.
  */
+/**
+ * The comments of the merge request handed to this run (Fix with AI): the person's word on each – done (answered with
+ * the commit), or not done with their reason (written on it); not done without a reason: nothing is written and it
+ * stays unanswered. What the agent said of each at the end of the conversation is filled in. null: cancelled.
+ */
+async function commentsStep(key, info) {
+  if (!info.comments?.length) return [];
+  const rows = info.comments.map((c) => {
+    const done = h('input', { type: 'checkbox', checked: c.done === true, 'aria-label': `Comment ${c.n} done` });
+    const why = h('input', { class: 'inp', 'aria-label': `Why comment ${c.n} was not done`, placeholder: `Why not – written on the ${requestWord()} (empty: nothing is written)`, value: c.done ? '' : c.why ?? '' });
+    const sync = () => {
+      why.disabled = done.checked;
+    };
+    done.onchange = sync;
+    sync();
+    return { c, done, why, el: h('div', { class: 'field mrans', 'data-comment': c.id }, h('label', { class: 'finrow' }, done, h('b', {}, `${c.n}.`), h('span', { class: 'mono' }, c.where), h('span', { class: 'muted' }, ` – ${c.text}`)), why) };
+  });
+  const nothing = !info.changes;
+  const ok = await ask(`The comments of the ${requestWord()} – ${key}`, [
+    h('p', { 'data-answers': '' }, `What was done of each comment? Done: it is answered with the commit. Not done: your reason is written on it – left empty, nothing is written and it stays unanswered.${nothing ? ' Nothing has changed in the work tree: only the answers go on the ' + requestWord() + '.' : ''}`),
+    h('div', { class: 'finlist', role: 'group', 'aria-label': 'Comments' }, rows.map((r) => r.el)),
+  ], { ok: nothing ? 'Answer' : 'Next' });
+  if (!ok) return null;
+  return rows.map((r) => ({ id: r.c.id, done: r.done.checked, ...(!r.done.checked && r.why.value.trim() ? { why: r.why.value.trim() } : {}) }));
+}
+
 async function finishDialog(key) {
   const info = await call('jira.finishInfo', { key });
+  // the comments of the merge request this run was for: the person's word on each first
+  const answers = await commentsStep(key, info);
+  if (answers === null) return false;
+  const said = answers.length ? { answers } : {};
+  if (!info.changes && answers.length) return handOn(key, { files: [], ...said });
   // nothing done yet: said at once – the person does not commit, Kurultay does; there is just nothing to commit
   if (!info.changes) {
     await ask(`Nothing to hand on for ${key}`, [
@@ -3279,7 +3330,7 @@ async function finishDialog(key) {
   // the person committed themselves: their commits are the work – nothing is asked of the files or the message;
   // on the server already, the merge request goes on at once
   const committed = info.ahead > 0;
-  if (committed && info.pushed) return handOn(key, { branch: info.branch, files: [] });
+  if (committed && info.pushed) return handOn(key, { branch: info.branch, files: [], ...said });
   const input = h('input', { class: 'inp mono', 'aria-label': 'Branch', value: info.branch, spellcheck: 'false', disabled: info.pushed });
   const msg = h('textarea', { class: 'inp mono', 'aria-label': 'Commit message', rows: '3', spellcheck: 'false' });
   msg.value = info.message ?? '';
@@ -3321,7 +3372,7 @@ async function finishDialog(key) {
     if (!(await go)) return false;
     try {
       const chosen = boxes.filter((b) => b.checked).map((b) => b.dataset.file);
-      await call('jira.finish', { key, branch: input.value.trim(), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}) });
+      await call('jira.finish', { key, branch: input.value.trim(), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}), ...said });
       toast('The merge request is being opened.');
       return true;
     } catch (e) {

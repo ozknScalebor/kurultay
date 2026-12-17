@@ -136,7 +136,7 @@ Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue a
 2. lets the agent do the issue unattended, and takes in new `@kurultay` comments while it works;
 3. commits the Conventional Commits way (`fix: …`), pushes, opens the merge request and comments on the issue;
 4. follows the pipeline and fixes failures caused by the change;
-5. reads the comments on the merge request (Auto work only), addresses each thread on the same branch, then answers and resolves it.
+5. counts the comments on its merge request (a badge in Review); **Fix with AI** weighs them with you in the issue's conversation, does what you decide on the same branch and answers each comment.
 
 → Details and settings: [docs/jira.md](docs/jira.md)
 

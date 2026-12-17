@@ -53,7 +53,9 @@ async function fakeServers(bare: string) {
   /** every merge request asked for – a second one of a branch too (the server answers 409: the open one is updated) */
   const posts: typeof mrs = [];
   /** how the stand-in GitLab answers (a test sets these) */
-  const flags = { noMrUrl: false };
+  const flags = { noMrUrl: false, /** ms the discussions of a merge request take to come */ slowTalk: 0 };
+  /** issues the Jira query no longer returns (moved on – In Review, say); still there by their key */
+  const hidden = new Set<string>();
   /** what the reviewers say on the merge requests (by iid), Kurultay's replies, the threads resolved, the looks at them */
   type Note = { id: number; body: string; author: { username: string; name: string }; created_at: string; resolvable: boolean; resolved?: boolean; position?: Record<string, unknown> };
   const threads = new Map<number, Array<{ id: string; notes: Note[] }>>();
@@ -62,11 +64,13 @@ async function fakeServers(bare: string) {
     replies: [] as Array<{ iid: number; discussion: string; body: string }>,
     resolved: [] as Array<{ iid: number; discussion: string }>,
     reads: [] as number[],
-    /** a reviewer's comment on a line of merge request iid (a thread that can be resolved) */
-    add(iid: number, text: string, at: { path: string; line: number }): string {
+    /** merge requests merged (no longer open) */
+    merged: new Set<number>(),
+    /** a reviewer's comment on a line of merge request iid, or on the whole (a thread that can be resolved) */
+    add(iid: number, text: string, at?: { path: string; line: number }): string {
       const list = threads.get(iid) ?? [];
       threads.set(iid, list);
-      const d = { id: `d${iid}-${list.length + 1}`, notes: [{ id: review.next++, body: text, author: { username: 'rev', name: 'Reviewer' }, created_at: new Date().toISOString(), resolvable: true, resolved: false, position: { new_path: at.path, old_path: at.path, new_line: at.line, head_sha: 'feedc0de1234' } }] };
+      const d = { id: `d${iid}-${list.length + 1}`, notes: [{ id: review.next++, body: text, author: { username: 'rev', name: 'Reviewer' }, created_at: new Date().toISOString(), resolvable: true, resolved: false, ...(at ? { position: { new_path: at.path, old_path: at.path, new_line: at.line, head_sha: 'feedc0de1234' } } : {}) }] };
       list.push(d);
       return d.id;
     },
@@ -81,7 +85,7 @@ async function fakeServers(bare: string) {
     const b = await body(req);
     const url = req.url ?? '';
     const json = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
-    if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
+    if (url.startsWith('/rest/api/2/search')) return json(200, { issues: issues.filter((i) => !hidden.has(i.key)) });
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Ozkan E' });
     if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
@@ -103,16 +107,22 @@ async function fakeServers(bare: string) {
       const all = [{ path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href, default_branch: 'main' }, { path_with_namespace: 'team/other', http_url_to_repo: 'https://gitlab.local/team/other.git', default_branch: 'master' }];
       return json(200, all.filter((p) => p.path_with_namespace.includes(q)));
     }
-    if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
+    // the merge requests as GitLab gives them (the Review place lists the open ones)
+    const raw = (i: number) => ({ id: 1000 + i, iid: i, project_id: 1, title: mrs[i - 1].title, description: mrs[i - 1].description, author: { username: 'kurultay-bot', name: 'Kurultay Bot' }, source_branch: mrs[i - 1].source_branch, target_branch: mrs[i - 1].target_branch, web_url: `https://gitlab.local/team/app/-/merge_requests/${i}`, sha: `${i}`.padStart(40, '0'), state: review.merged.has(i) ? 'merged' : 'opened', user_notes_count: (threads.get(i) ?? []).reduce((n, d) => n + d.notes.length, 0), references: { full: `team/app!${i}` } });
+    if (url.startsWith('/api/v4/merge_requests?')) return json(200, mrs.map((_, i) => raw(i + 1)).filter((m) => m.state === 'opened'));
+    if (url === '/api/v4/user') return json(200, { username: 'oz', name: 'Ozkan E' });
     // a merge request's discussions: read, replied to, resolved; the merge request itself (open)
     const dm = /\/merge_requests\/(\d+)(\/discussions)?(?:\/([^/?]+))?(\/notes)?(?:\?(.*))?$/.exec(url);
     if (dm) {
       const iid = Number(dm[1]);
-      if (!dm[2]) return json(200, { iid, project_id: 1, state: 'opened', web_url: `https://gitlab.local/team/app/-/merge_requests/${iid}` });
+      if (!dm[2]) return mrs[iid - 1] ? json(200, raw(iid)) : json(404, {});
       const list = threads.get(iid) ?? [];
       if (!dm[3] && req.method === 'GET') {
         review.reads.push(iid);
-        return json(200, list);
+        // what was said when it was asked (a slow server answers with that)
+        const said = JSON.parse(JSON.stringify(list));
+        if (flags.slowTalk) await new Promise((r) => setTimeout(r, flags.slowTalk));
+        return json(200, said);
       }
       const d = list.find((x) => x.id === decodeURIComponent(dm[3] ?? ''));
       if (!d) return json(404, {});
@@ -147,7 +157,7 @@ async function fakeServers(bare: string) {
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, close: () => server.close() };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */

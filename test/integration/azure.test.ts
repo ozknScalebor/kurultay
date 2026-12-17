@@ -97,7 +97,7 @@ describe('Azure DevOps: the pull requests of a collection', () => {
     const ids = ds.flatMap((d) => d.notes.map((n) => n.id));
     assert.equal(new Set(ids).size, ids.length);
     // the Jira work takes the unresolved thread, not the resolved one
-    assert.deepEqual(mrRequests(ds, { seen: {}, mine: [] }, '@kurultay').map((d) => d.id), [line!.id]);
+    assert.deepEqual(mrRequests(ds, { seen: {}, mine: [] }).map((d) => d.id), [line!.id]);
   });
   it('the change file by file as hunks – read at the commit the branches met and at the head, as GitLab gives it', async () => {
     const files = await api().diffs(az.repoId, 12);

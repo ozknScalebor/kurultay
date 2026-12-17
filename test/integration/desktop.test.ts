@@ -66,6 +66,8 @@ async function fakeServers() {
     if (url === '/api/v4/personal_access_tokens/self') return json(200, { scopes: ['api'], expires_at: null });
     // the list of the open merge requests (the connection test asks for it); a POST opens one
     if (url.startsWith('/api/v4/merge_requests?')) return json(200, []);
+    // the merge request opened, and its comments (read with the Jira list for the badge): none
+    if (url.includes('/merge_requests') && req.method === 'GET') return json(200, url.includes('/discussions') ? [] : { iid: 7, state: 'opened', web_url: 'https://gitlab.local/team/app/-/merge_requests/7' });
     if (url.includes('/merge_requests')) {
       mrs.push(b);
       return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 });

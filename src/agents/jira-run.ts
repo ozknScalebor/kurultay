@@ -101,6 +101,8 @@ export interface JiraAgentResult {
   finalVerify: { skipped: true; ok: true; score: 1; steps: []; note: string };
   reportPath: string;
   noChange?: string;
+  /** what the agent said (its end: the answers to a merge request's comments are read from it) */
+  answer?: string;
 }
 
 export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentResult> {
@@ -176,6 +178,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
       reportPath: '',
       ...(!changed.length ? { noChange: said.text.trim().slice(0, 1500) || `${title} made no change` } : {}),
+      ...(said.text.trim() ? { answer: said.text.trim().slice(-8000) } : {}),
     };
   } finally {
     o.signal.removeEventListener('abort', cancel);

@@ -9,9 +9,10 @@ import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/check
 import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, branchProblem, commitHeader, GitRepo, projectOf } from '../integrations/gitlab.js';
-import { hostName, mrApi, serverOf } from '../integrations/git-host.js';
+import { hostName, mrApi, requestName, serverOf } from '../integrations/git-host.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource } from '../integrations/jira-worker.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrPending, MR_REVIEW_NOTE, mrVerdicts } from '../integrations/jira-worker.js';
+import type { MrDiscussion } from '../integrations/gitlab-mr.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -80,6 +81,8 @@ export interface Turn {
   /** the context of the agent's last request: the prompt's tokens and the model's window */
   context?: { used: number; window: number };
   answer?: string;
+  /** the agent only reads in this turn (it weighs a merge request's comments with the person before anything changes) */
+  weigh?: boolean;
   todos: Array<{ content: string; status: string }>;
   /** the agent the todo list belongs to */
   todoOwner?: string;
@@ -141,6 +144,19 @@ export function sessionTag(s: Pick<SessionData, 'turns'>): string | undefined {
 const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'branch' ? { kind: 'branch', target: typeof p.target === 'string' ? p.target : '' } : { kind: 'uncommitted' });
 
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
+
+/** the person's word on the comments of a merge request (Create merge request): each an id, done or not, and why */
+function answersOf(list: unknown[]): MrAnswer[] {
+  return list.map((x) => {
+    const a = (x ?? {}) as Record<string, unknown>;
+    if (typeof a.id !== 'string' || !a.id || typeof a.done !== 'boolean') throw new Error('an answer to a comment needs its id and done (true or false)');
+    if (a.why !== undefined && typeof a.why !== 'string') throw new Error('the reason of an answer is text');
+    return { id: a.id, done: a.done, ...(typeof a.why === 'string' && a.why.trim() ? { why: a.why.trim().slice(0, 3000) } : {}) };
+  });
+}
+
+/** the head of the message that hands a merge request's comments to an issue's work (Fix with AI) */
+const MR_HEAD = MR_REVIEW_NOTE.split('\n')[0];
 
 /** what is new in the task of an issue worked on before: what follows its first "# " heading (a follow-up, a changed description) */
 const newPart = (task: string) => {
@@ -213,6 +229,8 @@ export interface JiraRow {
   mr?: string;
   /** Manual with its conversation: it goes on by writing in it (no Stop, Pause or Retry of its own) */
   conv?: boolean;
+  /** comments on its merge request (one Kurultay opened) that wait to be applied */
+  comments?: number;
   /** when Kurultay last worked on it, and the branch it works on */
   at?: string;
   branch?: string;
@@ -453,7 +471,7 @@ export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; finish: (branch?: string, commit?: { files?: string[]; message?: string }) => Promise<void> } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[] }) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -495,6 +513,10 @@ export class DesktopService extends EventEmitter {
   /** the turn of an Auto Jira issue's conversation that runs now (by session): its steps as in a project session */
   private readonly autoTurns = new Map<string, WorkLog>();
   private jiraIssues: JiraIssue[] = [];
+  /** the comments waiting on the merge requests Kurultay opened, by issue (read with the Jira list) */
+  private mrWaiting = new Map<string, MrPending>();
+  /** comments the person applied, until the issue's work takes them (by issue) */
+  private mrApplied = new Map<string, MrDiscussion[]>();
   private jiraFetchedAt = 0;
   /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
   private jiraReadOkAt = 0;
@@ -719,7 +741,10 @@ export class DesktopService extends EventEmitter {
         return this.jiraFinish(named(s('key'), 'issue'), typeof p.branch === 'string' ? p.branch : undefined, {
           ...(Array.isArray(p.files) ? { files: p.files.filter((f): f is string => typeof f === 'string') } : {}),
           ...(typeof p.message === 'string' ? { message: p.message } : {}),
+          ...(Array.isArray(p.answers) ? { answers: answersOf(p.answers) } : {}),
         });
+      case 'jira.mrFix':
+        return this.jiraMrFix(named(s('key'), 'issue'));
       case 'jira.finishInfo':
         return this.jiraFinishInfo(named(s('key'), 'issue'));
       case 'jira.stop':
@@ -772,12 +797,23 @@ export class DesktopService extends EventEmitter {
       case 'reviews.list': {
         const before = this.reviews.lastRead()?.ok;
         const l = await this.reviews.list(p.refresh === true);
+        // the merge requests Kurultay opened for an issue: the issue and the comments waiting (the badge)
+        l.items = l.items.map((m) => {
+          const k = this.mrOfReview(m.webUrl);
+          return k ? { ...m, jira: { key: k.key, comments: k.discussions.length } } : m;
+        });
         // the server answered (or stopped answering): the mark at the foot follows
         if (this.reviews.lastRead()?.ok !== before) this.changed('status');
         return l;
       }
-      case 'reviews.get':
-        return this.reviews.get(s('id'), p.refresh === true);
+      case 'reviews.get': {
+        const d = await this.reviews.get(s('id'), p.refresh === true);
+        const k = this.mrOfReview(d.mr.webUrl);
+        // Kurultay's merge request of an issue: which comments wait (Apply, Apply all)
+        // (the ones handed to its work already: answered when it is handed on)
+        const round = (this.issueState().issues[k?.key ?? ''] as { mrRound?: Array<{ id: string }> } | undefined)?.mrRound?.map((a) => a.id) ?? [];
+        return k ? { ...d, jira: { key: k.key, waiting: k.discussions.map((x) => x.id), inWork: round } } : d;
+      }
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
         return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
@@ -2064,7 +2100,13 @@ export class DesktopService extends EventEmitter {
       h.rt.on('event', onEvent);
       const notes = s.notes ?? [];
       const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
-      let stop = await h.rt.prompt(sid, message);
+      if (t.weigh) h.rt.readOnly.add(sid);
+      let stop: string;
+      try {
+        stop = await h.rt.prompt(sid, message);
+      } finally {
+        h.rt.readOnly.delete(sid);
+      }
       s.notes = undefined;
       // an agent that ends its turn at a rejected step (OpenCode, Qwen Code do) says nothing about it: it is told
       // once to say it itself – in the person's language – and only when it still says nothing, Kurultay does
@@ -2724,6 +2766,8 @@ export class DesktopService extends EventEmitter {
         }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
+        // the comments on Kurultay's merge requests: read with the list (one read of each open one), shown when they come
+        void this.readMrComments();
       } catch (e) {
         this.jiraError = connectionText(errorMessage(e));
       }
@@ -2736,6 +2780,10 @@ export class DesktopService extends EventEmitter {
     if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', detail: this.liveDetail(), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
     const queued = new Map(this.queue().items.map((i, n) => [i.key, n + 1]));
     for (const r of rows) if (queued.has(r.key)) r.queued = queued.get(r.key);
+    for (const r of rows) {
+      const n = this.mrWaiting.get(r.key)?.discussions.length;
+      if (n) r.comments = n;
+    }
     return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, watching: !!this.watchCtl, running: this.jira?.key, busy: !!this.jira, fetchedAt: new Date(this.jiraFetchedAt).toISOString() };
   }
 
@@ -2857,19 +2905,19 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Manual work: what was done in the conversation goes on – commit, push, merge request, a comment on the issue. */
-  private async jiraFinish(key: string, branch?: string, commit: { files?: string[]; message?: string } = {}) {
+  private async jiraFinish(key: string, branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[] } = {}) {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
     // (while the agent works, finish says that first: what it changes is not known yet)
     const working = this.running.has(run.manual.session);
     const info = working ? undefined : await this.jiraFinishInfo(key);
-    if (info && !info.changes) throw new Error(NOTHING_TO_HAND_ON);
+    if (info && !info.changes && !info.answers) throw new Error(NOTHING_TO_HAND_ON);
     // the files to commit: the person's choice of the changed ones (none: every one)
     if (info && commit.files) {
       const known = new Set(info.files.map((f) => f.path));
       const odd = commit.files.filter((f) => !known.has(f));
       if (odd.length) throw new Error(`not among the changed files: ${odd.slice(0, 5).join(', ')}${odd.length > 5 ? ` (+${odd.length - 5})` : ''}`);
-      if (!commit.files.length && !info.ahead) throw new Error('no file is checked – check the files to commit (or All)');
+      if (!commit.files.length && !info.ahead && info.changes) throw new Error('no file is checked – check the files to commit (or All)');
     }
     if (commit.message !== undefined && !commit.message.trim()) throw new Error('the commit message is empty – write one');
     const name = branch?.trim();
@@ -2884,18 +2932,94 @@ export class DesktopService extends EventEmitter {
         if (there.code === 0 && there.stdout.trim()) throw new Error(`the server has a branch ${name} already – give another name`);
       }
     }
-    await run.manual.finish(name || undefined, { ...(commit.files ? { files: commit.files } : {}), ...(commit.message?.trim() ? { message: commit.message.trim() } : {}) });
+    // the person's word on the merge request's comments: only the ones handed to this run
+    if (commit.answers && info) {
+      const odd = commit.answers.filter((a) => !info.comments.some((c) => c.id === a.id));
+      if (odd.length) throw new Error(`not among the comments of this run: ${odd.map((a) => a.id).slice(0, 5).join(', ')}`);
+    }
+    await run.manual.finish(name || undefined, { ...(commit.files ? { files: commit.files } : {}), ...(commit.message?.trim() ? { message: commit.message.trim() } : {}), ...(commit.answers ? { answers: commit.answers } : {}) });
     return { ok: true };
   }
 
   /** what Create merge request asks: the branch of the work and whether it is on the server already (then its name stays) */
-  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string }> {
+  /** a worker for the merge requests' comments only (it runs no work) */
+  private mrWorker(): JiraWorker {
+    return new JiraWorker({ config: userConfigPath(), fromIssueOnly: true, fetch: this.opts.fetch, run: () => Promise.reject(new Error('no work here')) });
+  }
+
+  /** One read of each open merge request Kurultay opened: the comments waiting on it (the badges). One look at a time. */
+  private mrReading?: Promise<void>;
+  /** a read asked for while one runs: one more after it (what changed meanwhile is not missed) */
+  private mrAgain = false;
+  private readMrComments(): Promise<void> {
+    if (this.mrReading) {
+      this.mrAgain = true;
+      return this.mrReading;
+    }
+    this.mrReading = (async () => {
+      do {
+        this.mrAgain = false;
+        try {
+          const all = await this.mrWorker().mrPending();
+          this.mrWaiting = new Map(all.map((p) => [p.key, p]));
+        } catch {
+          /* no Jira or git server set up: no badge */
+        }
+      } while (this.mrAgain);
+      this.changed('jira');
+      this.changed('reviews');
+    })().finally(() => (this.mrReading = undefined));
+    return this.mrReading;
+  }
+
+  /** the merge request of a review that Kurultay opened for an issue: its key and the comments waiting */
+  private mrOfReview(url: string | undefined): MrPending | undefined {
+    if (!url) return undefined;
+    const clean = (u: string) => u.replace(/[#?].*$/, '').replace(/\/+$/, '');
+    return [...this.mrWaiting.values()].find((p) => p.url && clean(p.url) === clean(url));
+  }
+
+  private takeApplied(key: string): MrDiscussion[] {
+    const ds = this.mrApplied.get(key) ?? [];
+    this.mrApplied.delete(key);
+    return ds;
+  }
+
+  /**
+   * Fix with AI: every comment waiting on the issue's merge request goes to its work, with the code each stands on –
+   * into the issue's conversation, to be weighed with the person one by one before anything changes (the work goes on
+   * with them: Manual). Create merge request then updates the same merge request and answers each comment as they
+   * decide. While the conversation is open, they reach it at once.
+   */
+  private async jiraMrFix(key: string) {
+    const [p] = await this.mrWorker().mrPending([key]);
+    if (!p) throw new Error(`${key} has no open ${requestName(activeGit(this.userConfig()).kind)} of Kurultay's – nothing to fix`);
+    const taken = new Set((this.mrApplied.get(key) ?? []).map((d) => d.id));
+    const st = this.issueState().issues[key] as { mrRound?: Array<{ id: string }> } | undefined;
+    for (const a of st?.mrRound ?? []) taken.add(a.id);
+    const ds = p.discussions.filter((d) => !taken.has(d.id));
+    if (!ds.length) throw new Error(p.discussions.length ? `the comments of ${key} are with its work already – answer them in its conversation, then Create merge request` : `no comment waits on the ${requestName(activeGit(this.userConfig()).kind)} of ${key} – nothing to fix`);
+    if (this.jira?.key === key && !this.jira.manual) throw new Error(`${key} is being worked on by itself now – wait for it to finish, then Fix with AI`);
+    const choice = readChoice(key);
+    if (!choice) throw new Error(`${key} was not handed over in the app – Run it first`);
+    this.mrApplied.set(key, [...(this.mrApplied.get(key) ?? []), ...ds]);
+    this.mrWaiting.set(key, p);
+    const live = this.manualRuns.get(key);
+    if (live) live.worker?.nudge();
+    // the work goes on with the person: their decision on each comment comes first
+    else this.jiraRun(key, undefined, { choice: { ...choice, mode: 'manual' } });
+    this.changed('jira');
+    this.changed('reviews');
+    return { key, comments: ds.length, now: !!live, switched: choice.mode !== 'manual' };
+  }
+
+  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string; answers: number; comments: Array<{ id: string; n: number; where: string; text: string; done?: boolean; why?: string }> }> {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
     const { cfg } = activeGit(this.userConfig());
     const tree = new GitRepo(run.manual.root, cfg);
     const head = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-    const st = this.issueState().issues[key] as { mr?: string; branch?: string; words?: string; type?: string } | undefined;
+    const st = this.issueState().issues[key] as { mr?: string; branch?: string; words?: string; type?: string; mrRound?: Array<{ id: string; n?: number; where?: string; text?: string }> } | undefined;
     // what there is to hand on: the files changed (Kurultay commits them itself) and commits the server does not have
     // (commits since this run began – the person's own; else, not knowing it, the ones no server has)
     const start = run.manual.start;
@@ -2906,7 +3030,16 @@ export class DesktopService extends EventEmitter {
     // (the issue as last read; else its conversation's title, "KEY: summary")
     const summary = this.jiraIssues.find((i) => i.key === key)?.summary || this.issueSessionOf(key)?.title.replace(`${key}:`, '').trim() || key;
     const message = commitHeader(summary, st?.words && st.type ? { words: st.words, type: st.type } : undefined);
-    const base = { changes, ahead, files, message };
+    // the comments of the merge request handed to this run (Fix with AI): each answered as the person decides now – what
+    // the agent said of it at the end of the conversation ("Comment n: done / not done – why") is the start
+    const sess = this.sessions.get(run.manual.session);
+    const verdicts = mrVerdicts(sess?.turns.slice(run.manual.fromTurn ?? 0).map((t) => t.answer ?? '').join('\n'));
+    const comments = (st?.mrRound ?? []).map((a) => {
+      const v = a.n ? verdicts.get(a.n) : undefined;
+      return { id: a.id, n: a.n ?? 0, where: a.where ?? 'general', text: a.text ?? '', ...(v ? { done: v.done, ...(v.why ? { why: v.why } : {}) } : {}) };
+    });
+    const answers = comments.length;
+    const base = { changes, ahead, files, message, answers, comments };
     // no branch yet (Manual works on the commit it started from – or In project, on the folder's own branch): the planned
     // name, made when the person says OK
     const src = readChoice(key)?.source;
@@ -2956,6 +3089,8 @@ export class DesktopService extends EventEmitter {
     const trackJira = this.track('jira', () => `Jira ${run.key ?? ''}`.trim(), 'jira');
     const worker = new JiraWorker({
       config: userConfigPath(),
+      // the comments of its merge request the person applied: taken when the work starts, or at once while it works
+      mrComments: { take: (k) => this.takeApplied(k) },
       goals: {
         pending: (k) => this.goals().filter((g) => g.key === k && g.state === 'waiting').map((g) => g.text),
         take: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'waiting' && Object.assign(g, { state: 'in-use', at: new Date().toISOString() }))),
@@ -3207,8 +3342,15 @@ export class DesktopService extends EventEmitter {
     const lastTurn = sess.turns.at(-1);
     const broke = !lastTurn || (lastTurn.result && ['failed', 'stopped'].includes(lastTurn.result.status)) || !lastTurn.result;
     const written = this.reopened.delete(key);
+    // the agent's words of this run (from here on): its answers to the merge request's comments are read from them
+    const fromTurn = first ? 0 : sess.turns.length;
     const text = first ? task : newPart(task) || (!written && !this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
-    if (text && !this.running.has(sess.id)) this.turn(sess, text, 'task');
+    // the comments of the merge request (Fix with AI): weighed with the person first – the agent reads and changes nothing
+    const weigh = text.includes(MR_HEAD);
+    // what the conversation already has (the run goes on after a Stop or a restart): not said again
+    const said = !!text && !first && sess.turns.some((t) => t.text === text);
+    if (said) run.log?.step('info', 'the conversation goes on where it was – what it was told is not sent again', [], { stage: 'agent' });
+    else if (text && !this.running.has(sess.id)) this.turn(sess, text, 'task', weigh ? { weigh: true } : {});
     else if (text) this.send(sess.id, text, 'task');
     this.changed('jira');
     this.changed('issue', key);
@@ -3219,10 +3361,14 @@ export class DesktopService extends EventEmitter {
         const unread = ctx.inbox.unread();
         if (!unread.length) return;
         ctx.inbox.clear();
-        const msg = `[Kurultay] The issue changed while we work – take this into account:\n\n${unread.join('\n\n---\n\n')}`;
-        if (this.running.has(sess.id)) this.send(sess.id, msg, 'task');
-        else this.turn(sess, msg, 'task');
-        run.log?.step('change', 'the change went into the conversation', unread.map((u) => u.split('\n')[0].slice(0, 200)), { stage: 'agent' });
+        // comments of the merge request handed over now (Fix with AI): a message of their own – weighed first
+        const review = unread.filter((u) => u.startsWith(MR_HEAD));
+        const changes = unread.filter((u) => !u.startsWith(MR_HEAD));
+        for (const msg of [...(changes.length ? [`[Kurultay] The issue changed while we work – take this into account:\n\n${changes.join('\n\n---\n\n')}`] : []), ...review]) {
+          if (this.running.has(sess.id)) this.send(sess.id, msg, 'task');
+          else this.turn(sess, msg, 'task', msg.startsWith(MR_HEAD) ? { weigh: true } : {});
+        }
+        run.log?.step('change', review.length && !changes.length ? 'the comments of the merge request went into the conversation' : 'the change went into the conversation', unread.map((u) => u.split('\n')[0].slice(0, 200)), { stage: 'agent' });
       }, 1000);
       look.unref?.();
       const end = () => {
@@ -3240,12 +3386,14 @@ export class DesktopService extends EventEmitter {
       run.manual = {
         session: sess.id,
         root,
+        fromTurn,
         ...(start ? { start } : {}),
-        finish: async (branch?: string, commit: { files?: string[]; message?: string } = {}) => {
+        finish: async (branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[] } = {}) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it, then Create merge request');
           const changedFiles = commit.files ?? (await changedIn(root));
           end();
-          done({ status: 'completed', changedFiles, finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(changedFiles.length ? {} : { noChange: 'nothing was changed in the conversation' }), ...(branch ? { branch } : {}), ...(commit.files ? { onlyFiles: commit.files } : {}), ...(commit.message ? { commitMessage: commit.message } : {}) });
+          const answer = (this.sessions.get(sess.id) ?? sess).turns.slice(fromTurn).map((t) => t.answer?.trim()).filter(Boolean).join('\n\n');
+          done({ status: 'completed', changedFiles, finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(changedFiles.length ? {} : { noChange: 'nothing was changed in the conversation' }), ...(answer ? { answer } : {}), ...(branch ? { branch } : {}), ...(commit.files ? { onlyFiles: commit.files } : {}), ...(commit.message ? { commitMessage: commit.message } : {}), ...(commit.answers ? { mrAnswers: commit.answers } : {}) });
         },
       };
       this.changed('issue', key);

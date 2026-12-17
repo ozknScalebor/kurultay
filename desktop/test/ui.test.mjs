@@ -36,6 +36,8 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
 const MRS = {};
 const mrTalk = { 2: [{ id: 'd1', notes: [{ id: 1, body: 'Bir cümle daha iyi olur.', author: 'ayse', position: { new_path: 'README.md', old_path: 'README.md', new_line: 3 } }, { id: 2, body: 'Ekledim.', author: 'oz' }] }, { id: 'd2', notes: [{ id: 3, body: 'Genel olarak **tamam**.', author: 'ali' }] }] };
 const mrPosts = [];
+/** Kurultay's answers in the threads of a merge request */
+const mrReplies = [];
 /** what the reviewer of the mock does, step by step: one finding on the file the merge request changes, then its closing word */
 /** the review of "Slow one": 'hold' – one finding, then it waits until reviewHeld lets go; 'fail' – it says nothing at all */
 let slowReview = 'hold';
@@ -86,6 +88,9 @@ function agentScript(r) {
   const call = (name, args) => ({ content: '', toolCall: { name, args } });
   const say = (content) => ({ content });
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
+  // the comments of a merge request handed to the work (Fix with AI): weighed first, then what the developer decided
+  if (/# Review comments on the merge request/.test(user)) return say('Comment 1: better – a named constant reads better; I would add it.\nComment 2: not better – this project has no test framework.');
+  if (/Do 1, not 2/.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: `${DONE_CLAMP}export const LIMIT = 10;\n` })][step] ?? say('LIMIT is added.\n\nComment 1: done\nComment 2: not done – no test framework here');
   // a Jira issue, done unattended: ABC-7 implements clamp, ABC-9 adds a line to a log
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   // a Jira issue worked on with the person (Manual): it asks first, then writes; a message of theirs adds a line
@@ -193,7 +198,22 @@ async function fakeServers() {
     // the repositories the token reaches (Run's window)
     if (url.startsWith('/api/v4/projects?')) return json(200, [{ path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href, default_branch: 'main' }, { path_with_namespace: 'team/docs', http_url_to_repo: pathToFileURL(join(tmpdir(), 'k-ui-no-docs.git')).href, default_branch: 'main' }].filter((p) => p.path_with_namespace.includes(new URL(url, 'http://x').searchParams.get('search') ?? '')));
     // the change of a merge request file by file (for the lines a comment stands on); no earlier versions are kept
-    const df = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)\/(diffs|versions)(?:\?.*)?$/.exec(url);
+    // Kurultay's answer in a thread of a merge request
+    const ans = /^\/api\/v4\/projects\/[^/]+\/merge_requests\/(\d+)\/discussions\/([^/?]+)\/notes$/.exec(url);
+    if (ans && req.method === 'POST') {
+      const d = (mrTalk[ans[1]] ?? []).find((x) => x.id === decodeURIComponent(ans[2]));
+      if (!d) return json(404, { message: '404 Not found' });
+      const id = 900 + mrReplies.length;
+      mrReplies.push({ iid: Number(ans[1]), discussion: d.id, body: JSON.parse(raw).body });
+      d.notes.push({ id, body: JSON.parse(raw).body, author: 'oz' });
+      return json(201, { id });
+    }
+    // the open merge request of a branch (a second one of a branch is refused: 409)
+    if (/^\/api\/v4\/projects\/[^/]+\/merge_requests\?/.test(url) && req.method === 'GET') {
+      const b = new URL(url, 'http://x').searchParams.get('source_branch');
+      return json(200, Object.values(MRS).filter((m) => m.branch === b).map(mrView));
+    }
+    const df = /^\/api\/v4\/projects\/[^/]+\/merge_requests\/(\d+)\/(diffs|versions)(?:\?.*)?$/.exec(url);
     if (df) {
       const mr = MRS[df[1]];
       if (!mr) return json(404, { message: '404 Not found' });
@@ -204,7 +224,7 @@ async function fakeServers() {
         return { old_path: /^--- a\/(.+)$/m.exec(part)?.[1] ?? to, new_path: to, diff: at < 0 ? '' : part.slice(at + 1) };
       }));
     }
-    const rv = /^\/api\/v4\/projects\/7\/merge_requests\/(\d+)(\/discussions|\/notes)?(?:\?.*)?$/.exec(url);
+    const rv = /^\/api\/v4\/projects\/[^/]+\/merge_requests\/(\d+)(\/discussions|\/notes)?(?:\?.*)?$/.exec(url);
     if (rv) {
       const mr = MRS[rv[1]];
       if (!mr) return json(404, { message: '404 Not found' });
@@ -221,6 +241,15 @@ async function fakeServers() {
     if (url.includes('/merge_requests')) {
       // the second issue takes a while, so that it can be stopped while it runs
       if (/ABC-9/.test(raw)) await new Promise((r) => setTimeout(r, 3000));
+      const asked = raw ? JSON.parse(raw) : {};
+      if (Object.values(MRS).some((m) => m.branch === asked.source_branch)) return json(409, { message: ['Another open merge request already exists for this source branch'] });
+      // ABC-20's merge request is one of the list (the Review place), its head where GitLab keeps it
+      if (/ABC-20/.test(raw)) {
+        const sha = git(bare, 'rev-parse', asked.source_branch).trim();
+        git(bare, 'update-ref', 'refs/merge-requests/20/head', sha);
+        MRS[20] = { iid: 20, sha, base: git(bare, 'merge-base', 'main', asked.source_branch).trim(), branch: asked.source_branch, title: asked.title };
+        return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/20', iid: 20 });
+      }
       return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${/ABC-9/.test(raw) ? 9 : /ABC-11/.test(raw) ? 11 : 7}`, iid: 7 });
     }
     if (url.includes('/repository/branches/')) return json(200, { name: 'main' });
@@ -2968,6 +2997,134 @@ test('review, Local: a project open here – what is not committed, its findings
   await side.getByRole('tab', { name: 'Git', exact: true }).click();
   await side.locator('.rvfilter').waitFor();
   await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), lp);
+  assert.deepEqual(errors, []);
+});
+
+test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and the Jira row), the comments in Review, Fix with AI – to the issue\'s conversation, weighed first; Create merge request asks the word on each; answered on the merge request; the badge goes', async (t) => {
+  t.after(() => w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-20' })).catch(() => undefined));
+  const issueOf = () => w.evaluate(async () => (await window.kurultay.call('jira.issue', { key: 'ABC-20' })).value);
+  const convOf = () => w.evaluate(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-20' })).value; return d.session ? (await window.kurultay.call('sessions.get', { id: d.session })).value : undefined; });
+  /** waits in the test (a predicate of the page that returns a promise would be true at once) */
+  const poll = async (fn, ms, what) => {
+    const t0 = Date.now();
+    for (;;) {
+      if (await fn()) return;
+      if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}: ${JSON.stringify((await issueOf()).row)}`);
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+  fake.issues.push({ key: 'ABC-20', fields: { summary: 'Limit constant', description: 'Clamp with a limit.', status: { name: 'To Do' }, updated: '2026-12-17', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  // Kurultay does it by itself and opens the merge request
+  const started = await w.evaluate((repoUrl) => window.kurultay.call('jira.run', { key: 'ABC-20', source: { kind: 'git', repo: repoUrl, target: 'main' }, mode: 'auto' }), pathToFileURL(bare).href);
+  assert.ok(!started.error, JSON.stringify(started));
+  await poll(async () => (await issueOf()).row.state === 'mr', 120_000, 'the merge request');
+  assert.ok(MRS[20], `its merge request: ${JSON.stringify((await issueOf()).row)}`);
+  // a reviewer comments on a line, and on the whole
+  mrTalk[20] = [
+    { id: 'r1', notes: [{ id: 501, body: 'Put the limit in a named constant.', author: 'ayse', position: { new_path: 'src/mathutil.js', old_path: 'src/mathutil.js', new_line: 3 } }] },
+    { id: 'r2', notes: [{ id: 502, body: 'Add a unit test too.', author: 'ali' }] },
+  ];
+  // the Jira list read again: the issue's row says how many comments are not answered
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await poll(async () => (await w.evaluate(async () => (await window.kurultay.call('jira.list', {})).value.issues.find((r) => r.key === 'ABC-20')?.comments)) === 2, 30_000, 'the comments counted');
+  const row = w.locator('.table .tr', { hasText: 'ABC-20' });
+  await row.locator('[data-comments="2"]').waitFor({ timeout: 30_000 });
+  assert.match(await row.locator('[data-comments]').getAttribute('title'), /2 comments on its merge request not answered – Fix with AI in Review/);
+  // Review: the merge request with the badge and its issue (the list read anew – a new merge request is on it)
+  await w.evaluate(() => window.kurultay.call('reviews.list', { refresh: true }));
+  await go('#/review');
+  const item = w.locator('a.item', { hasText: '!20' });
+  await item.waitFor({ timeout: 30_000 }).catch(async (e) => {
+    e.message += `\n${JSON.stringify((await w.evaluate(() => window.kurultay.call('reviews.list', {}))))}\n${(await w.locator("body").textContent()).slice(0, 1500)}`;
+    throw e;
+  });
+  await item.locator('[data-comments="2"]').waitFor({ timeout: 30_000 });
+  assert.match(await item.textContent(), /ABC-20/);
+  assert.match(await item.locator('[data-comments]').getAttribute('title'), /2 comments not answered – Kurultay's work for ABC-20: Fix with AI hands them to it/);
+  await shot('40-review-badge');
+  // clicked: its comments, each marked not answered; Fix with AI with how many
+  await item.click();
+  const talk = w.locator('section[aria-label="Comments on the merge request"]');
+  await talk.waitFor({ timeout: 30_000 });
+  await talk.locator('[data-jira-of="ABC-20"]').waitFor();
+  assert.match(await talk.locator('[data-jira-of]').textContent(), /Kurultay's work for ABC-20 – 2 comments not answered yet\./);
+  assert.equal(await talk.locator('[data-discussion="r1"] [data-waiting]').count(), 1);
+  assert.equal(await talk.locator('[data-discussion="r2"] [data-waiting]').count(), 1);
+  assert.match(await talk.locator('[data-discussion="r1"]').textContent(), /Put the limit in a named constant\./);
+  const fixBtn = talk.locator('[data-fix-ai]');
+  assert.equal((await fixBtn.textContent()).trim(), 'Fix with AI (2)');
+  assert.match(await fixBtn.getAttribute('title'), /the agent weighs each with you – is it a better solution\? – and does what you decide/);
+  assert.equal(await talk.getByRole('button', { name: 'Apply', exact: true }).count(), 0, 'no Apply of one comment');
+  await shot('41-review-fix-with-ai');
+  // Fix with AI: the issue's page, its conversation – every comment with its code, weighed first
+  await fixBtn.click();
+  await w.waitForFunction(() => location.hash === '#/jira/ABC-20', undefined, { timeout: 30_000 });
+  await w.locator('.toast', { hasText: /2 comments sent to ABC-20 – the agent weighs them with you first \(the work goes on with you: Manual\)/ }).waitFor({ timeout: 10_000 });
+  await poll(async () => { const s = await convOf(); return s && !s.running && s.turns.some((x) => /# Review comments on the merge request/.test(x.text) && x.result); }, 60_000, 'the comments weighed');
+  const conv = w.locator('main');
+  await conv.getByText('Review comments on the merge request', { exact: false }).first().waitFor({ timeout: 30_000 });
+  const sent = (await convOf()).turns.find((x) => /# Review comments/.test(x.text));
+  assert.equal(sent.weigh, true);
+  assert.match(sent.text, /## Comment 1 on src\/mathutil\.js line 3[\s\S]*» 3 \|[\s\S]*Ayşe: Put the limit in a named constant\./);
+  assert.match(sent.text, /## Comment 2 on the merge request\n\nAli: Add a unit test too\./);
+  await conv.getByText('Comment 2: not better – this project has no test framework.').waitFor({ timeout: 30_000 });
+  await shot('42-issue-weighed');
+  // meanwhile Review says they are with the work (not handed over twice)
+  await go('#/review');
+  await w.locator('a.item', { hasText: '!20' }).click();
+  const withWork = w.locator('section[aria-label="Comments on the merge request"] a[data-in-work]');
+  await withWork.waitFor({ timeout: 30_000 });
+  assert.equal((await withWork.textContent()).trim(), "With ABC-20's work (2)");
+  assert.equal(await w.locator('[data-fix-ai]').count(), 0);
+  assert.equal(await w.locator('[data-discussion] .chip[data-in-work]').count(), 2);
+  await withWork.click();
+  await w.waitForFunction(() => location.hash === '#/jira/ABC-20', undefined, { timeout: 10_000 });
+  await w.getByLabel('Message').waitFor({ timeout: 30_000 });
+  // the developer decides in the conversation
+  await w.getByLabel('Message').fill('Do 1, not 2: there is no test framework here.');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await poll(async () => { const s = await convOf(); return s && !s.running && /Comment 2: not done/.test(s.turns.at(-1).answer ?? ''); }, 60_000, 'the work decided');
+  await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 20_000 });
+  // Create merge request: first the word on each comment – as the agent said it, to change
+  await w.locator('[data-finish]').click();
+  const words = w.getByRole('alertdialog', { name: 'The comments of the merge request – ABC-20' });
+  await words.waitFor();
+  assert.match(await words.textContent(), /Done: it is answered with the commit\. Not done: your reason is written on it – left empty, nothing is written and it stays unanswered\./);
+  const one = words.locator('[data-comment="r1"]');
+  const two = words.locator('[data-comment="r2"]');
+  assert.match(await one.textContent(), /1\.src\/mathutil\.js:3 – Put the limit in a named constant\./);
+  assert.equal(await one.getByLabel('Comment 1 done').isChecked(), true);
+  assert.equal(await one.getByLabel('Why comment 1 was not done').isDisabled(), true, 'done: no reason to write');
+  assert.equal(await two.getByLabel('Comment 2 done').isChecked(), false);
+  assert.equal(await two.getByLabel('Why comment 2 was not done').inputValue(), 'no test framework here');
+  await two.getByLabel('Why comment 2 was not done').fill('no test framework in this project yet – it is planned');
+  await shot('43-finish-comments');
+  await words.getByRole('button', { name: 'Next' }).click();
+  // then the commit, as always
+  const fin = w.getByRole('alertdialog', { name: 'Create the merge request of ABC-20' });
+  await fin.waitFor();
+  await fin.getByRole('button', { name: 'Create merge request' }).click();
+  await poll(async () => { const d = await issueOf(); return d.row.state === 'mr' && !d.running; }, 120_000, 'handed on');
+  for (let i = 0; i < 100 && mrReplies.filter((r) => r.iid === 20).length < 2; i++) await w.waitForTimeout(100);
+  const sha = git(bare, 'rev-parse', '--short=8', MRS[20].branch).trim();
+  assert.deepEqual(mrReplies.filter((r) => r.iid === 20).map((r) => [r.discussion, r.body]), [
+    ['r1', `Done in ${sha}: \`src/mathutil.js\`.\n\n— Kurultay`],
+    ['r2', 'Not changed: no test framework in this project yet – it is planned\n\n— Kurultay'],
+  ]);
+  assert.match(git(bare, 'show', `${MRS[20].branch}:src/mathutil.js`), /export const LIMIT = 10;/, 'the same branch – its merge request updated');
+  // answered: the badge goes – on the Jira row and in Review
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await poll(async () => (await w.evaluate(async () => (await window.kurultay.call('jira.list', {})).value.issues.find((r) => r.key === 'ABC-20')?.comments)) === undefined, 30_000, 'the badge gone');
+  await w.waitForFunction(() => { const a = [...document.querySelectorAll('.table .tr')].find((x) => /ABC-20/.test(x.textContent)); return a && !a.querySelector('[data-comments]'); }, undefined, { timeout: 30_000 });
+  await go('#/review');
+  await w.locator('a.item', { hasText: '!20' }).waitFor({ timeout: 30_000 });
+  await w.waitForFunction(() => { const a = [...document.querySelectorAll('a.item')].find((x) => /!20/.test(x.textContent)); return a && !a.querySelector('[data-comments]'); }, undefined, { timeout: 30_000 });
+  await w.locator('a.item', { hasText: '!20' }).click();
+  await w.locator('section[aria-label="Comments on the merge request"] [data-jira-of="ABC-20"]', { hasText: 'every comment is answered' }).waitFor({ timeout: 30_000 });
+  assert.equal(await w.locator('[data-fix-ai]').count(), 0, 'nothing to fix');
   assert.deepEqual(errors, []);
 });
 
