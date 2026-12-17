@@ -1,0 +1,63 @@
+{
+  "id": "F3-model-hangs",
+  "group": "fixtures",
+  "title": "The main model stops answering in the middle of the work",
+  "agent": "opencode",
+  "expect": {
+    "failover": true,
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-17T07:10:36.470Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-17T07-10-36-1",
+      "text": "median adında, sayıların ortancasını dönen bir fonksiyon ekle ve test.js'e testini yaz",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 8,
+            "removed": 1
+          },
+          {
+            "path": "test.js",
+            "added": 4,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/k_t_phane_projesi-938c890fe4/sessions/desktop-2026-12-17T07-10-36-ce0480-2026-12-17T07-10-36-1/changes.diff",
+        "tokens": 62286,
+        "requests": 9
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "seconds": 236.049
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 3,
+      "what": "the main model hangs after 2 of its requests (fault proxy)"
+    },
+    {
+      "at": 222052,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 232056,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi",
+  "seconds": 236.058
+}

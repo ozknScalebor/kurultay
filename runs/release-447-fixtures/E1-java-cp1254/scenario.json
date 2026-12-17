@@ -1,0 +1,68 @@
+{
+  "id": "E1-java-cp1254",
+  "group": "fixtures",
+  "title": "A fix in a Java file saved in Windows-1254 (Turkish) with CRLF: the encoding and the line ends stay",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "Fatura\\.java"
+      ]
+    },
+    "verified": true
+  },
+  "platform": "linux",
+  "started": "2026-12-17T07:14:32.528Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-17T07-14-32-1",
+      "text": "Faturada KDV dahil tutar çok düşük çıkıyor: net 1000 TL ve %20 KDV için 1200 TL olmalı ama 1020 TL çıkıyor. Düzelt, bunu yakalayan bir test ekle ve testleri çalıştır.",
+      "model": "glm-5.3-flash",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/fatura/Fatura.java",
+            "added": 1,
+            "removed": 1
+          },
+          {
+            "path": "test/fatura/FaturaTest.java",
+            "added": 2,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/java-cp1254-80445d66e5/sessions/desktop-2026-12-17T07-14-32-0698b4-2026-12-17T07-14-32-1/changes.diff",
+        "tokens": 65082,
+        "requests": 8
+      },
+      "hasAnswer": true,
+      "events": 16,
+      "seconds": 54.012
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6007,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 36012,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 46015,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-cp1254/java-cp1254",
+  "verify": {
+    "passed": true,
+    "tail": "ok   1000 TL + %20 KDV = 1200 TL: 120000\nok   50 TL'nin KDV'si 10 TL: 1000\nok   19,90 TL + %10 = 21,89 TL: 2189\nok   the Turkish text of aciklama() is intact: Ödenecek tutar (KDV dahil) - ışık, şeker, çay, gıda\nhidden tests passed\nok   src/fatura/Fatura.java: Windows-1254, CRLF, the Turkish comments intact\n",
+    "seconds": 1
+  },
+  "seconds": 55.294
+}
