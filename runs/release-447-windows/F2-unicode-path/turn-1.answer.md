@@ -1,0 +1,1 @@
+Düzeltildi (stats.js:6-8): boş dizide artık 0 dönüyor, testler geçiyor.

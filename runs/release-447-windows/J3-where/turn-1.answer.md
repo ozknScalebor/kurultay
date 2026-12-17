@@ -1,0 +1,1 @@
+Sayfa sayısı **`DefaultSAMBoxLoader`** sınıfında okunuyor: `pdfsam-service\src\main\java\org\pdfsam\service\pdf\DefaultSAMBoxLoader.java:43` satırında `descriptor.pages(document.getNumberOfPages())` çağrısıyla `PdfDocumentDescriptor`'a yazılıyor; seçim tablosu bu descriptor üzerinden sayfa sayısını görüntülüyor.
