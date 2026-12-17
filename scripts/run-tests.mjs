@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Test runner (Node ≥ 20, no dependencies).
- *   node scripts/run-tests.mjs [unit|integration|cli|package|agents|jira|all ...] [--coverage] [--reporter=spec|tap|dot] [--min-lines=N --min-branches=N --min-functions=N]
+ *   node scripts/run-tests.mjs [unit|integration|cli|package|agents|jira|app|all ...] [--coverage] [--reporter=spec|tap|dot] [--min-lines=N --min-branches=N --min-functions=N]
  * Coverage thresholds need Node ≥ 22.8; on older Node they are ignored with a warning.
  */
 import { spawnSync } from 'node:child_process';
@@ -19,6 +19,7 @@ let suites = args.filter((a) => !a.startsWith('--'));
 if (!suites.length || suites.includes('all')) suites = ['unit', 'integration', 'cli'];
 // 'agents' (the bundled agents' contract tests) runs on its own: it needs scripts/fetch-agents.mjs first
 // 'jira' (a Jira issue start to merge request, test/jira) runs on its own too: the jira_test workflow
+// 'app' (every path of the app as a scenario, test/app): the app_scenarios workflow
 
 function find(dir) {
   if (!existsSync(dir)) return [];

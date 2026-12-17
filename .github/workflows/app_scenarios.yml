@@ -1,0 +1,34 @@
+# app_scenarios: every path of Kurultay as a scenario (test/app) – the Git panel, every call of the desktop window,
+# and the branches the other suites do not reach, area by area. Each one checks what the user gets, not only that
+# the code ran. Linux and Windows, on every push to main and by hand (Run workflow).
+name: app_scenarios
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-scenarios-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  app:
+    name: App scenarios (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/run-tests.mjs app

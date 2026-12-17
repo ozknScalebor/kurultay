@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **app_scenarios.** A new suite and workflow (*app_scenarios*, Linux and Windows) that takes every path of the app as a scenario, area by area, from the branches no other test reaches (`scripts/branch-gaps.mjs` lists them). First: the Git panel – a repository git cannot read, a merge, rebase, cherry-pick or revert left in the middle, a file changed twice (binary once either part is), the Changes window of a repository with no commit and of every kind of new file, Discard in every case (the folders it empties, a conflicted file, while a session works in the folder), Pull that git cannot finish, Push and force push against a server that moved, Branch ▾.
+- **A pull that would overwrite your change says why.** "could not pull" now gives git's whole short message ("Your local changes to the following files would be overwritten by merge: a.txt Please commit your changes or stash them before you merge.") – before only its last lines, without the reason.
+
 ## v0.5.19
 
 - **Work tree or In project.** Run's window has, for Local, **Work tree** (as before: a copy of the repository of its own beside your folder, which stays as it is) or **In project** – the work is done in your folder itself, so the project your IDE has open sees it as it is done, to build and try at once. Each says what it means when hovered. In project: Auto makes the issue's branch in the folder from its branch; Manual stays on the folder's branch and makes the branch at Create merge request. Your changes that were there before are not committed with the work (Create merge request lists them, to leave out). One issue at a time in a folder, and not while a session works in it; a work tree beside it may run.

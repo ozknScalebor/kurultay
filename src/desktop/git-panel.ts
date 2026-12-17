@@ -57,7 +57,14 @@ export type GitStatus =
 
 export type NetResult = { ok: true; text: string } | { ok: false; error: string; auth?: 'https' | 'ssh'; host?: string; user?: string; hostKey?: boolean };
 
-const short = (text: string) => text.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 400);
+/**
+ * git's message in one line: its lines trimmed, without its hints and a bare "Aborting"; a short message whole (a pull
+ * that would overwrite a change said only "a.txt Please commit…", not why), a long one by its last lines
+ */
+const short = (text: string) => {
+  const lines = text.split('\n').map((l) => l.trim().replace(/^(error|fatal): /, '')).filter((l) => l && !/^hint:/.test(l) && l !== 'Aborting');
+  return (lines.length <= 4 ? lines : lines.slice(-3)).join(' ').slice(0, 400);
+};
 
 async function must(root: string, args: string[], what: string): Promise<string> {
   const r = await git(root, args, process.env, 60_000);
