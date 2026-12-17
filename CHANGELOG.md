@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.14
+
+- The release of v0.5.13: works share models, Clean after Stop on Windows, update parts of 99 MB (see v0.5.11 – v0.5.13).
+
 ## v0.5.13
 
 - **Works share models; the Jira work no longer comes first.** A project session, a review and the Jira work – Auto or Manual – can run with the same agent on the same model at the same time; none waits for another, and a session no longer moves off the model the Jira work runs on. The model lists still show which works a model runs for, as information, and every model can be chosen. With a single model, you can work in a project while a Jira issue is done.
