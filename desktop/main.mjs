@@ -1,7 +1,7 @@
 // Kurultay desktop: the Electron main process. It runs Kurultay itself (core/, a copy of the built
 // package) and shows the window (renderer/). The window asks through the preload bridge; nothing
 // in the window can reach Node, the file system or the network on its own.
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, screen, shell, utilityProcess } from 'electron';
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -235,11 +235,14 @@ async function start() {
     win?.setTitleBarOverlay?.(overlay(t));
     return true;
   });
+  // the smallest window the layout holds (the rail, the middle, the right bar side by side) – never more than the screen
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  const MIN = { w: Math.min(1100, area.width), h: Math.min(680, area.height) };
   win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 1000,
-    minHeight: 640,
+    width: Math.max(MIN.w, Math.min(1440, area.width)),
+    height: Math.max(MIN.h, Math.min(900, area.height)),
+    minWidth: MIN.w,
+    minHeight: MIN.h,
     title: 'Kurultay',
     backgroundColor: BG[theme(info.theme)],
     titleBarStyle: 'hidden',
@@ -256,6 +259,10 @@ async function start() {
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(pathToFileURL(join(here, 'renderer')).href)) e.preventDefault();
   });
+  // the window keeps its smallest size also where the system lets a window without a frame be dragged smaller
+  win.setMinimumSize(MIN.w, MIN.h);
+  win.on('will-resize', (e, b) => { if (b.width < MIN.w || b.height < MIN.h) e.preventDefault(); });
+  globalThis.__kurultayMinSize = MIN;
   win.once('ready-to-show', () => win.show());
   await win.loadFile(join(here, 'renderer', 'index.html'));
   service.resumeWatch();

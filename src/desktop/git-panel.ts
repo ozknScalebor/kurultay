@@ -1,5 +1,5 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, rmdirSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
 
 /**
@@ -174,6 +174,47 @@ export async function gitStage(root: string, paths: string[], on: boolean): Prom
       await must(root, empty ? ['rm', '--cached', '-r', '-q', '--', ...part] : ['restore', '--staged', '--', ...part], 'could not unstage');
     }
   }
+}
+
+/**
+ * Discard the changes of the given files – staged or not: each is put back as it is in the last commit, and one the
+ * last commit does not have (new, or the new name of a renamed file) is removed from the index and the disk. A
+ * renamed file gets its old name back. Only these files: the others stay as they are.
+ */
+export async function gitDiscard(root: string, paths: string[]): Promise<{ restored: string[]; removed: string[] }> {
+  if (!paths.length) throw new Error('no file given');
+  const st = await gitStatus(root);
+  if (!st.repo) throw new Error('not a git repository');
+  const files = paths.map((p) => {
+    const f = st.files.find((x) => x.path === p);
+    if (!f) throw new Error(`${p} has no change to discard`);
+    if (f.conflict) throw new Error(`${p} has a merge conflict – resolve it first`);
+    return f;
+  });
+  const hasHead = (await git(root, ['rev-parse', '--verify', '-q', 'HEAD'])).code === 0;
+  const inHead = async (p: string) => hasHead && (await git(root, ['cat-file', '-e', `HEAD:${p}`])).code === 0;
+  const restore: string[] = [];
+  const remove: string[] = [];
+  for (const f of files) {
+    if (f.from) restore.push(f.from);
+    if (await inHead(f.path)) restore.push(f.path);
+    else remove.push(f.path);
+  }
+  for (let i = 0; i < restore.length; i += 200) await must(root, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...restore.slice(i, i + 200)], 'could not discard the changes');
+  for (let i = 0; i < remove.length; i += 200) {
+    const part = remove.slice(i, i + 200);
+    // in the index (staged new files): out of it; then off the disk
+    const known = (await git(root, ['ls-files', '--', ...part])).stdout.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (known.length) await must(root, ['rm', '--cached', '-r', '-q', '-f', '--', ...known], 'could not discard the new files');
+    for (const p of part) {
+      rmSync(join(root, p), { recursive: true, force: true });
+      // a folder it leaves empty goes too (git does not keep empty folders)
+      for (let d = dirname(p); d && d !== '.'; d = dirname(d)) {
+        try { rmdirSync(join(root, d)); } catch { break; }
+      }
+    }
+  }
+  return { restored: restore, removed: remove };
 }
 
 /** Commit what is staged. */

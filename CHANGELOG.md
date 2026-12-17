@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Notes on a review.** The review screen – Git and Local – has a note box under the middle, as a Jira issue has: what to look at, what to leave alone. A review is given its notes when it starts; a note added while it runs reaches the agent when its turn ends, and it reviews again with it (its new closing word is the summary). The notes stay for the next reviews; each can be deleted.
+- **No Notes screen.** The notes of a Jira issue are added and deleted on its own screen; the separate Notes place in the rail is gone.
+- **Discard the checked files.** The Git panel has Discard beside Stage all: only the checked files go back to the last commit (a new file is deleted, a renamed one gets its old name back), asked first; with no file checked it cannot be pressed.
+- **The diff window stays under the window's buttons.** Made large, it went under the system's minimise/maximise/close buttons, and A−, A+ and Close missed clicks; a dialog now always stays below them, and no drag area under a dialog takes its clicks. A toast no longer catches clicks either.
+- **The Models key does not flicker.** With the models' list open while models work, the key under the pointer flickered at every refresh; the rail is now updated in place.
+- **Only "primary" beside a model.** The other models are not marked "backup" any more.
+- **The right bar runs to the bottom; the branch box spans it.** The Git card reaches the bottom of the window, the branch is one box across it with nothing written beside it (where it stands against its server is in its tooltip), and "Changes" does not wrap.
+- **A smallest window size.** The window does not get smaller than its layout holds (1100 × 680, or the screen when it is smaller), also where a frameless window could be dragged smaller.
+
 ## v0.5.15
 
 - **A model coming back from a pause is not missed.** When a model's pause ended just between two looks at the clock, a waiting request got a 503 instead of going to it.

@@ -56,6 +56,8 @@ const asAgent = (reply) => {
   if (tc.name === 'finish') return { ...rest, content: tc.args.summary };
   return { ...rest, content: '', toolCall: { ...tc, name: `kurultay_${tc.name}` } };
 };
+/** what each review agent was asked first (the task, with the person's notes) */
+const reviewBriefs = [];
 const reviewScript = (task, step) =>
   /Title: Slow one/.test(task)
     ? slowReview === 'fail'
@@ -349,6 +351,7 @@ before(async () => {
       // Kurultay asks a reviewer that said nothing once more: the reviewers of these tests stay silent then too
       const nudged = /^\[Kurultay\] Your turn ended without a review/.test(brief);
       const task = nudged ? String(r.messages.find((m) => m.role === 'user' && /You review/.test(String(m.content ?? '')))?.content ?? '') : brief;
+      if (/You review/.test(task) && !nudged && step === 0) reviewBriefs.push(brief);
       if (/You review a change in a project/.test(task)) return asAgent(nudged ? { content: '' } : localScript(step));
       if (/You review a merge request/.test(task)) return asAgent(nudged ? { content: '' } : reviewScript(brief, step));
       return agentScript(r);
@@ -479,7 +482,7 @@ test('settings: models, save, quick test, full probe', async () => {
   await w.getByRole('button', { name: /Quick test/ }).click();
   await w.locator('[data-model="mock-coder-strong"]').waitFor({ timeout: 60_000 });
   assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
-  assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /backup.*yes.*text/);
+  assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /^mock-coder-weak\W*yes.*text/, 'no role beside a backup model – only primary is said');
   // the sidebar: the model's role, and how much of its measured speed it gives now
   // closed, Models keeps one light per model; opened, each model with its role and usage bar – no token counts
   await w.waitForFunction(() => document.querySelectorAll('.side .status .minfo .mdots i[data-ok="yes"]').length === 2);
@@ -971,6 +974,37 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   const r2 = await dvw.boundingBox();
   assert.ok(Math.abs(r2.width - r1.width) <= 1 && Math.abs(r2.height - r1.height) <= 1, `${JSON.stringify(r1)} → ${JSON.stringify(r2)}`);
   assert.equal(await lineSize(), '14px');
+  // made as large as it goes (its corner far out): it stays under the system's buttons at the top – they stand over
+  // everything, and what was under them (A−, A+, Close) could not be clicked – and no drag area of the app under it
+  // takes the clicks of its buttons
+  const tbh = await w.evaluate(() => { const p = document.createElement('div'); p.style.height = 'var(--tbh)'; document.body.append(p); const v = p.getBoundingClientRect().height; p.remove(); return v; });
+  const env = await w.evaluate(() => ({ h: window.innerHeight, overlay: !!window.navigator.windowControlsOverlay?.visible }));
+  const big = await dvw.boundingBox();
+  await w.mouse.move(big.x + big.width - 4, big.y + big.height - 4);
+  await w.mouse.down();
+  await w.mouse.move(big.x + big.width + 2000, big.y + big.height + 2000, { steps: 6 });
+  await w.mouse.up();
+  const huge = await dvw.boundingBox();
+  assert.ok(huge.height > big.height + 20, `larger: ${JSON.stringify(big)} → ${JSON.stringify(huge)}`);
+  assert.ok(huge.y >= tbh - 0.5, `under the buttons (${tbh} px, overlay ${env.overlay}): ${JSON.stringify(huge)}`);
+  assert.ok(huge.y + huge.height <= env.h + 0.5, 'in the window');
+  assert.equal(await w.locator('.modal-back').evaluate((e) => window.getComputedStyle(e).webkitAppRegion ?? window.getComputedStyle(e).getPropertyValue('-webkit-app-region')), 'no-drag');
+  // its buttons take a click where they are drawn (the pointer, not a click by script)
+  for (const name of ['Larger text', 'Smaller text']) {
+    const b = await dvw.getByRole('button', { name }).boundingBox();
+    assert.ok(b.y >= tbh, `${name} under the buttons`);
+    const before = await lineSize();
+    await w.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    assert.notEqual(await lineSize(), before, `${name} took the click`);
+  }
+  // opened again (the size kept is the large one): under the buttons too
+  const closeAt = await dvw.getByRole('button', { name: 'Close' }).boundingBox();
+  await w.mouse.click(closeAt.x + closeAt.width / 2, closeAt.y + closeAt.height / 2);
+  assert.equal(await w.getByRole('dialog').count(), 0, 'Close took the click');
+  for (let i = 0; i < 50 && !(uiOf().diffBox?.h > big.height + 20); i++) await w.waitForTimeout(100);
+  await w.locator('.turns').getByRole('button', { name: 'View diff' }).click();
+  const again = await dvw.boundingBox();
+  assert.ok(again.y >= tbh - 0.5 && again.y + again.height <= env.h + 0.5, `the kept large size fits under the buttons: ${JSON.stringify(again)}`);
   // what the next start reads
   for (let i = 0; i < 50 && uiOf().diffText !== 14; i++) await w.waitForTimeout(100);
   const info = (await w.evaluate(() => window.kurultay.call('app.info'))).value;
@@ -1226,7 +1260,9 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await side.getByRole('tab', { name: 'Git' }).click();
   const gp = side.locator('[data-git]');
   await gp.locator('.gbranch', { hasText: 'main' }).first().waitFor();
-  assert.match(await gp.locator('.gbranch').first().textContent(), /main▾↑0 ↓0 origin\/main/);
+  assert.match(await gp.locator('.gbranch').first().textContent(), /^main▾$/, 'only the branch – nothing written beside it');
+  assert.equal(await gp.locator('.gbranchbtn').getAttribute('data-against'), '↑0 ↓0 origin/main');
+  assert.match(await gp.locator('.gbranchbtn').getAttribute('title'), /^main · ↑0 ↓0 origin\/main \(as last fetched\)/);
   // the top: the branch's button only – Pull, Push and New branch are in its menu and under Commit
   assert.deepEqual(await gp.locator('section').first().locator('button').allTextContents(), ['main▾']);
   await gp.getByText('nothing to commit – the work tree is clean').waitFor();
@@ -1263,6 +1299,23 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: 'Open the changes in a window' }).click();
   await w.getByRole('dialog', { name: /^Changes/ }).locator('.dvfile[data-file="NOTES.md"] .dvl.add', { hasText: 'notes' }).waitFor();
   await w.getByRole('dialog', { name: /^Changes/ }).press('Escape');
+  // Discard beside Stage all: the checked files only – none checked, it cannot be pressed
+  const discardBtn = gp.getByRole('button', { name: /^Discard/ });
+  assert.equal(await discardBtn.isDisabled(), true, 'nothing checked: no discard');
+  writeFileSync(join(gproj, 'scratch.txt'), 'thrown away\n');
+  await gp.getByLabel('Stage scratch.txt').waitFor();
+  await gp.getByLabel('Stage scratch.txt').check();
+  await w.waitForFunction(() => !document.querySelector('[data-git] button[aria-label^="Discard 1 checked"]')?.disabled);
+  await gp.getByRole('button', { name: 'Discard 1 checked file' }).click();
+  const sureDiscard = w.getByRole('alertdialog', { name: 'Discard the changes of 1 file?' });
+  await sureDiscard.waitFor();
+  assert.match(await sureDiscard.textContent(), /Only the checked files.*scratch\.txt.*1 new file the last commit does not have is deleted\./s);
+  await sureDiscard.getByRole('button', { name: 'Discard' }).click();
+  await gp.getByLabel('Stage scratch.txt').waitFor({ state: 'detached' });
+  assert.equal(existsSync(join(gproj, 'scratch.txt')), false, 'the new file is gone');
+  assert.equal(await gp.getByLabel('Stage src/app.js').count(), 1, 'the unchecked files stay changed');
+  assert.match(readFileSync(join(gproj, 'src/app.js'), 'utf8'), /./);
+  assert.equal(await discardBtn.isDisabled(), true);
   await gp.getByLabel('Stage NOTES.md').check();
   await w.waitForFunction(() => document.querySelector('[data-git] .btn.primary')?.textContent === 'Commit 1 file');
   assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'NOTES.md');
@@ -1284,6 +1337,29 @@ test('the Git panel beside a session: the branch against its server, stage, a me
     assert.deepEqual(r, { scroll: 0, out: [], cut: [] }, `the Git panel ${when}`);
   };
   await insidePanel('as it opens');
+  // the card runs down to the bottom of the window; the branch is one box across it, nothing beside it
+  const lay = await w.evaluate(() => {
+    const a = document.querySelector('aside.details');
+    const c = a.querySelector('.scard');
+    const b = a.querySelector('.gbranchbtn');
+    const [ar, cr, br] = [a, c, b].map((e) => e.getBoundingClientRect());
+    const pad = parseFloat(window.getComputedStyle(c).paddingLeft) + parseFloat(window.getComputedStyle(c).paddingRight);
+    return { toBottom: Math.round(ar.bottom - cr.bottom), padBottom: parseFloat(window.getComputedStyle(a).paddingBottom), wide: Math.round(br.width), inner: Math.round(cr.width - pad - 2) };
+  });
+  assert.ok(lay.toBottom <= lay.padBottom + 1, `the card down to the bottom: ${JSON.stringify(lay)}`);
+  assert.ok(Math.abs(lay.wide - lay.inner) <= 2, `the branch box across the card: ${JSON.stringify(lay)}`);
+  // the window does not get smaller than its layout holds
+  const min = await app.evaluate(({ BrowserWindow }) => {
+    const bw = BrowserWindow.getAllWindows()[0];
+    const before = bw.getSize();
+    bw.setSize(600, 400);
+    const small = bw.getSize();
+    bw.setSize(before[0], before[1]);
+    return { min: bw.getMinimumSize(), small, want: globalThis.__kurultayMinSize };
+  });
+  assert.deepEqual(min.min, [min.want.w, min.want.h]);
+  assert.ok(min.small[0] >= min.want.w && min.small[1] >= min.want.h, `not smaller than ${JSON.stringify(min.want)}: ${min.small}`);
+  await w.waitForTimeout(200);
   // the changed files in a pane of their own, in a smaller type
   const pane = gp.getByRole('group', { name: 'Changed files' });
   assert.equal(await pane.locator('.gfile').count(), 2);
@@ -1305,7 +1381,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   assert.equal(await gp.getByLabel('Commit text', { exact: true }).inputValue(), '', 'the message box is empty again');
   assert.ok(await gp.getByLabel('Commit text', { exact: true }).evaluate((t) => parseFloat(window.getComputedStyle(t).borderTopLeftRadius) >= 8 && window.getComputedStyle(t).borderTopWidth === '0px'), 'the commit text box is the rounded field of the app');
   await gp.locator('.gcommit', { hasText: 'docs: add the notes' }).waitFor();
-  assert.match(await gp.locator('.gbranch').first().textContent(), /↑1 ↓0 origin\/main/);
+  assert.equal(await gp.locator('.gbranchbtn').getAttribute('data-against'), '↑1 ↓0 origin/main');
   // Push to a server that asks for a sign-in: the panel asks (in memory only), a wrong password again, then the server has it
   const { gitHttpServer } = await import(pathToFileURL(join(repo, 'dist', 'test', 'git-http-server.js')).href);
   const srv = await gitHttpServer(dirname(server), 'dev', 's3cret');
@@ -1366,7 +1442,8 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('status').filter({ hasText: 'on the new branch feature/ui-new – it is only here until you push it' }).waitFor();
   assert.equal(await nb.count(), 0, 'the box closes');
   assert.equal(git(gproj, 'branch', '--show-current').trim(), 'feature/ui-new');
-  assert.match(await gp.locator('.gbranch').first().textContent(), /feature\/ui-new▾\s*no upstream/);
+  assert.match(await gp.locator('.gbranch').first().textContent(), /^feature\/ui-new▾$/);
+  assert.equal(await gp.locator('.gbranchbtn').getAttribute('data-against'), 'no upstream');
   assert.equal(await gp.getByRole('button', { name: 'Branch: feature/ui-new' }).count(), 1, 'the branch button follows at once');
   // on a branch of its own: committed at once, and told which push puts it on the server
   writeFileSync(join(gproj, 'NEW.md'), 'new\n');
@@ -1379,7 +1456,7 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
   await gp.getByRole('status').filter({ hasText: 'pushed feature/ui-new to origin/feature/ui-new with git push -u origin feature/ui-new (it was not on the server) – its upstream from now on' }).waitFor();
   assert.equal(git(server, 'log', '-1', '--format=%s', 'feature/ui-new').trim(), 'docs: new');
-  assert.match(await gp.locator('.gbranch').first().textContent(), /↑0 ↓0 origin\/feature\/ui-new/);
+  assert.equal(await gp.locator('.gbranchbtn').getAttribute('data-against'), '↑0 ↓0 origin/feature/ui-new');
   // the commit rewritten: Push is refused by the server, Force push (asked first) replaces the server's branch
   git(gproj, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--amend', '-m', 'docs: new, said better');
   git(gproj, 'fetch', '-q', 'origin');
@@ -1601,7 +1678,7 @@ test('a model short name: set in Settings › Models, shown in the sidebar and t
   // the sidebar: the short name, the whole name on hover
   const weak = w.locator('.side .status .model[data-usage="mock-coder-weak"] .mname');
   if (!(await weak.count())) await w.locator('.side .status button.minfo').click();
-  await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'Weak · backup');
+  await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'Weak');
   assert.equal(await weak.getAttribute('title'), 'mock-coder-weak');
   assert.equal(await w.locator('.side .status .model[data-usage="mock-coder-strong"] .mname').getAttribute('title'), null, 'no short name: no title');
   // read back after a reload of the screen
@@ -1628,7 +1705,7 @@ test('a model short name: set in Settings › Models, shown in the sidebar and t
   await w.getByRole('button', { name: 'Save', exact: true }).click();
   await toast(/^Saved\.$/);
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models, ['mock-coder-strong', 'mock-coder-weak']);
-  await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'mock-coder-weak · backup');
+  await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'mock-coder-weak');
   await go(back);
   await w.getByRole('button', { name: 'Model', exact: true }).waitFor();
 });
@@ -1749,6 +1826,25 @@ test('a new session from the sidebar, stopped while it works', async () => {
     const activity = w.getByRole('status', { name: 'What the agent does now' });
     await activity.waitFor({ timeout: 60_000 });
     await w.locator('.sessionhead .pill', { hasText: /^Working · \d+s$/ }).waitFor();
+    // the models' list open while a model works: the rail is drawn again and again (the usage, the time) – Models'
+    // key under the pointer is never taken out and put back (it lost its hover and flickered in that rhythm)
+    if ((await w.locator('.side .status button.minfo').getAttribute('aria-expanded')) !== 'true') await w.locator('.side .status button.minfo').click();
+    await w.locator('.side .status .minfolist .model').first().waitFor();
+    await w.locator('.side .status button.minfo').hover();
+    await w.evaluate(() => {
+      const key = document.querySelector('.side .status button.minfo');
+      const side = document.querySelector('.side');
+      Object.assign(window, { __key: key, __keyOut: 0, __drawn: 0 });
+      new window.MutationObserver((ms) => {
+        for (const m of ms) {
+          if ([...m.removedNodes].some((n) => n === key || n.contains?.(key))) window.__keyOut++;
+          if (m.target === side) window.__drawn++;
+        }
+      }).observe(side, { childList: true, subtree: true });
+    });
+    await w.waitForFunction(() => window.__drawn >= 3, null, { timeout: 30_000 });
+    const kept = await w.evaluate(() => ({ out: window.__keyOut, same: window.__key === document.querySelector('.side .status button.minfo'), hover: window.__key.matches(':hover') }));
+    assert.deepEqual(kept, { out: 0, same: true, hover: true }, 'Models\' key stays put under the pointer');
     await activity.getByRole('button', { name: 'Stop' }).click();
     await w.locator('.sessionhead .pill', { hasText: /^Stopped$/ }).waitFor({ timeout: 60_000 });
     assert.equal(await activity.count(), 0, 'nothing works any more');
@@ -2115,14 +2211,14 @@ test('notes on an issue, and a question with no project', async () => {
   await w.getByRole('button', { name: 'Add note', exact: true }).click();
   await toast(/The note is added/);
   await w.locator('aside .goal', { hasText: 'Also log the second issue' }).getByText('Waiting').waitFor();
-  await w.getByRole('link', { name: 'Notes', exact: true }).click();
-  await w.getByRole('heading', { name: 'Notes' }).waitFor();
-  const row = w.locator('.table.goals .tr', { hasText: 'Also log the second issue' });
-  await row.waitFor();
-  await w.locator('.side a.item', { hasText: 'ABC-9' }).waitFor();
+  // the notes are on the issue's screen only: no Notes place in the rail any more, and its old address leads home
+  assert.equal(await w.locator('.side a', { hasText: /^Notes$/ }).count(), 0, 'no Notes in the rail');
+  assert.equal(await w.locator('.side a[href="#/notes"]').count(), 0);
   await shot('33-notes');
-  await row.getByRole('button', { name: /Delete note/ }).click();
-  await w.locator('.empty', { hasText: 'No note yet' }).waitFor();
+  await w.locator('aside .goal', { hasText: 'Also log the second issue' }).getByRole('button', { name: /Delete note/ }).click();
+  await w.locator('aside', { hasText: 'No note yet' }).waitFor();
+  await go('#/notes');
+  assert.equal(await w.getByRole('heading', { name: 'Notes', exact: true }).count(), 0, 'the Notes screen is gone');
   // Ask: no project, the model answers; the panel keeps it under Today
   await w.getByRole('link', { name: 'Ask', exact: true }).click();
   await w.getByLabel('Question', { exact: true }).fill('What is a mutex?');
@@ -2438,10 +2534,28 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.deepEqual(await opts.jsonValue(), ['Auto model (mock-coder-strong)', 'mock-coder-strong', 'mock-coder-weak']);
   assert.equal(await modelPick.inputValue(), '');
   await modelPick.selectOption('mock-coder-strong');
+  // a note for the review, in the box under the middle: listed, given to the review when it starts
+  const notesBox = w.locator('.rvnotes');
+  await notesBox.getByLabel('Add a note to the review').fill('Look at the bounds of clamp first');
+  await notesBox.getByRole('button', { name: 'Add note', exact: true }).click();
+  await notesBox.locator('.rvnote', { hasText: 'Look at the bounds of clamp first' }).waitFor();
+  await notesBox.getByLabel('Add a note to the review').fill('A note to delete');
+  await notesBox.getByLabel('Add a note to the review').press('Enter');
+  await notesBox.locator('.rvnote', { hasText: 'A note to delete' }).waitFor();
+  await notesBox.locator('.rvnote', { hasText: 'A note to delete' }).getByRole('button', { name: /Delete note/ }).click();
+  await notesBox.locator('.rvnote', { hasText: 'A note to delete' }).waitFor({ state: 'detached' });
+  assert.equal(await notesBox.locator('.rvnote').count(), 1);
+  const notesFile = () => JSON.parse(readFileSync(join(home, 'reviews', 'notes.json'), 'utf8'));
+  assert.deepEqual(Object.values(notesFile()).flat().map((n) => n.text), ['Look at the bounds of clamp first'], 'kept on the disk');
+  await shot('47b-review-note');
+  const briefsBefore = reviewBriefs.length;
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the review ends as a draft: the finding on its line, with the lines of the change and the suggestion
   const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
   await draft.getByText('Draft – not on the merge request yet').waitFor({ timeout: 120_000 });
+  const brief = reviewBriefs.slice(briefsBefore).find((b) => /Title: Implement clamp/.test(b)) ?? '';
+  assert.match(brief, /Notes from the person who asked for this review – follow them[^\n]*\n- Look at the bounds of clamp first/, 'the review got the note');
+  assert.doesNotMatch(brief, /A note to delete/);
   await w.locator('[data-agent]', { hasText: /^Test agent \(OpenCode\) 1\.0\.0$/ }).waitFor();
   const f = draft.locator('.rvf');
   await f.waitFor();
@@ -2687,12 +2801,18 @@ test('review, Local: a project open here – what is not committed, its findings
   await agentPick.locator('option').nth(1).waitFor({ state: 'attached' });
   assert.equal(await agentPick.inputValue(), 'opencode');
   await agentPick.selectOption('qwen');
+  // a note on the local review too: the same box under the middle
+  await w.locator('.rvnotes').getByLabel('Add a note to the review').fill('Check the rounding');
+  await w.locator('.rvnotes').getByRole('button', { name: 'Add note', exact: true }).click();
+  await w.locator('.rvnotes .rvnote', { hasText: 'Check the rounding' }).waitFor();
+  const localBefore = reviewBriefs.length;
   await w.getByRole('button', { name: 'Review', exact: true }).click();
   // the findings under their lines, the files of the change with both line numbers
   const f1 = w.locator('.lrf[data-finding="f1"]');
   await f1.waitFor({ timeout: 60_000 });
   await w.locator('.issuehead .pill', { hasText: 'Findings open' }).waitFor({ timeout: 60_000 });
   await w.locator('[data-agent]', { hasText: /^Test agent \(Qwen Code\) 1\.0\.0$/ }).waitFor();
+  assert.match(reviewBriefs.slice(localBefore).join('\n'), /Notes from the person who asked for this review[^\n]*\n- Check the rounding/, 'the local review got its note');
   const math = w.locator('details.lrfilebox[data-file="src/mathutil.js"]');
   assert.equal(await math.evaluate((e) => e.open), true);
   assert.equal(await math.locator('.lrdiff .dl.add + .lrnotes .lrf[data-finding="f1"]').count(), 1, 'the finding stands under its line');

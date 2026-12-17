@@ -421,6 +421,48 @@ export function reviewSuite(kind: HostKind): void {
     assert.deepEqual(posts().slice(before).map((p) => [p.kind, p.body.split('\n').slice(0, 5).join('|')]), [['note', '## Kurultay incelemesi||Değişiklik doğru; sorun bulunamadı.||**Satır yorumu yok.**']]);
   });
 
+  it('notes on a review: given when it starts; one added while it works reaches the agent when its turn ends – it reviews again, its new closing word is the summary', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    // a review is named by its merge request or its project folder
+    await assert.rejects(svc.call('reviews.addNote', { text: 'x' }), /merge request \(id\) or its project folder \(root\)/);
+    await assert.rejects(svc.call('reviews.addNote', { id: id(1), text: '  ' }), /the note is empty/);
+    const first = (await svc.call('reviews.addNote', { id: id(1), text: 'Look at the division first' })) as Array<{ id: string; text: string }>;
+    const gone = (await svc.call('reviews.addNote', { id: id(1), text: 'A note taken back' })) as Array<{ id: string }>;
+    assert.equal(((await svc.call('reviews.removeNote', { id: id(1), note: gone[1].id })) as unknown[]).length, 1);
+    assert.deepEqual(((await svc.call('reviews.notes', { id: id(1) })) as Array<{ text: string }>).map((n) => n.text), ['Look at the division first']);
+    assert.equal(first.length, 1);
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    const later: string[] = [];
+    script = (step, r) => {
+      const last = String(r.messages.filter((m) => m.role === 'user').at(-1)?.content ?? '');
+      if (/^\[Kurultay\] The person added a note to this review while you worked/.test(last)) {
+        if (step === 0) later.push(last);
+        return [comment(41, 'minor', 'count() için birim testi yok (notlu inceleme).'), call('finish', { summary: 'Notla birlikte: bölme ve count kontrol edildi.' })][step];
+      }
+      return [comment(12, 'blocker', 'Boş girdide bölen sıfır olur (notlu inceleme).'), { ...call('finish', { summary: 'İlk bakış.' }), after: held } as MockReply][step];
+    };
+    await svc.call('reviews.start', { id: id(1) });
+    await until(async () => ((await get(svc, id(1))).review?.findings.length ?? 0) === 1, 60_000, 'the first finding');
+    assert.match(briefs.at(-1)!.task, /Notes from the person who asked for this review – follow them \(what to look at, what to leave alone\):\n- Look at the division first/);
+    assert.doesNotMatch(briefs.at(-1)!.task, /A note taken back|Also check count/);
+    // written while it works: not in its task – given when its turn ends
+    await svc.call('reviews.addNote', { id: id(1), text: 'Also check count()' });
+    release();
+    const st = (await ended(svc, id(1))).review!;
+    assert.equal(later.length, 1, 'the later note reached the agent once');
+    assert.match(later[0], /- Also check count\(\)/);
+    assert.doesNotMatch(later[0], /Look at the division first/, 'only the new note');
+    assert.deepEqual([st.status, st.findings.map((f) => [f.line, f.severity]), st.summary], ['draft', [[12, 'blocker'], [41, 'minor']], 'Notla birlikte: bölme ve count kontrol edildi.']);
+    // the notes stay for the next review of the merge request
+    assert.deepEqual(((await svc.call('reviews.notes', { id: id(1) })) as Array<{ text: string }>).map((n) => n.text), ['Look at the division first', 'Also check count()']);
+    // a local review's notes are its own
+    assert.deepEqual(await svc.call('reviews.notes', { root: '/somewhere/else' }), []);
+    await svc.call('reviews.discard', { id: id(1) });
+  });
+
   it('a review can be stopped: what it found so far stays a draft, nothing is sent; a reviewer that fails says why', async () => {
     const svc = service();
     await setup(svc);

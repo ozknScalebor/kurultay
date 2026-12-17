@@ -39,13 +39,14 @@ import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, t
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
+import { laterNotes, notesSection, reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentFor, agentInstalled, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
-import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
+import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -468,6 +469,10 @@ export class DesktopService extends EventEmitter {
   private readonly reviews: Reviews;
   /** reviews of the projects open in the app, on this computer (no GitLab) */
   private readonly local: LocalReviews;
+  /** the person's notes on the reviews (read where the home is now: tests move it) */
+  private get reviewNotes(): ReviewNotes {
+    return new ReviewNotes();
+  }
   /** the review of the queue that runs: the queue waits for it */
   private queuedReview?: string;
   /** tests that wait for the running one to end (a full probe asked during the start-up test): the work waits for them too */
@@ -669,6 +674,8 @@ export class DesktopService extends EventEmitter {
         return gitFileDiff(this.gitRoot(s('project')), typeof p.path === 'string' && p.path ? p.path : undefined);
       case 'git.stage':
         return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false));
+      case 'git.discard':
+        return this.gitDo(s('project'), (root) => gitDiscard(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : []));
       case 'git.commit':
         return this.gitCommitOn(s('project'), s('message'), p.anyway === true);
       case 'git.branch':
@@ -767,6 +774,21 @@ export class DesktopService extends EventEmitter {
         return this.reviews.setSummary(s('id'), s('summary'));
       case 'reviews.discard':
         return this.reviews.discard(s('id'));
+      // the person's notes on a review (Git: id, Local: root): given to it when it starts, or when its turn ends
+      case 'reviews.notes':
+        return this.reviewNotes.list(reviewKey({ id: s('id'), root: s('root') }));
+      case 'reviews.addNote': {
+        const key = reviewKey({ id: s('id'), root: s('root') });
+        const l = this.reviewNotes.add(key, s('text'));
+        this.changed('review-notes', key);
+        return l;
+      }
+      case 'reviews.removeNote': {
+        const key = reviewKey({ id: s('id'), root: s('root') });
+        const l = this.reviewNotes.remove(key, s('note'));
+        this.changed('review-notes', key);
+        return l;
+      }
       case 'local.list':
         return this.local.list();
       case 'local.get':
@@ -3163,7 +3185,10 @@ export class DesktopService extends EventEmitter {
         r.onStep?.(e.step.title.slice(0, 160));
       };
       h.rt.on('event', onEvent);
-      let stop = await h.rt.prompt(sid, [r.role, r.task, REVIEW_PROTOCOL].join('\n\n'));
+      // the person's notes on this review: those written so far in the task, a later one when a turn ends
+      const notesNow = () => this.reviewNotes.list(r.label);
+      let given = new Set(notesNow().map((n) => n.id));
+      let stop = await h.rt.prompt(sid, [r.role, r.task, notesSection(notesNow()), REVIEW_PROTOCOL].filter(Boolean).join('\n\n'));
       const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
       if (stop === 'cancelled' || r.signal.aborted) return { summary: word.text.trim(), status: 'stopped', model, steps, agent: title };
       // an agent without the tool wrote them at the end (and one with it may have too: the same finding is not taken twice)
@@ -3176,6 +3201,17 @@ export class DesktopService extends EventEmitter {
         return got;
       };
       let got = take(word.text);
+      // a note written while it worked: given now, and it reviews again with it (its closing word is the new one)
+      for (let fresh = notesNow().filter((n) => !given.has(n.id)); fresh.length && stop === 'end_turn' && !r.signal.aborted; fresh = notesNow().filter((n) => !given.has(n.id))) {
+        given = new Set([...given, ...fresh.map((n) => n.id)]);
+        r.onStep?.(`the ${fresh.length === 1 ? 'note' : `${fresh.length} notes`} you added – reviewing with ${fresh.length === 1 ? 'it' : 'them'}`);
+        const was = got;
+        word = new ClosingWord();
+        stop = await h.rt.prompt(sid, laterNotes(fresh));
+        if (stop === 'cancelled' || r.signal.aborted) return { summary: (word.text.trim() || was.rest), status: 'stopped', model, steps, agent: title };
+        got = take(word.text);
+        if (!got.rest) got = { ...got, rest: was.rest };
+      }
       // not a word, not a finding, not even an empty list: asked once to give its review
       if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) {
         r.onStep?.('asked again for the review – the agent ended without one');

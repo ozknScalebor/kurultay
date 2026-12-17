@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -110,6 +110,35 @@ describe('Git panel: what it reads', () => {
     assert.deepEqual([by.get('new.c')!.index, by.get('new.c')!.from, by.get('new.c')!.staged], ['R', 'old.c', true]);
     assert.deepEqual([by.get('ğüşıöç.txt')!.untracked, by.get('ğüşıöç.txt')!.staged], [true, false]);
     assert.equal(by.get('img.bin')!.binary, true);
+  });
+
+  it('discard: only the files given go back to the last commit – changed, deleted, staged and not, a staged new file and an untracked one are removed, a rename gets its old name; the others stay', async () => {
+    const root = repo({ 'keep.txt': 'keep\n', 'mod.txt': 'one\n', 'both.txt': 'a\n', 'gone.txt': 'x\n', 'old name.c': 'int a;\n', 'dir/deep.txt': 'deep\n' });
+    writeFileSync(join(root, 'keep.txt'), 'keep CHANGED\n');
+    writeFileSync(join(root, 'mod.txt'), 'two\n');
+    writeFileSync(join(root, 'both.txt'), 'b\n');
+    run(root, 'add', 'both.txt');
+    writeFileSync(join(root, 'both.txt'), 'c\n');
+    rmSync(join(root, 'gone.txt'));
+    run(root, 'mv', 'old name.c', 'new name.c');
+    writeFileSync(join(root, 'staged new.txt'), 'new\n');
+    run(root, 'add', 'staged new.txt');
+    mkdirSync(join(root, 'fresh'), { recursive: true });
+    writeFileSync(join(root, 'fresh', 'ğüş.txt'), 'yeni\n');
+    writeFileSync(join(root, 'dir', 'deep.txt'), 'DEEP\n');
+    const all = ok(await gitStatus(root)).files.map((f) => f.path).sort();
+    const picked = all.filter((p) => !['keep.txt', 'dir/deep.txt'].includes(p));
+    const r = await gitDiscard(root, picked);
+    assert.deepEqual(r.removed.sort(), ['fresh/ğüş.txt', 'new name.c', 'staged new.txt'].sort());
+    assert.ok(r.restored.includes('old name.c'), 'the rename: its old name back');
+    const after = ok(await gitStatus(root)).files.map((f) => f.path).sort();
+    assert.deepEqual(after, ['dir/deep.txt', 'keep.txt'], 'only the files not given are still changed');
+    assert.deepEqual(['mod.txt', 'both.txt', 'gone.txt', 'old name.c'].map((p) => readFileSync(join(root, p), 'utf8')), ['one\n', 'a\n', 'x\n', 'int a;\n']);
+    assert.deepEqual([readFileSync(join(root, 'keep.txt'), 'utf8'), readFileSync(join(root, 'dir/deep.txt'), 'utf8')], ['keep CHANGED\n', 'DEEP\n'], 'the others as they were');
+    for (const p of ['new name.c', 'staged new.txt', 'fresh']) assert.throws(() => readFileSync(join(root, p)), `${p} is gone`);
+    // a file with no change, nothing given, a conflict: refused
+    await assert.rejects(gitDiscard(root, ['mod.txt']), /mod\.txt has no change to discard/);
+    await assert.rejects(gitDiscard(root, []), /no file given/);
   });
 
   it('a repository with no commit yet: everything new; stage and unstage work before the first commit; the first commit', async () => {

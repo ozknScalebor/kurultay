@@ -347,7 +347,7 @@ function place(r = route()) {
   if (r.name === 'new') return r.arg ? 'projects' : 'home';
   if (r.name === 's') return 'home';
   if (r.name === 'projects') return 'projects';
-  return ['jira', 'queue', 'review', 'notes', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
+  return ['jira', 'queue', 'review', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
 }
 
 /** The places beside the sessions (the logo and New session lead back to them). */
@@ -357,7 +357,6 @@ const PLACES = [
   ['queue', '#/queue', 'queue', 'Queue'],
   ['review', '#/review', 'review', 'Review'],
   ['ask', '#/ask', 'ask', 'Ask'],
-  ['notes', '#/notes', 'goal', 'Notes'],
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
 
@@ -379,7 +378,7 @@ async function loadSide(refreshJira = false) {
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
     call('jira.queue').catch(() => null),
-    p === 'notes' ? call('goals.list').catch(() => null) : S.goals,
+    S.goals,
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
     p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
@@ -545,8 +544,9 @@ function diffZoom() {
 function diffSized(box) {
   const b = S.info?.diffBox;
   if (b) {
-    box.style.width = `${Math.min(b.w, window.innerWidth - 16)}px`;
-    box.style.height = `${Math.min(b.h, window.innerHeight - 16)}px`;
+    // never under the system's buttons at the top (the room they take is --tbh)
+    box.style.width = `min(${b.w}px, calc(100vw - 16px))`;
+    box.style.height = `min(${b.h}px, calc(100vh - 16px - var(--tbh)))`;
   }
   // its size, once it was changed by hand (dragged), for the next diff window and the next start
   let first = true;
@@ -575,13 +575,32 @@ function diffSized(box) {
  * key flickered – and a click on it may be lost.
  */
 function sameParts(old, next) {
-  if (!old) return next;
+  if (!old || old.tagName !== next.tagName || old.className !== next.className) return next;
+  // the block itself stays, and in it every part that did not change: they are never taken out and put back (a part
+  // taken out loses its hover – with the models' list open, its usage bars change at every refresh and Models' key
+  // flickered in that rhythm)
   const kids = [...old.children];
-  for (const [i, n] of [...next.children].entries()) {
-    const o = kids.find((k, j) => j >= i - 1 && k.outerHTML === n.outerHTML);
-    if (o) n.replaceWith(o);
-  }
-  return next;
+  const used = new Set();
+  const parts = [...next.children].map((n, i) => {
+    const o = kids.find((k, j) => !used.has(k) && j >= i - 1 && k.outerHTML === n.outerHTML);
+    if (!o) return n;
+    used.add(o);
+    return o;
+  });
+  setInPlace(old, parts);
+  return old;
+}
+
+/**
+ * set(), but the children that stay are left where they are: the others go first, then the new ones are put in
+ * their places around them – a child that stays is never taken out (it keeps its hover, its focus, its scroll).
+ */
+function setInPlace(el, ...kids) {
+  const list = kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false).map((k) => (k instanceof Node ? k : document.createTextNode(String(k))));
+  const keep = new Set(list);
+  for (const c of [...el.childNodes]) if (!keep.has(c)) c.remove();
+  list.forEach((k, i) => { const at = el.childNodes[i]; if (at !== k) el.insertBefore(k, at ?? null); });
+  return el;
 }
 
 /**
@@ -599,7 +618,7 @@ function modelInfo(status) {
         const u = m.usage ?? { active: 0, capacity: 1, pct: 0, by: [] };
         const speed = u.measured ? `${u.tps ?? 0} of ${u.measured} tok/s (the highest measured or seen)` : `${u.active} of ${u.capacity} parallel requests`;
         return h('div', { class: 'model', 'data-usage': m.name, title: `${status.testing ? 'being tested\n' : m.ok === false ? `not answering${m.error ? `: ${m.error}` : ''}\n` : m.ok === undefined ? 'not tested yet\n' : ''}${speed}${u.by.length ? ` · in use by: ${u.by.join(', ')}` : ' · idle'}` },
-          h('div', { class: 'mline' }, dot(m), h('span', { class: 'mname', title: m.alias ? m.name : undefined }, `${m.alias || m.name} · ${m.role}`), m.jira ? h('span', { class: 'jtag', title: 'the Jira work runs on it' }, m.jira) : null),
+          h('div', { class: 'mline' }, dot(m), h('span', { class: 'mname', title: m.alias ? m.name : undefined }, `${m.alias || m.name}${roleWord(m.role) ? ` · ${roleWord(m.role)}` : ''}`), m.jira ? h('span', { class: 'jtag', title: 'the Jira work runs on it' }, m.jira) : null),
           h('div', { class: 'ubar', role: 'meter', 'aria-label': `${m.name} usage`, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(u.pct) }, h('div', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })));
       })
     : [h('div', { class: 'model none' }, h('i', {}), 'no model set up')];
@@ -761,13 +780,6 @@ function renderSide() {
       S.screen?.refresh?.('reviews');
     } }, icon('refresh')));
     body = reviewPanel(r);
-  } else if (p === 'notes') {
-    const goals = S.goals?.goals ?? [];
-    const keys = [...new Set(goals.map((g) => g.key))];
-    head = panelHead('Notes');
-    body = h('div', { class: 'scroll' },
-      h('a', { class: `item${!r.arg ? ' on' : ''}`, href: '#/notes' }, h('span', { class: 'txt' }, 'All issues'), h('span', { class: 'badge' }, String(goals.length))),
-      keys.map((k) => h('a', { class: `item${r.arg === k ? ' on' : ''}`, href: `#/notes/${encodeURIComponent(k)}` }, h('span', { class: 'txt' }, h('span', { class: 'key' }, k), h('span', { class: 't' }, goals.find((g) => g.key === k)?.title ?? '')), h('span', { class: 'st' }, String(goals.filter((g) => g.key === k).length)))));
   } else if (p === 'ask') {
     const threads = S.asks?.threads ?? [];
     const groups = [];
@@ -796,7 +808,7 @@ function renderSide() {
   const keep = side.dataset.place === p ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
   side.dataset.place = p;
   const before = side.querySelector(':scope > .status');
-  set(side,
+  setInPlace(side,
     brand,
     places,
     head,
@@ -1458,7 +1470,7 @@ function sessionScreen(id, projectArg, opts = {}) {
             const by = worksOn(m);
             return h('button', { class: `tr pickrow${chosen === m.name ? ' on' : ''}`, 'data-model': m.name, title: by.length ? `also works for ${by.join(', ')} – chosen here, it is shared with them` : u.by.length ? `in use by: ${u.by.join(', ')}` : 'idle', onclick: () => act(null, () => choose(m.name)) },
               h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.name }, modelLabel(m.name), modelLabel(m.name) !== m.name ? h('span', { class: 'muted', style: 'margin-left:8px;font-size:11.5px' }, m.name) : null, ...by.map((b) => h('span', { class: `jtag${/^Jira /.test(b) ? '' : ' worktag'}`, style: 'margin-left:8px' }, b))),
-              h('span', { style: 'color:var(--text2)' }, m.role),
+              h('span', { style: 'color:var(--text2)' }, roleWord(m.role)),
               h('span', { class: 'inuse' }, h('span', { class: 'ubar' }, h('span', { style: `width:${u.pct}%;background:${usageColor(u.pct)}` })), h('span', { class: 'muted', style: 'font-size:12px' }, `${u.active}/${u.capacity}`)),
               m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
               m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
@@ -1865,6 +1877,17 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
 
   /** Force push: asked first – the server's branch is replaced by this one. */
+  /** the checked files – staged, nothing of them left unstaged – put back as in the last commit, asked first */
+  async function gitDiscardAsk(btn, files) {
+    const fresh = files.filter((f) => f.untracked || f.index === 'A');
+    const sure = await ask(`Discard the changes of ${plural(files.length, 'file')}?`, [
+      h('p', {}, 'Only the checked files: each is put back as it is in the last commit – what you changed in it is gone.'),
+      h('ul', {}, files.slice(0, 12).map((f) => h('li', { class: 'mono' }, f.from ? `${f.from} → ${f.path}` : f.path)), files.length > 12 ? h('li', { class: 'muted' }, `and ${files.length - 12} more`) : null),
+      fresh.length ? h('p', { class: 'muted' }, `${plural(fresh.length, 'new file')} the last commit does not have ${fresh.length === 1 ? 'is' : 'are'} deleted.`) : null,
+    ], { ok: 'Discard', danger: true });
+    if (sure) await gitAct(btn, 'git.discard', { paths: files.map((f) => f.path) });
+  }
+
   async function forcePush(btn, st) {
     const sure = await ask(`Force push ${st.branch}?`, [h('p', {}, `The branch on the server${st.upstream ? ` (${st.upstream})` : ''} is replaced by yours: commits only on the server are gone from it.`), h('p', { class: 'muted' }, 'It is refused when the server\'s branch changed since it was last fetched (git push --force-with-lease) – Update project first then.')], { ok: 'Force push', danger: true });
     if (sure) await gitAct(btn, 'git.push', { force: true });
@@ -2041,11 +2064,13 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.newBranch = null; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', disabled: busy ? true : undefined, onclick: go }, 'Create branch')));
     })();
     // the branch: always the one checked out now; its menu – Update project, New branch from it, then the branches to switch to
-    const branchBtn = h('button', { class: 'btn small gbranchbtn', type: 'button', 'aria-haspopup': 'menu', 'aria-label': `Branch: ${st.branch ?? 'detached'}`, title: 'Update the project, a new branch from this one, or another branch', disabled: st.empty ? true : undefined, onclick: (e) => branchMenu(e.currentTarget, st, busy) },
+    // where it stands against its server: in its tooltip – nothing written beside or under it (Push says what is ahead)
+    const against = st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream';
+    const branchBtn = h('button', { class: 'btn small gbranchbtn', type: 'button', 'aria-haspopup': 'menu', 'aria-label': `Branch: ${st.branch ?? 'detached'}`, 'data-against': against, title: `${st.branch ?? 'detached'} · ${against}${st.upstream ? ' (as last fetched)' : ''}\nUpdate the project, a new branch from this one, or another branch`, disabled: st.empty ? true : undefined, onclick: (e) => branchMenu(e.currentTarget, st, busy) },
       h('span', { class: 'mono gbname' }, st.branch ?? `detached at ${st.detached ?? '?'}`), h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'));
     return h('div', { class: 'gitp', 'data-git': '' },
       h('section', {},
-        h('div', { class: 'gbranch' }, branchBtn, h('span', { class: 'mono muted', style: 'font-size:12px', title: st.upstream ? `against ${st.upstream} (as last fetched)` : 'no upstream branch' }, st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream')),
+        h('div', { class: 'gbranch gbranchrow' }, branchBtn),
         st.behind && !st.ahead ? h('div', { class: 'gwarn' }, `${plural(st.behind, 'commit')} on the server you do not have`) : st.behind && st.ahead ? h('div', { class: 'gwarn' }, 'your branch and the server\'s have diverged – merge or rebase them yourself') : null,
         st.inProgress ? h('div', { class: 'gwarn' }, `a ${st.inProgress} is not finished`) : null,
         st.gone ? h('div', { class: 'gwarn' }, `${st.upstream} is not on the server any more – Push (under Commit) puts the branch there again`) : null,
@@ -2058,6 +2083,11 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'CHANGES', h('span', { class: 'tcount' }, ` · ${st.files.length}`)),
           h('span', { class: 'grow' }),
           st.files.some((f) => !f.staged || f.unstaged) && !busy ? h('button', { class: 'btn small', type: 'button', onclick: (e) => gitAct(e.currentTarget, 'git.stage', { paths: st.files.filter((f) => !f.conflict).map((f) => f.path), on: true }) }, 'Stage all') : null,
+          // the checked files only (never all at once): put back as in the last commit
+          st.files.length ? (() => {
+            const picked = st.files.filter((f) => f.staged && !f.unstaged && !f.conflict);
+            return h('button', { class: 'btn small danger', type: 'button', disabled: busy || !picked.length ? true : undefined, title: picked.length ? `Discard the changes of the ${plural(picked.length, 'checked file')} – asked first` : 'Check the files whose changes you want to discard', 'aria-label': picked.length ? `Discard ${plural(picked.length, 'checked file')}` : 'Discard the checked files', onclick: (e) => gitDiscardAsk(e.currentTarget, picked) }, 'Discard');
+          })() : null,
           st.files.length ? h('button', { class: 'iconbtn ghost', type: 'button', title: 'The changes in a window: the files on the left, their diff on the right', 'aria-label': 'Open the changes in a window', onclick: () => act(null, () => gitAllDiff()) }, icon('maximize')) : null),
         st.files.length ? h('div', { class: 'gfiles', role: 'group', 'aria-label': 'Changed files' }, st.files.map(fileRow)) : h('span', { class: 'dim' }, 'nothing to commit – the work tree is clean')),
       h('section', {},
@@ -2288,6 +2318,11 @@ function agentPicker(kind, state) {
   void agentsList().then((list) => set(sel, ...list.filter((a) => a.installed).map((a) => h('option', { value: a.id, selected: state.value ? state.value === a.id : a.uses.includes(kind) }, a.title))));
   sel.addEventListener('change', () => (state.value = sel.value));
   return sel;
+}
+
+/** the role said beside a model: primary (and a helper model) – not "backup": every other model is one */
+function roleWord(role) {
+  return role === 'backup' ? '' : role ?? '';
 }
 
 /** the works a model works for now (the Jira work first) */
@@ -2756,9 +2791,10 @@ function reviewScreen(id) {
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
   const actions = h('span', { class: 'rvacts' });
   const body = h('div', { class: 'page rvpage' });
+  const notes = reviewNotesBox({ id });
   const el = h('main', { class: 'screen' },
     h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, actions),
-    body);
+    body, notes.el);
   let data;
   let editing = null;
   let loading = false;
@@ -2930,7 +2966,42 @@ function reviewScreen(id) {
     }
   }
   void refresh(true);
-  return { el, refresh: (topic, cid) => ((topic === 'reviews' && (!cid || cid === id)) || topic === 'queue' ? refresh() : undefined), status: () => data && header() };
+  return { el, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : (topic === 'reviews' && (!cid || cid === id)) || topic === 'queue' ? refresh() : undefined), status: () => data && header() };
+}
+
+/**
+ * The person's notes on a review, under the middle of its screen (Git: the merge request, Local: the project): what
+ * to look at, what to leave alone. A review is given them when it starts; one added while it runs reaches the agent
+ * when its turn ends, and it reviews again with it. Each note can be deleted. It stays where it is while the screen is
+ * read again (a box drawn anew loses what is typed and the click).
+ */
+function reviewNotesBox(where) {
+  const key = where.id ? `review:${where.id}` : `local-review:${where.root}`;
+  const list = h('div', { class: 'rvnotelist', role: 'list', 'aria-label': 'Notes on this review' });
+  const input = h('input', { class: 'goalin', placeholder: 'Add a note for the review – what to look at or leave alone; a review that runs takes it when its turn ends …', 'aria-label': 'Add a note to the review' });
+  const btn = h('button', { class: 'btn small primary', onclick: () => add() }, 'Add note');
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && void add());
+  const el = h('div', { class: 'rvnotes' }, list, h('div', { class: 'goalbox' }, input, btn));
+  let shown = '';
+  function paint(notes) {
+    const sig = JSON.stringify(notes);
+    if (sig === shown) return;
+    shown = sig;
+    set(list, notes.map((n) => h('div', { class: 'rvnote', role: 'listitem', 'data-note': n.id },
+      h('span', { class: 'txt' }, n.text), h('small', { class: 'muted' }, relTime(n.at)),
+      h('button', { class: 'iconbtn', title: 'Delete the note', 'aria-label': `Delete note ${n.text.slice(0, 40)}`, onclick: (e) => act(e.currentTarget, async () => paint(await call('reviews.removeNote', { ...where, note: n.id }))) }, icon('x')))));
+  }
+  async function add() {
+    if (!input.value.trim()) return input.focus();
+    await act(btn, async () => {
+      paint(await call('reviews.addNote', { ...where, text: input.value }));
+      input.value = '';
+      toast('The note is added.');
+    });
+  }
+  const refresh = () => call('reviews.notes', where).then(paint).catch(() => undefined);
+  void refresh();
+  return { el, refresh: (topic, id) => (topic === 'review-notes' && id === key ? refresh() : undefined) };
 }
 
 /** A local review: one project's change – what is not committed, or the branch against another – its findings under its lines, Apply and Discard. */
@@ -2942,9 +3013,10 @@ function localReviewScreen(root) {
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
   const actions = h('span', { class: 'rvacts' });
   const body = h('div', { class: 'page rvpage' });
+  const notes = reviewNotesBox({ root });
   const el = h('main', { class: 'screen' },
     h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, actions),
-    body);
+    body, notes.el);
   let data;
   let loading = false;
   let again = false;
@@ -3097,7 +3169,7 @@ function localReviewScreen(root) {
     }
   }
   void refresh();
-  return { el, project: () => root, refresh: (topic, cid) => (topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => data && header() };
+  return { el, project: () => root, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => data && header() };
 }
 
 function jiraScreen() {
@@ -3348,34 +3420,14 @@ async function addGoalDialog(key) {
 /** The goals of an issue in its side bar: delete, except the one the agent works on. */
 function goalsSection(goals, after) {
   return h('section', {}, h('h2', { class: 'cap' }, `NOTES · ${goals.length}`),
-    goals.length ? goals.map((g) => goalRow(g, after, true)) : h('span', { class: 'muted', style: 'font-size:12px' }, 'No note yet – write one under the work log.'));
+    goals.length ? goals.map((g) => goalRow(g, after)) : h('span', { class: 'muted', style: 'font-size:12px' }, 'No note yet – write one under the work log.'));
 }
 
-function goalRow(g, after, compact) {
+function goalRow(g, after) {
   const locked = g.state === 'in-use' && g.running;
   const st = GOAL_STATE[g.state] ?? GOAL_STATE.waiting;
   const del = h('button', { class: 'iconbtn', title: locked ? 'The agent is working on it – it can be deleted when the work ends' : 'Delete the note', 'aria-label': locked ? 'In use – cannot delete' : `Delete note ${g.text.slice(0, 40)}`, disabled: locked, onclick: (e) => act(e.currentTarget, async () => { await call('goals.remove', { id: g.id }); await after?.(); }) }, icon('x'));
-  return compact
-    ? h('div', { class: 'goal', 'data-goal': g.state }, h('span', { class: `pill ${st[1]}` }, h('i'), st[0]), h('span', { class: 'gt' }, g.text), del)
-    : h('div', { class: 'tr', role: 'row' }, h('span', { class: 'gt' }, g.text), h('a', { class: 'k', href: `#/jira/${encodeURIComponent(g.key)}` }, g.key), h('span', {}, h('span', { class: `pill ${st[1]}` }, h('i'), st[0])), h('span', { class: 'muted', style: 'font-size:12px' }, relTime(g.added)), h('span', {}, del));
-}
-
-/** Every goal, of every issue (or of one): what waits, what the agent has, what is done. */
-function goalsScreen(key) {
-  const body = h('div');
-  const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, h('h1', {}, key ? `Notes · ${key}` : 'Notes')), h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { if (await addGoalDialog(key)) await refresh(); }) }, icon('plus'), 'Add note')),
-    h('p', { class: 'lead' }, 'Notes you add to a Jira issue on top of its description – a clarification or an extra goal. A running agent reads a new note at its next step; an issue that waits takes its notes when it runs. A note the agent is working on cannot be deleted.'),
-    body));
-  async function refresh() {
-    const d = await call('goals.list', key ? { key } : {}).catch((e) => (toast(e.message, true), { goals: [] }));
-    S.goals = key ? S.goals : d;
-    set(body, d.goals.length
-      ? h('div', { class: 'table goals', role: 'table', 'aria-label': 'Notes' }, h('div', { class: 'tr th', role: 'row' }, ...['Note', 'Issue', 'State', 'Added', ''].map((x) => h('span', { role: 'columnheader' }, x))), d.goals.map((g) => goalRow(g, refresh, false)))
-      : h('div', { class: 'empty' }, 'No note yet. ', h('a', { href: '#/jira' }, 'Jira'), ' – + Add note on an issue, or the box under its work log.'));
-  }
-  void refresh();
-  return { el, refresh: (topic) => (topic === 'goals' ? refresh() : undefined) };
+  return h('div', { class: 'goal', 'data-goal': g.state }, h('span', { class: `pill ${st[1]}` }, h('i'), st[0]), h('span', { class: 'gt' }, g.text), del);
 }
 
 // ---------- ask: questions with no project ----------
@@ -3766,7 +3818,7 @@ function settingsScreen(tabArg) {
       h('div', { class: 'tr th' }, ...['Model', 'Role', 'Answers', 'First token', 'Speed', 'Tool calls', 'Code edit', 'Context'].map((x) => h('span', {}, x))),
       rows.length ? rows.map((m) => h('div', { class: 'tr', 'data-model': m.name },
         h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.key }, m.name),
-        h('span', { style: 'color:var(--text2)' }, m.role),
+        h('span', { style: 'color:var(--text2)' }, roleWord(m.role)),
         m.stopped ? cell('dash', 'not tested – stopped') : m.reachable ? cell('ok', 'yes') : cell('fail', 'no'),
         m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
         m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
@@ -4199,7 +4251,6 @@ function show() {
     r.name === 's' ? sessionScreen(r.arg) :
     r.name === 'new' ? sessionScreen(undefined, r.arg) :
     r.name === 'projects' ? sessionScreen(undefined, r.arg || S.projects?.[0]?.path, { fixed: true }) :
-    r.name === 'notes' ? goalsScreen(r.arg) :
     r.name === 'ask' ? askScreen(r.arg) :
     r.name === 'jira' ? (r.arg ? issueScreen(r.arg) : jiraScreen()) :
     r.name === 'settings' ? settingsScreen(r.arg) :
@@ -4214,7 +4265,7 @@ function show() {
   renderSide();
   sideTop = undefined;
   // the panel of goals, questions and skills reads its list when it opens
-  if (['notes', 'ask', 'skills', 'review'].includes(place(r))) void loadSide();
+  if (['ask', 'skills', 'review'].includes(place(r))) void loadSide();
   screen.focus?.();
 }
 
