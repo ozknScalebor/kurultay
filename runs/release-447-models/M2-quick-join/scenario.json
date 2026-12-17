@@ -1,0 +1,52 @@
+{
+  "id": "M2-quick-join",
+  "group": "models",
+  "title": "Quick test pressed twice while it runs: one test, one result",
+  "agent": "opencode",
+  "expect": {
+    "joined": true
+  },
+  "platform": "linux",
+  "started": "2026-12-17T05:55:14.240Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 7.663,
+      "at": "2026-12-17T05:55:14.240Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 746,
+          "tokensPerSec": 140.9,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-17T05:55:21.902Z"
+        },
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 785,
+          "tokensPerSec": 159,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-17T05:55:21.621Z"
+        }
+      ],
+      "joined": true
+    }
+  ],
+  "events": [],
+  "seconds": 7.667
+}

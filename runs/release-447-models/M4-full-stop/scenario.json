@@ -1,0 +1,41 @@
+{
+  "id": "M4-full-stop",
+  "group": "models",
+  "title": "Full probe stopped after 20 s",
+  "agent": "opencode",
+  "expect": {
+    "stopWithinSec": 15
+  },
+  "platform": "linux",
+  "started": "2026-12-17T05:55:21.907Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "full",
+      "seconds": 20.005,
+      "stopLatency": 0.004,
+      "at": "2026-12-17T05:55:21.908Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": false,
+          "stopped": true,
+          "notes": []
+        },
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@helper",
+          "role": "helper",
+          "reachable": false,
+          "stopped": true,
+          "notes": []
+        }
+      ],
+      "error": "stopped"
+    }
+  ],
+  "events": [],
+  "seconds": 20.005
+}
