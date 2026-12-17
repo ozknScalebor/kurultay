@@ -328,7 +328,10 @@ export class AzureDevOps {
       const after = kind.includes('delete') ? undefined : await this.content(id, path, head, signal);
       if (before === undefined && after === undefined) return;
       const text = unifiedDiff(path.replace(/^\//, ''), before, after);
-      out.push({ path: path.replace(/^\//, ''), oldPath: oldPath.replace(/^\//, ''), diff: text.split('\n').filter((l, i) => !(i < 2 && /^(---|\+\+\+) /.test(l))).join('\n') });
+      const diff = text.split('\n').filter((l, i) => !(i < 2 && /^(---|\+\+\+) /.test(l))).join('\n');
+      // the same text on both sides (only its mode changed, or the server gave no content): nothing to review in it
+      if (!diff.trim()) return;
+      out.push({ path: path.replace(/^\//, ''), oldPath: oldPath.replace(/^\//, ''), diff });
     });
     return out.sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -349,7 +352,8 @@ export class AzureDevOps {
     const id = await this.rid(repoId, signal);
     const threads = ((await this.get<{ value?: RawThread[] }>(`/_apis/git/repositories/${encodeURIComponent(id)}/pullRequests/${iid}/threads`, signal)).value ?? []).filter((t) => !t.isDeleted).sort((a, b) => a.id - b.id);
     const r = await this.repository(id, signal).catch(() => undefined);
-    const web = r ? prWebUrl(this.collection, r.project, r.name, iid) : undefined;
+    // (a repository the server names no project or name for: no link – one would lead nowhere)
+    const web = r?.project && r.name ? prWebUrl(this.collection, r.project, r.name, iid) : undefined;
     // the commit a comment on a line was made on: the head of its iteration (a later push makes it outdated)
     const made = threads.some((t) => t.threadContext?.filePath && t.pullRequestThreadContext?.iterationContext?.secondComparingIteration)
       ? new Map((await this.iterations(id, iid, signal).catch(() => [])).map((x) => [x.id, x.sourceRefCommit?.commitId] as const))

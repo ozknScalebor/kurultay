@@ -10,6 +10,7 @@
   - Copy log with no log, and a skill saved with a project that is not text, failed with a programming error; they now say what is wrong.
   - The branches of a repository that cannot be read said only "and the repository exists."; now git's reason ("'x' does not appear to be a git repository").
   - Calls with no name of what they act on now say *which session / issue / project / merge request / agent / folder?* instead of "no such session: ".
+- **Azure DevOps, every path (app_scenarios).** Addresses of every form, a server not set up or not taking the token (401, a sign-in page, 403), answers with parts missing (an older server), pull requests and threads of every status, a change file by file (added, deleted, renamed, binary, folders, submodules, at most 300), builds and their timelines (stages, classic builds, no log, long logs), a pull request already there – the client's branches taken went from 72 % to 96 %. Found and fixed: a file of a pull request with the same text on both sides was listed as changed with an empty diff; a thread of a repository the server names no project for got a link that led nowhere.
 - **A pull that would overwrite your change says why.** "could not pull" now gives git's whole short message ("Your local changes to the following files would be overwritten by merge: a.txt Please commit your changes or stash them before you merge.") – before only its last lines, without the reason.
 
 ## v0.5.19
