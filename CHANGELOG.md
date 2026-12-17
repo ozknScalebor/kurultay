@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.17
 
 - **The update waits for a slow PowerShell.** When Kurultay closes with an update to put in place, its window goes at once and it waits up to 3 minutes (was 30 s) for the PowerShell that starts the update script – on a machine whose antivirus looks at PowerShell first, it took longer, and ended with the app before it could start the script, leaving `Kurultay.exe.download` where it was.
 - **Saving a file does not fail while Windows holds it.** Settings, reviews, review notes and the app's state are written to a temporary file and put in place in one step; on Windows that step fails for a moment while another program has the file open (an antivirus, a reader), and the save was lost – a change shown in the window was not in the file. It is now tried again for about 2 seconds. A test of the app on Windows found it.
