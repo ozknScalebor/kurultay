@@ -124,7 +124,7 @@ describe('Jira Auto, start to merge request', () => {
     // tree let go of it), and back
     git(local, '-c', 'core.autocrlf=false', 'stash', '-u', '-q');
     git(local, 'checkout', '-q', branch.source_branch);
-    assert.equal(readFileSync(join(local, 'src', 'unit.js'), 'utf8'), "export const UNIT = 'mm';\n");
+    assert.equal(readFileSync(join(local, 'src', 'unit.js'), 'utf8').replace(/\r\n/g, '\n'), "export const UNIT = 'mm';\n");
     git(local, 'checkout', '-q', 'dev');
     git(local, '-c', 'core.autocrlf=false', 'stash', 'pop', '-q');
     assert.deepEqual(git(local, 'status', '--porcelain').split('\n').map((l) => l.trim()).sort(), ['?? mine.txt', 'M DEV.md']);

@@ -33,7 +33,9 @@ describe('Jira Manual, start to merge request', () => {
     assert.deepEqual(before.files.map((f) => f.path).sort(), ['RANGE.md', 'src/range.js']);
     assert.ok(existsSync(join(tree, '.kurultay')), 'Kurultay keeps its state of the work inside the work tree');
     assert.equal(before.branch, undefined, 'Manual: no branch while it is worked on');
-    // the developer stages both and commits in the panel
+    // the developer stages both and commits in the panel (with their own git name, as on their computer)
+    git(tree, 'config', 'user.name', 'Dev');
+    git(tree, 'config', 'user.email', 'dev@example.com');
     await svc.call('git.stage', { project: tree, paths: ['RANGE.md', 'src/range.js'] });
     const c = (await svc.call('git.commit', { project: tree, message: 'docs: say the range of clamp' })) as { ok: boolean };
     assert.equal(c.ok, true);
