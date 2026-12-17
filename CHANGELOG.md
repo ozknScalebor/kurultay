@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.18
 
 - **The app does not test every model when it opens.** Only a model that did not answer at the last test (red) or was never measured is tested; the others are green at once. With nothing to test, no test runs and no work waits. A model that stops answering in the middle of a work turns red and the work goes on with another one, as before.
 - **A Jira issue's side has Session and Git tabs**, as a project session: the issue's description, notes and details are on top of the Session tab, the work tree's Git panel is the Git tab.
