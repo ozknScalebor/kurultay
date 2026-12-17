@@ -2090,7 +2090,8 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 10_000 });
   await w.locator('.issuehead .pill', { hasText: 'Your turn' }).waitFor({ timeout: 10_000 });
   for (const name of ['Stop', 'Pause', 'Resume', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
-  assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Clean', exact: true }).count(), 1, 'Clean is there: it ends the Manual work first');
+  // Clean is there (it ends the Manual work first) once the issue's local copy is read
+  await w.locator('.issuehead').getByRole('button', { name: 'Clean', exact: true }).waitFor({ timeout: 10_000 });
   // in the Jira list too
   assert.equal(await w.evaluate(async () => (await window.kurultay.call('jira.list', {})).value.issues.find((r) => r.key === 'ABC-11')?.conv), true);
   // beside the issue, Session and Git tabs as beside a project session: the issue's own parts are in the Session tab
