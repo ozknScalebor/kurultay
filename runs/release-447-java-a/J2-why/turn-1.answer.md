@@ -1,0 +1,7 @@
+Sorun bir hata değil, tasarımın doğal sonucu: sayfa sayısı arka planda asenkron yükleniyor. Akış şöyle işliyor:
+
+1. PDF listeye eklenir eklenmez satır hemen oluşur; `PdfDocumentDescriptor.pages()` başlangıçta 0'dır ve `IntColumn` 0/null değerini boş metin olarak gösterir (pdfsam-ui-components/.../IntColumn.java:49-53, pdfsam-model/.../PdfDocumentDescriptor.java:54).
+2. Aynı anda bir `PdfLoadRequest` yayınlanır; `PdfLoadController` bunu **tek iş parçacıklı** bir executor kuyruğuna alır (pdfsam-service/.../PdfLoadController.java:56,79). Yani dosyalar sırayla, birbiri ardına yüklenir.
+3. Yükleme sırasında dosyanın tamamı SAMBox ile parse edilir (`PDFParser.parse`, pdfsam-service/.../DefaultPdfLoadService.java:80-83). Ancak bu bitince `DefaultSAMBoxLoader`, `descriptor.pages(document.getNumberOfPages())` ile sayfa sayısını set eder (DefaultSAMBoxLoader.java:43) ve observable property üzerinden sütun güncellenir.
+
+Dolayısıyla boşluk süresi, PDF'in arka planda tamamen parse edilme süresidir. Dosya büyükse, çok sayıda dosya kuyruğa birikmişse (tek thread'de sıraya girerler), disk yavaşsa veya ağ sürücüsündeyse bu süre uzar. Amaç, arayüzün dosya açma/parsing sırasında kilitlenmesini önlemektir; sütun, yükleme bitince otomatik dolar.
