@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.15
 
 - **A model coming back from a pause is not missed.** When a model's pause ended just between two looks at the clock, a waiting request got a 503 instead of going to it.
 
