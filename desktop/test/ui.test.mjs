@@ -2085,11 +2085,14 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.getByLabel('Message').fill('Add a line about it to README.md');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 2; }, undefined, { polling: 100, timeout: 60_000 });
-  // it has finished: Create merge request can be pressed; it is the person's turn (not "Running"), Stop instead of Pause
+  // it has finished: Create merge request can be pressed; it is the person's turn (not "Running") – and Manual goes on in
+  // its conversation: no Stop, Pause, Resume or Retry on top, no agent to pick for a next Run
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 10_000 });
   await w.locator('.issuehead .pill', { hasText: 'Your turn' }).waitFor({ timeout: 10_000 });
-  await w.locator('.issuehead').getByRole('button', { name: 'Stop', exact: true }).waitFor();
-  assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Pause' }).count(), 0);
+  for (const name of ['Stop', 'Pause', 'Resume', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
+  assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Clean', exact: true }).count(), 1, 'Clean is there: it ends the Manual work first');
+  // in the Jira list too
+  assert.equal(await w.evaluate(async () => (await window.kurultay.call('jira.list', {})).value.issues.find((r) => r.key === 'ABC-11')?.conv), true);
   // beside the issue, Session and Git tabs as beside a project session: the issue's own parts are in the Session tab
   const card = w.locator('aside.details .scard');
   await card.getByRole('tab', { name: 'Session' }).waitFor();
@@ -2127,6 +2130,24 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await fin.waitFor();
   const branchIn = fin.getByLabel('Branch', { exact: true });
   assert.equal(await branchIn.inputValue(), 'kurultay/ABC-11');
+  // and what goes into the commit: the changed files, each checked (All), and the message (the header Auto would write)
+  const rows = fin.getByRole('group', { name: 'Files to commit' });
+  const paths = await rows.locator('input[type=checkbox]').evaluateAll((els) => els.map((e) => e.dataset.file));
+  assert.ok(paths.includes('src/helper.js') && paths.includes('README.md'), paths.join(', '));
+  assert.ok(!paths.some((p) => p.startsWith('.kurultay')), 'Kurultay\'s own folder is not offered');
+  const allBox = fin.getByLabel('All files');
+  assert.equal(await allBox.isChecked(), true);
+  await rows.getByLabel('README.md', { exact: true }).uncheck();
+  assert.deepEqual(await allBox.evaluate((e) => [e.checked, e.indeterminate]), [false, true], 'All: some are checked');
+  await fin.getByText(`${paths.length - 1} of ${paths.length} checked`).waitFor();
+  await allBox.check();
+  assert.equal(await rows.locator('input:checked').count(), paths.length, 'All checks every file');
+  await allBox.uncheck();
+  assert.equal(await rows.locator('input:checked').count(), 0);
+  await rows.getByLabel('src/helper.js', { exact: true }).check();
+  const msgIn = fin.getByLabel('Commit message');
+  assert.match(await msgIn.inputValue(), /^(feat|fix|refactor|perf|docs|test|build|ci|style|chore): \S/);
+  await msgIn.fill('feat: add the helper from the ui');
   await shot('15b-jira-finish-branch');
   await branchIn.fill('bad name');
   await fin.getByRole('button', { name: 'Create merge request' }).click();
@@ -2152,10 +2173,25 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
     throw new Error(`${e.message}\nrow: ${d.row.state} – ${d.row.detail}; manual ${d.manual}\ntoasts: ${(await w.locator('.toast').allTextContents()).join(' | ')}\n${log}\n--- jira.log\n${jlog}\n--- processes\n${procs}`);
   });
   assert.ok(fake.comments.some((c) => /merge_requests\/11/.test(c)), fake.comments.join('\n'));
+  // only the checked file, with the message written; the file left out stays changed in the work tree
+  {
+    const tree = (await w.evaluate(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; return (await window.kurultay.call('sessions.get', { id: d.session })).value.project; }));
+    assert.equal(execFileSync('git', ['-C', tree, 'log', '-1', '--format=%s', 'feature/ABC-11-ui'], { encoding: 'utf8' }).trim(), 'feat: add the helper from the ui');
+    assert.deepEqual(execFileSync('git', ['-C', tree, 'show', '--name-only', '--format=', 'feature/ABC-11-ui'], { encoding: 'utf8' }).trim().split('\n'), ['src/helper.js']);
+    assert.match(execFileSync('git', ['-C', tree, 'status', '--porcelain'], { encoding: 'utf8' }), /^(?: M|\?\?) README\.md$/m);
+  }
   // the conversation stays with the issue
   assert.equal(await w.getByLabel('Message').isVisible(), true);
   assert.equal(await w.locator('[data-finish]').count(), 0);
+  for (const name of ['Stop', 'Pause', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
   await shot('15-jira-manual-done');
+  // writing in the conversation is how it goes on: the work is made ready again and Create merge request is back
+  await w.getByLabel('Message').fill('One more thing for the helper');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('[data-finish]').waitFor({ timeout: 60_000 });
+  await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.at(-1).text === 'One more thing for the helper'; }, undefined, { polling: 100, timeout: 60_000 });
+  for (const name of ['Stop', 'Pause', 'Retry']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
+  await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-11' }));
 });
 
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {

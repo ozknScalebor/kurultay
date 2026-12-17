@@ -4,10 +4,10 @@
  * the branch, its commits, its files – and the merge request.
  */
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { asked, bare, ctl, fake, git, issue, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { asked, bare, ctl, fake, git, issue, lines, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 useJiraKit();
 
@@ -18,6 +18,11 @@ function gate() {
   return { p, open };
 }
 const write = (path: string, content: string) => ({ content: '', toolCall: { name: 'write_file', args: { path, content } } });
+/** what Create merge request is about: the branch, whether it is on the server, how much there is to hand on */
+const pick = (x: unknown) => {
+  const { branch, pushed, changes } = x as { branch: string; pushed: boolean; changes: number };
+  return { branch, pushed, changes };
+};
 const gitSource = { kind: 'git', repo: '', target: 'main' };
 const src = () => ({ ...gitSource, repo: repoUrl() });
 /** what the server's branch has against main: its commits' subjects and its files */
@@ -73,7 +78,7 @@ describe('Jira Manual: stopped in the middle, run again', () => {
     v = await view('ABC-31');
     assert.deepEqual([v.row.state, v.manual], ['yours', true]);
     // Create merge request: one commit of the issue with both files, on kurultay/ABC-31, to main
-    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: false, changes: 2 });
+    assert.deepEqual(pick(await svc.call('jira.finishInfo', { key: 'ABC-31' })), { branch: 'kurultay/ABC-31', pushed: false, changes: 2 });
     await svc.call('jira.finish', { key: 'ABC-31' });
     await settled('ABC-31');
     const on = onServer('kurultay/ABC-31');
@@ -98,14 +103,14 @@ describe('Jira Manual: stopped in the middle, run again', () => {
     assert.equal((await session(sid)).turns.length, n, 'nothing sent by itself');
     // nothing done yet: Create merge request says so before anything is committed or pushed – the person need not commit
     const head = onServer('kurultay/ABC-31').commits;
-    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: true, changes: 0 });
+    assert.deepEqual(pick(await svc.call('jira.finishInfo', { key: 'ABC-31' })), { branch: 'kurultay/ABC-31', pushed: true, changes: 0 });
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31' }), /nothing has changed in the work tree yet – there is nothing for a merge request\. You do not commit yourself: Kurultay commits what changed/);
     assert.deepEqual([(await view('ABC-31')).manual, (await view('ABC-31')).row.state], [true, 'yours'], 'still with the person, not failed');
     assert.deepEqual(onServer('kurultay/ABC-31').commits, head, 'nothing pushed');
     await svc.call('sessions.send', { id: sid, text: 'Add a changelog line' });
     await turnsDone(sid, n + 1);
     // on the server already: its name is not asked again
-    assert.deepEqual(await svc.call('jira.finishInfo', { key: 'ABC-31' }), { branch: 'kurultay/ABC-31', pushed: true, changes: 1 });
+    assert.deepEqual(pick(await svc.call('jira.finishInfo', { key: 'ABC-31' })), { branch: 'kurultay/ABC-31', pushed: true, changes: 1 });
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31', branch: 'other/name' }), /is on the server already/);
     const before = fake.mrs.length;
     await svc.call('jira.finish', { key: 'ABC-31' });
@@ -209,5 +214,153 @@ describe('Jira Manual: two issues at once, the same agent and model, the same re
     await settled('ABC-40');
     assert.deepEqual([onServer('kurultay/ABC-39').files, onServer('kurultay/ABC-40').files], [['up.txt'], ['down.txt']]);
     assert.deepEqual([onServer('kurultay/ABC-39').commits.length, onServer('kurultay/ABC-40').commits.length], [1, 1]);
+  });
+});
+
+describe('Jira Manual: Create merge request asks what to commit', () => {
+  it('the changed files (each to check, or All), the commit message (Auto\'s header to change) and the branch; only the checked files are committed with that message, the rest stay in the work tree', async () => {
+    fake.issues.push(issue('ABC-47', 'Fix the parser', 'Fix it.'));
+    ctl.script = (user, step) => (/ABC-47: Fix the parser/.test(user) ? (step === 0 ? write('parser.txt', 'fixed\n') : step === 1 ? write('notes-to-self.txt', 'mine\n') : { content: 'Done.' }) : undefined);
+    await svc.call('jira.run', { key: 'ABC-47', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-47')).session, 60_000, 'the conversation');
+    await turnsDone(sid, 1);
+    const tree = (await session(sid)).project;
+    type Info = { branch: string; pushed: boolean; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string };
+    const info = (await svc.call('jira.finishInfo', { key: 'ABC-47' })) as Info;
+    assert.deepEqual(info.files, [{ path: 'notes-to-self.txt', status: '?' }, { path: 'parser.txt', status: '?' }], 'the changed files, new ones marked – Kurultay\'s own folder not among them');
+    assert.match(info.message, /^(feat|fix|refactor|perf|docs|test|build|ci|style|chore): \S/, 'the Conventional Commits header Auto would write');
+    assert.deepEqual([info.branch, info.pushed, info.changes, info.ahead], ['kurultay/ABC-47', false, 2, 0]);
+    // what is refused before anything is committed: a file that is not changed, no file checked, an empty message
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-47', files: ['nope.txt'] }), /not among the changed files: nope\.txt/);
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-47', files: [] }), /no file is checked/);
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-47', files: ['parser.txt'], message: '  ' }), /the commit message is empty/);
+    assert.equal((await view('ABC-47')).manual, true, 'still with the person');
+    assert.throws(() => git(bare, 'rev-parse', '--verify', '-q', 'refs/heads/kurultay/ABC-47'), 'nothing pushed');
+    // one file checked, the person's own message and branch
+    await svc.call('jira.finish', { key: 'ABC-47', branch: 'fix/ABC-47-parser', files: ['parser.txt'], message: 'fix: parse the empty line\n\nThe parser stopped at an empty line.' });
+    await settled('ABC-47');
+    const v = await view('ABC-47');
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    const on = onServer('fix/ABC-47-parser');
+    assert.deepEqual(on.files, ['parser.txt'], 'only the checked file');
+    assert.deepEqual(on.commits, ['fix: parse the empty line']);
+    assert.match(on.bodies[0], /^The parser stopped at an empty line\.$/m);
+    assert.match(on.bodies[0], /^Refs: ABC-47$/m);
+    assert.equal(fake.mrs.find((m) => m.source_branch === 'fix/ABC-47-parser')?.title, 'fix: parse the empty line', 'the merge request is named by it too');
+    assert.equal(readFileSync(join(tree, 'notes-to-self.txt'), 'utf8'), 'mine\n', 'what was left out stays in the work tree');
+    assert.equal(git(tree, 'status', '--porcelain', '--', 'notes-to-self.txt'), '?? notes-to-self.txt', '…not committed');
+    assert.ok(lines(v.log).some((l) => /not committed – you left them out: notes-to-self\.txt/.test(l)), lines(v.log).join('\n'));
+  });
+
+  it('the person committed themselves: their commits are the work – no file or message asked, a file they did not commit stays; later commits go on the same merge request', async () => {
+    fake.issues.push(issue('ABC-48', 'Fix the lexer', 'Fix it.'));
+    ctl.script = (user, step) => (/ABC-48: Fix the lexer/.test(user) ? (step === 0 ? write('lexer.txt', 'fixed\n') : step === 1 ? write('scratch.txt', 'mine\n') : { content: 'Done.' }) : undefined);
+    await svc.call('jira.run', { key: 'ABC-48', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-48')).session, 60_000, 'the conversation');
+    await turnsDone(sid, 1);
+    const tree = (await session(sid)).project;
+    // the person commits lexer.txt in the work tree (as an IDE does), and leaves scratch.txt
+    git(tree, 'add', 'lexer.txt');
+    git(tree, '-c', 'user.name=Me', '-c', 'user.email=me@example.com', 'commit', '-q', '-m', 'fix: handle tabs in the lexer');
+    type Info = { branch: string; pushed: boolean; changes: number; ahead: number; files: Array<{ path: string; status: string }> };
+    let info = (await svc.call('jira.finishInfo', { key: 'ABC-48' })) as Info;
+    assert.deepEqual([info.ahead, info.pushed, info.files.map((f) => f.path)], [1, false, ['scratch.txt']], 'one commit of theirs; the file not committed');
+    await svc.call('jira.finish', { key: 'ABC-48', branch: 'kurultay/ABC-48', files: [] });
+    await settled('ABC-48');
+    let v = await view('ABC-48');
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    let on = onServer('kurultay/ABC-48');
+    assert.deepEqual([on.commits, on.files], [['fix: handle tabs in the lexer'], ['lexer.txt']], 'their commit as it is, nothing more');
+    assert.equal(git(tree, 'status', '--porcelain'), '?? scratch.txt', 'the file they did not commit stays');
+    assert.ok(lines(v.log).some((l) => /committed in the work tree 1 time on the branch \(lexer\.txt\) – kept/.test(l)), lines(v.log).join('\n'));
+    // Run again, another commit of theirs: on the server already – it goes on the same merge request
+    await svc.call('jira.run', { key: 'ABC-48', source: src(), mode: 'manual' });
+    await until(async () => (await view('ABC-48')).manual, 60_000, 'with you again');
+    writeFileSync(join(tree, 'lexer.txt'), 'fixed twice\n');
+    git(tree, '-c', 'user.name=Me', '-c', 'user.email=me@example.com', 'commit', '-q', '-am', 'fix: handle tabs at the end');
+    info = (await svc.call('jira.finishInfo', { key: 'ABC-48' })) as Info;
+    assert.deepEqual([info.ahead, info.pushed], [1, true]);
+    const mrs = fake.mrs.length;
+    await svc.call('jira.finish', { key: 'ABC-48', files: [] });
+    await settled('ABC-48');
+    v = await view('ABC-48');
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    on = onServer('kurultay/ABC-48');
+    assert.deepEqual(on.commits, ['fix: handle tabs at the end', 'fix: handle tabs in the lexer']);
+    assert.ok(fake.mrs.length - mrs <= 1, 'the same merge request');
+  });
+});
+
+describe('Jira Manual goes on in its conversation (no Stop, Pause or Retry of its own)', () => {
+  it('writing in the conversation of a Manual issue not worked on now makes it ready again: the message is the next turn – nothing else is sent – and Create merge request is back; an Auto issue is not touched by it', async () => {
+    fake.issues.push(issue('ABC-49', 'Add a hint', 'Write hint.txt.'));
+    ctl.script = (user, step) => {
+      if (/ABC-49: Add a hint/.test(user)) return step === 0 ? write('hint.txt', 'one\n') : { content: 'Written.' };
+      if (/^Also a second hint$/.test(user)) return step === 0 ? write('hint2.txt', 'two\n') : { content: 'Also written.' };
+      return undefined;
+    };
+    await svc.call('jira.run', { key: 'ABC-49', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-49')).session, 60_000, 'the conversation');
+    await turnsDone(sid, 1);
+    assert.equal((await view('ABC-49')).row.conv, true, 'Manual with its conversation');
+    await svc.call('jira.finish', { key: 'ABC-49', files: ['hint.txt'] });
+    await settled('ABC-49');
+    let v = await view('ABC-49');
+    assert.deepEqual([v.row.state, v.manual, v.row.conv], ['mr', false, true]);
+    // the person writes in it: ready again, their message is the next turn – and only that
+    await svc.call('sessions.send', { id: sid, text: 'Also a second hint', mode: 'task' });
+    await until(async () => (await view('ABC-49')).manual || undefined, 60_000, 'with the person again');
+    const s2 = await turnsDone(sid, 2);
+    assert.deepEqual(s2.turns.map((t) => t.text.split('\n')[0]).slice(1), ['Also a second hint'], 'no "go on" of its own');
+    assert.ok(existsSync(join(s2.project, 'hint2.txt')));
+    v = await view('ABC-49');
+    assert.deepEqual([v.row.state, v.manual], ['yours', true]);
+    await svc.call('jira.finish', { key: 'ABC-49', files: ['hint2.txt'] });
+    await settled('ABC-49');
+    assert.deepEqual(onServer('kurultay/ABC-49').files, ['hint.txt', 'hint2.txt']);
+    // an Auto issue's row has no such conversation
+    fake.issues.push(issue('ABC-50', 'Add a tip', 'Write tip.txt.'));
+    ctl.script = (user, step) => (/ABC-50: Add a tip/.test(user) && step === 0 ? write('tip.txt', 'tip\n') : undefined);
+    await svc.call('jira.run', { key: 'ABC-50', source: src(), mode: 'auto' });
+    await settled('ABC-50');
+    assert.equal((await view('ABC-50')).row.conv, undefined);
+  });
+
+  it('stopped in the middle (the app closed, or its agent was stopped): writing goes on with what was written, without a "go on where you stopped" of its own', async () => {
+    fake.issues.push(issue('ABC-51', 'Add a note', 'Write note.txt.'));
+    const held = gate();
+    ctl.script = (user, step) => {
+      if (/ABC-51: Add a note/.test(user)) return step === 0 ? { ...write('note.txt', 'n\n'), after: held.p } : undefined;
+      if (/^Make it two lines$/.test(user)) return step === 0 ? write('note.txt', 'n\nn\n') : { content: 'Two lines.' };
+      return undefined;
+    };
+    await svc.call('jira.run', { key: 'ABC-51', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-51')).session, 60_000, 'the conversation');
+    await until(() => asked.some((a) => /ABC-51: Add a note/.test(a.user)) || undefined, 60_000, 'the first request');
+    await svc.call('jira.stop', { key: 'ABC-51' });
+    held.open();
+    await settled('ABC-51');
+    await turnsDone(sid, 1);
+    await svc.call('sessions.send', { id: sid, text: 'Make it two lines', mode: 'task' });
+    const s = await turnsDone(sid, 2);
+    assert.deepEqual(s.turns.map((t) => t.text.split('\n')[0]).slice(1), ['Make it two lines']);
+    assert.ok(!asked.some((a) => /Go on with ABC-51 where you stopped/.test(a.user)), 'no "go on" was sent');
+    assert.equal(readFileSync(join(s.project, 'note.txt'), 'utf8'), 'n\nn\n');
+    assert.equal((await view('ABC-51')).manual, true);
+  });
+
+  it('Clean of a Manual issue with the person (its agent not working) ends it first – there is no Stop to press before', async () => {
+    fake.issues.push(issue('ABC-52', 'Add a mark', 'Write mark.txt.'));
+    ctl.script = (user, step) => (/ABC-52: Add a mark/.test(user) ? (step === 0 ? write('mark.txt', 'm\n') : { content: 'Done.' }) : undefined);
+    await svc.call('jira.run', { key: 'ABC-52', source: src(), mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-52')).session, 60_000, 'the conversation');
+    await turnsDone(sid, 1);
+    const tree = (await session(sid)).project;
+    assert.equal((await view('ABC-52')).manual, true);
+    const c = (await svc.call('jira.clean', { key: 'ABC-52' })) as { removed: string[]; failed?: string[] };
+    assert.ok(c.removed.includes(tree), JSON.stringify(c));
+    assert.ok(!existsSync(tree));
+    const v = await view('ABC-52');
+    assert.deepEqual([v.manual, v.session], [false, undefined]);
   });
 });

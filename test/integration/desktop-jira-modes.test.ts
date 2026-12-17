@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { tmpProject } from '../helpers.js';
 import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
@@ -174,14 +174,13 @@ describe('Jira: Auto – by itself to the merge request', () => {
     const agentHome = join(home, 'agent-homes', projectSlug(tree));
     assert.ok(existsSync(agentHome), agentHome);
     // the person checks the branch out in their folder (as IntelliJ does) – git lets them – and back
-    const clone2 = join(local, '..', `${basename(local)}-check`);
-    git(local, 'stash', '-u', '-q');
+    // (their own change put aside and back as it was: no line-end conversion of the runner's git on the way)
+    git(local, '-c', 'core.autocrlf=false', 'stash', '-u', '-q');
     git(local, 'checkout', '-q', branch);
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), branch);
     assert.ok(existsSync(join(local, 'src', 'count.js')), 'the work, to try in their own folder');
     git(local, 'checkout', '-q', 'dev');
-    git(local, 'stash', 'pop', '-q');
-    void clone2;
+    git(local, '-c', 'core.autocrlf=false', 'stash', 'pop', '-q');
     // Clean: the work tree goes (at once), the branch and the person's folder stay; the conversation goes with it
     const t0 = Date.now();
     const c = (await svc.call('jira.clean', { key: 'ABC-13' })) as { removed: string[] };
@@ -267,7 +266,8 @@ describe('Jira: Manual – a conversation with the person', () => {
     assert.equal(fake.mrs.filter((m) => /ABC-14/.test(m.source_branch)).length, 0, 'nothing goes to the server before Create merge request');
     // Create merge request asks for the branch: the one Settings › Git gives (kurultay/{key}), not on the server yet – any name git takes
     {
-      const { changes, ...info } = (await svc.call('jira.finishInfo', { key: 'ABC-14' })) as { branch: string; pushed: boolean; changes: number };
+      const { changes, branch: b, pushed } = (await svc.call('jira.finishInfo', { key: 'ABC-14' })) as { branch: string; pushed: boolean; changes: number };
+      const info = { branch: b, pushed };
       assert.deepEqual(info, { branch: 'kurultay/ABC-14', pushed: false });
       assert.ok(changes > 0, 'there is work to hand on');
     }
@@ -314,7 +314,8 @@ describe('Jira: Manual – a conversation with the person', () => {
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
     // Create merge request asks for the planned name (it is not made yet)
     {
-      const { changes, ...info } = (await svc.call('jira.finishInfo', { key: 'ABC-15' })) as { branch: string; pushed: boolean; changes: number };
+      const { changes, branch: b, pushed } = (await svc.call('jira.finishInfo', { key: 'ABC-15' })) as { branch: string; pushed: boolean; changes: number };
+      const info = { branch: b, pushed };
       assert.deepEqual(info, { branch: 'kurultay/ABC-15', pushed: false });
       assert.ok(changes > 0, 'there is work to hand on');
     }

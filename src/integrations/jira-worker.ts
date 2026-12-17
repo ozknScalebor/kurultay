@@ -71,6 +71,10 @@ export interface IssueRunReport {
   noChange?: string;
   /** the name the person gave the branch (Manual, Create merge request): the branch is renamed to it before it is pushed */
   branch?: string;
+  /** the files the person checked at Create merge request (Manual): only these are committed */
+  onlyFiles?: string[];
+  /** the commit message the person wrote at Create merge request (Manual) */
+  commitMessage?: string;
 }
 
 export interface JiraRunOptions {
@@ -769,7 +773,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (agentCommits > 0) {
         const type = commitHeader(issue.summary, work).split(':')[0];
         const renamed = await tree.reword(startHead, (msg) => conventionalMessage(msg, issue.key, type));
-        this.log(`the agent committed ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
+        this.log(`${report.onlyFiles ? 'committed in the work tree' : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
       }
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
@@ -778,10 +782,12 @@ ${mine[0].excerpt.slice(-1500)}
       if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
       // only the work's own files are committed: what build/test commands left in the work tree
       // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
-      const own = new Set([...report.changedFiles, ...Object.keys(progress?.files ?? {})]);
+      // (the person's choice at Create merge request is taken as it is)
+      const chosen = report.onlyFiles;
+      const own = new Set(chosen ?? [...report.changedFiles, ...Object.keys(progress?.files ?? {})]);
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
-      const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
+      const scratch = chosen ? [] : all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
       const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
       // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
       for (const f of files) {
@@ -796,13 +802,13 @@ ${mine[0].excerpt.slice(-1500)}
           /* a new file, or one git cannot show: as the agent wrote it */
         }
       }
-      if (leftovers.length) this.log(`not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
+      if (leftovers.length) this.log(chosen ? `not committed – you left them out: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const asked = cur.requests!.length ? cur.requests! : undefined;
       if (!files.length && committed.length) {
         // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
-        this.log('nothing left uncommitted – the agent committed its work itself', 'info');
+        this.log(report.onlyFiles ? 'nothing more to commit – the commits made in the work tree go to the merge request' : 'nothing left uncommitted – the agent committed its work itself', 'info');
       } else if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
@@ -827,8 +833,13 @@ ${mine[0].excerpt.slice(-1500)}
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
-      const header = commitHeader(issue.summary, work);
-      if (files.length) await tree.commit(`${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`, submodules.paths, files);
+      // the person's own message (Manual): as they wrote it, the issue's reference added
+      const written = report.commitMessage?.trim();
+      const header = written ? written.split('\n')[0].trim() : commitHeader(issue.summary, work);
+      const message = written
+        ? `${written}\n\n${issue.url}${new RegExp(`^Refs: ${issue.key}$`, 'm').test(written) ? '' : `\n\nRefs: ${issue.key}`}`
+        : `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
+      if (files.length) await tree.commit(message, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
       if (!url) {

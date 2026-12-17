@@ -131,7 +131,7 @@ export let svc: DesktopService;
 export let bare: string;
 export const repoUrl = () => pathToFileURL(bare).href;
 
-export type Row = { key: string; state: string; detail: string; mr?: string; mode?: string; project: string };
+export type Row = { key: string; state: string; detail: string; mr?: string; mode?: string; project: string; conv?: boolean };
 export type IssueView = { row: Row; log?: WorkLogSnapshot; mode?: string; session?: string; manual: boolean; source?: { kind: string; repo?: string; dir?: string; target?: string }; details: Array<{ k: string; v: string }>; local?: unknown };
 export const list = async (refresh = false) => (await svc.call('jira.list', { refresh })) as { busy: boolean; issues: Row[] };
 export const view = (key: string) => svc.call('jira.issue', { key }) as Promise<IssueView>;

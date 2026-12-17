@@ -2357,7 +2357,10 @@ function modelPicker(state) {
 // ---------- Jira ----------
 
 function jiraAction(row, after, agentOf) {
-  // Manual (running with you, or your turn): Stop leaves the conversation to go on later; Auto: Pause
+  // Manual with its conversation: it goes on by writing in it – no Stop, Pause, Resume or Retry of its own (its
+  // merge request can still be opened); Auto keeps them all
+  if (row.mode === 'manual' && row.conv && row.state !== 'mr') return null;
+  // Manual (running with you, or your turn) before it has a conversation: Stop; Auto: Pause
   const manual = row.mode === 'manual' && (row.state === 'running' || row.state === 'yours');
   const label = manual ? 'Stop' : { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
@@ -3247,8 +3250,9 @@ function mentionRe(mention) {
 }
 
 /**
- * Create merge request (Manual): the branch it goes on – the name Settings › Git gives, to change as you like
- * while it is not on the server yet; Enter or Create hands the work on (commit, the branch renamed, push, merge request).
+ * Create merge request (Manual): what goes into the commit – the files (each checked, or All), the commit message
+ * (the Conventional Commits header Auto would write, to change) – and the branch it goes on (the name Settings › Git
+ * gives, to change while it is not on the server yet). Create hands the work on: commit, branch, push, merge request.
  */
 async function finishDialog(key) {
   const info = await call('jira.finishInfo', { key });
@@ -3260,32 +3264,66 @@ async function finishDialog(key) {
     ], { ok: 'OK', cancel: 'Close' });
     return false;
   }
+  // the person committed themselves: their commits are the work – nothing is asked of the files or the message;
+  // on the server already, the merge request goes on at once
+  const committed = info.ahead > 0;
+  if (committed && info.pushed) return handOn(key, { branch: info.branch, files: [] });
   const input = h('input', { class: 'inp mono', 'aria-label': 'Branch', value: info.branch, spellcheck: 'false', disabled: info.pushed });
+  const msg = h('textarea', { class: 'inp mono', 'aria-label': 'Commit message', rows: '3', spellcheck: 'false' });
+  msg.value = info.message ?? '';
+  const files = committed ? [] : info.files ?? [];
+  const boxes = files.map((f) => h('input', { type: 'checkbox', checked: true, 'data-file': f.path, 'aria-label': f.path }));
+  const all = h('input', { type: 'checkbox', checked: true, 'aria-label': 'All files' });
+  const count = h('span', { class: 'muted' });
   const err = h('div', { class: 'note', style: 'color:var(--red);min-height:18px', role: 'alert' });
+  const recount = () => {
+    const n = boxes.filter((b) => b.checked).length;
+    all.checked = n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+    count.textContent = `${n} of ${files.length} checked`;
+  };
+  all.onchange = () => {
+    for (const b of boxes) b.checked = all.checked;
+    recount();
+  };
+  for (const b of boxes) b.onchange = recount;
+  recount();
   const body = [
-    h('p', {}, 'What was done in the conversation is committed, pushed on this branch and a merge request is opened (with a comment on the issue).'),
+    h('p', {}, 'The checked files are committed with this message, pushed on the branch and a merge request is opened (with a comment on the issue). You do not commit yourself; what you leave out stays in the work tree.'),
+    files.length ? h('div', { class: 'field finfiles' },
+      h('label', { class: 'finall' }, all, h('b', {}, 'All'), count),
+      h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path))))) : h('p', { 'data-committed': '' }, `You committed: your ${info.ahead === 1 ? 'commit goes' : `${info.ahead} commits go`} to the merge request as ${info.ahead === 1 ? 'it is' : 'they are'}${info.files?.length ? ` – the ${info.files.length === 1 ? 'file' : `${info.files.length} files`} not committed stay in the work tree` : ''}.`),
+    files.length ? h('label', { class: 'field' }, h('span', {}, 'Commit message'), msg) : null,
     h('label', { class: 'field' }, h('span', {}, 'Branch'), input),
     h('p', { class: 'muted', style: 'font-size:12px' }, info.pushed ? `${info.branch} is on the server already – its merge request goes on, its name stays.` : 'Not on the server yet: push goes to the name you write here (Settings › Git › Branch of a Jira issue gives the first one).'),
     err,
   ];
   for (;;) {
-    const go = ask(`Create the merge request of ${key}`, body, { ok: 'Create merge request', focus: info.pushed ? undefined : input });
+    const go = ask(`Create the merge request of ${key}`, body, { ok: 'Create merge request', focus: files.length ? msg : info.pushed ? undefined : input });
+    document.querySelector('.modal.ask')?.classList.add('finish');
     input.onkeydown = (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
       document.querySelector('.modal.ask footer .btn.primary')?.click();
     };
-    if (!info.pushed) window.queueMicrotask(() => input.select());
     if (!(await go)) return false;
     try {
-      await call('jira.finish', { key, branch: input.value.trim() });
+      const chosen = boxes.filter((b) => b.checked).map((b) => b.dataset.file);
+      await call('jira.finish', { key, branch: input.value.trim(), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}) });
       toast('The merge request is being opened.');
       return true;
     } catch (e) {
-      // said under the name, and asked again
+      // said under the form, and asked again
       err.textContent = e.message;
     }
   }
+}
+
+/** Create merge request without a question (the person's commits, on the server already) */
+async function handOn(key, params) {
+  await call('jira.finish', { key, ...params });
+  toast('The merge request is being opened.');
+  return true;
 }
 
 function issueScreen(key) {
@@ -3355,7 +3393,8 @@ function issueScreen(key) {
     pill.className = `pill ${cls}`;
     pill.lastChild.textContent = label;
     // Clean: the local copy of the repository goes (asked first); the branch and the merge request on the server stay
-    const clean = d.local && !d.running
+    // (Manual with you: Clean ends it first – not while the agent works)
+    const clean = d.local && (!d.running || (d.manual && !d.busy))
       ? h('button', { class: 'btn small', title: 'Delete the local copy of the repository for this issue', onclick: (e) => act(e.currentTarget, async () => {
           const L = d.local;
           const items = [L.tree && `the work tree of ${key}`, ...(L.shared ? [] : [L.clone && 'the clone of the repository', L.project && "the repository's project folder: its skills, rules, index and architecture analysis"])].filter(Boolean);
@@ -3374,12 +3413,12 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url]);
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
     const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
-    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
+    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
     if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();
     // before the agent starts (fetch, work tree) and after it (commit, push, merge request): Kurultay's own steps
