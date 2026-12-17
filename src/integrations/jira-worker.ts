@@ -850,7 +850,9 @@ ${mine[0].excerpt.slice(-1500)}
       }
       // the person's own message (Manual): as they wrote it, the issue's reference added
       const written = report.commitMessage?.trim();
-      const header = written ? written.split('\n')[0].trim() : commitHeader(issue.summary, work);
+      // the person committed it all themselves (Manual): the merge request is named by their (first) commit
+      const theirs = !written && !files.length && committed.length && report.onlyFiles ? (await tree.git(['log', '--reverse', '--format=%s', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n')[0]?.trim() : '';
+      const header = written ? written.split('\n')[0].trim() : theirs || commitHeader(issue.summary, work);
       const message = written
         ? `${written}\n\n${issue.url}${new RegExp(`^Refs: ${issue.key}$`, 'm').test(written) ? '' : `\n\nRefs: ${issue.key}`}`
         : `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;

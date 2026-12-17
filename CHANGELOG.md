@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Work tree or In project.** Run's window has, for Local, **Work tree** (as before: a copy of the repository of its own beside your folder, which stays as it is) or **In project** – the work is done in your folder itself, so the project your IDE has open sees it as it is done, to build and try at once. Each says what it means when hovered. In project: Auto makes the issue's branch in the folder from its branch; Manual stays on the folder's branch and makes the branch at Create merge request. Your changes that were there before are not committed with the work (Create merge request lists them, to leave out). One issue at a time in a folder, and not while a session works in it; a work tree beside it may run.
+- **A merge request of your own commits is named by them.** When you committed the work yourself (Manual), the merge request takes your (first) commit's subject as its title.
+- **jira_test.** A Jira issue from start to merge request, as a developer does it – Manual: a commit in the Git panel, a model that does not answer (the next one goes on), a second try after "not like that", a 10 000-line change in the Changes window without Kurultay's folder, trying it in the IDE from the work tree, In project; Auto: a note before it starts and one while it works, a model failing in the middle, the developer's folder all along – with what the server, the merge request and the issue got after each. It runs on every push (workflow *jira_test*, Linux and Windows).
 - **The work's folder on the issue.** The issue's head has **Work tree** (or **Folder**, In project): it opens the folder in the file manager – open it in your IDE from there to build and try the work while it is done – with its path to copy and a command window in it.
 
 ## v0.5.18

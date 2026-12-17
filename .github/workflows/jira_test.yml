@@ -1,0 +1,36 @@
+# jira_test: a Jira issue from start to merge request, as a developer does it in the app (test/jira) – Manual
+# (the Git panel commit, a model that does not answer, a second try, a 10 000-line change, the IDE, In project)
+# and Auto (a note before it starts and one while it works, a model failing in the middle, the developer's folder
+# all along). Real git repositories, work trees, commits and pushes; stand-ins for the models, Jira and GitLab.
+# Runs on every push to main and by hand (Run workflow).
+name: jira_test
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jira-test-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  jira:
+    name: Jira scenarios (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/run-tests.mjs jira

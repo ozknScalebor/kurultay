@@ -36,7 +36,7 @@ export type Issue = { key: string; fields: { summary: string; description: strin
 export const issue = (key: string, summary: string, description: string): Issue => ({ key, fields: { summary, description, status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } });
 
 /** what the model behind the agent's stand-in does: by the turn's message, the step in it and the last tool result */
-export type Script = (user: string, step: number, last: string) => MockReply | undefined;
+export type Script = (user: string, step: number, last: string, model: string) => MockReply | undefined;
 /** what the test sets: the script of the model, by the turn's message */
 export const ctl: { script: Script } = { script: () => undefined };
 /** every message a turn of the agent started with (the task, a note, a message of the person) */
@@ -171,7 +171,7 @@ export function useJiraKit(): void {
       asked.push({ model: m.id, user });
       const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
       if (step === 0 && !r.messages.slice(at + 1).length) prompts.push(user);
-      return ctl.script(user, step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? '')) ?? { content: 'Done.' };
+      return ctl.script(user, step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? ''), m.id) ?? { content: 'Done.' };
     } })));
     fake = await fakeServers(bare);
     svc = new DesktopService(SVC_OPTS);
