@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **The chosen settings page stands apart** from the one under the pointer (they looked the same: two pages seemed chosen).
+- **An issue's mode is shown once** (on top of its Session tab; not again in Details).
+- **Names, not addresses**: a repository is shown by its name (`team/app`, a local or `file:` one by its folder's name) in the side bar, the Jira table and an issue's details – the whole address in the tooltip; the merge request by its number (`!7`).
+- **Force push stays where it is and asks first** in a small window – *Are you sure?* – with Cancel focused.
+- **Messages never cover a button**: a message (toast) shows at the first of a few places where nothing to press or write in is under it – no longer always at the lower right, over Send and the right bar's last links.
+- **The main button of a place is filled** (Run, Create merge request, Review, Commit …) – the tinted one read as a second one.
+- **The agent's answer is the larger text of a turn**, above the person's message and the steps.
+
 ## v0.5.24
 
 - **Nothing above the middle but the name.** A session's, a Jira issue's and a review's buttons are in the right bar: an issue's Run (and its agent), queue and *Open in Jira* on the Session tab; where the work is (Work tree / Folder, its path, copy, command window), *Open merge request*, *Clean* and *Create merge request* on the Git tab. A session's menu became *New session in this project* / *Delete session* on its Session tab. A review's agent, model, Review, Add to queue and Open in GitLab are in a bar of its own; Stop is in a running review's progress.

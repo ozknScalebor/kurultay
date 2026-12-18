@@ -72,7 +72,9 @@ describe('Jira: Auto – by itself to the merge request', () => {
     // the note was worked on
     const goals = (await svc.call('goals.list', { key: 'ABC-11' })) as { goals: Array<{ text: string; state: string }> };
     assert.deepEqual(goals.goals.map((g) => [g.text, g.state]), [['Greet in Turkish: Merhaba', 'done']]);
-    assert.ok(v.details.some((d) => d.k === 'Mode' && /^Auto/.test(d.v)));
+    // the mode: the issue's own (on top of its Session tab) – not repeated in its details
+    assert.equal(v.mode, 'auto');
+    assert.equal(v.details.some((d) => d.k === 'Mode'), false);
     // the place is kept: the next Run (or the queue) goes on with it
     const place = (await svc.call('jira.place', { key: 'ABC-11' })) as { choice?: { source: { repo: string; target: string }; mode: string } };
     assert.deepEqual([place.choice?.source.repo, place.choice?.source.target, place.choice?.mode], [repoUrl(), 'dev', 'auto']);

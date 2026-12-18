@@ -2803,7 +2803,7 @@ export class DesktopService extends EventEmitter {
     const choice = readChoice(i.key);
     const src = choice?.source;
     const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? undefined : repoFor(i, cfg.jira?.repos, undefined, mention);
-    const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr && /^https?:\/\//i.test(st.mr) ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}), ...(choice?.mode === 'manual' && this.issueSessionOf(i.key) ? { conv: true } : {}) };
+    const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), ...(src?.kind === 'local' ? { repo: src.dir } : repo ? { repo } : {}), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr && /^https?:\/\//i.test(st.mr) ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}), ...(choice?.mode === 'manual' && this.issueSessionOf(i.key) ? { conv: true } : {}) };
     if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
     const man = this.manualRuns.get(i.key);
     if (man) {
@@ -4037,9 +4037,9 @@ export class DesktopService extends EventEmitter {
         { k: 'Branch', v: `${branch} → ${target ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (your repository – a work tree of its own)` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
-        ...(choice ? [{ k: 'Mode', v: choice.mode === 'manual' ? 'Manual – you work on it with the agent' : 'Auto – to the merge request by itself' }] : []),
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
-        { k: 'Merge req.', v: st?.mr ?? 'after build & tests' },
+        // the merge request by its number (its address opens from Open merge request)
+        { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : 'after build & tests' },
       ],
     };
   }
@@ -4113,10 +4113,15 @@ function readDiff(file: string): string {
 }
 
 /** "team/gui-client" for a repository address. */
-function repoName(url: string | undefined): string | undefined {
+/**
+ * A repository as the app names it: its group and name on a server (team/app), the folder's name for a local one or a
+ * file: URL (app) – not the address ("///tmp/x/app" was shown). The whole address is in the tooltips.
+ */
+export function repoName(url: string | undefined): string | undefined {
   if (!url) return undefined;
+  if (/^file:/i.test(url) || /^(?:[a-z]:)?[\\/]/i.test(url)) return (url.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '').replace(/\.git$/i, '') || url;
   try {
-    return projectOf(url).path;
+    return projectOf(url).path.replace(/^\/+/, '').replace(/\.git$/i, '') || url;
   } catch {
     return url;
   }

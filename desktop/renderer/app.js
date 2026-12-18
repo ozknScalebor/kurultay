@@ -264,8 +264,37 @@ function toast(text, fail = false) {
   document.querySelector('.toast')?.remove();
   const t = h('div', { class: `toast${fail ? ' fail' : ''}`, role: fail ? 'alert' : 'status' }, text);
   document.body.append(t);
+  placeToast(t);
+  // again once the screen has settled (a screen still being drawn moved its buttons under it)
+  window.setTimeout(() => t.isConnected && placeToast(t), 300);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), fail ? 9000 : 4000);
+}
+
+/**
+ * Where a message shows: the first of a few places where it covers nothing to press or write in (a button, a link, a
+ * box) – the top in the middle, the upper right (left of the bar's toggle), the lower right, the bottom in the middle,
+ * the upper left of the screen, its middle; none free: the top in the middle. (Fixed at the lower right, it covered Send and the right bar's last links.)
+ */
+function placeToast(t) {
+  const PLACES = [
+    { left: '50%', top: 'calc(var(--tbh, 0px) + 12px)', transform: 'translateX(-50%)' },
+    { right: 'calc(var(--wco, 0px) + 64px)', top: 'calc(var(--tbh, 0px) + 12px)' },
+    { right: '20px', bottom: '20px' },
+    { left: '50%', bottom: '20px', transform: 'translateX(-50%)' },
+    { left: 'calc(var(--sidew, 300px) + 20px)', top: 'calc(var(--tbh, 0px) + 12px)' },
+    { left: '50%', top: '45%', transform: 'translate(-50%, -50%)' },
+  ];
+  const things = [...document.querySelectorAll('button, a[href], textarea, input, select')].filter((e) => !e.closest('.toast') && e.checkVisibility?.() !== false).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  const free = () => {
+    const b = t.getBoundingClientRect();
+    return !things.some((r) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+  };
+  for (const p of PLACES) {
+    Object.assign(t.style, { left: '', right: '', top: '', bottom: '', transform: '', ...p });
+    if (free()) return;
+  }
+  Object.assign(t.style, { left: '', right: '', top: '', bottom: '', transform: '', ...PLACES[0] });
 }
 
 /** Run an action of a button: the button waits, an error is shown. */
@@ -801,7 +830,7 @@ function renderSide() {
       : h('div', { class: 'note' }, 'No skills yet – + writes one.'));
   } else {
     head = panelHead('Settings');
-    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['agents', 'Agents'], ['jira', 'Jira'], ['git', 'Git'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}` }, label)));
+    body = h('div', { class: 'scroll' }, [['models', 'Models'], ['agents', 'Agents'], ['jira', 'Jira'], ['git', 'Git'], ['editor', 'Editor'], ['general', 'General']].map(([id, label]) => h('a', { class: `q${(r.arg || 'models') === id ? ' on' : ''}`, href: `#/settings/${id}`, 'aria-current': (r.arg || 'models') === id ? 'page' : undefined }, label)));
   }
   const status = S.status ?? { models: [] };
   // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
@@ -965,7 +994,11 @@ function todoSection(todos, owner) {
 
 /** A question in the app's own look (light/dark theme); resolves true for the main button. Esc or the backdrop: false. */
 /** A question with OK and Cancel (true / false); `more`: other answers ({label, value}) shown before OK, each resolving to its value. */
-function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel', more = [] } = {}) {
+/**
+ * A question in a window of its own: OK (or `ok`), Cancel, and `more` buttons. `small`: a short question – a narrow
+ * window, Cancel focused (Enter does not do a dangerous thing by mistake).
+ */
+function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel', more = [], small = false } = {}) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const done = (v) => {
@@ -978,14 +1011,15 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel',
       if (e.key === 'Escape') { e.preventDefault(); done(false); }
     };
     const yes = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, ok);
+    const no = h('button', { class: 'btn', onclick: () => done(false) }, cancel);
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && done(false) },
-      h('div', { class: 'modal ask', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
+      h('div', { class: `modal ask${small ? ' small' : ''}`, role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
         h('header', {}, h('b', {}, title)),
         h('div', { class: 'askbody' }, body),
-        h('footer', {}, h('button', { class: 'btn', onclick: () => done(false) }, cancel), more.map((m) => h('button', { class: 'btn', onclick: () => done(m.value) }, m.label)), yes)));
+        h('footer', {}, no, more.map((m) => h('button', { class: 'btn', onclick: () => done(m.value) }, m.label)), yes)));
     document.body.append(back);
     document.addEventListener('keydown', key, true);
-    (focus ?? yes).focus();
+    (focus ?? (small ? no : yes)).focus();
   });
 }
 
@@ -1884,7 +1918,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
 
   async function forcePush(btn, st) {
-    const sure = await ask(`Force push ${st.branch}?`, [h('p', {}, `The branch on the server${st.upstream ? ` (${st.upstream})` : ''} is replaced by yours: commits only on the server are gone from it.`), h('p', { class: 'muted' }, 'It is refused when the server\'s branch changed since it was last fetched (git push --force-with-lease) – Update project first then.')], { ok: 'Force push', danger: true });
+    // a small window: are you sure – Cancel is the one focused
+    const sure = await ask('Are you sure?', h('p', {}, `Force push replaces ${st.upstream ?? `${st.branch} on the server`} with your ${st.branch}: commits only on the server are lost.`), { ok: 'Force push', danger: true, small: true });
     if (sure) await gitAct(btn, 'git.push', { force: true });
   }
 
@@ -3260,7 +3295,7 @@ function jiraScreen() {
         rows.length ? rows.map((r) => h('div', { class: 'tr', role: 'row', tabindex: '0', onclick: () => (location.hash = `#/jira/${encodeURIComponent(r.key)}`), onkeydown: (e) => e.key === 'Enter' && (location.hash = `#/jira/${encodeURIComponent(r.key)}`) },
           h('span', { class: 'k', style: 'display:flex;align-items:center;gap:8px' }, mark(jiraMark(r.state), r.key), r.key),
           h('span', { class: 'sum' }, h('span', {}, r.title), h('small', {}, r.detail)),
-          h('span', { class: 'ell' }, r.project),
+          h('span', { class: 'ell', title: r.repo ?? r.project }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0]), r.comments ? h('span', { class: 'badge', 'data-comments': String(r.comments), style: 'margin-left:6px', title: `${plural(r.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(r.comments)) : null),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
           h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),

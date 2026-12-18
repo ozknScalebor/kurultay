@@ -349,6 +349,19 @@ const toast = async (re) => {
   } catch {
     assert.match(await w.locator('.toast').last().textContent({ timeout: 1000 }).catch(() => '(no toast)'), re);
   }
+  // a message never covers a button, a box to write in or a link (it covered Send and the right bar's last links) –
+  // looked at once it has found its place on the settled screen
+  await w.waitForTimeout(350);
+  const covered = await w.evaluate(() => {
+    const t = document.querySelector('.toast')?.getBoundingClientRect();
+    if (!t) return [];
+    return [...document.querySelectorAll('button, a[href], textarea, input, select')].filter((e) => {
+      if (e.closest('.toast, .modal-back') || !e.checkVisibility?.()) return false;
+      const r = e.getBoundingClientRect();
+      return r.width && r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+    }).map((e) => `${e.getAttribute('aria-label') || e.textContent?.trim().slice(0, 30) || e.tagName}`);
+  });
+  assert.deepEqual(covered, [], 'what the message covers');
 };
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
 /** waits in the test until a Jira issue is in a state (a page predicate that returns a promise is true at once) */
@@ -1054,6 +1067,22 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   // the changes in the side panel while they wait for Apply
   assert.match(await w.locator('aside.details').textContent(), /src\/mathutil\.js\+1 −1/);
   await shot('06-work-done');
+  // the agent's answer is the larger text of a turn – above the person's message; the main button of a place filled
+  const sizes = await w.evaluate(() => ({ answer: parseFloat(window.getComputedStyle(document.querySelector('.turn > .answer')).fontSize), bubble: parseFloat(window.getComputedStyle(document.querySelector('.turn .bubble')).fontSize) }));
+  assert.ok(sizes.answer > sizes.bubble, JSON.stringify(sizes));
+  const filled = await w.evaluate(() => {
+    const b = document.createElement('button');
+    b.className = 'btn primary';
+    document.body.append(b);
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--primary)';
+    document.body.append(probe);
+    const out = [window.getComputedStyle(b).backgroundColor, window.getComputedStyle(probe).color];
+    b.remove();
+    probe.remove();
+    return out;
+  });
+  assert.equal(filled[0], filled[1], 'a primary button is filled with the primary colour');
   await designCheck('a finished session');
   await w.locator('.turns').getByRole('button', { name: 'View diff' }).click();
   await w.getByRole('dialog', { name: 'Changes' }).getByText('+    return Math.min(Math.max(value, min), max);').waitFor();
@@ -1589,8 +1618,14 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
   await gp.getByRole('alert').filter({ hasText: /the server has commits your branch does not have – pull first \(or force push to replace them\)/ }).waitFor();
   await gp.getByRole('button', { name: 'Force push' }).click();
-  const fp = w.getByRole('alertdialog', { name: 'Force push feature/ui-new?' });
-  await fp.getByRole('button', { name: 'Cancel' }).click();
+  // the button stays where it is: a click asks first, in a small window – Cancel focused, so Enter pushes nothing
+  const fp = w.getByRole('alertdialog', { name: 'Are you sure?' });
+  await fp.waitFor();
+  assert.equal(await fp.textContent(), 'Are you sure?Force push replaces origin/feature/ui-new with your feature/ui-new: commits only on the server are lost.CancelForce push');
+  assert.ok((await fp.evaluate((e) => e.getBoundingClientRect().width)) <= 380, 'a small window');
+  assert.equal(await w.evaluate(() => document.activeElement?.textContent), 'Cancel');
+  await w.keyboard.press('Enter');
+  await fp.waitFor({ state: 'detached' });
   assert.equal(git(server, 'log', '-1', '--format=%s', 'feature/ui-new').trim(), 'docs: new', 'Cancel pushes nothing');
   await gp.getByRole('button', { name: 'Force push' }).click();
   await fp.getByRole('button', { name: 'Force push' }).click();
@@ -2052,6 +2087,13 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(await w.locator('[data-issue-warning]').count(), 0);
   await sideTab('Session');
   assert.match(await w.locator('aside.details').textContent(), /Branch.*→ main/s);
+  // the repository by its name, the merge request by its number – not their addresses; the mode once
+  const kv = Object.fromEntries(await w.locator('[data-issue-part="details"] .kv').evaluateAll((rows) => rows.map((r) => [r.children[0].textContent, r.children[1].textContent])));
+  assert.equal(kv.Project, 'app');
+  assert.equal(kv['Merge req.'], '!7');
+  assert.equal(kv.Mode, undefined, 'the mode is on top of the tab – not twice');
+  assert.equal(await w.locator('main aside.details [data-issue-part="mode"]').count(), 1);
+  assert.doesNotMatch(await w.locator('.side').textContent(), /\/\/\/tmp/, 'no address in the side bar');
   // the full log, stage by stage, and its folding
   await w.locator('[data-issue-part="kurultay-log"]').getByRole('button', { name: 'Open' }).click();
   const full = w.getByRole('dialog', { name: 'Full log' });
@@ -2547,6 +2589,17 @@ test('every screen renders in both themes without a script error, its status dot
       }).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')} in ${e.parentElement?.className}`));
       flats.push(...flat.map((x) => `${theme} ${h}: ${x}`));
     }
+    // the chosen settings page stands apart from the one under the pointer (they looked the same: two seemed chosen)
+    await go('#/settings/general');
+    const models = w.locator('.side a.q', { hasText: 'Models' });
+    await models.hover();
+    const looks = await w.evaluate(() => [...document.querySelectorAll('.side a.q')].filter((a) => a.matches(':hover') || a.classList.contains('on')).map((a) => {
+      const c = window.getComputedStyle(a);
+      return { t: a.textContent, cur: a.getAttribute('aria-current'), look: `${c.backgroundColor}|${c.boxShadow}|${c.fontWeight}` };
+    }));
+    assert.deepEqual(looks.map((x) => [x.t, x.cur]), [['Models', null], ['General', 'page']], theme);
+    assert.notEqual(looks[0].look, looks[1].look, `${theme}: hovered and chosen look alike`);
+    await w.mouse.move(1, 1);
   }
   assert.deepEqual([...new Set(flats)], [], 'flat dots');
   assert.deepEqual(errors, []);

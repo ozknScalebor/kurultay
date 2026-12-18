@@ -232,7 +232,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .empty { padding: 30px; border: 1px dashed var(--input-line); border-radius: var(--rc); color: var(--muted); line-height: 1.6; text-align: center; }
 /* a toast is only told: a click goes through it to what is under it (it stood over a window's corner and buttons) */
-.toast { pointer-events: none; position: fixed; right: 20px; bottom: 20px; max-width: 460px; padding: 12px 16px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,0.35); z-index: 50; font-size: 13px; line-height: 1.5; }
+/* a message: where it covers nothing to press (placeToast) */
+.toast { pointer-events: none; position: fixed; width: max-content; max-width: min(560px, calc(100vw - 40px)); text-align: center; padding: 12px 16px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); box-shadow: 0 8px 30px rgba(0,0,0,0.35); z-index: 50; font-size: 13px; line-height: 1.5; }
 .toast.fail { border-color: var(--red-line); }
 /* a new version is in place: bottom left beside the rail (its Settings stays free), where the toasts (bottom right) do not cover it */
 .updatebar { position: fixed; left: 316px; bottom: 16px; max-width: min(560px, calc(100vw - 336px)); display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--cyan); box-shadow: 0 8px 30px rgba(0,0,0,0.35); z-index: 45; font-size: 13px; }
@@ -243,6 +244,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .modal header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .modal header b { flex: 1; }
 .modal.ask { width: min(520px, 92vw); }
+.modal.ask.small { width: min(380px, 92vw); }
+.modal.ask.small .askbody p { margin: 0; }
 .modal .askbody { padding: 6px 18px 4px; font-size: 14px; line-height: 1.55; overflow: auto; }
 .modal .askbody p { margin: 10px 0; }
 .modal .askbody ul { margin: 6px 0; padding-left: 20px; }
@@ -329,6 +332,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .meta .mode { color: var(--dim); }
 /* the agent's reply: text in the conversation, not a box */
 .answer { padding: 0 2px; font-size: calc(14px * var(--cs)); color: var(--text); line-height: 1.6; overflow-wrap: anywhere; }
+/* the agent's answer is what a turn is for: a size above the person's message and the steps, full contrast, room
+   around it (it was the weakest thing of a turn) */
+.turn > .answer, .turn > [data-stream-slot] .answer, .turn > [data-ask-live] .answer { font-size: calc(15.5px * var(--cs)); line-height: 1.65; padding: 4px 2px 2px; }
 /* the answer of a running turn as it comes: a caret after its last piece */
 .streaming .answer > :last-child::after { content: ''; display: inline-block; width: 7px; height: 1em; margin-left: 3px; vertical-align: -2px; background: var(--muted); border-radius: 1px; animation: caret 1s steps(2, start) infinite; }
 @keyframes caret { to { visibility: hidden; } }
@@ -638,7 +644,9 @@ input.switch:checked::after { left: 17px; }
 .side a.q span { overflow: hidden; text-overflow: ellipsis; }
 .side a.q small { color: var(--dim); }
 .side a.q .off { margin-left: auto; }
-.side a.q:hover, .side a.q.on { background: var(--chip); color: var(--text); text-decoration: none; }
+/* the chosen one stands apart from the one under the pointer (they looked the same: two seemed chosen) */
+.side a.q:hover { background: var(--hover); color: var(--text); text-decoration: none; }
+.side a.q.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge-soft); color: var(--text); font-weight: 600; text-decoration: none; }
 .side .qn { width: 20px; height: 20px; flex: none; border-radius: 3px; background: var(--chip); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .side .proj .pl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
 .side .proj.on { background: var(--chip); }
@@ -964,10 +972,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--primary); }
 .btn:hover:not(:disabled) { background: var(--raised); background-image: linear-gradient(var(--hover), var(--hover)); }
 .btn:active:not(:disabled) { background-image: linear-gradient(var(--press), var(--press)); }
 .btn.small { height: 28px; padding: 0 10px; font-size: 12px; gap: 6px; }
-.btn.primary { border: 0; background: color-mix(in srgb, var(--primary) 16%, var(--bg)); color: var(--accent-text); font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 32%, transparent), var(--lift); }
-.btn.primary:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--primary) 24%, var(--bg)); background-image: none; }
-.btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--primary) 32%, var(--bg)); }
+.btn.primary { border: 0; background: var(--primary); color: var(--on-primary); font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 70%, #000), var(--lift); }
+/* the main action of a place: filled (a tint read as a second one) */
+.btn.primary:hover:not(:disabled) { filter: none; background: color-mix(in srgb, var(--primary) 88%, var(--text)); background-image: none; }
+.btn.primary:active:not(:disabled) { background: color-mix(in srgb, var(--primary) 80%, var(--text)); }
 .btn.soft { border: 0; background: color-mix(in srgb, var(--cyan) 12%, var(--bg)); color: var(--cyan-text); font-weight: 600;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 28%, transparent), var(--lift); }
 .btn.soft:hover:not(:disabled) { background: color-mix(in srgb, var(--cyan) 18%, var(--bg)); background-image: none; }
