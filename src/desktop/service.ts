@@ -254,7 +254,7 @@ export interface DesktopOptions {
   fetch?: typeof fetch;
   /** heartbeat of the live logs (default 5 s) */
   heartbeatMs?: number;
-  /** a quick test of the models is stopped after this long (default 5 min) */
+  /** a quick test of the models is stopped after this long (default 3 min) */
   quickLimitMs?: number;
   /** how long a list of merge requests is good for before it is read again (default 60 s) */
   reviewListTtlMs?: number;
@@ -273,8 +273,10 @@ export interface DesktopOptions {
   holdIdleMs?: number;
   /** takes a merge request's work tree away (tests) */
   reviewRemoveTree?: (dir: string) => Promise<void>;
-  /** how long one answer of the quick test may take (default 30 s) */
+  /** how long a model may stay silent in the quick test (default 15 s) */
   quickAnswerMs?: number;
+  /** the most one model's quick test may take (default 45 s) */
+  quickModelMs?: number;
   /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
   startupRetryMs?: number;
   /** quiet time before a "still working" step (default 30 s) */
@@ -521,9 +523,8 @@ export class DesktopService extends EventEmitter {
   /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
   private jiraReadOkAt = 0;
   private jiraError: string | undefined;
-  private watchCtl?: AbortController;
   /** the model test that runs: a second request for it waits for the same one */
-  private modelTest?: { kind: 'quick' | 'full'; ctl: AbortController; done: Promise<ModelTestResult>; step?: string };
+  private modelTest?: { kind: 'quick' | 'full'; ctl: AbortController; done: Promise<ModelTestResult>; step?: string; ended?: Map<string, { reachable: boolean; tps?: number; error?: string }> };
   private disposed = false;
 
   constructor(private readonly opts: DesktopOptions = {}) {
@@ -749,8 +750,6 @@ export class DesktopService extends EventEmitter {
         return this.jiraFinishInfo(named(s('key'), 'issue'));
       case 'jira.stop':
         return this.jiraStop(s('key') || undefined);
-      case 'jira.watch':
-        return this.jiraWatch(p.on === true);
       case 'jira.issue':
         return this.jiraIssue(s('key'));
       case 'ask.list':
@@ -923,7 +922,6 @@ export class DesktopService extends EventEmitter {
     for (const r of this.running.values()) {
       r.ctl.abort(new Error('Kurultay was closed'));
     }
-    this.watchCtl?.abort();
     this.jira?.ctl.abort(new Error('Kurultay was closed'));
     this.modelTest?.ctl.abort(new Error('Kurultay was closed'));
     // a folder's analysis and a question with no project stop too (one that waited for the test must not start now)
@@ -978,19 +976,7 @@ export class DesktopService extends EventEmitter {
 
   private info() {
     const v = readSettingsView();
-    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, sendKey: v.sendKey, modelInfo: v.modelInfo, diffText: v.diffText, diffBox: v.diffBox, platform: process.platform, jiraWatch: this.desktopState().jiraWatch === true };
-  }
-
-  /** whether Jira is watched: kept in jira-state.json with the issues */
-  private desktopState(): { jiraWatch?: boolean } {
-    const w = readJson<{ watch?: boolean }>(jiraStateFile())?.watch;
-    return w === undefined ? {} : { jiraWatch: w };
-  }
-
-  private setDesktopState(s: { jiraWatch?: boolean }): void {
-    if (s.jiraWatch === undefined) return;
-    const cur = readJson<Record<string, unknown>>(jiraStateFile()) ?? { issues: {} };
-    writeJson(jiraStateFile(), { ...cur, watch: s.jiraWatch });
+    return { version: this.version(), home: kurultayHome(), configured: v.configured && !v.unfilled.length && !v.error, theme: v.theme, textSize: v.textSize, sendKey: v.sendKey, modelInfo: v.modelInfo, diffText: v.diffText, diffBox: v.diffBox, platform: process.platform };
   }
 
   // ---------- status and settings ----------
@@ -1049,10 +1035,12 @@ export class DesktopService extends EventEmitter {
       const live = this.live.get(short(key));
       const seen = live && live.at > (at ?? 0) ? live : undefined;
       const known = at !== undefined && r ? r : undefined;
-      const ok = this.modelTest || this.testQueued ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
-      const error = seen ? seen.error : known && !known.reachable ? known.error : undefined;
+      // while a test runs: the models whose test ended show their result, the others are grey
+      const ended = this.modelTest?.ended?.get(key);
+      const ok = ended ? ended.reachable : this.modelTest || this.testQueued ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
+      const error = ended ? ended.error : seen ? seen.error : known && !known.reachable ? known.error : undefined;
       const alias = cfg?.models[key]?.alias?.trim();
-      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
+      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: ended?.tps ? Math.round(ended.tps) : r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
     return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: gitName, gitOk: gitName ? this.gitOk(git) : undefined };
   }
@@ -1117,7 +1105,8 @@ export class DesktopService extends EventEmitter {
    * Quick test or full probe of the models. One runs at a time: pressing the button while one runs
    * (the one of the start-up, say) waits for it – a full probe answers a quick test too; a full
    * probe asked during a quick test starts when that one ends. A quick test is stopped after
-   * quickLimitMs (5 min) with a reason, and test.stop stops either.
+   * quickLimitMs (3 min) with a reason, and test.stop stops either. Each model's mark shows as soon as its own test
+   * ends – a slow or silent model does not keep the others grey.
    */
   /**
    * `only`: the models to test (router keys) – the others keep the result they have; none: every model.
@@ -1135,10 +1124,10 @@ export class DesktopService extends EventEmitter {
     }
     if (this.modelTest) return this.modelTest.done;
     const ctl = new AbortController();
-    const limit = kind === 'quick' ? (this.opts.quickLimitMs ?? 5 * 60_000) : 0;
-    const timer = limit ? setTimeout(() => ctl.abort(new Error(`the quick test took more than ${Math.round(limit / 6000) / 10} min and was stopped – a model or the server answers too slowly (see the rows that are measured)`)), limit) : undefined;
+    const limit = kind === 'quick' ? (this.opts.quickLimitMs ?? 3 * 60_000) : 0;
+    const timer = limit ? setTimeout(() => ctl.abort(new Error(`the quick test took more than ${limit >= 60_000 ? `${Math.round(limit / 6000) / 10} min` : `${Math.round(limit / 1000)} s`} and was stopped – a model or the server answers too slowly (see the rows that are measured)`)), limit) : undefined;
     timer?.unref?.();
-    const test = { kind, ctl, done: undefined as unknown as Promise<ModelTestResult>, step: undefined as string | undefined };
+    const test = { kind, ctl, done: undefined as unknown as Promise<ModelTestResult>, step: undefined as string | undefined, ended: new Map<string, { reachable: boolean; tps?: number; error?: string }>() };
     this.modelTest = test;
     // the marks turn grey and the boxes close for the time of the test
     this.changed('status');
@@ -1160,10 +1149,15 @@ export class DesktopService extends EventEmitter {
           if (e.type !== 'probe.model' || !e.source || ctl.signal.aborted) return;
           finished.add(e.source);
           this.tested.set(e.source, Date.now());
+          // its mark at once: green or red, with its speed or the reason
+          const d = (e.data ?? {}) as { reachable?: boolean; tokensPerSec?: number; error?: string };
+          test.ended.set(e.source, { reachable: d.reachable === true, ...(d.tokensPerSec ? { tps: d.tokensPerSec } : {}), ...(d.error ? { error: connectionText(d.error) } : {}) });
+          this.changed('status');
         });
         const r = await testModels(cfg, kind, bus, {
           signal: ctl.signal,
           answerMs: this.opts.quickAnswerMs,
+          modelMs: this.opts.quickModelMs,
           onStep: (key, step, i, n) => {
             test.step = `${short(key)}: ${step} (${i}/${n})`;
             this.emit('change', { topic: 'test', id: test.step });
@@ -2746,9 +2740,9 @@ export class DesktopService extends EventEmitter {
     try {
       cfg = this.userConfig();
     } catch (e) {
-      return { configured: false, error: errorMessage(e), issues: [], watching: !!this.watchCtl, running: undefined };
+      return { configured: false, error: errorMessage(e), issues: [], running: undefined };
     }
-    if (!cfg.jira?.url) return { configured: false, issues: [], watching: false, running: undefined };
+    if (!cfg.jira?.url) return { configured: false, issues: [], running: undefined };
     if (refresh || Date.now() - this.jiraFetchedAt > 60_000) {
       try {
         this.jiraIssues = await new JiraClient(cfg.jira, this.opts.fetch).pending();
@@ -2784,7 +2778,7 @@ export class DesktopService extends EventEmitter {
       const n = this.mrWaiting.get(r.key)?.discussions.length;
       if (n) r.comments = n;
     }
-    return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, watching: !!this.watchCtl, running: this.jira?.key, busy: !!this.jira, fetchedAt: new Date(this.jiraFetchedAt).toISOString() };
+    return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, running: this.jira?.key, busy: !!this.jira, fetchedAt: new Date(this.jiraFetchedAt).toISOString() };
   }
 
   private liveDetail(): string {
@@ -3764,40 +3758,6 @@ export class DesktopService extends EventEmitter {
     return { ok: true };
   }
 
-  /** Look at Jira every jira.intervalMinutes and do what waits (the setting is kept). */
-  private jiraWatch(on: boolean) {
-    this.setDesktopState({ jiraWatch: on });
-    if (!on) {
-      this.watchCtl?.abort();
-      this.watchCtl = undefined;
-    } else if (!this.watchCtl) {
-      const ctl = new AbortController();
-      this.watchCtl = ctl;
-      void (async () => {
-        while (!ctl.signal.aborted) {
-          await this.whenTested();
-          if (ctl.signal.aborted) break;
-          if (!this.jira) {
-            try {
-              this.jiraRun();
-              await this.jira!.done;
-            } catch {
-              /* not configured yet, or busy: the next round tries again */
-            }
-          }
-          let minutes = 5;
-          try {
-            minutes = this.userConfig().jira?.intervalMinutes ?? 5;
-          } catch {
-            /* defaults */
-          }
-          await sleep(minutes * 60_000, ctl.signal).catch(() => undefined);
-        }
-      })();
-    }
-    this.changed('jira');
-    return { watching: on };
-  }
 
   /**
    * When the app opens: Jira, GitLab and the models' quick test run by themselves, one after the
@@ -3849,11 +3809,12 @@ export class DesktopService extends EventEmitter {
   /** ends the wait of the start-up checks when the app closes */
   private readonly startupCtl = new AbortController();
 
-  /** Start watching when the app opens, if it was on when it closed. */
+  /**
+   * When the app opens: the queue goes on where it stopped when it closed. (The app does not look at Jira by itself:
+   * the issues you queue or Run are worked on – `kurultay jira --watch` on the command line looks every few minutes.)
+   */
   resumeWatch(): void {
-    // the queue goes on where it stopped when the app closed
     this.pumpQueue();
-    if (this.desktopState().jiraWatch) this.jiraWatch(true);
   }
 
   /**

@@ -94,7 +94,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
 
   // ---------------------------------------------------------------- jira
   { path: 'jira.intervalMinutes', tab: 'jira', section: 'Jira work', label: 'Look at Jira every', type: 'number', default: 5, unit: 'min', min: 1,
-    help: 'In watch mode, how often Kurultay looks for issues assigned to you that mention it. The merge requests\' pipelines are looked at on the same occasions.',
+    help: 'For `kurultay jira --watch` on the command line: how often it looks for issues assigned to you that mention it, and at the merge requests\' pipelines. The app does not look by itself – it works on what you Run or queue.',
     values: 'Minutes.' },
   { path: 'jira.pollSeconds', tab: 'jira', section: 'Jira work', label: 'Read the running issue every', type: 'number', default: 30, unit: 's', min: 1,
     help: 'While an issue is being worked on, how often it is read again: a changed description or a new comment with the mention reaches the running work at once.',

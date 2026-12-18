@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **No Watch in the app.** The Jira page no longer has *Watch every N min*: the app does not look at Jira by itself – what you Run or put in the queue is worked on, one at a time, and a changed description or new comments are taken when you Run the issue again. A watch that was on before is not started when the app opens. (`kurultay jira --watch` on the command line still looks every `jira.intervalMinutes`.)
+- **The quick test of the models no longer waits for a stuck model.** Each model's mark turns green (with its speed) or red (with the reason) as soon as that model's own test ends – a silent or slow model does not keep the others grey. A model may stay silent for 15 s (was 30 s, asked twice as before), no model's test takes more than 45 s (past it: red when it never answered, *slow – not all measured* when it did), a server's list of models is not waited for longer than 15 s, and the whole quick test is stopped after 3 min (was 5).
+
 ## v0.5.20
 
 - **Comments on Kurultay's merge requests: a badge and Fix with AI.** Nothing is done with a reviewer's comment by itself any more – the watch and Run all no longer read the merge requests. When the Jira list is read, the comments not answered on each open merge request Kurultay opened are counted: a badge on the issue's row and beside the merge request in Review (Manual and Auto alike). In Review, **Fix with AI** hands every one of them to the issue's conversation – numbered, with the code it stands on and its thread – with a note to weigh each first (is it a better solution? if not, why) and wait for your decision; that turn only reads. You say what to do; the agent does it and says what it did of each. **Create merge request** asks your word on each comment, filled in from the agent's: done – answered with the commit; not done – your reason is written, or nothing when you give none (it stays counted). The same merge request is updated; the reviewer resolves the threads. Stopped or closed in the middle, the comments stay with the work. An Auto issue goes on with you (Manual) from Fix with AI.

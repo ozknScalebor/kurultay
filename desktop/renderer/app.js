@@ -410,7 +410,7 @@ function jiraSection(r, refreshBtn, all) {
     jira.configured
       ? [
           // not reached: when it was tried, why (in plain words), and the issues of the last look – not "no issue"
-          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'not read yet'}${jira.watching ? ' · watching' : ''}`),
+          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'not read yet'}`),
           jira.error ? h('div', { class: 'note', style: 'color:var(--red)', title: jira.error }, jira.error.slice(0, 140)) : null,
           jiraItems(r, all ? jira.issues : jira.issues.slice(0, 8)),
           jira.issues.length || jira.error ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
@@ -3217,8 +3217,6 @@ function localReviewScreen(root) {
 function jiraScreen() {
   let filter = 'All';
   let last;
-  const watch = h('input', { type: 'checkbox', class: 'switch' });
-  watch.addEventListener('change', () => act(null, async () => { await call('jira.watch', { on: watch.checked }); await refresh(); }));
   const chips = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' });
   const runAll = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { await call('jira.run'); await refresh(); }) }, 'Run all waiting');
   const queueAll = h('button', { class: 'btn', title: 'Put every waiting issue in the queue, in this order', onclick: (e) => act(e.currentTarget, async () => {
@@ -3228,19 +3226,17 @@ function jiraScreen() {
     await refresh();
   }) }, icon('queue'), 'Queue all waiting');
   const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
-  const watchLabel = h('span', {}, 'Watch every 5 min');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
-  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). The queue and the watch go on with the ones handed over (a changed description, new comments, pipelines) – not the Manual ones. One runs at a time; a paused one (no model answered) comes back on the next look and goes on from where it stopped. Click an issue to see every stage.');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), h('label', { style: 'display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--text2)' }, watch, watchLabel), refreshBtn, queueAll, runAll),
+    h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), refreshBtn, queueAll, runAll),
     tabs, body, note));
   const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
     last = j;
     const status = S.status ?? {};
-    watch.checked = !!j.watching;
     queueAll.disabled = !j.configured;
     runAll.disabled = !j.configured || !!j.busy;
     refreshBtn.disabled = !j.configured;
@@ -3272,7 +3268,6 @@ function jiraScreen() {
     );
   }
   void refresh();
-  call('settings.get').then((v) => (watchLabel.textContent = `Watch every ${v.general.jiraEveryMinutes} min`)).catch(() => undefined);
   return { el, refresh: (topic) => (topic === 'jira' || topic === 'status' ? refresh() : undefined) };
 }
 

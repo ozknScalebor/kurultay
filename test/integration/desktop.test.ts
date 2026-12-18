@@ -494,15 +494,17 @@ describe('desktop service', () => {
     fake.issue.fields.description += '\nAlso handle min > max.';
     const changed = (await svc.call('jira.list', { refresh: true })) as { issues: Array<{ state: string; detail: string }> };
     assert.deepEqual([changed.issues[0].state, changed.issues[0].detail], ['waiting', 'the description changed']);
-    // watching: the setting is kept
-    assert.deepEqual(await svc.call('jira.watch', { on: true }), { watching: true });
-    assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).watch, true);
-    await until(async () => ((await svc.call('jira.list')) as { busy: boolean }).busy, 10_000, 'the watched run');
-    await svc.call('jira.stop');
-    await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 60_000, 'the stop');
-    assert.deepEqual(await svc.call('jira.watch', { on: false }), { watching: false });
+    // the app does not look at Jira by itself: no watch – a waiting issue stays waiting until it is Run or queued,
+    // also after the app is opened again (a watch that was on before is not started)
+    await assert.rejects(() => svc.call('jira.watch', { on: true }), /^Error: unknown request: jira\.watch$/);
+    const st = JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')) as Record<string, unknown>;
+    writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ ...st, watch: true }));
     const second = new DesktopService();
     second.resumeWatch();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(((await second.call('jira.list')) as { busy: boolean }).busy, false, 'nothing started by itself');
+    assert.equal(((await second.call('jira.list')) as { issues: Array<{ state: string }> }).issues[0].state, 'waiting');
+    assert.equal('watching' in ((await second.call('jira.list')) as object), false);
     await second.dispose();
   });
 

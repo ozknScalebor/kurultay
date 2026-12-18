@@ -48,6 +48,13 @@ export interface ProbeOptions {
    * retried like any request, measured on.
    */
   timeoutEndsTest?: boolean;
+  /**
+   * The most one model's test may take (the quick test): past it the model's test ends where it is and the next
+   * model of its server is tested – a model that answers but very slowly, or a server that holds the request, does
+   * not hold the test of the others. Not reached: no answer now (red); reached after it answered: slow – the steps
+   * not done are not measured.
+   */
+  modelLimitMs?: number;
   signal?: AbortSignal;
   /** probe only these models (keys "model@endpoint"); others are left out of the result */
   only?: (key: string) => boolean;
@@ -528,7 +535,9 @@ async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: Event
   const listClient = new OpenAICompatClient(ep);
   let ids: Array<{ id: string; contextWindow?: number }> = [];
   try {
-    const listed = await listClient.listModels(opts.signal);
+    // the list of the server's models: in a test with a time limit, not waited for longer than an answer
+    const listSignal = opts.requestTimeoutMs && opts.timeoutEndsTest ? AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(opts.requestTimeoutMs)]) : opts.signal;
+    const listed = await listClient.listModels(listSignal);
     ids = ep.models?.length ? ep.models.map((id) => listed.find((m) => m.id === id) ?? { id }) : listed;
   } catch (e) {
     if (ep.models?.length) ids = ep.models.map((id) => ({ id }));
@@ -549,9 +558,37 @@ async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: Event
     caps.contextWindow = m.contextWindow ?? 0;
     const ov = cfg.models[caps.key] ?? cfg.models[m.id];
     if (ov?.contextWindow) caps.contextWindow = ov.contextWindow;
-    const r = await new ModelProber(clientFor(ep, ov), caps, bus, { ...opts, presets: opts.presets !== false && cfg.llm.samplingPresets !== false && ov?.preset !== false }).run();
+    // the model's own time (modelLimitMs): its requests end with it
+    const own = opts.modelLimitMs ? new AbortController() : undefined;
+    const timer = own ? setTimeout(() => own.abort(new Error('the model\'s time in the test is over')), opts.modelLimitMs) : undefined;
+    const signal = own ? AbortSignal.any([...(opts.signal ? [opts.signal] : []), own.signal]) : opts.signal;
+    const started = Date.now();
+    let r: ModelCapabilities;
+    try {
+      r = await new ModelProber(clientFor(ep, ov), caps, bus, { ...opts, signal, presets: opts.presets !== false && cfg.llm.samplingPresets !== false && ov?.preset !== false }).run();
+    } catch (e) {
+      if (!own?.signal.aborted || opts.signal?.aborted) throw e;
+      r = caps;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (own?.signal.aborted && !opts.signal?.aborted) {
+      const secs = Math.round(opts.modelLimitMs! / 1000);
+      // what was measured before the time was over does not stand (an aborted step reads as "cannot")
+      cutByStop.add(r);
+      r.notes = r.notes.filter((n) => !n.startsWith('unreachable:'));
+      if (r.reachable) {
+        r.notes.push(`slow: the quick test gives a model ${secs} s – it answered, the rest was not measured`);
+        bus?.warn(`probe:${r.key}`, `slow: not all measured in ${secs} s`);
+      } else {
+        r.notes.push(`unreachable: no answer within ${secs} s (the quick test's time for a model)`);
+        bus?.warn(`probe:${r.key}`, `no answer within ${secs} s`);
+      }
+      r.probeSeconds = Math.round((Date.now() - started) / 100) / 10;
+    }
     if (opts.signal?.aborted) cutByStop.add(r);
-    bus?.emitEvent('probe.model', { source: r.key, data: { reachable: r.reachable, seconds: r.probeSeconds } });
+    const said = r.notes.find((n) => n.startsWith('unreachable:'));
+    bus?.emitEvent('probe.model', { source: r.key, data: { reachable: r.reachable, seconds: r.probeSeconds, tokensPerSec: r.tokensPerSec, ...(said ? { error: said.replace(/^unreachable:\s*/, '') } : {}) } });
     out.push(r);
   }
   const reachable = out.filter((c) => c.reachable);

@@ -395,6 +395,9 @@ aside.details { width: 320px; flex: none; padding: 8px 20px 20px 0; overflow-y: 
 aside.details h2.cap { white-space: nowrap; }
 aside.details .scard { display: flex; flex-direction: column; gap: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .issuebody aside.details { display: flex; flex-direction: column; gap: 22px; padding: 20px; border-left: 1px solid var(--line); }
+/* the card of the issue's side reaches the foot of the window, as a session's does (Session and Git tabs alike) */
+.issuebody aside.details > .embedcard { flex: 1 0 auto; display: flex; flex-direction: column; }
+.issuebody aside.details > .embedcard > .scard, .issuebody aside.details > .scard { flex: 1 0 auto; }
 aside.details .stitle { font-size: 14px; font-weight: 650; color: var(--text); }
 aside.details .srow { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text2); }
 aside.details .sval { color: var(--text2); font-size: 12px; overflow-wrap: anywhere; }

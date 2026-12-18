@@ -74,7 +74,6 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['jira.finishInfo', /^which issue\?$/, /^NOPE-1 is not being worked on with you now – Run it \(manual\) first$/],
   ['jira.mrFix', /^which issue\?$/, /^no "jira" section in the configuration \(url, username \+ password or token\)$/],
   ['jira.stop', OK, OK],
-  ['jira.watch', OK, SKIP],
   ['jira.issue', /^Jira is not configured$/, /^Jira is not configured$/],
   ['ask.list', OK, OK],
   ['ask.get', /^no such question$/, /^no such question$/],

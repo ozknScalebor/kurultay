@@ -655,7 +655,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.locator('button.info[data-about="Look at Jira every"]').hover();
   const tip = w.locator('#tip');
   await tip.waitFor({ state: 'visible' });
-  assert.match(await tip.innerText(), /how often Kurultay looks for issues[\s\S]*Values: Minutes[\s\S]*Default: 5 min[\s\S]*settings\.json: jira\.intervalMinutes/);
+  assert.match(await tip.innerText(), /kurultay jira --watch[\s\S]*how often it looks for issues[\s\S]*The app does not look by itself[\s\S]*Values: Minutes[\s\S]*Default: 5 min[\s\S]*settings\.json: jira\.intervalMinutes/);
   await w.locator('button.info[data-about="Personal access token"]').hover();
   assert.match(await tip.innerText(), /Personal Access Tokens[\s\S]*config\.json: jira\.token/);
   // the pipeline settings are on the Git tab
@@ -1893,11 +1893,14 @@ test('a new session from the sidebar, stopped while it works', async () => {
   assert.equal(await w.locator('.sessionhead h1').textContent(), 'Implement clamp in src/mathutil.js');
 });
 
-test('Jira Issues: list, filters, watch, run an issue to the merge request', async () => {
+test('Jira Issues: list, filters, no watch, run an issue to the merge request', async () => {
   await w.getByRole('link', { name: 'Jira', exact: true }).click();
   await w.getByRole('heading', { name: 'Jira', exact: true }).waitFor();
-  await w.getByText('Watch every 7 min').waitFor();
   await w.locator('.table .tr', { hasText: 'ABC-7' }).waitFor({ timeout: 30_000 });
+  // the app does not look at Jira by itself: no Watch on the page
+  assert.equal(await w.getByText(/^Watch every/).count(), 0);
+  assert.equal(await w.locator('main .pagehead input.switch').count(), 0);
+  assert.match(await w.locator('main .page > p.muted').last().textContent(), /Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on/);
   assert.match(await w.getByRole('tab', { name: /^All/ }).textContent(), /All 2/);
   // assigned to you, not handed over yet: a tab of their own; none waits for Kurultay
   await w.getByRole('tab', { name: /^Assigned/ }).click();
@@ -1992,11 +1995,8 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   // the list is drawn again with the filter: wait for it, not for the next frame
   await w.waitForFunction(() => document.querySelectorAll('.table .tr:not(.th)').length === 1);
   await w.getByRole('tab', { name: /^All/ }).click();
-  // watching: the setting is kept; the waiting issue is done, and can be stopped while it runs
+  // nothing takes an issue that was never handed over: ABC-9 is still assigned; Run hands it over, and it can be stopped while it runs
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
-  await w.getByLabel('Watch every 7 min').check();
-  // the watch takes no issue that was never handed over: its look ends with ABC-9 still assigned; Run hands it over
-  await w.waitForFunction(async () => { const j = (await window.kurultay.call('jira.list')).value; return j.watching && !j.busy; }, undefined, { polling: 100 });
   assert.equal((await w.evaluate(() => window.kurultay.call('jira.list'))).value.issues.find((i) => i.key === 'ABC-9').state, 'assigned');
   await row9.getByRole('button', { name: 'Run' }).click();
   // its description gives the repository but no branch: the window takes the repository's default one
@@ -2010,12 +2010,8 @@ test('Jira Issues: list, filters, watch, run an issue to the merge request', asy
   await w.locator('.side .status .model[data-usage="mock-coder-strong"] .jtag', { hasText: 'ABC-9' }).waitFor();
   const reserved = await w.evaluate(() => window.kurultay.call('models.list'));
   assert.equal(reserved.value.models.find((m) => m.name === 'mock-coder-strong').jira, 'ABC-9');
-  assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).watch, true);
   await row9.getByRole('button', { name: 'Pause' }).click();
   await row9.getByRole('button', { name: /Resume|Retry|Run|Open MR/ }).waitFor({ timeout: 60_000 });
-  await w.getByLabel('Watch every 7 min').uncheck();
-  await w.waitForTimeout(300);
-  assert.equal(JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).watch, false);
   // the issue changes: it waits again, and Run all waiting does it
   fake.issues[1].fields.description += '\nAnd one more thing.';
   await w.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -3071,6 +3067,20 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   assert.match(sent.text, /## Comment 2 on the merge request\n\nAli: Add a unit test too\./);
   await conv.getByText('Comment 2: not better – this project has no test framework.').waitFor({ timeout: 30_000 });
   await shot('42-issue-weighed');
+  // the side card reaches the foot of the window – on the Session tab and on the Git tab
+  const gapAtFoot = () => w.evaluate(() => {
+    const a = document.querySelector('main .issuebody aside.details');
+    const c = a?.querySelector('.scard');
+    if (!a || !c) return 'no card';
+    const pad = parseFloat(getComputedStyle(a).paddingBottom);
+    return Math.round(a.getBoundingClientRect().bottom - pad - c.getBoundingClientRect().bottom);
+  });
+  assert.ok((await gapAtFoot()) <= 2, `Session: ${await gapAtFoot()} px under the card`);
+  await w.locator('main .issuebody .stabs').getByRole('tab', { name: 'Git' }).click();
+  await w.locator('main .issuebody aside.details').getByText('Recent commits', { exact: false }).first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+  assert.ok((await gapAtFoot()) <= 2, `Git: ${await gapAtFoot()} px under the card`);
+  await shot('42b-issue-git-full-height');
+  await w.locator('main .issuebody .stabs').getByRole('tab', { name: 'Session' }).click();
   // meanwhile Review says they are with the work (not handed over twice)
   await go('#/review');
   await w.locator('a.item', { hasText: '!20' }).click();

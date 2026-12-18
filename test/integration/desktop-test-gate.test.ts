@@ -122,7 +122,7 @@ describe('desktop service: no new work while the models are tested', () => {
     writeFileSync(f, JSON.stringify(c));
   };
 
-  it('nothing measured yet: the start-up test tests every model, the marks grey until it ends – then their colours', async () => {
+  it('nothing measured yet: the start-up test tests every model, the marks grey until each model\'s own test ends – one held model does not keep the others grey', async () => {
     slowMs = 0;
     forget();
     holdTest();
@@ -140,7 +140,11 @@ describe('desktop service: no new work while the models are tested', () => {
     assert.deepEqual(during.models.map((m) => m.ok), [undefined, undefined]);
     assert.ok(topics.includes('status'), 'the window is told that the test began');
     await until(() => steps1.some((x) => /^slow: connect/.test(x)), 20_000, 'the test of slow');
-    assert.deepEqual((await status(svc)).models.map((m) => m.ok), [undefined, undefined]);
+    // work's test ended: green, with its speed, while slow is still tested (grey) and the test still runs
+    const mid = await status(svc);
+    assert.equal(mid.testing, 'quick');
+    assert.deepEqual(mid.models.map((m) => m.ok), [true, undefined]);
+    assert.ok((mid.models[0] as { tps?: number }).tps! > 0, 'its speed at once');
     openTest();
     await done;
     const end = await status(svc);
@@ -352,24 +356,6 @@ describe('desktop service: no new work while the models are tested', () => {
     }, 20_000, 'the queue after both tests');
     await until(() => jiraHits > hitsBefore, 20_000, 'the Jira work');
     await svc.call('jira.queue.pause', { paused: true });
-    await quiet(svc);
-  });
-
-  it('the Jira watch alone – nothing in the queue – looks at Jira right after the test, not a round later', async () => {
-    holdTest();
-    const svc = service();
-    await save(svc, ['work', 'slow'], true);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [], history: [] }));
-    const hitsBefore = jiraHits;
-    const test = svc.call('test.models', { kind: 'quick' });
-    await svc.call('jira.watch', { on: true });
-    await sleep(150);
-    assert.equal(jiraHits, hitsBefore, 'the watch waits for the test');
-    assert.equal((await testing(svc)).running, true);
-    openTest();
-    await test;
-    await until(() => jiraHits > hitsBefore, 10_000, 'the watch after the test');
-    await svc.call('jira.watch', { on: false });
     await quiet(svc);
   });
 
