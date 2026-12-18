@@ -1222,13 +1222,6 @@ function flowLog(opts = {}) {
 
 // ---------- session ----------
 
-const fmtStatus = (s) => {
-  if (!s) return ['', ''];
-  if (s.question) return ['Waiting for you', 's-paused'];
-  if (s.running) return ['Working', 's-running'];
-  return { done: ['Done', 's-done'], failed: ['Failed', 's-failed'], stopped: ['Stopped', 's-stopped'] }[s.status] ?? [s.status, 's-waiting'];
-};
-
 // ---------- formatted text: Markdown, Jira markup, coloured code ----------
 
 /** Code as coloured spans (text nodes only – nothing of it is read as HTML). */
@@ -1307,11 +1300,9 @@ function sessionScreen(id, projectArg, opts = {}) {
   let picker;
   const logs = new Map();
   const titleEl = h('h1', {}, id ? '' : 'New session');
-  // the state of the session on the right of its head: a dot and a word (and how long it works)
-  const pill = h('span', { class: 'pill', style: 'display:none' }, h('i'), h('span'));
   const menuBtn = id ? h('button', { class: 'iconbtn ghost', type: 'button', title: 'More', 'aria-label': 'Session actions', 'aria-haspopup': 'menu', onclick: (e) => sessionMenu(e.currentTarget) }, icon('dots')) : null;
   const projSelect = h('select', { 'aria-label': 'Project' });
-  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), menuBtn, h('span', { class: 'grow' }), pill, id ? rightToggle() : null);
+  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), menuBtn, h('span', { class: 'grow' }), id ? rightToggle() : null);
   const turns = h('div', { class: 'turns' });
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
@@ -1506,6 +1497,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   // embedded: the card goes into the issue's side, as a part of it
   const aside = opts.embed ? h('div', { class: 'embedcard', 'aria-label': 'Session details' }) : h('aside', { class: 'details', 'aria-label': 'Session details' });
   let extra;
+  // what the Git tab shows on top (a Jira issue's: Create merge request, Kurultay's own steps)
+  let gitExtra;
   // read only (a Jira issue's Auto work): the agent decides by itself – nothing to write here, the issue's note box is under it
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
@@ -1913,7 +1906,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
     const canDiscard = !!changed && !data.running && changed.applied && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
     const tabs = id ? sideTabs() : null;
-    if (id && sideTab === 'git') return set(aside, h('div', { class: 'scard' }, tabs, gitPanel()));
+    if (id && sideTab === 'git') return set(aside, h('div', { class: 'scard' }, tabs, ...(gitExtra?.() ?? []), gitPanel()));
     set(aside, h('div', { class: 'scard' }, tabs,
       // what the screen around it shows first (a Jira issue: its description, notes, details)
       ...(extra?.() ?? []),
@@ -2122,6 +2115,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     return h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
       icon('clock', 'spin'),
       h('span', { class: 'txt' }, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …'),
+      // how long the turn works (the clock of the screen keeps it going)
+      h('span', { class: 'muted atime', 'data-turn-time': '' }, turnTime()),
       h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop'));
   }
 
@@ -2216,15 +2211,18 @@ function sessionScreen(id, projectArg, opts = {}) {
     renderAside();
     lockForTest();
   }
-  /** Done, Failed …; while it works: Working and how long the turn takes. */
+  /** how long the running turn works ('' when none, or when it waits for an answer) */
+  function turnTime() {
+    const since = data?.running && !data.question && !data.ask ? data.turns.at(-1)?.at : undefined;
+    if (!since) return '';
+    const s = Math.max(0, Math.round((Date.now() - Date.parse(since)) / 1000));
+    return `${s >= 60 ? `${Math.floor(s / 60)}m ` : ''}${s % 60}s`;
+  }
+  /** the time of the running turn, beside what it does (the head shows no state: the conversation does) */
   function paintPill() {
     if (!data) return;
-    const [label, cls] = fmtStatus(data);
-    pill.className = `pill ${cls}`;
-    pill.style.display = '';
-    const since = data.running ? data.turns.at(-1)?.at : undefined;
-    const s = since ? Math.max(0, Math.round((Date.now() - Date.parse(since)) / 1000)) : 0;
-    pill.lastChild.textContent = since && !data.question && !data.ask ? `${label} · ${s >= 60 ? `${Math.floor(s / 60)}m ` : ''}${s % 60}s` : label;
+    const t = el.querySelector?.('.activity [data-turn-time]');
+    if (t) t.textContent = turnTime();
   }
   const ticker = window.setInterval(() => {
     if (!el.isConnected) return window.clearInterval(ticker);
@@ -2239,6 +2237,11 @@ function sessionScreen(id, projectArg, opts = {}) {
     /** sections the Session tab shows on top (a Jira issue's), drawn again with the card */
     setExtra: (fn) => {
       extra = fn;
+      renderAside();
+    },
+    /** sections the Git tab shows on top (a Jira issue's Create merge request and Kurultay's own steps) */
+    setGitExtra: (fn) => {
+      gitExtra = fn;
       renderAside();
     },
     refresh: (topic, cid) => {
@@ -3340,9 +3343,11 @@ async function handOn(key, params) {
 function issueScreen(key) {
   // the agent picked for the next run of this issue (none: the one of the settings)
   const pick = {};
-  const pill = h('span', { class: 'pill' }, h('i'), h('span'));
   const title = h('h1', {}, '');
   const actions = h('span', { style: 'display:contents' });
+  // Create merge request (Manual): kept as one node while it shows the same – drawn anew under the pointer, a button
+  // loses the click
+  let finishNode = null;
   const logcol = h('section', { class: 'logcol', 'aria-label': 'Work log' });
   // a goal on top of the description: the running agent reads it at its next step
   const goalIn = h('input', { class: 'goalin', placeholder: 'Add a note for the agent – a clarification or an extra goal; it takes it at its next step …', 'aria-label': 'Add a note' });
@@ -3360,16 +3365,17 @@ function issueScreen(key) {
   }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
   let conv;
-  // Kurultay's own steps around the agent's work (fetch, work tree, commit, push, merge request): above the conversation
+  // Kurultay's own steps around the agent's work (fetch, work tree, commit, push, merge request): in the Git tab beside
+  // the conversation (before there is one: in the middle, as the work log)
   const git = flowLog();
   git.el.setAttribute('aria-label', 'Git');
   git.el.classList.add('issuegit');
   // the middle: Kurultay's steps, the conversation (or that nothing ran yet), the note box – each part stays where it
   // is while the screen is read again (a part moved under the pointer loses the click: a note was not added)
   const body = h('div', { class: 'issueconv' }, logcol);
-  const middle = h('div', { class: 'issuemid' }, git.el, body, goalBox);
+  const middle = h('div', { class: 'issuemid' }, body, goalBox);
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), pill, actions, rightToggle()),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), actions, rightToggle()),
     h('div', { class: 'issuebody' }, middle, rightBar(aside)));
   /**
    * The conversation of the work in the middle, as in a project session (made once per conversation, and
@@ -3400,9 +3406,6 @@ function issueScreen(key) {
     }
     mention = S.jira?.mention ?? mention;
     title.textContent = d.issue.summary;
-    const [label, cls] = STATE[d.row.state];
-    pill.className = `pill ${cls}`;
-    pill.lastChild.textContent = label;
     // Clean: the local copy of the repository goes (asked first); the branch and the merge request on the server stay
     // (Manual with you: Clean ends it first – not while the agent works)
     const clean = d.local && (!d.running || (d.manual && !d.busy))
@@ -3428,20 +3431,25 @@ function issueScreen(key) {
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
-    const finish = d.manual ? h('button', { class: 'btn small primary', 'data-finish': '', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
+    const finish = d.manual ? h('button', { class: 'btn primary', 'data-finish': '', style: 'width:100%;justify-content:center', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
     // where the work is: open it (an IDE opens it from there), its path, a command window in it
     const where = d.folder ? h('span', { class: 'btngroup', 'data-folder': d.folder.path },
       h('button', { class: 'btn small', title: `${d.folder.kind === 'project' ? 'Your folder – the work is done in it (In project)' : 'The work tree of this issue – a full copy of the project: open it in your IDE to build and try the work while it is done'}\n${d.folder.path}`, onclick: (e) => act(e.currentTarget, async () => { const r = await api.openFolder(d.folder.path); if (!r.ok) throw new Error(r.error); }) }, d.folder.kind === 'project' ? 'Folder' : 'Work tree'),
       h('button', { class: 'btn small icon', title: 'Copy its path', 'aria-label': 'Copy the path of the work', onclick: (e) => act(e.currentTarget, async () => { await api.copy(d.folder.path); toast(`Copied: ${d.folder.path}`); }) }, icon('copy')),
       h('button', { class: 'btn small icon', title: 'A command window in it', 'aria-label': 'A command window in the work', onclick: (e) => act(e.currentTarget, async () => { const r = await api.openTerminal(d.folder.path); toast(r.ok ? `A command window opened in ${r.cwd}.` : `No command window: ${r.error}`, !r.ok); }) }, icon('terminal'))) : null;
-    if (!sameActions) set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), where, d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null, d.mode ? h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto') : null, finish, jiraAction(d.row, refresh, () => pick.value));
+    // the head: the issue in Jira, where the work is (open, copy its path, a command window), its merge request – the
+    // mode is on the Session tab, Create merge request on the Git tab
+    if (!sameActions) {
+      set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), where, d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null, jiraAction(d.row, refresh, () => pick.value));
+      finishNode = finish;
+    }
     if (d.session) showConversation(d.session, d.mode === 'manual');
     else showAuto();
     // before the agent starts (fetch, work tree) and after it (commit, push, merge request): Kurultay's own steps
     const own = d.log ? { ...d.log, stages: d.log.stages.filter((x) => x.id !== 'agent' && x.id !== 'project' && x.lines.length) } : undefined;
     git.update(own ?? { kind: 'jira', stages: [] });
     git.el.style.display = own?.stages.length ? '' : 'none';
-    // nothing ran yet (or only Kurultay's steps so far): said in the middle
+    // nothing ran yet: said in the middle; Kurultay's steps so far (no conversation yet): they are the middle
     const nothing = own?.stages.length ? '' : `Kurultay has not worked on this issue yet. ${d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'}`;
     if (logcol.dataset.said !== nothing) {
       logcol.dataset.said = nothing;
@@ -3450,7 +3458,10 @@ function issueScreen(key) {
     // the issue's own sections: on top of the Session tab once the work has a conversation (Session and Git tabs, as
     // beside a project session); alone before it ran
     const inConv = !!conv && d.session === conv.id;
+    // the mode of the work (Auto or Manual), on top of the Session tab
+    const modeRow = d.mode ? h('div', { class: 'srow', 'data-issue-part': 'mode' }, h('span', {}, 'Mode'), h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto')) : null;
     const issueParts = () => [
+      modeRow,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
@@ -3458,10 +3469,20 @@ function issueScreen(key) {
       inConv ? null : todoSection(d.todos, d.todoOwner),
       h('section', { 'data-issue-part': 'details' }, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
     ];
+    // the Git tab: Create merge request (Manual) and Kurultay's own steps (fetch, work tree, commit, push, merge request)
+    const gitParts = () => [
+      finishNode ? h('section', { 'data-issue-part': 'finish' }, finishNode) : null,
+      own?.stages.length ? h('section', { 'data-issue-part': 'steps' }, h('h2', { class: 'cap' }, "KURULTAY'S STEPS"), git.el) : null,
+    ];
     if (inConv) {
       if (aside.firstChild !== conv.v.aside) set(aside, conv.v.aside);
       conv.v.setExtra(issueParts);
-    } else set(aside, h('div', { class: 'scard' }, ...issueParts()));
+      conv.v.setGitExtra(gitParts);
+    } else {
+      set(aside, h('div', { class: 'scard' }, ...issueParts()));
+      // no conversation yet: Kurultay's steps are the middle
+      if (own?.stages.length && git.el.parentElement !== logcol) set(logcol, git.el);
+    }
   }
   void refresh();
   return {

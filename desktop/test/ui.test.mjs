@@ -343,6 +343,22 @@ const toast = async (re) => {
   }
 };
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+/** waits in the test until a Jira issue is in a state (a page predicate that returns a promise is true at once) */
+const issueIn = async (key, states, ms = 180_000) => {
+  const end = Date.now() + ms;
+  for (;;) {
+    const d = (await w.evaluate((k) => window.kurultay.call('jira.issue', { key: k }), key)).value;
+    if (d && states.includes(d.row.state)) return d;
+    if (Date.now() > end) throw new Error(`${key} is ${d?.row.state}, not ${states.join(' or ')}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+};
+/** the tab of the card beside a conversation (Session or Git) */
+const sideTab = async (name) => {
+  const tab = w.locator('main aside.details .stabs').getByRole('tab', { name, exact: true });
+  await tab.waitFor({ timeout: 60_000 });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+};
 /** A new session in a project: Projects, the project, its + (a session's own screen shows the work list, not the projects). */
 async function newSessionIn(root) {
   const name = root.split(/[\\/]/).pop();
@@ -877,7 +893,8 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   assert.equal(await w.getByRole('button', { name: 'Apply to project' }).count(), 0);
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor();
-  assert.match(await w.locator('.sessionhead .pill').textContent(), /Done/);
+  // the head shows no state (the conversation does)
+  assert.equal(await w.locator('.sessionhead .pill').count(), 0);
   // the conversation and the message box use the whole middle on any window – a full screen leaves no empty sides (28 px margins)
   const widths = () => w.evaluate(() => ({ conv: document.querySelector('.conv').clientWidth, box: document.querySelector('.composer').getBoundingClientRect().width, turn: document.querySelector('.turns .turn').getBoundingClientRect().width }));
   const full = (x, what) => {
@@ -1160,8 +1177,7 @@ test('a plan when asked for one: nothing changed; no comments on its steps – w
   const card = w.locator(`[data-plan="${planId}"]`);
   assert.match(await card.locator('.phead').textContent(), /^Plan2 steps$/);
   // the plan's card once the turn has ended: its steps and Do it – no comment on a step, no Revise
-  await w.locator('.pill', { hasText: 'Done' }).waitFor({ timeout: 60_000 });
-  await card.getByRole('button', { name: 'Do it' }).waitFor();
+  await card.getByRole('button', { name: 'Do it' }).waitFor({ timeout: 60_000 });
   assert.deepEqual(await card.getByRole('button').allTextContents(), ['Do it'], 'Do it is its only button');
   assert.equal(await card.getByRole('button', { name: /^Comment on step/ }).count(), 0);
   assert.equal(await card.getByRole('button', { name: /^Revise the plan/ }).count(), 0);
@@ -1826,10 +1842,12 @@ test('a new session from the sidebar, stopped while it works', async () => {
   try {
     await w.getByLabel('Message').fill('Implement clamp, then stop');
     await w.getByRole('button', { name: 'Send' }).click();
-    // while it works: what it does now, Stop beside it, and how long the turn takes in the head
+    // while it works: what it does now, how long the turn takes and Stop beside it
     const activity = w.getByRole('status', { name: 'What the agent does now' });
     await activity.waitFor({ timeout: 60_000 });
-    await w.locator('.sessionhead .pill', { hasText: /^Working · \d+s$/ }).waitFor();
+    await activity.locator('[data-turn-time]', { hasText: /^\d+s$/ }).waitFor();
+    const t1 = await activity.locator('[data-turn-time]').textContent();
+    await w.waitForFunction((t) => document.querySelector('.activity [data-turn-time]')?.textContent !== t, t1, { timeout: 5_000 });
     // the models' list open while a model works: the rail is drawn again and again (the usage, the time) – Models'
     // key under the pointer is never taken out and put back (it lost its hover and flickered in that rhythm)
     if ((await w.locator('.side .status button.minfo').getAttribute('aria-expanded')) !== 'true') await w.locator('.side .status button.minfo').click();
@@ -1850,7 +1868,8 @@ test('a new session from the sidebar, stopped while it works', async () => {
     const kept = await w.evaluate(() => ({ out: window.__keyOut, same: window.__key === document.querySelector('.side .status button.minfo'), hover: window.__key.matches(':hover') }));
     assert.deepEqual(kept, { out: 0, same: true, hover: true }, 'Models\' key stays put under the pointer');
     await activity.getByRole('button', { name: 'Stop' }).click();
-    await w.locator('.sessionhead .pill', { hasText: /^Stopped$/ }).waitFor({ timeout: 60_000 });
+    await activity.waitFor({ state: 'detached', timeout: 60_000 });
+    assert.equal(await w.locator('.sessionhead .pill').count(), 0);
     assert.equal(await activity.count(), 0, 'nothing works any more');
   } finally {
     stopHeld = undefined;
@@ -1897,8 +1916,12 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await runDlg.locator('[data-run]').click();
   await runDlg.waitFor({ state: 'detached' });
   await w.getByRole('link', { name: '← Jira' }).waitFor();
-  await w.locator('.issuehead [data-mode-chip="auto"]').waitFor();
-  await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 180_000 });
+  await issueIn('ABC-7', ['mr']);
+  // the head: no state, no mode – the mode is on the Session tab
+  assert.equal(await w.locator('.issuehead .pill').count(), 0);
+  assert.equal(await w.locator('.issuehead [data-mode-chip]').count(), 0);
+  await sideTab('Session');
+  await w.locator('main aside.details [data-issue-part="mode"] [data-mode-chip="auto"]').waitFor();
   // Auto: the work is a conversation as in a project – the issue, the agent's steps and answer, what it changed; nothing to write but notes
   const conv = w.locator('.issuemid .conv');
   await conv.locator('.turn').first().waitFor();
@@ -1908,8 +1931,11 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(await w.getByLabel('Message').count(), 0, 'nothing to write to an Auto agent');
   assert.equal(await w.locator('.goalbox').isVisible(), true, 'the note box under it');
   assert.equal(await conv.getByRole('button', { name: 'Discard' }).count(), 0, 'its changes are the merge request\'s');
-  // Kurultay's own steps above it: fetch, work tree, merge request – not the agent's stages
-  const own = w.locator('.issuemid .issuegit');
+  // Kurultay's own steps: on the Git tab (nothing above the conversation) – fetch, work tree, merge request, not the agent's stages
+  assert.equal(await w.locator('.issuemid .issuegit').count(), 0, 'not above the conversation');
+  await sideTab('Git');
+  const own = w.locator('main aside.details [data-issue-part="steps"] .issuegit');
+  await own.waitFor();
   assert.match(await own.textContent(), /Prepare.*Deliver/s);
   assert.doesNotMatch(await own.textContent(), /\bAgent\b|\bProject\b/);
   assert.equal(await w.locator('.issuemid .worklog').count(), 0);
@@ -1917,7 +1943,9 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await own.getByText(/merge request opened/i).first().waitFor();
   // the description gives repo and target_branch: no warning; the branch goes to it
   assert.equal(await w.locator('[data-issue-warning]').count(), 0);
+  await sideTab('Session');
   assert.match(await w.locator('aside.details').textContent(), /Branch.*→ main/s);
+  await sideTab('Git');
   // the full log, stage by stage, and its folding
   await own.getByRole('button', { name: 'Full log' }).click();
   const full = w.getByRole('dialog', { name: 'Full log' });
@@ -1936,6 +1964,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await full.getByRole('button', { name: 'Expand all' }).click();
   assert.equal(await full.locator('.worklog .stage.folded').count(), 0);
   await full.getByRole('button', { name: 'Close' }).click();
+  await sideTab('Session');
   assert.match(await w.locator('aside.details').textContent(), /DESCRIPTION.*@kurultay/s);
   assert.match(await w.locator('.mention').textContent(), /^@kurultay\{repo:file:.*,target_branch:main\}$/);
   // Jira's {code:javascript} block in the description is coloured
@@ -1945,8 +1974,10 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await designCheck('a Jira issue');
   await w.getByRole('button', { name: 'Open in Jira' }).click();
   await w.getByRole('button', { name: 'Open MR' }).click();
-  // in Kurultay's steps above the conversation, the merge request's step has a button
-  await w.locator('.issuemid .issuegit').getByRole('button', { name: 'Open merge request', exact: true }).click();
+  // in Kurultay's steps (the Git tab), the merge request's step has a button
+  await sideTab('Git');
+  await own.getByRole('button', { name: 'Open merge request', exact: true }).click();
+  await sideTab('Session');
   const opened = await app.evaluate(() => globalThis.__kurultayOpened);
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
   assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 2, JSON.stringify(opened));
@@ -2071,9 +2102,12 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await designCheck('Run\'s window');
   await dlg.locator('[data-run]').click();
   await dlg.waitFor({ state: 'detached' });
-  // Manual: the conversation is the middle of the issue – the box to write in, not the note box; Create merge request on top
-  await w.locator('.issuehead [data-mode-chip="manual"]').waitFor();
+  // Manual: the conversation is the middle of the issue – the box to write in, not the note box; the mode on the Session
+  // tab, Create merge request on the Git tab (the head has neither, nor a state)
   await w.locator('.issuemid .conv').waitFor();
+  await sideTab('Session');
+  await w.locator('main aside.details [data-issue-part="mode"] [data-mode-chip="manual"]').waitFor();
+  assert.equal(await w.locator('.issuehead [data-mode-chip], .issuehead [data-finish], .issuehead .pill').count(), 0);
   assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
   assert.equal(await w.locator('.goalbox').isVisible(), false);
   // the box to write in (named "Your answer" once the agent asks – on a slow machine that may come first)
@@ -2084,8 +2118,9 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   // nobody answers for the person: it waits for them
   await w.waitForTimeout(1200);
   assert.equal(await box.count(), 1);
-  // while the agent works, Create merge request waits for it (it says why)
-  await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === true, undefined, { timeout: 10_000 });
+  // while the agent works, Create merge request (the Git tab) waits for it (it says why)
+  await sideTab('Git');
+  await w.waitForFunction(() => document.querySelector('main aside.details [data-issue-part="finish"] [data-finish]')?.disabled === true, undefined, { timeout: 10_000 });
   assert.match(await w.locator('[data-finish]').getAttribute('title'), /The agent is working/);
   await shot('14-jira-manual-asks');
   await box.getByRole('button', { name: /^Allow/ }).click();
@@ -2097,7 +2132,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   // it has finished: Create merge request can be pressed; it is the person's turn (not "Running") – and Manual goes on in
   // its conversation: no Stop, Pause, Resume or Retry on top, no agent to pick for a next Run
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 10_000 });
-  await w.locator('.issuehead .pill', { hasText: 'Your turn' }).waitFor({ timeout: 10_000 });
+  await issueIn('ABC-11', ['yours'], 10_000);
   for (const name of ['Stop', 'Pause', 'Resume', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
   // Clean is there (it ends the Manual work first) once the issue's local copy is read
   await w.locator('.issuehead').getByRole('button', { name: 'Clean', exact: true }).waitFor({ timeout: 10_000 });
@@ -2105,16 +2140,18 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.equal(await w.evaluate(async () => (await window.kurultay.call('jira.list', {})).value.issues.find((r) => r.key === 'ABC-11')?.conv), true);
   // beside the issue, Session and Git tabs as beside a project session: the issue's own parts are in the Session tab
   const card = w.locator('aside.details .scard');
-  await card.getByRole('tab', { name: 'Session' }).waitFor();
+  await sideTab('Session');
   await card.getByText('CHANGES').waitFor();
   for (const part of ['description', 'details']) await card.locator(`[data-issue-part="${part}"]`).waitFor();
   assert.equal(await card.locator('[data-issue-part]').evaluateAll((els) => els.every((e) => e.closest('.scard')?.querySelector('[role=tablist]'))), true, 'the issue parts are under the tabs');
   await w.waitForFunction(() => /README\.md/.test(document.querySelector('aside.details .scard')?.textContent ?? ''), undefined, { timeout: 10_000 });
   assert.equal(await card.getByText('DESCRIPTION', { exact: true }).count(), 1);
   await card.getByRole('tab', { name: 'Git' }).click();
-  // the Git tab: the work tree's own panel, without Kurultay's folder in it
+  // the Git tab: Create merge request, Kurultay's own steps, and the work tree's own panel, without Kurultay's folder in it
   await w.waitForFunction(() => /kurultay\/ABC-11|no branch yet|README\.md/.test(document.querySelector('aside.details .scard')?.textContent ?? ''), undefined, { timeout: 20_000 });
-  assert.equal(await card.locator('[data-issue-part]').count(), 0, 'the issue parts are only in the Session tab');
+  assert.equal(await card.locator('[data-issue-part="description"], [data-issue-part="details"], [data-issue-part="mode"]').count(), 0, 'the issue\'s parts are only in the Session tab');
+  assert.deepEqual(await card.locator('[data-issue-part]').evaluateAll((els) => els.map((e) => e.dataset.issuePart)), ['finish', 'steps']);
+  assert.equal(await card.locator('[data-issue-part="finish"] [data-finish]').textContent(), 'Create merge request');
   assert.doesNotMatch(await card.textContent(), /\.kurultay/);
   await card.getByRole('tab', { name: 'Session' }).click();
   await card.locator('[data-issue-part="description"]').waitFor();
@@ -2132,8 +2169,10 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await wt.getByRole('button', { name: 'A command window in the work' }).click();
   for (let i = 0; i < 50 && !(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`terminal:${p}`), wtPath)); i++) await w.waitForTimeout(50);
   assert.ok(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`terminal:${p}`), wtPath));
-  // Kurultay's own steps (fetch, work tree) are above the conversation, without the stages of the agent
-  const own = w.locator('.issuemid .issuegit');
+  // Kurultay's own steps (fetch, work tree) are on the Git tab – nothing above the conversation – without the agent's stages
+  assert.equal(await w.locator('.issuemid .issuegit').count(), 0);
+  await sideTab('Git');
+  const own = w.locator('main aside.details [data-issue-part="steps"] .issuegit');
   await own.waitFor();
   assert.match(await own.textContent(), /Prepare/);
   assert.doesNotMatch(await own.textContent(), /\bAgent\b|\bProject\b/);
@@ -2181,7 +2220,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.getByRole('alertdialog').waitFor({ state: 'detached' });
   // what the click said at once (a refusal is a toast that goes away)
   const said = await w.locator('.toast').last().textContent({ timeout: 5000 }).catch(() => '(no toast)');
-  await w.locator('.issuehead .pill', { hasText: 'Merge request' }).waitFor({ timeout: 120_000 }).catch(async (e) => {
+  await issueIn('ABC-11', ['mr'], 120_000).catch(async (e) => {
     const sess = (await w.evaluate(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; return (await window.kurultay.call('sessions.get', { id: d.session })).value; }));
     e.message += `\nthe click said: ${said}\nthe conversation: running ${sess.running}, ${sess.turns.length} turns: ${sess.turns.map((t) => `${t.text.slice(0, 60)} → ${t.result?.status ?? 'none'}`).join(' | ')}`;
     // what the issue came to instead, and what was said
@@ -2283,6 +2322,8 @@ test('notes on an issue, and a question with no project', async () => {
   await w.getByLabel('Add a note').fill('Also log the second issue');
   await w.getByRole('button', { name: 'Add note', exact: true }).click();
   await toast(/The note is added/);
+  // the notes are on the Session tab (the issue has a conversation: Session and Git tabs)
+  if (await w.locator('main aside.details .stabs').count()) await sideTab('Session');
   await w.locator('aside .goal', { hasText: 'Also log the second issue' }).getByText('Waiting').waitFor();
   // the notes are on the issue's screen only: no Notes place in the rail any more, and its old address leads home
   assert.equal(await w.locator('.side a', { hasText: /^Notes$/ }).count(), 0, 'no Notes in the rail');
@@ -2957,7 +2998,8 @@ test('review, Local: a project open here – what is not committed, its findings
   await toast(/The agent has the finding/);
   await w.locator('.lrf[data-finding="f2"]').getByRole('link', { name: 'Open the session' }).click();
   await w.locator('.turn .bubble', { hasText: 'Fix this finding of a review of the changes not committed yet' }).waitFor();
-  await w.locator('.sessionhead .pill', { hasText: /Done|Failed|Stopped/ }).waitFor({ timeout: 120_000 });
+  // its turn ends (the head shows no state: nothing works any more under the conversation)
+  await w.waitForFunction(() => document.querySelector('.turns .turn .meta') && !document.querySelector('.activity'), undefined, { timeout: 120_000 });
   // the GitLab tab: its filters again
   await go('#/review');
   await side.getByRole('tab', { name: 'Git', exact: true }).click();
@@ -3066,6 +3108,8 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await w.getByLabel('Message').fill('Do 1, not 2: there is no test framework here.');
   await w.getByRole('button', { name: 'Send' }).click();
   await poll(async () => { const s = await convOf(); return s && !s.running && /Comment 2: not done/.test(s.turns.at(-1).answer ?? ''); }, 60_000, 'the work decided');
+  // Create merge request is on the Git tab
+  await sideTab('Git');
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 20_000 });
   // Create merge request: first the word on each comment – as the agent said it, to change
   await w.locator('[data-finish]').click();

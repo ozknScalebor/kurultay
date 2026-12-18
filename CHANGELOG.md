@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A calmer head for an issue and a session.** The issue's head keeps *Open in Jira*, *Work tree* (path to copy, a command window) and its actions; the state (*Running* …) is gone from the heads of issues and sessions – the conversation says what works, with how long the turn takes beside it. The mode (Auto or Manual) is on top of the Session tab; **Create merge request** is on the Git tab, with Kurultay's own steps (*Prepare*, *Deliver*, *Full log*) – nothing stands above the conversation any more.
 - **A plan takes no comments on its steps.** The plan card shows its steps and *Do it*; what should change in a plan is written in the message box, and the agent revises it in the conversation (the step comments, their Edit and Delete, and *Revise the plan* are gone).
 - **The card beside an issue's conversation reaches the foot of the window** (Session and Git tabs).
 - **No Watch in the app.** The Jira page no longer has *Watch every N min*: the app does not look at Jira by itself – what you Run or put in the queue is worked on, one at a time, and a changed description or new comments are taken when you Run the issue again. A watch that was on before is not started when the app opens. (`kurultay jira --watch` on the command line still looks every `jira.intervalMinutes`.)
