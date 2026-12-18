@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -427,7 +427,8 @@ before(async () => {
 });
 
 after(async () => {
-  await app?.close();
+  // (the last test closes the window: the app has ended already)
+  await app?.close().catch(() => undefined);
   await mock?.close();
   fake?.close();
 });
@@ -3359,4 +3360,16 @@ test('updates: a newer version is downloaded, then put in place of the exe by "R
   await state.filter({ hasText: 'Kurultay 99.0.0 takes the place of this one when Kurultay closes' }).waitFor();
   assert.equal(await w.locator('.updatebar').count(), 0);
   assert.deepEqual(errors, []);
+});
+
+test('closing the window (its ×) ends the app – nothing of the window is used once it is gone: no error of the main process', async () => {
+  const log = join(home, 'main-errors.log');
+  rmSync(log, { force: true });
+  // the core still tells the window of changes while it closes (a session list read again, say)
+  await w.evaluate(() => window.kurultay.call('sessions.list', {})).catch(() => undefined);
+  const proc = app.process();
+  const exited = proc.exitCode !== null ? Promise.resolve() : new Promise((r) => proc.once('exit', r));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+  await Promise.race([exited, new Promise((_, no) => setTimeout(() => no(new Error(`the app did not end within 30 s of its window closing${existsSync(log) ? `:\n${readFileSync(log, 'utf8')}` : ''}`)), 30_000))]);
+  assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'an error of the main process while it closed');
 });

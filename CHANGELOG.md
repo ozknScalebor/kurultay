@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Closing the window no longer shows "A JavaScript error occurred in the main process – Object has been destroyed".** Closed by its ×, the window is gone before the app quits; the quit then hid it once more, which failed – and the app did not end. Nothing of the window is used once it is gone (the quit, the core's changes and notices, the theme, a second start).
 - **Create merge request (Manual) asks where the work goes.** *A new branch – merge request into the target* (the default, as before), or **straight to the target** – the branch the work tree was made from: the work's commits (and the checked files, committed with your message) are pushed onto it, with no branch of its own and no merge request; the issue is told. When the target on the server has moved on, nothing is pushed and the window says so at once – the merge request can still be chosen. Not offered In project or for work that already has its merge request. Commits you make in the Git panel stay in the work tree until then and go to the branch you choose.
 - **A plan has no buttons.** *Do it* (and *Revise the plan*, gone before) is removed with its request (`sessions.plan`): what should change in a plan, and doing it, are written in the message box.
 

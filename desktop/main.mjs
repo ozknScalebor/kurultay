@@ -3,7 +3,7 @@
 // in the window can reach Node, the file system or the network on its own.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, screen, shell, utilityProcess } from 'electron';
 import { EventEmitter } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { browserNetwork } from './network.mjs';
@@ -24,6 +24,29 @@ if (test) globalThis.__kurultayOpened = opened;
 
 let win;
 let service;
+/**
+ * The window while it is there. Closed by its ×, it is destroyed before the app quits – and what comes after (the
+ * quit's own steps, a change or a notice of the core) must not touch it: "Object has been destroyed".
+ */
+const live = () => {
+  try {
+    return win && !win.isDestroyed() && !win.webContents.isDestroyed() ? win : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+// the UI tests: an error of this process is written down (the test that closes the window reads it), not shown in a
+// dialog that nobody closes
+if (test) {
+  process.on('uncaughtException', (e) => {
+    try {
+      appendFileSync(join(process.env.KURULTAY_HOME ?? '.', 'main-errors.log'), `${e?.stack ?? e}\n`);
+    } catch {
+      /* nowhere to write it */
+    }
+  });
+}
 
 /**
  * Kurultay's core runs in a utility process of its own (core-host.mjs): indexing, file reads and
@@ -142,10 +165,11 @@ async function start() {
     await service.start();
   }
   service.on('change', (c) => {
-    if (win && !win.isDestroyed()) win.webContents.send('change', c);
+    live()?.webContents.send('change', c);
   });
   service.on('notify', (n) => {
-    if (!test && Notification.isSupported() && win && !win.isFocused()) new Notification({ title: n.title, body: n.body }).show();
+    const w = live();
+    if (!test && Notification.isSupported() && w && !w.isFocused()) new Notification({ title: n.title, body: n.body }).show();
   });
 
   ipcMain.handle('call', async (_e, method, params) => {
@@ -215,7 +239,7 @@ async function start() {
       if (r.response !== 1) return false;
     }
     // the UI tests: the exe is replaced, nothing is closed or started
-    if (!test) win?.hide();
+    if (!test) live()?.hide();
     await applyUpdate(!test);
     if (test) {
       opened.push(`restart:${st.exe}`);
@@ -242,8 +266,8 @@ async function start() {
   nativeTheme.themeSource = theme(info.theme);
   ipcMain.handle('theme', (_e, t) => {
     nativeTheme.themeSource = theme(t);
-    win?.setBackgroundColor(BG[theme(t)]);
-    win?.setTitleBarOverlay?.(overlay(t));
+    live()?.setBackgroundColor(BG[theme(t)]);
+    live()?.setTitleBarOverlay?.(overlay(t));
     return true;
   });
   // the smallest window the layout holds (the rail, the middle, the right bar side by side) – never more than the screen
@@ -280,9 +304,10 @@ async function start() {
 }
 
 app.on('second-instance', () => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
-    win.focus();
+  const w = live();
+  if (w) {
+    if (w.isMinimized()) w.restore();
+    w.focus();
   }
 });
 
@@ -308,7 +333,7 @@ app.on('before-quit', (e) => {
   // "Later": the new version is put in place when the app closes, and opens the next time
   // a running task stops cleanly: its session can be continued later
   // the window goes at once: putting the update in place may wait for a slow PowerShell, out of sight
-  if (!test) win?.hide();
+  live()?.hide();
   void (test ? Promise.resolve() : applyUpdate(false).catch(() => undefined))
     .then(() => service.dispose())
     .finally(() => app.quit());
