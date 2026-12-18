@@ -262,7 +262,10 @@ async function fakeServers() {
     return json(404, {});
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, comments, issues, close: () => server.close() };
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, issues, close: () => {
+    server.closeAllConnections?.();
+    server.close();
+  } };
 }
 
 /** what the download server has: the version of this app at first, a newer one when a test says so */
@@ -431,6 +434,42 @@ before(async () => {
   await w.setViewportSize({ width: 1440, height: 900 });
 });
 
+/** the processes under a process (its children, theirs, …) – what has to end with it */
+function processTree(root) {
+  const rows = process.platform === 'win32'
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }'], { encoding: 'utf8' })
+    : execFileSync('ps', ['-eo', 'pid=,ppid=,comm='], { encoding: 'utf8' });
+  const all = rows.split(/\r?\n/).map((l) => l.trim().split(/\s+/)).filter((x) => x.length >= 3).map(([pid, ppid, ...name]) => ({ pid: Number(pid), ppid: Number(ppid), name: name.join(' ') }));
+  const out = [];
+  for (let at = [root]; at.length; ) {
+    const kids = all.filter((x) => at.includes(x.ppid) && !out.some((o) => o.pid === x.pid));
+    out.push(...kids);
+    at = kids.map((x) => x.pid);
+  }
+  return out;
+}
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** the processes of an app that did not end with it (waited for a while), ended here so the run goes on */
+async function leftBehind(tree) {
+  for (let i = 0; i < 40 && tree.some((x) => alive(x.pid)); i++) await new Promise((r) => setTimeout(r, 250));
+  const left = tree.filter((x) => alive(x.pid));
+  for (const x of left) {
+    try {
+      process.kill(x.pid, 'SIGKILL');
+    } catch {
+      /* gone meanwhile */
+    }
+  }
+  return left.map((x) => `${x.name} (${x.pid})`);
+}
+
 /** how the app is started (the same home: a second start sees what the first left) */
 function launchOptions() {
   const packaged = process.env.KURULTAY_APP_EXE;
@@ -446,9 +485,18 @@ function launchOptions() {
 after(async () => {
   // (the last test closes the window: the app has ended already)
   // an app that does not end (a regression of a test above) is ended, so the run does not hang
-  const proc = app?.process();
+  // (an app that has ended has no process to read: that is not an error of the run)
+  let proc;
+  try {
+    proc = app?.process();
+  } catch {
+    proc = undefined;
+  }
   await Promise.race([app?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
   if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
+});
+// the servers close whatever happened to the app (a server left open keeps the run from ending)
+after(async () => {
   await mock?.close();
   fake?.close();
 });
@@ -3506,9 +3554,11 @@ test('closing the window (its ×) ends the app – nothing of the window is used
   await w.evaluate(() => window.kurultay.call('sessions.list', {})).catch(() => undefined);
   const proc = app.process();
   const exited = proc.exitCode !== null ? Promise.resolve() : new Promise((r) => proc.once('exit', r));
+  const tree = processTree(proc.pid);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
   await Promise.race([exited, new Promise((_, no) => setTimeout(() => no(new Error(`the app did not end within 30 s of its window closing${existsSync(log) ? `:\n${readFileSync(log, 'utf8')}` : ''}`)), 30_000))]);
   assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'an error of the main process while it closed');
+  assert.deepEqual(await leftBehind(tree), [], 'processes of the app that did not end with it');
 });
 
 test('an app left without its window (it did not end): a second start ends it and starts it again – not an error, not nothing', async () => {
@@ -3526,8 +3576,10 @@ test('an app left without its window (it did not end): a second start ends it an
   });
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(proc.exitCode, null, 'left running, with no window');
+  const tree = processTree(proc.pid);
   // the second start (Windows tells the running one)
   await app.evaluate(({ app: a }) => a.emit('second-instance')).catch(() => undefined);
   await Promise.race([exited, new Promise((_, no) => setTimeout(() => no(new Error(`the app did not end on a second start${existsSync(log) ? `:\n${readFileSync(log, 'utf8')}` : ''}`)), 30_000))]);
   assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'an error of the main process');
+  assert.deepEqual(await leftBehind(tree), [], 'processes of the app that did not end with it');
 });
