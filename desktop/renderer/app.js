@@ -940,8 +940,14 @@ async function removeSession(btn, x) {
 
 async function removeProject(btn, p) {
   const ours = p.managed;
+  // a Jira issue worked on in the folder itself (In project): its conversation is the issue's – it stays, and so does
+  // what Kurultay keeps about the folder (the records of its turns); Clean on the issue removes them
+  const issues = ours ? [] : p.sessions.filter((x) => x.issue).map((x) => x.issue);
+  const gone = p.sessions.length - issues.length;
   const body = h('div', {}, h('b', {}, p.name), h('div', { class: 'muted', style: 'font-size:12px;word-break:break-all' }, p.path),
-    h('p', {}, `Deleted from the disk: ${p.sessions.length ? `its ${p.sessions.length === 1 ? 'session' : `${p.sessions.length} sessions`} and ` : ''}${ours ? 'this folder – Kurultay made it' : 'what Kurultay keeps about it (index, analysis, runs, the project\'s skills – in Kurultay\'s own folder, not in the project)'}.`),
+    issues.length
+      ? h('p', {}, `${gone ? `Deleted from the disk: its ${gone === 1 ? 'session' : `${gone} sessions`}. ` : ''}It leaves your projects; the work of ${issues.join(', ')} (In project) and what Kurultay keeps about the folder stay – Clean on the issue removes them.`)
+      : h('p', {}, `Deleted from the disk: ${gone ? `its ${gone === 1 ? 'session' : `${gone} sessions`} and ` : ''}${ours ? 'this folder – Kurultay made it' : 'what Kurultay keeps about it (index, analysis, runs, the project\'s skills – in Kurultay\'s own folder, not in the project)'}.`),
     ours ? null : h('p', {}, 'The project folder itself is not touched.'));
   if (!(await ask('Delete the project?', body, { ok: 'Delete', danger: true }))) return;
   await act(btn, async () => {
@@ -2449,8 +2455,27 @@ async function runDialog(row, agent, opts = {}) {
   const modeSeg = h('div', { class: 'seg', role: 'group', 'aria-label': 'How' });
   // Local: an open project
   const projects = place.projects;
-  const projSel = h('select', { class: 'inp', 'aria-label': 'Project', style: 'width:100%' },
-    projects.length ? projects.map((p) => h('option', { value: p.path, disabled: !p.git, selected: start?.source.kind === 'local' ? start.source.dir === p.path : undefined }, `${p.name}${p.git ? ` · ${p.branch ?? 'detached'}` : ' – not a git repository'}`)) : h('option', { value: '' }, 'No project is open'));
+  const projSel = h('select', { class: 'inp', 'aria-label': 'Project', style: 'flex:1;min-width:0' });
+  const fillProj = (want) => set(projSel, projects.length ? projects.map((p) => h('option', { value: p.path, disabled: !p.git, selected: p.path === want ? true : undefined }, `${p.name}${p.git ? ` · ${p.branch ?? 'detached'}` : ' – not a git repository'}`)) : h('option', { value: '' }, 'No project is open'));
+  fillProj(start?.source.kind === 'local' ? start.source.dir : undefined);
+  // a folder not among the projects yet: its repository joins them (Projects) – the issue's work tree never does
+  const openProj = h('button', { class: 'btn small', type: 'button', 'data-open-project': '', title: 'Open a folder of a git repository – it joins your projects (Projects) as well. The issue\'s work tree does not: it is the issue\'s, and Clean removes it.', onclick: () => act(openProj, async () => {
+    const path = await api.pickFolder();
+    if (!path) return;
+    err.style.display = 'none';
+    try {
+      const p = await call('jira.openLocal', { path });
+      const i = projects.findIndex((x) => x.path === p.path);
+      if (i >= 0) projects[i] = p;
+      else projects.unshift(p);
+      fillProj(p.path);
+      paintProj();
+      void loadSide();
+    } catch (e) {
+      set(err, e.message);
+      err.style.display = '';
+    }
+  }) }, 'Open project…');
   const projInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   // a work tree of the folder's repository (the folder stays yours), or the folder itself (your IDE sees the work at once)
   let inPlace = start?.source.kind === 'local' && start.source.inPlace === true;
@@ -2463,12 +2488,12 @@ async function runDialog(row, agent, opts = {}) {
     const p = projects.find((x) => x.path === projSel.value);
     set(placeSeg, ...[['tree', 'Work tree'], ['project', 'In project']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(inPlace === (k === 'project')), title: PLACE_TIP[k], 'data-place': k, onclick: () => { inPlace = k === 'project'; paintProj(); } }, label)));
     const remote = p?.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed, not pushed.';
-    set(projInfo, !p ? 'Open a project folder first (Projects).' : inPlace
+    set(projInfo, !p ? 'Open the folder of a git repository (Open project…).' : inPlace
       ? `The work is done in ${p.name} itself, on ${mode === 'manual' ? `${p.branch ?? 'its branch'} until Create merge request makes the branch` : `a branch of its own made from ${p.branch ?? 'its branch'}`} – your IDE sees it as it is done. ${remote}`
       : `The work goes on a branch of its own, from ${p.branch ?? 'its branch'}, in a work tree of this repository (git worktree) – ${p.name} and its branch stay as they are, so you can go on working there. ${remote}`);
   };
   projSel.addEventListener('change', paintProj);
-  const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), projSel, h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'In'), placeSeg), projInfo);
+  const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), h('div', { class: 'runrow' }, projSel, openProj), placeSeg, projInfo);
   // Git: a repository of the server, and the branch the work goes to
   const search = h('input', { class: 'inp', type: 'search', placeholder: `Look for a repository of ${place.server.name} …`, 'aria-label': 'Look for a repository' });
   const repoSel = h('select', { class: 'inp', 'aria-label': 'Repository', style: 'width:100%' });
@@ -2530,7 +2555,7 @@ async function runDialog(row, agent, opts = {}) {
     h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, h('b', { class: 'mono', style: 'font-size:13px' }, row.key), h('span', { class: 'muted ell', style: 'font-size:13px;flex:1;min-width:0' }, row.title ?? '')),
     h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'Where'), whereSeg),
     paneHost,
-    h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'How'), modeSeg),
+    modeSeg,
     modeInfo,
     note,
     err);

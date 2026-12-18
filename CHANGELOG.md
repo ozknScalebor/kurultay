@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Run's window, Local: Open project…** – a folder that is not among your projects yet is opened right there. Its repository joins your projects (a folder inside a repository stands for it), so the next Run, its sessions and its Git panel have it too. A folder of no git repository is refused with the reason, and so is an issue's work tree – it is the issue's and Clean removes it.
+- **Run's window is shorter**: Work tree / In project and Auto / Manual stand at the left without a label – the line under each says what it is.
+- **Deleting a project keeps the work of an issue done in it (In project)**: the issue's conversation and the records of its turns stayed only as long as the project did. The delete window says which issues keep theirs.
+
 ## v0.5.26
 
 - **State and settings files are written in one step.** The issues' state (every issue's merge request, branch and choice), `settings.json` when new defaults are added, the recent projects, the models' capability profile and the agents' checkpoints were written in place: a crash, a power cut or a killed app could leave half a file – read as empty, and the next write lost everything in it. Now each is written beside itself and put in place at once.

@@ -2234,6 +2234,37 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await dlg.locator('[data-mode="auto"]').click();
   await dlg.locator('[data-place="tree"]').click();
   assert.match(await dlg.locator('[data-pane="local"]').textContent(), /in a work tree of this repository/);
+  // Open project…: a folder not among the projects – its repository joins them (a folder in it stands for it); a
+  // folder of no repository is refused, and says why
+  const openBtn = dlg.locator('[data-open-project]');
+  assert.equal(await openBtn.textContent(), 'Open project…');
+  assert.match(await openBtn.getAttribute('title'), /joins your projects \(Projects\) as well\. The issue's work tree does not/);
+  await pick(tmp('k-ui-plain-'));
+  await openBtn.click();
+  await dlg.getByRole('alert').filter({ hasText: /is not in a git repository – Local works on a branch of its own/ }).waitFor();
+  const opened = tmp('k-ui-open-');
+  git(opened, 'init', '-q', '-b', 'trunk');
+  git(opened, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '--allow-empty', '-m', 'first');
+  mkdirSync(join(opened, 'src'));
+  await pick(join(opened, 'src'));
+  await openBtn.click();
+  await w.waitForFunction((p) => document.querySelector('.rundlg select[aria-label="Project"]')?.value === p, opened);
+  assert.equal(await dlg.getByRole('alert').isVisible(), false, 'the earlier refusal is gone');
+  assert.match(await dlg.locator('[data-pane="local"]').textContent(), /from trunk, in a work tree of this repository.*It has no remote \(origin\)/s);
+  assert.ok((await w.evaluate(() => window.kurultay.call('projects.list'))).value.some((p) => p.path === opened), 'it is among the projects');
+  await shot('13-jira-run-window-local');
+  // no label before Work tree / In project nor before Auto / Manual (the line under each says what it is): each starts
+  // at the left, as wide as its buttons
+  assert.equal(await dlg.locator('.runrow > span.muted').filter({ hasText: /^(In|How)$/ }).count(), 0);
+  const lefts = await w.evaluate(() => {
+    const box = (q) => document.querySelector(q).getBoundingClientRect();
+    const pane = box('.rundlg [data-pane="local"]');
+    const place = box('.rundlg [data-pane="local"] .seg');
+    const how = box('.rundlg .seg[aria-label="How"]');
+    return { place: Math.round(place.left - box('.rundlg [data-pane="local"] > label').left), how: Math.round(how.left - box('.rundlg textarea[aria-label="First note"]').left), narrow: place.width < pane.width / 2 && how.width < pane.width / 2 };
+  });
+  assert.deepEqual(lefts, { place: 0, how: 0, narrow: true });
+  await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), opened);
   // Git: the repositories of the server (looked for by a word), and the branches of the one chosen
   await dlg.locator('[data-where="git"]').click();
   const repoSel = dlg.getByLabel('Repository', { exact: true });

@@ -689,6 +689,8 @@ export class DesktopService extends EventEmitter {
         return this.projects();
       case 'projects.add':
         return this.addProject(s('path'));
+      case 'jira.openLocal':
+        return this.openLocal(s('path'));
       case 'projects.remove':
         return this.removeProject(named(s('path'), 'project'));
       case 'sessions.start':
@@ -1244,7 +1246,7 @@ export class DesktopService extends EventEmitter {
       sessions: all
         .filter((x) => x.project === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}) })),
+        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}) })),
     }));
   }
 
@@ -1260,6 +1262,27 @@ export class DesktopService extends EventEmitter {
   }
 
   /**
+   * Run's window, Local: a folder opened there (not yet among the projects). Its repository is the project – a folder
+   * inside one stands for it – and it joins the projects (Projects, the next Run), as a folder opened anywhere in the
+   * app does; never Kurultay's own copies (an issue's work tree or clone: they go with Clean).
+   */
+  private openLocal(path: string) {
+    if (!path) throw new Error('which folder?');
+    const p = resolve(path);
+    if (!existsSync(p) || !statSync(p).isDirectory()) throw new Error(`not a folder: ${path}`);
+    // the nearest folder with .git, from the one chosen up (spelt as the person chose it – git's own answer resolves links)
+    let top: string | undefined = p;
+    while (top && !existsSync(join(top, '.git'))) top = dirname(top) === top ? undefined : dirname(top);
+    if (!top) throw new Error(`${basename(p) || p} is not in a git repository – Local works on a branch of its own (a work tree of the repository): open the repository's folder`);
+    const cfg = this.userConfig();
+    const work = resolve(activeGit(cfg).cfg.workDir ?? join(kurultayHome(), 'jira-work'));
+    if (isInside(top, work)) throw new Error(`${top} is Kurultay's own copy (an issue's work tree or clone) – open your repository's folder`);
+    this.addProject(top);
+    const git = existsSync(join(top, '.git'));
+    return { path: top, name: basename(top), git, branch: branchOf(top), remote: git ? remoteOf(top) : undefined };
+  }
+
+  /**
    * A project leaves Kurultay and its data leaves the disk: its sessions, and Kurultay's folder in
    * it (.kurultay – index, analysis, runs, the project's skills). The project's own files stay; a
    * folder Kurultay made itself (under ~/.kurultay/projects) goes whole.
@@ -1270,9 +1293,14 @@ export class DesktopService extends EventEmitter {
     if (sessions.some((x) => this.running.has(x.id))) throw new Error('a session of this project is working – stop it first');
     const ours = isInside(p, join(kurultayHome(), 'projects'));
     if (ours && this.jira) throw new Error('the Jira work is running – stop it first');
-    for (const x of sessions) await this.dropSession(x);
+    // a Jira issue worked on in the folder itself (In project): its conversation belongs to the issue, and the records
+    // of its turns are in Kurultay's folder of the project – both stay (they went with the project: the issue lost
+    // its conversation and its diffs)
+    // (a folder Kurultay made goes whole, and its sessions with it)
+    const issues = ours ? [] : sessions.filter((x) => x.jira);
+    for (const x of sessions.filter((y) => !issues.includes(y))) await this.dropSession(x);
     const failed: string[] = [];
-    if (existsSync(p)) {
+    if (existsSync(p) && !issues.length) {
       const target = ours ? p : stateDirFor(p);
       try {
         if (existsSync(target)) await removeTree(target);
@@ -1285,7 +1313,7 @@ export class DesktopService extends EventEmitter {
     saveState(st);
     this.changed('projects');
     this.changed('skills');
-    return { ok: !failed.length, sessions: sessions.length, failed };
+    return { ok: !failed.length, sessions: sessions.length - issues.length, failed, ...(issues.length ? { kept: issues.map((x) => x.jira!.key) } : {}) };
   }
 
   private loadSessions(): void {

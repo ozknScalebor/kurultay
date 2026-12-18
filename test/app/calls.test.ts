@@ -68,6 +68,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['jira.list', OK, OK],
   ['jira.run', /^no "jira" section in the configuration \(url, username \+ password or token\)$/, /^no "jira" section in the configuration \(url, username \+ password or token\)$/],
   ['jira.place', /^which issue\?$/, OK],
+  ['jira.openLocal', /^which folder\?$/, /^not a folder: \/nope$/],
   ['jira.repos', /^GitLab is not set up – its address and token are in Settings › Git$/, /^GitLab is not set up – its address and token are in Settings › Git$/],
   ['jira.branches', /^which repository\?$/, /^the branches of nope could not be read: 'nope' does not appear to be a git repository$/],
   ['jira.finish', /^which issue\?$/, /^NOPE-1 is not being worked on with you now – Run it \(manual\) first$/],
