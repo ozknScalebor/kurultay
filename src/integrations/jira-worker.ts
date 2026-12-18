@@ -72,6 +72,11 @@ export interface IssueRunReport {
   noChange?: string;
   /** why the work did not end (an agent that stopped before it was done) */
   error?: string;
+  /**
+   * Manual, Create merge request: no branch of its own and no merge request – the work is committed and pushed straight
+   * to the branch it started from (the target)
+   */
+  direct?: boolean;
   /** the name the person gave the branch (Manual, Create merge request): the branch is renamed to it before it is pushed */
   branch?: string;
   /** the files the person checked at Create merge request (Manual): only these are committed */
@@ -229,6 +234,10 @@ interface IssueState {
   unfinished?: boolean;
   /** a local folder's work: the branch the issue's branch started from (its merge request goes there) */
   localTarget?: string;
+  /** the branch the work goes to (the merge request's target; Manual can push straight to it) */
+  target?: string;
+  /** the work was pushed straight to the target branch, with no merge request (Manual: the person's choice) */
+  pushed?: { target: string; sha: string };
   /** the "no model answers" comment was written for this pause */
   notified?: boolean;
   /** the merge request's pipeline being followed (gitlab.followPipeline) */
@@ -630,13 +639,13 @@ ${mine[0].excerpt.slice(-1500)}
       this.save(issue.key, cur);
     };
     let letGo: (() => void) | undefined;
-    const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error'>) => {
+    const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error' | 'pushed'>) => {
       // a work tree of the person's folder lets go of the branch: they can check it out there (an IDE) – a later
       // run takes it again
       if (letGo && s.status === 'merge-request') letGo();
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (s.status !== 'failed') this.opts.goals?.done(issue.key);
-      write({ ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined }) });
+      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined }) });
       return s;
     };
     // the merge request comments this run was for: each answered as the person decided at Create merge request (else as
@@ -743,6 +752,7 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
       }
       const { tree, target, continued, submodules } = opened;
+      if (cur.target !== target) write({ target });
       // Auto taking over a Manual work tree that has no branch yet: the branch is made now, on what was done so far
       if (!manual && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
         const has = (await tree.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
@@ -814,7 +824,11 @@ ${mine[0].excerpt.slice(-1500)}
       let onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       // Manual work with no branch yet: made now, with the name the person gave at Create merge request (or the planned one)
       // – a work tree on no branch, or the person's folder (In project) still on the branch it started from
-      if (manual && (onBranch === 'HEAD' || (inPlace && onBranch !== branch && onBranch === startOn))) {
+      // (straight to the target: no branch of its own – the work is pushed as it is, onto the target)
+      const direct = manual && !!report.direct;
+      if (direct && inPlace) throw new Error('In project the work is on your folder\'s own branch: push it from there – straight to the target is for a work tree');
+      if (direct && !url) throw new Error('the repository has no remote to push to – straight to the target needs one');
+      if (!direct && manual && (onBranch === 'HEAD' || (inPlace && onBranch !== branch && onBranch === startOn))) {
         const name = report.branch ?? branch;
         await inRepo(repoKey, async () => {
           const r = await tree.git(['checkout', '-b', name], { allowFail: true });
@@ -826,7 +840,7 @@ ${mine[0].excerpt.slice(-1500)}
         write({ branch });
       }
       // the name the person gave it at Create merge request (Manual): the branch is renamed before it is pushed
-      if (report.branch && report.branch !== branch && onBranch === branch) {
+      if (!direct && report.branch && report.branch !== branch && onBranch === branch) {
         const next = report.branch;
         await inRepo(repoKey, async () => {
           const r = await tree.git(['branch', '-m', branch, next], { allowFail: true });
@@ -837,7 +851,7 @@ ${mine[0].excerpt.slice(-1500)}
         onBranch = next;
         write({ branch });
       }
-      if (onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
+      if (!direct && onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
       // an agent may commit on the branch itself: those commits are part of the work (the merge request has
       // them) – named the Conventional Commits way, the issue key in the body; a header that is not gets renamed
       const agentCommits = startHead ? Number((await tree.git(['rev-list', '--count', `${startHead}..HEAD`], { allowFail: true })).stdout.trim()) || 0 : 0;
@@ -929,6 +943,20 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`committed on ${branch} (the branch is in your repository ${local}) – it has no remote: push it and open the merge request yourself`, 'warn');
         await this.comment(issue, cur, `Kurultay committed the work on the branch {{${branch}}} (from {{${target}}}) in a local folder that has no remote; it is not pushed.\nChanged files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}`);
         return finish({ status: 'merge-request', mr: `${branch} (local, not pushed)` });
+      }
+      if (direct) {
+        // straight to the target (the person's choice): the work's commits go onto it – only when it is the server's
+        // target plus them (a target that moved on is not overwritten: they take its commits first, or open a merge request)
+        const pushed = await inRepo(repoKey, () => tree.git(['push', 'origin', `HEAD:refs/heads/${target}`], { allowFail: true, timeoutMs: 30 * 60_000 }));
+        if (pushed.code) {
+          const why = (pushed.stderr || pushed.stdout).trim();
+          throw new Error(/non-fast-forward|fetch first|rejected/i.test(why) ? `${target} on the server has commits the work does not have – nothing was pushed; take them into the work tree first, or Create a merge request` : `could not push to ${target}: ${why.split('\n')[0].slice(0, 300)}`);
+        }
+        const sha = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+        rmSync(this.progressPath(issue.key), { force: true });
+        this.log(`pushed straight to ${target} (no ${requestName(this.gitKind)}): ${sha.slice(0, 8)}`, 'ok');
+        await this.comment(issue, cur, [`Kurultay pushed the work straight to {{${target}}} (no ${requestName(this.gitKind)}): {{${sha.slice(0, 8)}}}`, `Changed files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${allFiles.length > 20 ? ` (+${allFiles.length - 20})` : ''}`].join('\n'));
+        return finish({ status: 'merge-request', mr: `pushed to ${target} – no ${requestName(this.gitKind)}`, pushed: { target, sha } });
       }
       const mr: MergeRequest | undefined = await inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch));
       const what = requestName(this.gitKind);

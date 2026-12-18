@@ -470,7 +470,7 @@ export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[] }) => Promise<void> } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean }) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -736,6 +736,7 @@ export class DesktopService extends EventEmitter {
           ...(Array.isArray(p.files) ? { files: p.files.filter((f): f is string => typeof f === 'string') } : {}),
           ...(typeof p.message === 'string' ? { message: p.message } : {}),
           ...(Array.isArray(p.answers) ? { answers: answersOf(p.answers) } : {}),
+          ...(p.direct === true ? { direct: true } : {}),
         });
       case 'jira.mrFix':
         return this.jiraMrFix(named(s('key'), 'issue'));
@@ -2746,7 +2747,7 @@ export class DesktopService extends EventEmitter {
     const choice = readChoice(i.key);
     const src = choice?.source;
     const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? undefined : repoFor(i, cfg.jira?.repos, undefined, mention);
-    const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}), ...(choice?.mode === 'manual' && this.issueSessionOf(i.key) ? { conv: true } : {}) };
+    const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr && /^https?:\/\//i.test(st.mr) ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}), ...(choice?.mode === 'manual' && this.issueSessionOf(i.key) ? { conv: true } : {}) };
     if (this.jira?.key === i.key) return { ...base, state: 'running', detail: this.liveDetail(), last: 'now' };
     const man = this.manualRuns.get(i.key);
     if (man) {
@@ -2853,7 +2854,7 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Manual work: what was done in the conversation goes on – commit, push, merge request, a comment on the issue. */
-  private async jiraFinish(key: string, branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[] } = {}) {
+  private async jiraFinish(key: string, branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean } = {}) {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
     // (while the agent works, finish says that first: what it changes is not known yet)
@@ -2868,7 +2869,19 @@ export class DesktopService extends EventEmitter {
       if (!commit.files.length && !info.ahead && info.changes) throw new Error('no file is checked – check the files to commit (or All)');
     }
     if (commit.message !== undefined && !commit.message.trim()) throw new Error('the commit message is empty – write one');
-    const name = branch?.trim();
+    // straight to the branch the work started from: no branch of its own, no merge request (a work tree only, with a
+    // remote; not for work that has its merge request already)
+    if (commit.direct && info && !info.direct.can) throw new Error(info.direct.why ?? 'cannot push straight to the target');
+    if (commit.direct && info?.target) {
+      // asked before the work is handed on (the window stays, to choose a merge request instead): the target on the
+      // server must be what the work started from, or behind it – its newer commits are not overwritten
+      const tree = new GitRepo(run.manual.root, activeGit(this.userConfig()).cfg);
+      const t = info.target;
+      const got = await tree.git(['fetch', '--quiet', 'origin', `+refs/heads/${t}:refs/remotes/origin/${t}`], { allowFail: true, timeoutMs: 120_000 });
+      if (got.code) throw new Error(`could not read ${t} from the server: ${(got.stderr || got.stdout).trim().split('\n')[0].slice(0, 300)}`);
+      if ((await tree.git(['merge-base', '--is-ancestor', `refs/remotes/origin/${t}`, 'HEAD'], { allowFail: true })).code !== 0) throw new Error(`${t} on the server has commits the work does not have – nothing was pushed; create a merge request instead (or take them into the work tree first)`);
+    }
+    const name = commit.direct ? undefined : branch?.trim();
     if (name !== undefined && info) {
       if (name !== info.branch) {
         const why = branchProblem(name);
@@ -2885,7 +2898,7 @@ export class DesktopService extends EventEmitter {
       const odd = commit.answers.filter((a) => !info.comments.some((c) => c.id === a.id));
       if (odd.length) throw new Error(`not among the comments of this run: ${odd.map((a) => a.id).slice(0, 5).join(', ')}`);
     }
-    await run.manual.finish(name || undefined, { ...(commit.files ? { files: commit.files } : {}), ...(commit.message?.trim() ? { message: commit.message.trim() } : {}), ...(commit.answers ? { answers: commit.answers } : {}) });
+    await run.manual.finish(name || undefined, { ...(commit.files ? { files: commit.files } : {}), ...(commit.message?.trim() ? { message: commit.message.trim() } : {}), ...(commit.answers ? { answers: commit.answers } : {}), ...(commit.direct ? { direct: true } : {}) });
     return { ok: true };
   }
 
@@ -2961,13 +2974,13 @@ export class DesktopService extends EventEmitter {
     return { key, comments: ds.length, now: !!live, switched: choice.mode !== 'manual' };
   }
 
-  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string; answers: number; comments: Array<{ id: string; n: number; where: string; text: string; done?: boolean; why?: string }> }> {
+  private async jiraFinishInfo(key: string): Promise<{ branch: string; pushed: boolean; target?: string; direct: { can: boolean; why?: string }; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string; answers: number; comments: Array<{ id: string; n: number; where: string; text: string; done?: boolean; why?: string }> }> {
     const run = this.manualRuns.get(key);
     if (!run?.manual) throw new Error(`${key} is not being worked on with you now – Run it (manual) first`);
     const { cfg } = activeGit(this.userConfig());
     const tree = new GitRepo(run.manual.root, cfg);
     const head = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-    const st = this.issueState().issues[key] as { mr?: string; branch?: string; words?: string; type?: string; mrRound?: Array<{ id: string; n?: number; where?: string; text?: string }> } | undefined;
+    const st = this.issueState().issues[key] as { mr?: string; pushed?: unknown; branch?: string; words?: string; type?: string; target?: string; localTarget?: string; mrRound?: Array<{ id: string; n?: number; where?: string; text?: string }> } | undefined;
     // what there is to hand on: the files changed (Kurultay commits them itself) and commits the server does not have
     // (commits since this run began – the person's own; else, not knowing it, the ones no server has)
     const start = run.manual.start;
@@ -2987,14 +3000,19 @@ export class DesktopService extends EventEmitter {
       return { id: a.id, n: a.n ?? 0, where: a.where ?? 'general', text: a.text ?? '', ...(v ? { done: v.done, ...(v.why ? { why: v.why } : {}) } : {}) };
     });
     const answers = comments.length;
-    const base = { changes, ahead, files, message, answers, comments };
+    const src = readChoice(key)?.source;
+    // the branch the work tree was made from (its merge request goes there): the work can go straight to it instead –
+    // in a work tree, with a remote, while the work has no merge request yet
+    const target = st?.target ?? (src?.kind === 'git' ? src.target : st?.localTarget);
+    const remote = (await tree.git(['remote', 'get-url', 'origin'], { allowFail: true })).stdout.trim();
+    const why = src?.kind === 'local' && src.inPlace ? 'In project the work is on your folder\'s own branch – push it from there' : !target ? 'the branch the work started from is not known' : !remote ? 'the repository has no remote to push to' : (st?.mr && !st.pushed) || comments.length ? 'the work has its merge request already – it goes on there' : undefined;
+    const base = { target, direct: why ? { can: false, why } : { can: true }, changes, ahead, files, message, answers, comments };
     // no branch yet (Manual works on the commit it started from – or In project, on the folder's own branch): the planned
     // name, made when the person says OK
-    const src = readChoice(key)?.source;
     const planned = st?.branch ?? branchName(key, cfg.branchPrefix);
     if (head === 'HEAD' || (src?.kind === 'local' && src.inPlace && head !== planned)) return { branch: planned, pushed: false, ...base };
     const tracked = (await tree.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/${head}`], { allowFail: true })).code === 0;
-    return { branch: head, pushed: !!st?.mr || tracked, ...base };
+    return { branch: head, pushed: !!(st?.mr && !st.pushed) || tracked, ...base };
   }
 
   /**
@@ -3336,12 +3354,12 @@ export class DesktopService extends EventEmitter {
         root,
         fromTurn,
         ...(start ? { start } : {}),
-        finish: async (branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[] } = {}) => {
+        finish: async (branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean } = {}) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it, then Create merge request');
           const changedFiles = commit.files ?? (await changedIn(root));
           end();
           const answer = (this.sessions.get(sess.id) ?? sess).turns.slice(fromTurn).map((t) => t.answer?.trim()).filter(Boolean).join('\n\n');
-          done({ status: 'completed', changedFiles, finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(changedFiles.length ? {} : { noChange: 'nothing was changed in the conversation' }), ...(answer ? { answer } : {}), ...(branch ? { branch } : {}), ...(commit.files ? { onlyFiles: commit.files } : {}), ...(commit.message ? { commitMessage: commit.message } : {}), ...(commit.answers ? { mrAnswers: commit.answers } : {}) });
+          done({ status: 'completed', changedFiles, finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(changedFiles.length ? {} : { noChange: 'nothing was changed in the conversation' }), ...(answer ? { answer } : {}), ...(branch ? { branch } : {}), ...(commit.files ? { onlyFiles: commit.files } : {}), ...(commit.message ? { commitMessage: commit.message } : {}), ...(commit.answers ? { mrAnswers: commit.answers } : {}), ...(commit.direct ? { direct: true } : {}) });
         },
       };
       this.changed('issue', key);

@@ -3294,19 +3294,48 @@ async function finishDialog(key) {
   };
   for (const b of boxes) b.onchange = recount;
   recount();
+  // where the work goes: a branch of its own with a merge request (the default), or straight to the branch the work tree
+  // was made from – no branch, no merge request (a work tree with a remote, while the work has no merge request yet)
+  const target = info.target;
+  const showDirect = !info.pushed && !!target;
+  const toBranch = h('input', { type: 'radio', name: 'finto', value: 'branch', checked: true, 'data-to': 'branch' });
+  const toTarget = h('input', { type: 'radio', name: 'finto', value: 'target', 'data-to': 'target', disabled: !info.direct?.can });
+  const lead = h('p', { 'data-lead': '' });
+  const branchField = h('label', { class: 'field' }, h('span', {}, 'Branch'), input);
+  const branchNote = h('p', { class: 'muted', style: 'font-size:12px' }, info.pushed ? `${info.branch} is on the server already – its merge request goes on, its name stays.` : `Your commits and the checked files go on this branch, and its merge request goes into ${target ?? 'the target'}. Not on the server yet: push goes to the name you write here (Settings › Git › Branch of a Jira issue gives the first one).`);
+  const okLabel = () => (toTarget.checked ? `Push to ${target}` : 'Create merge request');
+  const shown = () => {
+    const direct = toTarget.checked;
+    branchField.style.display = direct ? 'none' : '';
+    branchNote.style.display = direct ? 'none' : '';
+    lead.textContent = direct
+      ? `${committed ? 'Your commits' : 'The checked files, committed with this message,'} are pushed straight to ${target} – no branch of its own and no merge request (a comment on the issue says so). If ${target} on the server has commits the work does not have, nothing is pushed.`
+      : 'The checked files are committed with this message, pushed on the branch and a merge request is opened (with a comment on the issue). You do not need to commit yourself; what you leave out stays in the work tree.';
+    const ok = document.querySelector('.modal.ask footer .btn.primary');
+    if (ok) ok.textContent = okLabel();
+  };
+  toBranch.onchange = shown;
+  toTarget.onchange = shown;
+  const where = showDirect ? h('div', { class: 'field', role: 'radiogroup', 'aria-label': 'Where the work goes' },
+    h('span', {}, 'Where it goes'),
+    h('label', { class: 'finrow' }, toBranch, h('span', {}, 'A new branch – merge request into '), h('b', { class: 'mono' }, target)),
+    h('label', { class: 'finrow', title: info.direct?.can ? '' : info.direct?.why ?? '' }, toTarget, h('span', {}, 'Straight to '), h('b', { class: 'mono' }, target), h('span', { class: 'muted' }, info.direct?.can ? ' – push there, no merge request' : ` – ${info.direct?.why ?? 'not possible here'}`))) : null;
+  shown();
   const body = [
-    h('p', {}, 'The checked files are committed with this message, pushed on the branch and a merge request is opened (with a comment on the issue). You do not commit yourself; what you leave out stays in the work tree.'),
+    lead,
     files.length ? h('div', { class: 'field finfiles' },
       h('label', { class: 'finall' }, all, h('b', {}, 'All'), count),
-      h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path))))) : h('p', { 'data-committed': '' }, `You committed: your ${info.ahead === 1 ? 'commit goes' : `${info.ahead} commits go`} to the merge request as ${info.ahead === 1 ? 'it is' : 'they are'}${info.files?.length ? ` – the ${info.files.length === 1 ? 'file' : `${info.files.length} files`} not committed stay in the work tree` : ''}.`),
+      h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path))))) : h('p', { 'data-committed': '' }, `You committed: your ${info.ahead === 1 ? 'commit goes' : `${info.ahead} commits go`} where you choose below as ${info.ahead === 1 ? 'it is' : 'they are'}${info.files?.length ? ` – the ${info.files.length === 1 ? 'file' : `${info.files.length} files`} not committed stay in the work tree` : ''}.`),
     files.length ? h('label', { class: 'field' }, h('span', {}, 'Commit message'), msg) : null,
-    h('label', { class: 'field' }, h('span', {}, 'Branch'), input),
-    h('p', { class: 'muted', style: 'font-size:12px' }, info.pushed ? `${info.branch} is on the server already – its merge request goes on, its name stays.` : 'Not on the server yet: push goes to the name you write here (Settings › Git › Branch of a Jira issue gives the first one).'),
+    where,
+    branchField,
+    branchNote,
     err,
   ];
   for (;;) {
-    const go = ask(`Create the merge request of ${key}`, body, { ok: 'Create merge request', focus: files.length ? msg : info.pushed ? undefined : input });
+    const go = ask(`Hand on the work of ${key}`, body, { ok: okLabel(), focus: files.length ? msg : info.pushed ? undefined : input });
     document.querySelector('.modal.ask')?.classList.add('finish');
+    shown();
     input.onkeydown = (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
@@ -3315,8 +3344,9 @@ async function finishDialog(key) {
     if (!(await go)) return false;
     try {
       const chosen = boxes.filter((b) => b.checked).map((b) => b.dataset.file);
-      await call('jira.finish', { key, branch: input.value.trim(), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}), ...said });
-      toast('The merge request is being opened.');
+      const direct = toTarget.checked;
+      await call('jira.finish', { key, ...(direct ? { direct: true } : { branch: input.value.trim() }), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}), ...said });
+      toast(direct ? `The work is being pushed to ${target}.` : 'The merge request is being opened.');
       return true;
     } catch (e) {
       // said under the form, and asked again

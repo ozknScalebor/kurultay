@@ -94,6 +94,7 @@ function agentScript(r) {
   // a Jira issue, done unattended: ABC-7 implements clamp, ABC-9 adds a line to a log
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   // a Jira issue worked on with the person (Manual): it asks first, then writes; a message of theirs adds a line
+  if (/ABC-12: Direct issue/.test(user)) return [call('write_file', { path: 'src/direct.js', content: 'export const direct = true;\n' })][step] ?? say('src/direct.js is written.');
   if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
   if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
@@ -2186,7 +2187,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.equal(await finishBtn.evaluate((e) => e.isConnected), true, 'Create merge request is not drawn anew');
   await w.locator('[data-finish]').click();
   // it asks for the branch: the one Settings › Git gives, to change while it is not on the server; a name git refuses is said and asked again
-  const fin = w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' });
+  const fin = w.getByRole('alertdialog', { name: 'Hand on the work of ABC-11' });
   await fin.waitFor();
   const branchIn = fin.getByLabel('Branch', { exact: true });
   assert.equal(await branchIn.inputValue(), 'kurultay/ABC-11');
@@ -2209,11 +2210,22 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.match(await msgIn.inputValue(), /^(feat|fix|refactor|perf|docs|test|build|ci|style|chore): \S/);
   await msgIn.fill('feat: add the helper from the ui');
   await shot('15b-jira-finish-branch');
+  // where it goes: a branch of its own with a merge request (the default), or straight to the branch the work tree was
+  // made from – then no branch is asked and the button says where it pushes
+  const whereTo = fin.getByRole('radiogroup', { name: 'Where the work goes' });
+  assert.equal(await whereTo.getByLabel(/^A new branch – merge request into main$/).isChecked(), true);
+  await whereTo.getByLabel(/^Straight to main – push there, no merge request$/).check();
+  assert.equal(await branchIn.isVisible(), false, 'no branch to name');
+  await fin.getByRole('button', { name: 'Push to main' }).waitFor();
+  assert.match(await fin.locator('[data-lead]').textContent(), /pushed straight to main – no branch of its own and no merge request/);
+  await whereTo.getByLabel(/^A new branch/).check();
+  assert.equal(await branchIn.isVisible(), true);
+  await fin.getByRole('button', { name: 'Create merge request' }).waitFor();
   await branchIn.fill('bad name');
   await fin.getByRole('button', { name: 'Create merge request' }).click();
-  await w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' }).getByRole('alert').getByText(/git does not take the branch name "bad name"/).waitFor();
-  await w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' }).getByLabel('Branch', { exact: true }).fill('feature/ABC-11-ui');
-  await w.getByRole('alertdialog', { name: 'Create the merge request of ABC-11' }).getByLabel('Branch', { exact: true }).press('Enter');
+  await w.getByRole('alertdialog', { name: 'Hand on the work of ABC-11' }).getByRole('alert').getByText(/git does not take the branch name "bad name"/).waitFor();
+  await w.getByRole('alertdialog', { name: 'Hand on the work of ABC-11' }).getByLabel('Branch', { exact: true }).fill('feature/ABC-11-ui');
+  await w.getByRole('alertdialog', { name: 'Hand on the work of ABC-11' }).getByLabel('Branch', { exact: true }).press('Enter');
   await w.getByRole('alertdialog').waitFor({ state: 'detached' });
   // what the click said at once (a refusal is a toast that goes away)
   const said = await w.locator('.toast').last().textContent({ timeout: 5000 }).catch(() => '(no toast)');
@@ -2252,6 +2264,35 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.at(-1).text === 'One more thing for the helper'; }, undefined, { polling: 100, timeout: 60_000 });
   for (const name of ['Stop', 'Pause', 'Retry']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
   await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-11' }));
+});
+
+test('Manual, Create merge request straight to the branch the work tree was made from: pushed there – no branch of its own, no merge request', async (t) => {
+  t.after(() => w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-12' })).catch(() => undefined));
+  git(bare, 'branch', 'rel-ui', 'main');
+  const start = git(bare, 'rev-parse', 'rel-ui').trim();
+  fake.issues.push({ key: 'ABC-12', fields: { summary: 'Direct issue', description: 'Write src/direct.js.', status: { name: 'To Do' }, updated: '2026-12-18', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  await w.evaluate((repo) => window.kurultay.call('jira.run', { key: 'ABC-12', source: { kind: 'git', repo, target: 'rel-ui' }, mode: 'manual' }), pathToFileURL(bare).href);
+  await issueIn('ABC-12', ['yours'], 60_000);
+  await go('#/jira/ABC-12');
+  await sideTab('Git');
+  await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 30_000 });
+  await w.locator('[data-finish]').click();
+  const fin = w.getByRole('alertdialog', { name: 'Hand on the work of ABC-12' });
+  await fin.waitFor();
+  await fin.getByRole('radiogroup', { name: 'Where the work goes' }).getByLabel(/^Straight to rel-ui/).check();
+  await shot('15c-jira-finish-straight');
+  await fin.getByRole('button', { name: 'Push to rel-ui' }).click();
+  await fin.waitFor({ state: 'detached' });
+  await toast(/The work is being pushed to rel-ui\./);
+  const d = await issueIn('ABC-12', ['mr'], 120_000);
+  assert.match(d.row.detail, /pushed to rel-ui – no merge request/);
+  assert.equal(d.row.mr, undefined);
+  assert.deepEqual(git(bare, 'log', '--format=%s', `${start}..rel-ui`).trim().split('\n').length, 1);
+  assert.deepEqual(git(bare, 'diff', '--name-only', start, 'rel-ui').trim().split('\n'), ['src/direct.js']);
+  assert.equal(git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => b.includes('ABC-12')).length, 0, 'no branch of its own');
+  assert.ok(fake.comments.some((c) => /pushed the work straight to \{\{rel-ui\}\} \(no merge request\)/.test(c)), fake.comments.join('\n'));
+  assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Open merge request' }).count(), 0);
 });
 
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {
@@ -3124,7 +3165,7 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await shot('43-finish-comments');
   await words.getByRole('button', { name: 'Next' }).click();
   // then the commit, as always
-  const fin = w.getByRole('alertdialog', { name: 'Create the merge request of ABC-20' });
+  const fin = w.getByRole('alertdialog', { name: 'Hand on the work of ABC-20' });
   await fin.waitFor();
   await fin.getByRole('button', { name: 'Create merge request' }).click();
   await poll(async () => { const d = await issueOf(); return d.row.state === 'mr' && !d.running; }, 120_000, 'handed on');
