@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.22
 
 - **Ask: a question with no answer is no longer lost.** A model that sent only its thinking (a long question, a model that thought until it stopped) left an empty answer – nothing under the question – and the next question was sent without it. Now another model is asked once; when none answers, it says so under the question (*no answer came – … Ask again, or pick another model*). A question that got no answer goes with the next one, so the model sees everything that was asked. Ask's answer also comes as it is written.
 - **The answer comes as it is written.** While a turn runs, the agent's text shows under it piece by piece, as OpenCode and Qwen Code show it – in a session and in a Jira issue's conversation (Auto and Manual) alike; the steps, the turn's time and Stop stay beside it, and the whole answer (a plan as its card) takes its place once the turn ends. The window is told of new text at most every 80 ms and only that part of the turn is drawn again.
