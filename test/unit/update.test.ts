@@ -479,7 +479,9 @@ describe('updates: putting the new exe in place', () => {
   it('on Windows a PowerShell started by the app ends with it, one it starts does not', { skip: process.platform !== 'win32' }, async () => {
     const dir = tmpProject({ x: '' }, { prefix: 'k-upd-job-' });
     const mark = (n: string) => join(dir, n).replace(/'/g, "''");
-    const later = (n: string) => `Start-Sleep -Seconds 3; Set-Content -LiteralPath '${mark(n)}' -Value done`;
+    // each waits for the test's word (written once the app has ended) – not for a time: a slow machine may take longer
+    // to start the launcher than any wait would be
+    const later = (n: string) => `while (-not (Test-Path -LiteralPath '${mark('go.txt')}')) { Start-Sleep -Milliseconds 100 }; Set-Content -LiteralPath '${mark(n)}' -Value done`;
     const app = join(dir, 'app.mjs');
     writeFileSync(
       app,
@@ -496,6 +498,7 @@ describe('updates: putting the new exe in place', () => {
     );
     const ran = spawnSync(process.execPath, [app], { encoding: 'utf8', timeout: 30_000 });
     assert.equal(ran.status, 0, ran.stderr);
+    writeFileSync(join(dir, 'go.txt'), 'go');
     await until(() => existsSync(join(dir, 'launched.txt')), 30_000, 'the launched PowerShell to finish');
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(existsSync(join(dir, 'direct.txt')), false, 'the PowerShell the app started ended with the app');
