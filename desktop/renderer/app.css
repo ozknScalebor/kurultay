@@ -329,6 +329,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .meta .mode { color: var(--dim); }
 /* the agent's reply: text in the conversation, not a box */
 .answer { padding: 0 2px; font-size: calc(14px * var(--cs)); color: var(--text); line-height: 1.6; overflow-wrap: anywhere; }
+/* the answer of a running turn as it comes: a caret after its last piece */
+.streaming .answer > :last-child::after { content: ''; display: inline-block; width: 7px; height: 1em; margin-left: 3px; vertical-align: -2px; background: var(--muted); border-radius: 1px; animation: caret 1s steps(2, start) infinite; }
+@keyframes caret { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .streaming .answer > :last-child::after { animation: none; } }
 /* formatted text (Markdown, Jira markup): answers, plans, messages, issue descriptions, skill previews */
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 8px; white-space: pre-wrap; }

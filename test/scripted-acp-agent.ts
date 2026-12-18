@@ -171,8 +171,24 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
     const calls: Array<{ id: string; name: string; args: string }> = [];
     let usage: { prompt_tokens?: number } | undefined;
     try {
-      const text = await res.text();
-      for (const line of text.split('\n')) {
+      // read as it comes, as a real agent does (OpenCode, Qwen Code): each piece of text is sent to Kurultay at once
+      const lines = async function* (): AsyncGenerator<string> {
+        const reader = res.body!.getReader();
+        const dec = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const r = await reader.read();
+          if (r.done) break;
+          buf += dec.decode(r.value, { stream: true });
+          for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+            yield buf.slice(0, i).replace(/\r$/, '');
+            buf = buf.slice(i + 1);
+          }
+        }
+        buf += dec.decode();
+        if (buf) yield buf;
+      };
+      for await (const line of lines()) {
         if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
         const j = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { content?: string; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> } }>; usage?: { prompt_tokens?: number } };
         if (j.usage) usage = j.usage;

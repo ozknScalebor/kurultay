@@ -43,6 +43,8 @@ const mrReplies = [];
 let slowReview = 'hold';
 /** set while the agent of the session that is stopped must keep working */
 let stopHeld;
+/** a long answer that comes slowly (12 characters a piece, 40 ms apart): the window shows it as it comes */
+const SLOW_UI = `${Array.from({ length: 24 }, (_, i) => `Part ${i + 1} of the slow answer.`).join(' ')} The end: \`clamp(v, lo, hi)\`.`;
 let reviewHeld;
 /** the GitLab of the test refuses its lists while this is set */
 let gitlabDown = false;
@@ -87,6 +89,7 @@ function agentScript(r) {
   const step = msgs.slice(at + 1).filter((m) => m.role === 'tool').length;
   const call = (name, args) => ({ content: '', toolCall: { name, args } });
   const say = (content) => ({ content });
+  if (/Tell me slowly about clamp|ABC-13: Slow issue/.test(user)) return { content: SLOW_UI, chunkMs: 40 };
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
   // the comments of a merge request handed to the work (Fix with AI): weighed first, then what the developer decided
   if (/# Review comments on the merge request/.test(user)) return say('Comment 1: better – a named constant reads better; I would add it.\nComment 2: not better – this project has no test framework.');
@@ -402,6 +405,14 @@ before(async () => {
       if (/You review a change in a project/.test(task)) return asAgent(nudged ? { content: '' } : localScript(step));
       if (/You review a merge request/.test(task)) return asAgent(nudged ? { content: '' } : reviewScript(brief, step));
       return agentScript(r);
+    }
+    // Ask (a question with no project): slowly; a model that only thinks (every model); the next question shows whether
+    // the one before reached it
+    if (/^Answer the question clearly/.test(String(r.messages[0]?.content ?? ''))) {
+      const q = String(r.messages.at(-1)?.content ?? '');
+      if (/ASK SLOWLY/.test(q)) return { content: SLOW_UI, chunkMs: 40 };
+      if (/^ASK THINKS ONLY$/.test(q)) return { content: '<think>Thinking about it, and on, and on.</think>' };
+      if (/Did you see my question\?$/.test(q)) return { content: /ASK THINKS ONLY/.test(q) ? 'Yes – I saw your question.' : 'No earlier question.' };
     }
     // the Git panel's commit message: written by a model from what is staged
     if (/Write the git commit message/.test(String(r.messages.at(-1)?.content ?? ''))) return { content: '```\ndocs: add the notes\n```' };
@@ -1829,7 +1840,12 @@ test('a session chooses its agent; the box\'s frame when it is focused; the rail
     return [...e.querySelectorAll('.wt, .wr, .ww, .wtag')].filter((x) => window.getComputedStyle(x).visibility !== 'hidden' && hit(x.getBoundingClientRect())).map((x) => `${x.className}: ${x.textContent}`);
   });
   assert.deepEqual(clash, [], 'words under the delete button');
-  assert.equal(await row.locator('.wr').evaluate((e) => window.getComputedStyle(e).visibility), 'visible', 'the time stays');
+  // (read in the page: the rail is drawn again now and then – a node read after it was replaced has no style)
+  const timeShown = await w.waitForFunction(() => {
+    const e = document.querySelector('.side .wk.sess .wr');
+    return e?.isConnected && window.getComputedStyle(e).visibility === 'visible';
+  }, undefined, { timeout: 5_000 }).then(() => 'visible', async () => w.evaluate(() => { const e = document.querySelector('.side .wk.sess .wr'); return e ? window.getComputedStyle(e).visibility : 'no time'; }));
+  assert.equal(timeShown, 'visible', 'the time stays');
   await shot('09c-rail-hover');
 });
 
@@ -3359,6 +3375,114 @@ test('updates: a newer version is downloaded, then put in place of the exe by "R
   assert.equal(existsSync(`${portableExe}.download`), false);
   await state.filter({ hasText: 'Kurultay 99.0.0 takes the place of this one when Kurultay closes' }).waitFor();
   assert.equal(await w.locator('.updatebar').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+// (near the end: they run Jira work and Ask threads that the tests above do not expect)
+test('the answer comes as it is written: piece by piece under the turn, with a caret – the steps, the time and Stop stay; the whole answer once the turn ends; the same in an issue\'s conversation', async (t) => {
+  t.after(() => w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-13' })).catch(() => undefined));
+  // every text the window shows as it comes, in order (read in the page: the pieces come faster than a test looks)
+  const watchStream = (scope) => w.evaluate((sel) => {
+    window.__seen = [];
+    window.__withStop = 0;
+    window.__caret = '';
+    window.__obs?.disconnect();
+    window.__obs = new window.MutationObserver(() => {
+      const all = document.querySelectorAll(`${sel} [data-streaming]`);
+      const e = all[all.length - 1];
+      const text = e?.textContent;
+      if (!text || text === window.__seen.at(-1)) return;
+      window.__seen.push(text);
+      if (document.querySelector(`${sel} .activity button`)) window.__withStop++;
+      const last = e.querySelector('.answer')?.lastElementChild;
+      if (last) window.__caret = window.getComputedStyle(last, '::after').content;
+    });
+    window.__obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }, scope);
+  const check = async (where) => {
+    // (a piece that ends inside `code` shows its backtick until the closing one comes – as the answer is written)
+    const seen = (await w.evaluate(() => window.__seen)).map((x) => x.replace(/`/g, ''));
+    const answer = (await w.locator(`${where} .turn`).last().locator('.answer').last().textContent()).trim();
+    assert.equal(answer, SLOW_UI.replace(/`/g, ''), 'the whole answer once the turn ends');
+    assert.ok(seen.length >= 4, `${where}: seen in ${seen.length} pieces`);
+    assert.ok(seen[0].length < answer.length / 2, `${where}: the first piece came early (${seen[0].length} of ${answer.length})`);
+    for (let i = 1; i < seen.length; i++) assert.ok(seen[i].startsWith(seen[i - 1]), `${where}: piece ${i} goes on from the one before`);
+    for (const x of seen) assert.ok(answer.startsWith(x), `${where}: every piece is the start of the answer: ${x.slice(-40)}`);
+    assert.ok((await w.evaluate(() => window.__withStop)) >= seen.length - 1, 'what it does now, its time and Stop stay while the answer comes');
+    assert.notEqual(await w.evaluate(() => window.__caret), 'none', 'a caret after the last piece');
+    assert.equal(await w.locator(`${where} [data-streaming]`).count(), 0, 'no answer as it comes once the turn ends');
+  };
+  // a project of its own (the one of the tests above was deleted from the disk by then)
+  const own = tmp('k-ui-stream-');
+  writeFileSync(join(own, 'README.md'), '# stream\n');
+  git(own, 'init', '-q');
+  git(own, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.');
+  git(own, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+  await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), own);
+  await newSessionIn(own);
+  await w.getByText('What should Kurultay do?').waitFor();
+  await watchStream('.turns');
+  await w.getByLabel('Message').fill('Tell me slowly about clamp');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.turns [data-streaming]').waitFor({ timeout: 60_000 });
+  await shot('16-answer-as-it-comes');
+  await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
+  await check('.turns');
+  // an issue's conversation (Manual): the same
+  fake.issues.push({ key: 'ABC-13', fields: { summary: 'Slow issue', description: 'Say it slowly.', status: { name: 'To Do' }, updated: '2026-12-18', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  await go('#/jira');
+  await watchStream('.issuemid');
+  await w.evaluate((repo) => window.kurultay.call('jira.run', { key: 'ABC-13', source: { kind: 'git', repo, target: 'main' }, mode: 'manual' }), pathToFileURL(bare).href);
+  await go('#/jira/ABC-13');
+  await w.locator('.issuemid [data-streaming]').waitFor({ timeout: 60_000 });
+  await issueIn('ABC-13', ['yours'], 60_000);
+  await w.locator('.issuemid .activity').waitFor({ state: 'detached', timeout: 30_000 });
+  await check('.issuemid');
+  assert.deepEqual(errors, []);
+});
+
+test('Ask: the answer comes as it is written; a model that only thinks is said – not left "Thinking …"; the next question carries the one with no answer', async () => {
+  await go('#/ask');
+  const qbox = w.getByLabel('Question', { exact: true });
+  await qbox.waitFor();
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.disabled === false);
+  await w.evaluate(() => {
+    window.__askSeen = [];
+    window.__askObs?.disconnect();
+    window.__askObs = new window.MutationObserver(() => {
+      const text = document.querySelector('[data-ask-live] [data-streaming]')?.textContent;
+      if (text && text !== window.__askSeen.at(-1)) window.__askSeen.push(text);
+    });
+    window.__askObs.observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await qbox.fill('ASK SLOWLY about clamp');
+  await qbox.press('Control+Enter');
+  await w.waitForFunction(() => /^#\/ask\/./.test(location.hash));
+  await w.locator('[data-ask-live] [data-streaming]').waitFor({ timeout: 60_000 });
+  await shot('34b-ask-as-it-comes');
+  await w.locator('.turn').last().locator(':scope > .answer').waitFor({ timeout: 60_000 });
+  const answer = (await w.locator('.turn').last().locator(':scope > .answer').textContent()).trim();
+  assert.equal(answer, SLOW_UI.replace(/`/g, ''));
+  const seen = (await w.evaluate(() => window.__askSeen)).map((x) => x.replace(/`/g, ''));
+  assert.ok(seen.length >= 4, `seen in ${seen.length} pieces`);
+  for (let i = 1; i < seen.length; i++) assert.ok(seen[i].startsWith(seen[i - 1]), `piece ${i}`);
+  for (const x of seen) assert.ok(answer.startsWith(x), x.slice(-40));
+  assert.equal(await w.locator('[data-ask-live]').count(), 0);
+  // a model that only thinks: said under the question, the box open again
+  await qbox.fill('ASK THINKS ONLY');
+  await qbox.press('Control+Enter');
+  const fail = w.locator('.turn').last().locator('.banner.fail');
+  await fail.waitFor({ timeout: 60_000 });
+  assert.match(await fail.textContent(), /no answer came – .* sent only their thinking\. Ask again, or pick another model|gave no answer \(it only thought\), and no other model answered/);
+  assert.equal(await w.getByText('Thinking …').count(), 0);
+  // the next question: the model sees the one before it too
+  await qbox.fill('Did you see my question?');
+  await qbox.press('Control+Enter');
+  await w.locator('.turn').last().locator(':scope > .answer', { hasText: 'Yes – I saw your question.' }).waitFor({ timeout: 60_000 });
+  await w.getByRole('button', { name: 'Delete' }).click();
+  await w.getByRole('alertdialog', { name: 'Delete the question?' }).getByRole('button', { name: 'Delete' }).click();
+  await w.waitForFunction(() => location.hash === '#/ask');
   assert.deepEqual(errors, []);
 });
 

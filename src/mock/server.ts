@@ -55,7 +55,7 @@ export interface MockRequest {
 }
 
 export type MockReply =
-  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown> }
+  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown>; /** this answer streamed slowly: a pause between its chunks (ms) */ chunkMs?: number }
   | { content?: string; toolCall: { name: string; args: Record<string, unknown> }; completionTokens?: number }
   | { status: number; error: string; retryAfter?: string }
   | { hangMs: number }
@@ -477,7 +477,8 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
         sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: out.finish ?? 'tool_calls' }] });
       } else {
         for (let i = 0; i < content.length; i += 12) {
-          if (model.chunkMs && i) await wait(model.chunkMs);
+          const every = (custom && 'chunkMs' in custom ? custom.chunkMs : undefined) ?? model.chunkMs;
+          if (every && i) await wait(every);
           if (res.destroyed) return;
           sse(res, { id, choices: [{ index: 0, delta: { content: content.slice(i, i + 12) } }] });
         }

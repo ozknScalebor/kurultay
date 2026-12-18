@@ -21,7 +21,7 @@ import { connectionText, errorMessage, httpText, sleep } from '../util/async.js'
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
 import { defaultCapabilities } from '../llm/models.js';
-import { plural } from '../util/text.js';
+import { plural, stripThinking } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { accessFormOf, readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
@@ -141,6 +141,33 @@ export function sessionTag(s: Pick<SessionData, 'turns'>): string | undefined {
 /** What a local review looks at: what is not committed (the default), or the branch against a target. */
 const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'branch' ? { kind: 'branch', target: typeof p.target === 'string' ? p.target : '' } : { kind: 'uncommitted' });
 
+/**
+ * The messages of a question of Ask: the thread so far (its last six questions with their answers) and the question.
+ * A question that got no answer (it failed, was stopped, or none came) is part of the thread too: it goes with the
+ * next question, so the model sees everything that was asked.
+ */
+export function askMessages(turns: Array<{ q: string; a?: string }>): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
+  // a question with the ones before it that got no answer
+  const joined = (qs: string[]) => [...qs.slice(0, -1).map((q) => `(Asked before, with no answer:)\n${q}`), qs.at(-1)].join('\n\n');
+  const out: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  let waiting: string[] = [];
+  for (const x of turns) {
+    waiting.push(x.q);
+    if (!x.a) continue;
+    out.push({ role: 'user', content: joined(waiting) }, { role: 'assistant', content: x.a });
+    waiting = [];
+  }
+  // the question asked now (the last, not answered yet)
+  const now = waiting.length ? joined(waiting) : '';
+  return [
+    { role: 'system', content: 'Answer the question clearly and correctly, in the language it is asked in. Use Markdown; code in fenced blocks. No project or files are available: answer from what you know, and say so when you are not sure.' },
+    ...out.slice(-12),
+    ...(now ? [{ role: 'user' as const, content: now }] : []),
+  ];
+}
+
+/** the answer of a running turn is sent to the window as it comes – at most this often (ms) */
+const STREAM_MS = 80;
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
 /** the person's word on the comments of a merge request (Create merge request): each an id, done or not, and why */
@@ -468,6 +495,8 @@ export const removeTree = (target: string): Promise<void> => removeSoon(target, 
 
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
+  /** the answer so far of a Jira Auto run's turn (its conversation, read-only), by session */
+  private readonly autoSaid = new Map<string, AnswerText>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
   private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean }) => Promise<void> } };
@@ -672,6 +701,9 @@ export class DesktopService extends EventEmitter {
         return this.setModel(s('id'), s('model'));
       case 'sessions.get':
         return this.session(s('id'));
+      case 'sessions.stream':
+        this.get(s('id'));
+        return this.streamOf(s('id')) ?? {};
       case 'sessions.stop':
         return this.stopSession(named(s('id'), 'session'));
       case 'sessions.discard':
@@ -752,6 +784,12 @@ export class DesktopService extends EventEmitter {
         return this.askGet(s('id'));
       case 'ask.send':
         return this.askSend(s('id') || undefined, s('text'), typeof p.model === 'string' ? (p.model as string) : undefined);
+      case 'ask.stream': {
+        // the answer of the question being answered, as it comes (no thread: an error, as for ask.get)
+        this.askFile(s('id'));
+        const so = this.askStreams.get(s('id'));
+        return so ? { at: so.at, text: so.text } : {};
+      }
       case 'ask.remove':
         return this.askRemove(s('id'));
       case 'goals.list':
@@ -1300,7 +1338,21 @@ export class DesktopService extends EventEmitter {
     const live = this.running.get(id)?.log ?? this.autoTurns.get(id);
     const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.snapshot(), todos: live.todos, todoOwner: live.todoOwner } : t));
     const dt = this.diffTurn(s);
-    return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id) };
+    const so = live ? this.streamOf(id) : undefined;
+    return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}) };
+  }
+
+  /**
+   * The answer of the running turn so far – the agent's text as it comes, shown under the turn while it works (the
+   * turn's answer once it ends). None when no turn runs, or the running one has its answer already.
+   */
+  private streamOf(id: string): { turn: string; text: string } | undefined {
+    const s = this.sessions.get(id);
+    const t = s?.turns.at(-1);
+    if (!s || !t || t.answer) return undefined;
+    const said = this.running.has(id) ? this.running.get(id)!.said : this.autoTurns.has(id) ? this.autoSaid.get(id) : undefined;
+    const text = said?.text.trim();
+    return text ? { turn: t.id, text } : undefined;
   }
 
   private startSession(project: string, text: string, mode: Turn['mode'], model = '', agent = '') {
@@ -2042,7 +2094,8 @@ export class DesktopService extends EventEmitter {
       onEvent = (id, e) => {
         if (id !== mySid) return;
         log.onAgentEvent(e, title, root);
-        said.add(e);
+        // the answer as it comes: the window shows it under the turn (not more often than every STREAM_MS)
+        if (said.add(e)) this.changed('stream', s.id, STREAM_MS);
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
         if (e.type === 'tool' && e.step.status === 'completed' && e.step.kind === 'edit' && e.step.paths.length) keep(e.step.paths);
       };
@@ -3243,6 +3296,7 @@ export class DesktopService extends EventEmitter {
     log.onChange = () => this.changed('session', s.id, 150);
     log.begin('agent');
     const said = new AnswerText();
+    this.autoSaid.set(s.id, said);
     const stateDir = stateDirFor(root);
     t.work = turnWorkDir(stateDir, s.id, t.id);
     // the folder before the turn: what it changed, and its diff – taken before the agent starts (a slow disk
@@ -3261,7 +3315,7 @@ export class DesktopService extends EventEmitter {
       before,
       event: (e: AgentEvent, title: string) => {
         log.onAgentEvent(e, title, root);
-        said.add(e);
+        if (said.add(e) && this.autoSaid.get(s.id) === said) this.changed('stream', s.id, STREAM_MS);
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
       },
       /** the turn ends: stopped, failed or done – what it changed is shown */
@@ -3274,6 +3328,7 @@ export class DesktopService extends EventEmitter {
           t.log = log.snapshot();
           t.todos = log.todos;
           t.todoOwner = log.todoOwner;
+          if (this.autoSaid.get(s.id) === said) this.autoSaid.delete(s.id);
           if (this.autoTurns.get(s.id) === log) {
             this.autoTurns.delete(s.id);
             s.status = status;
@@ -3476,6 +3531,8 @@ export class DesktopService extends EventEmitter {
   }
 
   private readonly asking = new Map<string, AbortController>();
+  /** the answer of a question as it comes (by thread): the window shows it under the question */
+  private readonly askStreams = new Map<string, { at: string; text: string }>();
 
   private askList() {
     if (!existsSync(askDir())) return { threads: [] };
@@ -3526,17 +3583,40 @@ export class DesktopService extends EventEmitter {
         const app = await createApp({ root: join(askDir(), 'work'), bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
         app.router.pinned = t.model;
         this.pauseSilent(app.router);
-        const history = t.turns.slice(0, -1).filter((x) => x.a).slice(-6).flatMap((x) => [{ role: 'user' as const, content: x.q }, { role: 'assistant' as const, content: x.a! }]);
-        const r = await app.router.chat(
-          {
-            messages: [{ role: 'system', content: 'Answer the question clearly and correctly, in the language it is asked in. Use Markdown; code in fenced blocks. No project or files are available: answer from what you know, and say so when you are not sure.' }, ...history, { role: 'user', content: turn.q }],
-            temperature: 0.3,
-            maxTokens: 4000,
-            purpose: 'ask',
-            signal: ctl.signal,
-          },
-          { role: 'planner' },
-        );
+        const messages = askMessages(t.turns);
+        const ask = (exclude?: string[]) => {
+          // what comes is shown as it comes: the answer so far, without the model's thinking
+          let raw = '';
+          return app.router.chat(
+            {
+              messages,
+              temperature: 0.3,
+              maxTokens: 4000,
+              purpose: 'ask',
+              signal: ctl.signal,
+              onToken: (c) => {
+                raw += c;
+                const text = stripThinking(raw).content;
+                if (text) {
+                  this.askStreams.set(t.id, { at: turn.at, text });
+                  this.changed('ask-stream', t.id, STREAM_MS);
+                }
+              },
+            },
+            { role: 'planner', ...(exclude ? { exclude } : {}) },
+          );
+        };
+        let r = await ask();
+        // no answer – only its thinking, or nothing (a long question; a model that thought until it stopped): another
+        // model is asked once; none: it is said, not left as an empty answer
+        if (!r.content.trim() && !ctl.signal.aborted) {
+          const first = short(r.model);
+          this.askStreams.delete(t.id);
+          r = await ask([r.model]).catch((e: unknown) => {
+            throw new Error(`${first} gave no answer${r.thinking.trim() ? ' (it only thought)' : ''}, and no other model answered: ${errorMessage(e)}`);
+          });
+          if (!r.content.trim()) throw new Error(`no answer came – ${first} and ${short(r.model)} sent ${r.thinking.trim() ? 'only their thinking' : 'nothing'}. Ask again, or pick another model`);
+        }
         turn.a = r.content.trim();
         turn.model = short(r.model);
       } catch (e) {
@@ -3544,6 +3624,7 @@ export class DesktopService extends EventEmitter {
       } finally {
         turn.ms = Date.now() - started;
         this.endUsage(`ask:${t.id}`);
+        this.askStreams.delete(t.id);
         this.asking.delete(t.id);
         // deleted meanwhile: it stays deleted
         if (existsSync(this.askFile(t.id))) writeJson(this.askFile(t.id), t);

@@ -1288,6 +1288,11 @@ function renderAnswer(text) {
   return markdownEl(text, 'answer md');
 }
 
+/** The answer of a running turn as it comes (the turn's answer takes its place once the turn ends). */
+function streamEl(text) {
+  return h('div', { class: 'streaming', 'data-streaming': '', 'aria-live': 'polite', 'aria-busy': 'true' }, renderAnswer(text));
+}
+
 /** One line of a diff: its +/− kept, the code after it coloured in the file's language. */
 function diffLine(line, lang) {
   const kind = line.startsWith('+++') || line.startsWith('---') ? 'file' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : 'ctx';
@@ -2160,7 +2165,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       return h('div', { class: 'turn', 'data-turn': t.id },
         markdownEl(t.text, 'bubble md'),
         q ? null : wl.el,
-        t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t)) : renderAnswer(t.answer)) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
+        t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t)) : renderAnswer(t.answer)) : live && streamed(t) ? h('div', { 'data-stream-slot': t.id }, streamEl(streamed(t))) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
         live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         live ? activityRow() : null,
         q ? null : resultBar(t, live),
@@ -2169,6 +2174,43 @@ function sessionScreen(id, projectArg, opts = {}) {
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
     for (const t of data.turns) logs.get(t.id)?.stick();
+    if (atEnd) turns.scrollTop = turns.scrollHeight;
+  }
+
+  // the answer of the running turn as it comes: kept per turn, so that a read of the session that began before the
+  // last piece came does not take it back
+  const streams = new Map();
+  function streamed(t) {
+    const had = streams.get(t.id) ?? '';
+    const now = data?.streaming ?? '';
+    const text = now.length >= had.length || !had.startsWith(now) ? now : had;
+    if (text) streams.set(t.id, text);
+    return text;
+  }
+  let streamSeq = 0;
+  /** a new piece of the running turn's answer: only its place under the turn is drawn again */
+  async function stream() {
+    if (!id || !data?.running) return;
+    const n = ++streamSeq;
+    const r = await call('sessions.stream', { id }).catch(() => undefined);
+    const t = data?.turns.at(-1);
+    if (n !== streamSeq || !r?.turn || !data?.running || !t || t.id !== r.turn || t.answer) return;
+    data.streaming = r.text;
+    const text = streamed(t);
+    const node = [...turns.querySelectorAll('.turn[data-turn]')].find((x) => x.dataset.turn === t.id);
+    if (!node || !text) return;
+    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    let slot = [...node.querySelectorAll('[data-stream-slot]')].find((x) => x.dataset.streamSlot === t.id);
+    if (!slot) {
+      // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
+      slot = h('div', { 'data-stream-slot': t.id });
+      const reading = node.querySelector(':scope > .reading');
+      const flow = logs.get(t.id)?.el;
+      if (reading) reading.replaceWith(slot);
+      else if (flow?.parentElement === node) flow.after(slot);
+      else node.querySelector(':scope > .bubble')?.after(slot);
+    }
+    set(slot, streamEl(text));
     if (atEnd) turns.scrollTop = turns.scrollHeight;
   }
 
@@ -2240,6 +2282,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'usage' || topic === 'status') showChoice();
       if (topic === 'session' && cid === id) return refresh();
+      if (topic === 'stream' && cid === id) return stream();
       if (topic === 'projects' && !id) fillProjects();
       // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
       if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; lockForTest(); }).catch(() => undefined);
@@ -3610,15 +3653,35 @@ function askScreen(id) {
     modelBtn.value = chosen;
     askRunning = !!t.running;
     gate();
-    set(turns, t.turns.map((x, i) => h('div', { class: 'turn' },
+    // the answer being written: as it comes (Thinking … until its first words)
+    const so = t.running ? await call('ask.stream', { id }).catch(() => ({})) : {};
+    const last = t.turns.at(-1);
+    if (so.text && last && so.at === last.at) askStream = { at: so.at, text: so.text };
+    set(turns, t.turns.map((x, i) => h('div', { class: 'turn', 'data-at': x.at },
       markdownEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode', title: x.model }, modelLabel(x.model)) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
-      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …') : null)));
+      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? streamEl(askStream.text) : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
     turns.scrollTop = turns.scrollHeight;
+  }
+  // the answer so far of the question being answered (kept: a read that began before the last piece does not take it back)
+  let askStream;
+  let askSeq = 0;
+  async function streamAsk() {
+    if (!id || !askRunning) return;
+    const n = ++askSeq;
+    const so = await call('ask.stream', { id }).catch(() => ({}));
+    if (n !== askSeq || !so.text) return;
+    if (askStream?.at === so.at && askStream.text.length > so.text.length && askStream.text.startsWith(so.text)) return;
+    askStream = { at: so.at, text: so.text };
+    const place = turns.querySelector('.turn:last-child [data-ask-live]');
+    if (!place || place.parentElement?.dataset.at !== so.at) return;
+    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    set(place, streamEl(so.text));
+    if (atEnd) turns.scrollTop = turns.scrollHeight;
   }
   gate();
   void refresh();
-  return { el, refresh: (topic, cid) => (topic === 'ask' && (!cid || cid === id) ? refresh() : undefined), status: gate, focus: () => input.focus() };
+  return { el, refresh: (topic, cid) => (topic === 'ask' && (!cid || cid === id) ? refresh() : topic === 'ask-stream' && cid === id ? streamAsk() : undefined), status: gate, focus: () => input.focus() };
 }
 
 // ---------- settings ----------
