@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.26
 
 - **State and settings files are written in one step.** The issues' state (every issue's merge request, branch and choice), `settings.json` when new defaults are added, the recent projects, the models' capability profile and the agents' checkpoints were written in place: a crash, a power cut or a killed app could leave half a file – read as empty, and the next write lost everything in it. Now each is written beside itself and put in place at once.
 - **A broken issues' state file is kept** as `jira-state.json.broken-<time>` before it is written anew (it was overwritten silently).
