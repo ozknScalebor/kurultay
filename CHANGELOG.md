@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.23
 
 - **A start always opens the app.** An app left running without its window (as the close of v0.5.21 could leave it) made every new start show "A JavaScript error occurred in the main process – Object has been destroyed" and open nothing. A second start now ends such an app and starts it again; with a window, it comes to the front as before. However its way out goes, the app ends within 90 s.
 
