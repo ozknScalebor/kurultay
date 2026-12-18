@@ -12,7 +12,7 @@ Pick the project under the box (or open a folder with the button beside it) and 
 
 ## A plan and its comments
 
-When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**. Each step takes a comment from its margin – pointed at, the step is lit and a comment button shows left of its number (Tab reaches it too): the comment stands under the step (*Edit*, *Delete*), is counted on the card and in the Session card's *Plan*, and is kept with the session. **Revise the plan (N)** sends the comments to the agent as one message – it writes the plan again and changes no files; **Do it** asks for the work, with the comments when there are some. A plan that was handed on says so and takes no more comments; only the last turn's plan has the buttons, and not while the agent works.
+When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**: its steps (also in the Session card's *Plan*) and **Do it**, which asks for the work ("Do the plan."). What should change in a plan is written in the message box – the agent revises it in the conversation and changes no files; the steps take no comments of their own. A plan that was handed on says so; only the last turn's plan has the button, and not while the agent works.
 
 ## Comments on lines of a change
 

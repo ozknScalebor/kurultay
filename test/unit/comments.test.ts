@@ -1,29 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { diffCommentsMessage, planMessage } from '../../src/desktop/comments.js';
+import * as comments from '../../src/desktop/comments.js';
+import { diffCommentsMessage } from '../../src/desktop/comments.js';
 import { commitMessageOf, parseNumstat, parseStatus } from '../../src/desktop/git-panel.js';
 
-describe('comments on a plan\'s steps, as the message to the agent', () => {
-  const c = (step: number, text: string, stepText = `step ${step}`) => ({ step, stepText, text });
-
-  it('Revise the plan: the comments in step order, the step quoted, no change asked yet', () => {
-    const m = planMessage('revise', [c(3, 'write the tests first', 'Add unit tests'), c(2, 'not an exception: return false', 'Throw in Stock.remove()')]);
-    assert.equal(m, 'Revise your plan with my comments on its steps. Change no files yet – answer with the whole revised plan as a numbered list.\n\nStep 2 (“Throw in Stock.remove()”): not an exception: return false\n\nStep 3 (“Add unit tests”): write the tests first');
-  });
-
-  it('Revise without a comment is refused; Do it works with or without them', () => {
-    assert.throws(() => planMessage('revise', []), /write a comment on a step first/);
-    assert.equal(planMessage('do', []), 'Do the plan.');
-    assert.match(planMessage('do', [c(1, 'only in Stock.java')]), /^Do the plan, with my comments on its steps:\n\nStep 1 \(“step 1”\): only in Stock\.java$/);
-  });
-
-  it('a long step is cut in the quote and its spaces folded; the comment stays whole', () => {
-    const long = `Change ${'very '.repeat(60)}much\n  in two lines`;
-    const m = planMessage('do', [c(1, 'line one\nline two', long)]);
-    const quote = /“([^”]*)”/.exec(m)![1];
-    assert.ok(quote.length <= 160 && quote.endsWith('…'), quote);
-    assert.doesNotMatch(quote, /\n| {2}/);
-    assert.match(m, /: line one\nline two$/);
+describe('a plan takes no comments on its steps', () => {
+  it('there is no message of plan comments any more: what should change in a plan is written in the conversation', () => {
+    assert.equal('planMessage' in comments, false);
   });
 });
 

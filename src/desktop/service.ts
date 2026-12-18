@@ -46,7 +46,7 @@ import { ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
-import { diffCommentsMessage, planMessage, refusedTell, SAME_LANGUAGE, type DiffComment, type PlanComment } from './comments.js';
+import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
 import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -107,7 +107,7 @@ export interface Turn {
   /** where the turn's work is kept (its diff, and what the files were before it) */
   work?: string;
   /** a plan in the answer: the person's comments on its steps, and which button handed them on */
-  planComments?: PlanComment[];
+  /** the plan was handed on with Do it ('revise': with comments on its steps, in versions before 0.5.21) */
   planSent?: 'revise' | 'do';
 }
 
@@ -300,7 +300,6 @@ const short = (m: string) => m.split('@')[0];
 const sessionsDir = () => join(kurultayHome(), 'sessions');
 const jiraLogDir = () => join(kurultayHome(), 'jira-logs');
 const checksFile = () => join(kurultayHome(), 'checks.json');
-const jiraStateFile = () => join(kurultayHome(), 'jira-state.json');
 const jiraQueueFile = () => join(kurultayHome(), 'jira-queue.json');
 
 /** Issues handed to Kurultay to do one after another, and what the done ones came to. */
@@ -687,10 +686,8 @@ export class DesktopService extends EventEmitter {
         return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
         return this.diff(s('id'));
-      case 'sessions.planComment':
-        return this.planComment(s('id'), s('turn'), Number(p.step), s('stepText'), typeof p.text === 'string' ? p.text : '');
       case 'sessions.plan':
-        return this.planAct(s('id'), s('turn'), p.action === 'revise' ? 'revise' : p.action === 'do' ? 'do' : ('' as never));
+        return this.planAct(s('id'), s('turn'), p.action === 'do' ? 'do' : ('' as never));
       case 'sessions.diffComment':
         return this.diffComment(s('id'), { path: s('path'), line: Number(p.line), side: p.side === 'old' ? 'old' : 'new', code: typeof p.code === 'string' ? p.code : '', text: typeof p.text === 'string' ? p.text : '' });
       case 'sessions.diffComments.send':
@@ -1631,36 +1628,19 @@ export class DesktopService extends EventEmitter {
 
   // ---------- comments on a plan's steps and on lines of a change ----------
 
-  /** A comment on a step of the plan in a turn's answer ('' deletes it). */
-  private planComment(id: string, turnId: string, step: number, stepText: string, text: string) {
-    const s = this.get(id);
-    const t = s.turns.find((x) => x.id === turnId);
-    if (!t) throw new Error('no such turn');
-    if (this.running.has(id) && t === s.turns.at(-1)) throw new Error('the agent still works on it – comment when it is done');
-    if (!t.answer?.trim() || t.result?.applied) throw new Error('this turn has no plan to comment on');
-    if (t.planSent) throw new Error('these comments were handed to the agent already');
-    if (!Number.isInteger(step) || step < 1 || step > 200) throw new Error('which step?');
-    if (!stepText.trim()) throw new Error('which step?');
-    const body = text.trim();
-    if (body.length > 4000) throw new Error('the comment is too long (4000 characters at most)');
-    const rest = (t.planComments ?? []).filter((c) => c.step !== step);
-    t.planComments = body ? [...rest, { step, stepText: stepText.trim().slice(0, 500), text: body }].sort((a, b) => a.step - b.step) : rest;
-    if (!t.planComments.length) delete t.planComments;
-    this.save(s);
-    this.changed('session', id);
-    return { comments: t.planComments ?? [] };
-  }
-
-  /** The plan's buttons: Revise the plan (with the comments, no change yet) or Do it – the next message of the session. */
-  private planAct(id: string, turnId: string, action: 'revise' | 'do') {
-    if (action !== 'revise' && action !== 'do') throw new Error('revise or do?');
+  /**
+   * The plan's button: Do it – the next message of the session. (What should change in a plan is written in the
+   * message box: the agent revises it in the conversation.)
+   */
+  private planAct(id: string, turnId: string, action: 'do') {
+    if (action !== 'do') throw new Error('do the plan? (action: do)');
     const s = this.get(id);
     const t = s.turns.find((x) => x.id === turnId);
     if (!t) throw new Error('no such turn');
     if (t !== s.turns.at(-1)) throw new Error('a newer message came after this plan – write what to do');
     if (this.running.has(id)) throw new Error('the agent still works – wait until it is done');
     if (t.planSent) throw new Error('this plan was handed on already');
-    const text = planMessage(action, t.planComments ?? []);
+    const text = 'Do the plan.';
     s.notes = [...(s.notes ?? []), SAME_LANGUAGE];
     const r = this.send(id, text, 'task');
     // (the turn is still the plan's: send added the next one after it)

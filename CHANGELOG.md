@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A plan takes no comments on its steps.** The plan card shows its steps and *Do it*; what should change in a plan is written in the message box, and the agent revises it in the conversation (the step comments, their Edit and Delete, and *Revise the plan* are gone).
+- **The card beside an issue's conversation reaches the foot of the window** (Session and Git tabs).
 - **No Watch in the app.** The Jira page no longer has *Watch every N min*: the app does not look at Jira by itself – what you Run or put in the queue is worked on, one at a time, and a changed description or new comments are taken when you Run the issue again. A watch that was on before is not started when the app opens. (`kurultay jira --watch` on the command line still looks every `jira.intervalMinutes`.)
 - **The quick test of the models no longer waits for a stuck model.** Each model's mark turns green (with its speed) or red (with the reason) as soon as that model's own test ends – a silent or slow model does not keep the others grey. A model may stay silent for 15 s (was 30 s, asked twice as before), no model's test takes more than 45 s (past it: red when it never answered, *slow – not all measured* when it did), a server's list of models is not waited for longer than 15 s, and the whole quick test is stopped after 3 min (was 5).
 

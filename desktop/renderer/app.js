@@ -2107,13 +2107,12 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'srow' }, h('span'), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh'))));
   }
 
-  /** The steps of the plan of the last turn in the Session card, with how many comments each has. */
+  /** The steps of the plan of the last turn in the Session card. */
   function planSection(t) {
     const steps = stepsOf(t);
-    const by = new Map((t.planComments ?? []).map((c) => [c.step, c]));
     return h('section', { 'data-plan-steps': t.id },
       h('h2', { class: 'cap' }, 'PLAN', h('span', { class: 'tcount' }, ` · ${plural(steps.length, 'step')}`)),
-      steps.map((st) => h('div', { class: `todo${by.has(st.n) ? ' commented' : ''}` }, h('i'), h('span', {}, inlineEl(st.text), by.has(st.n) ? h('span', { class: 'pcount' }, ' · 1 comment') : null))));
+      steps.map((st) => h('div', { class: 'todo' }, h('i'), h('span', {}, inlineEl(st.text)))));
   }
 
   /** What a running turn does now: its last step, and Stop. */
@@ -2130,63 +2129,23 @@ function sessionScreen(id, projectArg, opts = {}) {
 
   /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list */
   const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer) : []);
-  // the comment being written on a plan's step: { turn, step, draft } (kept while the session renders again)
-  let planEdit = null;
-
   /**
-   * A plan in a turn's answer as a card: its steps with a comment each (Comment, Edit, Delete),
-   * then Revise the plan (the comments go to the agent, nothing changes yet) and Do it. Only the
-   * last turn's plan takes comments, and not while the agent works.
+   * A plan in a turn's answer as a card: its steps, then Do it. What should change in it is written in the message
+   * box – the agent revises it in the conversation. Only the last turn's plan has the button, and not while the
+   * agent works.
    */
   function planCard(t, steps, live) {
     const open = !live && !data.running && t === data.turns.at(-1) && !t.planSent;
-    const comments = new Map((t.planComments ?? []).map((c) => [c.step, c]));
     const body = renderAnswer(t.answer);
-    for (const st of steps) {
-      const li = body.querySelector(`li[data-b="${st.block}"][data-i="${st.item}"]`);
-      if (!li) continue;
-      li.classList.add('pstep');
-      const c = comments.get(st.n);
-      const editing = open && planEdit?.turn === t.id && planEdit.step === st.n;
-      if (editing) {
-        const ta = h('textarea', { class: 'inp pcin', rows: '2', 'aria-label': `Your comment on step ${st.n}`, placeholder: 'What should change in this step?' });
-        ta.value = planEdit.draft;
-        ta.addEventListener('input', () => (planEdit.draft = ta.value));
-        const save = (e) => act(e.currentTarget, async () => {
-          await call('sessions.planComment', { id, turn: t.id, step: st.n, stepText: st.text, text: ta.value });
-          planEdit = null;
-          await refresh();
-        });
-        ta.addEventListener('keydown', (e) => {
-          if (isSendKey(e)) {
-            e.preventDefault();
-            save({ currentTarget: null });
-          }
-          if (e.key === 'Escape') { planEdit = null; renderTurns(); }
-        });
-        li.append(h('div', { class: 'pcedit' }, ta, h('div', { class: 'pcbtns' },
-          h('button', { class: 'btn small', type: 'button', onclick: () => { planEdit = null; renderTurns(); } }, 'Cancel'),
-          h('button', { class: 'btn small primary', type: 'button', onclick: save }, 'Save comment'))));
-      } else if (c) {
-        li.append(h('div', { class: 'pcomment', 'data-step': String(st.n) }, h('b', {}, 'You'), h('span', { class: 'txt' }, c.text),
-          open ? h('button', { class: 'linkbtn', type: 'button', 'aria-label': `Edit the comment on step ${st.n}`, onclick: () => { planEdit = { turn: t.id, step: st.n, draft: c.text }; renderTurns(); } }, 'Edit') : null,
-          open ? h('button', { class: 'linkbtn', type: 'button', 'aria-label': `Delete the comment on step ${st.n}`, onclick: (e) => act(e.currentTarget, async () => { await call('sessions.planComment', { id, turn: t.id, step: st.n, stepText: st.text, text: '' }); await refresh(); }) }, 'Delete') : null));
-      } else if (open) {
-        // in the step's margin, as a review comment on a line: shown when the step is pointed at (or reached by Tab)
-        li.classList.add('pcan');
-        li.prepend(h('button', { class: 'iconbtn ghost pcadd', type: 'button', title: `Comment on step ${st.n}`, 'aria-label': `Comment on step ${st.n}`, onclick: () => { planEdit = { turn: t.id, step: st.n, draft: '' }; renderTurns(); } }, icon('comment')));
-      }
-    }
-    const n = comments.size;
+    for (const st of steps) body.querySelector(`li[data-b="${st.block}"][data-i="${st.item}"]`)?.classList.add('pstep');
     const foot = t.planSent
-      ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, t.planSent === 'revise' ? `Sent to the agent to revise the plan${n ? ` with ${plural(n, 'comment')}` : ''}.` : `Sent to the agent to do the plan${n ? ` with ${plural(n, 'comment')}` : ''}.`))
+      ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, t.planSent === 'revise' ? 'Sent to the agent to revise the plan.' : 'Sent to the agent to do the plan.'))
       : open
-        ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, n ? 'The comments go to the agent with the plan; nothing changes until you say Do it.' : 'Comment on a step to change it, or let the agent do the plan.'), h('span', { class: 'grow' }),
-          h('button', { class: 'btn small', type: 'button', disabled: !n || testingNow(), title: n ? 'The agent writes the plan again with your comments – no file changes' : 'Write a comment on a step first', onclick: (e) => act(e.currentTarget, async () => { await call('sessions.plan', { id, turn: t.id, action: 'revise' }); await refresh(); }) }, `Revise the plan${n ? ` (${n})` : ''}`),
+        ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, 'Write below what should change in it – the agent revises the plan – or let it do the plan.'), h('span', { class: 'grow' }),
           h('button', { class: 'btn small primary', type: 'button', disabled: testingNow(), onclick: (e) => act(e.currentTarget, async () => { await call('sessions.plan', { id, turn: t.id, action: 'do' }); await refresh(); }) }, 'Do it'))
         : null;
     return h('section', { class: 'plancard', 'aria-label': 'The agent\'s plan', 'data-plan': t.id },
-      h('div', { class: 'phead' }, h('b', {}, 'Plan'), h('span', { class: 'muted' }, plural(steps.length, 'step')), h('span', { class: 'grow' }), n ? h('span', { class: 'pchip' }, plural(n, 'comment')) : null),
+      h('div', { class: 'phead' }, h('b', {}, 'Plan'), h('span', { class: 'muted' }, plural(steps.length, 'step'))),
       body, foot);
   }
 
@@ -2223,12 +2182,6 @@ function sessionScreen(id, projectArg, opts = {}) {
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
     for (const t of data.turns) logs.get(t.id)?.stick();
-    // the comment being written stays where it was (the session renders again as it changes)
-    const pc = planEdit ? turns.querySelector('.pcin') : null;
-    if (pc) {
-      pc.focus();
-      pc.setSelectionRange(pc.value.length, pc.value.length);
-    } else planEdit = null;
     if (atEnd) turns.scrollTop = turns.scrollHeight;
   }
 

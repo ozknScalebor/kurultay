@@ -848,25 +848,14 @@ select.lrtarget:disabled { opacity: 0.55; }
 .issuehead { padding-right: max(28px, calc(var(--wco) + 12px)); }
 .page > .pagehead:first-child { padding-right: max(28px, calc(var(--wco) + 12px)); }
 
-/* ---------- a plan with comments on its steps ---------- */
+/* ---------- a plan: its steps, then Do it (what should change is written in the message box) ---------- */
 .plancard { border: 1px solid var(--line); border-radius: var(--rc); background: var(--panel); overflow: hidden; }
 .plancard .phead { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--line2); }
 .plancard .phead .muted { font-size: 12px; }
-.plancard .pchip { font-size: 12px; background: var(--yellow-bg); color: var(--yellow); border: 1px solid var(--yellow-line); border-radius: 999px; padding: 2px 9px; }
 .plancard .answer { padding: 6px 16px 10px; }
 .plancard li.pstep { padding: 3px 0; }
-.plancard .pcadd { margin-left: 10px; font-size: 12px; color: var(--dim); }
-.plancard li.pstep:hover .pcadd, .plancard .pcadd:focus-visible { color: var(--cyan); }
-.plancard .pcomment { display: flex; align-items: flex-start; gap: 10px; margin: 6px 0 4px; padding: 8px 11px; border-radius: var(--r); background: var(--yellow-bg); border: 1px solid var(--yellow-line); font-size: 13px; }
-.plancard .pcomment b { color: var(--yellow); font-size: 12px; flex: none; }
-.plancard .pcomment .txt { flex: 1; white-space: pre-wrap; }
-.plancard .pcedit { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; }
-.plancard .pcedit textarea { min-height: 52px; resize: vertical; font: inherit; font-size: 14px; }
-.plancard .pcbtns { display: flex; justify-content: flex-end; gap: 8px; }
 .plancard .pfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 11px 16px; border-top: 1px solid var(--line2); background: var(--log); }
 .plancard .pfoot .muted { font-size: 13px; }
-.todo.commented i { border-color: var(--yellow); }
-.todo .pcount { color: var(--yellow); }
 
 /* ---------- View diff with comments on its lines ---------- */
 .modal.diffview { width: min(1240px, 94vw); height: min(86vh, calc(100vh - 16px - var(--tbh))); min-width: 480px; min-height: 320px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px - var(--tbh)); resize: both; overflow: hidden; }
@@ -1077,14 +1066,6 @@ nav.side { border-right: 1px solid var(--edge-soft); }
 .side .status .mline { height: 18px; }
 .side .status .mline .jtag { line-height: 14px; }
 
-/* a plan's steps take comments from their margin, as the lines of a review do: the step pointed at is
-   lit and its comment button shows left of its number; Tab reaches it too */
-.plancard .answer { padding-left: 44px; }
-.plancard li.pstep { position: relative; border-radius: 6px; padding: 3px 6px; margin-left: -6px; transition: background-color .12s; }
-.plancard li.pstep.pcan:hover, .plancard li.pstep.pcan:focus-within { background: var(--hover); }
-.plancard .pcadd { position: absolute; left: -62px; top: 0; opacity: 0; color: var(--muted); transition: opacity .12s; }
-.plancard li.pstep:hover > .pcadd, .plancard .pcadd:focus-visible { opacity: 1; }
-.plancard .pcadd:hover { color: var(--text); }
 
 /* every text box and select: the same rounded field – also the ones without a class of their own (the commit text);
    the boxes made to look like no box (the composer, the goal line) keep their own look */

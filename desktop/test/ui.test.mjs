@@ -101,7 +101,7 @@ function agentScript(r) {
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
   if (/^Implement clamp in src\/mathutil\.js$/m.test(user)) return [call('todo', { items: [{ content: 'Read src/mathutil.js', status: 'completed' }, { content: 'Implement clamp', status: 'in_progress' }, { content: 'Run the tests', status: 'pending' }] }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP }), call('run_command', { command: 'node test.js' })][step] ?? say('clamp keeps the value between min and max; the tests pass.');
   if (/^My comments on your changes/m.test(user)) return say('Kept as it is: the throw is gone on purpose.');
-  if (/^Revise your plan/m.test(user)) return say('## Steps\n1. Write a test for `clamp(42, 0, 10)` first.\n2. Return `Math.min(Math.max(value, min), max)`.\n3. Run `node test.js`.');
+  if (/^Change the plan: write the test first/m.test(user)) return say('## Steps\n1. Write a test for `clamp(42, 0, 10)` first.\n2. Return `Math.min(Math.max(value, min), max)`.\n3. Run `node test.js`.');
   if (/Implement clamp once more|^Do it$|^Do the plan/m.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done.');
   if (/Make a plan/.test(user)) return say('## Steps\n1. In `src/mathutil.js` return `Math.min(Math.max(value, min), max)` instead of throwing.\n2. Run `node test.js`.');
   if (/Which file has clamp/.test(user)) return say(`clamp is in src/mathutil.js (answered by ${r.model})`);
@@ -1145,7 +1145,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), EDITED);
 });
 
-test('a plan when asked for one: nothing changed; comments on its steps, Revise the plan, Do it; comments on lines of the change go to the agent', async () => {
+test('a plan when asked for one: nothing changed; no comments on its steps – what should change is written in the message box; Do it; comments on lines of the change go to the agent', async () => {
   const before = readFileSync(join(project, 'src/mathutil.js'), 'utf8');
   await w.getByLabel('Message').fill('Make a plan to fix clamp so it keeps the value within min and max');
   await w.getByRole('button', { name: 'Send' }).click();
@@ -1159,62 +1159,32 @@ test('a plan when asked for one: nothing changed; comments on its steps, Revise 
   const planId = await turn.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan');
   const card = w.locator(`[data-plan="${planId}"]`);
   assert.match(await card.locator('.phead').textContent(), /^Plan2 steps$/);
-  // the steps take comments once the turn has ended (its answer is shown while it still finishes)
+  // the plan's card once the turn has ended: its steps and Do it – no comment on a step, no Revise
   await w.locator('.pill', { hasText: 'Done' }).waitFor({ timeout: 60_000 });
-  await card.getByRole('button', { name: 'Comment on step 2' }).waitFor();
-  assert.equal(await card.getByRole('button', { name: /^Comment on step \d$/ }).count(), 2);
-  assert.equal(await card.getByRole('button', { name: 'Revise the plan' }).isDisabled(), true, 'nothing to revise without a comment');
-  // the side card shows the plan's steps (no todo list in a plan)
-  assert.match(await w.locator('aside.details [data-plan-steps]').textContent(), /^Plan · 2 steps/i);
-  // the comment button stands in the step's margin, left of its number, and shows when the step is pointed at
-  const step2 = card.locator('li.pstep').nth(1);
-  const look = (n) => card.getByRole('button', { name: `Comment on step ${n}` }).evaluate((e) => Number(window.getComputedStyle(e).opacity));
-  await card.locator('.phead').hover();
-  await w.waitForTimeout(200);
-  assert.deepEqual([await look(1), await look(2)], [0, 0], 'not shown while no step is pointed at');
-  await step2.hover();
-  await w.waitForTimeout(200);
-  assert.deepEqual([await look(1), await look(2)], [0, 1]);
-  const [btn, li, box] = await Promise.all([card.getByRole('button', { name: 'Comment on step 2' }).boundingBox(), step2.boundingBox(), card.boundingBox()]);
-  assert.ok(btn.x + btn.width <= li.x - 16 && btn.x >= box.x, `in the margin, inside the card: ${JSON.stringify([btn, li, box])}`);
-  assert.ok(Math.abs(btn.y - li.y) < 8, 'on the line of its step');
-  assert.notEqual(await step2.evaluate((e) => window.getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)', 'the step is lit');
-  await shot('09d-plan-margin');
-  // a comment on step 2: written, saved, shown under the step and counted
-  await card.getByRole('button', { name: 'Comment on step 2' }).click();
-  await card.getByLabel('Your comment on step 2').fill('Run it with node --test too');
-  await card.getByRole('button', { name: 'Save comment' }).click();
-  const c2 = card.locator('.pcomment[data-step="2"]');
-  await c2.getByText('Run it with node --test too').waitFor();
-  assert.equal(await card.locator('.pchip').textContent(), '1 comment');
-  await w.locator('aside.details [data-plan-steps]', { hasText: '1 comment' }).waitFor();
-  // edited (Escape leaves it as it was), then deleted, then written again on step 1
-  await c2.getByRole('button', { name: 'Edit the comment on step 2' }).click();
-  await card.getByLabel('Your comment on step 2').fill('changed, then left');
-  await card.getByLabel('Your comment on step 2').press('Escape');
-  await c2.getByText('Run it with node --test too').waitFor();
-  await c2.getByRole('button', { name: 'Edit the comment on step 2' }).click();
-  await card.getByLabel('Your comment on step 2').fill('Run only test.js');
-  await card.getByRole('button', { name: 'Save comment' }).click();
-  await c2.getByText('Run only test.js').waitFor();
-  await c2.getByRole('button', { name: 'Delete the comment on step 2' }).click();
-  await w.waitForFunction(() => !document.querySelector('.plancard .pcomment'));
-  await card.getByRole('button', { name: 'Comment on step 1' }).click();
-  await card.getByLabel('Your comment on step 1').fill('Write the test first');
-  await card.getByLabel('Your comment on step 1').press('Control+Enter');
-  await card.locator('.pcomment[data-step="1"]').getByText('Write the test first').waitFor();
+  await card.getByRole('button', { name: 'Do it' }).waitFor();
+  assert.deepEqual(await card.getByRole('button').allTextContents(), ['Do it'], 'Do it is its only button');
+  assert.equal(await card.getByRole('button', { name: /^Comment on step/ }).count(), 0);
+  assert.equal(await card.getByRole('button', { name: /^Revise the plan/ }).count(), 0);
+  assert.equal(await card.locator('textarea').count(), 0, 'no box of its own');
+  assert.equal(await card.locator('.pfoot .muted').textContent(), 'Write below what should change in it – the agent revises the plan – or let it do the plan.');
+  // the side card shows the plan's steps (no todo list in a plan), with no comment counts
+  assert.equal(await w.locator('aside.details [data-plan-steps]').textContent().then((x) => /^Plan · 2 steps/i.test(x)), true);
+  assert.equal(await w.locator('aside.details [data-plan-steps] .todo').count(), 2);
+  // a step pointed at gets nothing to click
+  await card.locator('li.pstep').nth(1).hover();
+  assert.equal(await card.locator('li.pstep button').count(), 0);
   await shot('09c-plan');
-  // Revise the plan (1): the agent writes it again; the first plan says it was handed on and takes no more comments
+  // what should change is written in the message box: the agent writes the plan again, the first one takes no button any more
   const turns = await w.locator('.turn').count();
-  await card.getByRole('button', { name: 'Revise the plan (1)' }).click();
+  await w.getByLabel('Message').fill('Change the plan: write the test first');
+  await w.getByRole('button', { name: 'Send' }).click();
   const revised = w.locator('.turn').nth(turns);
   await revised.getByRole('region', { name: "The agent's plan" }).waitFor({ timeout: 60_000 });
   const card2 = w.locator(`[data-plan="${await revised.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan')}"]`);
-  assert.match(await revised.locator('.bubble').textContent(), /^Revise your plan with my comments on its steps\./);
-  await card.getByText('Sent to the agent to revise the plan with 1 comment.').waitFor();
+  assert.equal(await revised.locator('.bubble').textContent(), 'Change the plan: write the test first');
+  await card2.getByRole('button', { name: 'Do it' }).waitFor({ timeout: 60_000 });
   assert.equal(await card.getByRole('button').count(), 0, 'the first plan has no buttons any more');
-  await card2.getByRole('button', { name: 'Comment on step 3' }).waitFor({ timeout: 60_000 });
-  assert.equal(await card2.getByRole('button', { name: /^Comment on step \d$/ }).count(), 3);
+  assert.equal(await card2.locator('li.pstep').count(), 3);
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'revising changes nothing');
   // Do it: the agent does the plan
   await card2.getByRole('button', { name: 'Do it' }).click();
@@ -3072,7 +3042,7 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
     const a = document.querySelector('main .issuebody aside.details');
     const c = a?.querySelector('.scard');
     if (!a || !c) return 'no card';
-    const pad = parseFloat(getComputedStyle(a).paddingBottom);
+    const pad = parseFloat(window.getComputedStyle(a).paddingBottom);
     return Math.round(a.getBoundingClientRect().bottom - pad - c.getBoundingClientRect().bottom);
   });
   assert.ok((await gapAtFoot()) <= 2, `Session: ${await gapAtFoot()} px under the card`);
