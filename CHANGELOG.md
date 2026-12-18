@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **State and settings files are written in one step.** The issues' state (every issue's merge request, branch and choice), `settings.json` when new defaults are added, the recent projects, the models' capability profile and the agents' checkpoints were written in place: a crash, a power cut or a killed app could leave half a file – read as empty, and the next write lost everything in it. Now each is written beside itself and put in place at once.
+- **A broken issues' state file is kept** as `jira-state.json.broken-<time>` before it is written anew (it was overwritten silently).
+- **The core keeps running when a step fails unheard** (a promise nobody waits for): it is written down instead of ending the core in the middle of the work. In the window, such a failure is said in a message instead of doing nothing.
+- **View diff says why** when the diff cannot be read (it did nothing).
+- **A message (toast) counts only what is on the screen** when it looks for its place – a button scrolled out of its list sent it to a worse place.
+
 ## v0.5.25
 
 - **The chosen settings page stands apart** from the one under the pointer (they looked the same: two pages seemed chosen).

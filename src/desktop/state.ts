@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileAtomic } from '../util/replace-file.js';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { kurultayHome } from '../config.js';
 
@@ -27,7 +28,7 @@ export function loadState(): ConsoleState {
 export function saveState(s: ConsoleState): void {
   try {
     mkdirSync(dirname(file()), { recursive: true });
-    writeFileSync(file(), JSON.stringify({ recent: s.recent.slice(0, 15), history: s.history.slice(-500) }, null, 2));
+    writeFileAtomic(file(), JSON.stringify({ recent: s.recent.slice(0, 15), history: s.history.slice(-500) }, null, 2));
   } catch {
     /* state is a convenience; never fail the console because of it */
   }

@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileAtomic } from '../util/replace-file.js';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { kurultayHome, type KurultayConfig } from '../config.js';
 import { readCapabilitiesFile, type CapabilitiesFile } from '../llm/models.js';
@@ -23,7 +24,7 @@ export function loadProfile(): CapabilitiesFile | undefined {
 export function saveProfile(file: CapabilitiesFile): CapabilitiesFile {
   const merged = mergeCapabilities(loadProfile(), file);
   mkdirSync(kurultayHome(), { recursive: true });
-  writeFileSync(profilePath(), JSON.stringify(merged, null, 2));
+  writeFileAtomic(profilePath(), JSON.stringify(merged, null, 2));
   return merged;
 }
 

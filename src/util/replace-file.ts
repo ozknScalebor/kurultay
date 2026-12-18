@@ -1,4 +1,4 @@
-import { renameSync, rmSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 
 /** codes Windows gives for a moment while another program has the file open (an antivirus, a reader) */
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -29,4 +29,20 @@ export function replaceFile(tmp: string, file: string, o: { rename?: (from: stri
       pause(o.waitMs ?? 50);
     }
   }
+}
+
+/**
+ * Write a file in one step: the text goes to a file beside it, which then takes its place – a crash, a power cut or
+ * a killed app never leaves half a file (a settings or state file cut in the middle was read as empty, and the next
+ * write lost everything in it).
+ */
+export function writeFileAtomic(file: string, text: string): void {
+  const tmp = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    writeFileSync(tmp, text);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+  replaceFile(tmp, file);
 }

@@ -355,9 +355,12 @@ const toast = async (re) => {
   const covered = await w.evaluate(() => {
     const t = document.querySelector('.toast')?.getBoundingClientRect();
     if (!t) return [];
+    // (on the screen: its middle is it – not one scrolled out of its list or behind a window)
     return [...document.querySelectorAll('button, a[href], textarea, input, select')].filter((e) => {
-      if (e.closest('.toast, .modal-back') || !e.checkVisibility?.()) return false;
+      if (e.closest('.toast') || !e.checkVisibility?.()) return false;
       const r = e.getBoundingClientRect();
+      const at = document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1), Math.min(Math.max(r.top + r.height / 2, 0), window.innerHeight - 1));
+      if (!at || !(at === e || e.contains(at))) return false;
       return r.width && r.height && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
     }).map((e) => `${e.getAttribute('aria-label') || e.textContent?.trim().slice(0, 30) || e.tagName}`);
   });

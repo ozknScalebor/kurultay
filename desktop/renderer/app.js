@@ -276,6 +276,21 @@ function toast(text, fail = false) {
  * box) – the top in the middle, the upper right (left of the bar's toggle), the lower right, the bottom in the middle,
  * the upper left of the screen, its middle; none free: the top in the middle. (Fixed at the lower right, it covered Send and the right bar's last links.)
  */
+/**
+ * What can be pressed or written in and is on the screen now: its middle is it (or in it) – a button scrolled out of
+ * its list, or behind a window, is not (one scrolled out sent a message to a worse place).
+ */
+function shownControls() {
+  return [...document.querySelectorAll('button, a[href], textarea, input, select')].filter((e) => !e.closest('.toast') && e.checkVisibility?.() !== false).map((e) => {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || r.bottom <= 0 || r.right <= 0 || r.top >= window.innerHeight || r.left >= window.innerWidth) return null;
+    const x = Math.min(Math.max(r.left + r.width / 2, 0), window.innerWidth - 1);
+    const y = Math.min(Math.max(r.top + r.height / 2, 0), window.innerHeight - 1);
+    const at = document.elementFromPoint(x, y);
+    return at && (at === e || e.contains(at)) ? r : null;
+  }).filter(Boolean);
+}
+
 function placeToast(t) {
   const PLACES = [
     { left: '50%', top: 'calc(var(--tbh, 0px) + 12px)', transform: 'translateX(-50%)' },
@@ -285,7 +300,7 @@ function placeToast(t) {
     { left: 'calc(var(--sidew, 300px) + 20px)', top: 'calc(var(--tbh, 0px) + 12px)' },
     { left: '50%', top: '45%', transform: 'translate(-50%, -50%)' },
   ];
-  const things = [...document.querySelectorAll('button, a[href], textarea, input, select')].filter((e) => !e.closest('.toast') && e.checkVisibility?.() !== false).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  const things = shownControls();
   const free = () => {
     const b = t.getBoundingClientRect();
     return !things.some((r) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
@@ -296,6 +311,13 @@ function placeToast(t) {
   }
   Object.assign(t.style, { left: '', right: '', top: '', bottom: '', transform: '', ...PLACES[0] });
 }
+
+// a step of the window that failed with nobody to hear it: said (it did nothing, silently) – still reported as an
+// error of the page, so a test sees it
+window.addEventListener('unhandledrejection', (e) => {
+  const m = e.reason instanceof Error ? e.reason.message : String(e.reason ?? '');
+  if (m) toast(m, true);
+});
 
 /** Run an action of a button: the button waits, an error is shown. */
 async function act(btn, fn) {
@@ -1712,7 +1734,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     const added = files.reduce((a, f) => a + f.added, 0);
     const removed = files.reduce((a, f) => a + f.removed, 0);
     const stat = `${files.length} file${files.length === 1 ? '' : 's'}, +${added} / −${removed} lines`;
-    const viewDiff = h('button', { class: 'btn small', onclick: () => showDiff() }, 'View diff');
+    // (a diff that cannot be read says why – it did nothing)
+    const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
     // the last turn whose changes are still in the folder can be discarded – when nothing is working
     const canDiscard = !opts.readOnly && !data.running && r.applied && files.length && !r.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
@@ -1955,7 +1978,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
-        files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff() }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
+        files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
       last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null,
       // what was in the head's menu: a new session in the project, delete this one (an issue's conversation: its

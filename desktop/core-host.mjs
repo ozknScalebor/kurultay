@@ -7,6 +7,10 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { browserNetwork } from './network.mjs';
 
+// a promise that fails with nobody to hear it is written down – Node would end the process with it, and the window
+// would lose its core in the middle of the work
+process.on('unhandledRejection', (e) => console.error('Kurultay core: a step failed unheard:', e instanceof Error ? e.stack ?? e.message : e));
+
 const here = dirname(fileURLToPath(import.meta.url));
 const port = process.parentPort;
 const { net } = createRequire(import.meta.url)('electron');

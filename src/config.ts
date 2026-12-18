@@ -1,3 +1,4 @@
+import { writeFileAtomic } from './util/replace-file.js';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -593,7 +594,7 @@ export function ensureSettingsFile(): string | undefined {
   try {
     if (!existsSync(file)) {
       mkdirSync(kurultayHome(), { recursive: true });
-      writeFileSync(file, JSON.stringify(SETTINGS_TEMPLATE, null, 2) + '\n');
+      writeFileAtomic(file, JSON.stringify(SETTINGS_TEMPLATE, null, 2) + '\n');
       return file;
     }
     const cur = JSON.parse(readFileSync(file, 'utf8')) as unknown;
@@ -613,7 +614,7 @@ export function ensureSettingsFile(): string | undefined {
       added++;
     }
     if (!added) return undefined;
-    writeFileSync(file, JSON.stringify(next, null, 2) + '\n');
+    writeFileAtomic(file, JSON.stringify(next, null, 2) + '\n');
     return file;
   } catch {
     return undefined; // a read-only home or a broken file: the defaults apply anyway

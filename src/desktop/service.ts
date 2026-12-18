@@ -1115,11 +1115,6 @@ export class DesktopService extends EventEmitter {
     if (this.modelTest || this.testQueued) throw new Error(`the models are being tested – ${what} when the test is done (Settings › Models › Stop ends it)`);
   }
 
-  /** Does a model answer, as this run of the app knows it (its mark): true, false, or undefined when nothing is known. */
-  private answers(key: string): boolean | undefined {
-    return this.known(key)?.ok;
-  }
-
   /** What this run knows of a model and since when: the work's last word, or the last test that finished. */
   private known(key: string): { ok: boolean; at: number } | undefined {
     const at = this.tested.get(key);

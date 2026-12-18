@@ -1,3 +1,4 @@
+import { writeFileAtomic } from '../util/replace-file.js';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -64,7 +65,7 @@ export class CheckpointRecorder {
   save(file: string, label: string): Checkpoint {
     const cp: Checkpoint = { version: 1, createdAt: new Date().toISOString(), label, files: this.files, ...(this.dirs.length ? { dirs: this.dirs } : {}) };
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(cp, null, 1));
+    writeFileAtomic(file, JSON.stringify(cp, null, 1));
     return cp;
   }
 }
@@ -139,7 +140,7 @@ export function rewindCheckpoint(root: string, file: string, opts: { force?: boo
   }
   if (!skipped.length && !failed.length) {
     cp.rewoundAt = new Date().toISOString();
-    writeFileSync(file, JSON.stringify(cp, null, 1));
+    writeFileAtomic(file, JSON.stringify(cp, null, 1));
   }
   return { restored, skipped, failed };
 }

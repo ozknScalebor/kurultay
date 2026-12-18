@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { changedIn } from '../agents/jira-run.js';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFileAtomic } from '../util/replace-file.js';
 import { basename, dirname, join, resolve } from 'node:path';
 import { Inbox, type WorkSnapshot } from './inbox.js';
 import { onlyComments } from './comment-only.js';
@@ -156,6 +157,26 @@ export interface IssueChoice {
 }
 
 /** the choices of the issues, kept beside their state (the desktop app writes them when the person hands one over) */
+/**
+ * The issues' state file. One that cannot be read (cut by a crash of an older version, edited by hand) is kept beside
+ * it as jira-state.json.broken-<time> before it is written anew – not lost with everything in it.
+ */
+export function readStateFile(f: string): StateFile {
+  if (!existsSync(f)) return { issues: {} };
+  try {
+    const st = JSON.parse(readFileSync(f, 'utf8')) as StateFile;
+    if (st && typeof st === 'object' && !Array.isArray(st)) return { ...st, issues: st.issues && typeof st.issues === 'object' ? st.issues : {} };
+  } catch {
+    /* kept below */
+  }
+  try {
+    copyFileSync(f, `${f}.broken-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+  } catch {
+    /* nowhere to keep it */
+  }
+  return { issues: {} };
+}
+
 export function readChoice(key: string, home = kurultayHome()): IssueChoice | undefined {
   try {
     const f = join(home, 'jira-state.json');
@@ -167,17 +188,12 @@ export function readChoice(key: string, home = kurultayHome()): IssueChoice | un
 
 export function saveChoice(key: string, choice: IssueChoice | undefined, home = kurultayHome()): void {
   const f = join(home, 'jira-state.json');
-  let st: StateFile = { issues: {} };
-  try {
-    if (existsSync(f)) st = JSON.parse(readFileSync(f, 'utf8')) as StateFile;
-  } catch {
-    /* a broken file is written anew */
-  }
+  const st = readStateFile(f);
   st.choices = { ...(st.choices ?? {}) };
   if (choice) st.choices[key] = choice;
   else delete st.choices[key];
   mkdirSync(home, { recursive: true });
-  writeFileSync(f, JSON.stringify(st, null, 2));
+  writeFileAtomic(f, JSON.stringify(st, null, 2));
 }
 
 /** the issues worked on now, by their repository (its clone, or the person's folder) */
@@ -383,17 +399,13 @@ export class JiraWorker {
   }
 
   private state(): StateFile {
-    try {
-      return existsSync(this.statePath) ? (JSON.parse(readFileSync(this.statePath, 'utf8')) as StateFile) : { issues: {} };
-    } catch {
-      return { issues: {} };
-    }
+    return readStateFile(this.statePath);
   }
 
   private save(key: string, s: IssueState): void {
     const st = this.state();
     st.issues[key] = s;
-    writeFileSync(this.statePath, JSON.stringify(st, null, 2));
+    writeFileAtomic(this.statePath, JSON.stringify(st, null, 2));
   }
 
   private progressPath(key: string): string {
