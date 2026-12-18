@@ -48,7 +48,6 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['sessions.reply', /^nothing waits for an answer$/, /^nothing waits for an answer$/],
   ['sessions.credentials', /^nothing waits for credentials$/, /^nothing waits for credentials$/],
   ['sessions.diff', /^which session\?$/, /^no such session: nope$/],
-  ['sessions.plan', /^do the plan\? \(action: do\)$/, /^do the plan\? \(action: do\)$/],
   ['sessions.diffComment', /^which session\?$/, /^no such session: nope$/],
   ['sessions.diffComments.send', /^which session\?$/, /^no such session: nope$/],
   ['sessions.diffComments.clear', /^which session\?$/, /^no such session: nope$/],

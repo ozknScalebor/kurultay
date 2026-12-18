@@ -107,8 +107,6 @@ export interface Turn {
   /** where the turn's work is kept (its diff, and what the files were before it) */
   work?: string;
   /** a plan in the answer: the person's comments on its steps, and which button handed them on */
-  /** the plan was handed on with Do it ('revise': with comments on its steps, in versions before 0.5.21) */
-  planSent?: 'revise' | 'do';
 }
 
 /** the mode a session turn asks for (an unknown one is a task) */
@@ -686,8 +684,6 @@ export class DesktopService extends EventEmitter {
         return this.giveCredentials(s('id'), p.skip === true ? undefined : { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: s('pass') });
       case 'sessions.diff':
         return this.diff(s('id'));
-      case 'sessions.plan':
-        return this.planAct(s('id'), s('turn'), p.action === 'do' ? 'do' : ('' as never));
       case 'sessions.diffComment':
         return this.diffComment(s('id'), { path: s('path'), line: Number(p.line), side: p.side === 'old' ? 'old' : 'new', code: typeof p.code === 'string' ? p.code : '', text: typeof p.text === 'string' ? p.text : '' });
       case 'sessions.diffComments.send':
@@ -1626,29 +1622,7 @@ export class DesktopService extends EventEmitter {
     t.result = { ...(t.result ?? { status: 'stopped' }), files, applied: true, diffPath };
   }
 
-  // ---------- comments on a plan's steps and on lines of a change ----------
-
-  /**
-   * The plan's button: Do it – the next message of the session. (What should change in a plan is written in the
-   * message box: the agent revises it in the conversation.)
-   */
-  private planAct(id: string, turnId: string, action: 'do') {
-    if (action !== 'do') throw new Error('do the plan? (action: do)');
-    const s = this.get(id);
-    const t = s.turns.find((x) => x.id === turnId);
-    if (!t) throw new Error('no such turn');
-    if (t !== s.turns.at(-1)) throw new Error('a newer message came after this plan – write what to do');
-    if (this.running.has(id)) throw new Error('the agent still works – wait until it is done');
-    if (t.planSent) throw new Error('this plan was handed on already');
-    const text = 'Do the plan.';
-    s.notes = [...(s.notes ?? []), SAME_LANGUAGE];
-    const r = this.send(id, text, 'task');
-    // (the turn is still the plan's: send added the next one after it)
-    t.planSent = action;
-    this.save(s);
-    this.changed('session', id);
-    return r;
-  }
+  // ---------- comments on lines of a change (a plan is answered in the conversation: no buttons of its own) ----------
 
   /** the turn View diff shows: the last one whose changes were recorded */
   private diffTurn(s: SessionData): Turn | undefined {

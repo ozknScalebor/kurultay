@@ -12,7 +12,7 @@ Pick the project under the box (or open a folder with the button beside it) and 
 
 ## A plan and its comments
 
-When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**: its steps (also in the Session card's *Plan*) and **Do it**, which asks for the work ("Do the plan."). What should change in a plan is written in the message box – the agent revises it in the conversation and changes no files; the steps take no comments of their own. A plan that was handed on says so; only the last turn's plan has the button, and not while the agent works.
+When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**: its steps (also in the Session card's *Plan*). It has no buttons: what should change in a plan, and doing it ("do steps 1 and 3", "do it"), are written in the message box – the conversation goes on.
 
 ## Comments on lines of a change
 

@@ -2125,23 +2125,15 @@ function sessionScreen(id, projectArg, opts = {}) {
   /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list */
   const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer) : []);
   /**
-   * A plan in a turn's answer as a card: its steps, then Do it. What should change in it is written in the message
-   * box – the agent revises it in the conversation. Only the last turn's plan has the button, and not while the
-   * agent works.
+   * A plan in a turn's answer as a card: its steps. It has no buttons: what should change in it, and when to do it,
+   * is written in the message box – the conversation goes on.
    */
-  function planCard(t, steps, live) {
-    const open = !live && !data.running && t === data.turns.at(-1) && !t.planSent;
+  function planCard(t, steps) {
     const body = renderAnswer(t.answer);
     for (const st of steps) body.querySelector(`li[data-b="${st.block}"][data-i="${st.item}"]`)?.classList.add('pstep');
-    const foot = t.planSent
-      ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, t.planSent === 'revise' ? 'Sent to the agent to revise the plan.' : 'Sent to the agent to do the plan.'))
-      : open
-        ? h('div', { class: 'pfoot' }, h('span', { class: 'muted' }, 'Write below what should change in it – the agent revises the plan – or let it do the plan.'), h('span', { class: 'grow' }),
-          h('button', { class: 'btn small primary', type: 'button', disabled: testingNow(), onclick: (e) => act(e.currentTarget, async () => { await call('sessions.plan', { id, turn: t.id, action: 'do' }); await refresh(); }) }, 'Do it'))
-        : null;
     return h('section', { class: 'plancard', 'aria-label': 'The agent\'s plan', 'data-plan': t.id },
       h('div', { class: 'phead' }, h('b', {}, 'Plan'), h('span', { class: 'muted' }, plural(steps.length, 'step'))),
-      body, foot);
+      body);
   }
 
   function renderTurns() {
@@ -2168,7 +2160,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       return h('div', { class: 'turn', 'data-turn': t.id },
         markdownEl(t.text, 'bubble md'),
         q ? null : wl.el,
-        t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t), live) : renderAnswer(t.answer)) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
+        t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t)) : renderAnswer(t.answer)) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
         live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         live ? activityRow() : null,
         q ? null : resultBar(t, live),

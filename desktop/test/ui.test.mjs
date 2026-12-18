@@ -1162,7 +1162,7 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), EDITED);
 });
 
-test('a plan when asked for one: nothing changed; no comments on its steps – what should change is written in the message box; Do it; comments on lines of the change go to the agent', async () => {
+test('a plan when asked for one: nothing changed; no buttons on it – what should change, and doing it, is written in the message box; comments on lines of the change go to the agent', async () => {
   const before = readFileSync(join(project, 'src/mathutil.js'), 'utf8');
   await w.getByLabel('Message').fill('Make a plan to fix clamp so it keeps the value within min and max');
   await w.getByRole('button', { name: 'Send' }).click();
@@ -1176,13 +1176,10 @@ test('a plan when asked for one: nothing changed; no comments on its steps – w
   const planId = await turn.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan');
   const card = w.locator(`[data-plan="${planId}"]`);
   assert.match(await card.locator('.phead').textContent(), /^Plan2 steps$/);
-  // the plan's card once the turn has ended: its steps and Do it – no comment on a step, no Revise
-  await card.getByRole('button', { name: 'Do it' }).waitFor({ timeout: 60_000 });
-  assert.deepEqual(await card.getByRole('button').allTextContents(), ['Do it'], 'Do it is its only button');
-  assert.equal(await card.getByRole('button', { name: /^Comment on step/ }).count(), 0);
-  assert.equal(await card.getByRole('button', { name: /^Revise the plan/ }).count(), 0);
-  assert.equal(await card.locator('textarea').count(), 0, 'no box of its own');
-  assert.equal(await card.locator('.pfoot .muted').textContent(), 'Write below what should change in it – the agent revises the plan – or let it do the plan.');
+  // the plan's card once the turn has ended: its steps only – no Do it, no Revise, no comment on a step
+  await w.waitForFunction(() => document.querySelector('.turn:last-child .meta') && !document.querySelector('.activity'), undefined, { timeout: 60_000 });
+  assert.equal(await card.getByRole('button').count(), 0, 'no buttons on a plan');
+  assert.equal(await card.locator('textarea, .pfoot').count(), 0, 'no box or foot of its own');
   // the side card shows the plan's steps (no todo list in a plan), with no comment counts
   assert.equal(await w.locator('aside.details [data-plan-steps]').textContent().then((x) => /^Plan · 2 steps/i.test(x)), true);
   assert.equal(await w.locator('aside.details [data-plan-steps] .todo').count(), 2);
@@ -1198,16 +1195,16 @@ test('a plan when asked for one: nothing changed; no comments on its steps – w
   await revised.getByRole('region', { name: "The agent's plan" }).waitFor({ timeout: 60_000 });
   const card2 = w.locator(`[data-plan="${await revised.getByRole('region', { name: "The agent's plan" }).getAttribute('data-plan')}"]`);
   assert.equal(await revised.locator('.bubble').textContent(), 'Change the plan: write the test first');
-  await card2.getByRole('button', { name: 'Do it' }).waitFor({ timeout: 60_000 });
-  assert.equal(await card.getByRole('button').count(), 0, 'the first plan has no buttons any more');
+  await w.waitForFunction(() => !document.querySelector('.activity'), undefined, { timeout: 60_000 });
+  assert.equal(await card2.getByRole('button').count(), 0);
   assert.equal(await card2.locator('li.pstep').count(), 3);
   assert.equal(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), before, 'revising changes nothing');
-  // Do it: the agent does the plan
-  await card2.getByRole('button', { name: 'Do it' }).click();
+  // doing it is a message too
+  await w.getByLabel('Message').fill('Do the plan');
+  await w.getByRole('button', { name: 'Send' }).click();
   const task = w.locator('.turn').nth(turns + 1);
   await task.getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
-  assert.equal(await task.locator('.bubble').textContent(), 'Do the plan.');
-  await card2.getByText('Sent to the agent to do the plan.').waitFor();
+  assert.equal(await task.locator('.bubble').textContent(), 'Do the plan');
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min\(Math\.max\(value, min\), max\)/);
 
   // View diff: a comment on a new line and one on a removed line, edited and deleted, then sent together

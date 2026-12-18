@@ -26,48 +26,28 @@ describe('a session around its turns', () => {
     return !s.running && s.turns.length === n && s.turns[n - 1].result ? s : undefined;
   }, 60_000, `turn ${n}`);
 
-  it('a plan: no comments on its steps (what should change is written in the conversation) – Do it hands it on once; every refusal says why', async () => {
+  it('a plan has no buttons of its own: no comments on its steps, no Revise, no Do it – what should change, and doing it, is written in the conversation', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
-    kit.script = ({ user }) => (/Plan it/.test(user) ? say('1. Read a.txt\n2. Change it\n3. Test it') : /Only read it/.test(user) ? say('1. Read a.txt again') : say('ok'));
+    kit.script = ({ user, step }) => (/Plan it/.test(user) ? say('1. Read a.txt\n2. Change it\n3. Test it') : /Only read it/.test(user) ? say('1. Read a.txt again') : /Do the plan/.test(user) ? (step === 0 ? write('a.txt', 'A\n') : say('done')) : say('ok'));
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Plan it', mode: 'question' })) as { id: string };
     const s = await done(id, 1);
     assert.match(s.turns[0].answer ?? '', /1\. Read a\.txt/, 'the plan');
     const turn = s.turns[0].id;
-    // the comments of a step are gone: no such request, and Revise is no action of the plan any more
+    // the plan's requests are gone
     await assert.rejects(() => svc.call('sessions.planComment', { id, turn, step: 1, stepText: 's', text: 'x' }), /^Error: unknown request: sessions\.planComment$/);
-    await assert.rejects(() => svc.call('sessions.plan', { id, turn, action: 'revise' }), /^Error: do the plan\? \(action: do\)$/);
-    await assert.rejects(() => svc.call('sessions.plan', { id, turn, action: 'nope' }), /^Error: do the plan\? \(action: do\)$/);
+    for (const action of ['do', 'revise']) await assert.rejects(() => svc.call('sessions.plan', { id, turn, action }), /^Error: unknown request: sessions\.plan$/);
     // what should change is written in the conversation: the agent revises the plan there
     await svc.call('sessions.send', { id, text: 'Only read it', mode: 'question' });
     const s2 = await done(id, 2);
     assert.match(s2.turns[1].answer ?? '', /Read a\.txt again/);
-    assert.equal(s2.turns[0].planSent, undefined, 'the first plan was not handed on by a button');
-    await assert.rejects(() => svc.call('sessions.plan', { id, turn, action: 'do' }), /^Error: a newer message came after this plan – write what to do$/);
-    await assert.rejects(() => svc.call('sessions.plan', { id, turn: 'nope', action: 'do' }), /^Error: no such turn$/);
-    // Do it on the newest plan: "Do the plan.", once
-    await svc.call('sessions.plan', { id, turn: s2.turns[1].id, action: 'do' });
+    // and doing it too: a message, as any other
+    await svc.call('sessions.send', { id, text: 'Do the plan' });
     const s3 = await done(id, 3);
-    assert.match(s3.turns[2].text, /Do the plan\.$/);
-    assert.equal(s3.turns[1].planSent, 'do');
-    await assert.rejects(() => svc.call('sessions.plan', { id, turn: s2.turns[1].id, action: 'do' }), /a newer message came after this plan|handed on already/);
+    assert.equal(s3.turns[2].text, 'Do the plan');
+    assert.deepEqual(s3.turns[2].result?.files.map((f) => f.path), ['a.txt']);
+    assert.equal('planSent' in s3.turns[1], false);
   });
 
-  it('a plan still worked on cannot be done yet', async () => {
-    const root = kit.project({ 'a.txt': 'a\n' });
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    kit.script = ({ user, step }) => (/Change a/.test(user) ? (step === 0 ? write('a.txt', 'A\n') : say('1. done it')) : /Slow plan/.test(user) ? { ...say('1. step'), after: held } : say('ok'));
-    const { id } = (await svc.call('sessions.start', { project: root, text: 'Change a' })) as { id: string };
-    await done(id, 1);
-    await svc.call('sessions.send', { id, text: 'Slow plan', mode: 'question' });
-    const running = await until(async () => {
-      const x = await get(id);
-      return x.running && x.turns.length === 2 ? x : undefined;
-    }, 60_000, 'the second turn');
-    await assert.rejects(() => svc.call('sessions.plan', { id, turn: running.turns[1].id, action: 'do' }), /^Error: the agent still works – wait until it is done$/);
-    release();
-    await done(id, 2);
-  });
 
   it('comments on lines of the changes: a file or line not in them refused; added, replaced, taken back, cleared; sent as one message; none after the changes were discarded', async () => {
     const root = kit.project({ 'a.txt': 'one\ntwo\n' });
