@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.27
 
 - **Run's window, Local: Open project…** – a folder that is not among your projects yet is opened right there. Its repository joins your projects (a folder inside a repository stands for it), so the next Run, its sessions and its Git panel have it too. A folder of no git repository is refused with the reason, and so is an issue's work tree – it is the issue's and Clean removes it.
 - **Run's window is shorter**: Work tree / In project and Auto / Manual stand at the left without a label – the line under each says what it is.
