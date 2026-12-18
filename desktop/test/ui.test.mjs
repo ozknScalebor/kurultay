@@ -279,6 +279,7 @@ const portableExe = join(write(tmp('k-ui-exe-'), { 'Kurultay.exe': 'MZ this vers
 
 let app;
 let w;
+let electronExe;
 let mock;
 let testHeld;
 let fake;
@@ -422,24 +423,32 @@ before(async () => {
   // KURULTAY_APP_EXE: test the packaged app (release/linux-unpacked/kurultay, release/win-unpacked/Kurultay.exe)
   // the updates come from the fake download server; the "portable exe" they replace is a file of the test
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ update: { url: `${fake.url}/download/attachments/1/Kurultay.json` } }));
-  const packaged = process.env.KURULTAY_APP_EXE;
-  const exe = packaged ?? (await import('electron')).default;
-  app = await _electron.launch({
-    executablePath: exe,
-    // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
-    args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    // sessions run on the scripted stand-in of a bundled agent (it talks to the gateway like OpenCode does)
-    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token', KURULTAY_TEST_AGENT: join(repo, 'dist', 'test', 'scripted-acp-agent.js') },
-  });
+  electronExe = (await import('electron')).default;
+  app = await _electron.launch(launchOptions());
   w = await app.firstWindow();
   w.on('pageerror', (e) => errors.push(e.message));
   w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await w.setViewportSize({ width: 1440, height: 900 });
 });
 
+/** how the app is started (the same home: a second start sees what the first left) */
+function launchOptions() {
+  const packaged = process.env.KURULTAY_APP_EXE;
+  return {
+    executablePath: packaged ?? electronExe,
+    // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
+    args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    // sessions run on the scripted stand-in of a bundled agent (it talks to the gateway like OpenCode does)
+    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token', KURULTAY_TEST_AGENT: join(repo, 'dist', 'test', 'scripted-acp-agent.js') },
+  };
+}
+
 after(async () => {
   // (the last test closes the window: the app has ended already)
-  await app?.close().catch(() => undefined);
+  // an app that does not end (a regression of a test above) is ended, so the run does not hang
+  const proc = app?.process();
+  await Promise.race([app?.close().catch(() => undefined), new Promise((r) => setTimeout(r, 15_000))]);
+  if (proc && proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL');
   await mock?.close();
   fake?.close();
 });
@@ -3489,6 +3498,10 @@ test('Ask: the answer comes as it is written; a model that only thinks is said �
 test('closing the window (its ×) ends the app – nothing of the window is used once it is gone: no error of the main process', async () => {
   const log = join(home, 'main-errors.log');
   rmSync(log, { force: true });
+  // a second start while the app is open: its window comes to the front – nothing else happens
+  await app.evaluate(({ app: a }) => a.emit('second-instance'));
+  await w.waitForTimeout(300);
+  assert.equal(await w.evaluate(() => document.title.length > 0), true, 'the window is still there');
   // the core still tells the window of changes while it closes (a session list read again, say)
   await w.evaluate(() => window.kurultay.call('sessions.list', {})).catch(() => undefined);
   const proc = app.process();
@@ -3496,4 +3509,25 @@ test('closing the window (its ×) ends the app – nothing of the window is used
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
   await Promise.race([exited, new Promise((_, no) => setTimeout(() => no(new Error(`the app did not end within 30 s of its window closing${existsSync(log) ? `:\n${readFileSync(log, 'utf8')}` : ''}`)), 30_000))]);
   assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'an error of the main process while it closed');
+});
+
+test('an app left without its window (it did not end): a second start ends it and starts it again – not an error, not nothing', async () => {
+  const log = join(home, 'main-errors.log');
+  rmSync(log, { force: true });
+  app = await _electron.launch(launchOptions());
+  w = await app.firstWindow();
+  await w.locator('.side').waitFor({ timeout: 60_000 });
+  const proc = app.process();
+  const exited = new Promise((r) => proc.once('exit', r));
+  // as an older version did on its way out: the window gone, the app still running
+  await app.evaluate(({ app: a, BrowserWindow }) => {
+    a.removeAllListeners('window-all-closed');
+    BrowserWindow.getAllWindows()[0]?.destroy();
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(proc.exitCode, null, 'left running, with no window');
+  // the second start (Windows tells the running one)
+  await app.evaluate(({ app: a }) => a.emit('second-instance')).catch(() => undefined);
+  await Promise.race([exited, new Promise((_, no) => setTimeout(() => no(new Error(`the app did not end on a second start${existsSync(log) ? `:\n${readFileSync(log, 'utf8')}` : ''}`)), 30_000))]);
+  assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'an error of the main process');
 });

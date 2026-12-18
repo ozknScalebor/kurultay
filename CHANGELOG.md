@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A start always opens the app.** An app left running without its window (as the close of v0.5.21 could leave it) made every new start show "A JavaScript error occurred in the main process – Object has been destroyed" and open nothing. A second start now ends such an app and starts it again; with a window, it comes to the front as before. However its way out goes, the app ends within 90 s.
+
 ## v0.5.22
 
 - **Ask: a question with no answer is no longer lost.** A model that sent only its thinking (a long question, a model that thought until it stopped) left an empty answer – nothing under the question – and the next question was sent without it. Now another model is asked once; when none answers, it says so under the question (*no answer came – … Ask again, or pick another model*). A question that got no answer goes with the next one, so the model sees everything that was asked. Ask's answer also comes as it is written.

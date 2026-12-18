@@ -304,11 +304,17 @@ async function start() {
 }
 
 app.on('second-instance', () => {
+  if (quitting) return;
   const w = live();
   if (w) {
     if (w.isMinimized()) w.restore();
     w.focus();
+    return;
   }
+  // no window – an app whose window is gone but which did not end: it ends and starts again, so that a start opens
+  // the app (and not nothing)
+  if (!test) app.relaunch();
+  app.quit();
 });
 
 /**
@@ -334,6 +340,8 @@ app.on('before-quit', (e) => {
   // a running task stops cleanly: its session can be continued later
   // the window goes at once: putting the update in place may wait for a slow PowerShell, out of sight
   live()?.hide();
+  // whatever happens on the way out, the app ends: one left without its window keeps the next start from opening
+  setTimeout(() => app.exit(0), 90_000).unref?.();
   void (test ? Promise.resolve() : applyUpdate(false).catch(() => undefined))
     .then(() => service.dispose())
     .finally(() => app.quit());
