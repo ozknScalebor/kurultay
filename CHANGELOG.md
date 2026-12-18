@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.24
 
 - **Nothing above the middle but the name.** A session's, a Jira issue's and a review's buttons are in the right bar: an issue's Run (and its agent), queue and *Open in Jira* on the Session tab; where the work is (Work tree / Folder, its path, copy, command window), *Open merge request*, *Clean* and *Create merge request* on the Git tab. A session's menu became *New session in this project* / *Delete session* on its Session tab. A review's agent, model, Review, Add to queue and Open in GitLab are in a bar of its own; Stop is in a running review's progress.
 - **Kurultay's own steps (Prepare / Deliver) are off the Git tab.** Their whole log opens from *Kurultay's log* on the Session tab; a run that failed says why on top of that tab.
