@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.25
 
 - **The chosen settings page stands apart** from the one under the pointer (they looked the same: two pages seemed chosen).
 - **An issue's mode is shown once** (on top of its Session tab; not again in Details).
