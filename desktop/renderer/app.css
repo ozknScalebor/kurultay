@@ -761,6 +761,8 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .rverr { padding: 10px 12px; border: 1px solid var(--red-line); border-radius: var(--r); color: var(--red); line-height: 1.5; }
 .rvrun { display: flex; flex-direction: column; gap: 8px; border-color: var(--ring); }
 .rvphase { display: flex; align-items: center; gap: 8px; }
+.rvphase .grow, .issuehead .grow, .sessionhead .grow { flex: 1; }
+.rvmid { padding: 0; }
 .rvphase small { color: var(--muted); }
 .rvact { font-size: 12px; color: var(--muted); line-height: 1.6; overflow: hidden; }
 .rvact div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -897,6 +899,13 @@ aside.details .stabs button { all: unset; cursor: pointer; flex: 1; text-align: 
 aside.details .stabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); font-weight: 600; }
 aside.details .stabs button:focus-visible { outline: 2px solid var(--ring); }
 .gitp { display: flex; flex-direction: column; gap: 18px; }
+/* the Git tab fills the bar to its foot: the changed files take the room left (a box of that height whatever the
+   number of files – more than it holds scroll in it); the commits a list of their own height */
+aside.details .scard > .gitp { flex: 1 1 auto; min-height: 0; }
+.gitp > section.gchanges { flex: 1 1 0; min-height: 190px; }
+.gitp > section.gchanges > .gfiles { flex: 1 1 0; min-height: 150px; max-height: none; }
+.gitp .gfiles .gclean { padding: 6px 5px; font-size: 12px; }
+.gitp .gclist { display: flex; flex-direction: column; max-height: 176px; overflow-y: auto; overscroll-behavior: contain; margin: 0 -6px; }
 .gitp section { display: flex; flex-direction: column; gap: 6px; }
 .gitp .gbranch { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .gitp .gwarn { font-size: 12px; color: var(--yellow); }
@@ -913,9 +922,25 @@ aside.details .gitp .gacts > * { min-width: 0; width: 100%; justify-content: cen
 .gitp .gfile .p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .gitp .st.M { color: var(--yellow); } .gitp .st.A { color: var(--green); } .gitp .st.D { color: var(--red); } .gitp .st.R { color: var(--cyan); } .gitp .st.U { color: var(--red); } .gitp .st.Q { color: var(--muted); }
 .gitp textarea { width: 100%; box-sizing: border-box; min-height: 60px; resize: vertical; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
-.gitp .gcommit { display: flex; gap: 10px; font-size: 13px; }
-.gitp .gcommit .sha { font-family: 'JetBrains Mono', monospace; color: var(--cyan); flex: none; }
+.gitp .gcommit { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 10px; padding: 4px 6px; border-radius: 6px; font-size: 13px; cursor: pointer; }
+.gitp .gcommit:hover { background: var(--chip); }
+.gitp .gcommit:hover .subj { color: var(--text); }
+.gitp .gcommit:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
 .gitp .gcommit .subj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.gitp .gcommit .when { flex: none; font-size: 12px; }
+/* the issue's buttons in the right bar (Session tab: Run with its agent, the queue, Open in Jira; Git tab: where the
+   work is, its merge request, Clean) */
+.iacts { display: flex; flex-direction: column; gap: 8px; }
+.iacts .iarow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.iacts .iarow > .btn, .iacts .iarow > select { flex: 1 1 auto; justify-content: center; min-width: 0; }
+.iacts .iwhere { display: flex; flex-direction: column; gap: 6px; }
+/* a long path: its end is what tells it apart – cut at its start */
+.iacts .iwpath { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.iacts .iwpath bdi { direction: ltr; unicode-bidi: isolate; }
+.iacts .iwhere .btngroup { display: flex; }
+.iacts .iwhere .btngroup > .btn:first-child { flex: 1; justify-content: center; }
+aside.details .sacts { flex-direction: row; flex-wrap: wrap; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line2); }
+aside.details .sacts .btn { flex: 1 1 auto; justify-content: center; }
 .gitp .gcreds { display: flex; flex-direction: column; gap: 6px; }
 .flow .ccard { margin: 4px 0 8px 14px; }
 

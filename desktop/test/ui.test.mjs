@@ -1411,6 +1411,12 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await w.waitForFunction(() => document.querySelector('[data-git] textarea')?.value === 'docs: add the notes');
   await shot('09f-git-panel');
   await designCheck('the Git panel');
+  // nothing above the middle but the bar's toggle: the session's actions are on its Session tab
+  assert.deepEqual(await w.locator('.sessionhead button').evaluateAll((bs) => bs.map((b) => b.classList.contains('rtoggle'))), [true]);
+  await sideTab('Session');
+  const sacts = w.getByRole('group', { name: 'Session actions' });
+  assert.deepEqual(await sacts.getByRole('button').allTextContents(), ['New session in this project', 'Delete session']);
+  await sideTab('Git');
   // nothing of the panel sticks out: every button within it, no sideways scrolling
   const insidePanel = async (when) => {
     const r = await w.evaluate(() => {
@@ -1447,10 +1453,27 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   assert.deepEqual(min.min, [min.want.w, min.want.h]);
   assert.ok(min.small[0] >= min.want.w && min.small[1] >= min.want.h, `not smaller than ${JSON.stringify(min.want)}: ${min.small}`);
   await w.waitForTimeout(200);
-  // the changed files in a pane of their own, in a smaller type
+  // the changed files in a pane of their own, in a smaller type – a box of the room the panel has (to the foot of the
+  // bar), not of the number of files: more files than it holds scroll in it
   const pane = gp.getByRole('group', { name: 'Changed files' });
   assert.equal(await pane.locator('.gfile').count(), 2);
-  assert.deepEqual(await pane.evaluate((el) => [window.getComputedStyle(el).overflowY, window.getComputedStyle(el).maxHeight, window.getComputedStyle(el.querySelector('.gfile')).fontSize]), ['auto', '260px', '12px']);
+  assert.deepEqual(await pane.evaluate((el) => [window.getComputedStyle(el).overflowY, window.getComputedStyle(el.querySelector('.gfile')).fontSize]), ['auto', '12px']);
+  const paneBox = async () => pane.evaluate((el) => {
+    const card = el.closest('.scard').getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return { h: Math.round(r.height), cardBottom: Math.round(card.bottom), bar: Math.round(el.closest('aside').getBoundingClientRect().bottom), rows: el.querySelectorAll('.gfile').length * el.querySelector('.gfile').getBoundingClientRect().height };
+  });
+  const box2 = await paneBox();
+  assert.ok(box2.h >= 150 && box2.h > box2.rows * 2, `a tall box, not two rows high: ${JSON.stringify(box2)}`);
+  assert.ok(box2.bar - box2.cardBottom <= 24, `the card reaches the foot of the bar: ${JSON.stringify(box2)}`);
+  // forty more files: the box keeps its height, the files scroll in it
+  for (let i = 0; i < 40; i++) writeFileSync(join(gproj, `many-${String(i).padStart(2, '0')}.txt`), `${i}\n`);
+  await gp.locator('.gfile[data-path="many-39.txt"]').waitFor({ state: 'attached', timeout: 15_000 });
+  const box42 = await paneBox();
+  assert.equal(box42.h, box2.h, 'the same height with 42 files');
+  assert.ok(await pane.evaluate((el) => el.scrollHeight > el.clientHeight), 'they scroll');
+  for (let i = 0; i < 40; i++) rmSync(join(gproj, `many-${String(i).padStart(2, '0')}.txt`));
+  await w.waitForFunction(() => !document.querySelector('.gitp .gfile[data-path="many-00.txt"]'), undefined, { timeout: 15_000 });
   // main is a shared branch: the commit is asked first – Cancel commits nothing
   await gp.getByRole('button', { name: 'Commit 1 file' }).click();
   const onMain = w.getByRole('alertdialog', { name: 'Commit on main?' });
@@ -1467,7 +1490,22 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   assert.equal(git(gproj, 'log', '-1', '--format=%s').trim(), 'docs: add the notes');
   assert.equal(await gp.getByLabel('Commit text', { exact: true }).inputValue(), '', 'the message box is empty again');
   assert.ok(await gp.getByLabel('Commit text', { exact: true }).evaluate((t) => parseFloat(window.getComputedStyle(t).borderTopLeftRadius) >= 8 && window.getComputedStyle(t).borderTopWidth === '0px'), 'the commit text box is the rounded field of the app');
-  await gp.locator('.gcommit', { hasText: 'docs: add the notes' }).waitFor();
+  // the commits: their names only (the id in the tooltip); a click shows what one changed, as a changed file does
+  const commit = gp.locator('.gcommit', { hasText: 'docs: add the notes' });
+  await commit.waitFor();
+  const sha = git(gproj, 'rev-parse', '--short', 'HEAD').trim();
+  assert.equal((await commit.textContent()).includes(sha), false, 'no id written');
+  assert.match(await commit.getAttribute('title'), new RegExp(`^${sha.slice(0, 7)}`));
+  assert.equal(await commit.evaluate((e) => e.tagName), 'BUTTON');
+  await commit.click();
+  const cdiff = w.getByRole('dialog', { name: 'docs: add the notes' });
+  await cdiff.waitFor();
+  assert.match(await cdiff.textContent(), /NOTES\.md/);
+  assert.match(await cdiff.textContent(), new RegExp(`${sha.slice(0, 7)} · `));
+  assert.doesNotMatch(await cdiff.textContent(), /src\/app\.js/, 'only what the commit changed');
+  await shot('09f2-commit-diff');
+  await cdiff.getByRole('button', { name: 'Close' }).click();
+  await cdiff.waitFor({ state: 'detached' });
   assert.equal(await gp.locator('.gbranchbtn').getAttribute('data-against'), '↑1 ↓0 origin/main');
   // Push to a server that asks for a sign-in: the panel asks (in memory only), a wrong password again, then the server has it
   const { gitHttpServer } = await import(pathToFileURL(join(repo, 'dist', 'test', 'git-http-server.js')).href);
@@ -2003,23 +2041,19 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(await w.getByLabel('Message').count(), 0, 'nothing to write to an Auto agent');
   assert.equal(await w.locator('.goalbox').isVisible(), true, 'the note box under it');
   assert.equal(await conv.getByRole('button', { name: 'Discard' }).count(), 0, 'its changes are the merge request\'s');
-  // Kurultay's own steps: on the Git tab (nothing above the conversation) – fetch, work tree, merge request, not the agent's stages
+  // Kurultay's own steps (fetch, work tree, merge request): not on the screen – not above the conversation, not on the
+  // Git tab; their whole log opens from the Session tab
   assert.equal(await w.locator('.issuemid .issuegit').count(), 0, 'not above the conversation');
-  await sideTab('Git');
-  const own = w.locator('main aside.details [data-issue-part="steps"] .issuegit');
-  await own.waitFor();
-  assert.match(await own.textContent(), /Prepare.*Deliver/s);
-  assert.doesNotMatch(await own.textContent(), /\bAgent\b|\bProject\b/);
   assert.equal(await w.locator('.issuemid .worklog').count(), 0);
-  await own.locator('.sth', { hasText: 'Deliver' }).click().catch(() => undefined);
-  await own.getByText(/merge request opened/i).first().waitFor();
+  await sideTab('Git');
+  assert.equal(await w.locator('main aside.details .issuegit, main aside.details [data-issue-part="steps"]').count(), 0, 'not on the Git tab');
+  assert.doesNotMatch(await w.locator('main aside.details').textContent(), /Prepare|Deliver|KURULTAY'S STEPS/i);
   // the description gives repo and target_branch: no warning; the branch goes to it
   assert.equal(await w.locator('[data-issue-warning]').count(), 0);
   await sideTab('Session');
   assert.match(await w.locator('aside.details').textContent(), /Branch.*→ main/s);
-  await sideTab('Git');
   // the full log, stage by stage, and its folding
-  await own.getByRole('button', { name: 'Full log' }).click();
+  await w.locator('[data-issue-part="kurultay-log"]').getByRole('button', { name: 'Open' }).click();
   const full = w.getByRole('dialog', { name: 'Full log' });
   const stages = await full.locator('.worklog .bar .prog').allTextContents();
   assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Deliver']);
@@ -2036,7 +2070,6 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await full.getByRole('button', { name: 'Expand all' }).click();
   assert.equal(await full.locator('.worklog .stage.folded').count(), 0);
   await full.getByRole('button', { name: 'Close' }).click();
-  await sideTab('Session');
   assert.match(await w.locator('aside.details').textContent(), /DESCRIPTION.*@kurultay/s);
   assert.match(await w.locator('.mention').textContent(), /^@kurultay\{repo:file:.*,target_branch:main\}$/);
   // Jira's {code:javascript} block in the description is coloured
@@ -2044,15 +2077,14 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.ok(fake.comments.some((c) => /merge request/.test(c)));
   await shot('11-jira-issue');
   await designCheck('a Jira issue');
-  await w.getByRole('button', { name: 'Open in Jira' }).click();
-  await w.getByRole('button', { name: 'Open MR' }).click();
-  // in Kurultay's steps (the Git tab), the merge request's step has a button
-  await sideTab('Git');
-  await own.getByRole('button', { name: 'Open merge request', exact: true }).click();
-  await sideTab('Session');
+  // no button above the middle: the issue's are on the Session tab (Run …, Open in Jira) and the Git tab (the work)
+  assert.equal(await w.locator('.issuehead button:not(.rtoggle)').count(), 0, 'nothing but the bar\'s toggle in the head');
+  const sess = w.locator('main aside.details [data-issue-part="actions"]');
+  await sess.getByRole('button', { name: 'Open in Jira' }).click();
+  await sess.getByRole('button', { name: 'Open MR' }).click();
   const opened = await app.evaluate(() => globalThis.__kurultayOpened);
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
-  assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 2, JSON.stringify(opened));
+  assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 1, JSON.stringify(opened));
   // an issue whose description does not give the target branch: warned about before it runs
   await go('#/jira/ABC-9');
   await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
@@ -2094,7 +2126,8 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await row9.getByRole('button', { name: /Open MR|Resume|Retry|Run again/ }).waitFor({ timeout: 90_000 });
   // Clean: the local copy of ABC-7's repository goes, after asking
   await go('#/jira/ABC-7');
-  await w.getByRole('button', { name: 'Clean' }).click();
+  await sideTab('Git');
+  await w.locator('aside.details [data-issue-part="work"]').getByRole('button', { name: 'Clean' }).click();
   const dlg = w.getByRole('alertdialog', { name: 'Clean ABC-7?' });
   assert.match(await dlg.textContent(), /the work tree of ABC-7.*Other issues still use this repository/s);
   // Cancel (or Esc) keeps everything
@@ -2107,7 +2140,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await dlg.getByRole('button', { name: 'Delete' }).click();
   await toast(/Deleted: \d folders?\./);
   // it can be run again from the start
-  await w.locator('.issueheader, .issuehead').getByRole('button', { name: 'Run' }).waitFor();
+  await w.locator('main aside.details [data-issue-part="actions"]').getByRole('button', { name: 'Run' }).waitFor();
   assert.equal(existsSync(join(home, 'jira-work')) && readdirSync(join(home, 'jira-work')).some((f) => f.endsWith('.issues') && readdirSync(join(home, 'jira-work', f)).includes('ABC-7')), false);
   // ABC-9 still uses the repository: its clone and project folder stay
   const left = (await w.evaluate(() => window.kurultay.call('jira.issue', { key: 'ABC-7' }))).value.local;
@@ -2205,9 +2238,10 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   // its conversation: no Stop, Pause, Resume or Retry on top, no agent to pick for a next Run
   await w.waitForFunction(() => document.querySelector('[data-finish]')?.disabled === false, undefined, { timeout: 10_000 });
   await issueIn('ABC-11', ['yours'], 10_000);
-  for (const name of ['Stop', 'Pause', 'Resume', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
-  // Clean is there (it ends the Manual work first) once the issue's local copy is read
-  await w.locator('.issuehead').getByRole('button', { name: 'Clean', exact: true }).waitFor({ timeout: 10_000 });
+  for (const name of ['Stop', 'Pause', 'Resume', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead, main aside.details').getByRole('button', { name, exact: true }).count(), 0, name);
+  // Clean is there, on the Git tab (it ends the Manual work first) once the issue's local copy is read
+  await sideTab('Git');
+  await w.locator('aside.details [data-issue-part="work"]').getByRole('button', { name: 'Clean', exact: true }).waitFor({ timeout: 10_000 });
   // in the Jira list too
   assert.equal(await w.evaluate(async () => (await window.kurultay.call('jira.list', {})).value.issues.find((r) => r.key === 'ABC-11')?.conv), true);
   // beside the issue, Session and Git tabs as beside a project session: the issue's own parts are in the Session tab
@@ -2219,16 +2253,17 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.waitForFunction(() => /README\.md/.test(document.querySelector('aside.details .scard')?.textContent ?? ''), undefined, { timeout: 10_000 });
   assert.equal(await card.getByText('DESCRIPTION', { exact: true }).count(), 1);
   await card.getByRole('tab', { name: 'Git' }).click();
-  // the Git tab: Create merge request, Kurultay's own steps, and the work tree's own panel, without Kurultay's folder in it
+  // the Git tab: Create merge request, where the work is (and Clean), and the work tree's own panel – without
+  // Kurultay's folder in it, without Kurultay's own steps
   await w.waitForFunction(() => /kurultay\/ABC-11|no branch yet|README\.md/.test(document.querySelector('aside.details .scard')?.textContent ?? ''), undefined, { timeout: 20_000 });
-  assert.equal(await card.locator('[data-issue-part="description"], [data-issue-part="details"], [data-issue-part="mode"]').count(), 0, 'the issue\'s parts are only in the Session tab');
-  assert.deepEqual(await card.locator('[data-issue-part]').evaluateAll((els) => els.map((e) => e.dataset.issuePart)), ['finish', 'steps']);
+  assert.equal(await card.locator('[data-issue-part="description"], [data-issue-part="details"], [data-issue-part="mode"], [data-issue-part="actions"]').count(), 0, 'the issue\'s parts are only in the Session tab');
+  assert.deepEqual(await card.locator('[data-issue-part]').evaluateAll((els) => els.map((e) => e.dataset.issuePart)), ['finish', 'work']);
   assert.equal(await card.locator('[data-issue-part="finish"] [data-finish]').textContent(), 'Create merge request');
-  assert.doesNotMatch(await card.textContent(), /\.kurultay/);
-  await card.getByRole('tab', { name: 'Session' }).click();
-  await card.locator('[data-issue-part="description"]').waitFor();
-  // where the work is: the work tree – opened in the file manager (an IDE opens it from there), its path copied
-  const wt = w.locator('.issuehead [data-folder]');
+  assert.doesNotMatch(await card.textContent(), /\.kurultay|Prepare/);
+  // nothing above the middle but the bar's toggle
+  assert.equal(await w.locator('.issuehead button:not(.rtoggle)').count(), 0);
+  // where the work is: the work tree – opened in the file manager (an IDE opens it from there), its path copied, shown
+  const wt = card.locator('[data-issue-part="work"] [data-folder]');
   await wt.waitFor();
   const wtPath = await wt.getAttribute('data-folder');
   assert.equal(wtPath, (await w.evaluate(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; return (await window.kurultay.call('sessions.get', { id: d.session })).value.project; })), 'the conversation\'s folder');
@@ -2241,14 +2276,12 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await wt.getByRole('button', { name: 'A command window in the work' }).click();
   for (let i = 0; i < 50 && !(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`terminal:${p}`), wtPath)); i++) await w.waitForTimeout(50);
   assert.ok(await app.evaluate((_electron, p) => globalThis.__kurultayOpened.includes(`terminal:${p}`), wtPath));
-  // Kurultay's own steps (fetch, work tree) are on the Git tab – nothing above the conversation – without the agent's stages
-  assert.equal(await w.locator('.issuemid .issuegit').count(), 0);
+  assert.equal(await card.locator('[data-issue-part="work"] .iwpath').textContent(), wtPath, 'its path is written');
+  // Kurultay's own steps (fetch, work tree): nowhere on the screen
+  assert.equal(await w.locator('.issuemid .issuegit, .issuemid .worklog, aside.details .issuegit').count(), 0);
+  await card.getByRole('tab', { name: 'Session' }).click();
+  await card.locator('[data-issue-part="description"]').waitFor();
   await sideTab('Git');
-  const own = w.locator('main aside.details [data-issue-part="steps"] .issuegit');
-  await own.waitFor();
-  assert.match(await own.textContent(), /Prepare/);
-  assert.doesNotMatch(await own.textContent(), /\bAgent\b|\bProject\b/);
-  assert.equal(await w.locator('.issuemid .worklog').count(), 0, 'no work log of stages');
   assert.equal(await w.locator('.goalbox').isVisible(), false, 'no note box in Manual');
   // the buttons stay the same elements while the screen is read again (a button drawn anew under the pointer loses the click)
   const finishBtn = await w.locator('[data-finish]').elementHandle();
@@ -2329,14 +2362,14 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   // the conversation stays with the issue
   assert.equal(await w.getByLabel('Message').isVisible(), true);
   assert.equal(await w.locator('[data-finish]').count(), 0);
-  for (const name of ['Stop', 'Pause', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
+  for (const name of ['Stop', 'Pause', 'Retry', 'Run', 'Run again']) assert.equal(await w.locator('.issuehead, main aside.details').getByRole('button', { name, exact: true }).count(), 0, name);
   await shot('15-jira-manual-done');
   // writing in the conversation is how it goes on: the work is made ready again and Create merge request is back
   await w.getByLabel('Message').fill('One more thing for the helper');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('[data-finish]').waitFor({ timeout: 60_000 });
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.at(-1).text === 'One more thing for the helper'; }, undefined, { polling: 100, timeout: 60_000 });
-  for (const name of ['Stop', 'Pause', 'Retry']) assert.equal(await w.locator('.issuehead').getByRole('button', { name, exact: true }).count(), 0, name);
+  for (const name of ['Stop', 'Pause', 'Retry']) assert.equal(await w.locator('.issuehead, main aside.details').getByRole('button', { name, exact: true }).count(), 0, name);
   await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-11' }));
 });
 
@@ -2366,7 +2399,7 @@ test('Manual, Create merge request straight to the branch the work tree was made
   assert.deepEqual(git(bare, 'diff', '--name-only', start, 'rel-ui').trim().split('\n'), ['src/direct.js']);
   assert.equal(git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => b.includes('ABC-12')).length, 0, 'no branch of its own');
   assert.ok(fake.comments.some((c) => /pushed the work straight to \{\{rel-ui\}\} \(no merge request\)/.test(c)), fake.comments.join('\n'));
-  assert.equal(await w.locator('.issuehead').getByRole('button', { name: 'Open merge request' }).count(), 0);
+  assert.equal(await w.locator('main.screen').getByRole('button', { name: 'Open merge request' }).count(), 0);
 });
 
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {
@@ -2827,7 +2860,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   const short = box.h;
   assert.ok(short <= 70, `one line of summary gets a box of one line, not of four: ${short}px`);
   assert.ok((await w.getByLabel('Model for this review', { exact: true }).evaluate((el) => el.getBoundingClientRect().width)) <= 240, 'the model menu is as wide as a name needs');
-  await sum.fill(Array.from({ length: 4 }, (_, i) => `Satır ${i + 1}: ${'bu özetin uzun bir satırı, dar bir pencerede daha çok kırılır; '.repeat(6)}`).join('\n'));
+  await sum.fill(Array.from({ length: 4 }, (_, i) => `Satır ${i + 1}: ${'bu özetin uzun bir satırı, dar bir pencerede daha çok kırılır; '.repeat(4)}`).join('\n'));
   // the screen refreshed while the summary is typed in (a change of the review, the queue): the text stays (was: the saved one came back)
   const typedIn = await sum.elementHandle();
   await w.evaluate(() => window.kurultay.call('jira.queue.remove', { key: 'NOT-QUEUED-1' }));

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { gitCommitDiff, gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -150,6 +150,59 @@ describe('the Changes window, every kind of file', () => {
     assert.deepEqual((await stagedDiff(fresh)).files, ['x.txt']);
     await assert.rejects(gitFileDiff(root, 'a.txt'), /a\.txt has no change/);
     await assert.rejects(gitFileDiff(join(root, 'nope')), /./);
+  });
+});
+
+describe('a commit of the list, as a diff', () => {
+  let kit: DesktopAgentKit;
+  let svc: DesktopService;
+  before(async () => {
+    kit = await desktopAgentKit('k-app-gitshow');
+    svc = kit.service();
+  });
+  after(async () => kit?.close());
+  it('what it changed against the one before (a rename as one), the first commit as all it added; its id, name, author and time; nothing of the work tree', async () => {
+    const root = repo({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
+    const first = run(root, 'rev-parse', '--short', 'HEAD').trim();
+    writeFileSync(join(root, 'a.txt'), 'a\nmore\n');
+    run(root, 'mv', 'b.txt', 'c.txt');
+    run(root, 'commit', '-qam', 'feat: more and a rename');
+    const sha = run(root, 'rev-parse', '--short', 'HEAD').trim();
+    // not committed: not part of any commit's diff
+    writeFileSync(join(root, 'a.txt'), 'a\nmore\nnot committed\n');
+    const c = await gitCommitDiff(root, sha);
+    assert.equal(c.sha, sha);
+    assert.equal(c.subject, 'feat: more and a rename');
+    assert.equal(c.author, 'Dev');
+    assert.ok(!Number.isNaN(Date.parse(c.at)));
+    assert.match(c.diff, /^\+more$/m);
+    assert.match(c.diff, /^rename from b\.txt$/m);
+    assert.doesNotMatch(c.diff, /not committed/);
+    assert.doesNotMatch(c.diff, /^commit /m, 'the diff only, not the header');
+    const root0 = await gitCommitDiff(root, first);
+    assert.equal(root0.subject, 'init');
+    assert.match(root0.diff, /^\+\+\+ b\/a\.txt$/m);
+    assert.match(root0.diff, /^\+\+\+ b\/b\.txt$/m);
+  });
+
+  it('refused: not a commit id (an option, a range, a path), an id that is not here, a tree or a blob', async () => {
+    const root = repo();
+    for (const bad of ['--output=/tmp/x', 'HEAD~1..HEAD', 'a.txt', 'main', '']) await assert.rejects(() => gitCommitDiff(root, bad), /^Error: not a commit id$/, bad);
+    await assert.rejects(() => gitCommitDiff(root, 'deadbeef'), /^Error: no commit deadbeef here$/);
+    const tree = run(root, 'rev-parse', 'HEAD^{tree}').trim();
+    await assert.rejects(() => gitCommitDiff(root, tree), /no commit .* here/);
+  });
+
+  it('through the window\'s call (git.show): a commit of the panel\'s list', async () => {
+    const root = repo({ 'x.txt': 'x\n' });
+    writeFileSync(join(root, 'x.txt'), 'y\n');
+    run(root, 'commit', '-qam', 'fix: y');
+    const st = ok(await gitStatus(root));
+    const r = (await svc.call('git.show', { project: root, sha: st.commits[0].sha })) as { subject: string; diff: string };
+    assert.equal(r.subject, 'fix: y');
+    assert.match(r.diff, /^-x$/m);
+    assert.match(r.diff, /^\+y$/m);
+    await assert.rejects(() => svc.call('git.show', { project: root, sha: 'zz' }), /not a commit id/);
   });
 });
 

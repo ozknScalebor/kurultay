@@ -151,12 +151,14 @@ describe('a local review, every path', () => {
     const p = project({ 'a.js': 'export const a = 1;\n' });
     g(p, 'add', '.');
     g(p, 'commit', '-qm', 'one');
-    writeFileSync(join(p, 'a.js'), 'export const a = 2;\n');
-    script = (step) => (step === 0 ? comment('a.js', 1, 'a changed to 2') : { status: 400, error: 'the model does not take it' });
+    // a change of another size: one of the same size in the same moment as the commit can look unchanged to git (its
+    // "racily clean" case) – the review then had nothing to look at
+    writeFileSync(join(p, 'a.js'), 'export const a = 22;\n');
+    script = (step) => (step === 0 ? comment('a.js', 1, 'a changed to 22') : { status: 400, error: 'the model does not take it' });
     svc.call('local.start', { root: p }).catch(() => undefined);
     let r = await ended(p);
     assert.equal(r.status, 'done');
-    assert.equal(r.findings.length, 1);
+    assert.equal(r.findings.length, 1, JSON.stringify({ ...r, answers }).slice(0, 3000));
     assert.match(r.error ?? '', /^the reviewer did not finish \(.+\) – the findings so far are kept$/);
     script = () => ({ status: 400, error: 'the model does not take it' });
     svc.call('local.start', { root: p }).catch(() => undefined);

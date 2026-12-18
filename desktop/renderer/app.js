@@ -1305,9 +1305,9 @@ function sessionScreen(id, projectArg, opts = {}) {
   let picker;
   const logs = new Map();
   const titleEl = h('h1', {}, id ? '' : 'New session');
-  const menuBtn = id ? h('button', { class: 'iconbtn ghost', type: 'button', title: 'More', 'aria-label': 'Session actions', 'aria-haspopup': 'menu', onclick: (e) => sessionMenu(e.currentTarget) }, icon('dots')) : null;
   const projSelect = h('select', { 'aria-label': 'Project' });
-  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), menuBtn, h('span', { class: 'grow' }), id ? rightToggle() : null);
+  // nothing above the middle but the session's name: its actions are on the Session tab of the right bar
+  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'grow' }), id ? rightToggle() : null);
   const turns = h('div', { class: 'turns' });
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
@@ -1412,16 +1412,6 @@ function sessionScreen(id, projectArg, opts = {}) {
     document.addEventListener('mousedown', outside, true);
     document.addEventListener('keydown', esc, true);
     menu.querySelector('button')?.focus();
-  }
-
-  function sessionMenu(btn) {
-    const last = data?.turns.at(-1);
-    popMenu(btn, 'Session actions', [
-      last ? ['Full log of the last turn', () => logs.get(last.id)?.full()] : null,
-      ['View diff', () => showDiff()],
-      ['New session in this project', () => (location.hash = `#/new/${encodeURIComponent(data.project)}`)],
-      ['Delete session', () => removeSession(null, { id, title: data.title }), 'danger'],
-    ].filter(Boolean));
   }
 
   async function skillMenu(btn) {
@@ -1848,6 +1838,12 @@ function sessionScreen(id, projectArg, opts = {}) {
     await showDiff(focus, { diff, title: `Changes · ${data.name ?? ''}`.trim(), note: 'Against the last commit: what is staged and what is not, together; a new file as a whole.', files: true });
   }
 
+  /** One commit of the Git panel's list in the same window: the files it changed on the left, their diff on the right. */
+  async function gitCommitDiff(c) {
+    const r = await call('git.show', { project: data.project, sha: c.sha });
+    await showDiff(undefined, { diff: r.diff, title: r.subject || c.subject, note: `${r.sha} · ${r.author} · ${r.at ? new Date(r.at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : ''} – what this commit changed against the one before it.`, files: true });
+  }
+
   /** The branch's menu: Update project (pull) and New branch from it, then the branches – a click switches to one. */
   function branchMenu(anchor, st, busy) {
     document.querySelector('.gmenu')?.remove();
@@ -1926,7 +1922,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => showDiff() }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
-      last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null));
+      last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null,
+      // what was in the head's menu: a new session in the project, delete this one (an issue's conversation: its
+      // issue decides – Clean)
+      id && !opts.embed ? h('section', { class: 'sacts', role: 'group', 'aria-label': 'Session actions' },
+        h('button', { class: 'btn small', type: 'button', onclick: () => (location.hash = `#/new/${encodeURIComponent(data.project)}`) }, 'New session in this project'),
+        h('button', { class: 'btn small danger', type: 'button', onclick: (e) => removeSession(e.currentTarget, { id, title: data.title }) }, 'Delete session')) : null));
   }
 
   // ---------- the Git panel beside a session ----------
@@ -2080,7 +2081,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         G.error && !G.creds ? h('div', { class: 'gerr', role: 'alert' }, G.error) : null,
         G.note ? h('div', { class: 'muted', role: 'status', style: 'font-size:12px' }, G.note) : null,
         credBox),
-      h('section', {},
+      h('section', { class: 'gchanges' },
         h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'CHANGES', h('span', { class: 'tcount' }, ` · ${st.files.length}`)),
           h('span', { class: 'grow' }),
           st.files.some((f) => !f.staged || f.unstaged) && !busy ? h('button', { class: 'btn small', type: 'button', onclick: (e) => gitAct(e.currentTarget, 'git.stage', { paths: st.files.filter((f) => !f.conflict).map((f) => f.path), on: true }) }, 'Stage all') : null,
@@ -2090,7 +2091,8 @@ function sessionScreen(id, projectArg, opts = {}) {
             return h('button', { class: 'btn small danger', type: 'button', disabled: busy || !picked.length ? true : undefined, title: picked.length ? `Discard the changes of the ${plural(picked.length, 'checked file')} – asked first` : 'Check the files whose changes you want to discard', 'aria-label': picked.length ? `Discard ${plural(picked.length, 'checked file')}` : 'Discard the checked files', onclick: (e) => gitDiscardAsk(e.currentTarget, picked) }, 'Discard');
           })() : null,
           st.files.length ? h('button', { class: 'iconbtn ghost', type: 'button', title: 'The changes in a window: the files on the left, their diff on the right', 'aria-label': 'Open the changes in a window', onclick: () => act(null, () => gitAllDiff()) }, icon('maximize')) : null),
-        st.files.length ? h('div', { class: 'gfiles', role: 'group', 'aria-label': 'Changed files' }, st.files.map(fileRow)) : h('span', { class: 'dim' }, 'nothing to commit – the work tree is clean')),
+        // a box of its own height (the panel's room – not the number of files): more files than it holds scroll in it
+        h('div', { class: 'gfiles', role: 'group', 'aria-label': 'Changed files' }, st.files.length ? st.files.map(fileRow) : h('span', { class: 'dim gclean' }, 'nothing to commit – the work tree is clean'))),
       h('section', {},
         h('h2', { class: 'cap' }, 'COMMIT'), msg,
         h('div', { class: 'sbtns' },
@@ -2099,10 +2101,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'sbtns gpush' },
           h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: st.upstream ? `Push ${st.branch} to ${st.upstream}` : 'Push the branch to the server (its upstream from then on)', onclick: (e) => gitAct(e.currentTarget, 'git.push') }, st.ahead ? `Push ${st.ahead}` : 'Push'),
           h('button', { class: 'btn small danger', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: 'Replace the server\'s branch with this one (git push --force-with-lease) – only when it is as last fetched', onclick: (e) => forcePush(e.currentTarget, st) }, 'Force push'))),
-      h('section', {},
-        h('h2', { class: 'cap' }, 'RECENT COMMITS'),
-        st.commits.length ? st.commits.map((c) => h('div', { class: 'gcommit', title: `${c.author} · ${c.at}` }, h('span', { class: 'sha' }, c.sha), h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim', style: 'font-size:12px' }, relTime(c.at)))) : h('span', { class: 'dim' }, 'none yet'),
-        h('div', { class: 'srow' }, h('span'), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh'))));
+      h('section', { class: 'gcommits' },
+        h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'RECENT COMMITS'), h('span', { class: 'grow' }), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh')),
+        // its name only (the id in its tooltip): a click shows what it changed, as a changed file does
+        st.commits.length ? h('div', { class: 'gclist', role: 'list', 'aria-label': 'Recent commits' }, st.commits.map((c) => h('button', { class: 'gcommit', type: 'button', role: 'listitem', 'data-sha': c.sha, title: `${c.sha} · ${c.author} · ${c.at}\nShow what this commit changed`, onclick: () => act(null, () => gitCommitDiff(c)) }, h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim when' }, relTime(c.at))))) : h('span', { class: 'dim' }, 'none yet')));
   }
 
   /** The steps of the plan of the last turn in the Session card. */
@@ -2803,12 +2805,15 @@ function reviewScreen(id) {
   const title = h('h1', {}, '');
   const sub = h('span', { class: 'rvsub' });
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
-  const actions = h('span', { class: 'rvacts' });
+  // nothing above the middle but what the merge request is: its buttons are in the right bar (Stop of a review that
+  // runs: in its progress, in the middle – as in a session)
+  const actions = h('div', { class: 'iacts', role: 'group', 'aria-label': 'The review' });
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ id });
+  const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, h('div', { class: 'scard' }, h('section', {}, h('h2', { class: 'cap' }, 'REVIEW'), actions)));
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, actions),
-    body, notes.el);
+    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, rightToggle()),
+    h('div', { class: 'issuebody' }, h('div', { class: 'issuemid rvmid' }, body, notes.el), rightBar(aside)));
   let data;
   let editing = null;
   let loading = false;
@@ -2829,23 +2834,26 @@ function reviewScreen(id) {
     pill.lastChild.textContent = g[0];
     const queued = (S.queue?.items ?? []).find((i) => i.review === id);
     const testing = testingNow();
+    // drawn again only when what they show changed (a select drawn anew closes under the pointer)
+    const sig = JSON.stringify([mr.webUrl, running, queued?.position, testing, review?.status, data.group]);
+    if (actions.dataset.sig === sig) return;
+    actions.dataset.sig = sig;
     set(actions,
-      mr.webUrl ? h('button', { class: 'btn small', onclick: () => api.openExternal(mr.webUrl) }, `Open in ${gitName()}`) : null,
-      running
-        ? h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('reviews.stop', { id })) }, 'Stop')
-        : [
-            queued
-              ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
-              : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue'),
-            queued ? null : agentPicker('review', pick),
-            queued ? null : modelPicker(pick),
-            h('button', { class: 'btn small primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review'),
-          ]);
+      running ? h('span', { class: 'muted', style: 'font-size:12px' }, 'Reviewing – Stop is in its progress.') : [
+        queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick)),
+        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick)),
+        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, () => call('reviews.start', { id, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
+        h('div', { class: 'iarow' }, queued
+          ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
+          : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue')),
+      ],
+      mr.webUrl ? h('div', { class: 'iarow' }, h('button', { class: 'btn small', onclick: () => api.openExternal(mr.webUrl) }, `Open in ${gitName()}`)) : null);
   }
 
   function progress(review) {
     return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
-      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(review.phase ?? 'working')), review.steps ? h('small', {}, ` · ${plural(review.steps, 'step')}`) : null, review.findings.length ? h('small', {}, ` · ${plural(review.findings.length, 'finding')} so far`) : null),
+      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(review.phase ?? 'working')), review.steps ? h('small', {}, ` · ${plural(review.steps, 'step')}`) : null, review.findings.length ? h('small', {}, ` · ${plural(review.findings.length, 'finding')} so far`) : null,
+        h('span', { class: 'grow' }), h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('reviews.stop', { id })) }, 'Stop')),
       review.activity?.length ? h('div', { class: 'rvact mono' }, review.activity.map((a) => h('div', {}, a))) : null);
   }
 
@@ -2957,7 +2965,7 @@ function reviewScreen(id) {
     const showDraft = r && (data.running || r.status !== 'published' || r.findings.some((f) => f.state !== 'published'));
     set(body,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
-      data.running && r ? progress(r) : null,
+      data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r)) : null,
       conversation(),
@@ -3044,11 +3052,12 @@ function localReviewScreen(root) {
   const title = h('h1', {}, root.split(/[\\/]/).pop());
   const sub = h('span', { class: 'rvsub' });
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
-  const actions = h('span', { class: 'rvacts' });
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ root });
+  // nothing above the middle but what is reviewed: Review (with its agent and model) is in the scope card, Stop in the
+  // progress
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, actions),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill),
     body, notes.el);
   let data;
   let loading = false;
@@ -3070,7 +3079,7 @@ function localReviewScreen(root) {
     const g = running ? ['Reviewing', 's-running'] : !rv ? ['Not reviewed', 's-waiting'] : rv.status === 'failed' ? ['Failed', 's-failed'] : rv.status === 'stopped' ? ['Stopped', 's-stopped'] : rv.findings.some((f) => f.state === 'open') ? ['Findings open', 's-paused'] : ['Reviewed', 's-done'];
     pill.className = `pill ${g[1]}`;
     pill.lastChild.textContent = g[0];
-    set(actions, running ? h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('local.stop', { root })) }, 'Stop') : null);
+
   }
 
   function scopeCard() {
@@ -3107,7 +3116,8 @@ function localReviewScreen(root) {
 
   function progress(rv) {
     return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
-      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(rv.phase ?? 'working')), rv.steps ? h('small', {}, ` · ${plural(rv.steps, 'step')}`) : null, rv.findings.length ? h('small', {}, ` · ${plural(rv.findings.length, 'finding')} so far`) : null),
+      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(rv.phase ?? 'working')), rv.steps ? h('small', {}, ` · ${plural(rv.steps, 'step')}`) : null, rv.findings.length ? h('small', {}, ` · ${plural(rv.findings.length, 'finding')} so far`) : null,
+        h('span', { class: 'grow' }), h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('local.stop', { root })) }, 'Stop')),
       rv.activity?.length ? h('div', { class: 'rvact mono' }, rv.activity.map((a) => h('div', {}, a))) : null);
   }
 
@@ -3173,7 +3183,7 @@ function localReviewScreen(root) {
     if (!data) return;
     header();
     const rv = data.review;
-    set(body, scopeCard(), rv && data.project.running ? progress(rv) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
+    set(body, scopeCard(), data.project.running ? progress(rv ?? { phase: 'starting', findings: [] }) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
   }
 
   // what the screen shows now, as it came: a refresh that brings nothing new leaves it as it is – a button is not
@@ -3409,9 +3419,12 @@ function issueScreen(key) {
   // the agent picked for the next run of this issue (none: the one of the settings)
   const pick = {};
   const title = h('h1', {}, '');
-  const actions = h('span', { style: 'display:contents' });
-  // Create merge request (Manual): kept as one node while it shows the same – drawn anew under the pointer, a button
-  // loses the click
+  // nothing above the middle but the issue's name: its buttons are in the right bar – what is about the work in git
+  // (where it is, its merge request, Create merge request, Clean) on the Git tab, the rest (Run and its agent, the
+  // queue, Open in Jira) on the Session tab. Each is kept as one node while it shows the same: drawn anew under the
+  // pointer, a button loses the click
+  const actions = h('div', { class: 'iacts', 'data-issue-part': 'actions', role: 'group', 'aria-label': 'The issue' });
+  const work = h('div', { class: 'iacts', 'data-issue-part': 'work', role: 'group', 'aria-label': 'The work in git' });
   let finishNode = null;
   const logcol = h('section', { class: 'logcol', 'aria-label': 'Work log' });
   // a goal on top of the description: the running agent reads it at its next step
@@ -3440,7 +3453,7 @@ function issueScreen(key) {
   const body = h('div', { class: 'issueconv' }, logcol);
   const middle = h('div', { class: 'issuemid' }, body, goalBox);
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), actions, rightToggle()),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), h('span', { class: 'grow' }), rightToggle()),
     h('div', { class: 'issuebody' }, middle, rightBar(aside)));
   /**
    * The conversation of the work in the middle, as in a project session (made once per conversation, and
@@ -3498,14 +3511,20 @@ function issueScreen(key) {
     // manual, while it is worked on with you: what was done goes on as a merge request
     const finish = d.manual ? h('button', { class: 'btn primary', 'data-finish': '', style: 'width:100%;justify-content:center', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
     // where the work is: open it (an IDE opens it from there), its path, a command window in it
-    const where = d.folder ? h('span', { class: 'btngroup', 'data-folder': d.folder.path },
+    const where = d.folder ? h('div', { class: 'iwhere' }, h('span', { class: 'mono iwpath', title: d.folder.path }, h('bdi', {}, d.folder.path)), h('span', { class: 'btngroup', 'data-folder': d.folder.path },
       h('button', { class: 'btn small', title: `${d.folder.kind === 'project' ? 'Your folder – the work is done in it (In project)' : 'The work tree of this issue – a full copy of the project: open it in your IDE to build and try the work while it is done'}\n${d.folder.path}`, onclick: (e) => act(e.currentTarget, async () => { const r = await api.openFolder(d.folder.path); if (!r.ok) throw new Error(r.error); }) }, d.folder.kind === 'project' ? 'Folder' : 'Work tree'),
       h('button', { class: 'btn small icon', title: 'Copy its path', 'aria-label': 'Copy the path of the work', onclick: (e) => act(e.currentTarget, async () => { await api.copy(d.folder.path); toast(`Copied: ${d.folder.path}`); }) }, icon('copy')),
-      h('button', { class: 'btn small icon', title: 'A command window in it', 'aria-label': 'A command window in the work', onclick: (e) => act(e.currentTarget, async () => { const r = await api.openTerminal(d.folder.path); toast(r.ok ? `A command window opened in ${r.cwd}.` : `No command window: ${r.error}`, !r.ok); }) }, icon('terminal'))) : null;
-    // the head: the issue in Jira, where the work is (open, copy its path, a command window), its merge request – the
-    // mode is on the Session tab, Create merge request on the Git tab
+      h('button', { class: 'btn small icon', title: 'A command window in it', 'aria-label': 'A command window in the work', onclick: (e) => act(e.currentTarget, async () => { const r = await api.openTerminal(d.folder.path); toast(r.ok ? `A command window opened in ${r.cwd}.` : `No command window: ${r.error}`, !r.ok); }) }, icon('terminal')))) : null;
     if (!sameActions) {
-      set(actions, h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira'), where, d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null, clean, d.row.state === 'running' || d.row.state === 'yours' ? null : queueToggle(d.row, refresh), ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null, jiraAction(d.row, refresh, () => pick.value));
+      // Session tab: Run (Stop, Pause …) with its agent, the queue, the issue in Jira
+      const running = d.row.state === 'running' || d.row.state === 'yours';
+      const picker = ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null;
+      set(actions,
+        h('div', { class: 'iarow' }, jiraAction(d.row, refresh, () => pick.value), picker),
+        h('div', { class: 'iarow' }, running ? null : queueToggle(d.row, refresh), h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira')));
+      // Git tab: where the work is (open it, its path, a command window), its merge request, Clean
+      const mrBtn = d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null;
+      set(work, where, mrBtn || clean ? h('div', { class: 'iarow' }, mrBtn, clean) : null);
       finishNode = finish;
     }
     if (d.session) showConversation(d.session, d.mode === 'manual');
@@ -3526,18 +3545,27 @@ function issueScreen(key) {
     // the mode of the work (Auto or Manual), on top of the Session tab
     const modeRow = d.mode ? h('div', { class: 'srow', 'data-issue-part': 'mode' }, h('span', {}, 'Mode'), h('span', { class: 'chip', 'data-mode-chip': d.mode, title: MODE_TIP[d.mode] }, d.mode === 'manual' ? 'Manual' : 'Auto')) : null;
     const issueParts = () => [
+      h('section', {}, actions),
+      // before the work has its conversation there is no Git tab: where the work is, here
+      inConv || !work.childElementCount ? null : h('section', {}, h('h2', { class: 'cap' }, 'WORK'), work),
       modeRow,
+      // why the last run failed (its fetch, work tree, commit, push or merge request): said here
+      d.row.state === 'failed' ? h('div', { class: 'banner fail', 'data-issue-failed': '' }, h('span', {}, `Failed: ${d.row.detail}`)) : null,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
       // with a conversation, its own card shows the plan (once, below)
       inConv ? null : todoSection(d.todos, d.todoOwner),
       h('section', { 'data-issue-part': 'details' }, h('h2', { class: 'cap' }, 'DETAILS'), d.details.map((x) => h('div', { class: 'kv' }, h('span', {}, x.k), h('span', {}, x.v)))),
+      // Kurultay's own steps (fetch, work tree, commit, push, merge request) are not shown on the screen – their whole
+      // log opens from here
+      own?.stages.length ? h('div', { class: 'srow', 'data-issue-part': 'kurultay-log' }, h('span', {}, "Kurultay's log"), h('button', { class: 'linkbtn', type: 'button', title: 'Its own steps around the agent\'s work: fetch, work tree, commit, push, merge request', onclick: () => git.full() }, 'Open')) : null,
     ];
-    // the Git tab: Create merge request (Manual) and Kurultay's own steps (fetch, work tree, commit, push, merge request)
+    // the Git tab: Create merge request (Manual), where the work is, its merge request, Clean – then the repository
+    // (Kurultay's own steps – fetch, work tree, commit, push – are not shown: their failures say themselves)
     const gitParts = () => [
       finishNode ? h('section', { 'data-issue-part': 'finish' }, finishNode) : null,
-      own?.stages.length ? h('section', { 'data-issue-part': 'steps' }, h('h2', { class: 'cap' }, "KURULTAY'S STEPS"), git.el) : null,
+      work.childElementCount ? h('section', {}, work) : null,
     ];
     if (inConv) {
       if (aside.firstChild !== conv.v.aside) set(aside, conv.v.aside);

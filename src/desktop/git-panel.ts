@@ -364,6 +364,20 @@ export async function afterCommit(root: string, sha: string): Promise<{ text: st
   return { text: `Committed ${sha} on ${branch}: ${onServer} – push to share ${ahead === 1 && st.upstream && !st.gone ? 'it' : 'them'} (Push runs ${push}).`, ahead, push };
 }
 
+/**
+ * One commit of the Git panel's list as a diff (what it changed against its parent; the first commit: everything it
+ * added). Only a commit of the repository's history is read: a hex id that git resolves to a commit.
+ */
+export async function gitCommitDiff(root: string, sha: string, max = 400_000): Promise<{ diff: string; sha: string; subject: string; author: string; at: string }> {
+  if (!/^[0-9a-f]{4,64}$/i.test(sha)) throw new Error('not a commit id');
+  const id = await git(root, ['rev-parse', '--verify', '-q', `${sha}^{commit}`]);
+  if (id.code) throw new Error(`no commit ${sha} here`);
+  const full = id.stdout.trim();
+  const head = (await must(root, ['show', '-s', '--format=%h%x1f%s%x1f%an%x1f%aI', full], 'git show')).trim().split('\x1f');
+  const diff = await must(root, ['show', '--no-color', '--no-ext-diff', '-M', '--format=', full], 'git show');
+  return { diff: diff.length > max ? `${diff.slice(0, max)}\n… (cut: ${diff.length - max} more characters)` : diff, sha: head[0] ?? full.slice(0, 7), subject: head[1] ?? '', author: head[2] ?? '', at: head[3] ?? '' };
+}
+
 /** What is staged, as a diff for the model that writes the commit message (cut to `max` characters). */
 export async function stagedDiff(root: string, max = 24_000): Promise<{ diff: string; files: string[] }> {
   const empty = (await git(root, ['rev-parse', '--verify', '-q', 'HEAD'])).code !== 0;

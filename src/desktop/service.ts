@@ -47,7 +47,7 @@ import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
-import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
+import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -734,6 +734,9 @@ export class DesktopService extends EventEmitter {
       case 'git.diff':
         // no path: every changed file (the Changes window)
         return gitFileDiff(this.gitRoot(s('project')), typeof p.path === 'string' && p.path ? p.path : undefined);
+      case 'git.show':
+        // one commit of the panel's list: what it changed
+        return gitCommitDiff(this.gitRoot(s('project')), s('sha'));
       case 'git.stage':
         return this.gitDo(s('project'), (root) => gitStage(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : [], p.on !== false));
       case 'git.discard':

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Nothing above the middle but the name.** A session's, a Jira issue's and a review's buttons are in the right bar: an issue's Run (and its agent), queue and *Open in Jira* on the Session tab; where the work is (Work tree / Folder, its path, copy, command window), *Open merge request*, *Clean* and *Create merge request* on the Git tab. A session's menu became *New session in this project* / *Delete session* on its Session tab. A review's agent, model, Review, Add to queue and Open in GitLab are in a bar of its own; Stop is in a running review's progress.
+- **Kurultay's own steps (Prepare / Deliver) are off the Git tab.** Their whole log opens from *Kurultay's log* on the Session tab; a run that failed says why on top of that tab.
+- **The Git tab reaches the foot of the bar.** The changed files are in a tall box of fixed height that scrolls when there are more files than it holds.
+- **Recent commits open their diff.** Listed by name only (the id in the tooltip); a click shows what the commit changed, in the same window as the changed files.
+
 ## v0.5.23
 
 - **A start always opens the app.** An app left running without its window (as the close of v0.5.21 could leave it) made every new start show "A JavaScript error occurred in the main process – Object has been destroyed" and open nothing. A second start now ends such an app and starts it again; with a window, it comes to the front as before. However its way out goes, the app ends within 90 s.

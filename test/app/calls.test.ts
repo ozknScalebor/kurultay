@@ -54,6 +54,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['sessions.diffComments.clear', /^which session\?$/, /^no such session: nope$/],
   ['git.status', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.diff', /^which project\?$/, /^the folder \/nope does not exist$/],
+  ['git.show', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.stage', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.discard', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.commit', /^which project\?$/, /^the folder \/nope does not exist$/],
