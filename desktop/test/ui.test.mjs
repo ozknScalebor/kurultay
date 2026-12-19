@@ -2132,7 +2132,9 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(await runDlg.locator('[data-mode="auto"]').getAttribute('aria-pressed'), 'true');
   await runDlg.locator('[data-run]').click();
   await runDlg.waitFor({ state: 'detached' });
-  await w.getByRole('link', { name: '← Jira' }).waitFor();
+  await w.locator('.issuehead h1').waitFor();
+  // the list is in the sidebar beside it: no link back to it in the head
+  assert.equal(await w.locator('.issuehead a').count(), 0, 'no "← Jira"');
   await issueIn('ABC-7', ['mr']);
   // the head: no state, no mode – the mode is on the Session tab
   assert.equal(await w.locator('.issuehead .pill').count(), 0);
@@ -2210,7 +2212,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   const jiraPick = w.getByLabel('Agent for this issue', { exact: true });
   await jiraPick.locator('option').nth(1).waitFor({ state: 'attached' });
   assert.equal(await jiraPick.inputValue(), 'opencode');
-  await w.getByRole('link', { name: '← Jira' }).click();
+  await go('#/jira');
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByText('Merge request').waitFor();
   await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
   assert.equal(await w.locator('.side .item', { hasText: 'ABC-9' }).locator('.smark.waiting').count(), 1);
@@ -2256,7 +2258,9 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   const dlg9 = w.getByRole('dialog', { name: 'Run ABC-9' });
   await dlg9.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
   await dlg9.locator('[data-run]').click();
-  await w.getByRole('link', { name: '← Jira' }).click();
+  // Run opens the issue's screen: back to the list once it is there (the list is in the sidebar too)
+  await w.waitForFunction(() => location.hash === '#/jira/ABC-9');
+  await go('#/jira');
   await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
   // while it runs: an orange mark, and its model is kept for it – no session may choose it
   assert.equal(await row9.locator('.smark.running').count(), 1);

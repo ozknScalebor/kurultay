@@ -3748,7 +3748,7 @@ function issueScreen(key) {
   const body = h('div', { class: 'issueconv' }, logcol);
   const middle = h('div', { class: 'issuemid' }, body, goalBox);
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), h('span', { class: 'grow' })),
+    h('header', { class: 'issuehead' }, h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), h('span', { class: 'grow' })),
     h('div', { class: 'issuebody' }, middle, rightBar(aside)));
   /**
    * The conversation of the work in the middle, as in a project session (made once per conversation, and

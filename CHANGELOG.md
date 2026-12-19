@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A Jira issue's head has no *← Jira* any more: the list is in the sidebar beside it.
+
 ## v0.5.30
 
 - **A message written while the agent works is shown at once**: under the running turn, dimmed, with *Waiting* under it – each message as written. When the turn ends they are the next turn, and the agent's work goes on under them. Stop sends none of them: they come back into the box. A message written while a Manual issue's work tree is made ready again waits the same way (a second one went to a turn of its own before the work tree was ready).
