@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { GitLabConfig, JiraConfig, KurultayConfig } from '../config.js';
-import { AzureDevOps, AzureError, azureRepoOf, type AzureRepoRef } from '../integrations/azure.js';
+import { AzureDevOps, AzureError, azureRepoOf, CONNECTION_DATA, type AzureRepoRef } from '../integrations/azure.js';
 import { GitRepo, projectOf } from '../integrations/gitlab.js';
 import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
@@ -241,7 +241,7 @@ export async function testAzure(azure: GitLabConfig | undefined, opts: { fetch?:
   let version: string | undefined;
   const t0 = Date.now();
   try {
-    const r = await api.request('/_apis/connectionData');
+    const r = await api.request(CONNECTION_DATA);
     const c = (await r.json()) as { deploymentType?: string; authenticatedUser?: { providerDisplayName?: string; properties?: { Account?: { $value?: string } } } };
     version = c.deploymentType === 'hosted' ? 'Azure DevOps Services' : 'Azure DevOps Server';
     rows.push(row('ok', 'Azure DevOps answers', `${version} · ${collection} · ${Date.now() - t0} ms`));
@@ -249,7 +249,9 @@ export async function testAzure(azure: GitLabConfig | undefined, opts: { fetch?:
     rows.push(who ? row('ok', 'Token', `taken – ${who}`) : row('fail', 'Token', 'the server answered as nobody signed in – check the token'));
   } catch (e) {
     rows.push(row('fail', 'Azure DevOps answers', e instanceof AzureError ? e.message : why(e, timeout)));
-    return { at, rows, version };
+    // not reached, or the token not taken: nothing else can be read – another answer: the rest is looked at all the same
+    if (!(e instanceof AzureError) || e.status === 401) return { at, rows, version };
+    rows.push(row('warn', 'Token', 'whose it is could not be read – the rows below say what it can do'));
   }
   try {
     const open = await api.open();

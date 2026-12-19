@@ -228,6 +228,8 @@ const ICON = {
   // a merge request: a branch that joins another
   review: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg>',
   skills: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>',
+  // a bug (Lucide, ISC): the bug report button beside Settings
+  bug: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>',
   settings: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
   pencil: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>',
   up: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>',
@@ -356,15 +358,17 @@ const STATE = {
   waiting: ['Waiting', 's-waiting'],
   paused: ['Paused', 's-paused'],
   mr: ['Merge request', 's-mr'],
+  // its merge request was merged (its work tree went, or says why it stayed)
+  merged: ['Merged', 's-mr'],
   failed: ['Failed', 's-failed'],
   nochange: ['No change', 's-nochange'],
 };
-const DOT = { assigned: 'var(--dim)', running: 'var(--cyan)', yours: 'var(--orange)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
+const DOT = { assigned: 'var(--dim)', running: 'var(--cyan)', yours: 'var(--orange)', waiting: 'var(--text2)', paused: 'var(--yellow)', mr: 'var(--green)', merged: 'var(--green)', failed: 'var(--red)', nochange: 'var(--dim)' };
 
 /** One look at the state of a piece of work: green done, orange running, red failed, hollow waiting. */
 const MARKS = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
 const MARK_WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting' };
-const jiraMark = (state) => ({ assigned: 'waiting', running: 'running', yours: 'waiting', waiting: 'waiting', paused: 'waiting', mr: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
+const jiraMark = (state) => ({ assigned: 'waiting', running: 'running', yours: 'waiting', waiting: 'waiting', paused: 'waiting', mr: 'done', merged: 'done', nochange: 'done', failed: 'failed' })[state] ?? 'waiting';
 const sessionMark = (x) => (x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting');
 const mark = (m, what) => h('span', { class: `smark ${MARKS[m]}`, role: 'img', 'aria-label': MARK_WORD[m], title: `${what}: ${MARK_WORD[m]}` });
 const usageColor = (pct) => (pct >= 90 ? 'var(--red)' : pct >= 60 ? 'var(--orange)' : 'var(--green)');
@@ -551,7 +555,7 @@ function workRows(r) {
     // assigned to you but not handed over: waiting for you to hand it over
     const group = i.state === 'running' || i.state === 'yours' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' || i.state === 'assigned' ? 'waiting' : 'done';
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
   // merge requests: in the queue, or being reviewed now
   const running = (S.reviews?.items ?? []).filter((m) => m.running);
@@ -752,7 +756,75 @@ function sideStrip() {
     h('button', { class: 'iconbtn ghost', type: 'button', title: 'New session', 'aria-label': 'New session', onclick: () => (location.hash = '#/new') }, icon('plus')),
     working ? h('span', { class: 'smark running', role: 'img', 'aria-label': `${working} in work`, title: `${working} in work` }) : null,
     h('span', { class: 'grow' }),
+    bugButton(),
     h('a', { class: 'ri', href: '#/settings', title: 'Settings', 'aria-label': 'Settings' }, icon('settings')));
+}
+
+/** Report a bug: beside Settings */
+const bugButton = () => h('button', { class: 'ri', type: 'button', 'data-bug-report': '', title: 'Report a bug – it goes to the bug page in Confluence', 'aria-label': 'Report a bug', onclick: () => void bugDialog() }, icon('bug'));
+
+/** what was written in the bug window and not sent (closed, or sending failed): there when it opens again */
+const bugDraft = { title: '', text: '' };
+
+/**
+ * The bug window: a title and a description; Send writes them – with Kurultay's version, the system and the date – as
+ * a row of the bug page in Confluence. It stays open with the reason when that fails (nothing written is lost).
+ */
+async function bugDialog() {
+  if (document.querySelector('.modal[data-bug]')) return;
+  const where = await call('bugs.where').catch((e) => ({ title: 'Kurultay – Bug reports', error: e.message }));
+  const title = h('input', { class: 'inp', 'aria-label': 'Bug title', maxlength: '200', placeholder: 'What goes wrong, in a line', value: bugDraft.title });
+  const text = h('textarea', { class: 'inp area', rows: '7', 'aria-label': 'Bug description', placeholder: 'What you did, what happened, what you expected …' });
+  text.value = bugDraft.text;
+  const err = h('div', { class: 'banner fail', role: 'alert', style: 'display:none;margin:0' });
+  const prev = document.activeElement;
+  const close = () => {
+    back.remove();
+    document.removeEventListener('keydown', key, true);
+    prev?.focus?.();
+  };
+  const key = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  };
+  const keep = () => {
+    bugDraft.title = title.value;
+    bugDraft.text = text.value;
+    send.disabled = !title.value.trim() || !!where.error;
+  };
+  const send = h('button', { class: 'btn primary', type: 'button', 'data-bug-send': '', onclick: () => act(send, async () => {
+    err.style.display = 'none';
+    try {
+      const r = await call('bugs.report', { title: title.value, description: text.value });
+      bugDraft.title = '';
+      bugDraft.text = '';
+      // sent: said, with the page to open
+      const done = h('button', { class: 'btn primary', type: 'button', onclick: close }, 'Close');
+      set(back.querySelector('.askbody'), h('p', { style: 'margin:0', 'data-bug-sent': String(r.n) }, `Bug ${r.n} is on the page "${r.page}". Thank you.`));
+      set(back.querySelector('footer'), h('button', { class: 'btn', type: 'button', onclick: () => api.openExternal(r.url) }, 'Open the page'), done);
+      done.focus();
+    } catch (e) {
+      set(err, e.message);
+      err.style.display = '';
+    }
+  }) }, 'Send');
+  title.addEventListener('input', keep);
+  text.addEventListener('input', keep);
+  const cancel = h('button', { class: 'btn', type: 'button', onclick: close }, 'Cancel');
+  const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
+    h('div', { class: 'modal ask', 'data-bug': '', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Report a bug' },
+      h('header', {}, h('b', {}, 'Report a bug')),
+      h('div', { class: 'askbody', style: 'display:flex;flex-direction:column;gap:10px' },
+        h('p', { class: 'muted', style: 'margin:0', 'data-bug-where': '' }, where.error ? where.error : `It goes as a row of the page "${where.title}" in Confluence, with Kurultay's version, the system and the date.`),
+        title, text, err),
+      h('footer', {}, cancel, send)));
+  document.body.append(back);
+  document.addEventListener('keydown', key, true);
+  if (where.error) back.querySelector('[data-bug-where]').style.color = 'var(--red)';
+  keep();
+  title.focus();
 }
 
 function renderSide() {
@@ -872,6 +944,7 @@ function renderSide() {
       // Settings, then Jira and GitLab each with their own mark: a failing GitLab test does not paint Jira red
       h('div', { class: 'foot' },
         h('a', { class: `ri${p === 'settings' ? ' on' : ''}`, href: '#/settings', title: 'Settings', 'aria-label': 'Settings', 'aria-current': p === 'settings' ? 'page' : undefined }, icon('settings')),
+        bugButton(),
         h('span', { class: 'grow' }),
         ...[['jira', status.jira, status.jiraOk], [status.gitKind === 'azure' ? 'azure' : 'gitlab', status.git, status.gitOk]].map(([k, name, ok]) => serviceMark(k, name, ok))),
     )),
@@ -2417,16 +2490,17 @@ function modelPicker(state) {
 function jiraAction(row, after, agentOf) {
   // Manual with its conversation: it goes on by writing in it – no Stop, Pause, Resume or Retry of its own (its
   // merge request can still be opened); Auto keeps them all
-  if (row.mode === 'manual' && row.conv && row.state !== 'mr') return null;
+  const atMr = row.state === 'mr' || row.state === 'merged';
+  if (row.mode === 'manual' && row.conv && !atMr) return null;
   // Manual (running with you, or your turn) before it has a conversation: Stop; Auto: Pause
   const manual = row.mode === 'manual' && (row.state === 'running' || row.state === 'yours');
-  const label = manual ? 'Stop' : { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
+  const label = manual ? 'Stop' : { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', merged: 'Open MR', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
   return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' || manual ? ' danger' : ''}`, ...(manual ? { title: 'Stop working on it with the agent now – Run goes on in the same conversation later' } : {}), onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
       if (row.state === 'running' || manual) await call('jira.stop', { key: row.key });
-      else if (row.state === 'mr') await api.openExternal(row.mr);
+      else if (atMr) await api.openExternal(row.mr);
       // Run asks where the work is done and how (Run's window)
       else if (!(await runDialog(row, agentOf?.()))) return;
       await after?.();
@@ -3316,7 +3390,7 @@ function jiraScreen() {
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), refreshBtn, queueAll, runAll),
     tabs, body, note));
-  const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Failed', ['failed', 'nochange']]];
+  const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Merged', ['merged']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
     last = j;
@@ -3346,7 +3420,7 @@ function jiraScreen() {
           h('span', { class: 'ell', title: r.repo ?? r.project }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0]), r.comments ? h('span', { class: 'badge', 'data-comments': String(r.comments), style: 'margin-left:6px', title: `${plural(r.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(r.comments)) : null),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
-          h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
+          h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' && r.state !== 'merged' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
         )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
@@ -3606,7 +3680,7 @@ function issueScreen(key) {
         h('div', { class: 'iarow' }, jiraAction(d.row, refresh, () => pick.value), picker),
         h('div', { class: 'iarow' }, running ? null : queueToggle(d.row, refresh), h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira')));
       // Git tab: where the work is (open it, its path, a command window), its merge request, Clean
-      const mrBtn = d.row.mr && d.row.state !== 'mr' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null;
+      const mrBtn = d.row.mr && d.row.state !== 'mr' && d.row.state !== 'merged' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null;
       set(work, where, mrBtn || clean ? h('div', { class: 'iarow' }, mrBtn, clean) : null);
       finishNode = finish;
     }

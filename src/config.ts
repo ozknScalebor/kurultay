@@ -360,6 +360,11 @@ export interface GitLabConfig {
    * answered and, when a commit addressed it, resolved
    */
   followMrComments?: boolean;
+  /**
+   * when the merge request of an issue's work is merged, its work tree goes by itself (needs the token; default true):
+   * only when everything in it is in what was merged – else it is kept, and says why
+   */
+  cleanMerged?: boolean;
 }
 
 export interface ReviewConfig {
@@ -881,7 +886,7 @@ export function activeGit(config: Pick<KurultayConfig, 'gitlab' | 'azure'>): { k
 }
 
 /** the settings of the git work itself – not of a server – shared by GitLab and Azure DevOps */
-const GIT_WORK_KEYS = ['followPipeline', 'pipelineFixRounds', 'pipelineWaitMinutes', 'followMrComments', 'workDir', 'branchPrefix'] as const;
+const GIT_WORK_KEYS = ['followPipeline', 'pipelineFixRounds', 'pipelineWaitMinutes', 'followMrComments', 'cleanMerged', 'workDir', 'branchPrefix'] as const;
 
 const gitConfigured = (g?: GitLabConfig) => !!(g?.url?.trim() || g?.repo?.trim() || g?.token);
 

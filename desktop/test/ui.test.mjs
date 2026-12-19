@@ -169,6 +169,8 @@ async function fakeServers() {
     { key: 'ABC-7', fields: { summary: 'Implement clamp', description: `Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:${pathToFileURL(bare).href},target_branch:main}\n{code:javascript}\nclamp(5, 0, 10) === 5\n{code}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
     { key: 'ABC-9', fields: { summary: 'Second issue', description: `Something else @kurultay{repo:${pathToFileURL(bare).href}}`, status: { name: 'To Do' }, updated: '2026-11-29', project: { key: 'ABC' }, comment: { comments: [] } } },
   ];
+  /** Confluence's pages (bug reports): the download page is 1 */
+  const confl = { pages: new Map([['1', { id: '1', title: 'Kurultay downloads', version: 1, body: '<p>Download</p>' }]]), refuse: false };
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const c of req) raw += c;
@@ -193,6 +195,30 @@ async function fakeServers() {
       if (url.endsWith('/Kurultay.exe')) return void res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(update.exe);
     }
     if (url === '/login.action') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Log in</html>');
+    // Confluence's REST API (bug reports): the download page (1, space KUR) and the pages made under it
+    if (url.startsWith('/rest/api/content') || url.startsWith('/rest/api/user/current')) {
+      if (req.headers.authorization !== 'Bearer conf-token') return json(401, { message: 'not signed in' });
+      const view = (pg, body) => ({ id: pg.id, title: pg.title, space: { key: 'KUR' }, version: { number: pg.version }, ...(body ? { body: { storage: { value: pg.body } } } : {}), _links: { webui: `/pages/viewpage.action?pageId=${pg.id}` } });
+      const u = new URL(url, 'http://x');
+      const withBody = (u.searchParams.get('expand') ?? '').includes('body.storage');
+      if (u.pathname === '/rest/api/user/current') return json(200, { displayName: 'Test User' });
+      const one = /^\/rest\/api\/content\/(\d+)$/.exec(u.pathname);
+      if (one && req.method === 'GET') return confl.pages.has(one[1]) ? json(200, view(confl.pages.get(one[1]), withBody)) : json(404, { message: 'No content found' });
+      if (u.pathname === '/rest/api/content' && req.method === 'GET') return json(200, { results: [...confl.pages.values()].filter((pg) => pg.title === u.searchParams.get('title')).map((pg) => view(pg, withBody)) });
+      const b = raw ? JSON.parse(raw) : {};
+      if (u.pathname === '/rest/api/content' && req.method === 'POST') {
+        const pg = { id: String(500 + confl.pages.size), title: b.title, parent: b.ancestors[0].id, version: 1, body: b.body.storage.value };
+        confl.pages.set(pg.id, pg);
+        return json(200, view(pg, false));
+      }
+      if (one && req.method === 'PUT') {
+        if (confl.refuse) return json(403, { message: 'Not permitted' });
+        const pg = confl.pages.get(one[1]);
+        pg.version = b.version.number;
+        pg.body = b.body.storage.value;
+        return json(200, view(pg, false));
+      }
+    }
     // the merge requests of the review
     const person = (u) => ({ username: u, name: { oz: 'Test User', ayse: 'Ayşe', ali: 'Ali' }[u] ?? u });
     const mrView = (m) => ({ iid: m.iid, project_id: 7, title: m.title, description: `About: ${m.title}`, author: person(m.iid === 2 ? 'oz' : 'ali'), source_branch: m.branch, target_branch: 'main', web_url: `https://gitlab.local/team/app/-/merge_requests/${m.iid}`, updated_at: '2026-12-01T10:00:00Z', sha: m.sha, draft: false, user_notes_count: (mrTalk[m.iid] ?? []).reduce((n, d) => n + d.notes.length, 0), reviewers: m.iid === 1 ? [person('oz')] : [], assignees: [], labels: [], references: { full: `team/app!${m.iid}` }, diff_refs: { base_sha: m.base, start_sha: m.base, head_sha: m.sha } });
@@ -262,7 +288,7 @@ async function fakeServers() {
     return json(404, {});
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, comments, issues, close: () => {
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, issues, confl, close: () => {
     server.closeAllConnections?.();
     server.close();
   } };
@@ -737,8 +763,10 @@ test('settings: Jira and GitLab with their tests', async () => {
   // (the sidebar is drawn again as the status comes: read from the logo that is there)
   for (const k of ['jira', 'gitlab']) await w.waitForFunction((x) => { const i = document.querySelector(`.side .status [data-service="${x}"] img`); return !!i && window.getComputedStyle(i).filter === 'none'; }, k);
   // no larger than the Settings gear beside them
-  const gear = await w.locator('.side .status .foot .ri svg').evaluate((e) => e.getBoundingClientRect().height);
+  const gear = await w.locator('.side .status .foot a.ri[href="#/settings"] svg').evaluate((e) => e.getBoundingClientRect().height);
   for (const k of ['jira', 'gitlab']) assert.ok((await mark(k).locator('img').evaluate((e) => e.getBoundingClientRect().height)) <= gear, `${k}: not larger than the gear (${gear}px)`);
+  // the bug button beside it: the same size
+  assert.equal(await w.locator('.side .status .foot [data-bug-report] svg').evaluate((e) => e.getBoundingClientRect().height), gear);
   await shot('04-gitlab-test');
 });
 
@@ -2145,6 +2173,36 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   // the list is drawn again with the filter: wait for it, not for the next frame
   await w.waitForFunction(() => document.querySelectorAll('.table .tr:not(.th)').length === 1);
   await w.getByRole('tab', { name: /^All/ }).click();
+  // its merge request merged (the state as the look leaves it): Merged – a filter of its own, done in the side bar, the
+  // reason in the row; Open MR still opens it (once)
+  const stFile = join(home, 'jira-state.json');
+  const savedState = readFileSync(stFile, 'utf8');
+  const st7 = JSON.parse(savedState);
+  st7.issues['ABC-7'] = { ...st7.issues['ABC-7'], status: 'merged', merged: { at: new Date().toISOString() } };
+  writeFileSync(stFile, JSON.stringify(st7));
+  await w.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const row7 = w.locator('.table .tr', { hasText: 'ABC-7' });
+  await row7.getByText('Merged', { exact: true }).waitFor();
+  assert.match(await row7.textContent(), /merged – its work tree was removed/);
+  await w.locator('.side .item', { hasText: 'ABC-7' }).locator('.smark.done').waitFor();
+  assert.match(await w.locator('.side .item', { hasText: 'ABC-7' }).textContent(), /merged/);
+  assert.match(await w.getByRole('tab', { name: /^Merged/ }).textContent(), /Merged\s*1/);
+  assert.match(await w.getByRole('tab', { name: /^Merge request/ }).textContent(), /Merge request\s*0/);
+  await w.getByRole('tab', { name: /^Merged/ }).click();
+  await w.waitForFunction(() => document.querySelectorAll('.table .tr:not(.th)').length === 1 && document.querySelector('.table .tr:not(.th)').textContent.includes('ABC-7'));
+  await w.getByRole('tab', { name: /^All/ }).click();
+  assert.equal(await row7.getByRole('button', { name: 'Open MR' }).count(), 1, 'one Open MR');
+  const before7 = (await app.evaluate(() => globalThis.__kurultayOpened)).length;
+  await row7.getByRole('button', { name: 'Open MR' }).click();
+  let opened7 = [];
+  for (let i = 0; i < 100 && !opened7.length; i++) {
+    opened7 = (await app.evaluate(() => globalThis.__kurultayOpened)).slice(before7);
+    if (!opened7.length) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.deepEqual(opened7, ['https://gitlab.local/team/app/-/merge_requests/7']);
+  writeFileSync(stFile, savedState);
+  await w.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await row7.getByText('Merge request', { exact: true }).waitFor();
   // nothing takes an issue that was never handed over: ABC-9 is still assigned; Run hands it over, and it can be stopped while it runs
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
   assert.equal((await w.evaluate(() => window.kurultay.call('jira.list'))).value.issues.find((i) => i.key === 'ABC-9').state, 'assigned');
@@ -3508,6 +3566,62 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]')?.disabled === false);
   assert.match(await box.getAttribute('placeholder'), /^Ask, plan or describe a task/);
   await shot('46-tested');
+});
+
+test('a bug: the button beside Settings; a title and a description – sent as a row of the bug page under the download page in Confluence; refused: said, nothing lost; what was not sent is there again', async () => {
+  await go('#/new');
+  // beside Settings, in the foot of the sidebar
+  const foot = w.locator('.side .foot');
+  const bug = foot.locator('[data-bug-report]');
+  assert.equal(await bug.getAttribute('aria-label'), 'Report a bug');
+  assert.ok(await foot.evaluate((f) => f.querySelector('a[href="#/settings"]').nextElementSibling?.hasAttribute('data-bug-report')), 'right after Settings');
+  await bug.click();
+  const dlg = w.getByRole('dialog', { name: 'Report a bug' });
+  await dlg.waitFor();
+  assert.match(await dlg.locator('[data-bug-where]').textContent(), /It goes as a row of the page "Kurultay – Bug reports" in Confluence, with Kurultay's version, the system and the date\./);
+  const send = dlg.locator('[data-bug-send]');
+  assert.equal(await send.isDisabled(), true, 'no title: nothing to send');
+  assert.equal(await w.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Bug title');
+  await dlg.getByLabel('Bug title').fill('The bar is empty');
+  await dlg.getByLabel('Bug description').fill('Opened Git.\nNothing <b>there</b>.');
+  // closed before sending: what was written is there when it opens again
+  await w.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
+  await bug.click();
+  await dlg.waitFor();
+  assert.equal(await dlg.getByLabel('Bug title').inputValue(), 'The bar is empty');
+  assert.equal(await dlg.getByLabel('Bug description').inputValue(), 'Opened Git.\nNothing <b>there</b>.');
+  // Confluence refuses: said in the window, which stays with the text
+  fake.confl.refuse = true;
+  await send.click();
+  await dlg.getByRole('alert').filter({ hasText: 'Confluence: your token may not edit the page Kurultay – Bug reports – ask for the right to edit pages in that space' }).waitFor();
+  assert.equal(await dlg.getByLabel('Bug title').inputValue(), 'The bar is empty');
+  fake.confl.refuse = false;
+  await shot('40-bug-report');
+  await send.click();
+  await dlg.locator('[data-bug-sent="1"]').waitFor();
+  assert.equal(await dlg.locator('[data-bug-sent]').textContent(), 'Bug 1 is on the page "Kurultay – Bug reports". Thank you.');
+  const page = [...fake.confl.pages.values()].find((pg) => pg.title === 'Kurultay – Bug reports');
+  assert.equal(page.parent, '1', 'under the download page');
+  const cells = [...page.body.matchAll(/<tr>(.*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<t[hd]>(.*?)<\/t[hd]>/g)].map((c) => c[1]));
+  assert.deepEqual([cells[1][0], cells[1][2], cells[1][3], cells[1][4]], ['1', 'Test User', 'The bar is empty', 'Opened Git.<br/>Nothing &lt;b&gt;there&lt;/b&gt;.']);
+  assert.match(cells[1][5], /^\d+\.\d+\.\d+/);
+  const before = (await app.evaluate(() => globalThis.__kurultayOpened)).length;
+  await dlg.getByRole('button', { name: 'Open the page' }).click();
+  let opened = [];
+  for (let i = 0; i < 100 && !opened.length; i++) {
+    opened = (await app.evaluate(() => globalThis.__kurultayOpened)).slice(before);
+    if (!opened.length) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.deepEqual(opened, [`${fake.url}/pages/viewpage.action?pageId=${page.id}`]);
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  // sent: a new one starts empty
+  await bug.click();
+  await dlg.waitFor();
+  assert.deepEqual([await dlg.getByLabel('Bug title').inputValue(), await dlg.getByLabel('Bug description').inputValue()], ['', '']);
+  await w.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
 });
 
 test('updates: a newer version is downloaded, then put in place of the exe by "Restart now"', async () => {

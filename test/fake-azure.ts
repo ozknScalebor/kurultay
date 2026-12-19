@@ -304,8 +304,11 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     const gm = new RegExp(`^/Coll/${project}/_git/${repo}(/.*)$`, 'i').exec(path);
     if (gm) return gitBackend(req, res, gm[1]);
     if (!/^\/Coll\//.test(path)) return send(404, { message: 'no such collection' });
-    if (q.get('api-version') !== '7.0') return send(400, { message: `api-version ${q.get('api-version')} is not 7.0` });
     const p = path.slice('/Coll'.length).replace(/pullrequests/gi, 'pullRequests');
+    // as the server: connectionData is a preview resource – a released version is refused for it, as a preview one for the rest
+    const preview = p === '/_apis/connectionData';
+    if (preview && q.get('api-version') !== '7.0-preview') return send(400, { message: `The requested version "${q.get('api-version')}" of the resource is under preview. The -preview flag must be supplied in the api version for such requests. For example: "7.0-preview"`, typeName: 'Microsoft.VisualStudio.Services.WebApi.VssInvalidPreviewVersionException' });
+    if (!preview && q.get('api-version') !== '7.0') return send(400, { message: `api-version ${q.get('api-version')} is not 7.0` });
     await az.hold;
     const failed = az.fail?.(req.method ?? 'GET', p);
     if (failed) return send(failed, { message: `TF: ${failed} failed` });

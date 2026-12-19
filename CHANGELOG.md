@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Merged: the work tree goes by itself.** When the merge request of an issue's work is merged, its work tree goes, along with its conversation, its saved progress, the agents' folders for it, and the issue's branch where the work tree was made. Kurultay asks the git server about each merge request it opened, with every read of the Jira list and every 5 minutes. It does not go by the issue leaving the Jira list. Only when everything in the work tree is in what was merged: changes not committed, or commits that are not in it, keep it, and the issue says why (*Clean* removes it). The shared clone and the repository's skills stay. Work done In project is not touched. A closed merge request changes nothing. Issues show *Merged*, with a filter of their own. *Settings › Git › Clean up when merged* turns it off.
+- **Bug reports**: a bug button beside Settings. A title and a description are written as a row of the Confluence page "Kurultay – Bug reports" under the download page (or the page of *Settings › General › Bug report page*), with Kurultay's version, the system and the date. The page is made the first time. A refusal is said in the window, and nothing written is lost.
+- **Settings › Git › Test for Azure DevOps**: the first row failed on Azure DevOps (Server and Services) while the work itself went fine. Who the token belongs to is read from a preview resource, which the server refuses without the preview version. It is asked the right way now, so "mine" and "for me to review" in Review work on Azure DevOps too. A row the server does not answer no longer hides the rows after it.
+- *Clean* of a local folder's issue removes its saved progress too.
+- An issue the Jira list no longer returns can be cleaned (its repository is the one of its merge request).
+
 ## v0.5.27
 
 - **Run's window, Local: Open project…** – a folder that is not among your projects yet is opened right there. Its repository joins your projects (a folder inside a repository stands for it), so the next Run, its sessions and its Git panel have it too. A folder of no git repository is refused with the reason, and so is an issue's work tree – it is the issue's and Clean removes it.

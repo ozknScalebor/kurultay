@@ -262,7 +262,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
         'jira.intervalMinutes': 5, 'jira.pollSeconds': 30, 'jira.maxWaitMinutes': 120, 'jira.retryMinutes': 5, 'jira.comment': true, 'jira.describeBranch': false, 'jira.repos': {},
         // the desktop app reads these with the same defaults (agentFor, the agent host)
         'agents.session': 'opencode', 'agents.jira': 'opencode', 'agents.review': 'opencode', 'agents.permissions': 'ask-commands',
-        'gitlab.followPipeline': true, 'gitlab.followMrComments': true, 'gitlab.pipelineFixRounds': 2, 'gitlab.pipelineWaitMinutes': 120,
+        'gitlab.followPipeline': true, 'gitlab.followMrComments': true, 'gitlab.cleanMerged': true, 'gitlab.pipelineFixRounds': 2, 'gitlab.pipelineWaitMinutes': 120,
         // branchName: no prefix is kurultay/ + the key
         'gitlab.branchPrefix': 'kurultay/{key}',
         'mcp.servers': {},
@@ -271,7 +271,7 @@ describe('settings: every setting in settings.json and on the screen', () => {
         'review.language': 'Turkish',
       };
       // "Kurultay decides" and empty texts are the same as leaving the setting out
-      const unset = new Set(['agents.jiraModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'update.token', 'update.user']);
+      const unset = new Set(['agents.jiraModel', 'jira.transition', 'jira.jql', 'gitlab.workDir', 'gitlab.url', 'update.token', 'update.user', 'bugs.page']);
       for (const d of SETTINGS_CATALOG) {
         const a = getPath(without, d.path);
         const b = getPath(withAll, d.path);

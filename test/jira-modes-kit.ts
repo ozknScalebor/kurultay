@@ -68,6 +68,14 @@ async function fakeServers(bare: string) {
     reads: [] as number[],
     /** merge requests merged (no longer open) */
     merged: new Set<number>(),
+    /** merge requests closed without a merge */
+    closed: new Set<number>(),
+    /** merge requests whose own read fails (the server answers 500) */
+    broken: new Set<number>(),
+    /** every read of a merge request itself (by iid) */
+    looks: [] as number[],
+    /** the head commit a merge request names (by iid; else a made-up one) */
+    shas: new Map<number, string>(),
     /** a reviewer's comment on a line of merge request iid, or on the whole (a thread that can be resolved) */
     add(iid: number, text: string, at?: { path: string; line: number }): string {
       const list = threads.get(iid) ?? [];
@@ -110,14 +118,18 @@ async function fakeServers(bare: string) {
       return json(200, all.filter((p) => p.path_with_namespace.includes(q)));
     }
     // the merge requests as GitLab gives them (the Review place lists the open ones)
-    const raw = (i: number) => ({ id: 1000 + i, iid: i, project_id: 1, title: mrs[i - 1].title, description: mrs[i - 1].description, author: { username: 'kurultay-bot', name: 'Kurultay Bot' }, source_branch: mrs[i - 1].source_branch, target_branch: mrs[i - 1].target_branch, web_url: `https://gitlab.local/team/app/-/merge_requests/${i}`, sha: `${i}`.padStart(40, '0'), state: review.merged.has(i) ? 'merged' : 'opened', user_notes_count: (threads.get(i) ?? []).reduce((n, d) => n + d.notes.length, 0), references: { full: `team/app!${i}` } });
+    const raw = (i: number) => ({ id: 1000 + i, iid: i, project_id: 1, title: mrs[i - 1].title, description: mrs[i - 1].description, author: { username: 'kurultay-bot', name: 'Kurultay Bot' }, source_branch: mrs[i - 1].source_branch, target_branch: mrs[i - 1].target_branch, web_url: `https://gitlab.local/team/app/-/merge_requests/${i}`, sha: review.shas.get(i) ?? `${i}`.padStart(40, '0'), state: review.merged.has(i) ? 'merged' : review.closed.has(i) ? 'closed' : 'opened', user_notes_count: (threads.get(i) ?? []).reduce((n, d) => n + d.notes.length, 0), references: { full: `team/app!${i}` } });
     if (url.startsWith('/api/v4/merge_requests?')) return json(200, mrs.map((_, i) => raw(i + 1)).filter((m) => m.state === 'opened'));
     if (url === '/api/v4/user') return json(200, { username: 'oz', name: 'Ozkan E' });
     // a merge request's discussions: read, replied to, resolved; the merge request itself (open)
     const dm = /\/merge_requests\/(\d+)(\/discussions)?(?:\/([^/?]+))?(\/notes)?(?:\?(.*))?$/.exec(url);
     if (dm) {
       const iid = Number(dm[1]);
-      if (!dm[2]) return mrs[iid - 1] ? json(200, raw(iid)) : json(404, {});
+      if (!dm[2]) {
+        review.looks.push(iid);
+        if (review.broken.has(iid)) return json(500, { message: 'down' });
+        return mrs[iid - 1] ? json(200, raw(iid)) : json(404, {});
+      }
       const list = threads.get(iid) ?? [];
       if (!dm[3] && req.method === 'GET') {
         review.reads.push(iid);
@@ -208,7 +220,7 @@ export const settled = (key: string) => until(async () => ((await view(key)).row
 export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean }>;
 export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
 
-const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300 };
+export const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300 };
 
 /** the app closed and opened again (its settings, state and conversations stay on disk) */
 export async function restartApp(): Promise<void> {

@@ -96,8 +96,9 @@ describe('Settings › Git › Test: GitLab, every row', () => {
 });
 
 const AZ = { url: 'https://tfs.local/tfs/C', token: 'pat', repo: 'https://tfs.local/tfs/C/Team/_git/App' };
-const azRoutes = (o: { hosted?: boolean; who?: 'name' | 'account' | 'none'; repo?: number; refs?: string[]; prs?: number } = {}): Route[] => [
-  [/connectionData/, () => json({ deploymentType: o.hosted ? 'hosted' : 'onPremises', authenticatedUser: o.who === 'none' ? {} : o.who === 'account' ? { properties: { Account: { $value: 'DOM\\oz' } } } : { providerDisplayName: 'Özkan' } })],
+const azRoutes = (o: { hosted?: boolean; who?: 'name' | 'account' | 'none' | 'down'; repo?: number; refs?: string[]; prs?: number } = {}): Route[] => [
+  // as the server: a preview resource – a released version is refused (HTTP 400)
+  [/connectionData/, (u) => u.searchParams.get('api-version') !== '7.0-preview' ? json({ message: 'The requested version "7.0" of the resource is under preview. The -preview flag must be supplied in the api version for such requests.' }, 400) : o.who === 'down' ? json({ message: 'TF: boom' }, 500) : json({ deploymentType: o.hosted ? 'hosted' : 'onPremises', authenticatedUser: o.who === 'none' ? {} : o.who === 'account' ? { properties: { Account: { $value: 'DOM\\oz' } } } : { providerDisplayName: 'Özkan' } })],
   [/_apis\/projects/, () => (o.prs ? json({}, o.prs) : json({ value: [] }))],
   [/\/Team\/_apis\/git\/repositories\/App/, () => (o.repo ? json({}, o.repo) : json({ id: 'r1', defaultBranch: 'refs/heads/main' }))],
   [/repositories\/r1\/refs/, () => json({ value: (o.refs ?? ['refs/heads/main']).map((name) => ({ name })) })],
@@ -111,6 +112,14 @@ describe('Settings › Git › Test: Azure DevOps, every row', () => {
     assert.equal((await r({})).Token, 'ok: taken – Özkan');
     assert.equal((await r({ who: 'account' })).Token, 'ok: taken – DOM\\oz');
     assert.equal((await r({ who: 'none' })).Token, 'fail: the server answered as nobody signed in – check the token');
+    // whose the token is not readable (another answer of the server): said – the rest is looked at all the same
+    const down = await testAzure(AZ, { fetch: stub(azRoutes({ who: 'down' })), git: gitOk });
+    assert.deepEqual(down.rows.map((x) => `${x.st}: ${x.label}`), ['fail: Azure DevOps answers', 'warn: Token', 'ok: Pull requests', 'ok: Repository access', 'ok: git over HTTPS', 'ok: Target branch']);
+    assert.match(rowsOf(down)['Azure DevOps answers'], /^fail: Azure DevOps: HTTP 500 for \/_apis\/connectionData – /);
+    assert.equal(rowsOf(down).Token, 'warn: whose it is could not be read – the rows below say what it can do');
+    // not reached at all, or the token not taken: nothing more is asked
+    const refused = await testAzure(AZ, { fetch: stub([[/connectionData/, () => new Response('<html>', { status: 401 })], ...azRoutes()]), git: gitOk });
+    assert.deepEqual(refused.rows.map((x) => `${x.st}: ${x.label}`), ['fail: Azure DevOps answers']);
   });
 
   it('the repository not there; the pull requests not readable; git failing or not installed; the target branch – the default one, a set one, not there', async () => {

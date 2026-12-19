@@ -111,8 +111,10 @@ describe('Azure DevOps: what it reads, with parts missing', () => {
   });
 
   it('who the token is: its account and name; an answer without them is no one (not a crash)', async () => {
-    const { az } = api([[/connectionData/, () => json({ authenticatedUser: { providerDisplayName: 'Özkan E', properties: { Account: { $value: 'DOMAIN\\oz' } } } })]]);
+    const { az, seen } = api([[/connectionData/, () => json({ authenticatedUser: { providerDisplayName: 'Özkan E', properties: { Account: { $value: 'DOMAIN\\oz' } } } })]]);
     assert.deepEqual(await az.me(), { username: 'DOMAIN\\oz', name: 'Özkan E' });
+    // a preview resource: asked with the preview version (a released one is refused by the server)
+    assert.match(seen.at(-1)!.url, /\/_apis\/connectionData\?api-version=7\.0-preview$/);
     const none = api([[/connectionData/, () => json({})]]).az;
     assert.deepEqual(await none.me(), { username: '', name: '' });
     const noName = api([[/connectionData/, () => json({ authenticatedUser: { properties: { Account: { $value: 'u1' } } } })]]).az;

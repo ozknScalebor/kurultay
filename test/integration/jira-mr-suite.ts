@@ -308,6 +308,41 @@ export function jiraMrSuite(kind: HostKind): void {
     assert.equal(mr.reads(), reads, 'its discussions are not read any more');
   });
 
+  it('merged: found with the commit its server names (comments followed or not); open, it is not; a server error only skips it (said in the log); pushed straight, worked on again, other keys or no token: not looked at', async () => {
+    const h = await setup({ followMrComments: false });
+    const { worker, mr, state, home, cfgFile } = h;
+    await worker.pass();
+    assert.deepEqual(state().mrRef, { repo: h.repo, iid: mr.iid() }, 'saved with the merge request, comments followed or not');
+    assert.equal(state().mrNotes, undefined);
+    assert.deepEqual(await worker.mergedRequests(), [], 'open: not merged');
+    mr.merge();
+    mr.broken(true);
+    assert.deepEqual(await worker.mergedRequests(), [], 'the server failing: skipped');
+    assert.match(readFileSync(join(home, 'jira.log'), 'utf8'), /MR-1: whether its merge request was merged could not be read/);
+    mr.broken(false);
+    assert.deepEqual(await worker.mergedRequests(), [{ key: 'MR-1', repo: h.repo, iid: mr.iid(), sha: h.head(40), branch: state().branch, url: state().mr }]);
+    assert.deepEqual(await worker.mergedRequests(['MR-2']), [], 'only the keys asked for');
+    assert.equal((await worker.mergedRequests(['MR-1'])).length, 1);
+    const file = join(home, 'jira-state.json');
+    const edit = (f: (s: Record<string, unknown>) => void) => {
+      const all = JSON.parse(readFileSync(file, 'utf8'));
+      f(all.issues['MR-1']);
+      writeFileSync(file, JSON.stringify(all));
+    };
+    edit((s) => void (s.pushed = { target: 'main', sha: 'abc' }));
+    assert.deepEqual(await worker.mergedRequests(), [], 'pushed straight to its branch: no merge request of its own');
+    edit((s) => {
+      delete s.pushed;
+      s.status = 'working';
+    });
+    assert.deepEqual(await worker.mergedRequests(), [], 'worked on again: not its merge request\'s now');
+    edit((s) => void (s.status = 'merge-request'));
+    const cfg = JSON.parse(readFileSync(cfgFile, 'utf8'));
+    delete (cfg.gitlab ?? cfg.azure).token;
+    writeFileSync(cfgFile, JSON.stringify(cfg));
+    assert.deepEqual(await new JiraWorker({ config: cfgFile, home, run: h.run }).mergedRequests(), [], 'no token: the server is not asked');
+  });
+
   it('off: the merge request\'s comments are not counted or read', async () => {
     const h = await setup({ followMrComments: false });
     const { worker, mr, state } = h;

@@ -11,7 +11,9 @@ import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpola
 import { branchName, branchProblem, commitHeader, GitRepo, projectOf } from '../integrations/gitlab.js';
 import { hostName, mrApi, requestName, serverOf } from '../integrations/git-host.js';
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrPending, MR_REVIEW_NOTE, mrVerdicts } from '../integrations/jira-worker.js';
+import { release as osRelease, type as osType } from 'node:os';
+import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
 import type { MrDiscussion } from '../integrations/gitlab-mr.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
@@ -241,7 +243,7 @@ export interface SessionData {
 }
 
 /** assigned: an issue assigned to you that was never handed to Kurultay (Run or the queue does) */
-export type JiraRowState = 'assigned' | 'waiting' | 'running' | 'yours' | 'paused' | 'mr' | 'failed' | 'nochange';
+export type JiraRowState = 'assigned' | 'waiting' | 'running' | 'yours' | 'paused' | 'mr' | 'merged' | 'failed' | 'nochange';
 
 export interface JiraRow {
   key: string;
@@ -265,8 +267,11 @@ export interface JiraRow {
   mode?: 'auto' | 'manual';
 }
 
+/** an issue's saved progress (what a stopped run goes on from) */
+const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${key.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
+
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; mrRound?: unknown[] }>;
+  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; mrRound?: unknown[]; merged?: { at: string; kept?: string; note?: string } }>;
 }
 
 export interface ModelTestResult {
@@ -915,6 +920,10 @@ export class DesktopService extends EventEmitter {
       case 'log.text':
         if (!p.log || typeof p.log !== 'object' || !Array.isArray((p.log as WorkLogSnapshot).stages)) throw new Error('no log to copy');
         return { text: WorkLog.text(p.log as WorkLogSnapshot) };
+      case 'bugs.where':
+        return this.bugPlace();
+      case 'bugs.report':
+        return this.reportBug(typeof p.title === 'string' ? p.title : '', typeof p.description === 'string' ? p.description : '');
       case 'update.status':
         return this.updateStatus();
       case 'update.check':
@@ -981,6 +990,40 @@ export class DesktopService extends EventEmitter {
   /** the running version (package.json) */
   private version(): string {
     return readJson<{ version: string }>(fileURLToPath(new URL('../../../package.json', import.meta.url)))?.version ?? '?';
+  }
+
+  /**
+   * Where a bug report goes: under the page of bugs.page, else under the page the update file is attached to; whether
+   * a token is there to write with (the one of the updates).
+   */
+  private bugPlace(): { page: string; title: string; token: boolean; error?: string } {
+    const v = readSettingsView();
+    const field = (path: string) => {
+      const x = v.fields.find((f) => f.path === path)?.value;
+      return typeof x === 'string' ? String(interpolateEnv(x)).trim() : '';
+    };
+    // (update.url is never empty on the screen: left empty, it is the download page of Kurultay)
+    const page = field('bugs.page') || field('update.url');
+    const token = !!this.updateSettings().auth.token;
+    try {
+      confluencePlace(page);
+      return { page, title: BUG_PAGE_TITLE, token, ...(token ? {} : { error: 'no token for Confluence: set the CONFLUENCE_TOKEN environment variable (or "update.token" in Settings › General)' }) };
+    } catch (e) {
+      return { page, title: BUG_PAGE_TITLE, token, error: errorMessage(e) };
+    }
+  }
+
+  /** A bug, as the person wrote it, with Kurultay's version and the system: a row of the bug page in Confluence. */
+  private async reportBug(title: string, description: string): Promise<BugSent> {
+    const where = this.bugPlace();
+    if (!title.trim()) throw new Error('write what the bug is (its title)');
+    if (where.error) throw new Error(where.error);
+    const d = new Date();
+    const two = (n: number) => String(n).padStart(2, '0');
+    const at = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+    const system = `${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : osType()} ${osRelease()} ${process.arch}`;
+    const { auth } = this.updateSettings();
+    return reportBug(where.page, auth, { title, description, version: this.version(), system, at }, { ...(this.opts.fetch ? { fetchImpl: this.opts.fetch } : {}) });
   }
 
   /** where updates come from and the sign-in for them: update.token, else CONFLUENCE_TOKEN; update.user, else the Jira user */
@@ -2577,6 +2620,12 @@ export class DesktopService extends EventEmitter {
   /** one read of the git server (the Review list, kept for the screen); the foot's mark follows what came */
   private async lookAtGit(): Promise<void> {
     if (this.closing) return;
+    // the merge requests of the Jira work too: their comments, and whether one was merged (its work tree goes)
+    try {
+      if (this.userConfig().jira?.url) void this.readMrComments();
+    } catch {
+      /* no settings that can be read */
+    }
     const before = this.reviews.lastRead()?.ok;
     const l = await this.reviews.list().catch(() => undefined);
     if (l?.configured && this.reviews.lastRead()?.ok !== before) this.changed('status');
@@ -2849,6 +2898,7 @@ export class DesktopService extends EventEmitter {
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
     if (this.goals().some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new note' };
     if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
+    if (st.status === 'merged') return { ...base, state: 'merged', detail: st.merged?.kept ? `merged – its work tree is kept: ${st.merged.kept} – Clean removes it` : `merged – ${st.merged?.note ?? 'its work tree was removed'}` };
     if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${st.ci ? ` · pipeline ${st.ci.status ?? 'not looked at yet'}${st.ci.round ? ` (after fix round ${st.ci.round})` : ''}` : ''}` };
     if (st.status === 'no-change') return { ...base, state: 'nochange', detail: 'no change – edit the description or comment to hand it over again' };
     return { ...base, state: 'failed', detail: st.error ?? (st.status === 'no-repo' ? 'no repository for the project' : 'failed') };
@@ -2999,17 +3049,115 @@ export class DesktopService extends EventEmitter {
     this.mrReading = (async () => {
       do {
         this.mrAgain = false;
+        let w: JiraWorker | undefined;
         try {
-          const all = await this.mrWorker().mrPending();
+          w = this.mrWorker();
+          const all = await w.mrPending();
           this.mrWaiting = new Map(all.map((p) => [p.key, p]));
         } catch {
           /* no Jira or git server set up: no badge */
+        }
+        // merged since: the work tree of the issue goes (gitlab.cleanMerged)
+        try {
+          if (w && activeGit(this.userConfig()).cfg.cleanMerged !== false) for (const m of await w.mergedRequests()) await this.afterMerge(m);
+        } catch {
+          /* the next look */
         }
       } while (this.mrAgain);
       this.changed('jira');
       this.changed('reviews');
     })().finally(() => (this.mrReading = undefined));
     return this.mrReading;
+  }
+
+  /** issues whose work tree is being removed after their merge: a Run or Clean of one waits for it */
+  private mergeCleaning = new Set<string>();
+
+  /**
+   * The merge request of an issue's work was merged: its work tree goes, with its conversation, its saved progress and
+   * the agents' folders for it, and the issue's branch in the local repository – only when everything in the work tree
+   * is in what was merged (nothing uncommitted, no commit that is not in it); else it is kept and the issue says why.
+   * The repository's shared clone and project folder (skills) stay; work done In project is not touched. An issue
+   * being worked on now is left to the next look.
+   */
+  private async afterMerge(m: MrMerged): Promise<void> {
+    const key = m.key;
+    if (this.closing || this.jira?.key === key || this.manualRuns.has(key) || this.mergeCleaning.has(key)) return;
+    if ([...this.sessions.values()].some((x) => x.jira?.key === key && this.running.has(x.id))) return;
+    this.mergeCleaning.add(key);
+    try {
+      const { kind, cfg } = activeGit(this.userConfig());
+      const src = readChoice(key)?.source;
+      const inPlace = src?.kind === 'local' && src.inPlace === true;
+      // the work tree: of the person's repository (Local), else of Kurultay's clone of the server's repository
+      const repoUrl = src?.kind === 'git' ? src.repo : m.repo;
+      const tree = src?.kind === 'local' ? (inPlace ? undefined : localWorkTree(src.dir, key, cfg)) : issueWorkPaths(repoUrl, key, cfg).tree;
+      const home = src?.kind === 'local' ? (inPlace ? undefined : src.dir) : issueWorkPaths(repoUrl, key, cfg).clone;
+      // worked on again meanwhile (a Run between the look and now): its state is its new work's
+      if (this.issueState().issues[key]?.status !== 'merge-request') return;
+      let kept: string | undefined;
+      let note = inPlace ? 'the work was done in your folder itself (In project): nothing of it was removed' : undefined;
+      if (tree && existsSync(tree)) kept = await this.notMerged(new GitRepo(tree, cfg), m, mrApi(kind, cfg).headRef(m.iid));
+      const failed: string[] = [];
+      if (!kept && !inPlace) {
+        // its conversation first (an agent working in the tree keeps it on Windows); one In project stays
+        for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && tree && resolve(y.project) === resolve(tree))) await this.dropSession(x);
+        const choice = readChoice(key);
+        if (choice?.session && !this.sessions.has(choice.session)) saveChoice(key, { ...choice, session: undefined });
+        const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(repoUrl, key, cfg, kurultayHome(), { keepShared: true });
+        failed.push(...r.failed);
+        // the issue's branch where the work tree was made: everything on it is in what was merged
+        if (failed.length) kept = `it could not all be deleted: ${failed.join('; ').slice(0, 300)}`;
+        else if (m.branch && home && existsSync(join(home, '.git'))) {
+          const b = await this.dropMergedBranch(new GitRepo(home, cfg), m.branch, m.sha);
+          if (b) note = `its work tree was removed; ${b}`;
+        }
+      }
+      // its saved progress (Kurultay's own file) goes either way – the work is done
+      if (!kept) rmSync(progressFile(key), { force: true });
+      const file = join(kurultayHome(), 'jira-state.json');
+      const all = this.issueState();
+      const prev = all.issues[key] as (IssueStateFile['issues'][string] & Record<string, unknown>) | undefined;
+      // worked on again meanwhile: its state is its new work's
+      if (!prev || prev.status !== 'merge-request') return;
+      const { mrNotes: _n, mrRound: _r, ci: _c, ciFixRound: _f, requests: _q, stopped: _s, unfinished: _u, ...rest } = prev;
+      all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
+      writeJson(file, all);
+      this.mrWaiting.delete(key);
+      this.emit('notify', { title: `Kurultay: ${key} merged`, body: kept ? `its work tree is kept – ${kept}` : (note ?? 'its work tree was removed') });
+      this.changed('issue', key);
+      this.changed('jira', '');
+    } finally {
+      this.mergeCleaning.delete(key);
+    }
+  }
+
+  /** what in an issue's work tree is not in its merged merge request (undefined: nothing – it can go) */
+  private async notMerged(tree: GitRepo, m: MrMerged, headRef: string): Promise<string | undefined> {
+    const st = await tree.git(['status', '--porcelain', '--untracked-files=all'], { allowFail: true });
+    if (st.code) return `git cannot read it (${(st.stderr || st.stdout).trim().split('\n')[0].slice(0, 160)})`;
+    const files = st.stdout.split('\n').filter((l) => l.trim());
+    if (files.length) return `${plural(files.length, 'change')} in it ${files.length === 1 ? 'is' : 'are'} not committed (${files.slice(0, 3).map((l) => l.slice(3)).join(', ')}${files.length > 3 ? ' …' : ''})`;
+    const head = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+    if (!head) return 'its commit could not be read';
+    if (head === m.sha) return undefined;
+    if (!m.sha) return 'the server did not say which commit was merged';
+    const known = async () => (await tree.git(['cat-file', '-e', `${m.sha}^{commit}`], { allowFail: true })).code === 0;
+    // what was merged is fetched when it is not here (someone else pushed to the branch, say)
+    if (!(await known())) await tree.git(['fetch', '--quiet', 'origin', headRef], { allowFail: true, timeoutMs: 120_000 });
+    if (!(await known())) return `the merged commit ${m.sha.slice(0, 8)} could not be fetched to compare`;
+    return (await tree.git(['merge-base', '--is-ancestor', head, m.sha], { allowFail: true })).code === 0 ? undefined : `it has commits that are not in the merged ${requestName(activeGit(this.userConfig()).kind)} (${head.slice(0, 8)})`;
+  }
+
+  /** an issue's branch in a repository, when everything on it is in what was merged and nothing has it out (said else) */
+  private async dropMergedBranch(repo: GitRepo, branch: string, sha: string): Promise<string | undefined> {
+    const tip = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], { allowFail: true })).stdout.trim();
+    if (!tip) return undefined;
+    await repo.git(['worktree', 'prune'], { allowFail: true });
+    const inMerged = tip === sha || (sha && (await repo.git(['merge-base', '--is-ancestor', tip, sha], { allowFail: true })).code === 0);
+    if (!inMerged) return `the branch ${branch} is kept: it has commits that are not in what was merged`;
+    const r = await repo.git(['branch', '-D', branch], { allowFail: true });
+    return r.code ? `the branch ${branch} is kept: ${(r.stderr || r.stdout).trim().split('\n')[0].slice(0, 160)}` : undefined;
   }
 
   /** the merge request of a review that Kurultay opened for an issue: its key and the comments waiting */
@@ -3114,6 +3262,7 @@ export class DesktopService extends EventEmitter {
   private jiraRun(key?: string, agent?: string, hand?: { choice?: IssueChoice; note?: string }) {
     // an issue worked on with the person (Manual) runs beside the others: several at once, each in its own work tree
     const manual = !!key && (hand?.choice?.mode ?? readChoice(key)?.mode) === 'manual';
+    if (key && this.mergeCleaning.has(key)) throw new Error(`${key}: its merge request was merged – its work tree is being removed; a moment`);
     if (manual && this.manualRuns.has(key!)) throw new Error(`${key} is being worked on with you – it is open in its conversation`);
     if (manual && this.jira?.key === key) throw new Error(`${key} is being worked on – wait for it or stop it`);
     if (!manual && this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
@@ -3925,12 +4074,15 @@ export class DesktopService extends EventEmitter {
     const src = readChoice(key)?.source;
     // the work in the person's own folder: Kurultay has no copy of it
     if (src?.kind === 'local') return undefined;
-    const url = src?.kind === 'git' ? src.repo : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
+    // an issue the Jira query no longer returns (done after its merge, say): the repository its merge request is in
+    const st = this.issueState().issues[key] as Parameters<typeof mrRefOf>[0] | undefined;
+    const url = src?.kind === 'git' ? src.repo : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : st ? mrRefOf(st)?.repo : undefined;
     return url ? { url, paths: issueWorkPaths(url, key, activeGit(cfg).cfg) } : undefined;
   }
 
   private async jiraClean(key: string) {
     if (!key) throw new Error('which issue?');
+    if (this.mergeCleaning.has(key)) throw new Error(`${key}: its merge request was merged – its work tree is being removed already`);
     // Manual, with the person: Clean ends it first (not while its agent works – that is stopped in the conversation)
     const man = this.manualRuns.get(key);
     if (man?.manual && !this.running.has(man.manual.session)) {
@@ -3948,6 +4100,8 @@ export class DesktopService extends EventEmitter {
     for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && !this.running.has(y.id))) await this.dropSession(x);
     // a local repository's work tree for the issue: git lets it go, its folder goes; the branch stays in the repository
     const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(copy!.url, key, activeGit(this.userConfig()).cfg);
+    // its saved progress goes with it (a local folder's too – cleanIssueWork removes the server copy's)
+    rmSync(progressFile(key), { force: true });
     // the issue starts again from the start (Run): its branch name, merge request and the
     // comments already read are kept; its old work log goes
     const file = join(kurultayHome(), 'jira-state.json');

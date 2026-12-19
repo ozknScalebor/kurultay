@@ -125,6 +125,9 @@ export const SETTINGS_CATALOG: SettingDef[] = [
   { path: 'gitlab.followMrComments', tab: 'gitlab', section: 'Merge request comments', label: 'Follow the comments', type: 'boolean', default: true,
     help: 'After a merge request is opened, every later look at Jira reads its comments. An unresolved thread (a comment on a line, or a started thread) – or a plain comment with the mention – is handed to the agent on the same branch. When a commit addresses it, Kurultay answers the thread with the commit and resolves it; when nothing needed to change, it answers why and leaves the thread open. A merged or closed merge request is no longer followed.',
     values: 'On / Off. Needs the access token (scope api).' },
+  { path: 'gitlab.cleanMerged', tab: 'gitlab', section: 'Merged merge request', label: 'Clean up when merged', type: 'boolean', default: true,
+    help: 'When the merge request of an issue\'s work is merged, its work tree goes by itself – with its conversation, its saved progress and the agents\' folders for it – and the issue\'s branch in the local repository, when nothing on it is left out of what was merged. Only when everything in the work tree is in what was merged: changes not committed, or commits that are not in the merge request, keep it, and the issue says why (Clean removes it). The shared clone of the repository and its skills stay: other issues use them. Work done In project is not touched. The branch on the server goes with the merge (Kurultay opens its merge requests with delete source branch).',
+    values: 'On / Off. Needs the access token (scope api or read_api); looked at with every read of the Jira list and every 5 minutes.' },
   { path: 'gitlab.followPipeline', tab: 'gitlab', section: 'Merge request pipeline', label: 'Follow the pipeline', type: 'boolean', default: true,
     help: 'After a merge request is opened, every later look at Jira asks GitLab how its CI pipeline ended – nothing waits for it. Passed: a comment. Failed because of the change: a fix round on the same branch. Failed because of the environment (runner, network, a dependency), or failing on the target branch too: only a comment. No pipeline after 15 minutes: no longer followed.',
     values: 'On / Off. Needs the access token (scope api or read_api).' },
@@ -208,6 +211,11 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'The user name sent with the token when the server does not take the token alone (Basic sign-in). Empty = the Jira user name of config.json.',
     values: 'A user name. Empty = jira.username.' },
 
+  // ---------------------------------------------------------------- general: bug reports
+  { path: 'bugs.page', tab: 'general', section: 'Bug reports', label: 'Bug report page', type: 'text', default: '', example: 'https://confluence.company.local/pages/viewpage.action?pageId=144161681',
+    help: 'The Confluence page the bug reports go under. The bug button beside Settings writes each bug – its title and description, with Kurultay\'s version, the system and the date – as a row of the table on the page "Kurultay – Bug reports" under it, made the first time. The sign-in is the one of the updates (CONFLUENCE_TOKEN, or "update.token"); the token needs the right to edit pages in that space.',
+    values: 'The address of a Confluence page (…/pages/viewpage.action?pageId=…, …/display/SPACE/Title, …/spaces/SPACE/pages/…). Empty = the page the update file is attached to.' },
+
   // ---------------------------------------------------------------- general: other
   { path: 'stateDir', tab: 'general', section: 'Other', label: 'Project state folder', type: 'text', default: '.kurultay', example: '.kurultay',
     help: 'Where Kurultay keeps what it knows about a project – index, analysis, sessions, the project\'s skills and rules. By default nothing is written into your project: the folder is ~/.kurultay/projects/<project>. A folder Kurultay kept in a project before (.kurultay) is moved there once.',
@@ -254,7 +262,7 @@ const SHOWN = new Set([
   'agents.session', 'agents.jira', 'agents.review', 'agents.jiraModel', 'agents.permissions',
   'skills.paths', 'mcp.servers',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',
-  'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'review.language',
-  'update.url', 'update.check',
+  'gitlab.followPipeline', 'gitlab.followMrComments', 'gitlab.cleanMerged', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes', 'review.language',
+  'update.url', 'update.check', 'bugs.page',
 ]);
 for (const d of SETTINGS_CATALOG) if (!SHOWN.has(d.path)) d.advanced = true;

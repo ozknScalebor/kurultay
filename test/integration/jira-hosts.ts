@@ -208,7 +208,7 @@ export async function commentsSetup(kind: HostKind, extra: Record<string, unknow
       const m = /\/api\/v4\/projects\/[^/]+\/merge_requests\/7(\/discussions)?(?:\/(d\d+))?(\/notes)?(?:\?(.*))?$/.exec(url.split('&per_page')[0]!);
       if (!m) return undefined;
       if (g.broken) return { code: 500, body: 'down' };
-      if (!m[1]) return { code: 200, body: { iid: 7, project_id: 1, state: g.state, web_url: 'https://gitlab.local/team/app/-/merge_requests/7' } };
+      if (!m[1]) return { code: 200, body: { iid: 7, project_id: 1, state: g.state, web_url: 'https://gitlab.local/team/app/-/merge_requests/7', sha: git(bare, 'rev-parse', `kurultay/${key}`).trim() } };
       if (!m[2] && method === 'GET') {
         g.reads++;
         return { code: 200, body: g.discussions };

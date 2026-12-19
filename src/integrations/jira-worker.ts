@@ -134,7 +134,7 @@ export interface JiraRunOptions {
   mrComments?: { take: (key: string) => MrDiscussion[] };
 }
 
-type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting' | 'cleaned';
+type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting' | 'cleaned' | 'merged';
 
 /**
  * Where an issue's work is done, as the person chose it when they handed it over (Run): a
@@ -262,6 +262,10 @@ interface IssueState {
   ciFixRound?: number;
   /** the merge request whose comments are counted for the app (gitlab.followMrComments): what was handed over or answered */
   mrNotes?: MrFollow;
+  /** the merge request of the work (its repository and number): whether it was merged is looked at (gitlab.cleanMerged) */
+  mrRef?: { repo: string; iid: number };
+  /** its merge request was merged: when, and why its work tree was kept, when it was (else it was removed) */
+  merged?: { at: string; kept?: string };
   /** the run now answers these discussions of the merge request */
   mrRound?: MrAsk[];
 }
@@ -293,6 +297,29 @@ export interface MrAnswer {
 }
 
 /** the comments of a merge request Kurultay opened that wait for the person (the app's badge and Apply) */
+/** a merge request Kurultay opened for an issue, merged on the server since */
+export interface MrMerged {
+  key: string;
+  repo: string;
+  iid: number;
+  /** the head commit of its source branch: what was merged */
+  sha: string;
+  /** the issue's branch */
+  branch?: string;
+  url?: string;
+}
+
+/**
+ * The merge request of an issue's work: as saved when it was opened; for work of an earlier version, the one whose
+ * comments are followed, else the one its address names (GitLab …/-/merge_requests/7, Azure DevOps …/pullrequest/7).
+ */
+export function mrRefOf(st: { mrRef?: { repo: string; iid: number }; mrNotes?: { repo: string; iid: number }; mr?: string }): { repo: string; iid: number } | undefined {
+  if (st.mrRef) return st.mrRef;
+  if (st.mrNotes) return { repo: st.mrNotes.repo, iid: st.mrNotes.iid };
+  const m = st.mr ? (/^(https?:\/\/.+?)\/-\/merge_requests\/(\d+)\/?$/i.exec(st.mr) ?? /^(https?:\/\/.+?)\/pullrequest\/(\d+)\/?$/i.exec(st.mr)) : null;
+  return m ? { repo: m[1], iid: Number(m[2]) } : undefined;
+}
+
 export interface MrPending {
   key: string;
   repo: string;
@@ -583,6 +610,28 @@ ${mine[0].excerpt.slice(-1500)}
   }
 
   /**
+   * The merge requests Kurultay opened that were merged since (the issue still stands at its merge request): one read
+   * of each. Work pushed straight to its branch has none; a server that does not answer only skips that one (said).
+   */
+  async mergedRequests(keys?: string[]): Promise<MrMerged[]> {
+    if (!this.gitlab.token) return [];
+    const out: MrMerged[] = [];
+    for (const [key, st] of Object.entries(this.state().issues)) {
+      if ((keys && !keys.includes(key)) || st.status !== 'merge-request' || st.pushed || this.opts.signal?.aborted) continue;
+      const ref = mrRefOf(st);
+      if (!ref) continue;
+      try {
+        const { gl, project } = this.mrApi(ref.repo);
+        const mr = await gl.detail(project, ref.iid);
+        if (mr.state === 'merged') out.push({ key, repo: ref.repo, iid: ref.iid, sha: mr.sha, ...(st.branch ? { branch: st.branch } : {}), ...(st.mr ? { url: st.mr } : mr.webUrl ? { url: mr.webUrl } : {}) });
+      } catch (e) {
+        this.log(`mr\t${key}: whether its merge request was merged could not be read (${errorMessage(e).slice(0, 200)})`, 'warn');
+      }
+    }
+    return out;
+  }
+
+  /**
    * The comments waiting on the merge requests Kurultay opened (for the app's badge and Apply): one read of each
    * open one – nothing is handed to the agent here. A merged or closed one is no longer counted. `keys`: only these.
    */
@@ -645,6 +694,8 @@ ${mine[0].excerpt.slice(-1500)}
       summary: issue.summary,
       own: prev?.own ?? [],
       requests: resuming ? [...(prev.requests ?? [])] : [],
+      // worked on again after its merge request was merged: a new piece of work
+      merged: undefined,
     };
     const write = (s: Partial<IssueState>) => {
       Object.assign(cur, s, { at: new Date().toISOString() });
@@ -995,6 +1046,8 @@ ${mine[0].excerpt.slice(-1500)}
       const sha = followCi ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() : '';
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
       if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
+      // the merge request of the work: whether it is merged is looked at later (its work tree goes then)
+      if (mr?.iid && url) write({ mrRef: { repo: url, iid: mr.iid } });
       // the comments of the merge request are read by the next passes (the same merge request keeps what was taken)
       if (this.gitlab.token && this.gitlab.followMrComments !== false && mr?.iid) {
         const same = cur.mrNotes && cur.mrNotes.iid === mr.iid && cur.mrNotes.repo === url;
@@ -1305,7 +1358,7 @@ export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConf
  * architecture analysis, the repository's skills and rules). Global skills stay. The branch and
  * merge request on the server stay; the next run fetches and analyses again.
  */
-export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome()): Promise<{ removed: string[]; failed: string[] }> {
+export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome(), opts: { keepShared?: boolean } = {}): Promise<{ removed: string[]; failed: string[] }> {
   const p = issueWorkPaths(url, key, gitlab, home);
   const removed: string[] = [];
   const failed: string[] = [];
@@ -1328,7 +1381,9 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
   await rm(p.progress);
   // the agents' own folders for this work tree (their logs, sessions, caches) – kept outside it (agentHomeFor)
   await rm(join(home, 'agent-homes', projectSlug(p.tree)));
-  const others = existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== TRASH).length : 0;
+  // keepShared (its merge request was merged): the repository's clone and project folder stay – other issues, and
+  // the person's skills of the repository, use them
+  const others = opts.keepShared ? 1 : existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== TRASH).length : 0;
   if (!others) {
     await rm(p.clone);
     if (existsSync(p.trees)) await removeSoon(p.trees, home);

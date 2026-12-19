@@ -17,6 +17,11 @@ import type { HostRepo } from './git-host.js';
  */
 
 export const AZURE_API = '7.0';
+/**
+ * Who the token is: connectionData is a preview resource – the server refuses a released version for it ("The
+ * requested version \"7.0\" of the resource is under preview. The -preview flag must be supplied …", HTTP 400)
+ */
+export const CONNECTION_DATA = `/_apis/connectionData?api-version=${AZURE_API}-preview`;
 
 export class AzureError extends GitLabError {}
 
@@ -247,7 +252,7 @@ export class AzureDevOps {
 
   /** Who the token belongs to (for "mine" and "for me to review"). */
   async me(signal?: AbortSignal): Promise<MrUser> {
-    const c = await this.get<{ authenticatedUser?: { providerDisplayName?: string; properties?: { Account?: { $value?: string } } } }>('/_apis/connectionData', signal);
+    const c = await this.get<{ authenticatedUser?: { providerDisplayName?: string; properties?: { Account?: { $value?: string } } } }>(CONNECTION_DATA, signal);
     const name = c.authenticatedUser?.properties?.Account?.$value ?? '';
     return { username: name, name: c.authenticatedUser?.providerDisplayName ?? name };
   }

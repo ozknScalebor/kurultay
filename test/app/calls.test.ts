@@ -68,6 +68,9 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['jira.list', OK, OK],
   ['jira.run', /^no "jira" section in the configuration \(url, username \+ password or token\)$/, /^no "jira" section in the configuration \(url, username \+ password or token\)$/],
   ['jira.place', /^which issue\?$/, OK],
+  ['bugs.where', OK, OK],
+  // a page of the real server is not written to from here: covered with a stand-in Confluence (bugs.test.ts)
+  ['bugs.report', /^write what the bug is \(its title\)$/, SKIP],
   ['jira.openLocal', /^which folder\?$/, /^not a folder: \/nope$/],
   ['jira.repos', /^GitLab is not set up – its address and token are in Settings › Git$/, /^GitLab is not set up – its address and token are in Settings › Git$/],
   ['jira.branches', /^which repository\?$/, /^the branches of nope could not be read: 'nope' does not appear to be a git repository$/],
