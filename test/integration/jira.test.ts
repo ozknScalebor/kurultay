@@ -682,6 +682,79 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.ok(b.r.noChange);
   });
 
+  it('a note while it works stops the turn between two steps: the answer in the making is used, the next request reaches no model; a long command is waited for a while only', async () => {
+    const { startMockServer } = await import('../../src/mock/server.js');
+    const { AgentHost, agentFor } = await import('../../src/agents/host.js');
+    const { jiraAgentRun, jiraModel } = await import('../../src/agents/jira-run.js');
+    const { createApp } = await import('../../src/app.js');
+    const { TEST_AGENT } = await import('../desktop-agent.js');
+    const prevAgent = process.env.KURULTAY_TEST_AGENT;
+    process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
+    closers.push(() => {
+      if (prevAgent === undefined) delete process.env.KURULTAY_TEST_AGENT;
+      else process.env.KURULTAY_TEST_AGENT = prevAgent;
+    });
+    let release = (): void => {};
+    let held: Promise<void> = Promise.resolve();
+    // the first step: an answer that waits (the model works on it), or a command that runs long
+    let first: 'answer' | 'command' = 'answer';
+    const seen: string[] = [];
+    const mock = await startMockServer([{ id: 'mock-coder-strong', quality: 'good', tools: true, ctx: 65536, handler: (r) => {
+      if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+      const at = r.messages.map((x) => x.role).lastIndexOf('user');
+      const user = String(r.messages[at].content);
+      const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
+      seen.push(`${/note: also b/.test(user) ? 'note' : 'task'}:${step}`);
+      if (/note: also b/.test(user)) return step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'b.txt', content: 'b\n' } } } : { content: 'b is written.' };
+      if (step > 0) return { content: 'more steps would come' };
+      return first === 'answer'
+        ? { content: '', toolCall: { name: 'write_file', args: { path: 'a.txt', content: 'a\n' } }, after: held }
+        : { content: '', toolCall: { name: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 8000)"' } } };
+    } }]);
+    closers.push(() => void mock.close());
+    const home = tmpProject({});
+    const cfg = join(home, 'config.json');
+    writeFileSync(cfg, JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: mock.url }] }));
+    const go = async () => {
+      const root = tmpProject({ 'x.txt': 'x\n' });
+      git(root, 'init', '-q');
+      git(root, 'add', '-A');
+      git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init');
+      const app = await createApp({ root, config: cfg, requireModels: true });
+      const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'test' });
+      const inbox = new Inbox();
+      const notes: Array<{ texts: string[]; cut: boolean }> = [];
+      seen.length = 0;
+      const lost = mock.aborted();
+      try {
+        const p = jiraAgentRun({ host, agent: agentFor('opencode'), root, task: 'fix it', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never, inbox, noteWaitMs: 800, onNote: (texts, cut) => { notes.push({ texts, cut }); } });
+        await until(() => seen.length > 0, 30_000);
+        await new Promise((r) => setTimeout(r, first === 'command' ? 400 : 0));
+        const at = Date.now();
+        inbox.post('note: also b');
+        if (first === 'answer') {
+          await new Promise((r) => setTimeout(r, 1500));
+          release();
+        }
+        const r = await p;
+        return { r, notes, took: Date.now() - at, aborted: mock.aborted() - lost, seen: [...seen] };
+      } finally {
+        await host.close().catch(() => undefined);
+      }
+    };
+    held = new Promise<void>((r) => (release = r));
+    const a = await go();
+    assert.deepEqual(a.notes.map((n) => n.cut), [true], 'its turn was stopped for the note');
+    assert.equal(a.aborted, 0, 'the answer the model worked on was used');
+    assert.deepEqual(a.seen, ['task:0', 'note:0', 'note:1'], 'the step after it reached no model');
+    assert.deepEqual(a.r.changedFiles.sort(), ['a.txt', 'b.txt']);
+    first = 'command';
+    const b = await go();
+    assert.deepEqual(b.notes.map((n) => n.cut), [true]);
+    assert.ok(b.took < 5000, `the command was not waited for to its end: ${b.took} ms`);
+    assert.deepEqual(b.r.changedFiles, ['b.txt']);
+  });
+
   it('Server/Cloud search fallback, error hints, an existing merge request, a status check that gets no answer', async () => {
     const res = (code: number, v: unknown) => new Response(JSON.stringify(v), { status: code, headers: { 'content-type': 'application/json' } });
     const urls: string[] = [];

@@ -46,6 +46,9 @@ let stopHeld;
 /** a long answer that comes slowly (12 characters a piece, 40 ms apart): the window shows it as it comes */
 /** the last words of the agent that narrates its steps wait for this (the test lets them come) */
 let narrateHeld = Promise.resolve();
+/** the first answer of ABC-15 (Auto) waits for this; set once the agent asked for it */
+let noteHeld = Promise.resolve();
+let midAsked = false;
 /** the turn "HOLD ME A WHILE" works until this lets go: what is written meanwhile waits */
 let pendingHeld = Promise.resolve();
 const SLOW_UI = `${Array.from({ length: 24 }, (_, i) => `Part ${i + 1} of the slow answer.`).join(' ')} The end: \`clamp(v, lo, hi)\`.`;
@@ -93,6 +96,11 @@ function agentScript(r) {
   const step = msgs.slice(at + 1).filter((m) => m.role === 'tool').length;
   const call = (name, args) => ({ content: '', toolCall: { name, args } });
   const say = (content) => ({ content });
+  if (/ABC-15: Mid-step note/.test(user)) {
+    midAsked = true;
+    return [{ ...call('write_file', { path: 'mid.txt', content: 'one\n' }), after: noteHeld }][step] ?? say('mid.txt is written.');
+  }
+  if (/Also write mid2\.txt/.test(user)) return [call('write_file', { path: 'mid2.txt', content: 'two\n' })][step] ?? say('mid2.txt is written too.');
   if (/Tell me slowly about clamp|ABC-13: Slow issue/.test(user)) return { content: SLOW_UI, chunkMs: 40 };
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
   // the comments of a merge request handed to the work (Fix with AI): weighed first, then what the developer decided
@@ -4042,6 +4050,31 @@ test('+ in the box: the skills in groups by their step – only the groups that 
   if (!(await menu.locator('.grp').count())) assert.ok((await menu.getByRole('menuitem').allTextContents()).includes('$zz-roadmap'));
   await w.keyboard.press('Escape');
   await box.fill('');
+  assert.deepEqual(errors, []);
+});
+
+test('a note while an Auto issue works: the turn stopped for it says so (not "No change") – the note is the next turn', async () => {
+  let open;
+  noteHeld = new Promise((r) => (open = r));
+  midAsked = false;
+  fake.issues.push({ key: 'ABC-15', fields: { summary: 'Mid-step note', description: 'Write mid.txt.', status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  await w.evaluate((repo) => window.kurultay.call('jira.run', { key: 'ABC-15', source: { kind: 'git', repo, target: 'main' }, mode: 'auto' }), pathToFileURL(bare).href);
+  await go('#/jira/ABC-15');
+  for (let i = 0; i < 600 && !midAsked; i++) await w.waitForTimeout(100);
+  assert.ok(midAsked, 'the agent asked its model');
+  await w.evaluate(() => window.kurultay.call('goals.add', { key: 'ABC-15', text: 'Also write mid2.txt' }));
+  // the note is seen while the model still answers (a look at the notes every 250 ms) – then the answer comes
+  await w.waitForTimeout(1200);
+  open();
+  await issueIn('ABC-15', ['mr']);
+  const first = w.locator('.issuemid .turn').first();
+  const handed = first.locator('.result.handed');
+  await handed.waitFor({ timeout: 30_000 });
+  assert.match(await handed.locator('.txt').textContent(), /^Stopped here to give the agent your note – it goes on with it in the next turn; 1 file.* changed in your folder until then\.$/);
+  assert.equal(await handed.getByRole('button', { name: 'View diff' }).count(), 1);
+  assert.equal(await first.getByText(/No change/).count(), 0);
+  await w.locator('.issuemid .turn').nth(1).locator('.bubble', { hasText: 'Also write mid2.txt' }).waitFor();
   assert.deepEqual(errors, []);
 });
 

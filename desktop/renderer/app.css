@@ -394,6 +394,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .result.wait { background: var(--cyan-bg); border-color: var(--cyan); }
 .result.fail { background: var(--red-bg); border-color: var(--red-line); }
 .result.warn { background: var(--yellow-bg); border-color: var(--yellow-line); }
+.result.handed { background: var(--panel); border-color: var(--line); color: var(--text2); }
 .composer { margin: 0 max(28px, calc((100% - var(--col)) / 2)) 22px; border: 1px solid var(--line); border-radius: var(--rl); background: var(--bubble); padding: 14px 12px 8px 16px; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s, box-shadow .15s; }
 .composer:focus-within { border-color: var(--ring); box-shadow: 0 0 0 1px var(--ring), 0 0 32px var(--glow); }
 .composer textarea { resize: none; background: transparent; border: none; outline: none; box-shadow: none !important; color: var(--text); font-size: 14px; min-height: 48px; }

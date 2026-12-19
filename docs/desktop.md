@@ -36,7 +36,7 @@ The issues assigned to you that mention `@kurultay`, with their state (waiting, 
 
 ## Notes
 
-A clarification or an extra goal on top of an issue's description: the box under its work log, or *+ Add note* on its row in Jira. A note written while the agent works is given to it in one more run when its current run ends; an issue that waits takes its notes when it runs (a new note makes a finished issue wait again). The issue's screen lists its notes – waiting, in use, done – and deletes them, except one the agent is working on.
+A clarification or an extra goal on top of an issue's description: the box under its work log, or *+ Add note* on its row in Jira. A note written while the agent works is given to it at its next step: the answer the model works on is used, the agent's turn stops before its next request, and the note is the next message (a long command is waited for 60 s at most); the stopped turn says it stopped for the note; an issue that waits takes its notes when it runs (a new note makes a finished issue wait again). The issue's screen lists its notes – waiting, in use, done – and deletes them, except one the agent is working on.
 
 A review has notes too – the box under the middle of its screen, Git or Local: what to look at, what to leave alone. A review is given its notes when it starts; one added while it runs reaches the agent when its turn ends, and it reviews again with it. They stay for the next reviews.
 

@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
+import { defaultCapabilities } from '../../src/llm/models.js';
+import { Router } from '../../src/llm/router.js';
 import { longPaths, windowsTls, schannelRetry } from '../../src/integrations/gitlab.js';
 import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
@@ -776,6 +778,12 @@ describe('desktop: checks', () => {
     const pinned = parseConfig({ baseUrl: 'http://a/v1', models: ['big', { id: 'small', primary: true }] });
     assert.equal(modelRole(pinned, 'small@main'), 'primary');
     assert.equal(modelRole(pinned, 'big@main'), 'backup');
+    // the router prefers the same model the screen calls primary (a list saved by the screens marks none)
+    for (const c of [cfg, pinned]) {
+      const r = new Router(c);
+      r.register(['big', 'small'].map((m) => ({ ...defaultCapabilities(m, 'main'), notes: [], probedAt: 'test' })));
+      for (const k of ['big@main', 'small@main']) assert.equal(r.isPrimary(r.get(k)!), modelRole(c, k) === 'primary', k);
+    }
     const rows = modelRows(cfg, [{ key: 'big@main', model: 'big', reachable: false, notes: ['down'] } as never]);
     assert.deepEqual(rows[0], { name: 'big', key: 'big@main', role: 'primary', reachable: false, notes: ['down'] });
   });

@@ -323,6 +323,8 @@ export interface MockServerHandle {
   server: Server;
   url: string;
   requests: () => number;
+  /** chat requests the client hung up on before their answer ended (a model's answer thrown away) */
+  aborted: () => number;
   /** every chat request body received, in order (for assertions) */
   log: Array<{ model: string; body: Record<string, unknown>; auth?: string }>;
   /** batch sizes of POST /embeddings calls */
@@ -336,6 +338,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
   const log: MockServerHandle['log'] = [];
   const embedCalls: number[] = [];
   let count = 0;
+  let aborted = 0;
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = req.url ?? '';
     if (req.method === 'GET' && url.endsWith('/models')) {
@@ -365,6 +368,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     let raw = '';
     for await (const chunk of req) raw += chunk;
     count++;
+    res.once('close', () => { if (!res.writableFinished) aborted++; });
     const body = JSON.parse(raw) as { model: string; messages: Msg[]; stream?: boolean; tools?: unknown[]; max_tokens?: number };
     // OpenAI also allows content as an array of parts ([{type:"text",text}]) – flatten for the scripted replies
     body.messages = (body.messages ?? []).map((m) => {
@@ -506,6 +510,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
         server,
         url: `http://127.0.0.1:${p}/v1`,
         requests: () => count,
+        aborted: () => aborted,
         log,
         embedCalls,
         close: () =>

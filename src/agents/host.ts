@@ -161,6 +161,8 @@ export class AgentHost {
   private readonly pool = new Map<string, Promise<RunHandle>>();
   /** the processes that started, by scope: whether the next run has to start one */
   private readonly started = new Map<string, RunHandle>();
+  /** agent processes being ended (`end` is not waited for by the work it ended) */
+  private readonly ending = new Set<Promise<void>>();
   private routerRef?: Router;
 
   constructor(private readonly opts: AgentHostOptions) {}
@@ -276,6 +278,17 @@ export class AgentHost {
     this.gateway?.pin(h.key, model);
   }
 
+  /** the run's next request to a model waits, and `onHeld` is told when it comes: its turn can stop between two steps */
+  holdNext(h: RunHandle, onHeld: () => void): void {
+    if (this.gateway) this.gateway.holdNext(h.key, onHeld);
+    else onHeld();
+  }
+
+  /** the run's requests go on again (one that waited is answered that its turn was stopped) */
+  releaseHeld(h: RunHandle): void {
+    this.gateway?.releaseHeld(h.key);
+  }
+
   /** a run starts or ends its work: while it works, it is shown on its model (works share models) */
   active(h: RunHandle, on: boolean): void {
     this.gateway?.setActive(h.key, on);
@@ -286,14 +299,23 @@ export class AgentHost {
     return this.gateway?.held(except?.key) ?? new Map();
   }
 
-  /** stop the agent process of a scope (a Jira issue done, a project closed) */
-  async end(agent: AgentId, scope: string): Promise<void> {
+  /**
+   * Stop the agent process of a scope (a Jira issue done, a review done, a project closed). It is out of the pool at
+   * once – a new run of the scope starts its own –, so its end need not be waited for (an agent that does not end by
+   * itself is given up to 1.5 s): `close` waits for the ends still going on.
+   */
+  end(agent: AgentId, scope: string): Promise<void> {
     const id = `${agent}|${scope}`;
     const p = this.pool.get(id);
     this.pool.delete(id);
     this.started.delete(id);
-    const h = await p?.catch(() => undefined);
-    await h?.rt.close();
+    const done = (async () => {
+      const h = await p?.catch(() => undefined);
+      await h?.rt.close();
+    })();
+    this.ending.add(done);
+    void done.catch(() => undefined).finally(() => this.ending.delete(done));
+    return done;
   }
 
   async close(): Promise<void> {
@@ -301,6 +323,7 @@ export class AgentHost {
     this.pool.clear();
     this.started.clear();
     await Promise.all(all.map(async (p) => (await p.catch(() => undefined))?.rt.close()));
+    await Promise.all([...this.ending].map((p) => p.catch(() => undefined)));
     await this.gateway?.close();
     await this.fence.close();
   }

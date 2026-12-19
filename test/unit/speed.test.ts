@@ -28,6 +28,32 @@ describe('Router – main model and provider limits', () => {
     assert.equal(r.pick('coder', 2).length, 2, 'the other models still take part');
   });
 
+  it('with none marked primary, the first model of the first server is the main one – as the screen shows it; a faster backup that took the small requests does not get ahead of it for the work', () => {
+    const cfg = config({ endpoints: [{ name: 'main', baseUrl: 'http://127.0.0.1:1/v1', models: ['strong', 'backup'] }, { name: 'helper', baseUrl: 'http://127.0.0.1:2/v1', models: ['tiny'], roles: ['fast'], rolesOnly: true }] });
+    const r = routerFor(cfg, [caps('strong', 'main', { roleScores: roles }), caps('backup', 'main', { roleScores: roles }), caps('tiny', 'helper', { roleScores: roles })]);
+    assert.deepEqual(['strong@main', 'backup@main', 'tiny@helper'].map((k) => r.isPrimary(r.get(k)!)), [true, false, false]);
+    // the backup answered the agent's small requests (a title) – it is more reliable on paper now
+    const backup = r.get('backup@main')!;
+    backup.health.successes = 6;
+    assert.equal(r.best('coder')!.caps.key, 'strong@main', 'the work goes to the main model');
+    assert.equal(r.best('planner')!.caps.key, 'strong@main');
+    assert.notEqual(r.best('fast')!.caps.key, 'strong@main', 'the light work is not kept for the main model');
+    // a model marked primary – or orchestrator.primaryModel – wins over the order
+    const marked = config({ endpoints: [{ name: 'main', baseUrl: 'http://127.0.0.1:1/v1', models: ['strong', { id: 'backup', primary: true }] }] });
+    const r2 = routerFor(marked, [caps('strong', 'main', { roleScores: roles }), caps('backup', 'main', { roleScores: roles })]);
+    assert.deepEqual([r2.isPrimary(r2.get('strong@main')!), r2.isPrimary(r2.get('backup@main')!)], [false, true]);
+    const named = config({ endpoints: [{ name: 'main', baseUrl: 'http://127.0.0.1:1/v1', models: ['strong', 'backup'] }], orchestrator: { primaryModel: 'backup' } });
+    const r3 = routerFor(named, [caps('strong', 'main', { roleScores: roles }), caps('backup', 'main', { roleScores: roles })]);
+    assert.deepEqual([r3.isPrimary(r3.get('strong@main')!), r3.isPrimary(r3.get('backup@main')!)], [false, true]);
+    // a first server that is switched off, or names no model: the next one's first – or none
+    const off = config({ endpoints: [{ name: 'a', baseUrl: 'http://127.0.0.1:1/v1', models: ['x'], disabled: true }, { name: 'b', baseUrl: 'http://127.0.0.1:2/v1', models: ['y', 'z'] }] });
+    const r4 = routerFor(off, [caps('y', 'b', { roleScores: roles }), caps('z', 'b', { roleScores: roles })]);
+    assert.deepEqual([r4.isPrimary(r4.get('y@b')!), r4.isPrimary(r4.get('z@b')!)], [true, false]);
+    const unnamed = config({ endpoints: [{ name: 'a', baseUrl: 'http://127.0.0.1:1/v1' }] });
+    const r5 = routerFor(unnamed, [caps('y', 'a', { roleScores: roles })]);
+    assert.equal(r5.isPrimary(r5.get('y@a')!), false, 'no list: no model is the main one');
+  });
+
   it('shares one requests-per-minute limiter between endpoints of the same key', () => {
     const cfg = config({
       endpoints: [

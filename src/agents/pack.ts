@@ -250,6 +250,17 @@ export interface EnsureResult {
 
 const running = new Map<string, Promise<EnsureResult>>();
 
+/** the agents of a package are being unpacked now (the first start of them: it takes seconds) */
+export function agentsUnpacking(pkgRoot: string, home: string): boolean {
+  const info = packInfo(pkgRoot);
+  return !!info && running.has(unpackedDir(home, info));
+}
+
+/** the package's pack has this agent (its programs are among what it looks at) */
+export function packHas(pkgRoot: string, agent: string): boolean {
+  return !!packInfo(pkgRoot)?.check.some((c) => c.p.split(/[\\/]/)[0] === agent);
+}
+
 /**
  * The agents of the package ready in their folder: nothing to do when it is whole (a look at the
  * programs); else unpacked into a folder of its own next to it and put in place by a rename, so a

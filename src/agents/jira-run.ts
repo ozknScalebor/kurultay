@@ -29,6 +29,13 @@ export const noteMessage = (texts: string[]): string => `[Kurultay] The person w
 
 /** how often a running agent's inbox is looked at */
 const NOTE_LOOK_MS = 250;
+/**
+ * A note stops the turn between two steps: when the agent asks its model next (the answer it gets now is not thrown
+ * away). A step that runs long – a command – is not waited for longer than this: the turn is stopped then.
+ */
+const NOTE_WAIT_MS = 60_000;
+/** the turn was stopped for a note: the agent's request that waited is let go after this at the latest (an agent that waits for it to end its turn) */
+const NOTE_LET_GO_MS = 2_000;
 
 /** files changed in a work tree (not committed yet), as git status lists them */
 export async function changedIn(root: string): Promise<string[]> {
@@ -89,10 +96,12 @@ export interface JiraAgentRunOptions {
   /** the agent started: its name and version */
   onStart?(title: string, version: string): void;
   onEvent?(e: AgentEvent, title: string): void;
+  /** a note waits for the agent's next step this long at most (NOTE_WAIT_MS) */
+  noteWaitMs?: number;
   /** notes of the person and changes of the issue while it works: the agent gets them at once, in the same conversation */
   inbox?: Inbox;
-  /** a note was handed to the agent */
-  onNote?(texts: string[]): void;
+  /** a note was handed to the agent; `cut`: its turn was stopped for it (else the turn had ended). Waited for before the agent gets it */
+  onNote?(texts: string[], cut: boolean): void | Promise<void>;
 }
 
 export interface JiraAgentResult {
@@ -131,21 +140,40 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     };
     h.rt.on('event', onEvent);
     // a note while a turn runs: the turn is stopped and the note is the next message (ACP has no way into a running turn)
+    // It is stopped between two steps: when the agent asks its model next – the answer it gets now is used, and the
+    // next request goes to no model (a local model's whole answer was thrown away)
     let turning = false;
-    let forNote = false;
-    const look = setInterval(() => {
-      if (!turning || forNote || !o.inbox?.unread().length || !h || !sid) return;
-      forNote = true;
+    let forNote = 0;
+    let cut = false;
+    const stopNow = (): void => {
+      if (cut || !h || !sid) return;
+      cut = true;
       h.rt.cancel(sid);
+      // an agent that waits for its request before it ends the turn: the request is let go soon
+      const hh = h;
+      setTimeout(() => o.host.releaseHeld(hh), NOTE_LET_GO_MS).unref?.();
+    };
+    const look = setInterval(() => {
+      if (!turning || !h || !sid) return;
+      if (forNote) {
+        // a long step (a command) is not waited for without end; a model that answers now is (its answer is the point)
+        if (Date.now() - forNote >= (o.noteWaitMs ?? NOTE_WAIT_MS) && !(h.rt.opts.activity?.().open ?? 0)) stopNow();
+        return;
+      }
+      if (!o.inbox?.unread().length) return;
+      forNote = Date.now();
+      o.host.holdNext(h, stopNow);
     }, NOTE_LOOK_MS);
     look.unref?.();
     const turn = async (text: string) => {
       turning = true;
-      forNote = false;
+      forNote = 0;
+      cut = false;
       try {
         return await h!.rt.prompt(sid!, text);
       } finally {
         turning = false;
+        o.host.releaseHeld(h!);
       }
     };
     let stop: string;
@@ -163,7 +191,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         const notes = o.inbox?.unread() ?? [];
         if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
         o.inbox!.clear();
-        o.onNote?.(notes);
+        await o.onNote?.(notes, stop === 'cancelled');
         stop = await turn(noteMessage(notes));
       }
     } finally {
@@ -184,8 +212,9 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     o.signal.removeEventListener('abort', cancel);
     if (h && onEvent) h.rt.off('event', onEvent);
     if (h) o.host.active(h, false);
-    // the agent's process of this issue ends with the run: the next run of the issue starts it again
-    await o.host.end(o.agent, o.label).catch(() => undefined);
+    // the agent's process of this issue ends with the run: the next run of the issue starts it again. Not waited for:
+    // the commit, the push and the merge request go on at once (an agent that does not end by itself took 1.5 s)
+    void o.host.end(o.agent, o.label).catch(() => undefined);
   }
 }
 

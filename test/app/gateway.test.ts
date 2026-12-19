@@ -25,10 +25,11 @@ async function setup(models: MockModel[], gw: ConstructorParameters<typeof LlmGa
   const cfg = config({ endpoints: [{ name: 'a', baseUrl: s.url, apiKey: 'REAL' }], llm: { timeoutCooldownMs: 60_000 } });
   const router = routerFor(cfg, models.map((m) => caps(m.id, 'a', { contextWindow: m.ctx, nativeTools: m.tools })), recordingBus());
   router.speedBand = 0;
-  const g = new LlmGateway(router, recordingBus(), gw);
+  const bus = recordingBus();
+  const g = new LlmGateway(router, bus, gw);
   gateways.push(g);
   await g.start();
-  return { g, s };
+  return { g, s, bus, router };
 }
 const post = async (g: LlmGateway, key: string, path: string, body: string, method = 'POST') => {
   const r = await fetch(`${g.baseUrl.replace(/\/v1$/, '')}${path}`, { method, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { body }) });
@@ -111,5 +112,86 @@ describe('the gateway: models that do not answer', () => {
     await pending;
     assert.equal(g.activity(k).open, 0);
     assert.ok(g.activity(k).at > 0);
+  });
+
+  it('a run held for a note: the answer it waits for now comes; the next request goes to no model – it waits, the hold is told once, and is answered when let go; one the agent hangs up ends', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let served = 0;
+    const { g, s } = await setup([good('m', { handler: () => {
+      served++;
+      return served === 1 ? { content: 'the step before', after: held } : { content: 'must not be asked' };
+    } })]);
+    const k = g.issueKey({ purpose: 'jira' });
+    const other = g.issueKey({ purpose: 'session' });
+    const before = s.requests();
+    const now = chat(g, k, { model: 'auto', messages: msg });
+    for (let i = 0; i < 100 && g.activity(k).open === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    let told = 0;
+    g.holdNext(k, () => told++);
+    g.holdNext('no-such-key', () => told++);
+    release();
+    const first = await now;
+    assert.deepEqual([first.status, first.text.includes('the step before'), told], [200, true, 0], 'the answer asked before the hold comes; nothing told yet');
+    // the next two requests of the run wait; the hold is told once; another run is not held
+    const next = chat(g, k, { model: 'auto', messages: msg });
+    const again = chat(g, k, { model: 'auto', messages: msg });
+    for (let i = 0; i < 100 && told === 0; i++) await new Promise((r) => setTimeout(r, 20));
+    const free = await chat(g, other, { model: 'auto', messages: msg });
+    assert.equal(free.status, 200);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(told, 1);
+    assert.equal(s.requests() - before, 2, 'the held requests reached no model (only the first and the other run\'s did)');
+    g.releaseHeld(k);
+    g.releaseHeld('no-such-key');
+    for (const r of [await next, await again]) {
+      assert.equal(r.status, 409);
+      assert.match(JSON.parse(r.text).error.message, /stopped to give the agent a note/);
+    }
+    assert.equal(s.requests() - before, 2);
+    // let go: the run's requests go to its model again
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg })).status, 200);
+    // held again, and the agent hangs up: the request ends, nothing is asked of a model, and a later let-go is fine
+    g.holdNext(k, () => told++);
+    const ac = new AbortController();
+    const gone = fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', signal: ac.signal, headers: { authorization: `Bearer ${k}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'auto', messages: msg }) }).catch((e: Error) => e.name);
+    for (let i = 0; i < 100 && told === 1; i++) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(told, 2);
+    ac.abort();
+    assert.equal(await gone, 'AbortError');
+    await new Promise((r) => setTimeout(r, 100));
+    const asked = s.requests();
+    g.releaseHeld(k);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(s.requests(), asked);
+  });
+
+  it('a request not on the run\'s model says why: the model\'s window too small, it cannot call tools, it is paused; a request for the small model (fast) and one on its model say nothing', async () => {
+    const { g, bus, router } = await setup([good('small', { ctx: 20_000 }), good('wide', { ctx: 65_536 })]);
+    const k = g.issueKey({ purpose: 'session' });
+    const last = () => bus.ofType('llm.request').at(-1)!;
+    const big = [{ role: 'user', content: 'lorem ipsum dolor sit amet '.repeat(4000) }];
+    assert.equal((await chat(g, k, { model: 'auto', messages: big })).model, 'wide@a');
+    assert.equal(last().data?.instead, 'small@a');
+    assert.match(String(last().data?.why), /^its window \(20K tokens\) is too small for this request \(about \d+K tokens\)$/);
+    assert.equal(last().data?.asked, 'auto');
+    // the agent's small model (fast): where it fits, nothing said – also in a run on a chosen model it does not fit
+    const pinned = g.issueKey({ purpose: 'session', pinned: 'small@a' });
+    assert.equal((await chat(g, pinned, { model: 'fast', messages: big })).model, 'wide@a');
+    assert.equal(last().data?.instead, undefined);
+    assert.equal(last().data?.asked, 'fast');
+    // on its model (chosen by name): nothing said
+    assert.equal((await chat(g, pinned, { model: 'auto', messages: msg })).model, 'small@a');
+    assert.equal(last().data?.instead, undefined);
+    // its model paused: the other one, and why
+    router.get('small@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+    assert.equal((await chat(g, pinned, { model: 'auto', messages: msg })).model, 'wide@a');
+    assert.deepEqual([last().data?.instead, last().data?.why], ['small@a', 'it stopped answering a moment ago (paused)']);
+    router.get('small@a')!.health.circuitOpenUntil = 0;
+    // a request with tools, for a model that cannot call them
+    const t = await setup([good('plain', { tools: false }), good('caller')]);
+    const kt = t.g.issueKey({ purpose: 'session', pinned: 'plain@a' });
+    assert.equal((await chat(t.g, kt, { model: 'auto', messages: msg, tools: [{ type: 'function', function: { name: 'x', parameters: { type: 'object' } } }] })).model, 'caller@a');
+    assert.deepEqual([t.bus.ofType('llm.request').at(-1)!.data?.instead, t.bus.ofType('llm.request').at(-1)!.data?.why], ['plain@a', 'it cannot call tools']);
   });
 });

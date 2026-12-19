@@ -1,4 +1,4 @@
-import { ALL_ROLES, DEFAULT_CONFIG, type KurultayConfig, type LlmConfig, type ModelOverride, type Role } from '../config.js';
+import { ALL_ROLES, DEFAULT_CONFIG, primaryModelOf, type KurultayConfig, type LlmConfig, type ModelOverride, type Role } from '../config.js';
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { estimateTokens } from '../util/text.js';
@@ -272,9 +272,13 @@ export class Router {
     return base * (0.55 + 0.45 * reliability) * (1 / (1 + 0.6 * load)) * (this.isPrimary(h) && role && PRIMARY_ROLES.has(role) ? 1.6 : 1) * pinned;
   }
 
-  /** The configured main model (ModelOverride.primary or orchestrator.primaryModel). */
+  /**
+   * The main model: the one marked primary, else the first model of the first server – as the app shows it (the
+   * screens save a plain list: no model was preferred, and a slightly faster backup that took the agent's small
+   * requests got ahead of the one the app calls primary).
+   */
   isPrimary(h: ModelHandle): boolean {
-    const p = this.config.orchestrator?.primaryModel;
+    const p = primaryModelOf(this.config);
     return !!h.override.primary || (!!p && (h.caps.key === p || h.caps.model === p));
   }
 

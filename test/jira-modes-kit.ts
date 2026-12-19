@@ -58,6 +58,8 @@ async function fakeServers(bare: string) {
   const flags = { noMrUrl: false, /** ms the discussions of a merge request take to come */ slowTalk: 0 };
   /** issues the Jira query no longer returns (moved on – In Review, say); still there by their key */
   const hidden = new Set<string>();
+  /** every read of one issue (GET /rest/api/2/issue/KEY), by key */
+  const issueReads: string[] = [];
   /** what the reviewers say on the merge requests (by iid), Kurultay's replies, the threads resolved, the looks at them */
   type Note = { id: number; body: string; author: { username: string; name: string }; created_at: string; resolvable: boolean; resolved?: boolean; position?: Record<string, unknown> };
   const threads = new Map<number, Array<{ id: string; notes: Note[] }>>();
@@ -102,6 +104,7 @@ async function fakeServers(bare: string) {
     const im = /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)(\/comment)?/.exec(url);
     if (im) {
       const it = issues.find((i) => i.key === im[1]);
+      if (!im[2] && req.method === 'GET') issueReads.push(im[1]);
       if (!it) return json(404, {});
       if (im[2]) {
         comments.push({ key: it.key, body: String(b.body) });
@@ -171,7 +174,7 @@ async function fakeServers(bare: string) {
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, close: () => server.close() };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */
@@ -205,6 +208,8 @@ export function localProject(bare: string): string {
 }
 
 let mock: MockServerHandle;
+/** the model requests whose answer the agent's side hung up on (an answer thrown away) */
+export const mockAborted = (): number => mock.aborted();
 export let fake: Awaited<ReturnType<typeof fakeServers>>;
 export let svc: DesktopService;
 export let bare: string;
@@ -220,7 +225,7 @@ export const settled = (key: string) => until(async () => ((await view(key)).row
 export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; pending?: string[]; unsent?: string }>;
 export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
 
-export const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300 };
+export const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300, noteWaitMs: 1000, issueReadMs: 1500 };
 
 /** the app closed and opened again (its settings, state and conversations stay on disk) */
 export async function restartApp(): Promise<void> {

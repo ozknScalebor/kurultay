@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { GitLabConfig, JiraConfig, KurultayConfig } from '../config.js';
+import { primaryModelOf, type GitLabConfig, type JiraConfig, type KurultayConfig } from '../config.js';
 import { AzureDevOps, AzureError, azureRepoOf, CONNECTION_DATA, type AzureRepoRef } from '../integrations/azure.js';
 import { GitRepo, projectOf } from '../integrations/gitlab.js';
 import { JiraClient } from '../integrations/jira.js';
@@ -354,10 +354,9 @@ export function modelRole(cfg: KurultayConfig, key: string): ModelRow['role'] {
   const [model, ep] = [key.slice(0, key.lastIndexOf('@')), key.slice(key.lastIndexOf('@') + 1)];
   const endpoint = cfg.endpoints.find((e) => e.name === ep);
   if (endpoint?.rolesOnly) return 'helper';
-  const primary = Object.entries(cfg.models).find(([, m]) => m.primary)?.[0] ?? cfg.orchestrator.primaryModel;
-  if (primary) return primary === key || primary === model ? 'primary' : 'backup';
-  const first = cfg.endpoints.find((e) => !e.rolesOnly && !e.disabled);
-  return first?.name === ep && first.models?.[0] === model ? 'primary' : 'backup';
+  // the same rule as the router's
+  const primary = primaryModelOf(cfg);
+  return primary === key || primary === model ? 'primary' : 'backup';
 }
 
 export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): ModelRow[] {

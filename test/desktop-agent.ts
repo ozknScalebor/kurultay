@@ -58,7 +58,9 @@ export interface DesktopAgentKit {
 }
 
 /** call once per test file, before anything reads KURULTAY_HOME */
-export async function desktopAgentKit(prefix: string, models: string[] = ['m1']): Promise<DesktopAgentKit> {
+export async function desktopAgentKit(prefix: string, given: Array<string | { id: string; ctx: number }> = ['m1']): Promise<DesktopAgentKit> {
+  const models = given.map((m) => (typeof m === 'string' ? m : m.id));
+  const ctxOf = (id: string): number => given.map((m) => (typeof m === 'string' ? { id: m, ctx: 65_536 } : m)).find((m) => m.id === id)!.ctx;
   const home = tmpProject({}, { prefix: `${prefix}-home-` });
   process.env.KURULTAY_HOME = home;
   process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
@@ -93,7 +95,7 @@ export async function desktopAgentKit(prefix: string, models: string[] = ['m1'])
   };
   const svcs: DesktopService[] = [];
   kit.mock = await startMockServer(models.map((id) => ({
-    id, quality: 'good' as const, tools: true, ctx: 65_536,
+    id, quality: 'good' as const, tools: true, ctx: ctxOf(id),
     handler: (req: MockRequest) => {
       const msgs = req.messages;
       const lastUserAt = msgs.map((m) => m.role).lastIndexOf('user');
@@ -106,7 +108,8 @@ export async function desktopAgentKit(prefix: string, models: string[] = ['m1'])
     },
   })));
   mkdirSync(home, { recursive: true });
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'REAL', models }], skills: { includeUser: false } }, null, 2));
+  // a window given is known to Kurultay too (as the quick test of the models finds it)
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'REAL', models: given.map((m) => (typeof m === 'string' ? m : { id: m.id, contextWindow: m.ctx })) }], skills: { includeUser: false } }, null, 2));
   return kit;
 }
 

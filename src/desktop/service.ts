@@ -44,7 +44,7 @@ import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } fro
 import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
 import { laterNotes, notesSection, reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentFor, agentInstalled, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
-import { ensureAgents } from '../agents/pack.js';
+import { agentsUnpacking, ensureAgents, packHas } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -170,6 +170,8 @@ export function askMessages(turns: Array<{ q: string; a?: string }>): Array<{ ro
 
 /** the answer of a running turn is sent to the window as it comes – at most this often (ms) */
 const STREAM_MS = 80;
+/** an issue read from Jira for its screen is kept this long: the list (read every minute and by Refresh) or one read of it */
+const ISSUE_READ_MS = 30_000;
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
 /** the person's word on the comments of a merge request (Create merge request): each an id, done or not, and why */
@@ -301,6 +303,10 @@ export interface DesktopOptions {
   agentCommandMs?: number;
   /** a working run idle this long lets another run use its model (default 30 s; tests set it short) */
   holdIdleMs?: number;
+  /** a note while a Jira issue's agent works waits for its next step this long at most (tests make it short) */
+  noteWaitMs?: number;
+  /** an issue read from Jira for its screen is kept this long (ISSUE_READ_MS; tests) */
+  issueReadMs?: number;
   /** takes a merge request's work tree away (tests) */
   reviewRemoveTree?: (dir: string) => Promise<void>;
   /** how long a model may stay silent in the quick test (default 15 s) */
@@ -322,6 +328,21 @@ export interface DesktopOptions {
 }
 
 const short = (m: string) => m.split('@')[0];
+
+/**
+ * A request of the agent went to another model than its own – the one the turn named (its window too small for the
+ * request, it is paused, it failed): said in the turn, once for each such move. The agent's small requests (a title,
+ * `fast`) go where they fit and are not said.
+ */
+function movedStep(e: KEvent, said: Set<string>, step: (what: string) => void): void {
+  const of = typeof e.data?.instead === 'string' ? e.data.instead : '';
+  const why = typeof e.data?.why === 'string' ? e.data.why : '';
+  if (e.type !== 'llm.request' || !e.source || !of || !why || e.data?.asked === 'fast') return;
+  const k = `${of}>${e.source}`;
+  if (said.has(k)) return;
+  said.add(k);
+  step(`works on ${short(e.source)} – not on ${short(of)}: ${why}`);
+}
 // one layout with the console and the command line, all in ~/.kurultay:
 //   sessions/        the app's sessions (conversations with their work logs)
 //   jira-logs/       the work log of every Jira issue (next to jira.log, jira-state.json, jira-progress/)
@@ -555,6 +576,13 @@ export class DesktopService extends EventEmitter {
   /** comments the person applied, until the issue's work takes them (by issue) */
   private mrApplied = new Map<string, MrDiscussion[]>();
   private jiraFetchedAt = 0;
+  /** when the list of the issues was last read from Jira (with each issue's fields): an issue's screen takes it from there */
+  private jiraListedAt = 0;
+  /**
+   * An issue read from Jira for its screen, kept a while: the screen reads it again at every change of the work (a
+   * run read it 16–27 times, several a second) – one read serves them, and reads at the same time share it.
+   */
+  private readonly issueReads = new Map<string, { at: number; p: Promise<JiraIssue> }>();
   /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
   private jiraReadOkAt = 0;
   private jiraError: string | undefined;
@@ -665,7 +693,8 @@ export class DesktopService extends EventEmitter {
       case 'test.azure':
         return this.runCheck('azure');
       case 'agents.list':
-        await this.agentsReady();
+        // not waited for: the first start after an install or an update unpacks the agents (seconds) – the list is
+        // known from the package meanwhile
         return this.agentsList();
       case 'agents.check':
         return this.agentCheck(s('id'));
@@ -1135,6 +1164,8 @@ export class DesktopService extends EventEmitter {
     const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
     const r = saveSettings({ access: p.access === undefined ? undefined : accessFormOf(p.access), general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
     this.jiraFetchedAt = 0;
+    // the models may have changed: Auto's best is ranked again (it named a model of the settings before)
+    this.best = undefined;
     this.changed('status');
     this.changed('settings');
     return r;
@@ -1272,6 +1303,8 @@ export class DesktopService extends EventEmitter {
         clearTimeout(timer);
         this.endUsage('test');
         if (this.modelTest === test) this.modelTest = undefined;
+        // what the test measured ranks the models again
+        this.best = undefined;
         this.changed('status');
         this.emit('change', { topic: 'test', id: '' });
         // the Jira queue waited for the test
@@ -2042,8 +2075,10 @@ export class DesktopService extends EventEmitter {
     const usage = this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session');
     let tokens = 0;
     let requests = 0;
+    const moved = new Set<string>();
     this.runEvents.set(s.id, (e) => {
       usage(e);
+      movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
       if (e.type === 'llm.response') {
         requests++;
         tokens += (Number(e.data?.in) || 0) + (Number(e.data?.out) || 0);
@@ -2803,8 +2838,11 @@ export class DesktopService extends EventEmitter {
   /** the bundled agents (Settings › Agents): name, pinned version, whether it is in the package, what each kind of work uses */
   private agentsList() {
     const use = { session: agentFor(this.agentChoice('session')), jira: agentFor(this.agentChoice('jira')), review: agentFor(this.agentChoice('review')) };
+    // being unpacked: an agent of the pack is there in a moment
+    const preparing = agentsUnpacking(PKG_ROOT, kurultayHome());
     return {
-      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentInstalled(id), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
+      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentInstalled(id) || (preparing && packHas(PKG_ROOT, id)), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
+      ...(preparing ? { preparing: true } : {}),
     };
   }
 
@@ -2918,6 +2956,9 @@ export class DesktopService extends EventEmitter {
         }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
+        this.jiraListedAt = Date.now();
+        // read again (Refresh): an issue's screen takes the fresh fields too
+        this.issueReads.clear();
         // the comments on Kurultay's merge requests: read with the list (one read of each open one), shown when they come
         void this.readMrComments();
       } catch (e) {
@@ -3435,6 +3476,8 @@ export class DesktopService extends EventEmitter {
         if (manual && this.manualRuns.get(key!) === run) this.manualRuns.delete(key!);
         this.changed('usage', '', 0);
         this.jiraFetchedAt = 0;
+        // the run wrote on the issue (its comment): its screen reads it again
+        if (run.key) this.issueReads.delete(run.key);
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
         if (!manual) this.queueAfter(run);
@@ -3467,8 +3510,13 @@ export class DesktopService extends EventEmitter {
     let cur = await this.autoTurn(s, first ? task : newPart(task) || task, root);
     const runStart = cur.before;
     this.changed('issue', run.key);
+    const moved = new Set<string>();
     this.runEvents.set(label, (e) => {
       track(e);
+      movedStep(e, moved, (what) => {
+        run.log?.step('model', what, [], { stage: 'agent' });
+        cur.log.step('model', what, [], { stage: 'agent' });
+      });
       if (e.type === 'llm.request' && e.source) {
         const m = short(e.source);
         cur.turn.model = m;
@@ -3480,7 +3528,7 @@ export class DesktopService extends EventEmitter {
     });
     try {
       const r = await jiraAgentRun({
-        host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(),
+        host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(), ...(this.opts.noteWaitMs !== undefined ? { noteWaitMs: this.opts.noteWaitMs } : {}),
         // a Jira issue goes through every step: the skills tagged for one are given in full
         guidance: this.guidance(root, stateDirFor(root), agent, WORK_STEPS),
         onStart: (title, version) => {
@@ -3493,12 +3541,15 @@ export class DesktopService extends EventEmitter {
         },
         // a note (or a change of the issue) while it works: the agent gets it now, in the same conversation
         inbox: ctx.inbox,
-        onNote: (texts) => {
+        onNote: (texts, cut) => {
           run.log?.step('change', `handed to the agent now – it goes on with ${texts.length === 1 ? 'it' : `these ${texts.length}`} in the same conversation`, texts.map((t) => t.split('\n').slice(-1)[0].slice(0, 300)), { stage: 'agent' });
-          // in the conversation: the turn so far ends, the note is the next message
-          void cur.end('done');
-          // (its own start is not waited for: the agent goes on at once)
+          // in the conversation: the turn so far ends – stopped for the note, its work goes on in the next one (not
+          // "no change, done") – and the note is the next message. What the turn changed is looked at before the agent
+          // goes on (later, the next turn's edits were counted as its own)
+          const ended = cur.end(cut ? 'handed' : 'done');
+          // (the next turn's own start is not waited for: the agent goes on at once)
           void this.autoTurn(s, texts.join('\n\n---\n\n'), root, runStart).then((next) => (cur = next));
+          return ended;
         },
       });
       await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
@@ -3577,11 +3628,11 @@ export class DesktopService extends EventEmitter {
         if (e.type === 'usage' && e.used && e.size) t.context = { used: e.used, window: e.size };
       },
       /** the turn ends: stopped, failed or done – what it changed is shown */
-      end: (status: 'done' | 'stopped' | 'failed', error?: string): Promise<void> =>
+      end: (status: 'done' | 'stopped' | 'failed' | 'handed', error?: string): Promise<void> =>
         (ended ??= (async () => {
           if (said.text.trim()) t.answer = said.text.trim();
           if (error) log.step(status === 'stopped' ? 'warn' : 'fail', error);
-          log.finish(status === 'done' ? 'done' : 'failed');
+          log.finish(status === 'done' || status === 'handed' ? 'done' : 'failed');
           // the log is the turn's from now on: a next turn may run already
           t.log = log.snapshot();
           t.todos = log.todos;
@@ -3589,7 +3640,7 @@ export class DesktopService extends EventEmitter {
           if (this.autoSaid.get(s.id) === said) this.autoSaid.delete(s.id);
           if (this.autoTurns.get(s.id) === log) {
             this.autoTurns.delete(s.id);
-            s.status = status;
+            s.status = status === 'handed' ? 'done' : status;
           }
           const b = await before;
           // one look into the folder's snapshots at a time (a note's turn may end while the one before it is still
@@ -3597,7 +3648,7 @@ export class DesktopService extends EventEmitter {
           const look = (this.snapLooks.get(s.id) ?? Promise.resolve()).then(() => (b ? this.turnChanges(snap, b, t) : ([] as FileChange[])));
           this.snapLooks.set(s.id, look.then(() => undefined, () => undefined));
           const files = await look.catch(() => [] as FileChange[]);
-          t.result = { status: files.length || !t.answer ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}) };
+          t.result = { status: files.length || !t.answer || status === 'handed' ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}) };
           this.save(s);
           this.changed('session', s.id);
         })()),
@@ -3776,8 +3827,8 @@ export class DesktopService extends EventEmitter {
       if (h && onEvent) h.rt.off('event', onEvent);
       if (h) host.active(h, false);
       this.runEvents.delete(r.label);
-      // one process per review: it ends with it
-      await host.end(agent, r.label).catch(() => undefined);
+      // one process per review: it ends with it – not waited for: the draft is shown at once (it waited up to 1.5 s)
+      void host.end(agent, r.label).catch(() => undefined);
     }
   }
 
@@ -4222,12 +4273,29 @@ export class DesktopService extends EventEmitter {
     writeJson(join(jiraLogDir(), `${safe(key)}.json`), { log: log.snapshot(), todos: log.todos, todoOwner: log.todoOwner });
   }
 
+  /** An issue as Jira has it: from the list read a moment ago, or one read of it kept a while (see `issueReads`) */
+  private readIssue(cfg: KurultayConfig, key: string): Promise<JiraIssue> {
+    const now = Date.now();
+    const fresh = this.opts.issueReadMs ?? ISSUE_READ_MS;
+    const listed = this.jiraIssues.find((i) => i.key === key);
+    if (listed && now - this.jiraListedAt < fresh) return Promise.resolve(listed);
+    const had = this.issueReads.get(key);
+    if (had && now - had.at < fresh) return had.p;
+    const p = new JiraClient(cfg.jira!, this.opts.fetch).issue(key);
+    this.issueReads.set(key, { at: now, p });
+    // a read that failed is not kept: the next look asks again
+    p.catch(() => {
+      if (this.issueReads.get(key)?.p === p) this.issueReads.delete(key);
+    });
+    return p;
+  }
+
   private async jiraIssue(key: string) {
     const cfg = this.userConfig();
     if (!cfg.jira?.url) throw new Error('Jira is not configured');
     let issue = this.jiraIssues.find((i) => i.key === key);
     try {
-      issue = await new JiraClient(cfg.jira, this.opts.fetch).issue(key);
+      issue = await this.readIssue(cfg, key);
     } catch (e) {
       if (!issue) throw e;
     }

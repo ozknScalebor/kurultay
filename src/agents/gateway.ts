@@ -73,6 +73,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * uses a model: works share models (the Jira work, sessions and reviews may all run on one model at once)
    */
   private readonly holds = new Map<GatewayKey, string | undefined>();
+  /**
+   * Runs whose next request waits: something must reach the agent (a note) and its turn is stopped between two steps
+   * – the answer the model gives now is not thrown away, and the next request goes to no model. `onHeld` is told once,
+   * when the next request comes; the request waits until it is let go (the agent hung up, or `releaseHeld`).
+   */
+  private readonly holding = new Map<GatewayKey, { onHeld: () => void; told: boolean; waiting: Set<() => void> }>();
   port = 0;
 
   constructor(private router: Router, private readonly bus?: EventBus, private readonly opts: GatewayOptions = {}) {
@@ -102,6 +108,21 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** A run starts or ends its work: while it works, the model it works on is shown as used by it. */
+  /** the next request of a run waits, and `onHeld` is told when it comes (see `holding`) */
+  holdNext(key: string, onHeld: () => void): void {
+    const k = this.keys.get(key);
+    if (k) this.holding.set(k, { onHeld, told: false, waiting: new Set() });
+  }
+
+  /** a run's requests go on again; one that waited is answered that its turn was stopped (it belongs to that turn) */
+  releaseHeld(key: string): void {
+    const k = this.keys.get(key);
+    const h = k ? this.holding.get(k) : undefined;
+    if (!k || !h) return;
+    this.holding.delete(k);
+    for (const done of [...h.waiting]) done();
+  }
+
   setActive(key: string, on: boolean): void {
     const k = this.keys.get(key);
     if (!k) return;
@@ -189,6 +210,29 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       .filter((h) => h.caps.reachable !== false && h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools) && h.health.circuitOpenUntil > now)
       .map((h) => h.health.circuitOpenUntil);
     return back.length ? Math.min(...back) : 0;
+  }
+
+  /**
+   * Why a request does not go to the model the run is on – its chosen one, or the one Auto puts first – but to `first`:
+   * said in the turn (a big request went to another model, and the turn still named the first one).
+   */
+  whyNot(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, first: ModelHandle): { model: string; why: string } | undefined {
+    if (asked === 'fast') return undefined;
+    const pinnedKey = this.router.get(asked) ? asked : key.pinned;
+    const all = this.router.rank('coder', { ignoreReserved: true });
+    const used = this.usedBy(key);
+    const load = (h: ModelHandle): number => used.get(h.caps.key)?.length ?? 0;
+    const want = (pinnedKey ? this.router.get(pinnedKey) : undefined) ?? all.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || a.i - b.i)[0]?.h;
+    if (!want || want === first) return undefined;
+    const k = (n: number): string => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n));
+    const why = want.caps.contextWindow < promptTokens + 1024
+      ? `its window (${k(want.caps.contextWindow)} tokens) is too small for this request (about ${k(promptTokens)} tokens)`
+      : tools && !want.caps.nativeTools
+        ? 'it cannot call tools'
+        : want.health.circuitOpenUntil > Date.now()
+          ? 'it stopped answering a moment ago (paused)'
+          : '';
+    return why ? { model: want.caps.key, why } : undefined;
   }
 
   /** the models to try for a request, in order */
@@ -291,6 +335,22 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const ctrl = new AbortController();
     // the agent hung up (Stop, or it gave up): stop the model too
     res.on('close', () => { if (!res.writableFinished) ctrl.abort(new Error('the agent closed the request')); });
+    // its turn is stopped between two steps (a note came): this request goes to no model – it waits until the turn
+    // has ended (the agent hangs up), and is answered then that it was stopped
+    const hold = this.holding.get(key);
+    if (hold) {
+      if (!hold.told) {
+        hold.told = true;
+        hold.onHeld();
+      }
+      await new Promise<void>((r) => {
+        const done = (): void => { hold.waiting.delete(done); ctrl.signal.removeEventListener('abort', done); r(); };
+        hold.waiting.add(done);
+        ctrl.signal.addEventListener('abort', done, { once: true });
+      });
+      if (ctrl.signal.aborted) return;
+      return json(409, { error: { message: 'The turn was stopped to give the agent a note', type: 'cancelled' } });
+    }
     // the conversation is longer than any model's window: said the way agents know (a context-length 400), so they
     // shorten it themselves – a 503 would only make them send it again
     const tooLong = (why: string): void => json(400, { error: { message: `This model's maximum context length is exceeded: ${why}. Shorten the conversation (compact it) and send it again.`, type: 'invalid_request_error', code: 'context_length_exceeded' } });
@@ -327,11 +387,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // an empty answer (nothing to say – or a busy model): the next model is asked; when none says more, the agent gets it
     let empty: EmptyAnswer | undefined;
     this.touch(key, 1);
+    // not on the run's model: why (said in the turn); a model after one that failed: what it said
+    let instead = this.whyNot(asked, key, promptTokens, tools, list[0]);
     try {
       for (const h of list) {
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
-        const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res);
+        const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res, instead);
         if (r === 'done') return;
         if ('chunks' in r) {
           empty ??= r;
@@ -339,6 +401,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
           continue;
         }
         errors.push(r.message);
+        if (asked !== 'fast') instead = { model: h.caps.key, why: r.message.split('\n')[0].slice(0, 200) };
         if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
         if (r.kind === 'context_length') tooLongAt = Math.max(tooLongAt, h.caps.contextWindow);
         this.emit('fallback', { from: h.caps.key, reason: r.message, key });
@@ -357,7 +420,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse): Promise<'done' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
     // a working run holds the model it asks now (and lets go of the one before)
@@ -376,7 +439,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const stream = body.stream === true;
     const upstream: ChatBody = { ...body, model: h.caps.model, ...(stream ? { stream_options: { ...(body.stream_options ?? {}), include_usage: true } } : {}), ...(h.override.extraBody ?? {}) };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
-    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
+    this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
     try {
       arm(firstMs, `no first token within ${secs(firstMs)}`);

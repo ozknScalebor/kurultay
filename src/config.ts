@@ -446,6 +446,18 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
 };
 
 /** Per-user Kurultay folder (global config, capability cache, console history). KURULTAY_HOME overrides. */
+/**
+ * The main model, as the app shows it and the router prefers it: the one marked primary (ModelOverride.primary or
+ * orchestrator.primaryModel), else the first model of the first server that is not only a helper. A model key
+ * (`model@endpoint`) or, as written in orchestrator.primaryModel, a model name.
+ */
+export function primaryModelOf(cfg: Pick<KurultayConfig, 'endpoints' | 'models' | 'orchestrator'>): string | undefined {
+  const marked = Object.entries(cfg.models ?? {}).find(([, m]) => m?.primary)?.[0] ?? cfg.orchestrator?.primaryModel;
+  if (marked) return marked;
+  const first = (cfg.endpoints ?? []).find((e) => !e.rolesOnly && !e.disabled);
+  return first?.models?.[0] ? `${first.models[0]}@${first.name}` : undefined;
+}
+
 export function kurultayHome(): string {
   return process.env.KURULTAY_HOME || join(homedir(), '.kurultay');
 }

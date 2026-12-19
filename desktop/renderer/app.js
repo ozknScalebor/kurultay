@@ -1942,6 +1942,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       const kept = r.discarded.kept ?? [];
       return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Discarded – ${plural(r.discarded.restored, 'file')} put back as ${r.discarded.restored === 1 ? 'it was' : 'they were'} before this task${kept.length ? `; ${kept.join(', ')} left as you changed ${kept.length === 1 ? 'it' : 'them'}` : ''}.`), viewDiff);
     }
+    // stopped by Kurultay to give the agent a note: its work goes on in the next turn – not "no change"
+    if (r.status === 'handed') return h('div', { class: 'result handed' }, h('span', { class: 'txt' }, `Stopped here to give the agent your note – it goes on with it in the next turn${files.length ? `; ${stat} changed in your folder until then` : ''}.`), files.length ? viewDiff : null);
     if (r.error) {
       const what = `${r.status === 'stopped' ? 'Stopped' : 'Failed'}: ${r.error}`;
       return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, r.applied && files.length ? `${what} – ${stat} changed in your folder before that.` : what), r.applied && files.length ? viewDiff : null, discard);

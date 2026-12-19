@@ -6,7 +6,7 @@ import { brotliCompressSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { agentsInstallRoot, missingAgentText } from '../../src/agents/driver.js';
-import { ensureAgents, packAgents, packInfo, unpackAgents, unpackedDir, UNPACKED_MARK, type PackInfo } from '../../src/agents/pack.js';
+import { agentsUnpacking, ensureAgents, packAgents, packHas, packInfo, unpackAgents, unpackedDir, UNPACKED_MARK, type PackInfo } from '../../src/agents/pack.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -45,6 +45,25 @@ async function packageWith(dir: string, variant = '', name = 'pkg') {
 }
 
 describe('the agents pack', () => {
+  it('while its agents are unpacked it says so (the list of the agents does not wait for it), and which agents the pack has', async () => {
+    const dir = tmpProject({}, { prefix: 'k-pack-' });
+    const { pkg } = await packageWith(dir, '', 'pkg-busy');
+    const home = join(dir, 'home-busy');
+    assert.equal(agentsUnpacking(pkg, home), false);
+    assert.deepEqual(['alpha', 'beta', 'stale', 'gamma', ''].map((a) => packHas(pkg, a)), [true, true, false, false, false]);
+    const p = ensureAgents(pkg, home)!;
+    assert.equal(agentsUnpacking(pkg, home), true);
+    assert.equal(agentsUnpacking(pkg, join(dir, 'other-home')), false, 'another Kurultay folder is not being unpacked');
+    await p;
+    assert.equal(agentsUnpacking(pkg, home), false);
+    // a start that only looks: no unpacking to wait for after it
+    await ensureAgents(pkg, home);
+    assert.equal(agentsUnpacking(pkg, home), false);
+    // a package with no pack (a build from the sources)
+    assert.equal(packHas(join(dir, 'no-pack'), 'alpha'), false);
+    assert.equal(agentsUnpacking(join(dir, 'no-pack'), home), false);
+  });
+
   it('packs the agents of the lock and unpacks every file, mode, empty folder and link as they were', async () => {
     const dir = tmpProject({}, { prefix: 'k-pack-' });
     const { pkg, info } = await packageWith(dir);
