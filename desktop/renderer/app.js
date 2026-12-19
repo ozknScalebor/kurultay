@@ -236,6 +236,10 @@ const ICON = {
   down: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   // the fold of a panel: a short, heavier chevron (turned by CSS when open)
   fold: '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 14.5 5.5-5.5 5.5 5.5"/></svg>',
+  // a menu's group: its own menu opens at its right
+  right: '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  // the folded right bar: a chevron that points where the bar opens
+  left: '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>',
   plus: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
   refresh: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
   folder: '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>',
@@ -1014,10 +1018,14 @@ function barTop(first) {
   return h('div', { class: 'bartop' }, first, rightToggle());
 }
 
-/** The right bar of a screen (details of a session, an issue or a review); folded, a slim strip with the button to open it. */
+/**
+ * The right bar of a screen (details of a session, an issue or a review); folded, a thin strip from top to bottom with
+ * a chevron in its middle – all of it is the button that opens the bar again (lit as a whole under the pointer).
+ */
 function rightBar(aside) {
-  const bar = h('div', { class: `rbar${FOLD.right ? ' folded' : ''}` }, aside, h('div', { class: 'rrail' }, rightToggle()));
-  return bar;
+  const rail = h('button', { class: 'rrail rtoggle', type: 'button', onclick: () => fold('right') }, icon('left'));
+  window.queueMicrotask(paintRight);
+  return h('div', { class: `rbar${FOLD.right ? ' folded' : ''}` }, aside, rail);
 }
 
 async function removeSession(btn, x) {
@@ -1552,18 +1560,95 @@ function sessionScreen(id, projectArg, opts = {}) {
     projChip.title = fixedProject.path;
   }
 
-  /** A small menu under a button; Esc, a click outside or a choice closes it. */
+  /**
+   * A small menu under a button; Esc, a click outside or a choice closes it. An item is [text, fn, cls] – or a group,
+   * { text, count, items }, that opens its own menu at its right (pointer, click, →; ← or Esc closes it again).
+   */
   function popMenu(btn, label, items) {
     document.querySelector('.popmenu')?.remove();
+    for (const x of document.querySelectorAll('.popmenu.sub')) x.remove();
+    let sub;
+    const closeSub = () => {
+      sub?.el.remove();
+      sub?.from.classList.remove('open');
+      sub?.from.setAttribute('aria-expanded', 'false');
+      sub = undefined;
+    };
     const close = () => {
+      closeSub();
       menu.remove();
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('keydown', esc, true);
     };
-    const outside = (e) => !menu.contains(e.target) && e.target !== btn && close();
-    const esc = (e) => e.key === 'Escape' && (e.preventDefault(), close(), btn.focus());
+    const outside = (e) => !menu.contains(e.target) && !sub?.el.contains(e.target) && e.target !== btn && close();
+    const esc = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (sub) {
+        const from = sub.from;
+        closeSub();
+        from.focus();
+        return;
+      }
+      close();
+      btn.focus();
+    };
+    // ↑ ↓ go through the items of a menu
+    const arrows = (list) => list.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const all = [...list.querySelectorAll(':scope > button')];
+      const i = all.indexOf(document.activeElement);
+      all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+      e.preventDefault();
+    });
+    const leaf = ([text, fn, cls]) => h('button', { class: `mi${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } }, text);
+    const openSub = (row, g, focus) => {
+      if (sub?.from === row) {
+        if (focus) sub.el.querySelector('button')?.focus();
+        return;
+      }
+      closeSub();
+      const el = h('div', { class: 'popmenu sub', role: 'menu', 'aria-label': g.text }, g.items.map(leaf));
+      el.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        closeSub();
+        row.focus();
+      });
+      arrows(el);
+      document.body.append(el);
+      sub = { el, from: row };
+      row.classList.add('open');
+      row.setAttribute('aria-expanded', 'true');
+      // at the right of its row, its first item level with it; at the left when there is no room
+      const at = row.getBoundingClientRect();
+      const box = menu.getBoundingClientRect();
+      const w = el.offsetWidth;
+      const hgt = el.offsetHeight;
+      el.style.left = `${box.right + 4 + w <= window.innerWidth - 8 ? box.right + 4 : Math.max(8, box.left - w - 4)}px`;
+      el.style.top = `${Math.max(8, Math.min(at.top - 5, window.innerHeight - hgt - 8))}px`;
+      if (focus) el.querySelector('button')?.focus();
+    };
+    const group = (g) => {
+      const row = h('button', { class: 'mi grp', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+        h('span', { class: 'gname' }, g.text), h('span', { class: 'gcount' }, String(g.count ?? g.items.length)), h('span', { class: 'gchev', html: ICON.right }));
+      row.addEventListener('mouseenter', () => openSub(row, g, false));
+      row.addEventListener('click', () => openSub(row, g, true));
+      row.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        openSub(row, g, true);
+      });
+      return row;
+    };
     const menu = h('div', { class: 'popmenu', role: 'menu', 'aria-label': label },
-      items.length ? items.map(([text, fn, cls]) => h('button', { class: `mi${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } }, text)) : h('div', { class: 'mi none' }, 'Nothing here'));
+      items.length ? items.map((x) => (Array.isArray(x) ? leaf(x) : group(x))) : h('div', { class: 'mi none' }, 'Nothing here'));
+    // the pointer on a plain item of the menu: an open group's menu closes
+    menu.addEventListener('mouseover', (e) => {
+      const b = e.target.closest?.('button.mi');
+      if (b && !b.classList.contains('grp')) closeSub();
+    });
+    arrows(menu);
     const at = btn.getBoundingClientRect();
     document.body.append(menu);
     const w = menu.offsetWidth;
@@ -1575,17 +1660,23 @@ function sessionScreen(id, projectArg, opts = {}) {
     menu.querySelector('button')?.focus();
   }
 
+  /**
+   * + : the skills that can be put in the message. In groups by the step they are for – only the groups that have
+   * skills, each opening its skills at its right – when they are of more than one step; else the skills themselves.
+   */
   async function skillMenu(btn) {
     const root = rootOf();
     const all = (await call('skills.all').catch(() => ({ skills: [] }))).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
-    popMenu(btn, 'Skills', all.map((k) => [`$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`, () => {
+    const put = (k) => [`$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`, () => {
       const at = input.selectionStart ?? input.value.length;
       const before = input.value.slice(0, at);
-      const put = `${before && !/\s$/.test(before) ? ' ' : ''}$${k.name} `;
-      input.value = `${before}${put}${input.value.slice(at)}`;
+      const add = `${before && !/\s$/.test(before) ? ' ' : ''}$${k.name} `;
+      input.value = `${before}${add}${input.value.slice(at)}`;
       input.focus();
-      input.selectionStart = input.selectionEnd = at + put.length;
-    }]));
+      input.selectionStart = input.selectionEnd = at + add.length;
+    }];
+    const byTag = Object.keys(TAG_NAMES).map((t) => [t, all.filter((k) => (TAG_NAMES[k.tag] ? k.tag : 'general') === t)]).filter(([, ks]) => ks.length);
+    popMenu(btn, 'Skills', byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put));
   }
 
   async function pickModel() {
@@ -1675,10 +1766,11 @@ function sessionScreen(id, projectArg, opts = {}) {
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
       }
-      const r = await call('sessions.send', { id, text });
+      await call('sessions.send', { id, text });
       input.value = '';
-      if (r.queued) toast('The agent reads it at its next step.');
+      // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
       await refresh();
+      turns.scrollTop = turns.scrollHeight;
     });
   }
 
@@ -1808,7 +1900,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       } }, 'Answer the agent'));
     } else answering.style.display = 'none';
     if (input.placeholder.startsWith('Write your')) setMode();
-    hint.textContent = data?.running ? 'The agent reads what you write at its next step' : '';
+    hint.textContent = data?.running ? 'What you write now waits – it is sent when the agent ends this turn' : '';
   }
 
   /** A git server asks for credentials before the branch is compared with it: typed here, kept in memory only. */
@@ -2335,6 +2427,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         q ? null : resultBar(t, live),
         h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: modelLabel(t.model) !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, modelLabel(t.model)) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
     });
+    // what the person wrote while the turn runs: under it, as written, until the next turn takes it
+    if (data.pending?.length) nodes.push(h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
+      ...data.pending.map((p) => markdownEl(p, 'bubble md')),
+      h('div', { class: 'pwait', title: 'Sent when the agent ends this turn' }, 'Waiting')));
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     set(turns, ...nodes);
     for (const t of data.turns) logs.get(t.id)?.stick();
@@ -2408,6 +2504,23 @@ function sessionScreen(id, projectArg, opts = {}) {
     syncComposer();
     renderAside();
     lockForTest();
+    if (data.unsent) void takeBack();
+  }
+  /** the turn was stopped before what waited was sent: it comes back into the box, before what is written there now */
+  let taking = false;
+  async function takeBack() {
+    if (taking) return;
+    taking = true;
+    try {
+      const r = await call('sessions.takeUnsent', { id }).catch(() => undefined);
+      if (!r?.text || !el.isConnected) return;
+      const now = input.value.trim();
+      input.value = now ? `${r.text}\n\n${now}` : r.text;
+      input.dispatchEvent(new window.Event('input'));
+      input.focus();
+    } finally {
+      taking = false;
+    }
   }
   /** how long the running turn works ('' when none, or when it waits for an answer) */
   function turnTime() {
@@ -2994,7 +3107,7 @@ function reviewScreen(id) {
   const notes = reviewNotesBox({ id });
   const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, h('div', { class: 'scard' }, h('section', {}, barTop(h('h2', { class: 'cap' }, 'REVIEW')), actions)));
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill),
+    h('header', { class: 'issuehead' }, h('div', { class: 'titles' }, sub, title), pill),
     h('div', { class: 'issuebody' }, h('div', { class: 'issuemid rvmid' }, body, notes.el), rightBar(aside)));
   let data;
   let editing = null;
@@ -3239,7 +3352,7 @@ function localReviewScreen(root) {
   // nothing above the middle but what is reviewed: Review (with its agent and model) is in the scope card, Stop in the
   // progress
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill),
+    h('header', { class: 'issuehead' }, h('div', { class: 'titles' }, sub, title), pill),
     body, notes.el);
   let data;
   let loading = false;

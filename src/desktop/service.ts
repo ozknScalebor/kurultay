@@ -202,8 +202,8 @@ interface LiveTurn {
   credentials?: (v: GitSecret | undefined) => void;
   /** the questions asked so far: an agent that asks again before the last answer waits its turn */
   asking?: Promise<unknown>;
-  /** what was written while the turn runs: the next turn (ACP has no way into a running turn) */
-  next?: { text: string; mode: Turn['mode'] };
+  /** what was written while the turn runs: the next turn (ACP has no way into a running turn); each message as written, shown as waiting */
+  next?: { text: string; mode: Turn['mode']; parts: string[] };
   /** the agent's answer so far (its text) */
   said?: AnswerText;
   /** the step the person rejected last, and how much the agent had said by then */
@@ -539,6 +539,10 @@ export class DesktopService extends EventEmitter {
   private readonly jiraLogs = new Map<string, WorkLog>();
   /** Manual issues made ready again because the person wrote in their conversation: what they wrote is the next turn */
   private readonly reopened = new Set<string>();
+  /** what was written in a Manual issue's conversation while its work tree is made ready again: it waits (by session) */
+  private readonly early = new Map<string, string[]>();
+  /** what waited for the next turn of a turn that was stopped: not sent – it goes back into the box it was written in (by session) */
+  private readonly unsent = new Map<string, string>();
   /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
   private readonly manualRuns = new Map<string, NonNullable<DesktopService['jira']>>();
   /** the looks into an Auto conversation's snapshots, one after another (by session) */
@@ -708,6 +712,8 @@ export class DesktopService extends EventEmitter {
         return this.setModel(s('id'), s('model'));
       case 'sessions.get':
         return this.session(s('id'));
+      case 'sessions.takeUnsent':
+        return this.takeUnsent(s('id'));
       case 'sessions.stream':
         this.get(s('id'));
         return this.streamOf(s('id')) ?? {};
@@ -1408,7 +1414,27 @@ export class DesktopService extends EventEmitter {
     const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.snapshot(), todos: live.todos, todoOwner: live.todoOwner } : t));
     const dt = this.diffTurn(s);
     const so = live ? this.streamOf(id) : undefined;
-    return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}) };
+    const pending = this.pendingOf(id);
+    const unsent = this.unsent.get(id);
+    return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}) };
+  }
+
+  /** What the person wrote that waits: for the running turn to end (it is the next turn), or for the issue's work tree */
+  private pendingOf(id: string): string[] {
+    return [...(this.early.get(id) ?? []), ...(this.running.get(id)?.next?.parts ?? [])];
+  }
+
+  /** A message to wait for the turn that runs: the next turn has all that was written, in order */
+  private static queue(live: LiveTurn, text: string, mode: Turn['mode']) {
+    live.next = live.next ? { text: `${live.next.text}\n\n${text}`, mode, parts: [...live.next.parts, text] } : { text, mode, parts: [text] };
+  }
+
+  /** What a stopped turn did not send, taken back into the box (once): the box asks for it */
+  private takeUnsent(id: string) {
+    this.get(id);
+    const text = this.unsent.get(id) ?? '';
+    if (this.unsent.delete(id)) this.changed('session', id);
+    return { text };
   }
 
   /**
@@ -1448,8 +1474,9 @@ export class DesktopService extends EventEmitter {
     if (model !== undefined) this.setModel(id, model);
     const live = this.running.get(id);
     if (live) {
-      // the agent cannot read it in the turn that runs (ACP has no way in): it is the next turn
-      live.next = live.next ? { text: `${live.next.text}\n\n${text.trim()}`, mode } : { text: text.trim(), mode };
+      // the agent cannot read it in the turn that runs (ACP has no way in): it is the next turn – shown as waiting till then
+      DesktopService.queue(live, text.trim(), mode);
+      this.changed('session', id);
       return { queued: true, next: true };
     }
     this.notTesting('write');
@@ -1465,6 +1492,13 @@ export class DesktopService extends EventEmitter {
   private sendWritten(id: string, text: string, mode: Turn['mode'], model?: string, agent?: string) {
     const s = this.get(id);
     const key = s.jira?.key;
+    // written again while the work tree is made ready: it waits with the first one (not a turn of its own before it)
+    const early = this.early.get(id);
+    if (early && text.trim()) {
+      early.push(text.trim());
+      this.changed('session', id);
+      return { queued: true, next: false };
+    }
     if (!key || this.running.has(id) || !text.trim() || readChoice(key)?.mode !== 'manual' || this.manualRuns.has(key) || this.jira?.key === key) return this.send(id, text, mode, model, agent);
     this.reopened.add(key);
     try {
@@ -1473,13 +1507,22 @@ export class DesktopService extends EventEmitter {
       this.reopened.delete(key);
       throw e;
     }
+    const waiting = [text.trim()];
+    this.early.set(id, waiting);
+    this.changed('session', id);
     void (async () => {
       // until the conversation is with the person again (or the run ended: the message is not lost either way)
       for (let i = 0; i < 6000 && this.manualRuns.has(key) && !this.manualRuns.get(key)?.manual; i++) await new Promise((r) => setTimeout(r, 100));
+      this.early.delete(id);
       const busy = this.running.get(id);
-      if (busy) busy.next = busy.next ? { text: `${busy.next.text}\n\n${text.trim()}`, mode } : { text: text.trim(), mode };
-      else this.send(id, text, mode, model, agent);
-    })().catch(() => undefined);
+      if (busy) {
+        for (const part of waiting) DesktopService.queue(busy, part, mode);
+        this.changed('session', id);
+      } else this.send(id, waiting.join('\n\n'), mode, model, agent);
+    })().catch(() => {
+      this.early.delete(id);
+      this.changed('session', id);
+    });
     return { queued: true, next: false };
   }
 
@@ -1940,6 +1983,11 @@ export class DesktopService extends EventEmitter {
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
+      // stopped: what waited is not sent – it goes back into the box, as it was written
+      else if (live.next) {
+        const had = this.unsent.get(s.id);
+        this.unsent.set(s.id, had ? `${had}\n\n${live.next.text}` : live.next.text);
+      }
       t.log = log.snapshot();
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;

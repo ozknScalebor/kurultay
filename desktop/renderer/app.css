@@ -196,8 +196,10 @@ nav.side.folded { width: 56px; }
 .bartop > .rtoggle { flex: none; }
 /* folded: a slim strip at the right edge with the button, where the bar's first row was */
 .rbar .rrail { display: none; }
-.rbar.folded .rrail { display: flex; flex-direction: column; align-items: center; width: 48px; padding-top: 26px; border-left: 1px solid var(--line2); }
-.issuebody .rbar.folded .rrail { padding-top: 38px; }
+.rbar.folded .rrail { display: flex; align-items: center; justify-content: center; width: 16px; padding: 0; margin: 0; border: 0; border-left: 1px solid var(--line2); border-radius: 0; background: transparent; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+.rbar.folded .rrail:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.rbar.folded .rrail:active { background: var(--press); }
+.rbar.folded .rrail:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
 /* ---------- common ---------- */
 .page { padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 18px; }
@@ -343,6 +345,13 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .turns { flex: 1; min-height: 0; overflow-y: auto; padding: 8px max(28px, calc((100% - var(--col)) / 2)) 24px; display: flex; flex-direction: column; gap: 26px; }
 .bubble { align-self: flex-end; max-width: 80%; min-width: 0; background: var(--user-bubble); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: calc(14px * var(--cs)); line-height: 1.5; overflow-wrap: anywhere; }
 .turn { display: flex; flex-direction: column; gap: 14px; }
+/* written while the agent works: waits under the turn, as sent, until the next turn takes it */
+.pending { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.pending > .bubble { align-self: flex-end; opacity: .62; }
+.pending > .pwait { font-size: 12px; color: var(--muted); padding-right: 6px; display: inline-flex; align-items: center; gap: 6px; }
+.pending > .pwait::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pwait 1.6s ease-in-out infinite; }
+@keyframes pwait { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .pending > .pwait::before { animation: none; } }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
 .meta .mode { color: var(--dim); }
 /* the agent's reply: text in the conversation, not a box */
@@ -882,6 +891,12 @@ select.lrtarget:disabled { opacity: 0.55; }
 .popmenu .mi:hover, .popmenu .mi:focus-visible { background: var(--chip); }
 .popmenu .mi.danger { color: var(--red); }
 .popmenu .mi.none { cursor: default; color: var(--muted); }
+.popmenu .mi.grp { display: flex; align-items: center; gap: 8px; }
+.popmenu .mi.grp .gname { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.popmenu .mi.grp .gcount { font-size: 11.5px; color: var(--muted); min-width: 18px; text-align: right; }
+.popmenu .mi.grp .gchev { display: inline-flex; color: var(--muted); }
+.popmenu .mi.grp.open { background: var(--chip); }
+.popmenu.sub { z-index: 56; }
 .pill { border-radius: 999px; }
 .s-running { background: transparent; color: var(--orange); }
 /* a short window: the list keeps its room – the model bars give theirs up (their marks stay in Settings and the strip) */

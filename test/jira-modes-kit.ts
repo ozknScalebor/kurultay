@@ -217,7 +217,7 @@ export const view = (key: string) => svc.call('jira.issue', { key }) as Promise<
 export const idle = () => until(async () => !(await list()).busy, 180_000, 'the Jira work');
 /** an issue worked on with the person runs beside the rest: its own end */
 export const settled = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 180_000, `the end of ${key}`);
-export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean }>;
+export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; pending?: string[]; unsent?: string }>;
 export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
 
 export const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300 };

@@ -296,7 +296,7 @@ describe('Jira Manual goes on in its conversation (no Stop, Pause or Retry of it
     fake.issues.push(issue('ABC-49', 'Add a hint', 'Write hint.txt.'));
     ctl.script = (user, step) => {
       if (/ABC-49: Add a hint/.test(user)) return step === 0 ? write('hint.txt', 'one\n') : { content: 'Written.' };
-      if (/^Also a second hint$/.test(user)) return step === 0 ? write('hint2.txt', 'two\n') : { content: 'Also written.' };
+      if (/^Also a second hint\n\nand it says two$/.test(user)) return step === 0 ? write('hint2.txt', 'two\n') : { content: 'Also written.' };
       return undefined;
     };
     await svc.call('jira.run', { key: 'ABC-49', source: src(), mode: 'manual' });
@@ -309,9 +309,14 @@ describe('Jira Manual goes on in its conversation (no Stop, Pause or Retry of it
     assert.deepEqual([v.row.state, v.manual, v.row.conv], ['mr', false, true]);
     // the person writes in it: ready again, their message is the next turn – and only that
     await svc.call('sessions.send', { id: sid, text: 'Also a second hint', mode: 'task' });
+    // it waits – shown – while the work tree is made ready; written again meanwhile: it waits with it
+    assert.deepEqual((await session(sid)).pending, ['Also a second hint']);
+    await svc.call('sessions.send', { id: sid, text: 'and it says two', mode: 'task' });
+    assert.deepEqual((await session(sid)).pending, ['Also a second hint', 'and it says two']);
     await until(async () => (await view('ABC-49')).manual || undefined, 60_000, 'with the person again');
     const s2 = await turnsDone(sid, 2);
-    assert.deepEqual(s2.turns.map((t) => t.text.split('\n')[0]).slice(1), ['Also a second hint'], 'no "go on" of its own');
+    assert.deepEqual(s2.turns.map((t) => t.text).slice(1), ['Also a second hint\n\nand it says two'], 'no "go on" of its own');
+    assert.equal(s2.pending, undefined, 'taken by the turn');
     assert.ok(existsSync(join(s2.project, 'hint2.txt')));
     v = await view('ABC-49');
     assert.deepEqual([v.row.state, v.manual], ['yours', true]);

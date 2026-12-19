@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.5.30
+
+- **A message written while the agent works is shown at once**: under the running turn, dimmed, with *Waiting* under it – each message as written. When the turn ends they are the next turn, and the agent's work goes on under them. Stop sends none of them: they come back into the box. A message written while a Manual issue's work tree is made ready again waits the same way (a second one went to a turn of its own before the work tree was ready).
+- **The folded right bar** is a thin strip from top to bottom with an arrow in its middle; all of it opens the bar, and all of it is lit under the pointer.
+- **The app's icon** is the white mark of the sidebar's top.
+- A review's head has no *← Review* any more: the list is beside it.
+- **+ in the box groups the skills** by their step (Analysis, Planning, Testing …): only the groups that have skills, each with how many; a group opens its skills at its right – by the pointer, a click or → (← and Esc close it). When all the skills are of one step, the menu lists them as before.
+
 ## v0.5.29
 
 - **Time limits that did not fire**: a request's limit joined to a stop (AbortSignal.any with a timeout) could be collected before it fired – Node holds those weakly. A GitLab or Azure DevOps request, the branch name of a Jira issue or a list of models then waited for another limit (the quick test of the models waited 30 s for a server whose list did not answer, in place of its own 1.5 s). The limit is now held until it fires.

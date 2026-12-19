@@ -46,6 +46,8 @@ let stopHeld;
 /** a long answer that comes slowly (12 characters a piece, 40 ms apart): the window shows it as it comes */
 /** the last words of the agent that narrates its steps wait for this (the test lets them come) */
 let narrateHeld = Promise.resolve();
+/** the turn "HOLD ME A WHILE" works until this lets go: what is written meanwhile waits */
+let pendingHeld = Promise.resolve();
 const SLOW_UI = `${Array.from({ length: 24 }, (_, i) => `Part ${i + 1} of the slow answer.`).join(' ')} The end: \`clamp(v, lo, hi)\`.`;
 let reviewHeld;
 /** the GitLab of the test refuses its lists while this is set */
@@ -103,6 +105,7 @@ function agentScript(r) {
   if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
   if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
   // an agent that says what it does between its steps (Qwen Code, OpenCode do): its words and steps, one after another
+  if (/HOLD ME A WHILE/.test(user)) return { content: 'Held a while.', after: pendingHeld };
   if (/NARRATE AS YOU GO/.test(user)) return [{ content: 'First I read the README.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'one\n' } }, chunkMs: 20 }, { content: 'Now the rest of the project.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'two\n' } }, chunkMs: 20 }][step] ?? { content: 'The answer: the project has a README.', chunkMs: 20, after: narrateHeld };
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
@@ -2833,12 +2836,24 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   assert.ok(open.inRow && Math.abs(open.mid - open.tabsMid) <= 1 && open.tabsRight < open.right - 20 && open.pad <= 20, `beside the tabs, at the bar's right (${JSON.stringify(open)})`);
   await w.getByRole('button', { name: 'Hide the details' }).click();
   assert.equal(await w.locator('.rbar.folded aside.details').isVisible(), false);
-  // folded: a slim strip at the right with the button, at the height it had
-  const rail = await w.locator('.rbar.folded .rrail').boundingBox();
-  assert.ok(rail.width <= 50, `a slim strip (${rail.width}px)`);
-  const folded = await w.locator('.rbar.folded .rrail button.rtoggle').boundingBox();
-  assert.ok(Math.abs(folded.y - open.top) <= 2, `the button where it was (${folded.y} vs ${open.top})`);
+  // folded: a thin strip at the right, from top to bottom, with a chevron in its middle – all of it the button that
+  // opens the bar; under the pointer all of it is lit
+  const rail = w.locator('.rbar.folded .rrail');
+  const shape = await rail.evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const bar = b.closest('.rbar').getBoundingClientRect();
+    const chev = b.querySelector('svg').getBoundingClientRect();
+    return { tag: b.tagName, label: b.getAttribute('aria-label'), expanded: b.getAttribute('aria-expanded'), width: Math.round(r.width), full: Math.abs(r.top - bar.top) <= 1 && Math.abs(r.bottom - bar.bottom) <= 1, right: Math.abs(r.right - bar.right) <= 1, midY: Math.abs((chev.top + chev.bottom) / 2 - (r.top + r.bottom) / 2) <= 2, midX: Math.abs((chev.left + chev.right) / 2 - (r.left + r.right) / 2) <= 2, tall: r.height > 300, bg: window.getComputedStyle(b).backgroundColor };
+  });
+  const { bg, ...plain } = shape;
+  assert.deepEqual(plain, { tag: 'BUTTON', label: 'Show the details', expanded: 'false', width: 16, full: true, right: true, midY: true, midX: true, tall: true });
+  assert.equal(await w.locator('.rbar.folded button.rtoggle:visible').count(), 1, 'the strip is the only button');
+  await rail.hover({ position: { x: 8, y: 20 } });
+  await w.waitForTimeout(250);
+  const lit = await rail.evaluate((b) => window.getComputedStyle(b).backgroundColor);
+  assert.notEqual(lit, bg, `lit under the pointer – at its top too (${bg} → ${lit})`);
   await shot('30-bars-folded');
+  await w.mouse.move(400, 300);
   // kept across screens
   await go('#/new');
   await go('#/jira/ABC-7');
@@ -3247,6 +3262,8 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   await side.locator('.day[data-group="changed"]').waitFor({ timeout: 30_000 });
   await w.locator('.issuehead h1', { hasText: 'Implement clamp' }).waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Changed since review' }).waitFor({ timeout: 30_000 });
+  // the list is beside it: no link back to it in the head
+  assert.equal(await w.locator('.issuehead a').count(), 0, 'no "← Review"');
   await w.getByText(/Reviewed by Kurultay .* at commit [0-9a-f]{10} – the merge request has new commits since\./).waitFor();
   assert.deepEqual(await w.locator('.rvd').evaluateAll((els) => els.map((e) => [e.querySelector('.rvloc').textContent, [...e.querySelectorAll('.chip')].map((c) => c.textContent)])), [['src/mathutil.js:3', ['Kurultay', 'earlier commit']], ['General', ['Kurultay']]]);
   await w.getByRole('button', { name: 'Review the changes' }).waitFor();
@@ -3306,6 +3323,7 @@ test('review, Local: a project open here – what is not committed, its findings
   await agentPick.locator('option').nth(1).waitFor({ state: 'attached' });
   assert.equal(await agentPick.inputValue(), 'opencode');
   await agentPick.selectOption('qwen');
+  assert.equal(await w.locator('.issuehead a').count(), 0, 'no "← Review" on a local review either');
   // a note on the local review too: the same box under the middle
   await w.locator('.rvnotes').getByLabel('Add a note to the review').fill('Check the rounding');
   await w.locator('.rvnotes').getByRole('button', { name: 'Add note', exact: true }).click();
@@ -3818,6 +3836,68 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
     return { bubble: us('.turns .turn:last-child .bubble'), answer: us('.turns .turn:last-child .answer'), brand: us('.side .home b'), head: us('.sessionhead'), steps: us('.turns .turn:last-child .flow'), meta: us('.turns .turn:last-child .meta'), message: us('textarea[aria-label="Message"]') };
   });
   assert.deepEqual(sel, { bubble: 'text', answer: 'text', brand: 'none', head: 'none', steps: 'none', meta: 'none', message: 'text' });
+  // written while the agent works: shown at once under the turn, dimmed, with Waiting – the box is empty again; it is
+  // the next turn when this one ends, and the agent's work goes on under it
+  let letGo;
+  pendingHeld = new Promise((r) => (letGo = r));
+  const turnsBefore = await w.locator('.turns .turn').count();
+  await w.getByLabel('Message').fill('HOLD ME A WHILE');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ timeout: 60_000 });
+  assert.equal(await w.locator('.composer .hint, .box .hint').first().textContent(), 'What you write now waits – it is sent when the agent ends this turn');
+  await w.getByLabel('Message').fill('then this one');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const pending = w.locator('.turns [data-pending]');
+  await pending.locator('.bubble', { hasText: 'then this one' }).waitFor({ timeout: 10_000 });
+  assert.equal(await w.getByLabel('Message').inputValue(), '', 'the box is empty again');
+  await w.getByLabel('Message').fill('and **this**');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await pending.locator('.bubble').nth(1).waitFor({ timeout: 10_000 });
+  const look = await w.evaluate(() => {
+    const p = document.querySelector('.turns [data-pending]');
+    const b = [...p.querySelectorAll('.bubble')];
+    const wait = p.querySelector('.pwait');
+    const run = [...document.querySelectorAll('.turns .turn')].at(-1);
+    const mine = run.querySelector(':scope > .bubble').getBoundingClientRect();
+    return {
+      texts: b.map((x) => x.textContent.trim()), bold: !!b[1].querySelector('b'), waits: p.querySelectorAll('.pwait').length, wait: wait.textContent, under: !!(run.compareDocumentPosition(p) & window.Node.DOCUMENT_POSITION_FOLLOWING),
+      dim: Number(window.getComputedStyle(b[0]).opacity) < 1, right: Math.abs(b[0].getBoundingClientRect().right - mine.right) <= 1, waitRight: Math.abs(wait.getBoundingClientRect().right - mine.right) <= 10, waitBelow: wait.getBoundingClientRect().top >= b[1].getBoundingClientRect().bottom,
+      toast: [...document.querySelectorAll('.toast')].some((t) => /next step/.test(t.textContent)), last: document.querySelector('.turns').lastElementChild === p,
+    };
+  });
+  assert.deepEqual(look, { texts: ['then this one', 'and this'], bold: true, waits: 1, wait: 'Waiting', under: true, dim: true, right: true, waitRight: true, waitBelow: true, toast: false, last: true });
+  assert.equal(await w.locator('.turns .turn').count(), turnsBefore + 1, 'not a turn yet');
+  await shot('16b-written-while-it-works');
+  letGo();
+  await pending.waitFor({ state: 'detached', timeout: 60_000 });
+  await w.locator('.turns .turn').nth(turnsBefore + 1).waitFor({ timeout: 60_000 });
+  const next = await w.evaluate((n) => {
+    const t = document.querySelectorAll('.turns .turn')[n];
+    const b = t.querySelector(':scope > .bubble');
+    return { paras: [...b.querySelectorAll('p')].map((p) => p.textContent), first: t.firstElementChild === b, dim: window.getComputedStyle(b).opacity };
+  }, turnsBefore + 1);
+  assert.deepEqual(next, { paras: ['then this one', 'and this'], first: true, dim: '1' });
+  await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
+  // stopped before it was sent: it is not sent – it comes back into the box, before what is written there now
+  pendingHeld = new Promise((r) => (letGo = r));
+  await w.getByLabel('Message').fill('HOLD ME A WHILE');
+  await w.getByRole('button', { name: 'Send' }).click();
+  const activity = w.getByRole('status', { name: 'What the agent does now' });
+  await activity.waitFor({ timeout: 60_000 });
+  await w.getByLabel('Message').fill('words not sent');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await pending.locator('.bubble', { hasText: 'words not sent' }).waitFor({ timeout: 10_000 });
+  await w.getByLabel('Message').fill('typed after');
+  const count = await w.locator('.turns .turn').count();
+  await activity.getByRole('button', { name: 'Stop' }).click();
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value === 'words not sent\n\ntyped after', null, { timeout: 30_000 });
+  letGo();
+  await activity.waitFor({ state: 'detached', timeout: 60_000 });
+  await w.waitForTimeout(500);
+  assert.equal(await pending.count(), 0);
+  assert.equal(await w.locator('.turns .turn').count(), count, 'no turn of it');
+  assert.equal(await w.getByLabel('Message').inputValue(), 'words not sent\n\ntyped after', 'given back once');
+  await w.getByLabel('Message').fill('');
   // an issue's conversation (Manual): the same
   fake.issues.push({ key: 'ABC-13', fields: { summary: 'Slow issue', description: 'Say it slowly.', status: { name: 'To Do' }, updated: '2026-12-18', project: { key: 'ABC' }, comment: { comments: [] } } });
   await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
@@ -3873,6 +3953,91 @@ test('Ask: the answer comes as it is written; a model that only thinks is said �
   await w.getByRole('button', { name: 'Delete' }).click();
   await w.getByRole('alertdialog', { name: 'Delete the question?' }).getByRole('button', { name: 'Delete' }).click();
   await w.waitForFunction(() => location.hash === '#/ask');
+  assert.deepEqual(errors, []);
+});
+
+test('+ in the box: the skills in groups by their step – only the groups that have skills –, each opening its skills at its right; by the pointer and the keys', async () => {
+  const save = async (name, tag) => assert.equal((await w.evaluate(([n, t]) => window.kurultay.call('skills.save', { target: 'global', name: n, body: `---\nname: ${n}\ndescription: ${n}\n---\n# ${n}\n`, enabled: true, always: false, keywords: [], tag: t }), [name, tag])).error, undefined);
+  await save('zz-unit-tests', 'testing');
+  await save('zz-e2e-tests', 'testing');
+  await save('zz-roadmap', 'planning');
+  await save('zz-off', 'deliver');
+  await w.evaluate(() => window.kurultay.call('skills.save', { target: 'global', name: 'zz-off', body: '---\nname: zz-off\ndescription: off\n---\n# zz-off\n', enabled: false, always: false, keywords: [], tag: 'deliver' }));
+  await go('#/new');
+  await w.getByLabel('Message').waitFor();
+  const root = await w.getByLabel('Project', { exact: true }).inputValue();
+  const all = (await w.evaluate(() => window.kurultay.call('skills.all'))).value.skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
+  const order = ['analysis', 'planning', 'coding', 'build', 'testing', 'formatting', 'review', 'deliver', 'general'];
+  const names = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding', build: 'Build', testing: 'Testing', formatting: 'Formatting', review: 'Review', deliver: 'Deliver', general: 'General' };
+  const want = order.filter((t) => all.some((k) => (k.tag ?? 'general') === t));
+  assert.ok(want.length > 1 && !want.includes('deliver'), `groups of the skills that are on: ${want}`);
+  const box = w.getByLabel('Message');
+  await box.waitFor();
+  await box.fill('');
+  await w.getByRole('button', { name: 'Use a skill' }).click();
+  const menu = w.getByRole('menu', { name: 'Skills' });
+  await menu.waitFor();
+  const rows = await menu.locator(':scope > button').evaluateAll((bs) => bs.map((b) => [b.querySelector('.gname')?.textContent, b.querySelector('.gcount')?.textContent, b.getAttribute('aria-haspopup'), b.getAttribute('aria-expanded')]));
+  assert.deepEqual(rows, want.map((t) => [names[t], String(all.filter((k) => (k.tag ?? 'general') === t).length), 'menu', 'false']), 'only the groups that have skills, in the order of the steps, with how many');
+  // the pointer on a group: its skills at its right, the first level with it
+  const testing = menu.getByRole('menuitem', { name: /^Testing/ });
+  await testing.hover();
+  const sub = w.getByRole('menu', { name: 'Testing' });
+  await sub.waitFor();
+  assert.deepEqual((await sub.getByRole('menuitem').allTextContents()).sort(), ['$zz-e2e-tests', '$zz-unit-tests']);
+  const geo = await w.evaluate(() => {
+    const m = document.querySelector('.popmenu:not(.sub)').getBoundingClientRect();
+    const s = document.querySelector('.popmenu.sub').getBoundingClientRect();
+    const row = [...document.querySelectorAll('.popmenu:not(.sub) .grp')].find((b) => b.textContent.startsWith('Testing'));
+    const first = document.querySelector('.popmenu.sub button').getBoundingClientRect();
+    return { right: s.left >= m.right && s.left - m.right <= 8, level: Math.abs(first.top - row.getBoundingClientRect().top) <= 2, open: row.classList.contains('open') && row.getAttribute('aria-expanded') === 'true', inside: s.right <= window.innerWidth && s.bottom <= window.innerHeight };
+  });
+  assert.deepEqual(geo, { right: true, level: true, open: true, inside: true });
+  // another group under the pointer: its own skills – one menu at a time
+  await menu.getByRole('menuitem', { name: /^Planning/ }).hover();
+  await w.getByRole('menu', { name: 'Planning' }).waitFor();
+  assert.equal(await w.locator('.popmenu.sub').count(), 1);
+  assert.deepEqual(await w.getByRole('menu', { name: 'Planning' }).getByRole('menuitem').allTextContents(), ['$zz-roadmap']);
+  // a skill picked: in the message, both menus closed
+  await w.getByRole('menu', { name: 'Planning' }).getByRole('menuitem', { name: '$zz-roadmap' }).click();
+  assert.equal(await box.inputValue(), '$zz-roadmap ');
+  assert.equal(await w.locator('.popmenu').count(), 0);
+  // the keys: ↓ to a group, → opens it on its first skill, ← back to the group, Esc closes its menu, then the menu
+  await w.getByRole('button', { name: 'Use a skill' }).click();
+  await menu.waitFor();
+  const at = want.indexOf('testing');
+  for (let i = 0; i < at; i++) await w.keyboard.press('ArrowDown');
+  assert.match(await w.evaluate(() => document.activeElement.textContent), /^Testing/);
+  await w.keyboard.press('ArrowRight');
+  await sub.waitFor();
+  assert.match(await w.evaluate(() => document.activeElement.textContent), /^\$zz-/);
+  await w.keyboard.press('ArrowDown');
+  await w.keyboard.press('ArrowLeft');
+  await sub.waitFor({ state: 'detached' });
+  assert.match(await w.evaluate(() => document.activeElement.textContent), /^Testing/);
+  await w.keyboard.press('Enter');
+  await sub.waitFor();
+  await w.keyboard.press('Escape');
+  await sub.waitFor({ state: 'detached' });
+  assert.equal(await menu.count(), 1, 'Esc closes the group first');
+  await w.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  // a click outside closes both
+  await w.getByRole('button', { name: 'Use a skill' }).click();
+  await testing.hover();
+  await sub.waitFor();
+  await w.mouse.click(5, 300);
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await w.locator('.popmenu').count(), 0);
+  // all of one step: no groups – the skills themselves
+  for (const k of all.filter((x) => x.target === 'global' && x.editable !== false)) assert.equal((await w.evaluate((n) => window.kurultay.call('skills.save', { target: 'global', name: n.name, previous: n.name, body: n.body, enabled: n.enabled !== false, always: !!n.always, keywords: n.keywords ?? [], tag: 'testing' }), k)).error, undefined, k.name);
+  await w.getByRole('button', { name: 'Use a skill' }).click();
+  await menu.waitFor();
+  if (!all.some((k) => k.target !== 'global' && (k.tag ?? 'general') !== 'testing')) assert.equal(await menu.locator('.grp').count(), 0);
+  else assert.deepEqual(await menu.locator('.grp .gname').allTextContents(), order.filter((t) => t === 'testing' || all.some((k) => k.target !== 'global' && (k.tag ?? 'general') === t)).map((t) => names[t]));
+  if (!(await menu.locator('.grp').count())) assert.ok((await menu.getByRole('menuitem').allTextContents()).includes('$zz-roadmap'));
+  await w.keyboard.press('Escape');
+  await box.fill('');
   assert.deepEqual(errors, []);
 });
 
