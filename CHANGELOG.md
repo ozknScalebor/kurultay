@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.28
 
 - **Merged: the work tree goes by itself.** When the merge request of an issue's work is merged, its work tree goes, along with its conversation, its saved progress, the agents' folders for it, and the issue's branch where the work tree was made. Kurultay asks the git server about each merge request it opened, with every read of the Jira list and every 5 minutes. It does not go by the issue leaving the Jira list. Only when everything in the work tree is in what was merged: changes not committed, or commits that are not in it, keep it, and the issue says why (*Clean* removes it). The shared clone and the repository's skills stay. Work done In project is not touched. A closed merge request changes nothing. Issues show *Merged*, with a filter of their own. *Settings › Git › Clean up when merged* turns it off.
 - **Bug reports**: a bug button beside Settings. A title and a description are written as a row of the Confluence page "Kurultay – Bug reports" under the download page (or the page of *Settings › General › Bug report page*), with Kurultay's version, the system and the date. The page is made the first time. A refusal is said in the window, and nothing written is lost.
