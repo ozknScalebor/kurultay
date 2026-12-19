@@ -65,7 +65,7 @@ describe('desktop sessions with a bundled agent', () => {
     assert.match(readFileSync(join(root, 'src/mathutil.js'), 'utf8'), /Math\.min/);
   });
 
-  it('the agent is chosen per session: the first turn says it starts the agent and records the folder, the next ones do not; a change of agent applies from the next turn on', async () => {
+  it('the agent is chosen per session: the first turn says it starts the agent, which one works and records the folder, the next ones do not; a change of agent applies from the next turn on', async () => {
     const root = kit.project(CLAMP_PROJECT);
     const users: string[] = [];
     kit.script = ({ step, user }) => {
@@ -86,7 +86,7 @@ describe('desktop sessions with a bundled agent', () => {
     await svc.call('sessions.send', { id, text: 'And the tests?', agent: 'qwen' });
     s = await ended(id, 2);
     assert.ok(!what(1).some((w) => /^starting |^recording the project folder/.test(w)), what(1).join(' | '));
-    assert.ok(what(1).some((w) => /\(Qwen Code\).* works on it$/.test(w)));
+    assert.ok(!what(1).some((w) => /works on it$/.test(w)), `the same agent: not said again – ${what(1).join(' | ')}`);
     // another agent: from the next turn on, a conversation of its own that hears what was said before
     assert.deepEqual(await svc.call('sessions.setAgent', { id, agent: 'opencode' }), { agent: 'opencode' });
     assert.equal((await kit.session(svc, id)).agent?.id, 'opencode');

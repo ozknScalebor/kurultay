@@ -74,8 +74,8 @@ export interface GeneralForm {
 export type Theme = 'dark' | 'light';
 export type SendKey = 'ctrl-enter' | 'enter';
 
-/** ui.sendKey as the composer uses it: Enter when it says so, else Ctrl+Enter */
-export const sendKeyOf = (v: unknown): SendKey => (v === 'enter' ? 'enter' : 'ctrl-enter');
+/** ui.sendKey as the composer uses it: Ctrl+Enter when it says so, else Enter (the default: Shift+Enter makes a new line) */
+export const sendKeyOf = (v: unknown): SendKey => (v === 'ctrl-enter' ? 'ctrl-enter' : 'enter');
 
 /** the preferences of the app's own look and feel (settings.json "ui") */
 export interface UiPrefs {

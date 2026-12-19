@@ -100,6 +100,8 @@ function agentScript(r) {
   if (/ABC-12: Direct issue/.test(user)) return [call('write_file', { path: 'src/direct.js', content: 'export const direct = true;\n' })][step] ?? say('src/direct.js is written.');
   if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
   if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
+  // an agent that says what it does between its steps (Qwen Code, OpenCode do): its words and steps, one after another
+  if (/NARRATE AS YOU GO/.test(user)) return [{ content: 'First I read the README.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'one\n' } }, chunkMs: 20 }, { content: 'Now the rest of the project.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'two\n' } }, chunkMs: 20 }][step] ?? { content: 'The answer: the project has a README.', chunkMs: 20 };
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
@@ -771,12 +773,21 @@ test('settings: Jira and GitLab with their tests', async () => {
 });
 
 test('settings: every setting with its ⓘ, saved in settings.json; the light theme', async () => {
-  // a setting of Kurultay's own agent (an earlier version) is named once and goes with the next save
+  // a setting of Kurultay's own agent (an earlier version): not named – it goes with the next save
   const old = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
   writeFileSync(join(home, 'settings.json'), JSON.stringify({ ...old, orchestrator: { maxIterations: 3 } }));
   await go('#/new');
   await go('#/settings/jira');
-  await w.locator('[data-obsolete]', { hasText: /no longer used.*: orchestrator\. They are taken out of settings\.json when you save/ }).waitFor();
+  await w.locator('.setgrid:not([hidden]) .setcard').first().waitFor();
+  assert.equal(await w.locator('[data-obsolete]').count(), 0);
+  assert.doesNotMatch(await w.locator('main').textContent(), /no longer used|orchestrator/);
+  // Git: the merge request's settings in one group – its comments, the merge, its pipeline
+  await go('#/settings/git');
+  const mrCard = w.locator('.setgrid:not([hidden]) .setcard', { has: w.locator('h2', { hasText: /^Merge request$/ }) });
+  await mrCard.waitFor();
+  assert.deepEqual(await mrCard.locator('.setrow').evaluateAll((rs) => rs.map((r) => r.dataset.path)), ['gitlab.followMrComments', 'gitlab.cleanMerged', 'gitlab.followPipeline', 'gitlab.pipelineFixRounds', 'gitlab.pipelineWaitMinutes']);
+  assert.equal(await w.locator('.setgrid:not([hidden]) .setcard h2', { hasText: /^(Merge request comments|Merged merge request|Merge request pipeline)$/ }).count(), 0);
+  await go('#/settings/jira');
   // Jira's own settings are on the Jira tab
   await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   await w.getByLabel('Look at Jira every (min)', { exact: true }).fill('7');
@@ -854,6 +865,13 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.equal(await coreCard.locator('.corerow[data-key="provider"]').count(), 0);
   await coreCard.locator('.corefixed', { hasText: /^\d+ settings set by Kurultay/ }).hover();
   assert.match(await tip.innerText(), /cannot be changed here[\s\S]*local gateway[\s\S]*read from opencode serve/);
+  // its head (version, buttons), the search and the groups do not touch: no border on another
+  const coreGaps = await w.evaluate(() => {
+    const p = document.querySelector('.corepanel');
+    const kids = [...p.children].filter((x) => x.offsetParent);
+    return kids.slice(1).map((k, i) => Math.round(k.getBoundingClientRect().top - kids[i].getBoundingClientRect().bottom));
+  });
+  assert.ok(coreGaps.length >= 2 && coreGaps.every((g) => g >= 10), `apart: ${coreGaps}`);
   await shot('05c-agent-core');
   await coreCard.getByRole('button', { name: 'Save OpenCode settings' }).click();
   await toast(/OpenCode: saved – used the next time it starts/);
@@ -948,10 +966,11 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByRole('radio', { name: /Dark/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await w.waitForTimeout(200);
-  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.theme, 'dark');  // Send with: Ctrl+Enter by default, Enter for whoever prefers it – kept in settings.json
+  assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.theme, 'dark');  // Send with: Enter by default (Shift+Enter a new line), Ctrl+Enter for whoever prefers it – kept in settings.json
   const sendWith = w.getByRole('radiogroup', { name: 'Send with' });
-  assert.equal(await sendWith.getByRole('radio', { name: 'Ctrl+Enter (default)' }).getAttribute('aria-checked'), 'true');
-  await sendWith.getByRole('radio', { name: 'Enter', exact: true }).click();
+  assert.equal(await sendWith.getByRole('radio', { name: 'Enter (default)' }).getAttribute('aria-checked'), 'true');
+  assert.equal(await sendWith.getByRole('radio', { name: 'Ctrl+Enter', exact: true }).getAttribute('aria-checked'), 'false');
+  await sendWith.getByRole('radio', { name: 'Enter (default)' }).click();
   await sendWith.locator('[data-send="enter"][aria-checked="true"]').waitFor();
   for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.sendKey !== 'enter'; i++) await w.waitForTimeout(50);
   assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui.sendKey, 'enter');
@@ -969,7 +988,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await go('#/new');
   assert.match(await w.getByLabel('Message').getAttribute('placeholder'), /Enter sends · Shift\+Enter new line$/);
   await go('#/settings/editor');
-  await w.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { name: 'Ctrl+Enter (default)' }).click();
+  await w.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { name: 'Ctrl+Enter', exact: true }).click();
   await w.getByRole('radiogroup', { name: 'Send with' }).locator('[data-send="ctrl-enter"][aria-checked="true"]').waitFor();
   for (let i = 0; i < 50 && JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).ui?.sendKey !== 'ctrl-enter'; i++) await w.waitForTimeout(50);
   await go('#/ask');
@@ -1471,11 +1490,13 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await w.waitForFunction(() => document.querySelector('[data-git] textarea')?.value === 'docs: add the notes');
   await shot('09f-git-panel');
   await designCheck('the Git panel');
-  // nothing above the middle but the bar's toggle: the session's actions are on its Session tab
-  assert.deepEqual(await w.locator('.sessionhead button').evaluateAll((bs) => bs.map((b) => b.classList.contains('rtoggle'))), [true]);
+  // nothing above the middle: the bar's button is at the end of its tabs
+  assert.equal(await w.locator('.sessionhead button').count(), 0);
+  assert.equal(await w.locator('aside.details .bartop [role="tablist"] + button.rtoggle').count(), 1);
   await sideTab('Session');
-  const sacts = w.getByRole('group', { name: 'Session actions' });
-  assert.deepEqual(await sacts.getByRole('button').allTextContents(), ['New session in this project', 'Delete session']);
+  // no buttons of its own for a new session or deleting this one: New session on top of the sidebar, the bin of the session in it
+  assert.equal(await w.locator('aside.details').getByRole('button', { name: /^(New session in this project|Delete session)$/ }).count(), 0);
+  assert.ok((await w.locator('.side [aria-label^="Delete session "]').count()) >= 1, 'deleted from the sidebar');
   await sideTab('Git');
   // nothing of the panel sticks out: every button within it, no sideways scrolling
   const insidePanel = async (when) => {
@@ -1698,8 +1719,10 @@ test('one flow: an edit is shown where it happened, a question of the agent is a
   const card = turn.locator('.flow .fstep .ccard[data-file="src/long.js"]');
   await card.waitFor();
   assert.equal(await turn.locator(':scope > .cards').count(), 0);
-  // the question is the last thing of the turn, right above what the agent does now
-  assert.equal(await turn.locator('.qmsg + .activity').count(), 1);
+  // the question is the last thing of the turn; what the agent does now (its time, Stop) is in the head of the steps' box
+  assert.equal(await turn.locator('.qmsg + .activity').count(), 0);
+  assert.equal(await turn.locator('.flow > .flive .activity').count(), 1);
+  assert.match(await turn.locator('.flow .activity .txt').textContent(), /^Waiting for your answer$/);
   // View diff while the agent works: what it changed so far, to read – no + to comment yet
   await card.getByRole('button', { name: /more lines – View diff$/ }).click();
   const dv = w.getByRole('dialog', { name: 'Changes' });
@@ -2021,6 +2044,17 @@ test('a new session from the sidebar, stopped while it works', async () => {
     // while it works: what it does now, how long the turn takes and Stop beside it
     const activity = w.getByRole('status', { name: 'What the agent does now' });
     await activity.waitFor({ timeout: 60_000 });
+    // in the head of the steps' box, at its right – nothing of it under the answer; what it does now is the box's last
+    // step (said to a screen reader only, not again beside Stop); the box's own time is not shown twice
+    const where = await w.evaluate(() => {
+      const a = document.querySelector('.activity');
+      const box = a.closest('.flow')?.getBoundingClientRect();
+      const r = a.getBoundingClientRect();
+      const head = a.closest('.flow')?.querySelector('.fstage .sth')?.getBoundingClientRect();
+      const txt = a.querySelector('.txt');
+      return { inBox: !!box, right: box ? box.right - r.right >= 8 && box.right - r.right <= 14 : false, sameRow: head ? Math.abs((r.top + r.height / 2) - (head.top + head.height / 2)) <= 3 : false, said: txt.classList.contains('sr'), below: document.querySelectorAll('.turn > .activity').length, times: [...a.closest('.flow').querySelectorAll('.fstage.st-running .sth .tm')].filter((x) => x.offsetParent).length };
+    });
+    assert.deepEqual(where, { inBox: true, right: true, sameRow: true, said: true, below: 0, times: 0 });
     await activity.locator('[data-turn-time]', { hasText: /^\d+s$/ }).waitFor();
     const t1 = await activity.locator('[data-turn-time]').textContent();
     await w.waitForFunction((t) => document.querySelector('.activity [data-turn-time]')?.textContent !== t, t1, { timeout: 5_000 });
@@ -2128,7 +2162,11 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   // the full log, stage by stage, and its folding
   await w.locator('[data-issue-part="kurultay-log"]').getByRole('button', { name: 'Open' }).click();
   const full = w.getByRole('dialog', { name: 'Full log' });
-  const stages = await full.locator('.worklog .bar .prog').allTextContents();
+  // one row on top: its name, follow, fold, copy and × – no line under it
+  assert.deepEqual(await full.locator('header').evaluate((hd) => [hd.querySelectorAll('button').length, window.getComputedStyle(hd).borderBottomWidth, hd.querySelector('[aria-label="Close"]')?.textContent.trim()]), [3, '0px', ''], 'Collapse all, Copy log and × (Follow the end: its box)');
+  const row = await full.locator('header').evaluate((hd) => [...hd.querySelectorAll('button, label')].map((b) => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2)));
+  assert.ok(Math.max(...row) - Math.min(...row) <= 2, `one row: ${row}`);
+  const stages = await full.locator('header .bar .prog').allTextContents();
   assert.deepEqual(stages.map((s) => s.replace(/ – .*/, '')), ['✓Prepare', '✓Deliver']);
   await full.locator('.worklog .ln', { hasText: 'https://gitlab.local/team/app/-/merge_requests/7' }).waitFor();
   const prep = full.locator('.worklog .stage[data-stage="prepare"]');
@@ -2545,6 +2583,15 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
   await w.getByLabel('Skill name').fill('commit-style');
   const md = w.getByLabel('SKILL.md');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="SKILL.md"]').value.includes('description'));
+  // the name as it is typed: in the frontmatter and the title – a title written by hand stays
+  assert.match(await md.inputValue(), /^---\nname: commit-style\n[\s\S]*\n---\n# commit-style\n/);
+  assert.doesNotMatch(await md.inputValue(), /new-skill/);
+  await w.getByLabel('Skill name').fill('commit-msg');
+  assert.match(await md.inputValue(), /\nname: commit-msg\n[\s\S]*\n# commit-msg\n/);
+  await md.fill((await md.inputValue()).replace('# commit-msg', '# How we commit'));
+  await w.getByLabel('Skill name').fill('commit-style');
+  assert.match(await md.inputValue(), /\nname: commit-style\n[\s\S]*\n# How we commit\n/);
+  await md.fill((await md.inputValue()).replace('# How we commit', '# commit-style'));
   await md.fill((await md.inputValue()).replace('One line: when the agent should open this skill.', 'How commit messages are written'));
   // Preview shows the SKILL.md as it reads: the front matter as a table; Edit goes back to the text
   await w.getByRole('button', { name: 'Preview', exact: true }).click();
@@ -2768,8 +2815,25 @@ test('the bars fold to a rail and back; a session and a project are deleted from
   // the strip: open it again, a new session, Settings
   await w.locator('nav.side').getByRole('button', { name: 'New session', exact: true }).waitFor();
   await w.locator('nav.side').getByRole('link', { name: 'Settings' }).waitFor();
+  // the details' button: at the end of the bar's first row (its tabs), in the bar – nothing in the head
+  assert.equal(await w.locator('.issuehead button').count(), 0);
+  const top = async () => w.evaluate(() => {
+    const b = [...document.querySelectorAll('.rbar button.rtoggle')].find((x) => x.offsetParent);
+    const r = b.getBoundingClientRect();
+    const row = b.closest('.bartop');
+    const tabs = row?.querySelector('[role="tablist"], h2')?.getBoundingClientRect();
+    const card = b.closest('.scard')?.getBoundingClientRect();
+    return { inRow: !!row, top: Math.round(r.top), right: Math.round(r.right), mid: Math.round(r.top + r.height / 2), tabsMid: tabs ? Math.round(tabs.top + tabs.height / 2) : null, tabsRight: tabs ? Math.round(tabs.right) : null, cardRight: card ? Math.round(card.right) : null, pad: card ? Math.round(card.right - r.right) : null };
+  });
+  const open = await top();
+  assert.ok(open.inRow && Math.abs(open.mid - open.tabsMid) <= 1 && open.tabsRight < open.right - 20 && open.pad <= 20, `beside the tabs, at the bar's right (${JSON.stringify(open)})`);
   await w.getByRole('button', { name: 'Hide the details' }).click();
   assert.equal(await w.locator('.rbar.folded aside.details').isVisible(), false);
+  // folded: a slim strip at the right with the button, at the height it had
+  const rail = await w.locator('.rbar.folded .rrail').boundingBox();
+  assert.ok(rail.width <= 50, `a slim strip (${rail.width}px)`);
+  const folded = await w.locator('.rbar.folded .rrail button.rtoggle').boundingBox();
+  assert.ok(Math.abs(folded.y - open.top) <= 2, `the button where it was (${folded.y} vs ${open.top})`);
   await shot('30-bars-folded');
   // kept across screens
   await go('#/new');
@@ -3504,6 +3568,13 @@ test('a large window: the groups of the settings and the panes of a review fill 
     const rv = await boxes('.rvd');
     assert.ok(rv.items.every((b) => rv.right - b.right <= 2 && b.width > 1800), JSON.stringify(rv));
     await shot('51-wide-review');
+    // the words of a screen run across the whole page in a large window – not half of it (Jira, the queue, Review)
+    for (const [hash, sel] of [['#/jira', '.screen p.muted'], ['#/queue', '.screen p.lead'], ['#/review', '.screen p.lead']]) {
+      await go(hash);
+      await w.locator(sel).first().waitFor();
+      const t = await boxes(sel);
+      assert.ok(t.items.length && t.items.every((b) => t.right - b.right <= 2), `${hash}: its text reaches the right edge (${t.right}: ${JSON.stringify(t.items)})`);
+    }
     await go('#/settings/general');
     await w.locator('.setgrid:not([hidden]) .setcard').first().waitFor();
     await shot('52-wide-settings');
@@ -3719,6 +3790,26 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
   await shot('16-answer-as-it-comes');
   await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
   await check('.turns');
+  // its words between its steps: under the steps as they come – and all of them are the answer once the turn ends:
+  // nothing that was on the screen goes away
+  await watchStream('.turns');
+  await w.getByLabel('Message').fill('NARRATE AS YOU GO');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.turns .turn').last().locator('[data-streaming]').waitFor({ timeout: 60_000 });
+  await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
+  // (each its own paragraph)
+  assert.deepEqual(await w.locator('.turns .turn').last().locator('.answer').last().locator('p').allTextContents(), ['First I read the README.', 'Now the rest of the project.', 'The answer: the project has a README.']);
+  const flat = (x) => x.replace(/\s+/g, '');
+  const said = flat(await w.locator('.turns .turn').last().locator('.answer').last().textContent());
+  for (const x of await w.evaluate(() => window.__seen)) assert.ok(said.startsWith(flat(x)), `shown while it worked, kept in the answer: ${x}`);
+  assert.ok((await w.evaluate(() => window.__seen)).some((x) => x.includes('First I read the README.') && !x.includes('The answer')), 'its first words were shown before its last');
+  // only what was said can be selected: the message and the answer – not the app around them (the sidebar, the head,
+  // the steps, the buttons); a box keeps its text selectable
+  const sel = await w.evaluate(() => {
+    const us = (q) => { const e = document.querySelector(q); return e ? window.getComputedStyle(e).userSelect : 'missing'; };
+    return { bubble: us('.turns .turn:last-child .bubble'), answer: us('.turns .turn:last-child .answer'), brand: us('.side .home b'), head: us('.sessionhead'), steps: us('.turns .turn:last-child .flow'), meta: us('.turns .turn:last-child .meta'), message: us('textarea[aria-label="Message"]') };
+  });
+  assert.deepEqual(sel, { bubble: 'text', answer: 'text', brand: 'none', head: 'none', steps: 'none', meta: 'none', message: 'text' });
   // an issue's conversation (Manual): the same
   fake.issues.push({ key: 'ABC-13', fields: { summary: 'Slow issue', description: 'Say it slowly.', status: { name: 'To Do' }, updated: '2026-12-18', project: { key: 'ABC' }, comment: { comments: [] } } });
   await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));

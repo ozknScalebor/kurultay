@@ -360,7 +360,7 @@ describe('desktop: settings', () => {
     assert.equal(field('gitlab.url').advanced, true);
     // the key that sends: Ctrl+Enter until Enter is chosen; Model info closed until opened – both kept in settings.json "ui"
     const v0 = readSettingsView();
-    assert.deepEqual([v0.sendKey, v0.modelInfo], ['ctrl-enter', false]);
+    assert.deepEqual([v0.sendKey, v0.modelInfo], ['enter', false], 'Enter sends by default');
     saveSettings({ ui: { sendKey: 'enter', modelInfo: true } });
     assert.deepEqual([readSettingsView().sendKey, readSettingsView().modelInfo], ['enter', true]);
     saveSettings({ theme: 'light' });

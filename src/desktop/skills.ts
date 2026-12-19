@@ -163,6 +163,18 @@ export interface SaveSkillInput {
   previousDir?: string;
 }
 
+/**
+ * The skill's title – its first line after the frontmatter, `# <name>` as a new skill is made – follows its name: when
+ * it is one of the names it had (or the new skill's), it becomes the new one. A title the person wrote stays.
+ */
+export function withTitle(body: string, name: string, had: Array<string | undefined>): string {
+  const fm = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(body);
+  const end = fm ? fm[0].length : 0;
+  const m = /^(\s*)#[ \t]+([^\r\n]+?)[ \t]*(?=\r?\n|$)/.exec(body.slice(end));
+  if (!m || m[2] === name || !had.some((x) => x && x === m[2])) return body;
+  return `${body.slice(0, end)}${m[1]}# ${name}${body.slice(end + m[0].length)}`;
+}
+
 /** Write <dir>/<name>/SKILL.md; returns the file. */
 export function saveSkill(input: SaveSkillInput): string {
   const name = input.name.trim();
@@ -189,7 +201,8 @@ export function saveSkill(input: SaveSkillInput): string {
   }
   mkdirSync(folder, { recursive: true });
   const file = join(folder, 'SKILL.md');
-  writeFileSync(file, setFrontmatter(input.body, { name, tag: input.tag && input.tag !== 'general' ? input.tag : undefined, enabled: input.enabled ? undefined : false, always: input.always ? true : undefined, keywords: input.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) }));
+  const body = withTitle(input.body, name, [fmString(parseFrontmatter(input.body).data.name)?.trim(), input.previous, 'new-skill']);
+  writeFileSync(file, setFrontmatter(body, { name, tag: input.tag && input.tag !== 'general' ? input.tag : undefined, enabled: input.enabled ? undefined : false, always: input.always ? true : undefined, keywords: input.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) }));
   return file;
 }
 

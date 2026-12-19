@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Texts as wide as the window**: the words on top of Jira, the queue, Review and the models' quick test ran across half of a full-screen window. They now use the whole page.
+- A session's Session tab no longer ends with *New session in this project* and *Delete session*: *New session* on top of the sidebar and the session's bin in the sidebar do the same.
+- **Enter sends** a message by default; Shift+Enter makes a new line. *Settings › Editor › Send with* switches to Ctrl+Enter.
+- **The right bar's button** is at the end of its first row (Session | Git, or its name); folded, the bar is a slim strip at the right with the button where it was. Nothing stands in a screen's head any more.
+- **While the agent works**, its time and Stop are in the head of the steps' box; what it does now is the last step in it. Nothing stands under the answer.
+- **Fewer steps on every turn**: the model and the agent are named when they change, not on every turn. A folder that cannot be recorded (git missing, a folder git cannot read) is said once in a session, with why, and is not tried again on each turn – it cost the same time every turn. "Git is not available" was said for any failure; the reason is now told apart.
+- The words an agent writes between its steps stay in the answer as they were shown.
+- **Full log**: its buttons are in one row with its name, closed with ×; the bar's *Full log · Open* row is gone (every turn has *Full log* in the middle).
+- **Skills**: the title of a skill (`# new-skill`) follows its name, as its frontmatter does – as it is typed and when it is saved; a title written by hand stays.
+- **Settings › Git**: the merge request's settings (its comments, the merge, its pipeline) are one group. Agent Core's head, search and groups no longer touch. The note on settings of an earlier version is gone (they still leave settings.json at the next save).
+- Only what was said can be selected: the messages and the answers in the middle (and the text in a box) – not the app around them.
+
 ## v0.5.28
 
 - **Merged: the work tree goes by itself.** When the merge request of an issue's work is merged, its work tree goes, along with its conversation, its saved progress, the agents' folders for it, and the issue's branch where the work tree was made. Kurultay asks the git server about each merge request it opened, with every read of the Jira list and every 5 minutes. It does not go by the issue leaving the Jira list. Only when everything in the work tree is in what was merged: changes not committed, or commits that are not in it, keep it, and the issue says why (*Clean* removes it). The shared clone and the repository's skills stay. Work done In project is not touched. A closed merge request changes nothing. Issues show *Merged*, with a filter of their own. *Settings › Git › Clean up when merged* turns it off.

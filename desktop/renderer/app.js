@@ -530,16 +530,16 @@ const mrNumber = (url) => (/\/merge_requests\/(\d+)/.exec(url ?? '')?.[1] ? `!${
  * its project and branch, its issue or merge request, and when it last moved.
  */
 /**
- * The key that sends a message (Settings › Editor › Send with): Ctrl+Enter – the default, Enter makes a
- * new line – or Enter, with Shift+Enter for a new line. Ctrl+Enter sends either way; a key that only
+ * The key that sends a message (Settings › Editor › Send with): Enter – the default, Shift+Enter makes a
+ * new line – or Ctrl+Enter, with Enter for a new line. Ctrl+Enter sends either way; a key that only
  * finishes a word of an input method (Japanese, Chinese …) never sends.
  */
 function isSendKey(e) {
   if (e.key !== 'Enter' || e.isComposing) return false;
   if (e.ctrlKey || e.metaKey) return true;
-  return S.info?.sendKey === 'enter' && !e.shiftKey && !e.altKey;
+  return S.info?.sendKey !== 'ctrl-enter' && !e.shiftKey && !e.altKey;
 }
-const sendHint = () => (S.info?.sendKey === 'enter' ? 'Enter sends · Shift+Enter new line' : 'Ctrl+Enter sends');
+const sendHint = () => (S.info?.sendKey !== 'ctrl-enter' ? 'Enter sends · Shift+Enter new line' : 'Ctrl+Enter sends');
 
 function workRows(r) {
   const rows = [];
@@ -965,6 +965,19 @@ const FOLD = (() => {
   }
 })();
 
+/**
+ * A SKILL.md renamed: the name in its frontmatter and its title (`# <name>`, the first line after it) – each only when
+ * it was the old name (or the new skill's): what the person wrote stays.
+ */
+function skillRenamed(body, from, to) {
+  const fm = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(body);
+  const end = fm ? fm[0].length : 0;
+  const was = (x) => x === from || x === 'new-skill';
+  const head = fm ? fm[0].replace(/^(name:[ \t]*)([^\r\n]*?)([ \t]*)$/m, (all, a, n, z) => (was(n) ? `${a}${to}${z}` : all)) : '';
+  const rest = body.slice(end).replace(/^(\s*)#[ \t]+([^\r\n]+?)[ \t]*(?=\r?\n|$)/, (all, a, n) => (was(n) ? `${a}# ${to}` : all));
+  return head + rest;
+}
+
 /** Fold a bar (the sidebar, or the details on the right of a screen) or open it again – remembered. */
 function fold(which) {
   FOLD[which] = !FOLD[which];
@@ -989,16 +1002,21 @@ function paintRight() {
   }
 }
 
-/** The button in a screen's head that folds its right bar. */
+/** The button that folds the right bar of a screen, or opens it again. */
 function rightToggle() {
   const b = h('button', { class: 'iconbtn ghost rtoggle', type: 'button', onclick: () => fold('right') }, icon('panelRight'));
   window.queueMicrotask(paintRight);
   return b;
 }
 
-/** The right bar of a screen (details of a session or an issue), foldable from its head. */
+/** The first row of a right bar: its tabs (or its name), with the button that folds the bar at its end. */
+function barTop(first) {
+  return h('div', { class: 'bartop' }, first, rightToggle());
+}
+
+/** The right bar of a screen (details of a session, an issue or a review); folded, a slim strip with the button to open it. */
 function rightBar(aside) {
-  const bar = h('div', { class: `rbar${FOLD.right ? ' folded' : ''}` }, aside);
+  const bar = h('div', { class: `rbar${FOLD.right ? ' folded' : ''}` }, aside, h('div', { class: 'rrail' }, rightToggle()));
   return bar;
 }
 
@@ -1257,7 +1275,13 @@ function flowLog(opts = {}) {
   const body = h('div', { class: 'fstages' });
   let full;
   const fullBtn = h('button', { class: 'btn small fulllog', type: 'button', onclick: () => showFull() }, 'Full log');
-  const el = h('div', { class: 'flow', 'aria-label': 'The work, stage by stage' }, body, fullBtn);
+  // while the turn works: its time and Stop in the box's head (what it does now is the last step in it)
+  const live = h('div', { class: 'flive' });
+  const el = h('div', { class: 'flow', 'aria-label': 'The work, stage by stage' }, live, body, fullBtn);
+  function setLive(node) {
+    set(live, node);
+    el.classList.toggle('live', !!node);
+  }
   function showFull() {
     if (full) return;
     const wl = workLog(Math.max(300, window.innerHeight - 220));
@@ -1265,9 +1289,11 @@ function flowLog(opts = {}) {
       back.remove();
       full = undefined;
     };
+    // one row on top: the name, the log's own buttons (follow, fold, copy) and × – no line between them
+    const tools = wl.el.querySelector(':scope > .bar');
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
-      h('div', { class: 'modal wide', role: 'dialog', 'aria-label': 'Full log' },
-        h('header', {}, h('b', {}, 'Full log'), h('button', { class: 'btn small', onclick: close }, 'Close')), wl.el));
+      h('div', { class: 'modal wide fulllogm', role: 'dialog', 'aria-label': 'Full log' },
+        h('header', {}, h('b', {}, 'Full log'), tools, h('button', { class: 'iconbtn ghost', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: close }, icon('x'))), wl.el));
     const esc = (e) => {
       if (e.key !== 'Escape' || !back.isConnected) return;
       document.removeEventListener('keydown', esc, true);
@@ -1352,7 +1378,7 @@ function flowLog(opts = {}) {
         open ? steps(st) : folded(st));
     }));
   }
-  return { el, update, stick: () => full?.wl.stick(), full: () => showFull() };
+  return { el, update, setLive, stick: () => full?.wl.stick(), full: () => showFull() };
 }
 
 // ---------- session ----------
@@ -1442,7 +1468,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const titleEl = h('h1', {}, id ? '' : 'New session');
   const projSelect = h('select', { 'aria-label': 'Project' });
   // nothing above the middle but the session's name: its actions are on the Session tab of the right bar
-  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'grow' }), id ? rightToggle() : null);
+  const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'grow' }));
   const turns = h('div', { class: 'turns' });
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
@@ -2059,12 +2085,9 @@ function sessionScreen(id, projectArg, opts = {}) {
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
-      last ? h('div', { class: 'srow' }, h('span', {}, 'Full log'), h('button', { class: 'linkbtn', type: 'button', onclick: () => logs.get(last.id)?.full() }, 'Open')) : null,
-      // what was in the head's menu: a new session in the project, delete this one (an issue's conversation: its
-      // issue decides – Clean)
-      id && !opts.embed ? h('section', { class: 'sacts', role: 'group', 'aria-label': 'Session actions' },
-        h('button', { class: 'btn small', type: 'button', onclick: () => (location.hash = `#/new/${encodeURIComponent(data.project)}`) }, 'New session in this project'),
-        h('button', { class: 'btn small danger', type: 'button', onclick: (e) => removeSession(e.currentTarget, { id, title: data.title }) }, 'Delete session')) : null));
+      // (a new session: New session on top of the sidebar; deleting one: its bin in the sidebar; the full log: under
+      // each turn in the middle)
+    ));
   }
 
   // ---------- the Git panel beside a session ----------
@@ -2085,7 +2108,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (k === 'git') void loadGit();
       renderAside();
     } }, label);
-    return h('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Session details' }, tab('session', 'Session'), tab('git', 'Git'));
+    return barTop(h('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Session details' }, tab('session', 'Session'), tab('git', 'Git')));
   }
   async function loadGit(quiet = false) {
     if (!data?.project) return;
@@ -2258,7 +2281,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     const waits = data.ask || data.question || data.credentials;
     return h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
       icon('clock', 'spin'),
-      h('span', { class: 'txt' }, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …'),
+      // what it does now: the last step of the box (said to a screen reader); waiting for you: said
+      h('span', { class: waits ? 'txt' : 'txt sr' }, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …'),
       // how long the turn works (the clock of the screen keeps it going)
       h('span', { class: 'muted atime', 'data-turn-time': '' }, turnTime()),
       h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop'));
@@ -2297,6 +2321,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         logs.set(t.id, wl);
       }
       wl.update(t.log);
+      wl.setLive(live && t.mode !== 'question' ? activityRow() : null);
       // a turn: its steps as they come, then the agent's reply (an answer, a plan, a report) and what changed.
       // A question of an earlier version (Ask) has no steps: only its answer
       const q = t.mode === 'question';
@@ -2306,7 +2331,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         q ? null : wl.el,
         t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t)) : renderAnswer(t.answer)) : live && streamed(t) ? h('div', { 'data-stream-slot': t.id }, streamEl(streamed(t))) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
         live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
-        live ? activityRow() : null,
+        live && q ? activityRow() : null,
         q ? null : resultBar(t, live),
         h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: modelLabel(t.model) !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, modelLabel(t.model)) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
     });
@@ -2967,9 +2992,9 @@ function reviewScreen(id) {
   const actions = h('div', { class: 'iacts', role: 'group', 'aria-label': 'The review' });
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ id });
-  const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, h('div', { class: 'scard' }, h('section', {}, h('h2', { class: 'cap' }, 'REVIEW'), actions)));
+  const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, h('div', { class: 'scard' }, h('section', {}, barTop(h('h2', { class: 'cap' }, 'REVIEW')), actions)));
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill, rightToggle()),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/review', style: 'font-size:13px' }, '← Review'), h('div', { class: 'titles' }, sub, title), pill),
     h('div', { class: 'issuebody' }, h('div', { class: 'issuemid rvmid' }, body, notes.el), rightBar(aside)));
   let data;
   let editing = null;
@@ -3386,7 +3411,7 @@ function jiraScreen() {
   const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
-  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6;max-width:820px' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips), refreshBtn, queueAll, runAll),
     tabs, body, note));
@@ -3610,7 +3635,7 @@ function issueScreen(key) {
   const body = h('div', { class: 'issueconv' }, logcol);
   const middle = h('div', { class: 'issuemid' }, body, goalBox);
   const el = h('main', { class: 'screen' },
-    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), h('span', { class: 'grow' }), rightToggle()),
+    h('header', { class: 'issuehead' }, h('a', { href: '#/jira', style: 'font-size:13px' }, '← Jira'), h('div', { class: 'titles' }, h('span', { class: 'mono', style: 'font-size:13px;color:var(--cyan)' }, key), title), h('span', { class: 'grow' })),
     h('div', { class: 'issuebody' }, middle, rightBar(aside)));
   /**
    * The conversation of the work in the middle, as in a project session (made once per conversation, and
@@ -3729,7 +3754,7 @@ function issueScreen(key) {
       conv.v.setExtra(issueParts);
       conv.v.setGitExtra(gitParts);
     } else {
-      set(aside, h('div', { class: 'scard' }, ...issueParts()));
+      set(aside, h('div', { class: 'scard' }, barTop(h('h2', { class: 'cap' }, 'ISSUE')), ...issueParts()));
       // no conversation yet: Kurultay's steps are the middle
       if (own?.stages.length && git.el.parentElement !== logcol) set(logcol, git.el);
     }
@@ -4173,7 +4198,7 @@ function settingsScreen(tabArg) {
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports.')),
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full, stopTest),
     grid,
-    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7;max-width:900px' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
+    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
     tabFields.models,
   );
   function showModels(rows, at) {
@@ -4310,11 +4335,11 @@ function settingsScreen(tabArg) {
       await call('settings.save', { textSize: n });
     }) }, n === 100 ? '100 % (default)' : `${n} %`)));
   }
-  // the key that sends a message: Ctrl+Enter by default, Enter for whoever prefers it
+  // the key that sends a message: Enter by default, Ctrl+Enter for whoever prefers it
   const sendBtns = h('div', { class: 'tags sizes', role: 'radiogroup', 'aria-label': 'Send with' });
   function renderSend() {
-    const now = S.info?.sendKey === 'enter' ? 'enter' : 'ctrl-enter';
-    set(sendBtns, ...[['ctrl-enter', 'Ctrl+Enter (default)'], ['enter', 'Enter']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'data-send': k, 'aria-checked': String(now === k), onclick: () => act(null, async () => {
+    const now = S.info?.sendKey === 'ctrl-enter' ? 'ctrl-enter' : 'enter';
+    set(sendBtns, ...[['enter', 'Enter (default)'], ['ctrl-enter', 'Ctrl+Enter']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'data-send': k, 'aria-checked': String(now === k), onclick: () => act(null, async () => {
       await call('settings.save', { ui: { sendKey: k } });
       if (S.info) S.info.sendKey = k;
       renderSend();
@@ -4326,7 +4351,7 @@ function settingsScreen(tabArg) {
   panes.editor = h('div', { style: 'display:flex;flex-direction:column;gap:14px' },
     card('Theme', 'saved in settings.json as "ui.theme"', themeBtns),
     card('Text size', 'the work log, the questions and the answers in the middle · "ui.textSize"', sizeBtns, sample),
-    card('Send with', 'Ctrl+Enter: Enter makes a new line · Enter: Shift+Enter makes a new line · "ui.sendKey"', sendBtns),
+    card('Send with', 'Enter: Shift+Enter makes a new line · Ctrl+Enter: Enter makes a new line · "ui.sendKey"', sendBtns),
   );
   const more = h('div', { class: 'muted', style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px' });
   // --- general: the version and its updates
@@ -4393,7 +4418,7 @@ function settingsScreen(tabArg) {
     if (tab === 'models' && view && !view.access.baseUrl) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, save, then press Quick test.'));
     if (view?.unfilled?.length) items.push(h('div', { class: 'banner warn' }, `Still to fill in: ${view.unfilled.join(', ')}`));
     // settings of Kurultay's own agent (an earlier version): said once, gone with the next save
-    if (view?.obsolete?.length) items.push(h('div', { class: 'banner info', 'data-obsolete': '' }, `These settings of an earlier version are no longer used – the bundled agents do that work now: ${view.obsolete.join(', ')}. They are taken out of settings.json when you save.`));
+    // (settings of an earlier version that nothing reads any more are not named: they go from settings.json at the next save)
     for (const p of problems) items.push(h('div', { class: 'banner warn' }, p));
     set(banner, ...items);
     banner.style.cssText = items.length ? 'display:flex;flex-direction:column;gap:8px' : 'display:none';
@@ -4517,7 +4542,15 @@ function skillsScreen(arg) {
     const kw = h('input', { class: 'inp', value: (k?.keywords ?? []).join(', '), placeholder: 'e.g. driver, uart', 'aria-label': 'Keywords', disabled: ro, style: 'flex:1;min-width:200px' });
     const text = h('textarea', { class: 'md', rows: '14', 'aria-label': 'SKILL.md', disabled: ro, spellcheck: 'false' });
     if (body !== null && body !== undefined) text.value = body;
-    else call('skills.new', { name: 'new-skill' }).then((r) => (text.value = r.body)).catch(() => undefined);
+    else call('skills.new', { name: name.value.trim() || 'new-skill' }).then((r) => (text.value = skillRenamed(r.body, 'new-skill', name.value.trim() || 'new-skill'))).catch(() => undefined);
+    // the name as it is typed: the SKILL.md's name and its title (# name) follow it – a title the person wrote stays
+    let shown = name.value.trim();
+    name.addEventListener('input', () => {
+      const to = name.value.trim();
+      if (!to) return;
+      if (text.value) text.value = skillRenamed(text.value, shown, to);
+      shown = to;
+    });
     // Preview: the SKILL.md as it reads (front matter as a table, the code coloured); Edit goes back
     const preview = h('div', { class: 'md skillpreview', hidden: true, 'aria-label': 'Preview' });
     const previewBtn = h('button', { type: 'button', class: 'btn small', 'aria-pressed': 'false', onclick: () => {

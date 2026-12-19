@@ -59,6 +59,10 @@
 
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, 'Segoe UI', system-ui, sans-serif; }
 body { overflow: hidden; }
+/* the app is not text to select – what was said is: the person's messages and the agent's answers in the middle
+   (and what is typed in a box) */
+body { user-select: none; -webkit-user-select: none; }
+.bubble, .answer, [data-streaming], input, textarea, [contenteditable="true"] { user-select: text; -webkit-user-select: text; }
 a { color: var(--cyan); text-decoration: none; cursor: pointer; }
 a:hover { text-decoration: underline; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -185,14 +189,23 @@ nav.side.folded { width: 56px; }
 .side .strip .grow { flex: 1; }
 /* the details on the right of a screen: folded from the screen's head */
 .rbar { position: relative; display: flex; flex: none; min-height: 0; }
-.rbar.folded { display: none; }
+.rbar.folded > aside.details { display: none; }
+/* its first row: the tabs (or its name) and, at their end, the button that folds it */
+.bartop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bartop > .stabs, .bartop > h2 { flex: 1 1 auto; min-width: 0; margin: 0 !important; }
+.bartop > .rtoggle { flex: none; }
+/* folded: a slim strip at the right edge with the button, where the bar's first row was */
+.rbar .rrail { display: none; }
+.rbar.folded .rrail { display: flex; flex-direction: column; align-items: center; width: 48px; padding-top: 26px; border-left: 1px solid var(--line2); }
+.issuebody .rbar.folded .rrail { padding-top: 38px; }
 
 /* ---------- common ---------- */
 .page { padding: 22px 28px 28px; display: flex; flex-direction: column; gap: 18px; }
 /* a slim bar with the name of the place, like the top of a window */
 .topbar { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 28px; border-bottom: 1px solid var(--line); flex: none; }
 .topbar h1 { font-size: 16px; font-weight: 600; }
-.lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 860px; }
+/* as wide as the page: a full-screen window has no half-empty lines */
+.lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .toolbar .grow { flex: 1; }
 .pagehead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
@@ -498,6 +511,8 @@ aside.details section { display: flex; flex-direction: column; gap: 7px; }
 .modelnames { display: flex; flex-direction: column; gap: 8px; }
 .agentlist { display: flex; flex-direction: column; }
 .coretabs { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Agent Core: its head (the version, its buttons), the search, the groups – apart, no line on another */
+.corepanel { display: flex; flex-direction: column; gap: 12px; }
 .coregroups { display: flex; flex-direction: column; gap: 6px; }
 .coregroup { border: 1px solid var(--line); border-radius: var(--r); padding: 0 12px; }
 .coregroup > summary { cursor: pointer; padding: 10px 0; font-size: 13px; }
@@ -724,6 +739,13 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .flow .fulllog { align-self: flex-start; margin: 4px 0 0 28px; }
 .modal.wide { width: min(1200px, 94vw); }
 .modal.wide .worklog { margin: 0 16px 16px; }
+/* the full log: its buttons in the head's row, no line under it */
+.modal.fulllogm header { border-bottom: 0; padding-bottom: 10px; }
+.modal.fulllogm header b { flex: none; }
+.modal.fulllogm header .bar { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 12px; min-width: 0; }
+.modal.fulllogm header .bar .prog { display: inline-flex; align-items: center; gap: 6px; }
+.modal.fulllogm header .bar .grow { flex: 1; }
+.modal.fulllogm header .bar label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
 /* the agent asks: a message in the conversation; the box under it answers */
 .qmsg { display: flex; flex-direction: column; gap: 10px; margin-left: 28px; padding: 12px 14px; border: 1px solid var(--cyan); background: var(--cyan-bg); border-radius: var(--rc); font-size: calc(14px * var(--cs)); }
 .qmsg .who { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--cyan-text); text-transform: none; }
@@ -827,6 +849,13 @@ select.lrtarget:disabled { opacity: 0.55; }
 
 /* ---------- the session: its work as cards, what it does now, menus ---------- */
 .flow { border: 1px solid var(--line); border-radius: var(--rc); background: var(--panel); padding: 4px 0; }
+/* while the turn works: its time and Stop at the right of the box's head – nothing under the answer */
+.flow { position: relative; }
+.flow > .flive { position: absolute; top: 4px; right: 10px; z-index: 1; }
+.flow > .flive:empty { display: none; }
+.flow > .flive .activity { border: 0; padding: 3px 0; background: transparent; gap: 8px; }
+.flow.live .fstage.st-running .sth .tm { display: none; }
+.flow.live > .fstages > .fstage:first-child > .sth { padding-right: 150px; }
 .flow .sth { padding: 7px 14px; border-radius: 0; }
 .flow button.sth:hover { background: var(--panel2); }
 .flow .sth .sum { color: var(--muted); }
@@ -949,8 +978,6 @@ aside.details .gitp .gacts > * { min-width: 0; width: 100%; justify-content: cen
 .iacts .iwpath bdi { direction: ltr; unicode-bidi: isolate; }
 .iacts .iwhere .btngroup { display: flex; }
 .iacts .iwhere .btngroup > .btn:first-child { flex: 1; justify-content: center; }
-aside.details .sacts { flex-direction: row; flex-wrap: wrap; gap: 8px; padding-top: 4px; border-top: 1px solid var(--line2); }
-aside.details .sacts .btn { flex: 1 1 auto; justify-content: center; }
 .gitp .gcreds { display: flex; flex-direction: column; gap: 6px; }
 .flow .ccard { margin: 4px 0 8px 14px; }
 

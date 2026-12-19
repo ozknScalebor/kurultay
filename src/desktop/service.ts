@@ -2048,8 +2048,11 @@ export class DesktopService extends EventEmitter {
       // the folder is recorded once while the agent starts (the slow part: new and changed files go into the
       // store); the record the turn counts from is taken again just before its message, and is quick then
       const warm = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
-      if (!existsSync(join(stateDir, 'snapshot.git', 'HEAD'))) log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
-      const warming = warm.take().catch(() => undefined);
+      // a folder that could not be recorded (git missing, a folder git cannot read): not tried again on each turn –
+      // it would cost the same time and say the same; said once in a session
+      const unrecorded = this.unrecorded.get(root);
+      if (!unrecorded && !existsSync(join(stateDir, 'snapshot.git', 'HEAD'))) log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
+      const warming = unrecorded ? undefined : warm.take().catch(() => undefined);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
       await this.waitForModel(router, s, log, ctl.signal);
@@ -2095,7 +2098,10 @@ export class DesktopService extends EventEmitter {
         const gone = readSubmoduleState(stateDir)?.accepted ?? [];
         if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
       }
-      log.step('model', `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`, [], { stage: 'agent' });
+      // which agent works on it: said when it is not the one of the session's turn before
+      const who = `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`;
+      if (this.saidAgent.get(s.id) !== who) log.step('model', who, [], { stage: 'agent' });
+      this.saidAgent.set(s.id, who);
       // rules or skills written since the conversation began: told again, as they are now
       if (guide.text && s.agent.guide !== undefined && s.agent.guide !== textHash(guide.text)) {
         told.push(`[Kurultay] The instructions changed since the start of this conversation – these replace them:\n\n${guide.text}`);
@@ -2124,10 +2130,20 @@ export class DesktopService extends EventEmitter {
       // (the record that began while the agent started has done the work: this one only looks again)
       await warming;
       snap = warm;
-      before = await snap.take().catch((e: unknown) => {
-        log.step('warn', 'git is not available here – the turn\'s changes cannot be shown or discarded', [errorMessage(e)]);
-        return undefined;
-      });
+      const notRecorded = (why: string, detail: string[]) => {
+        if (this.toldUnrecorded.has(`${s.id}\n${root}`)) return;
+        this.toldUnrecorded.add(`${s.id}\n${root}`);
+        log.step('warn', `${why} – the turn's changes cannot be shown or discarded`, detail);
+      };
+      before = unrecorded
+        ? (notRecorded(unrecorded, []), undefined)
+        : await snap.take().catch((e: unknown) => {
+          const msg = errorMessage(e);
+          const why = /ENOENT|not recognized as an internal|spawn git/i.test(msg) ? 'git is not installed here (or not on the PATH)' : 'the project folder could not be recorded';
+          this.unrecorded.set(root, why);
+          notRecorded(why, [msg]);
+          return undefined;
+        });
       if (before) {
         writeFileSync(join(t.work, 'before.tree'), before);
         const [sn, b] = [snap, before];
@@ -2585,11 +2601,22 @@ export class DesktopService extends EventEmitter {
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
     const unfit = chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
-    if (unfit) log.step('model', `${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, also(auto?.caps.model), { stage: 'project' });
-    else if (s.model) log.step('model', `works on ${s.model} (your choice)`, also(s.model), { stage: 'project' });
-    else if (!ready.length) log.step('model', `no model can take it now – works on ${best}`, [], { stage: 'project' });
-    else if (free) log.step('model', `works on ${best} (Auto: the best free model)`, [], { stage: 'project' });
-    else log.step('model', `works on ${best} (Auto: every model works for another work now – it shares the one with the fewest works)`, also(best), { stage: 'project' });
+    // the model, as each turn's foot names it too: said when it is not the one of the turn before – a model that cannot
+    // work, none free or one shared with another work is said every time
+    const plain = (what: string) => {
+      if (this.saidModel.get(s.id) !== what) log.step('model', what, [], { stage: 'project' });
+      this.saidModel.set(s.id, what);
+    };
+    const always = (what: string, detail: string[]) => {
+      log.step('model', what, detail, { stage: 'project' });
+      this.saidModel.delete(s.id);
+    };
+    if (unfit) always(`${s.model} (your choice) cannot work with an agent – ${unfit}; ${best} works on it`, also(auto?.caps.model));
+    else if (s.model && !also(s.model).length) plain(`works on ${s.model} (your choice)`);
+    else if (s.model) always(`works on ${s.model} (your choice)`, also(s.model));
+    else if (!ready.length) always(`no model can take it now – works on ${best}`, []);
+    else if (free) plain(`works on ${best} (Auto: the best free model)`);
+    else always(`works on ${best} (Auto: every model works for another work now – it shares the one with the fewest works)`, also(best));
   }
 
   /** a work by the label of its run: a session's title, a review, a Jira issue */
@@ -3069,6 +3096,14 @@ export class DesktopService extends EventEmitter {
     })().finally(() => (this.mrReading = undefined));
     return this.mrReading;
   }
+
+  /** folders that could not be recorded this run of the app (git missing, …): why – not tried on each turn again */
+  private unrecorded = new Map<string, string>();
+  /** a session told that its folder is not recorded (session id and folder) */
+  private toldUnrecorded = new Set<string>();
+  /** the model and the agent each session's last turn was said to work on */
+  private saidModel = new Map<string, string>();
+  private saidAgent = new Map<string, string>();
 
   /** issues whose work tree is being removed after their merge: a Run or Clean of one waits for it */
   private mergeCleaning = new Set<string>();
