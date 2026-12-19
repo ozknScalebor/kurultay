@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.29
 
 - **Texts as wide as the window**: the words on top of Jira, the queue, Review and the models' quick test ran across half of a full-screen window. They now use the whole page.
 - A session's Session tab no longer ends with *New session in this project* and *Delete session*: *New session* on top of the sidebar and the session's bin in the sidebar do the same.
