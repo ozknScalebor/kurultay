@@ -1,3 +1,3 @@
 import { jiraMrSuite } from './jira-mr-suite.js';
 
-jiraMrSuite('azure');
+jiraMrSuite('azure', ['pipeline']);

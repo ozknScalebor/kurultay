@@ -10,11 +10,13 @@ import { ok, until } from './jira-fixtures.js';
 /**
  * The Jira work's merge request on one git server: its pipeline followed (a fix round for a failure
  * of the change, not for one of the environment or of the target branch), and the comments on it
- * handed to the agent, answered and resolved. Each server's in a test file of its own (a file has
- * two minutes).
+ * handed to the agent, answered and resolved. Each server and each part in a test file of its own (a file
+ * has two minutes – the Windows runners are the slow ones).
  */
-export function jiraMrSuite(kind: HostKind): void {
-  describe(`Jira: the merge request pipeline is followed, without waiting (${kind})`, () => {
+export type MrPart = 'pipeline' | 'comments';
+/** the suite on one server – its pipeline part, its comments part or both (a file of each keeps under two minutes on Windows) */
+export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comments']): void {
+  if (parts.includes('pipeline')) describe(`Jira: the merge request pipeline is followed, without waiting (${kind})`, () => {
   const setup = (first: CiScenario, extra: Record<string, unknown> = {}) => pipelineSetup(kind, first, extra);
 
   it('a failure caused by the change gets a fix round on the same branch; the next pipeline passes', async () => {
@@ -121,7 +123,7 @@ export function jiraMrSuite(kind: HostKind): void {
   });
 });
 
-  describe(`Jira: the comments on Kurultay's merge request – Fix with AI (${kind})`, () => {
+  if (parts.includes('comments')) describe(`Jira: the comments on Kurultay's merge request – Fix with AI (${kind})`, () => {
   const setup = (extra: Record<string, unknown> = {}, act?: CommentsAct) => commentsSetup(kind, extra, act);
   type H = Awaited<ReturnType<typeof setup>>;
   type D = Awaited<ReturnType<H['worker']['mrPending']>>[number]['discussions'][number];

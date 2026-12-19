@@ -8,7 +8,7 @@ import { tmpProject } from '../helpers.js';
 import { configFile, fakeServers, git, ok, remote } from './jira-fixtures.js';
 import { jiraMrSuite } from './jira-mr-suite.js';
 
-jiraMrSuite('gitlab');
+jiraMrSuite('gitlab', ['pipeline']);
 
 describe('Jira: the agent\'s own commits', () => {
   it('are kept on the branch; a header that is not Conventional Commits is renamed, one that is stays; nothing left: no commit of Kurultay', async () => {

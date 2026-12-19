@@ -34,7 +34,7 @@ describe('desktop service: the quick test of the models – a silent or crawling
     mock = await startMockServer([
       { id: 'mute', quality: 'good', tools: true, ctx: 65_536, handler: () => ({ hangMs: 60_000 }) },
       { id: 'work', quality: 'good', tools: true, ctx: 65_536 },
-      { id: 'crawl', quality: 'good', tools: true, ctx: 65_536, chunkMs: 120 },
+      { id: 'crawl', quality: 'good', tools: true, ctx: 65_536, chunkMs: 400 },
       { id: 'fresh', quality: 'good', tools: true, ctx: 65_536 },
     ]);
     // its chat is the mock's, its /models never answers
@@ -72,7 +72,8 @@ describe('desktop service: the quick test of the models – a silent or crawling
   const rows = () => (JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')) as { models: { rows: Row[] } }).models.rows;
 
   it('four models on one server, nothing measured: all are tested; the silent one is red with the reason, the crawling one green (slow, not all measured); each mark shows as its own test ends; the test ends in time', async () => {
-    const svc = service({ quickAnswerMs: 300, quickModelMs: 2000 });
+    // (times a loaded Windows runner keeps: 0.3 s for an answer was missed there by a model that answers at once)
+    const svc = service({ quickAnswerMs: 1_000, quickModelMs: 6_000 });
     await save(svc, ['mute', 'work', 'crawl', 'fresh']);
     forget();
     // what the marks were while the test ran
@@ -90,8 +91,8 @@ describe('desktop service: the quick test of the models – a silent or crawling
     const took = Date.now() - t0;
     watching = false;
     await watch;
-    // every model tested: 2 × 0.3 s for the silent one, at most 2 s for the crawling one, the two others at once
-    assert.ok(took < 8_000, `the test took ${took} ms`);
+    // every model tested: 2 × 1 s for the silent one, at most 6 s for the crawling one, the two others at once
+    assert.ok(took < 15_000, `the test took ${took} ms`);
     const end = await status(svc);
     assert.equal(end.testing, undefined);
     assert.deepEqual(end.models.map((m) => [m.name, m.ok]), [['mute', false], ['work', true], ['crawl', true], ['fresh', true]]);
@@ -105,7 +106,7 @@ describe('desktop service: the quick test of the models – a silent or crawling
     assert.deepEqual([...saved.keys()].sort(), ['crawl', 'fresh', 'mute', 'work']);
     assert.equal(saved.get('mute')!.reachable, false);
     assert.equal(saved.get('crawl')!.reachable, true);
-    assert.ok(saved.get('crawl')!.notes.some((n) => /^slow: the quick test gives a model 2 s – it answered, the rest was not measured$/.test(n)), saved.get('crawl')!.notes.join(' | '));
+    assert.ok(saved.get('crawl')!.notes.some((n) => /^slow: the quick test gives a model 6 s – it answered, the rest was not measured$/.test(n)), saved.get('crawl')!.notes.join(' | '));
   });
 
   it('a model that never answers within its own time: red – "no answer within N s"; the next model of its server is tested right after', async () => {
@@ -123,12 +124,12 @@ describe('desktop service: the quick test of the models – a silent or crawling
   });
 
   it('a server whose list of models does not answer: not waited for – its models (named in the settings) are tested', async () => {
-    const svc = service({ quickAnswerMs: 400, quickModelMs: 3_000 });
+    const svc = service({ quickAnswerMs: 1_500, quickModelMs: 3_000 });
     await save(svc, ['work'], { baseUrl: deafUrl, models: ['fresh'] });
     forget();
     const t0 = Date.now();
     await svc.startupChecks();
-    assert.ok(Date.now() - t0 < 6_000, `${Date.now() - t0} ms`);
+    assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
     assert.deepEqual((await status(svc)).models.map((m) => [m.name, m.ok]), [['work', true], ['fresh', true]]);
   });
 

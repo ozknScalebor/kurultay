@@ -44,6 +44,8 @@ let slowReview = 'hold';
 /** set while the agent of the session that is stopped must keep working */
 let stopHeld;
 /** a long answer that comes slowly (12 characters a piece, 40 ms apart): the window shows it as it comes */
+/** the last words of the agent that narrates its steps wait for this (the test lets them come) */
+let narrateHeld = Promise.resolve();
 const SLOW_UI = `${Array.from({ length: 24 }, (_, i) => `Part ${i + 1} of the slow answer.`).join(' ')} The end: \`clamp(v, lo, hi)\`.`;
 let reviewHeld;
 /** the GitLab of the test refuses its lists while this is set */
@@ -101,7 +103,7 @@ function agentScript(r) {
   if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
   if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
   // an agent that says what it does between its steps (Qwen Code, OpenCode do): its words and steps, one after another
-  if (/NARRATE AS YOU GO/.test(user)) return [{ content: 'First I read the README.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'one\n' } }, chunkMs: 20 }, { content: 'Now the rest of the project.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'two\n' } }, chunkMs: 20 }][step] ?? { content: 'The answer: the project has a README.', chunkMs: 20 };
+  if (/NARRATE AS YOU GO/.test(user)) return [{ content: 'First I read the README.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'one\n' } }, chunkMs: 20 }, { content: 'Now the rest of the project.', toolCall: { name: 'write_file', args: { path: 'notes.txt', content: 'two\n' } }, chunkMs: 20 }][step] ?? { content: 'The answer: the project has a README.', chunkMs: 20, after: narrateHeld };
   if (/EDIT, THEN ASK/.test(user)) return [call('write_file', { path: 'src/long.js', content: Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n' }), call('ask_user', { question: 'Keep all thirty values?' })][step] ?? say('Done: kept them.');
   if (/PLAN FIRST/.test(user)) return [call('exit_plan_mode', { plan: '1. Return Math.min(Math.max(value, min), max) in src/mathutil.js\n2. Run node test.js' })][step] ?? say('Kept planning; nothing changed.');
   if (/ASK THE USER/.test(user)) return [call('ask_user', { question: 'Should clamp also accept min > max (swap them)?' }), call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done: clamp swaps them.');
@@ -1667,6 +1669,8 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   git(gproj, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--amend', '-m', 'docs: new, said better');
   git(gproj, 'fetch', '-q', 'origin');
   await gp.getByRole('button', { name: 'Refresh' }).click();
+  // (the panel drawn again first: a Push clicked before that is the old one, gone from the page – nothing happens)
+  await gp.locator('.gbranchbtn[data-against="↑1 ↓1 origin/feature/ui-new"]').waitFor();
   await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
   await gp.getByRole('alert').filter({ hasText: /the server has commits your branch does not have – pull first \(or force push to replace them\)/ }).waitFor();
   await gp.getByRole('button', { name: 'Force push' }).click();
@@ -3793,9 +3797,13 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
   // its words between its steps: under the steps as they come – and all of them are the answer once the turn ends:
   // nothing that was on the screen goes away
   await watchStream('.turns');
+  // its last words wait until the ones between its steps were seen (a fast machine ends the turn before a look)
+  let narrated;
+  narrateHeld = new Promise((r) => (narrated = r));
   await w.getByLabel('Message').fill('NARRATE AS YOU GO');
   await w.getByRole('button', { name: 'Send' }).click();
-  await w.locator('.turns .turn').last().locator('[data-streaming]').waitFor({ timeout: 60_000 });
+  await w.locator('.turns .turn').last().locator('[data-streaming]', { hasText: 'Now the rest of the project.' }).waitFor({ timeout: 60_000 });
+  narrated();
   await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
   // (each its own paragraph)
   assert.deepEqual(await w.locator('.turns .turn').last().locator('.answer').last().locator('p').allTextContents(), ['First I read the README.', 'Now the rest of the project.', 'The answer: the project has a README.']);
