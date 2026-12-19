@@ -8,7 +8,7 @@
 - The picker's *Auto* names the right model at once after the models are changed in Settings or tested again (it named one of the earlier settings for up to 30 s).
 - **A request on another model than the turn's is said in the turn, with why**: "works on B – not on A: its window (20K tokens) is too small for this request (about 26K tokens)", or what A answered when it failed. An agent's prompts are large (OpenCode's about 30 KB): the turn named a model that never got them.
 - **An issue's screen does not ask Jira at every look**: it was read again at every change of the work (16–27 times in one run, several a second). The list read a moment ago serves it, or one read of the issue kept 30 s; looks at the same time share one read; Refresh reads again.
-- **The merge request and a review's draft do not wait for the agent's process to end** (one that does not end by itself was given 1.5 s): they come right after the agent's last answer.
+- **The merge request does not wait for the agent's process to end** (one that does not end by itself was given 1.5 s): it comes right after the agent's last answer. A review still waits for it: on Windows its work tree cannot be taken away while the agent runs in it.
 - **The list of the agents does not wait** while the agents are unpacked at the first start after an install or an update (it took up to 6 s).
 - A Jira issue's head has no *← Jira* any more: the list is in the sidebar beside it.
 

@@ -3827,8 +3827,9 @@ export class DesktopService extends EventEmitter {
       if (h && onEvent) h.rt.off('event', onEvent);
       if (h) host.active(h, false);
       this.runEvents.delete(r.label);
-      // one process per review: it ends with it – not waited for: the draft is shown at once (it waited up to 1.5 s)
-      void host.end(agent, r.label).catch(() => undefined);
+      // one process per review: it ends with it – waited for: on Windows its work tree cannot be taken away while the
+      // agent runs in it (OpenCode ends in a moment)
+      await host.end(agent, r.label).catch(() => undefined);
     }
   }
 

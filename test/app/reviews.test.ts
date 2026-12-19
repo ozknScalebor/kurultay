@@ -108,24 +108,4 @@ describe('a merge request review around its draft', () => {
     assert.ok(d.review?.error || d.error, JSON.stringify(d.review));
     assert.equal(gl.posts().length, before);
   });
-
-  it('the draft does not wait for the agent\'s process to end (one that does not end by itself took up to 1.5 s)', async () => {
-    gl.commit('fix/later', { 'src/total.c': CODE.replace('a - b', 'a * b') }, 'Multiply');
-    gl.open({ iid: 3, title: 'Multiply', author: 'ali', branch: 'fix/later' });
-    script = (step) => [call('finish', { summary: 'Looks fine.' })][step];
-    // the agent's process never ends: the review is done anyway
-    const host = await (svc as unknown as { agentHost(): Promise<{ end: (...a: unknown[]) => Promise<void> }> }).agentHost();
-    const real = host.end;
-    host.end = () => new Promise<void>(() => {});
-    try {
-      await svc.call('reviews.start', { id: gl.id(3) });
-      const d = await until(async () => {
-        const x = await get(gl.id(3));
-        return x.running ? undefined : x;
-      }, 20_000, 'the draft while the agent has not ended');
-      assert.equal(d.review!.status, 'draft', d.review!.error);
-    } finally {
-      host.end = real;
-    }
-  });
 });
