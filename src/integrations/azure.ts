@@ -1,5 +1,6 @@
 import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
+import { abortAfter } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { GitError, type GitRepo, type MergeRequest } from './gitlab.js';
 import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
@@ -162,7 +163,7 @@ export class AzureDevOps {
   }
 
   async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal; accept?: string } = {}): Promise<Response> {
-    const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
+    const signal = abortAfter(init.signal, this.timeoutMs);
     const url = withVersion(/^https?:\/\//i.test(path) ? path : `${this.collection}${path}`);
     const r = await readAgain(init.method, signal, () => this.doFetch(url, {
       method: init.method ?? 'GET',

@@ -16,7 +16,7 @@ import { activeGit, kurultayHome, loadConfig, projectSlug, type GitKind, type Gi
 import { LlmError } from '../llm/types.js';
 import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
-import { errorMessage, sleep } from '../util/async.js';
+import { abortAfter, errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
@@ -1299,7 +1299,7 @@ ${mine[0].excerpt.slice(-1500)}
           temperature: 0,
           maxTokens: 400,
           purpose: 'branch.name',
-          signal: this.opts.signal ? AbortSignal.any([this.opts.signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000),
+          signal: abortAfter(this.opts.signal, 90_000),
         },
         { role: 'fast', recoveryWaitMs: 0, attemptsPerModel: 1 },
       );

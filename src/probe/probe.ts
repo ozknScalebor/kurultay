@@ -5,7 +5,7 @@ import { OpenAICompatClient, clientFor } from '../llm/client.js';
 import { knownContextWindow } from '../llm/known-windows.js';
 import { computeRoleScores, defaultCapabilities, NON_CHAT_MODEL, type CapabilitiesFile, type ModelCapabilities } from '../llm/models.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
-import { RateLimiter, errorMessage, mapLimit, sleep } from '../util/async.js';
+import { RateLimiter, abortAfter, errorMessage, mapLimit, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { tryExtractJson } from '../util/text.js';
 import { CODING_TASKS, EDIT_TASKS, editTaskPrompt, evaluateCodingAnswer, evaluateEditAnswer, evaluateToolEdit, evaluateWholeAnswer, toolTaskPrompt, wholeTaskPrompt, type EditFormat } from './bench.js';
@@ -536,7 +536,7 @@ async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: Event
   let ids: Array<{ id: string; contextWindow?: number }> = [];
   try {
     // the list of the server's models: in a test with a time limit, not waited for longer than an answer
-    const listSignal = opts.requestTimeoutMs && opts.timeoutEndsTest ? AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(opts.requestTimeoutMs)]) : opts.signal;
+    const listSignal = opts.requestTimeoutMs && opts.timeoutEndsTest ? abortAfter(opts.signal, opts.requestTimeoutMs) : opts.signal;
     const listed = await listClient.listModels(listSignal);
     ids = ep.models?.length ? ep.models.map((id) => listed.find((m) => m.id === id) ?? { id }) : listed;
   } catch (e) {
@@ -657,7 +657,7 @@ export async function unprofiledModels(cfg: KurultayConfig, saved: CapabilitiesF
     let ids = ep.models ?? [];
     if (!ids.length) {
       try {
-        ids = (await new OpenAICompatClient(ep).listModels(signal ?? AbortSignal.timeout(10_000))).map((m) => m.id);
+        ids = (await new OpenAICompatClient(ep).listModels(signal ?? abortAfter(undefined, 10_000))).map((m) => m.id);
       } catch {
         ids = [];
       }

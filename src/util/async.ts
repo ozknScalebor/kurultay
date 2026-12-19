@@ -143,6 +143,30 @@ export async function settle<T>(promises: Promise<T>[]): Promise<Array<{ ok: tru
   return r.map((x) => (x.status === 'fulfilled' ? { ok: true as const, value: x.value } : { ok: false as const, error: x.reason }));
 }
 
+/**
+ * A signal that aborts with `signal` or after `ms`. Not AbortSignal.any([signal, AbortSignal.timeout(ms)]): Node 20
+ * holds the signals it combines weakly, and a timeout signal nothing else keeps can be collected before it fires – the
+ * request then waits for its other limit (a list of models waited 30 s in place of 1.5 s). Here the timer keeps it.
+ */
+export function abortAfter(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const ctrl = new AbortController();
+  const onAbort = () => {
+    clearTimeout(timer);
+    ctrl.abort(signal?.reason ?? new Error('aborted'));
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    ctrl.abort(new Error(`timeout after ${ms}ms`));
+  }, ms);
+  // as AbortSignal.timeout: it does not keep the program running (a finished request's limit is not waited out)
+  timer.unref?.();
+  if (signal?.aborted) {
+    clearTimeout(timer);
+    ctrl.abort(signal.reason);
+  } else signal?.addEventListener('abort', onAbort, { once: true });
+  return ctrl.signal;
+}
+
 export function withTimeout(signal: AbortSignal | undefined, ms: number): { signal: AbortSignal; dispose: () => void } {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(new Error(`timeout after ${ms}ms`)), ms);

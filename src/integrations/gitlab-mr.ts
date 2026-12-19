@@ -1,5 +1,6 @@
 import type { GitLabConfig } from '../config.js';
 import { projectOf } from './gitlab.js';
+import { abortAfter } from '../util/async.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -208,7 +209,7 @@ export class GitLabMrs {
   }
 
   private async request(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
-    const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(this.timeoutMs)]) : AbortSignal.timeout(this.timeoutMs);
+    const signal = abortAfter(init.signal, this.timeoutMs);
     const r = await readAgain(init.method, signal, () => this.doFetch(`${this.api}${path}`, {
       method: init.method ?? 'GET',
       headers: { 'private-token': this.cfg.token ?? '', accept: 'application/json', ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}) },

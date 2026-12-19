@@ -29,6 +29,8 @@ describe('desktop service: the quick test of the models – a silent or crawling
   /** a model server whose list of models never answers (its chat works) */
   let deaf: Server;
   let deafUrl = '';
+  /** the server its chat goes to (the shared one unless a test names its own) */
+  let deafTo: string | undefined;
   const svcs: DesktopService[] = [];
   before(async () => {
     mock = await startMockServer([
@@ -40,7 +42,7 @@ describe('desktop service: the quick test of the models – a silent or crawling
     // its chat is the mock's, its /models never answers
     deaf = createServer((req, res) => {
       if (req.method === 'GET' && (req.url ?? '').endsWith('/models')) return; // never answers
-      const up = new URL(mock.url);
+      const up = new URL(deafTo ?? mock.url);
       const fwd = fetch(`${up.origin}${req.url}`, { method: req.method, headers: { 'content-type': 'application/json' }, body: req.method === 'POST' ? (req as unknown as ReadableStream) : undefined, duplex: 'half' } as RequestInit);
       void fwd.then(async (r) => {
         res.writeHead(r.status, { 'content-type': r.headers.get('content-type') ?? 'application/json' });
@@ -124,13 +126,23 @@ describe('desktop service: the quick test of the models – a silent or crawling
   });
 
   it('a server whose list of models does not answer: not waited for – its models (named in the settings) are tested', async () => {
-    const svc = service({ quickAnswerMs: 1_500, quickModelMs: 3_000 });
-    await save(svc, ['work'], { baseUrl: deafUrl, models: ['fresh'] });
-    forget();
-    const t0 = Date.now();
-    await svc.startupChecks();
-    assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
-    assert.deepEqual((await status(svc)).models.map((m) => [m.name, m.ok]), [['work', true], ['fresh', true]]);
+    // a model server of its own (the silent model of the tests before keeps requests open on the shared one for a minute)
+    const own = await startMockServer([{ id: 'work', quality: 'good', tools: true, ctx: 65_536 }, { id: 'fresh', quality: 'good', tools: true, ctx: 65_536 }]);
+    deafTo = own.url;
+    try {
+      const svc = service({ quickAnswerMs: 1_500, quickModelMs: 3_000 });
+      await svc.call('settings.save', { access: { baseUrl: own.url, apiKey: '', models: ['work'], helper: { baseUrl: deafUrl, models: ['fresh'] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
+      forget();
+      const t0 = Date.now();
+      await svc.startupChecks();
+      const took = Date.now() - t0;
+      const end = await status(svc);
+      assert.ok(took < 10_000, `${took} ms – ${JSON.stringify(end.models)}`);
+      assert.deepEqual(end.models.map((m) => [m.name, m.ok]), [['work', true], ['fresh', true]], JSON.stringify(end.models));
+    } finally {
+      deafTo = undefined;
+      await own.close();
+    }
   });
 
   it('the whole quick test has a limit: past it the models not tested yet are said to be not tested, the ones done keep their marks', async () => {

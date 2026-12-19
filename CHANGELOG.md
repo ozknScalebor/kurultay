@@ -2,6 +2,7 @@
 
 ## v0.5.29
 
+- **Time limits that did not fire**: a request's limit joined to a stop (AbortSignal.any with a timeout) could be collected before it fired – Node holds those weakly. A GitLab or Azure DevOps request, the branch name of a Jira issue or a list of models then waited for another limit (the quick test of the models waited 30 s for a server whose list did not answer, in place of its own 1.5 s). The limit is now held until it fires.
 - **Texts as wide as the window**: the words on top of Jira, the queue, Review and the models' quick test ran across half of a full-screen window. They now use the whole page.
 - A session's Session tab no longer ends with *New session in this project* and *Delete session*: *New session* on top of the sidebar and the session's bin in the sidebar do the same.
 - **Enter sends** a message by default; Shift+Enter makes a new line. *Settings › Editor › Send with* switches to Ctrl+Enter.
