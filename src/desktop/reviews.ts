@@ -350,7 +350,9 @@ export class Reviews {
       return { configured, error: errorMessage(e), items: [], more: false, running: [] as string[] };
     }
     const stale = !this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000);
-    if (refresh || stale) {
+    // a list being read now (Refresh): a look meanwhile waits for it – it drew the list before it, and an answer that
+    // came after the fresh one put the old list back on the screen
+    if (refresh || stale || this.listing) {
       this.listing ??= this.load(signal).finally(() => (this.listing = undefined));
       await this.listing;
     }

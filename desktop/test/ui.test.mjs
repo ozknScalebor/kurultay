@@ -2995,7 +2995,13 @@ test('review: the open merge requests in their groups, what was said on one, a r
   // sight is brought into view by the browser – a move that is not the list losing its place)
   await w.setViewportSize({ width: 1440, height: 480 });
   const listTop = () => side.locator('.scroll').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]);
-  await side.locator('.scroll').evaluate((e) => (e.scrollTop = e.scrollHeight));
+  // the whole list drawn first (it is drawn again when the merge requests come)
+  await w.waitForFunction(() => {
+    const e = document.querySelector('.side .scroll');
+    if (!e || e.scrollHeight <= e.clientHeight) return false;
+    e.scrollTop = e.scrollHeight;
+    return e.scrollTop > 0;
+  }, null, { timeout: 10_000 });
   const [was, room] = await listTop();
   assert.ok(room > 0 && was > 0, `the list scrolls in this window (${was} of ${room})`);
   await side.locator('a.item').last().click();

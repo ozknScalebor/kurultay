@@ -108,4 +108,26 @@ describe('a merge request review around its draft', () => {
     assert.ok(d.review?.error || d.error, JSON.stringify(d.review));
     assert.equal(gl.posts().length, before);
   });
+
+  it('a look at the list while Refresh reads it waits for it: it does not answer with the list from before (the screen put the old list back)', async () => {
+    type L = { items: Array<{ id: string }> };
+    // the list read a moment ago is kept a minute (as in the app)
+    (svc as unknown as { reviews: { deps: { listTtlMs?: number } } }).reviews.deps.listTtlMs = 60_000;
+    await svc.call('reviews.list', { refresh: true });
+    gl.commit('fix/fresh', { 'src/total.c': CODE.replace('a - b', 'a / b') }, 'Divide');
+    gl.open({ iid: 5, title: 'Divide', author: 'ali', branch: 'fix/fresh' });
+    // the server is slow: the look comes while the list is being read
+    let open = (): void => {};
+    gl.hold = new Promise<void>((r) => (open = r));
+    const fresh = svc.call('reviews.list', { refresh: true }) as Promise<L>;
+    await new Promise((r) => setTimeout(r, 100));
+    const look = svc.call('reviews.list', {}) as Promise<L>;
+    await new Promise((r) => setTimeout(r, 100));
+    gl.hold = undefined;
+    open();
+    const [a, b] = await Promise.all([fresh, look]);
+    assert.ok(a.items.some((m) => m.id === gl.id(5)));
+    assert.ok(b.items.some((m) => m.id === gl.id(5)), 'the look waited for the list being read');
+    (svc as unknown as { reviews: { deps: { listTtlMs?: number } } }).reviews.deps.listTtlMs = 0;
+  });
 });

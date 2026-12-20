@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A look at the merge requests while Refresh reads them waits for that list: an answer from before it could put the old list back on the screen.
 - **The window asks the core less while an agent works**: the side panel and the usage bars are read again once a second at most (the first change at once). A working agent changes them every few hundred ms, and the panel was read again at each – four calls each time (10 in 4 s in the test, 5 now).
 
 ## v0.5.31
