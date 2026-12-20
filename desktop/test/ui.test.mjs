@@ -1683,7 +1683,11 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   // (the panel drawn again first: a Push clicked before that is the old one, gone from the page – nothing happens)
   await gp.locator('.gbranchbtn[data-against="↑1 ↓1 origin/feature/ui-new"]').waitFor();
   await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
-  await gp.getByRole('alert').filter({ hasText: /the server has commits your branch does not have – pull first \(or force push to replace them\)/ }).waitFor();
+  const refused = gp.getByRole('alert').filter({ hasText: /the server has commits your branch does not have – pull first \(or force push to replace them\)/ });
+  await refused.waitFor();
+  // it stays to be read: the panel's own look every 3 s does not take it away
+  await new Promise((r) => setTimeout(r, 3600));
+  assert.equal(await refused.isVisible(), true, 'still there after the panel looked again');
   await gp.getByRole('button', { name: 'Force push' }).click();
   // the button stays where it is: a click asks first, in a small window – Cancel focused, so Enter pushes nothing
   const fp = w.getByRole('alertdialog', { name: 'Are you sure?' });

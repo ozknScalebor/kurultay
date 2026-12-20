@@ -2236,9 +2236,15 @@ function sessionScreen(id, projectArg, opts = {}) {
     const was = JSON.stringify([G.status, G.error]);
     try {
       G.status = await call('git.status', { project: data.project });
-      G.error = '';
+      // what an action said (a push the server refused) stays until the next action or a look asked for – the clock's
+      // look every 3 s took it away again before it could be read
+      if (!quiet || G.errorOf !== 'act') {
+        G.error = '';
+        G.errorOf = undefined;
+      }
     } catch (e) {
       G.error = e.message || String(e);
+      G.errorOf = 'look';
     } finally {
       G.loading = false;
       // a look of the clock that found nothing new draws nothing (the box being typed in stays as it is)
@@ -2278,8 +2284,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         } else if (r.ok === false && r.auth) {
           G.creds = { op: method, kind: r.auth, host: r.host, user: r.user ?? '' };
           G.error = r.error;
+          G.errorOf = 'act';
         } else if (r.ok === false) {
           G.error = r.error;
+          G.errorOf = 'act';
           G.creds = null;
         } else {
           G.error = '';
@@ -2290,6 +2298,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         }
       } catch (e) {
         G.error = e.message || String(e);
+        G.errorOf = 'act';
         throw e;
       } finally {
         renderAside();
