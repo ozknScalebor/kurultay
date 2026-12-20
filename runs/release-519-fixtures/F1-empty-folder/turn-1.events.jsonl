@@ -1,0 +1,10 @@
+{"ts":1797780696491,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":1277,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57","asked":"fast"}}
+{"ts":1797780696791,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":7700,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57","asked":"auto"}}
+{"ts":1797780699634,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2843,"in":6435,"out":228,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57"}}
+{"ts":1797780701145,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8113,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57","asked":"auto"}}
+{"ts":1797780702732,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":6241,"in":1076,"out":589,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57"}}
+{"ts":1797780712138,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":10993,"in":6757,"out":1341,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57"}}
+{"ts":1797780712169,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9714,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57","asked":"auto"}}
+{"ts":1797780714032,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1863,"in":8114,"out":107,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57"}}
+{"ts":1797780714968,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":10083,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57","asked":"auto"}}
+{"ts":1797780717389,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2421,"in":8501,"out":166,"window":202752,"via":"gateway","label":"2026-12-20T15-31-34-152f57"}}

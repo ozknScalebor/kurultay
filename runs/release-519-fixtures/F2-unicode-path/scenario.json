@@ -1,0 +1,49 @@
+{
+  "id": "F2-unicode-path",
+  "group": "fixtures",
+  "title": "A fix in a folder with spaces and Turkish letters",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "stats.js"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-20T15:31:58.832Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-20T15-31-58-1",
+      "text": "average fonksiyonu boş dizide NaN dönüyor, 0 dönmesi lazım. Düzelt.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "stats.js",
+            "added": 1,
+            "removed": 1
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/k_t_phane_projesi-938c890fe4/sessions/desktop-2026-12-20T15-31-58-d040ad-2026-12-20T15-31-58-1/changes.diff",
+        "tokens": 35606,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 10.001
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 8005,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/unicode/çalışma alanı/kütüphane projesi",
+  "seconds": 10.005
+}
