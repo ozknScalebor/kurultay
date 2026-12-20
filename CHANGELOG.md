@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.33
 
 - Git panel: what an action said (a push the server refused, with *Force push* beside it) stays until the next action or *Refresh*. The panel's own look every 3 s took it away again, often before it could be read.
 - **The first message after an install is taken**: while the bundled agents are unpacked (the first start, a few seconds), a message sent was turned away with "OpenCode is not in the package" and stayed in the box. It is taken now – its work waits for the agents.
