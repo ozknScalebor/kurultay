@@ -1,0 +1,3 @@
+`Button` sınıfına `cornerRadius()`/`setCornerRadius(int)` eklendi (include/nanogui/button.h:93-96) ve `mCornerRadius` üyesi `-1` ile başlatıldı (tema değerini kullan anlamında; `mFontSize`'taki mevcut `-1` kalıbıyla aynı yaklaşım). `draw` içinde artık üç `nvgRoundedRect` çağrısı da `mCornerRadius >= 0` ise bu değeri, değilse `mTheme->mButtonCornerRadius`'ı kullanıyor (src/button.cpp:120-121).
+
+Derleme doğrulaması yapamadım: `ext/eigen`, `ext/nanovg`, `ext/glfw`, `ext/pybind11` alt modüllerinin klasörleri boş (içerikleri indirilememiş), bu yüzden `g++ -fsyntax-only` ilk adımda `Eigen/Core` bulunamadı hatasıyla duruyor. Değişikliğin kendisi mevcut desenlerle aynı olduğu için (getter/setter + `-1` kontrolü) derlendiğinde sorun çıkarmaması bekleniyor.

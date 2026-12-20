@@ -1,0 +1,65 @@
+{
+  "id": "C2-why-build",
+  "group": "cpp",
+  "title": "Why does the build fail?",
+  "agent": "opencode",
+  "expect": {
+    "noChange": true,
+    "answer": [
+      "submodule|ext/|recursive"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-20T15:29:59.992Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-20T15-30-00-1",
+      "text": "Bu proje bende derlenmiyor, neden olabilir?",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 40035,
+        "requests": 6
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 32.01
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6040,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 8042,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 12042,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 14043,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 18045,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 20046,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22047,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/nanogui/nanogui",
+  "seconds": 32.049
+}
