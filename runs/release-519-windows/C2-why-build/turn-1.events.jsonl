@@ -1,0 +1,10 @@
+{"ts":1797781136141,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":1375,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86","asked":"fast"}}
+{"ts":1797781137122,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8022,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86","asked":"auto"}}
+{"ts":1797781139355,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":3214,"in":1163,"out":274,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86"}}
+{"ts":1797781139661,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":2539,"in":6718,"out":214,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86"}}
+{"ts":1797781144080,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":8562,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86","asked":"auto"}}
+{"ts":1797781145696,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1616,"in":7183,"out":106,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86"}}
+{"ts":1797781147607,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9544,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86","asked":"auto"}}
+{"ts":1797781149281,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1674,"in":8081,"out":94,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86"}}
+{"ts":1797781151596,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":9716,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86","asked":"auto"}}
+{"ts":1797781157627,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":6031,"in":8182,"out":511,"window":202752,"via":"gateway","label":"2026-12-20T15-38-51-631e86"}}
