@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Jira: *Refresh*, *Queue all waiting* and *Run all waiting* are on the row of the filters, at its right (under them, still at the right, when the window is narrow) – not in the head.
+
 ## v0.5.32
 
 - **A session's agent left without a message for 15 min is closed**: its process holds hundreds of MB while the person does other things. Each session on its own – as many stay open as work in that time, no number is the most. The next message starts the agent again (a few seconds) and it resumes its own conversation – all of it, what it read and ran too, as if it had not been closed; not a new one told a summary. Tested with both bundled agents themselves: closed, started again, closed again – the third message still has the first.

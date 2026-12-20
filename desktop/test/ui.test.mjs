@@ -2116,6 +2116,32 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(await w.locator('main .pagehead input.switch').count(), 0);
   assert.match(await w.locator('main .page > p.muted').last().textContent(), /Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on/);
   assert.match(await w.getByRole('tab', { name: /^All/ }).textContent(), /All 2/);
+  // Refresh, Queue all waiting and Run all waiting: on the row of the filters, at its right – none in the head
+  const jiraRow = () => w.evaluate(() => {
+    const box = (e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
+    const page = document.querySelector('.screen .page');
+    const pad = parseFloat(window.getComputedStyle(page).paddingRight) || 0;
+    const buttons = ['Refresh', 'Queue all waiting', 'Run all waiting'].map((n) => [...document.querySelectorAll('.screen button')].find((b) => b.textContent.trim() === n));
+    return { right: Math.round(page.getBoundingClientRect().right - pad), head: document.querySelectorAll('.screen .pagehead button').length, buttons: buttons.map((b) => (b ? box(b) : null)), tabs: [...document.querySelectorAll('.screen [role=tablist] [role=tab]')].map(box) };
+  });
+  for (const [width, oneRow] of [[2200, true], [1000, false]]) {
+    await w.setViewportSize({ width, height: 900 });
+    await w.waitForFunction((wd) => window.innerWidth === wd, width);
+    const r = await jiraRow();
+    assert.equal(r.head, 0, 'no button in the head');
+    assert.ok(r.buttons.every(Boolean), 'the three buttons are there');
+    const [refreshB, queueB, runB] = r.buttons;
+    // in this order, on one line, the last at the right edge of the page
+    assert.ok(refreshB.right <= queueB.left && queueB.right <= runB.left && refreshB.top === runB.top, `in order on one line: ${JSON.stringify(r.buttons)}`);
+    assert.ok(Math.abs(r.right - runB.right) <= 2, `at the right edge (${runB.right} vs ${r.right})`);
+    const last = r.tabs.at(-1);
+    if (oneRow) {
+      // on the line of the filters (Failed the last of them), after them
+      assert.ok(runB.top < last.bottom && last.top < runB.bottom, `on the row of the filters: ${JSON.stringify({ last, run: runB })}`);
+      assert.ok(last.right < refreshB.left, 'after the filters');
+    } else assert.ok(refreshB.top >= last.top, `a narrow window: under the filters or beside them, still at the right (${JSON.stringify({ last, refresh: refreshB })})`);
+  }
+  await w.setViewportSize({ width: 1440, height: 900 });
   // assigned to you, not handed over yet: a tab of their own; none waits for Kurultay
   await w.getByRole('tab', { name: /^Assigned/ }).click();
   assert.equal(await w.locator('.table .tr:not(.th)').count(), 2);
