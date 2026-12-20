@@ -107,7 +107,7 @@ kurultay jira --watch                  # Jira issues → merge requests
 
 Projects and sessions, Jira issues, a work queue, reviews, notes, skills and settings, in one window with dark and light themes.
 
-- **Sessions.** One conversation per session with the chosen agent. Steps, edits and commands appear as they happen. The agent asks before it runs a command (*Allow*, *Always allow*, *Reject*).
+- **Sessions.** One conversation per session with the chosen agent. Steps, edits and commands appear as they happen. The agent asks before it runs a command (*Allow*, *Always allow*, *Reject*). A session's agent left without a message for 15 minutes is closed to free its memory; the next message starts it again on the same conversation, all of it.
 - **Plans and comments.** Comment on the steps of a plan, then *Revise the plan* or *Do it*. In *View diff*, comment on any line of a change and send the comments to the agent together.
 - **Git panel.** Branch and upstream, stage, a commit message written by the model, commit, pull, push and switch branch – beside the session.
 - **Jira.** Issues with their state and a step-by-step work log, *Run*, *Queue* (the app does not look at Jira by itself – `kurultay jira --watch` does, on the command line), notes on top of an issue, *Pause* and *Resume*.

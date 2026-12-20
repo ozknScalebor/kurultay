@@ -299,6 +299,8 @@ export interface DesktopOptions {
   agentPlatform?: NodeJS.Platform;
   /** tests: how long an agent turn may show no sign of work before it is stopped */
   agentStuckMs?: number;
+  /** a session's agent with no turn this long is ended – the next message starts it again on the same conversation (default 15 min) */
+  agentIdleMs?: number;
   /** a running step of an agent with no end or word this long is taken for hung (tests; default 30 min) */
   agentCommandMs?: number;
   /** a working run idle this long lets another run use its model (default 30 s; tests set it short) */
@@ -521,6 +523,8 @@ export const removeTree = (target: string): Promise<void> => removeSoon(target, 
 
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
+  /** the sessions whose agent waits for its next turn: ended when none comes in time (session id → its timer) */
+  private readonly idleAgents = new Map<string, NodeJS.Timeout>();
   /** the answer so far of a Jira Auto run's turn (its conversation, read-only), by session */
   private readonly autoSaid = new Map<string, AnswerText>();
   private readonly sessions = new Map<string, SessionData>();
@@ -1000,6 +1004,8 @@ export class DesktopService extends EventEmitter {
       if (this.peaks) writeJson(checksFile(), { ...this.checks(), speedPeaks: this.peaks });
     }
     clearInterval(this.updateTimer);
+    for (const t of this.idleAgents.values()) clearTimeout(t);
+    this.idleAgents.clear();
     for (const r of this.running.values()) {
       r.ctl.abort(new Error('Kurultay was closed'));
     }
@@ -2004,6 +2010,9 @@ export class DesktopService extends EventEmitter {
     const ctl = new AbortController();
     const live: LiveTurn = { ctl, log };
     this.running.set(s.id, live);
+    // its agent works again: not ended while it waits for this turn
+    clearTimeout(this.idleAgents.get(s.id));
+    this.idleAgents.delete(s.id);
     log.onChange = () => this.changed('session', s.id, 150);
     this.save(s);
     this.changed('session', s.id);
@@ -2035,7 +2044,26 @@ export class DesktopService extends EventEmitter {
       }
       // a message nothing could read while this turn ran is the next turn (unless it was stopped)
       if (next) this.turn(s, next.text, next.mode);
+      else this.endWhenIdle(s);
     });
+  }
+
+  /**
+   * A session's agent with no turn for 15 min is ended: its process holds memory (hundreds of MB) while the person
+   * does other things. Each session on its own – as many stay open as work in that time. The conversation is the
+   * agent's own (saved by it): the next message starts the agent again and it resumes that conversation, all of it,
+   * as if it had not been ended (a few seconds to start).
+   */
+  private endWhenIdle(s: SessionData): void {
+    clearTimeout(this.idleAgents.get(s.id));
+    const timer = setTimeout(() => {
+      this.idleAgents.delete(s.id);
+      const agent = s.agent?.id;
+      if (this.closing || this.running.has(s.id) || !isAgentId(agent) || !this.host?.alive(agent, `session:${s.id}`)) return;
+      void this.host.end(agent, `session:${s.id}`).catch(() => undefined);
+    }, this.opts.agentIdleMs ?? 15 * 60_000);
+    timer.unref?.();
+    this.idleAgents.set(s.id, timer);
   }
 
   /** the turns that have a folder now, or wait for it: each one's promise ends when it is done */
