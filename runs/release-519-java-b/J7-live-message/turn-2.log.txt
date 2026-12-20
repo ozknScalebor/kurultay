@@ -1,0 +1,76 @@
+## Work – 5 steps (0:10) [done]
+0:02 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.LongColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+        }
+0:03 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,1 @@
+    -                IntColumn.PAGES, LongColumn.LAST_MODIFIED);
+    +                IntColumn.PAGES);
+0:05 EDIT editing pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    @@ -2,1 +2,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:07 READ reading pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java
+    package org.pdfsam.tools.extract;
+    
+    import org.pdfsam.core.support.params.TaskParametersBuildStep;
+    import org.pdfsam.ui.components.selection.multiple.FileColumn;
+    import org.pdfsam.ui.components.selection.multiple.IntColumn;
+    import org.pdfsam.ui.components.selection.multiple.LoadingColumn;
+    import org.pdfsam.ui.components.selection.multiple.MultipleSelectionPane;
+    import org.sejda.conversion.exception.ConversionException;
+    import org.slf4j.Logger;
+    import org.slf4j.LoggerFactory;
+    
+    import java.util.function.Consumer;
+    
+    import static org.pdfsam.i18n.I18nContext.i18n;
+    
+    /**
+     * Selection pane for the extract module
+     *
+     * @author Andrea Vacondio
+     */
+    public class ExtractSelectionPane extends MultipleSelectionPane
+            implements TaskParametersBuildStep<ExtractParametersBuilder> {
+    
+        private static final Logger LOG = LoggerFactory.getLogger(ExtractSelectionPane.class);
+    
+        public ExtractSelectionPane(String ownerModule) {
+            super(ownerModule, false, false, new LoadingColumn(ownerModule), FileColumn.NAME,
+                    IntColumn.PAGES);
+        }
+    
+0:10 CHANGE 1 file changed in your folder – Discard puts it back
+    pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java +1/-2

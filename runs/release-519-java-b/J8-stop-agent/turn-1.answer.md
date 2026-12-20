@@ -1,0 +1,1 @@
+The Pace column is wired in `AlternateMixSelectionPane`. Removing it from the column list (the "Set as pace for all" context menu is conditional on a `PaceColumn` being present, so it disappears too).

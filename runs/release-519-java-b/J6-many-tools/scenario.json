@@ -1,0 +1,314 @@
+{
+  "id": "J6-many-tools",
+  "group": "java",
+  "title": "A wide change across every tool: the agent finishes it",
+  "agent": "opencode",
+  "expect": {
+    "changes": {
+      "include": [
+        "SelectionPane\\.java"
+      ]
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-20T15:17:33.134Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-20T15-17-33-1",
+      "text": "Tüm araçların dosya tablolarına, dosyanın klasörünü gösteren yeni bir Folder sütunu ekle",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "pdfsam-tools/pdfsam-alternate-mix/src/main/java/org/pdfsam/tools/alternatemix/AlternateMixSelectionPane.java",
+            "added": 2,
+            "removed": 2
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-extract/src/main/java/org/pdfsam/tools/extract/ExtractSelectionPane.java",
+            "added": 2,
+            "removed": 2
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java",
+            "added": 2,
+            "removed": 2
+          },
+          {
+            "path": "pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java",
+            "added": 2,
+            "removed": 2
+          },
+          {
+            "path": "pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/FileColumn.java",
+            "added": 45,
+            "removed": 0
+          },
+          {
+            "path": "pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/FileColumnTest.java",
+            "added": 29,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/pdfsam-688f009e00/sessions/desktop-2026-12-20T15-17-33-e7ba17-2026-12-20T15-17-33-1/changes.diff",
+        "tokens": 3916486,
+        "requests": 81
+      },
+      "hasAnswer": true,
+      "events": 162,
+      "seconds": 584.188
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 6125,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 8125,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 22129,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 26130,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 28131,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 48138,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 96154,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 98154,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 100154,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 102155,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 108156,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 116157,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 118158,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 126159,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 132161,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 148164,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 150165,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 152164,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 154165,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 156166,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 158166,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 172171,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 178174,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 182175,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 186176,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 190178,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 196181,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 204183,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 206184,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 214187,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 218187,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 220188,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 222188,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 226190,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 236192,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 244193,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 248195,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 260198,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 270201,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 292208,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 302211,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 320214,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 324215,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 330218,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 338220,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 346224,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 356225,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 380233,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 384235,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 388236,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 390236,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 406240,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 414241,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 434248,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 442252,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 452255,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 480265,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 510280,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 516282,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 566302,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    },
+    {
+      "at": 570303,
+      "what": "the agent asked 1 question(s) – answered: Allow"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/pdfsam/pdfsam",
+  "seconds": 584.311
+}

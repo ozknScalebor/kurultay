@@ -1,0 +1,639 @@
+## Work – 60 steps (34:30) [failed]
+0:03 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -3,1 +3,0 @@
+    -import org.pdfsam.ui.components.selection.multiple.LongColumn;
+0:04 EDIT editing pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    --- a/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    +++ b/pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
+    @@ -3,2 +3,1 @@
+    -                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")),
+    -                LongColumn.LAST_MODIFIED);
+    +                new PageRangesColumn(i18n().tr("Set pages you want to rotate (ex: 2 or 5-23 or 2,5-7,12-)")));
+0:05 RUN running `mvn -version 2>&1 | head -3`
+    Apache Maven 3.9.15 (98b2cdbfdb5f1ac8781f537ea9acccaed7922349)
+    Maven home: /usr/share/apache-maven-3.9.15
+    Java version: 17.0.21.1, vendor: Eclipse Adoptium, runtime: /usr/lib/jvm/temurin-17-jdk-amd64
+    
+0:05 WAIT the agent asks: The agent wants to run: mvn -version 2>&1 | head -3 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:06 CHANGE you answered: Allow
+    The agent wants to run: mvn -version 2>&1 | head -3 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+0:09 RUN running `mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -DskipTests=false 2>&1 | tail -30`
+    [ERROR] No toolchain matched from 1 found for type jdk
+    [ERROR] Cannot find matching toolchain definitions for the following toolchain types:
+    jdk [ version='25' ]
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-toolchains-plugin:3.3.0:toolchain (default) on project pdfsam-parent: Cannot find matching toolchain definitions for the following toolchain types:
+    [ERROR] jdk [ version='25' ]
+    [ERROR] Please make sure you define the required toolchains in your ~/.m2/toolchains.xml file.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    
+0:09 WAIT the agent asks: The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -DskipTests=false 2>&1 | tail -30 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:10 CHANGE you answered: Allow
+    The agent wants to run: mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -DskipTests=false 2>&1 | tail -30 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+0:17 RUN running `ls /usr/lib/jvm/ 2>/dev/null; ls /opt 2>/dev/null`
+    temurin-11-jdk-amd64
+    temurin-17-jdk-amd64
+    temurin-21-jdk-amd64
+    temurin-25-jdk-amd64
+    actionarchivecache
+    az
+    containerd
+    google
+    hca
+    hostedtoolcache
+    microsoft
+    pipx
+    pipx_bin
+    post-generation
+    primer
+    runner-cache
+    volume-initializer
+    
+0:17 WAIT the agent asks: The agent wants to run: ls /usr/lib/jvm/ 2>/dev/null; ls /opt 2>/dev/null (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:18 CHANGE you answered: Allow
+    The agent wants to run: ls /usr/lib/jvm/ 2>/dev/null; ls /opt 2>/dev/null (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+0:28 SEARCH searching: toolchain
+    Found 5 matches
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pom.xml:
+      Line 67:             <id>toolchain</id>
+    
+      Line 75:                         <artifactId>maven-toolchains-plugin</artifactId>
+    
+      Line 79:                                     <goal>toolchain</goal>
+    
+      Line 84:                             <toolchains>
+    
+      Line 88:                             </toolchains>
+    
+0:29 READ reading pom.xml
+                        </plugin>
+                    </plugins>
+                </build>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.pdfsam</groupId>
+                        <artifactId>javafx-monocle</artifactId>
+                        <scope>test</scope>
+                    </dependency>
+                </dependencies>
+            </profile>
+            <profile>
+                <id>toolchain</id>
+                <activation>
+                    <jdk>(,25)</jdk>
+                </activation>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+                            <artifactId>maven-toolchains-plugin</artifactId>
+                            <executions>
+                                <execution>
+                                    <goals>
+                                        <goal>toolchain</goal>
+                                    </goals>
+                                </execution>
+                            </executions>
+                            <configuration>
+                                <toolchains>
+                                    <jdk>
+                                        <version>25</version>
+                                    </jdk>
+                                </toolchains>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </build>
+            </profile>
+            <profile>
+                <id>basic-release</id>
+                <activation>
+                    <property>
+                        <name>release</name>
+                    </property>
+                </activation>
+                <build>
+                    <plugins>
+                        <plugin>
+                            <groupId>org.apache.maven.plugins</groupId>
+0:32 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -q -pl pdfsam-tools/pdfsam-rotate -am test 2>&1 | tail -40`
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:74)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:60)
+        at org.xnap.commons.maven.gettext.DistMojo.execute (DistMojo.java:118)
+        at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo (DefaultBuildPluginManager.java:126)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2 (MojoExecutor.java:328)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute (MojoExecutor.java:316)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:212)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:174)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.access$000 (MojoExecutor.java:75)
+        at org.apache.maven.lifecycle.internal.MojoExecutor$1.run (MojoExecutor.java:162)
+        at org.apache.maven.plugin.DefaultMojosExecutionStrategy.execute (DefaultMojosExecutionStrategy.java:39)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:159)
+        at org.apache.maven.lifecycle.internal.LifecycleModuleBuilder.buildProject (LifecycleModuleBuilder.java:105)
+        at org.apache.maven.lifecycle.internal.LifecycleModuleBuilder.buildProject (LifecycleModuleBuilder.java:73)
+        at org.apache.maven.lifecycle.internal.builder.singlethreaded.SingleThreadedBuilder.build (SingleThreadedBuilder.java:53)
+        at org.apache.maven.lifecycle.internal.LifecycleStarter.execute (LifecycleStarter.java:118)
+        at org.apache.maven.DefaultMaven.doExecute (DefaultMaven.java:261)
+        at org.apache.maven.DefaultMaven.doExecute (DefaultMaven.java:173)
+        at org.apache.maven.DefaultMaven.execute (DefaultMaven.java:101)
+        at org.apache.maven.cli.MavenCli.execute (MavenCli.java:919)
+        at org.apache.maven.cli.MavenCli.doMain (MavenCli.java:285)
+        at org.apache.maven.cli.MavenCli.main (MavenCli.java:207)
+        at jdk.internal.reflect.DirectMethodHandleAccessor.invoke (DirectMethodHandleAccessor.java:104)
+        at java.lang.reflect.Method.invoke (Method.java:565)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.launchEnhanced (Launcher.java:255)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.launch (Launcher.java:201)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.mainWithExitCode (Launcher.java:361)
+        at org.codehaus.plexus.classworlds.launcher.Launcher.main (Launcher.java:314)
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-antrun-plugin:3.2.0:run (rename-hebrew-properties) on project pdfsam-i18n: An Ant BuildException has occurred: Warning: Could not find file /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_iw.properties to copy.
+    [ERROR] around Ant part ...<move file="/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_iw.properties" tofile="/home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_he.properties" />... @ 4:255 in /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-i18n/target/antrun/build-main.xml
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoExecutionException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-i18n
+    
+0:32 WAIT the agent asks: The agent wants to run: JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -q -pl pdfsam-tools/pdfsam-rotate -am test 2>&1 | tail -40 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:34 CHANGE you answered: Allow
+    The agent wants to run: JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -q -pl pdfsam-tools/pdfsam-rotate -am test 2>&1 | tail -40 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+0:47 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -pl pdfsam-i18n package -DskipTests 2>&1 | grep -B5 -A5 "DistMojo\|gettext\|msgfmt\|BUILD" | head -40`
+    [INFO] -----------------------< org.pdfsam:pdfsam-i18n >-----------------------
+    [INFO] Building PDFsam internationalization 6.0.12-SNAPSHOT
+    [INFO]   from pom.xml
+    [INFO] --------------------------------[ jar ]---------------------------------
+    [INFO] 
+    [INFO] --- gettext:1.2.4:dist (gettext-dist) @ pdfsam-i18n ---
+    [INFO] Processing pt.po
+    [ERROR] Could not execute msgcat.
+    org.codehaus.plexus.util.cli.CommandLineException: Error while executing process.
+        at org.codehaus.plexus.util.cli.Commandline.execute (Commandline.java:697)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:74)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:60)
+        at org.xnap.commons.maven.gettext.DistMojo.execute (DistMojo.java:118)
+        at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo (DefaultBuildPluginManager.java:126)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2 (MojoExecutor.java:328)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute (MojoExecutor.java:316)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:212)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:174)
+    --
+        at java.lang.Runtime.exec (Runtime.java:605)
+        at java.lang.Runtime.exec (Runtime.java:512)
+        at org.codehaus.plexus.util.cli.Commandline.execute (Commandline.java:679)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:74)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:60)
+        at org.xnap.commons.maven.gettext.DistMojo.execute (DistMojo.java:118)
+        at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo (DefaultBuildPluginManager.java:126)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2 (MojoExecutor.java:328)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute (MojoExecutor.java:316)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:212)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.execute (MojoExecutor.java:174)
+    --
+        at java.lang.Runtime.exec (Runtime.java:605)
+        at java.lang.Runtime.exec (Runtime.java:512)
+        at org.codehaus.plexus.util.cli.Commandline.execute (Commandline.java:679)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:74)
+        at org.codehaus.plexus.util.cli.CommandLineUtils.executeCommandLine (CommandLineUtils.java:60)
+        at org.xnap.commons.maven.gettext.DistMojo.execute (DistMojo.java:118)
+        at org.apache.maven.plugin.DefaultBuildPluginManager.executeMojo (DefaultBuildPluginManager.java:126)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute2 (MojoExecutor.java:328)
+        at org.apache.maven.lifecycle.internal.MojoExecutor.doExecute (MojoExecutor.java:316)
+    
+0:47 WAIT the agent asks: The agent wants to run: JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -pl pdfsam-i18n package -DskipTests 2>&1 | grep -B5 -A5 "DistMojo\|gettext\|msgfmt\|BUILD" | head -40 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:47 RUN running `which msgfmt msgcat xgettext 2>&1; true`
+    (no output)
+0:48 CHANGE you answered: Allow
+    The agent wants to run: JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -pl pdfsam-i18n package -DskipTests 2>&1 | grep -B5 -A5 "DistMojo\|gettext\|msgfmt\|BUILD" | head -40 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+0:48 WAIT the agent asks: The agent wants to run: which msgfmt msgcat xgettext 2>&1; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+0:50 CHANGE you answered: Allow
+    The agent wants to run: which msgfmt msgcat xgettext 2>&1; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+0:57 READ reading pdfsam-i18n/pom.xml
+    <?xml version="1.0" encoding="UTF-8"?>
+    <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/maven-v4_0_0.xsd">
+        <modelVersion>4.0.0</modelVersion>
+        <description>Internationalization for PDFsam</description>
+        <parent>
+            <groupId>org.pdfsam</groupId>
+            <artifactId>pdfsam-parent</artifactId>
+            <version>6.0.12-SNAPSHOT</version>
+            <relativePath>../pom.xml</relativePath>
+        </parent>
+    
+        <artifactId>pdfsam-i18n</artifactId>
+        <packaging>jar</packaging>
+        <name>PDFsam internationalization</name>
+    
+        <build>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <configuration>
+                        <archive>
+                            <manifestEntries>
+                                <Automatic-Module-Name>org.pdfsam.i18n</Automatic-Module-Name>
+                            </manifestEntries>
+                        </archive>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>com.googlecode.gettext-commons</groupId>
+                    <artifactId>gettext-maven-plugin</artifactId>
+                    <version>1.2.4</version>
+                    <configuration>
+                        <keysFile>pdfsam.pot</keysFile>
+                        <poDirectory>po</poDirectory>
+                        <targetBundle>org.pdfsam.i18n.Messages</targetBundle>
+                        <outputFormat>properties</outputFormat>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>gettext-dist</id>
+                            <phase>generate-resources</phase>
+                            <goals>
+                                <goal>dist</goal>
+                            </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-antrun-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>rename-hebrew-properties</id>
+                            <phase>process-resources</phase>
+                            <goals>
+                                <goal>run</goal>
+                            </goals>
+                            <configuration>
+                                <target>
+1:02 RUN running `for d in pdfsam-i18n pdfsam-model pdfsam-eventstudio pdfsam-ui-components pdfsam-tools/pdfsam-rotate pdfsam-service pdfsam-persistence pdfsam-core pdfsam-test pdfsam-themes pdfsam-fonts; do if [ -d "$d/target/classes" ]; then echo "HAS: $d"; fi; done; ls ~/.m2/repository/org/pdfsam 2>/dev/null; true`
+    HAS: pdfsam-i18n
+    eventstudio
+    javafx-monocle
+    maven
+    
+1:02 WAIT the agent asks: The agent wants to run: for d in pdfsam-i18n pdfsam-model pdfsam-eventstudio pdfsam-ui-components pdfsam-tools/pdfsam-rotate pdfsam-service pdfsam-persistence pdfsam-core pdfsam-test pdfsam-themes pdfsam-fonts; do if [ -d "$d/target/classes" ]; then echo "HAS: $d"; fi; done; ls ~/.m2/repository/org/pdfsam 2>/dev/null; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+1:02 CHANGE you answered: Allow
+    The agent wants to run: for d in pdfsam-i18n pdfsam-model pdfsam-eventstudio pdfsam-ui-components pdfsam-tools/pdfsam-rotate pdfsam-service pdfsam-persistence pdfsam-core pdfsam-test pdfsam-themes pdfsam-fonts; do if [ -d "$d/target/classes" ]; then echo "HAS: $d"; fi; done; ls ~/.m2/repository/org/pdfsam 2>/dev/null; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+1:20 RUN running `P=~/.m2/repository/com/googlecode/gettext-commons/gettext-maven-plugin/1.2.4/gettext-maven-plugin-1.2.4.jar; unzip -p $P com/googlecode/gettextcommons/maven/DistMojo.class > /tmp/opencode/DistMojo.class 2>/dev/null || unzip -l $P | grep -i mojo; true`
+         4803  2013-11-21 16:14   org/xnap/commons/maven/gettext/DistMojo.class
+         7099  2013-11-21 16:14   org/xnap/commons/maven/gettext/ReportMojo.class
+         2903  2013-11-21 16:14   org/xnap/commons/maven/gettext/ReportMojo$Stats.class
+          390  2013-11-21 16:14   org/xnap/commons/maven/gettext/DistMojo$CommandlineFactory.class
+         2764  2013-11-21 16:14   org/xnap/commons/maven/gettext/DistMojo$MsgCatCommandlineFactory.class
+          495  2013-11-21 16:14   org/xnap/commons/maven/gettext/AbstractGettextMojo.class
+          243  2013-11-21 16:14   org/xnap/commons/maven/gettext/ReportMojo$1.class
+         2952  2013-11-21 16:14   org/xnap/commons/maven/gettext/MergeMojo.class
+          237  2013-11-21 16:14   org/xnap/commons/maven/gettext/DistMojo$1.class
+         5364  2013-11-21 16:14   org/xnap/commons/maven/gettext/GettextMojo.class
+         3013  2013-11-21 16:14   org/xnap/commons/maven/gettext/DistMojo$MsgFmtCommandlineFactory.class
+         1963  2013-11-21 16:14   org/xnap/commons/maven/gettext/ReportMojo$StatsEntry.class
+    
+1:20 WAIT the agent asks: The agent wants to run: P=~/.m2/repository/com/googlecode/gettext-commons/gettext-maven-plugin/1.2.4/gettext-maven-plugin-1.2.4.jar; unzip -p $P com/googlecode/gettextcommons/maven/DistMojo.class > /tmp/opencode/DistMojo.class 2>/dev/null || unzip -l $P | grep -i mojo; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+1:20 CHANGE you answered: Allow
+    The agent wants to run: P=~/.m2/repository/com/googlecode/gettext-commons/gettext-maven-plugin/1.2.4/gettext-maven-plugin-1.2.4.jar; unzip -p $P com/googlecode/gettextcommons/maven/DistMojo.class > /tmp/opencode/DistMojo.class 2>/dev/null || unzip -l $P | grep -i mojo; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+1:23 RUN running `P=~/.m2/repository/com/googlecode/gettext-commons/gettext-maven-plugin/1.2.4/gettext-maven-plugin-1.2.4.jar; unzip -o -q $P 'org/xnap/commons/maven/gettext/DistMojo.class' 'org/xnap/commons/maven/gettext/AbstractGettextMojo.class' -d /tmp/opencode/gm && javap -v -p /tmp/opencode/gm/org/xnap/commons/maven/gettext/DistMojo.class | grep -A3 -i "skip\|param" | head -20; javap -v -p /tmp/open…
+    (no output)
+1:23 WAIT the agent asks: The agent wants to run: P=~/.m2/repository/com/googlecode/gettext-commons/gettext-maven-plugin/1.2.4/gettext-maven-plugin-1.2.4.jar; unzip -o -q $P 'org/xnap/commons/maven/gettext/DistMojo.class' 'org/xnap/commons/maven/gettext/AbstractGettextMojo.class' -d /tmp/opencode/gm && javap -v -p /tmp/opencode/gm/org/xnap/commons/maven/gettext/DistMojo.class | grep -A3 -i "skip\|param" | …
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+1:24 CHANGE you answered: Allow
+    The agent wants to run: P=~/.m2/repository/com/googlecode/gettext-commons/gettext-maven-plugin/1.2.4/gettext-maven-plugin-1.2.4.jar; unzip -o -q $P 'org/xnap/commons/maven/gettext/DistMojo.class' 'org/xnap/commons/maven/gettext/AbstractGettextMojo.class' -d /tmp/opencode/gm && javap -v -p /tmp/opencode/gm/org/xnap/commons/maven/gettext/DistMojo.class | grep -A3 -i "skip\|param" | head -20; javap …
+1:34 RUN running `find pdfsam-i18n/src pdfsam-i18n/target -type f | head -50; echo ---; ls pdfsam-i18n/po | head -5; ls pdfsam-i18n/po | wc -l`
+    pdfsam-i18n/src/main/resources/i18n.properties
+    pdfsam-i18n/src/main/java/module-info.java
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/SetLocaleRequest.java
+    pdfsam-i18n/src/main/java/org/pdfsam/i18n/I18nContext.java
+    pdfsam-i18n/src/test/resources/tinylog-test.properties
+    pdfsam-i18n/src/test/java/org/pdfsam/i18n/TestCycles.java
+    pdfsam-i18n/src/test/java/org/pdfsam/i18n/SetLocaleEventTest.java
+    pdfsam-i18n/src/test/java/org/pdfsam/i18n/I18NContextTest.java
+    pdfsam-i18n/target/classes/i18n.properties
+    pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages_en.properties
+    pdfsam-i18n/target/classes/org/pdfsam/i18n/Messages.properties
+    pdfsam-i18n/target/antrun/build-main.xml
+    ---
+    af.po
+    ar.po
+    ast.po
+    bg.po
+    bs.po
+    55
+    
+1:34 WAIT the agent asks: The agent wants to run: find pdfsam-i18n/src pdfsam-i18n/target -type f | head -50; echo ---; ls pdfsam-i18n/po | head -5; ls pdfsam-i18n/po | wc -l (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+1:34 CHANGE you answered: Allow
+    The agent wants to run: find pdfsam-i18n/src pdfsam-i18n/target -type f | head -50; echo ---; ls pdfsam-i18n/po | head -5; ls pdfsam-i18n/po | wc -l (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+2:05 WAIT still working
+2:05 RUN running `JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true 2>&1 | tail -25`
+    WARNING: Unknown module: javafx.base specified to --add-opens
+    Dec 20, 2026 2:45:19 PM java.util.prefs.FileSystemPreferences setupUserRoot
+    INFO: Created user preferences directory.
+    Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+    OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+    WARNING: A Java agent has been loaded dynamically (/home/runner/.m2/repository/net/bytebuddy/byte-buddy-agent/1.17.7/byte-buddy-agent-1.17.7.jar)
+    WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+    WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+    WARNING: Dynamic loading of agents will be disallowed by default in a future release
+    14:45:20.747 [main] INFO com.tngtech.archunit.core.PluginLoader$PluginSupplier::get - Detected Java version 25.0.5.1
+    [ERROR] COMPILATION ERROR : 
+    [ERROR] module not found: javafx.base
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.16.0:compile (default-compile) on project pdfsam-themes: Compilation failure
+    [ERROR] module not found: javafx.base
+    [ERROR] 
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-themes
+    
+2:05 WAIT the agent asks: The agent wants to run: JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true 2>&1 | tail -25 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:06 CHANGE you answered: Allow
+    The agent wants to run: JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true 2>&1 | tail -25 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+2:25 RUN running `ls ~/.m2/repository/org/openjfx/javafx-base/ 2>/dev/null && ls ~/.m2/repository/org/openjfx/javafx-base/*/ 2>/dev/null | head; grep -n "javafx.platform\|classifier" pom.xml | head -20`
+    25.0.5
+    _remote.repositories
+    javafx-base-25.0.5-linux.jar
+    javafx-base-25.0.5-linux.jar.sha1
+    javafx-base-25.0.5.jar
+    javafx-base-25.0.5.jar.sha1
+    javafx-base-25.0.5.pom
+    javafx-base-25.0.5.pom.sha1
+    
+2:25 WAIT the agent asks: The agent wants to run: ls ~/.m2/repository/org/openjfx/javafx-base/ 2>/dev/null && ls ~/.m2/repository/org/openjfx/javafx-base/*/ 2>/dev/null | head; grep -n "javafx.platform\|classifier" pom.xml | head -20 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:26 CHANGE you answered: Allow
+    The agent wants to run: ls ~/.m2/repository/org/openjfx/javafx-base/ 2>/dev/null && ls ~/.m2/repository/org/openjfx/javafx-base/*/ 2>/dev/null | head; grep -n "javafx.platform\|classifier" pom.xml | head -20 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+2:28 SEARCH searching: openjfx|javafx|os.name|platform
+    Found 100 matches (more matches available)
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-basic/pom.xml:
+      Line 85:                                             java.base,java.logging,java.naming,java.sql,java.desktop,java.xml,java.management,jdk.unsupported,java.prefs,jdk.localedata,javafx.controls,javafx.base,javafx.graphics,javafx.media
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-basic/src/main/java/org/pdfsam/basic/PdfsamBasicConfig.java:
+      Line 22: import javafx.scene.image.Image;
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-basic/src/main/java/org/pdfsam/basic/App.java:
+      Line 21: import javafx.application.Application;
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-basic/src/main/java/module-info.java:
+      Line 31:     requires javafx.graphics;
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/pom.xml:
+      Line 78:             <groupId>org.openjfx</groupId>
+    
+      Line 79:             <artifactId>javafx-controls</artifactId>
+    
+      Line 87:             <artifactId>ikonli-javafx</artifactId>
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/pom.xml:
+      Line 147:             <groupId>org.openjfx</groupId>
+    
+      Line 148:             <artifactId>javafx-controls</artifactId>
+    
+      Line 151:             <groupId>org.openjfx</groupId>
+    
+      Line 152:             <artifactId>javafx-media</artifactId>
+    
+      Line 164:             <artifactId>ikonli-javafx</artifactId>
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-docs/news-template/news.html:
+      Line 56: 					yet feature complete but very little is missing (i.e. workspace related features, platform
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/test/java/org/pdfsam/gui/components/sidebar/SidebarButtonWithNotificationTest.java:
+      Line 3: import javafx.scene.paint.Color;
+    
+      Line 4: import javafx.scene.shape.Circle;
+    
+      Line 9: import org.kordamp.ikonli.javafx.FontIcon;
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/test/java/org/pdfsam/gui/components/sidebar/VerticalSidebarTest.java:
+      Line 21: import javafx.scene.control.ScrollPane;
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/test/java/org/pdfsam/gui/components/sidebar/SidebarButtonTest.java:
+      Line 3: import javafx.scene.control.ContentDisplay;
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-gui/src/test/java/org/pdfsam/gui/components/sidebar/WorkspaceButtonTest.java:
+      Line 22: import javafx.scene.Scene;
+    
+2:32 RUN running `rg -n "javafx|openjfx|classifier|os\.name|profile" pom.xml | head -40`
+    38:    <profiles>
+    39:        <profile>
+    61:                    <artifactId>javafx-monocle</artifactId>
+    65:        </profile>
+    66:        <profile>
+    93:        </profile>
+    94:        <profile>
+    161:        </profile>
+    162:        <profile>
+    163:            <id>ci-javafx-provided</id>
+    174:                        <groupId>org.openjfx</groupId>
+    175:                        <artifactId>javafx-base</artifactId>
+    176:                        <version>${javafx.version}</version>
+    180:                        <groupId>org.openjfx</groupId>
+    181:                        <artifactId>javafx-controls</artifactId>
+    182:                        <version>${javafx.version}</version>
+    186:                        <groupId>org.openjfx</groupId>
+    187:                        <artifactId>javafx-media</artifactId>
+    188:                        <version>${javafx.version}</version>
+    192:                        <groupId>org.openjfx</groupId>
+    193:                        <artifactId>javafx-graphics</artifactId>
+    194:                        <version>${javafx.version}</version>
+    199:        </profile>
+    200:    </profiles>
+    284:                            --add-opens javafx.base/com.sun.javafx.logging=ALL-UNNAMED
+    285:                            --add-opens javafx.graphics/com.sun.glass.ui=ALL-UNNAMED
+    286:                            --add-opens javafx.graphics/com.sun.glass.ui.delegate=ALL-UNNAMED
+    287:                            --add-opens javafx.graphics/com.sun.javafx.application=ALL-UNNAMED
+    288:                            --add-opens javafx.graphics/com.sun.javafx.util=ALL-UNNAMED</argLine>
+    302:        <javafx.version>25.0.5</javafx.version>
+    358:                <groupId>org.openjfx</groupId>
+    359:                <artifactId>javafx-base</artifactId>
+    360:                <version>${javafx.version}</version>
+    363:                <groupId>org.openjfx</groupId>
+    364:                <artifactId>javafx-controls</artifactId>
+    365:                <version>${javafx.version}</version>
+    368:                <groupId>org.openjfx</groupId>
+    369:                <artifactId>javafx-graphics</artifactId>
+    370:                <version>${javafx.version}</version>
+    373:                <groupId>org.openjfx</groupId>
+    
+2:32 WAIT the agent asks: The agent wants to run: rg -n "javafx|openjfx|classifier|os\.name|profile" pom.xml | head -40 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:32 CHANGE you answered: Allow
+    The agent wants to run: rg -n "javafx|openjfx|classifier|os\.name|profile" pom.xml | head -40 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+2:34 READ reading pom.xml
+            <profile>
+                <id>ci-javafx-provided</id>
+                <activation>
+                    <property>
+                        <name>env.CI</name>
+                        <value>true</value>
+                    </property>
+                </activation>
+    
+                <dependencyManagement>
+                    <dependencies>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-base</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-controls</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-media</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.openjfx</groupId>
+                            <artifactId>javafx-graphics</artifactId>
+                            <version>${javafx.version}</version>
+                            <scope>provided</scope>
+                        </dependency>
+                    </dependencies>
+                </dependencyManagement>
+            </profile>
+        </profiles>
+    
+        <modules>
+            <module>pdfsam-basic</module>
+            <module>pdfsam-model</module>
+            <module>pdfsam-gui</module>
+            <module>pdfsam-i18n</module>
+2:39 RUN running `echo "CI=$CI"; JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 CI= mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true 2>&1 | tail -25`
+    CI=true
+    [ERROR]   ModuleOwnedButtonTest.initializationError » NoClassDefFound Could not initialize class org.pdfsam.test.JavaFxThreadExtension
+    [ERROR]   OpenButtonTest.directoryDestination » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   OpenButtonTest.fileDestination » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   OpenButtonTest.fileOrDirDestination » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   OpenButtonTest.openDirectoryClick(Path) » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   OpenButtonTest.openFileClick(Path) » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   OpenButtonTest.openSingleFileDirectoryDestinationClick(Path) » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   OpenButtonTest.sendToModuleClick(Path) » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR]   RunButtonTest.initializationError » NoClassDefFound Could not initialize class org.pdfsam.test.JavaFxThreadExtension
+    [ERROR]   TaskFailedButtonTest.failButtonVisibleOnFailure(FxRobot) » Runtime java.lang.IllegalStateException: Application launch must not be called more than once
+    [ERROR] Tests run: 255, Failures: 0, Errors: 153, Skipped: 6
+    [ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.6.0:test (default-test) on project pdfsam-ui-components: 
+    [ERROR] 
+    [ERROR] See /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/target/surefire-reports for the individual test results.
+    [ERROR] See dump files (if any exist) [date].dump, [date]-jvmRun[N].dump and [date].dumpstream.
+    [ERROR] -> [Help 1]
+    [ERROR] 
+    [ERROR] To see the full stack trace of the errors, re-run Maven with the -e switch.
+    [ERROR] Re-run Maven using the -X switch to enable full debug logging.
+    [ERROR] 
+    [ERROR] For more information about the errors and possible solutions, please read the following articles:
+    [ERROR] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/MojoFailureException
+    [ERROR] 
+    [ERROR] After correcting the problems, you can resume the build with the command
+    [ERROR]   mvn <args> -rf :pdfsam-ui-components
+    
+2:39 WAIT the agent asks: The agent wants to run: echo "CI=$CI"; JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 CI= mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true 2>&1 | tail -25 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+2:40 CHANGE you answered: Allow
+    The agent wants to run: echo "CI=$CI"; JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64 CI= mvn -q -pl pdfsam-tools/pdfsam-rotate -am test -Dmaven.antrun.skip=true 2>&1 | tail -25 (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+3:10 WAIT still working
+4:15 RUN running `ls /opt/az 2>/dev/null | head; find /usr/lib/jvm /opt/hostedtoolcache -maxdepth 4 -name "javafx.base" -o -maxdepth 4 -name "*javafx*" 2>/dev/null | head; ls /opt/hostedtoolcache 2>/dev/null | head`
+    azcliextensions
+    bin
+    include
+    lib
+    share
+    CodeQL
+    Java_Temurin-Hotspot_jdk
+    PyPy
+    Python
+    Ruby
+    agentic-workflow-firewall-js
+    copilot-cli
+    go
+    node
+    
+4:15 WAIT the agent asks: The agent wants to run: ls /opt/az 2>/dev/null | head; find /usr/lib/jvm /opt/hostedtoolcache -maxdepth 4 -name "javafx.base" -o -maxdepth 4 -name "*javafx*" 2>/dev/null | head; ls /opt/hostedtoolcache 2>/dev/null | head (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+4:16 CHANGE you answered: Allow
+    The agent wants to run: ls /opt/az 2>/dev/null | head; find /usr/lib/jvm /opt/hostedtoolcache -maxdepth 4 -name "javafx.base" -o -maxdepth 4 -name "*javafx*" 2>/dev/null | head; ls /opt/hostedtoolcache 2>/dev/null | head (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+4:20 RUN running `ls /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/ 2>/dev/null; find /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk -maxdepth 3 -name "javafx*" 2>/dev/null | head -5; true`
+4:20 WAIT the agent asks: The agent wants to run: ls /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/ 2>/dev/null; find /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk -maxdepth 3 -name "javafx*" 2>/dev/null | head -5; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+    Allow – this time
+    Always allow – every command for the rest of this session
+    Reject – the agent does not do it
+4:22 CHANGE you answered: Allow
+    The agent wants to run: ls /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/ 2>/dev/null; find /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk -maxdepth 3 -name "javafx*" 2>/dev/null | head -5; true (/home/runner/work/_temp/run-work/pdfsam/pdfsam)
+4:55 WAIT still working
+34:30 FAIL OpenCode waited 30 min on a step that did not end (ls /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/ 2>/dev/null; find /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk -maxde) – no word of the agent, no model request – so Kurultay stopped it. Send the message again to go on.
+34:30 WARN 1 file changed before it failed – it is in your folder; Discard puts it back
+    pdfsam-tools/pdfsam-rotate/src/main/java/org/pdfsam/tools/rotate/RotateSelectionPane.java
