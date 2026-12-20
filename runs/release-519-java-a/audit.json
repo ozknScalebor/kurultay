@@ -1,0 +1,125 @@
+{
+  "summary": "4 scenarios: 4 pass, 0 warn, 0 fail",
+  "results": [
+    {
+      "id": "J1-remove-columns",
+      "title": "Remove two columns of one table (the change at its origin)",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 25.065,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java changed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "pdfsam-tools/pdfsam-merge/src/main/java/org/pdfsam/tools/merge/MergeSelectionPane.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 24.006
+        }
+      ]
+    },
+    {
+      "id": "J2-why",
+      "title": "A question about a problem",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 36.125,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/\\.java|[A-Z][a-z]+[A-Z][A-Za-z]+(Service|Loader|Table|Column|Descriptor)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 36.006
+        }
+      ]
+    },
+    {
+      "id": "J3-where",
+      "title": "A question about the code",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 8.013,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/[A-Z][A-Za-z]+(Service|Loader|Task|Data|Descriptor|Column|Table)/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 8
+        }
+      ]
+    },
+    {
+      "id": "J4-tests-missing",
+      "title": "Is anything missing in the unit tests?",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 46.025,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/SelectionTable/ found in the answer"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 46.011
+        }
+      ]
+    }
+  ]
+}

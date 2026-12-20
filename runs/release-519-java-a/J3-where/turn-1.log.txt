@@ -1,0 +1,28 @@
+## Work – 5 steps (0:06) [done]
+0:00 MODEL works on glm-4.5-air (Auto: the best free model)
+0:00 RUN starting OpenCode
+0:01 MODEL OpenCode 1.19.6 works on it
+0:04 SEARCH searching: numberOfPages|getNumberOfPages
+    Found 3 matches
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-service/src/test/java/org/pdfsam/service/pdf/DefaultSAMBoxLoaderTest.java:
+      Line 55:         when(document.getNumberOfPages()).thenReturn(2);
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-service/src/main/java/org/pdfsam/service/task/BulkRotateTask.java:
+      Line 84:                 for (Integer page : input.getPages(documentHandler.getNumberOfPages())) {
+    
+    
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-service/src/main/java/org/pdfsam/service/pdf/DefaultSAMBoxLoader.java:
+      Line 43:         descriptor.pages(document.getNumberOfPages());
+    
+0:04 SEARCH searching: glob
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutDuplicateTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableWithoutMoveTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowDataTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/test/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbarWithoutMoveTest.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableToolbar.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableColumn.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTableRowData.java
+    /home/runner/work/_temp/run-work/pdfsam/pdfsam/pdfsam-ui-components/src/main/java/org/pdfsam/ui/components/selection/multiple/SelectionTable.java
