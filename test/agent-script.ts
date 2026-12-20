@@ -5,6 +5,7 @@
  *   RUN_CMD                 → calls the agent's shell tool: `echo ran > ran.txt`
  *   MCP_CALL                → calls the Kurultay MCP tool review_comment
  *   RECALL                  → answers whether an earlier user message said "ping"
+ *   ASK_QUESTION            → asks the person with the agent's own question tool (Qwen Code's ask_user_question); then says what it got back
  *   SLOW                    → answers after a minute (the test stops the turn first)
  *   TOO_LONG                → every request of that conversation is refused as too long for the model (HTTP 400)
  *   BAD_ARGS                → calls the agent's file-writing tool with arguments that are not JSON (a weak model)
@@ -62,7 +63,7 @@ export function agentScript(req: MockRequest): MockReply {
   if (msgs.some((m) => m.role === 'user' && /TOO_LONG/.test(text(m)))) return { status: 400, error: "This model's maximum context length is 32768 tokens. However, your messages resulted in 41250 tokens. Please reduce the length of the messages." };
   if (!tools.length) return { content: 'Contract test' };
   const last = msgs[msgs.length - 1];
-  if (last?.role === 'tool') return { content: 'DONE' };
+  if (last?.role === 'tool') return { content: /ASK_QUESTION/.test(lastUser(msgs)) ? `GOT BACK: ${text(last)}` : 'DONE' };
   if (/BAD_ARGS/.test(lastUser(msgs))) {
     const fn = writeCall(tools, '/x');
     const name = 'toolCall' in fn && fn.toolCall ? fn.toolCall.name : tools[0].name;
@@ -75,6 +76,10 @@ export function agentScript(req: MockRequest): MockReply {
   if (/MCP_CALL/.test(u)) {
     const fn = tools.find((f) => /review_comment/.test(f.name));
     return fn ? { toolCall: { name: fn.name, args: { file: 'README.md', line: 1, body: 'contract finding' } } } : { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
+  }
+  if (/ASK_QUESTION/.test(u)) {
+    const fn = tools.find((f) => /^ask_user_question$/i.test(f.name));
+    return fn ? { toolCall: { name: fn.name, args: { questions: [{ question: 'Which colour should the button be?', header: 'Colour', options: [{ label: 'Blue', description: 'as the others' }, { label: 'Green', description: 'stands out' }], multiSelect: false }] } } } : { content: `NO QUESTION TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/RECALL/.test(u)) return { content: msgs.some((m) => m.role === 'user' && /\bping\b/.test(text(m))) ? 'I REMEMBER ping' : 'NO MEMORY' };
   if (/SLOW/.test(u)) return { content: 'slow answer', delayMs: 60_000 };

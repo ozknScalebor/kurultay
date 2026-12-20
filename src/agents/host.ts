@@ -11,6 +11,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswer, type PermissionAsk } from './driver.js';
 import { NetworkFence, withoutProxies } from './fence.js';
+import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
@@ -138,6 +139,22 @@ export function agentInstalled(agent: AgentId): boolean {
   }
 }
 
+/**
+ * The agent can take work: its program is in place, or the package's pack that has it is being unpacked now (the
+ * first start of these agents – the work waits for it). The window offers what this says (the agents list).
+ */
+export function agentAvailable(agent: AgentId, pkgRoot = PKG_ROOT, home = kurultayHome()): boolean {
+  if (process.env.KURULTAY_TEST_AGENT) return true;
+  try {
+    // where the app runs it from: the pack's folder in this Kurultay home (see agentsInstallRoot)
+    const pack = process.env.KURULTAY_AGENTS_DIR ? undefined : packInfo(pkgRoot);
+    if (existsSync(join(pack ? unpackedDir(home, pack) : agentsInstallRoot(pkgRoot), agent, AGENTS[agent].bin()))) return true;
+  } catch {
+    /* not in place */
+  }
+  return agentsUnpacking(pkgRoot, home) && packHas(pkgRoot, agent);
+}
+
 /** where an agent's program is in the package */
 export function agentPath(agent: AgentId): string {
   return join(agentsInstallRoot(PKG_ROOT), agent, AGENTS[agent].bin());
@@ -154,6 +171,9 @@ export function runnableAgent(wanted: AgentId): { agent: AgentId; missing?: stri
   const other = AGENT_IDS.find((id) => id !== wanted && agentInstalled(id));
   return { agent: other ?? wanted, missing: why };
 }
+
+/** how long the tools just read take to reach the agent (see toolsReady) */
+const TOOLS_SETTLE_MS = 300;
 
 export class AgentHost {
   readonly fence = new NetworkFence();
@@ -287,6 +307,22 @@ export class AgentHost {
   /** the run's requests go on again (one that waited is answered that its turn was stopped) */
   releaseHeld(h: RunHandle): void {
     this.gateway?.releaseHeld(h.key);
+  }
+
+  /**
+   * The run's agent has Kurultay's tools (a review's review_comment): waited for before its first message – an agent
+   * that connects its MCP servers in the background (Qwen Code) sent its first request to the model without them.
+   * At most `ms`; true when it has them.
+   */
+  async toolsReady(h: RunHandle, ms = 15_000): Promise<boolean> {
+    if (!this.gateway) return true;
+    const t0 = Date.now();
+    const had = this.gateway.wasListed(h.key);
+    const ok = await this.gateway.toolsListed(h.key, ms);
+    // read just now: their answer is still on its way to the agent (through its MCP server) – a moment for it to
+    // arrive before the message does (they come on two different pipes to the agent)
+    if (ok && !had) await new Promise((r) => setTimeout(r, Math.min(TOOLS_SETTLE_MS, Math.max(0, ms - (Date.now() - t0)))));
+    return ok;
   }
 
   /** a run starts or ends its work: while it works, it is shown on its model (works share models) */

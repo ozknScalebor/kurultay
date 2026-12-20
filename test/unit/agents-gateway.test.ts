@@ -455,6 +455,41 @@ describe("Kurultay's MCP server", () => {
     assert.equal(calls.length, 2, 'the run without the tool could not call it');
   });
 
+  it('a run waits until its agent has the tools (its MCP server read them) – at most the time given; a run without tools, or one whose key is gone, does not wait', async () => {
+    const { g } = await setup({ a: [good('m1')] });
+    const tool = { name: 'review_comment', description: 'a finding', inputSchema: { type: 'object' }, call: () => ({ ok: true, text: 'Taken' }) };
+    const key = g.issueKey({ purpose: 'review', label: 'review:w', tools: [tool] });
+    let got: boolean | undefined;
+    const waiting = g.toolsListed(key, 10_000).then((v) => (got = v));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(got, undefined, 'still waiting');
+    const c = mcp({ KURULTAY_TOOLS_URL: g.toolsUrl, KURULTAY_TOOLS_KEY: key });
+    try {
+      const t0 = Date.now();
+      await c.call('tools/list');
+      await waiting;
+      assert.equal(got, true);
+      assert.ok(Date.now() - t0 < 2000);
+    } finally {
+      c.close();
+    }
+    // read before: no wait at all
+    assert.equal(await g.toolsListed(key, 1), true);
+    // never read: false after the time given
+    const late = g.issueKey({ purpose: 'review', tools: [tool] });
+    const t1 = Date.now();
+    assert.equal(await g.toolsListed(late, 150), false);
+    assert.ok(Date.now() - t1 >= 140);
+    // no tools: nothing to wait for; an unknown key: nothing either
+    assert.equal(await g.toolsListed(g.issueKey({ purpose: 'session' }), 10_000), true);
+    assert.equal(await g.toolsListed('nope', 10_000), true);
+    // the run ends while it waits: let go at once
+    const gone = g.issueKey({ purpose: 'review', tools: [tool] });
+    const w = g.toolsListed(gone, 10_000);
+    g.revokeKey(gone);
+    assert.equal(await w, false);
+  });
+
   it('Kurultay gone or answering nonsense: the agent gets an error, not a hang; junk lines and notifications get no answer', async () => {
     const dead = mcp({ KURULTAY_TOOLS_URL: 'http://127.0.0.1:9/kurultay/tools', KURULTAY_TOOLS_KEY: 'k' });
     try {

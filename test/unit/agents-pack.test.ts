@@ -7,6 +7,10 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { agentsInstallRoot, missingAgentText } from '../../src/agents/driver.js';
 import { agentsUnpacking, ensureAgents, packAgents, packHas, packInfo, unpackAgents, unpackedDir, UNPACKED_MARK, type PackInfo } from '../../src/agents/pack.js';
+import { agentAvailable, AgentHost } from '../../src/agents/host.js';
+import { AGENTS } from '../../src/agents/specs.js';
+import { EventBus } from '../../src/util/events.js';
+import { config, routerFor } from '../helpers.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -62,6 +66,69 @@ describe('the agents pack', () => {
     // a package with no pack (a build from the sources)
     assert.equal(packHas(join(dir, 'no-pack'), 'alpha'), false);
     assert.equal(agentsUnpacking(join(dir, 'no-pack'), home), false);
+  });
+
+  it('an agent can take work while its pack is unpacked (the first start), and once it is in place; one the pack does not have cannot', async () => {
+    const was = { agents: process.env.KURULTAY_AGENTS_DIR, test: process.env.KURULTAY_TEST_AGENT };
+    delete process.env.KURULTAY_AGENTS_DIR;
+    delete process.env.KURULTAY_TEST_AGENT;
+    try {
+      const dir = tmpProject({}, { prefix: 'k-pack-' });
+      const src = join(dir, 'src');
+      const bin = join(src, 'opencode', AGENTS.opencode.bin());
+      mkdirSync(join(bin, '..'), { recursive: true });
+      writeFileSync(bin, '#!/bin/sh\n');
+      chmodSync(bin, 0o755);
+      writeFileSync(join(src, 'opencode', 'native.node'), Buffer.from([1]));
+      writeFileSync(join(src, 'opencode', 'blob.bin'), randomBytes(2 * 1024 * 1024));
+      const pkg = join(dir, 'pkg');
+      await packAgents(src, ['opencode'], join(pkg, 'vendor', 'agents.pack'), 1);
+      const home = join(dir, 'home');
+      assert.deepEqual([agentAvailable('opencode', pkg, home), agentAvailable('qwen', pkg, home)], [false, false], 'not unpacked, not being unpacked');
+      const p = ensureAgents(pkg, home)!;
+      assert.deepEqual([agentAvailable('opencode', pkg, home), agentAvailable('qwen', pkg, home)], [true, false], 'being unpacked');
+      await p;
+      // in place now, in this Kurultay home's folder of the pack
+      assert.equal(agentsUnpacking(pkg, home), false);
+      assert.deepEqual([agentAvailable('opencode', pkg, home), agentAvailable('qwen', pkg, home)], [true, false]);
+      assert.equal(agentAvailable('opencode', pkg, join(dir, 'other-home')), false, 'not in another Kurultay home');
+      // the test stand-in: every agent
+      process.env.KURULTAY_TEST_AGENT = 'x.js';
+      assert.equal(agentAvailable('qwen', pkg, home), true);
+    } finally {
+      for (const [k, v] of [['KURULTAY_AGENTS_DIR', was.agents], ['KURULTAY_TEST_AGENT', was.test]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+
+  it('a run waits for its agent to have Kurultay\'s tools before its first message: not at all with none, or before the gateway runs', async () => {
+    const router = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), []);
+    const host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+    try {
+      assert.equal(await host.toolsReady({ key: 'nope' } as never, 10), true, 'no gateway yet');
+      const g = await host.gw();
+      const tool = { name: 'review_comment', description: '', inputSchema: {}, call: () => ({ ok: true, text: '' }) };
+      const none = g.issueKey({ purpose: 'session' });
+      assert.equal(await host.toolsReady({ key: none } as never, 10_000), true);
+      const key = g.issueKey({ purpose: 'review', tools: [tool] });
+      const t0 = Date.now();
+      assert.equal(await host.toolsReady({ key } as never, 120), false, 'not read in time');
+      assert.ok(Date.now() - t0 >= 110);
+      // read: a moment for them to reach the agent, then on
+      const w = host.toolsReady({ key } as never, 10_000);
+      await fetch(g.toolsUrl, { headers: { authorization: `Bearer ${key}` } }).then((r) => r.json());
+      const t1 = Date.now();
+      assert.equal(await w, true);
+      assert.ok(Date.now() - t1 >= 200, 'the moment for them to arrive');
+      // read before: at once
+      const t2 = Date.now();
+      assert.equal(await host.toolsReady({ key } as never, 10_000), true);
+      assert.ok(Date.now() - t2 < 100);
+    } finally {
+      await host.close();
+    }
   });
 
   it('packs the agents of the lock and unpacks every file, mode, empty folder and link as they were', async () => {

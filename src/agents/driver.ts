@@ -8,10 +8,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
-import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
+import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext, type PermissionPolicy } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
+import type { AskQuestion } from './ask.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
@@ -46,9 +47,11 @@ export interface PermissionAsk {
   options: Array<{ id: string; label: string; kind: string }>;
   /** the agent's plan, when it asks to stop planning and start the changes (Qwen Code's exit_plan_mode) – the person decides that, not a permission rule */
   plan?: string;
+  /** the agent's own questions to the person (Qwen Code's ask_user_question) – answered, not allowed */
+  questions?: AskQuestion[];
 }
-/** 'allow' | 'always' | 'reject', or a specific option id */
-export type PermissionAnswer = 'allow' | 'always' | 'reject' | { optionId: string };
+/** 'allow' | 'always' | 'reject', or a specific option id – with the answers to the agent's questions (one per question, in order) */
+export type PermissionAnswer = 'allow' | 'always' | 'reject' | { optionId: string; answers?: string[] };
 
 export interface RuntimeOptions extends LaunchContext {
   agent: AgentId;
@@ -336,7 +339,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
-  private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionOutcome> {
+  private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
     const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
@@ -355,6 +358,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), plan });
       if (typeof answer === 'object') return { outcome: 'selected', optionId: answer.optionId };
       return pick(answer === 'reject' ? 'reject_once' : 'allow_once');
+    }
+    // the agent's own questions to the person (Qwen Code's ask_user_question comes as a request to allow it, its
+    // questions beside it): asked as questions – the answers go back with the request's answer; nobody to ask (a run
+    // nobody watches, a review): declined, the agent goes on without them
+    const questions = userQuestions(req);
+    if (questions) {
+      const ask = this.opts.askPermission;
+      if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
+      const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
+      if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
+      return { ...pick('allow_once'), answers: Object.fromEntries(answer.answers.map((a, i) => [String(i), a])) };
     }
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
@@ -403,6 +417,25 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, knownTitle?: string): boolean {
   const tool = /^(exit_?plan_?mode|plan_?exit)\b/i;
   return [knownTitle, req.toolCall.title].some((t) => !!t && tool.test(t.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
+}
+
+/**
+ * The questions of a request that is the agent asking the person (Qwen Code: _meta.qwenInteractionKind "user_question",
+ * the questions in _meta.qwenQuestions – or, failing that, in the tool's input), as Kurultay asks them.
+ */
+export function userQuestions(req: Pick<AcpPermissionRequest, 'toolCall'>): AskQuestion[] | undefined {
+  const meta = (req.toolCall._meta ?? {}) as Record<string, unknown>;
+  if (meta.qwenInteractionKind !== 'user_question') return undefined;
+  const raw = Array.isArray(meta.qwenQuestions) ? meta.qwenQuestions : (req.toolCall.rawInput as { questions?: unknown } | undefined)?.questions;
+  if (!Array.isArray(raw) || !raw.length) return undefined;
+  const qs = raw.map((q, i): AskQuestion | undefined => {
+    const x = (q ?? {}) as Record<string, unknown>;
+    if (typeof x.question !== 'string' || !x.question.trim()) return undefined;
+    const options = (Array.isArray(x.options) ? x.options : []).map((o) => (o ?? {}) as Record<string, unknown>).filter((o) => typeof o.label === 'string' && o.label.trim())
+      .map((o) => ({ label: String(o.label), description: typeof o.description === 'string' ? o.description : '', ...(o.recommended === true ? { recommended: true } : {}) }));
+    return { question: x.question, header: typeof x.header === 'string' && x.header.trim() ? x.header : `Question ${i + 1}`, options, ...(x.multiSelect === true ? { multiSelect: true } : {}) };
+  });
+  return qs.every((q): q is AskQuestion => !!q) ? qs : undefined;
 }
 
 /** the command line of a step: its raw input (command, cmd, commands) or, failing that, its title */

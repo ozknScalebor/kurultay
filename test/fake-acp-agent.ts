@@ -73,6 +73,14 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         text(sid, `chose:${o.optionId ?? o.outcome}`);
         return reply({ stopReason: 'end_turn' });
       }
+      // Qwen Code's ask_user_question: a request to allow "Ask user 1 question" (Submit/Cancel), the questions in its meta
+      if (t === 'question') {
+        const qs = [{ question: 'Which one?', header: 'Pick', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }, { question: 'And why?', options: [] }];
+        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'q1', title: 'Ask user 2 questions', kind: 'think', status: 'pending', _meta: { toolName: 'ask_user_question', qwenInteractionKind: 'user_question', qwenQuestions: qs } }, options: [{ optionId: 'proceed_once', name: 'Submit', kind: 'allow_once' }, { optionId: 'cancel', name: 'Cancel', kind: 'reject_once' }] });
+        const res = r.result as { outcome: { outcome: string; optionId?: string }; answers?: Record<string, string> };
+        text(sid, `chose:${res.outcome.optionId ?? res.outcome.outcome} answers:${JSON.stringify(res.answers ?? null)}`);
+        return reply({ stopReason: 'end_turn' });
+      }
       if (t === 'slow') { await new Promise<void>((r) => cancels.set(sid, r)); return reply({ stopReason: 'cancelled' }); }
       if (t === 'crash') { process.stderr.write('boom: out of memory\n'); process.exit(3); }
       if (t === 'callme') { const r = await ask('fs/read_text_file', { sessionId: sid, path: '/etc/hosts' }); text(sid, `code:${r.error?.code}`); return reply({ stopReason: 'end_turn' }); }

@@ -8,6 +8,8 @@
  *   todo {items:[{content,status}]} – a plan update
  *   ask_user {question, kind?}   – asks permission with the question as the step's title (the "question" of an agent; kind other unless given)
  *   exit_plan_mode {plan}        – asks to stop planning as Qwen Code does (step ExitPlanMode, the plan as content, its four answers); says the option chosen
+ *   ask_user_question {questions} – asks the person as Qwen Code 0.29 does: a request to allow "Ask user N question(s)" (Submit/Cancel) with
+ *                                  the questions in _meta.qwenQuestions; says what came back as Qwen does ("User has provided the following answers" …)
  *   read_file {path}             – asks permission (kind read), then reads it
  *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
@@ -39,6 +41,7 @@ const TOOLS = [
   { type: 'function', function: { name: 'todo', description: 'Set the plan', parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { content: { type: 'string' }, status: { type: 'string' } } } } } } } },
   { type: 'function', function: { name: 'exit_plan_mode', description: 'Present the plan', parameters: { type: 'object', properties: { plan: { type: 'string' } } } } },
   { type: 'function', function: { name: 'ask_user', description: 'Ask the user', parameters: { type: 'object', properties: { question: { type: 'string' } } } } },
+  { type: 'function', function: { name: 'ask_user_question', description: 'Ask the user questions', parameters: { type: 'object', properties: { questions: { type: 'array' } } } } },
   { type: 'function', function: { name: 'read_file', description: 'Read a file', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } } },
 ];
 
@@ -63,7 +66,7 @@ class McpClient {
 }
 const mcpTools = new Map<string, McpTool[]>();
 
-async function connectMcp(sessionId: string, specs: unknown): Promise<void> {
+async function connectMcp(sessionId: string, specs: unknown, registerMs = 0): Promise<void> {
   for (const t of mcpTools.get(sessionId) ?? []) t.server.close();
   const list: McpTool[] = [];
   for (const spec of Array.isArray(specs) ? (specs as McpServerSpec[]) : []) {
@@ -72,6 +75,7 @@ async function connectMcp(sessionId: string, specs: unknown): Promise<void> {
     const r = (await c.request('tools/list', {})) as { tools?: Array<{ name: string; description?: string; inputSchema?: unknown }> };
     for (const t of r.tools ?? []) list.push({ full: `${spec.name}_${t.name}`, server: c, name: t.name, description: t.description, inputSchema: t.inputSchema });
   }
+  if (registerMs) await new Promise((res) => setTimeout(res, registerMs));
   mcpTools.set(sessionId, list);
 }
 const toolsOf = (s: Session) => [...TOOLS, ...(mcpTools.get(s.id) ?? []).map((t) => ({ type: 'function', function: { name: t.full, description: t.description ?? '', parameters: t.inputSchema ?? { type: 'object' } } }))];
@@ -113,7 +117,12 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       const s: Session = { id: `ts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, cwd: String(p.cwd), model: process.env.TEST_AGENT_MODEL ?? 'auto', messages: [{ role: 'system', content: 'You are the test agent.' }] };
       sessions.set(s.id, s);
       save(s);
-      await connectMcp(s.id, p.mcpServers);
+      // TEST_AGENT_MCP_LATE=<ms>: its MCP servers are connected in the background after the session opened, as Qwen
+      // Code does – a message sent at once goes to the model without their tools
+      const late = Number(process.env.TEST_AGENT_MCP_LATE ?? 0);
+      // (and the tools it read reach its list a moment after – their answer was still on its way when Kurultay saw them read)
+      if (late > 0) setTimeout(() => void connectMcp(s.id, p.mcpServers, 120), late);
+      else await connectMcp(s.id, p.mcpServers);
       return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
     }
     case 'session/load': {
@@ -333,6 +342,16 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: c.id, title: 'Plan:', kind: 'think', content: [{ type: 'content', content: { type: 'text', text: String(a.plan ?? '') } }] }, options: [{ optionId: 'restore_previous', name: 'Yes, restore previous mode (default)', kind: 'allow_once' }, { optionId: 'proceed_always', name: 'Yes, and auto-accept edits', kind: 'allow_always' }, { optionId: 'proceed_once', name: 'Yes, and manually approve edits', kind: 'allow_once' }, { optionId: 'cancel', name: 'No, keep planning (esc)', kind: 'reject_once' }] });
     const o = (r.result as { outcome?: { outcome: string; optionId?: string } } | undefined)?.outcome;
     return `plan answer: ${o?.optionId ?? o?.outcome ?? 'none'}`;
+  }
+  if (c.name === 'ask_user_question') {
+    const qs = (a.questions ?? []) as Array<{ question: string; header?: string }>;
+    const title = `Ask user ${qs.length} question${qs.length > 1 ? 's' : ''}`;
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title, kind: 'think', status: 'pending', rawInput: a });
+    const r = await ask('session/request_permission', { sessionId: s.id, toolCall: { toolCallId: c.id, status: 'pending', title, kind: 'think', content: [], rawInput: a, _meta: { toolName: 'ask_user_question', qwenInteractionKind: 'user_question', qwenQuestions: qs } }, options: [{ optionId: 'proceed_once', name: 'Submit', kind: 'allow_once' }, { optionId: 'cancel', name: 'Cancel', kind: 'reject_once' }] });
+    const res = r.result as { outcome?: { outcome: string; optionId?: string }; answers?: Record<string, string> } | undefined;
+    if (res?.outcome?.outcome !== 'selected' || res.outcome.optionId !== 'proceed_once') return 'User declined to answer the questions.';
+    const lines = Object.entries(res.answers ?? {}).flatMap(([k, v]) => (qs[Number(k)] && String(Number(k)) === k ? [`**${qs[Number(k)].header || `Question ${Number(k) + 1}`}**: ${v}`] : []));
+    return `User has provided the following answers:\n\n${lines.length ? lines.join('\n') : 'No valid answers were provided.'}`;
   }
   if (c.name === 'ask_user') {
     const ok = await permission(s, c.id, String(a.question ?? 'a question'), String(a.kind ?? 'other'), []);

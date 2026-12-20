@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
-import { AgentRuntime, isInside, isKurultayTool, stepPaths, toolKind, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, isInside, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
 
@@ -217,6 +217,53 @@ describe('agent runtime', () => {
     }
     assert.deepEqual(chose, { read: 'chose:yes', mcp: 'chose:yes', 'mcp-args': 'chose:yes', edit: 'chose:no', execute: 'chose:no', 'read-outside': 'chose:no' }, 'a request titled with its arguments is known by the step it belongs to');
     await rt.close();
+  });
+
+  it('the agent\'s own questions (Qwen Code\'s ask_user_question) are asked as questions and the answers go back with the request\'s answer; nobody to ask: declined', async () => {
+    const asks: PermissionAsk[] = [];
+    let reply: Awaited<ReturnType<NonNullable<ConstructorParameters<typeof AgentRuntime>[0]['askPermission']>>> = { optionId: 'proceed_once', answers: ['B', 'it is faster'] };
+    const rt = runtime({ askPermission: async (a) => { asks.push(a); return reply; } });
+    await rt.start();
+    const s = await rt.newSession('/w');
+    let said = '';
+    rt.on('event', (_sid, e) => { if (e.type === 'text') said += e.text; });
+    await rt.prompt(s.sessionId, 'question');
+    assert.equal(said, 'chose:proceed_once answers:{"0":"B","1":"it is faster"}');
+    assert.deepEqual(asks[0].questions, [{ question: 'Which one?', header: 'Pick', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }] }, { question: 'And why?', header: 'Question 2', options: [] }]);
+    assert.equal(asks[0].plan, undefined);
+    // an answer without answers (a plain allow): declined – the agent is not told an empty answer
+    for (const r of ['allow', { optionId: 'proceed_once' }] as const) {
+      reply = r;
+      said = '';
+      await rt.prompt(s.sessionId, 'question');
+      assert.equal(said, 'chose:cancel answers:null');
+    }
+    await rt.close();
+    // nobody watches, a review, no one to ask: declined without asking
+    for (const over of [{ unattendedRoot: '/w', askPermission: async () => { throw new Error('must not ask'); } }, { permissions: 'read-only' as const, askPermission: async () => { throw new Error('must not ask'); } }, {}]) {
+      const r2 = runtime(over);
+      await r2.start();
+      const s2 = await r2.newSession('/w');
+      let t = '';
+      r2.on('event', (_sid, e) => { if (e.type === 'text') t += e.text; });
+      await r2.prompt(s2.sessionId, 'question');
+      assert.equal(t, 'chose:cancel answers:null');
+      await r2.close();
+    }
+  });
+
+  it('the questions of a request: Qwen Code\'s, from its meta or its input; anything else is no question', () => {
+    const req = (meta: Record<string, unknown> | undefined, rawInput?: unknown) => ({ toolCall: { sessionUpdate: 'tool_call', title: 'Ask user 1 question', ...(meta ? { _meta: meta } : {}), ...(rawInput ? { rawInput } : {}) } });
+    assert.deepEqual(userQuestions(req({ qwenInteractionKind: 'user_question', qwenQuestions: [{ question: 'Q?', options: [{ label: 'A' }, { label: ' ' }, null, { label: 'B', description: 'b', recommended: true }] }] })),
+      [{ question: 'Q?', header: 'Question 1', options: [{ label: 'A', description: '' }, { label: 'B', description: 'b', recommended: true }] }]);
+    assert.deepEqual(userQuestions(req({ qwenInteractionKind: 'user_question' }, { questions: [{ question: 'From the input?', header: 'In', multiSelect: true }] })),
+      [{ question: 'From the input?', header: 'In', options: [], multiSelect: true }]);
+    assert.equal(userQuestions(req(undefined)), undefined, 'a plain request');
+    assert.equal(userQuestions(req({ qwenInteractionKind: 'other', qwenQuestions: [{ question: 'Q?' }] })), undefined);
+    assert.equal(userQuestions(req({ qwenInteractionKind: 'user_question', qwenQuestions: [] })), undefined, 'no question');
+    assert.equal(userQuestions(req({ qwenInteractionKind: 'user_question' })), undefined, 'none anywhere');
+    assert.equal(userQuestions(req({ qwenInteractionKind: 'user_question', qwenQuestions: [{ question: '' }, { question: 'Q?' }] })), undefined, 'one without its words');
+    assert.equal(userQuestions(req({ qwenInteractionKind: 'user_question', qwenQuestions: [null] })), undefined);
   });
 
   it('a missing agent program is reported by name before anything starts', async () => {

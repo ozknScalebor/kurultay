@@ -42,6 +42,10 @@ export interface ContractExpect {
   mcp: true | string;
   /** switching the session's model reaches the model server (true), or why not yet */
   modelSwitch: true | string;
+  /** what the agent's own requests to the model beside the work look like (suggestions, memory notes): none may be sent */
+  sideRequests?: RegExp;
+  /** the agent asks the person with a tool of its own (true: its questions reach Kurultay and the answers the agent), or why not */
+  questions?: true | string;
   /** hosts the agent tries to reach on its own (all refused by the fence) */
   fenceHosts: string[];
 }
@@ -67,6 +71,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     const userHome = join(base, 'user-home');
     const work = join(base, 'project');
     const mcpLog = join(base, 'mcp.log');
+    const mcpListed = join(base, 'mcp-listed.log');
     const homeBefore = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
     let rt: AgentRuntime;
     let sessionId = '';
@@ -77,7 +82,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     let gitBefore: string[] = [];
     /** the files of the project's .git that are not git's own bookkeeping (the index, objects, logs) */
     const gitFiles = () => filesUnder(join(work, '.git')).map((p) => relative(join(work, '.git'), p).replace(/\\/g, '/')).filter((f) => !/^(index|objects\/|logs\/|ORIG_HEAD|FETCH_HEAD|COMMIT_EDITMSG)/.test(f)).sort();
-    const mcpServers: AcpMcpServerStdio[] = [{ name: 'kurultay', command: process.execPath, args: [MCP_SERVER, mcpLog], env: [{ name: 'MCP_LOG', value: mcpLog }] }];
+    const mcpServers: AcpMcpServerStdio[] = [{ name: 'kurultay', command: process.execPath, args: [MCP_SERVER, mcpLog, mcpListed], env: [{ name: 'MCP_LOG', value: mcpLog }] }];
     const make = (permissions: PermissionPolicy = 'ask-commands', unattended = false): AgentRuntime => new AgentRuntime({
       unattended,
       agent: id, cwd: work, clientVersion: 'contract', installDir, home, baseUrl: gateway.baseUrl, apiKey: localKey,
@@ -303,6 +308,42 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       }
     });
 
+    it('a new agent (each review has its own): once its MCP server has given its tools (and a moment for them to arrive), the first request to the model has them', async () => {
+      const listings = () => (existsSync(mcpListed) ? readFileSync(mcpListed, 'utf8').trim().split('\n').filter(Boolean).length : 0);
+      const n = listings();
+      const fresh = make();
+      fresh.on('event', (_sid, e) => events.push(e));
+      try {
+      await fresh.start();
+      const s = await fresh.newSession(work, mcpServers);
+      const end = Date.now() + 30_000;
+      while (listings() === n && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
+      assert.ok(listings() > n, 'its MCP server was asked for its tools');
+      // as Kurultay does before a review's first message (AgentHost.toolsReady)
+      await new Promise((r) => setTimeout(r, 300));
+      const before = mock.log.length;
+      const start = events.length;
+      assert.equal(await fresh.prompt(s.sessionId, 'MCP_CALL first thing'), 'end_turn');
+      const first = mock.log.slice(before).find((l) => (l.body.tools as unknown[] | undefined)?.length);
+      const names = ((first?.body.tools ?? []) as Array<{ function?: { name?: string } }>).map((t) => t.function?.name ?? '');
+      assert.ok(names.some((x) => /review_comment/.test(x)), `the first request had the tool: ${names.join(', ')} (${events.slice(start).filter((e) => e.type === 'text').map((e) => (e as { text: string }).text).join('').slice(0, 200)})`);
+      } finally {
+        await fresh.close();
+      }
+    });
+
+    it('its own question to the person comes as questions (their words and options), and the answer reaches it', { skip: expect.questions === true ? false : expect.questions ?? 'it has no question tool of its own' }, async () => {
+      const n = asked.length;
+      answers.push({ optionId: 'proceed_once', answers: ['Green'] });
+      const r = await turn('ASK_QUESTION please');
+      assert.equal(r.stop, 'end_turn');
+      const q = asked.slice(n).find((a) => a.questions);
+      assert.ok(q, `asked as questions: ${JSON.stringify(asked.slice(n).map((a) => a.step.title))}`);
+      assert.deepEqual(q.questions!.map((x) => [x.question, x.header, x.options.map((o) => o.label)]), [['Which colour should the button be?', 'Colour', ['Blue', 'Green']]]);
+      assert.match(r.said, /GOT BACK: [\s\S]*Colour[\s\S]*Green/, r.said);
+      assert.doesNotMatch(r.said, /No valid answers|declined/);
+    });
+
     it('after a restart it resumes the session and remembers the earlier messages', async () => {
       await rt.close();
       rt = make();
@@ -314,6 +355,14 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.ok(replay.some((e) => e.type === 'user' && /ping/.test(e.text)), 'the history is replayed');
       const r = await turn('RECALL what I said first');
       assert.match(r.said, /I REMEMBER ping/);
+    });
+
+    it('asks the model nothing beside the work (no suggestions of what to write next, no notes for a memory of its own)', { skip: expect.sideRequests ? false : 'nothing known to look for' }, async () => {
+      // what runs in the background after a turn has had the time of the tests since
+      await new Promise((r) => setTimeout(r, 1500));
+      const side = mock.log.filter((r) => expect.sideRequests!.test(JSON.stringify(r.body.messages ?? '')));
+      assert.equal(mock.log.length > 5, true, 'the work asked the model');
+      assert.deepEqual(side.map((r) => JSON.stringify(r.body.messages).match(expect.sideRequests!)?.[0]), [], `${side.length} requests beside the work`);
     });
 
     it('writes nothing of its own into the project (its .git included) or the user\'s home', () => {

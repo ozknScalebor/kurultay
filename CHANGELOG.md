@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The first message after an install is taken**: while the bundled agents are unpacked (the first start, a few seconds), a message sent was turned away with "OpenCode is not in the package" and stayed in the box. It is taken now – its work waits for the agents.
+- **A question the agent asks with its own tool reaches you as a question**: its words and options in the session, your answer back to the agent – also an answer of your own, and several where it allows them. Before, it came as a permission without its text ("The agent wants to do this: Ask user 1 question") and the agent was told no answer was given. In the terminal the same: each question with its numbered options.
+- **No model requests beside the work**: the agent no longer asks the model after each turn what you might write next (nobody sees those suggestions here), nor writes notes for a memory of its own in the background. In a test run they were 33 requests beside 47 of the work, about 2 MB of prompts – on a local model each kept the model the work waits for busy.
+- **A review's tool is at hand from its first request**: an agent that connects its MCP servers after its session opened sent its first request without Kurultay's review_comment, and a model that answered at once had to write its findings as text. The review waits for the tool now (15 s at most; the agents bundled have it in a moment).
 - Jira: *Refresh*, *Queue all waiting* and *Run all waiting* are on the row of the filters, at its right (under them, still at the right, when the window is narrow) – not in the head.
 
 ## v0.5.32

@@ -84,6 +84,11 @@ describe('bundled agents', () => {
     assert.deepEqual(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).permissions.deny, ['AskUserQuestionTool', 'ask_user_question'], 'nobody watches: no question tool');
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
+    // no requests to the model beside the work: its follow-up suggestions, its auto memory and its "dream" – also
+    // when the person's Agent Core settings turn them on
+    assert.deepEqual([s.ui.enableFollowupSuggestions, s.memory.enableManagedAutoMemory, s.memory.enableManagedAutoDream], [false, false, false]);
+    const on = json(join(AGENTS.qwen.prepare(ctx({ settings: { 'ui.enableFollowupSuggestions': true, 'ui.theme': 'x', 'memory.enableManagedAutoMemory': true, 'memory.enableManagedAutoDream': true, 'memory.enableAutoSkill': true } })).env.QWEN_HOME, 'settings.json'));
+    assert.deepEqual([on.ui.enableFollowupSuggestions, on.ui.theme, on.memory.enableManagedAutoMemory, on.memory.enableManagedAutoDream, on.memory.enableAutoSkill], [false, 'x', false, false, true], 'the other settings of the same groups stay');
   });
 
   it('no agent gets the machine\'s proxy settings, and nothing is written outside the agent folder', () => {

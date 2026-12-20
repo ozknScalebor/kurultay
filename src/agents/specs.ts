@@ -81,6 +81,7 @@ export const WHY = {
   permissions: 'Kurultay decides what the agent asks before it acts (Settings › Agents › Ask before; the Jira work never asks, a review only reads).',
   mcp: 'Kurultay gives the agent its MCP servers: its own and those of Settings › Agents › MCP servers.',
   acp: 'Kurultay runs the agent over ACP, in its own folder: this is part of how it is started.',
+  side: 'Requests to the model beside the work (suggestions of what to write next, notes for its memory): on a local model they keep the model the work waits for busy.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
 
@@ -246,6 +247,7 @@ export const qwen: AgentSpec = {
     ...['proxy', 'tools.webSearch', 'channels', 'serve', 'artifact', 'omni.delivery', 'experimental.liveVoice', 'security.allowedHttpHookUrls'].map((key) => ({ key, why: WHY.offline })),
     ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
+    ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
   ],
   prepare(ctx) {
     const qhome = ensure(join(ctx.home, 'qwen'));
@@ -263,6 +265,11 @@ export const qwen: AgentSpec = {
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
       general: { enableAutoUpdate: false },
+      // no model requests beside the work: after each turn it asked the model what the person might write next (its
+      // follow-up suggestions – nobody sees them here), and in the background it wrote notes for its memory and
+      // tidied them (auto memory, its "dream"); on a local model each one keeps the model the work waits for busy
+      ui: { enableFollowupSuggestions: false },
+      memory: { enableManagedAutoMemory: false, enableManagedAutoDream: false },
     };
     const cfg = merge(userSettings(qwen, ctx.settings), locked);
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));

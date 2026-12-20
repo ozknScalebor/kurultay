@@ -29,6 +29,8 @@ export interface AcpPermissionOption { optionId: string; name: string; kind: 'al
 export interface AcpPermissionRequest { sessionId: string; toolCall: AcpUpdate; options: AcpPermissionOption[] }
 /** The client's answer: one of the offered options, or cancelled (the turn was stopped). */
 export type AcpPermissionOutcome = { outcome: 'selected'; optionId: string } | { outcome: 'cancelled' };
+/** the outcome, with the person's answers when the request was the agent's question (Qwen Code's ask_user_question: answers by question index) */
+export type AcpPermissionReply = AcpPermissionOutcome & { answers?: Record<string, string> };
 
 export interface AcpConfigOption { id: string; name?: string; category?: string; type?: string; currentValue?: unknown; options?: Array<{ value: string; name?: string }> }
 export interface AcpSessionInfo {
@@ -78,7 +80,7 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
   private exited = false;
   private stderrTail = '';
   /** answers a permission request; default: refuse (no UI attached) */
-  onPermission: (req: AcpPermissionRequest) => Promise<AcpPermissionOutcome> = async (req) => {
+  onPermission: (req: AcpPermissionRequest) => Promise<AcpPermissionReply> = async (req) => {
     const reject = req.options.find((o) => o.kind === 'reject_once');
     return reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' };
   };
@@ -165,13 +167,14 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
 
   private async answer(id: number | string, method: string, params: unknown): Promise<void> {
     if (method === 'session/request_permission') {
-      let outcome: AcpPermissionOutcome;
+      let reply: AcpPermissionReply;
       try {
-        outcome = await this.onPermission(params as AcpPermissionRequest);
+        reply = await this.onPermission(params as AcpPermissionRequest);
       } catch {
-        outcome = { outcome: 'cancelled' };
+        reply = { outcome: 'cancelled' };
       }
-      this.write({ jsonrpc: '2.0', id, result: { outcome } });
+      const { answers, ...outcome } = reply;
+      this.write({ jsonrpc: '2.0', id, result: { outcome, ...(answers ? { answers } : {}) } });
       return;
     }
     this.write({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } });

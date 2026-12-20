@@ -5,6 +5,10 @@ agentContract('qwen', {
   // Kurultay turns its tool_search off: MCP tools go to the model directly
   mcp: true,
   modelSwitch: true,
+  // its ask_user_question: a request to allow it, the questions beside it
+  questions: true,
+  // its follow-up suggestions after each turn, its managed auto-memory (notes and their "dream")
+  sideRequests: /\[SUGGESTION MODE|managed memory extraction|managed auto-memory|managed memory entr/i,
   fenceHosts: [],
 });
 

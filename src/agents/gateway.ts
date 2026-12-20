@@ -44,6 +44,10 @@ export interface GatewayKey {
   pinned?: string;
   /** the tools Kurultay's MCP server gives this run (served at /kurultay/tools) */
   tools?: KurultayTool[];
+  /** the agent's MCP server has read them (the agent has them from then on) */
+  listed?: boolean;
+  /** told when they are read */
+  onListed?: Array<() => void>;
 }
 
 export interface GatewayRequestInfo { key: GatewayKey; asked: string; model: string; promptTokens: number; tools: boolean }
@@ -105,6 +109,36 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const k = this.keys.get(key);
     if (k) this.holds.delete(k);
     this.keys.delete(key);
+    // nothing waits for tools of a key that is gone
+    for (const f of k?.onListed?.splice(0) ?? []) f();
+  }
+
+  /**
+   * Resolves when the agent of a run has its Kurultay tools – its MCP server read them – or after `ms` (an agent that
+   * connects its MCP servers in the background after its session opened: Qwen Code; its first request to the model
+   * went without them). True when they were read.
+   */
+  /** the run's tools were read already (or it has none) */
+  wasListed(key: string): boolean {
+    const k = this.keys.get(key);
+    return !k?.tools?.length || k.listed === true;
+  }
+
+  toolsListed(key: string, ms: number): Promise<boolean> {
+    const k = this.keys.get(key);
+    if (!k?.tools?.length) return Promise.resolve(true);
+    if (k.listed) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(t);
+        resolve(k.listed === true);
+      };
+      const t = setTimeout(() => {
+        k.onListed = (k.onListed ?? []).filter((f) => f !== done);
+        resolve(false);
+      }, ms);
+      (k.onListed ??= []).push(done);
+    });
   }
 
   /** A run starts or ends its work: while it works, the model it works on is shown as used by it. */
@@ -309,7 +343,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (!key) { req.resume(); return json(401, { error: { message: 'Unknown key: this endpoint only serves agents started by Kurultay', type: 'invalid_api_key' } }); }
     if (url === '/kurultay/tools' && req.method === 'GET') {
       req.resume();
-      return json(200, { tools: (key.tools ?? []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
+      json(200, { tools: (key.tools ?? []).map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })) });
+      key.listed = true;
+      for (const f of key.onListed?.splice(0) ?? []) f();
+      return;
     }
     if (url === '/kurultay/tools/call' && req.method === 'POST') {
       this.touch(key);

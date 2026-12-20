@@ -98,6 +98,27 @@ describe('a merge request review around its draft', () => {
     await assert.rejects(() => svc.call('reviews.summary', { id, summary: 'later' }), /the summary is already on the merge request/);
   });
 
+  it('an agent that connects its MCP servers after its session opened (Qwen Code): the review waits for its review_comment – its first request to the model has it, and the finding goes through it', async () => {
+    gl.commit('fix/late', { 'src/total.c': CODE.replace('a - b', 'a * b') }, 'Multiply');
+    gl.open({ iid: 2, title: 'Multiply', author: 'ali', branch: 'fix/late' });
+    const first: string[][] = [];
+    script = (step, req) => {
+      if (step === 0) first.push(((req.tools ?? []) as Array<{ function?: { name: string } }>).map((t) => t.function?.name ?? ''));
+      return [call('review_comment', { path: 'src/total.c', line: 2, severity: 'major', comment: 'multiplies' }), call('finish', { summary: 'One thing.' })][step];
+    };
+    process.env.TEST_AGENT_MCP_LATE = '600';
+    try {
+      await svc.call('reviews.start', { id: gl.id(2) });
+      const d = await ended(gl.id(2));
+      assert.equal(d.review!.status, 'draft', d.review!.error);
+      assert.ok(first.length, 'asked');
+      assert.ok(first[0].includes('kurultay_review_comment'), `the first request had the tool: ${first[0].join(', ')}`);
+      assert.deepEqual(d.review!.findings.map((f) => f.body), ['multiplies']);
+    } finally {
+      delete process.env.TEST_AGENT_MCP_LATE;
+    }
+  });
+
   it('a merge request whose head commit never reached the repository: the review says it cannot be read, nothing is posted', async () => {
     gl.ghost(9, 'Lost head', 'ali', 'f'.repeat(40));
     const before = gl.posts().length;

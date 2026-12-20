@@ -43,8 +43,8 @@ import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
 import { laterNotes, notesSection, reviewKey, ReviewNotes } from './review-notes.js';
-import { AgentHost, agentFor, agentInstalled, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
-import { agentsUnpacking, ensureAgents, packHas } from '../agents/pack.js';
+import { AgentHost, agentAvailable, agentFor, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
+import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -299,6 +299,8 @@ export interface DesktopOptions {
   agentPlatform?: NodeJS.Platform;
   /** tests: how long an agent turn may show no sign of work before it is stopped */
   agentStuckMs?: number;
+  /** tests: the package whose agents pack is unpacked (default: the app's own) */
+  agentsPackage?: string;
   /** a session's agent with no turn this long is ended – the next message starts it again on the same conversation (default 15 min) */
   agentIdleMs?: number;
   /** a running step of an agent with no end or word this long is taken for hung (tests; default 30 min) */
@@ -1568,7 +1570,8 @@ export class DesktopService extends EventEmitter {
   /** A bundled agent by its id, one that is in the package. */
   private agentOf(agent: string): AgentId {
     if (!isAgentId(agent)) throw new Error(`no such agent: ${agent} – one of ${AGENT_IDS.join(', ')}`);
-    if (!agentInstalled(agent)) throw new Error(`${AGENTS[agent].title} is not in the package`);
+    // being unpacked (the first start): the work waits for it – the message is not turned away
+    if (!agentAvailable(agent, this.opts.agentsPackage ?? PKG_ROOT)) throw new Error(`${AGENTS[agent].title} is not in the package`);
     return agent;
   }
 
@@ -2402,6 +2405,11 @@ export class DesktopService extends EventEmitter {
   private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
     // the step it asks for comes after its edits: they are first put back in their encoding (a command must not see the file as the edit tool wrote it)
     await live.settled?.();
+    // the agent's own questions (Qwen Code's ask_user_question): asked as the agent's questions, its answers go back
+    if (a.questions?.length) {
+      const answers = await this.agentAsks(s, live, { questions: a.questions });
+      return { optionId: a.options.find((o) => o.kind.startsWith('allow'))?.id ?? 'proceed_once', answers };
+    }
     // the agent's plan: the person starts the changes or keeps planning – nothing allowed before answers it,
     // and keeping on planning is no refusal (the agent did what was asked)
     if (a.plan !== undefined) {
@@ -2795,7 +2803,7 @@ export class DesktopService extends EventEmitter {
    */
   private async agentsReady(): Promise<void> {
     try {
-      await ensureAgents(PKG_ROOT, kurultayHome());
+      await ensureAgents(this.opts.agentsPackage ?? PKG_ROOT, kurultayHome());
       this.agentsError = undefined;
     } catch (e) {
       this.agentsError = `the bundled agents could not be unpacked: ${errorMessage(e)}`;
@@ -2867,9 +2875,10 @@ export class DesktopService extends EventEmitter {
   private agentsList() {
     const use = { session: agentFor(this.agentChoice('session')), jira: agentFor(this.agentChoice('jira')), review: agentFor(this.agentChoice('review')) };
     // being unpacked: an agent of the pack is there in a moment
-    const preparing = agentsUnpacking(PKG_ROOT, kurultayHome());
+    const pkg = this.opts.agentsPackage ?? PKG_ROOT;
+    const preparing = agentsUnpacking(pkg, kurultayHome());
     return {
-      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentInstalled(id) || (preparing && packHas(PKG_ROOT, id)), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
+      agents: AGENT_IDS.map((id) => ({ id, title: AGENTS[id].title, version: specFor(id).version, installed: agentAvailable(id, pkg), uses: (['session', 'jira', 'review'] as const).filter((k) => use[k] === id) })),
       ...(preparing ? { preparing: true } : {}),
     };
   }
@@ -3797,6 +3806,12 @@ export class DesktopService extends EventEmitter {
       host.active(h, true);
       r.signal.throwIfAborted();
       sid = (await h.rt.newSession(r.root, h.mcp)).sessionId;
+      // its review_comment at hand from its first request: an agent that connects its MCP servers in the background
+      // (Qwen Code) sent the first one without it – a model that answered at once had to write its findings as text
+      if (!(await Promise.race([host.toolsReady(h), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]))) {
+        r.onStep?.('the agent did not get Kurultay\'s review tool in time – its findings are taken from its answer');
+      }
+      r.signal.throwIfAborted();
       // the closing word: what the agent wrote after the last step it started
       let word = new ClosingWord();
       const mine = sid;

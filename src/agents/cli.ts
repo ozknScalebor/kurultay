@@ -44,11 +44,22 @@ export function cliAgent(app: App, name?: string): AgentId {
   return agentFor(typeof a?.session === 'string' ? a.session : undefined);
 }
 
-/** the terminal answers an agent's question */
-async function terminalAsk(a: PermissionAsk): Promise<PermissionAnswer> {
-  if (!process.stdin.isTTY) return 'reject';
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
+/** the terminal answers an agent's question (`io`: tests give their own streams) */
+export async function terminalAsk(a: PermissionAsk, io: { input: NodeJS.ReadableStream & { isTTY?: boolean }; output: NodeJS.WritableStream } = { input: process.stdin, output: process.stderr }): Promise<PermissionAnswer> {
+  if (!io.input.isTTY) return 'reject';
+  const rl = createInterface({ input: io.input, output: io.output });
   try {
+    // the agent's own questions: each asked with its options (a number, or an answer of your own)
+    if (a.questions?.length) {
+      const answers: string[] = [];
+      for (const q of a.questions) {
+        const list = q.options.map((o, i) => `  ${i + 1}. ${o.label}${o.description ? ` – ${o.description}` : ''}`).join('\n');
+        const typed = (await rl.question(`\n? ${q.question}\n${list}${list ? '\n' : ''}  > `)).trim();
+        const n = Number(typed);
+        answers.push(Number.isInteger(n) && n >= 1 && n <= q.options.length ? q.options[n - 1].label : typed);
+      }
+      return { optionId: a.options.find((o) => o.kind.startsWith('allow'))?.id ?? 'proceed_once', answers };
+    }
     const answer = (await rl.question(`\n? The agent wants to: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}\n  [y] allow  [a] always  [n] reject > `)).trim().toLowerCase();
     return answer === 'a' ? 'always' : answer === 'y' || answer === 'yes' ? 'allow' : 'reject';
   } finally {
@@ -70,7 +81,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
   const steps = new Set<string>();
   let answer = '';
   try {
-    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? terminalAsk, mcpServers: userMcpServers(app.config.mcp?.servers as never) });
+    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), mcpServers: userMcpServers(app.config.mcp?.servers as never) });
     const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
     note(`${title} · ${app.root}`);
     // the conversation goes on (--continue): the agent's own session of this project, when it can resume it
