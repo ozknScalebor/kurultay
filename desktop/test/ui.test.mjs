@@ -3033,7 +3033,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
     e.scrollTop = e.scrollHeight;
     return e.scrollTop > 0 ? [e.scrollTop, e.scrollHeight - e.clientHeight] : false;
   }, null, { timeout: 10_000 }).then((x) => x.jsonValue()).catch(async () => {
-    const seen = await w.evaluate(() => ({ height: window.innerHeight, lists: document.querySelectorAll('.side .scroll').length, text: document.querySelector('.side .scroll')?.textContent?.slice(0, 200), loads: performance.getEntriesByType('navigation').length }));
+    const seen = await w.evaluate(() => ({ height: window.innerHeight, lists: document.querySelectorAll('.side .scroll').length, text: document.querySelector('.side .scroll')?.textContent?.slice(0, 200), loads: window.performance.getEntriesByType('navigation').length }));
     throw new Error(`the list does not scroll in this window: ${JSON.stringify(seen)}`);
   });
   const [was, room] = scrolled;
