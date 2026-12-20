@@ -1,0 +1,52 @@
+{
+  "id": "M1-quick-startup",
+  "group": "models",
+  "title": "Start-up checks: the quick test of every model",
+  "agent": "opencode",
+  "expect": {
+    "modelsReachable": true,
+    "maxSeconds": 240
+  },
+  "platform": "linux",
+  "started": "2026-12-20T14:37:55.534Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "startup",
+      "seconds": 5.831,
+      "at": "2026-12-20T14:37:55.539Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 770,
+          "tokensPerSec": 160.3,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-20T14:38:01.131Z"
+        },
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 802,
+          "tokensPerSec": 159.1,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-20T14:38:01.365Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 5.832
+}

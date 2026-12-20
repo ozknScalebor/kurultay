@@ -1,0 +1,62 @@
+{
+  "id": "M5-dead-endpoint",
+  "group": "models",
+  "title": "An endpoint that does not answer: the quick test says why in plain words",
+  "agent": "opencode",
+  "expect": {
+    "deadRow": true
+  },
+  "platform": "linux",
+  "started": "2026-12-20T14:38:28.763Z",
+  "turns": [],
+  "models": [
+    {
+      "kind": "quick",
+      "seconds": 7.551,
+      "at": "2026-12-20T14:38:28.763Z",
+      "rows": [
+        {
+          "name": "glm-4.5-air",
+          "key": "glm-4.5-air@zai",
+          "role": "primary",
+          "reachable": true,
+          "ttftMs": 701,
+          "tokensPerSec": 166.7,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-20T14:38:35.409Z"
+        },
+        {
+          "name": "dead-model",
+          "key": "dead-model@dead",
+          "role": "backup",
+          "reachable": false,
+          "error": "Not connected – nothing answers at this address and port – is the server running, is the port right?",
+          "detail": "connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:59999)",
+          "notes": [
+            "unreachable: connection error (dead-model@dead): fetch failed (connect ECONNREFUSED 127.0.0.1:59999)"
+          ]
+        },
+        {
+          "name": "glm-5.3-flash",
+          "key": "glm-5.3-flash@helper",
+          "role": "helper",
+          "reachable": true,
+          "ttftMs": 912,
+          "tokensPerSec": 154.2,
+          "nativeTools": true,
+          "contextWindow": 202752,
+          "notes": [
+            "minimal probe: context 202752 from the model family, no instruction or coding benchmark"
+          ],
+          "at": "2026-12-20T14:38:36.313Z"
+        }
+      ]
+    }
+  ],
+  "events": [],
+  "seconds": 7.552
+}
