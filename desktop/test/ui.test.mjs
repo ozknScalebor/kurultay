@@ -3026,13 +3026,17 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await w.setViewportSize({ width: 1440, height: 480 });
   const listTop = () => side.locator('.scroll').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]);
   // the whole list drawn first (it is drawn again when the merge requests come)
-  await w.waitForFunction(() => {
+  // scrolled to its end and measured in one step; what the panel shows is kept for the message if it does not scroll
+  const scrolled = await w.waitForFunction(() => {
     const e = document.querySelector('.side .scroll');
     if (!e || e.scrollHeight <= e.clientHeight) return false;
     e.scrollTop = e.scrollHeight;
-    return e.scrollTop > 0;
-  }, null, { timeout: 10_000 });
-  const [was, room] = await listTop();
+    return e.scrollTop > 0 ? [e.scrollTop, e.scrollHeight - e.clientHeight] : false;
+  }, null, { timeout: 10_000 }).then((x) => x.jsonValue()).catch(async () => {
+    const seen = await w.evaluate(() => ({ height: window.innerHeight, lists: document.querySelectorAll('.side .scroll').length, text: document.querySelector('.side .scroll')?.textContent?.slice(0, 200), loads: performance.getEntriesByType('navigation').length }));
+    throw new Error(`the list does not scroll in this window: ${JSON.stringify(seen)}`);
+  });
+  const [was, room] = scrolled;
   assert.ok(room > 0 && was > 0, `the list scrolls in this window (${was} of ${room})`);
   await side.locator('a.item').last().click();
   await w.locator('.issuehead h1').waitFor();
