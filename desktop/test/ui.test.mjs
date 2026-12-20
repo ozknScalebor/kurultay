@@ -3910,6 +3910,30 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
   assert.equal(await w.locator('.turns .turn').count(), count, 'no turn of it');
   assert.equal(await w.getByLabel('Message').inputValue(), 'words not sent\n\ntyped after', 'given back once');
   await w.getByLabel('Message').fill('');
+  // the side panel while the agent works: its changes come every few hundred ms – the panel is read again once a
+  // second at most (it was read at each: 4 calls each time, several a second)
+  pendingHeld = new Promise((r) => (letGo = r));
+  await w.getByLabel('Message').fill('HOLD ME A WHILE');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await activity.waitFor({ timeout: 60_000 });
+  const sid = await w.evaluate(() => decodeURIComponent(location.hash.split('/').pop()));
+  const at = await w.evaluate(() => ({ ...window.kurultayCalls }));
+  const t0 = Date.now();
+  for (let i = 0; i < 10; i++) {
+    await w.evaluate(([id, n]) => window.kurultay.call('sessions.send', { id, text: `burst ${n}` }), [sid, i]);
+    await w.waitForTimeout(300);
+  }
+  await w.waitForTimeout(1200);
+  const secs = (Date.now() - t0) / 1000;
+  const now = await w.evaluate(() => ({ ...window.kurultayCalls }));
+  const calls = (m) => (now[m] ?? 0) - (at[m] ?? 0);
+  for (const m of ['jira.list', 'jira.queue']) assert.ok(calls(m) >= 1 && calls(m) <= Math.ceil(secs) + 1, `${m}: ${calls(m)} in ${secs.toFixed(1)} s`);
+  await pending.locator('.bubble', { hasText: 'burst 9' }).waitFor({ timeout: 5000 });
+  await activity.getByRole('button', { name: 'Stop' }).click();
+  letGo();
+  await activity.waitFor({ state: 'detached', timeout: 60_000 });
+  await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]').value.includes('burst 9'), null, { timeout: 30_000 });
+  await w.getByLabel('Message').fill('');
   // an issue's conversation (Manual): the same
   fake.issues.push({ key: 'ABC-13', fields: { summary: 'Slow issue', description: 'Say it slowly.', status: { name: 'To Do' }, updated: '2026-12-18', project: { key: 'ABC' }, comment: { comments: [] } } });
   await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));

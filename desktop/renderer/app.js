@@ -5,7 +5,10 @@ import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMa
 
 const api = window.kurultay;
 
+/** the calls to the core, by method (the UI tests read it: no screen may ask in a loop) */
+const CALLS = (window.kurultayCalls = Object.create(null));
 async function call(method, params = {}) {
+  CALLS[method] = (CALLS[method] ?? 0) + 1;
   const r = await api.call(method, params);
   if (!r.ok) throw new Error(r.error);
   return r.value;
@@ -342,6 +345,29 @@ const debounce = (fn, ms) => {
   return (...a) => {
     clearTimeout(t);
     t = setTimeout(() => fn(...a), ms);
+  };
+};
+
+/**
+ * At most once in `ms`: the first change is shown at once, the ones after it together when the time is up. While an
+ * agent works its steps come every few hundred ms – a wait for quiet (debounce) read the side panel again at each.
+ */
+const throttle = (fn, ms) => {
+  let last = 0;
+  let timer;
+  return () => {
+    if (timer) return;
+    const wait = last + ms - Date.now();
+    if (wait <= 0) {
+      last = Date.now();
+      fn();
+      return;
+    }
+    timer = setTimeout(() => {
+      timer = undefined;
+      last = Date.now();
+      fn();
+    }, wait);
   };
 };
 
@@ -4790,13 +4816,14 @@ function show() {
   screen.focus?.();
 }
 
-const refreshSide = debounce(() => void loadSide(), 250);
+// read again at most once a second (the side panel, the usage bars): a working agent changes them several times a second
+const refreshSide = throttle(() => void loadSide(), 1000);
 // the usage bars change often: only the status is read again
-const refreshStatus = debounce(async () => {
+const refreshStatus = throttle(async () => {
   S.status = await call('status.get').catch(() => S.status);
   renderSide();
   S.screen?.status?.();
-}, 300);
+}, 1000);
 selectMenus();
 api.onChange((c) => {
   if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();

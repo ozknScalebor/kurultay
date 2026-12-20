@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The window asks the core less while an agent works**: the side panel and the usage bars are read again once a second at most (the first change at once). A working agent changes them every few hundred ms, and the panel was read again at each – four calls each time (10 in 4 s in the test, 5 now).
+
 ## v0.5.31
 
 - **A note while an Auto issue works stops its turn between two steps**: the answer the model works on when the note comes is used, and the agent's next request goes to no model – the turn stops there and the note is the next message. Before, the answer in the making was thrown away (with a local model, a whole answer). A step that runs long (a command) is waited for 60 s at most.
