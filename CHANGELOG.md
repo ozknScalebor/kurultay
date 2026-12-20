@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An Auto run stays on its model when a better one frees up**: two works on two models – when the first ends, the second goes on where it was, not on the better model. Its conversation is in that server's cache: moving makes the new one read all of it again (on a local model, seconds at each move). A new work takes the better one. The agent's small requests (titles, on the quickest model) do not move it either – before, one such request could change the model the run kept.
 - A look at the merge requests while Refresh reads them waits for that list: an answer from before it could put the old list back on the screen.
 - **The window asks the core less while an agent works**: the side panel and the usage bars are read again once a second at most (the first change at once). A working agent changes them every few hundred ms, and the panel was read again at each – four calls each time (10 in 4 s in the test, 5 now).
 

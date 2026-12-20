@@ -245,7 +245,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // on (none waits). A model chosen by name is used even when other works use it.
     const used = this.usedBy(key);
     const load = (h: ModelHandle): number => used.get(h.caps.key)?.length ?? 0;
-    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || a.i - b.i).map((x) => x.h);
+    // of two as free, the one the run works on already: it stays there when a better one frees up (the conversation is
+    // in that server's cache – moving makes it read the whole of it again; on a local model, seconds)
+    const mine = asked === 'fast' ? undefined : this.holds.get(key);
+    const own = (h: ModelHandle): number => (h.caps.key === mine ? 0 : 1);
+    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
     const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
     if (!pinned) return ordered;
@@ -423,8 +427,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
-    // a working run holds the model it asks now (and lets go of the one before)
-    if (this.holds.has(key)) this.holds.set(key, h.caps.key);
+    // a working run holds the model it asks now (and lets go of the one before) – not for its small requests (fast)
+    if (this.holds.has(key) && asked !== 'fast') this.holds.set(key, h.caps.key);
     try { await slots.acquire(outer.signal); } catch { return 'done'; }
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);

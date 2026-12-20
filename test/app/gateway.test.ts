@@ -194,4 +194,27 @@ describe('the gateway: models that do not answer', () => {
     assert.equal((await chat(t.g, kt, { model: 'auto', messages: msg, tools: [{ type: 'function', function: { name: 'x', parameters: { type: 'object' } } }] })).model, 'caller@a');
     assert.deepEqual([t.bus.ofType('llm.request').at(-1)!.data?.instead, t.bus.ofType('llm.request').at(-1)!.data?.why], ['plain@a', 'it cannot call tools']);
   });
+
+  it('Auto: a run stays on the model it works on when a better one frees up (its conversation is in that server\'s cache); a new run takes the better one; the small model (fast) is not held to it', async () => {
+    const { g, router } = await setup([good('first'), good('second')]);
+    // the second is the slower one: the small requests go to the first
+    router.get('first@a')!.caps.tokensPerSec = 500;
+    router.get('second@a')!.caps.tokensPerSec = 5;
+    const a = g.issueKey({ purpose: 'jira' });
+    const b = g.issueKey({ purpose: 'review' });
+    g.setActive(a, true);
+    g.setActive(b, true);
+    assert.equal((await chat(g, a, { model: 'auto', messages: msg })).model, 'first@a');
+    assert.equal((await chat(g, b, { model: 'auto', messages: msg })).model, 'second@a', 'the free one');
+    // the first run ends: the better model is free – the second run stays where it is
+    g.setActive(a, false);
+    assert.equal((await chat(g, b, { model: 'auto', messages: msg })).model, 'second@a', 'it stays on its model');
+    // its small requests go where they are quickest, as before – and do not move it off its model
+    assert.equal((await chat(g, b, { model: 'fast', messages: msg })).model, 'first@a', 'the quicker one');
+    assert.equal((await chat(g, b, { model: 'auto', messages: msg })).model, 'second@a');
+    // a new run takes the better one
+    const c = g.issueKey({ purpose: 'session' });
+    g.setActive(c, true);
+    assert.equal((await chat(g, c, { model: 'auto', messages: msg })).model, 'first@a');
+  });
 });
