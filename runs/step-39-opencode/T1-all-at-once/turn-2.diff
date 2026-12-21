@@ -1,0 +1,15 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 77886a8..247d10d 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -25,4 +25,10 @@ public final class Kalem {
+         double brut = urun.birimFiyat() * adet;
+         return brut * (1 - indirimYuzde / 100);
+     }
++
++    /** The discount of the line in lira: the undiscounted amount minus the discounted amount. */
++    public double indirimTutari() {
++        double brut = urun.birimFiyat() * adet;
++        return brut - tutar();
++    }
+ }

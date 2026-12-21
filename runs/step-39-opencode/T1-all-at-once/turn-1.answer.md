@@ -1,0 +1,1 @@
+`toplamAdet()` metodu eklendi (src/siparis/Siparis.java:25); kalemlerin adetlerini toplayıp int döndürüyor. Derleme ve testler geçti.

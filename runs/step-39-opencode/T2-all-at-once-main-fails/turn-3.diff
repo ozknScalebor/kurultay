@@ -1,0 +1,11 @@
+diff --git a/src/siparis/Urun.java b/src/siparis/Urun.java
+index 93ccf0c..8dcb135 100644
+--- a/src/siparis/Urun.java
++++ b/src/siparis/Urun.java
+@@ -14,4 +14,6 @@ public final class Urun {
+     public String ad() { return ad; }
+ 
+     public double birimFiyat() { return birimFiyat; }
++
++    public double kdvliFiyat(int oranYuzde) { return birimFiyat * (1 + oranYuzde / 100.0); }
+ }

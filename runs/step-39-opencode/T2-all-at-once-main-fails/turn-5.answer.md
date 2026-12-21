@@ -1,0 +1,8 @@
+Değişiklik, `Urun` sınıfına belirtilen yüzde oranında indirimli birim fiyat döndüren `indirimliFiyat(int yuzde)` yöntemini ekliyor. Yöntem henüz hiçbir yerden çağrılmıyor; mevcut testler de onu kapsamıyor, yani çağıran taraf açısından uyumluluk riski yok.
+
+Ancak değişikliği olduğu gibi birleştirmek uygun değil: `yuzde / 100` tamsayı bölmesi olduğu için 1–99 arası tüm indirimler sessizce yok sayılıyor ve yöntem tam fiyatı döndürüyor (blocker). Buna ek olarak 0–100 aralığı doğrulanmıyor ve yeni davranışı kanıtlayan hiçbir test eklenmemiş.
+
+Kontrol edemediğim bir şey yok; yöntem tek başına ve çağıranısız olduğu için inceleme sınıfın kendi içinde ve test dosyasında tamamlandı.
+- src/siparis/Urun.java:20 [blocker] `yuzde / 100` iki int arasında tamsayı bölmesi yapar, yani indirim sessizce kaybolur: `indirimliFiyat(25)` 25% yerine tam fiyatı (12.50 → 12.50) döndürür; yalnızca 100'ün katlarında etki eder ve `indirimliFiyat(200)` negatif fiyat verir. Yöntemin tek amacı indirimli fiyat olduğu için sonuç her çağrıda yanlış. Ondalıklı bölmeye geçin.
+- src/siparis/Urun.java:19 [minor] Javadoc 0–100 aralığı vaat ediyor ama kod hiçbir aralık denetimi yapmıyor; `-50` (zam) veya `150` gibi değerler hata vermeden geçiyor (bölme hatası düzeltildikten sonra 150 negatif fiyat üretir). Sınıfın kendisi kurucuda `birimFiyat < 0` için IllegalArgumentException fırlatıyor; aynı geleneği burada da uygulayın.
+- src/siparis/Urun.java:19 [minor] Yeni davranış için test yok: SiparisTest.java hiçbir `indirimliFiyat` çağrısı içermiyor. `esit(9.375, kalem.indirimliFiyat(25), "25% off")` gibi bir satır tamsayı bölmesi hatasını yakalardı; sınırlar (0 ve 100) de kontrol edilmeli.

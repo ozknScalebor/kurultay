@@ -1,0 +1,16 @@
+## Prepare – fetch · work tree · submodules (0:36) [done]
+0:00 GIT repo: /home/runner/work/_temp/run-work/T2-all-at-once-main-fails-mine (remote file:///tmp/k-fake-gitlab-G3mr7k/app.git)
+0:36 GIT branch: kurultay/KUR-82 made
+
+## Project – skills · rules (0:00) [done]
+0:00 INFO work tree: /home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/local/T2-all-at-once-main-fails-mine-e10e7a8b/KUR-82 – on main, no branch yet: it is made at Create merge request (kurultay/KUR-82 unless you name it otherwise); your folder stays as it is
+0:00 INFO project: /home/runner/work/kurultay/kurultay/.scenario-home/projects/T2-all-at-once-main-fails-mine-e10e7a8bac
+
+## Agent (0:36) [done]
+0:00 AGENT you work on it with the agent in the conversation – Create merge request hands it on
+0:35 WAIT still working
+0:36 INFO the work tree let go of kurultay/KUR-82: you can check it out in your folder (an IDE) – a later run of KUR-82 takes it again
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:36 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

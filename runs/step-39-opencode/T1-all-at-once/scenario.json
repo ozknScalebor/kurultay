@@ -1,0 +1,305 @@
+{
+  "id": "T1-all-at-once",
+  "group": "together",
+  "title": "Everything at once: an Auto Jira issue from the server, a Manual one in a work tree of the developer's folder, a conversation in that folder and reviews of two merge requests of the same repository – each its own change, the folder stays the developer's",
+  "agent": "opencode",
+  "expect": {
+    "together": {
+      "models": 2
+    }
+  },
+  "platform": "linux",
+  "started": "2026-12-21T20:29:12.536Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-21T20-29-12-1",
+      "text": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplamını) dönen toplamAdet() metodunu ekle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Siparis.java",
+            "added": 7,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/T1-all-at-once-mine-299b9a6b17/sessions/desktop-2026-12-21T20-29-12-20018b-2026-12-21T20-29-12-1/changes.diff",
+        "tokens": 46774,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 18,
+      "seconds": 48.319
+    },
+    {
+      "n": 2,
+      "id": "KUR-81",
+      "jira": true,
+      "text": "Kalem için indirim tutarı\nSipariş satırında uygulanan indirimin TL karşılığını gösterebilmek istiyoruz.\n\nKalem sınıfına, satırın indirim tutarını (indirimsiz tutar ile indirimli tutar arasındaki fark, TL) dönen indirimTutari() metodunu ekle.",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Kalem.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 20,
+      "seconds": 48.319
+    },
+    {
+      "n": 3,
+      "id": "KUR-82",
+      "jira": true,
+      "text": "Ürünün KDV dahil fiyatı\nÜrün listesinde KDV dahil fiyat gösterilecek.\n\nUrun sınıfına, verilen KDV oranıyla (yüzde, örn. 20) birim fiyatın KDV dahil halini dönen kdvliFiyat(int oranYuzde) metodunu ekle.",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "src/siparis/Urun.java",
+            "added": 0,
+            "removed": 0
+          }
+        ]
+      },
+      "hasAnswer": true,
+      "events": 16,
+      "seconds": 48.319
+    },
+    {
+      "n": 4,
+      "id": "7!1",
+      "review": true,
+      "text": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 48.319
+    },
+    {
+      "n": 5,
+      "id": "7!2",
+      "review": true,
+      "text": "Ürün: indirimli fiyat",
+      "result": {
+        "status": "answered",
+        "files": []
+      },
+      "hasAnswer": true,
+      "events": 12,
+      "seconds": 48.319
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 217,
+      "what": "conversation in the developer's folder: Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplamını) dönen toplamAdet() metodunu ekle."
+    },
+    {
+      "at": 227,
+      "what": "Jira KUR-81 (auto, git): Kalem için indirim tutarı"
+    },
+    {
+      "at": 229,
+      "what": "Jira KUR-82 (manual, local): Ürünün KDV dahil fiyatı"
+    },
+    {
+      "at": 335,
+      "what": "review of !1: Sipariş toplamı: yuvarlama sadeleştirildi"
+    },
+    {
+      "at": 338,
+      "what": "review of !2: Ürün: indirimli fiyat"
+    },
+    {
+      "at": 15442,
+      "what": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplam: the agent asks The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (/home/runner/work/_temp/run-work/T1-all-at-once → Allow"
+    },
+    {
+      "at": 18458,
+      "what": "KUR-82:: the agent asks The agent wants to run: javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest (/home/runner/work/_temp/run-work/T1-all-at-once → Allow"
+    },
+    {
+      "at": 21460,
+      "what": "Siparis sınıfına, siparişteki toplam ürün adedini (kalemlerin adetlerinin toplam: the agent asks The agent wants to run: rm -rf out && git status --short (/home/runner/work/_temp/run-work/T1-all-at-once-mine) → Allow"
+    },
+    {
+      "at": 21470,
+      "what": "KUR-82:: the agent asks The agent wants to run: rm -rf out && ls (/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/local/T1-all-at-once-mine-299b9a6b/KUR-82) → Allow"
+    },
+    {
+      "at": 24478,
+      "what": "KUR-82: Create merge request"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis-1797884952537/java-siparis",
+  "together": {
+    "works": [
+      {
+        "work": "session",
+        "mark": "toplamAdet",
+        "status": "done",
+        "diff": "diff --git a/src/siparis/Siparis.java b/src/siparis/Siparis.java\nindex 6969220..150a978 100644\n--- a/src/siparis/Siparis.java\n+++ b/src/siparis/Siparis.java\n@@ -21,6 +21,13 @@ public final class Siparis {\n         return Collections.unmodifiableList(kalemler);\n     }\n \n+    /** The total number of items in the order: the sum of the quantities of the lines. */\n+    public int toplamAdet() {\n+        int t = 0;\n+        for (Kalem k : kalemler) t += k.adet();\n+        return t;\n+    }\n+\n     /** The total of the order in lira, rounded to two decimals. */\n     public double toplam() {\n         double t = 0;",
+        "models": {
+          "glm-4.5-air": {
+            "answered": 1,
+            "failed": 1
+          },
+          "glm-5.3-flash": {
+            "answered": 6,
+            "failed": 1
+          }
+        }
+      },
+      {
+        "work": "KUR-81",
+        "mode": "auto",
+        "place": "git",
+        "mark": "indirimTutari",
+        "status": "mr",
+        "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+        "branch": "kurultay/KUR-81",
+        "mr": true,
+        "files": [
+          "src/siparis/Kalem.java"
+        ],
+        "diff": "diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java\nindex 77886a8..247d10d 100644\n--- a/src/siparis/Kalem.java\n+++ b/src/siparis/Kalem.java\n@@ -25,4 +25,10 @@ public final class Kalem {\n         double brut = urun.birimFiyat() * adet;\n         return brut * (1 - indirimYuzde / 100);\n     }\n+\n+    /** The discount of the line in lira: the undiscounted amount minus the discounted amount. */\n+    public double indirimTutari() {\n+        double brut = urun.birimFiyat() * adet;\n+        return brut - tutar();\n+    }\n }",
+        "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/_tmp_k-fake-gitlab-JCbkkK_app.issues/KUR-81",
+        "models": {
+          "glm-4.5-air": {
+            "answered": 8,
+            "failed": 1
+          },
+          "glm-5.3-flash": {
+            "answered": 0,
+            "failed": 1
+          }
+        }
+      },
+      {
+        "work": "KUR-82",
+        "mode": "manual",
+        "place": "local",
+        "mark": "kdvliFiyat",
+        "status": "mr",
+        "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+        "branch": "kurultay/KUR-82",
+        "mr": true,
+        "files": [
+          "src/siparis/Urun.java"
+        ],
+        "diff": "diff --git a/src/siparis/Urun.java b/src/siparis/Urun.java\nindex 93ccf0c..dfd1b4e 100644\n--- a/src/siparis/Urun.java\n+++ b/src/siparis/Urun.java\n@@ -14,4 +14,7 @@ public final class Urun {\n     public String ad() { return ad; }\n \n     public double birimFiyat() { return birimFiyat; }\n+\n+    /** Unit price including VAT, given the VAT rate in percent (e.g. 20). */\n+    public double kdvliFiyat(int oranYuzde) { return birimFiyat * (1 + oranYuzde / 100.0); }\n }",
+        "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/local/T1-all-at-once-mine-299b9a6b/KUR-82",
+        "models": {
+          "glm-5.3-flash": {
+            "answered": 5,
+            "failed": 0
+          },
+          "glm-4.5-air": {
+            "answered": 2,
+            "failed": 1
+          }
+        }
+      }
+    ],
+    "mine": {
+      "path": "/home/runner/work/_temp/run-work/T1-all-at-once-mine",
+      "head": true,
+      "branch": "main",
+      "note": true,
+      "changed": [
+        "src/siparis/Siparis.java"
+      ]
+    },
+    "reviews": [
+      {
+        "id": "7!1",
+        "iid": 1,
+        "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+        "own": [
+          "src/siparis/Siparis.java"
+        ],
+        "status": "draft",
+        "findings": [
+          {
+            "path": "src/siparis/Siparis.java",
+            "line": 28,
+            "severity": "blocker",
+            "body": "`Math.round(double)` bir `long` döndürür; `long / 100` tam sayı bölmesi olduğu için kuruşlar atılır ve sonuç tam liraya düşer. Örneğin `new Siparis().ekle(new Urun(\"X\", 12.37), 1).toplam()` 12.37 yerine 12.0 döner. Sınıfın sözleşmesi \"kuruşa yuvarlama\" ve `ozet()` de `%8.2f` ile bu değeri yazdırıyor; yani her kuruşlu toplam müşteriye yanlış gider. Bölenin `double` olması gerekir. Mevcut testler (25.00, 55.00, 0.00) tam liralık olduğundan bu hatayı yakalamıyor; kuruşlu bir toplam da test edilmeli."
+          }
+        ],
+        "summary": "Değişiklik, `toplam()`'daki yuvarlamayı `/ 100.0` yerine `/ 100` yaparak \"sadeleştiriyor\"; ama `Math.round` zaten `long` döndürdüğü için bu, yuvarlamayı tam sayı bölmesine çevirir ve tüm kuruşlar atılır. 12.37 TL gibi herhangi bir kuruşlu toplam 12.0 döner; sınıfın belgelendiği davranış ve `ozet()` çıktısı bozulur. Bu yüzden blocker niteliğinde tek yorum bıraktım. Mevcut testler tam liralık olduğu için hatayı yakalamıyor; kuruşlu bir vaka testini eklemenizi öneririm. Dosyanın geri kalanını, `Kalem` ve `Urun` sınıflarını ve `ozet()` çağrısını da okudum; başka bir sorun göremedim.",
+        "models": {
+          "glm-4.5-air": {
+            "answered": 6,
+            "failed": 0
+          }
+        }
+      },
+      {
+        "id": "7!2",
+        "iid": 2,
+        "title": "Ürün: indirimli fiyat",
+        "own": [
+          "src/siparis/Urun.java"
+        ],
+        "status": "draft",
+        "findings": [
+          {
+            "path": "src/siparis/Urun.java",
+            "line": 20,
+            "severity": "blocker",
+            "body": "`yuzde / 100` tamsayı bölmesi olduğu için 0–99 arasındaki her yüzde için sonuç 0 çıkar: indirim uygulanmaz, `indirimliFiyat(20)` (12.50'lik ürün için) tam fiyatı 12.50 döndürür, 10.00 değil. Yalnızca `yuzde = 100` 0 verir. Böleni ondalıklı yazın. (Aynı tamsayı bölmesi, bu değişiklik kapsamı dışında kalan `Kalem.tutar()` içinde de var — orada da aynı sonuç.)"
+          },
+          {
+            "path": "src/siparis/Urun.java",
+            "line": 19,
+            "severity": "minor",
+            "body": "Metot, javadoc'ta belirtilen 0–100 aralığını kontrol etmiyor: negatif `yuzde` fiyatı büyütüyor, 100'den büyük bir değer negatif fiyat döndürüyor. Aynı alanı doğrulayan `Kalem` kurucusundaki gibi bir aralık kontrolü ekleyin."
+          },
+          {
+            "path": "src/siparis/Urun.java",
+            "line": 18,
+            "severity": "minor",
+            "body": "Yeni davranış için test yok: `SiparisTest`'e `esit(10.00, kalem.indirimliFiyat(20), \"20% discount\")` gibi bir satır, böme hatasını şimdiden yakalardı (mevcut kodda başarısız olur, düzeltmeyle geçer). Uç değerler (0 ve 100) de kapsanmalı."
+          }
+        ],
+        "summary": "Değişiklik, `Urun` sınıfına yüzde indirimli birim fiyat hesaplayan `indirimliFiyat(int yuzde)` metodunu ekliyor; ama şu haliyle sağlam değil. Asıl sorun, satır 20'deki `yuzde / 100` tamsayı bölmesi: 0–99 arasındaki tüm yüzdelerde indirim yok sayılıyor ve metot tam fiyatı döndürüyor (12.50'lik üründe `indirimliFiyat(20)` → 12.50); `yuzde / 100.0` ile düzeltilmeli. İkincil olarak metot 0–100 aralığını doğrulamıyor (negatif yüzde fiyatı büyütüyor) ve yeni davranışı `SiparisTest`'te test eden bir satır yok. Yeni metodun henüz çağıranı yok, dolayısıyla çağıran taraf bozulmuyor; ama aynı böme hatası bu MR kapsamı dışında kalan `Kalem.tutar()` içinde de var — orası bilinçli olarak yorumlanmadı, ayrıca ele alınmalı. Testleri ve derlemeyi burada çalıştıramadığım için yalnızca kod okuyarak doğruladım.",
+        "models": {
+          "glm-5.3-flash": {
+            "answered": 5,
+            "failed": 0
+          },
+          "glm-4.5-air": {
+            "answered": 1,
+            "failed": 0
+          }
+        }
+      }
+    ],
+    "models": {
+      "glm-4.5-air": {
+        "answered": 18,
+        "failed": 3
+      },
+      "glm-5.3-flash": {
+        "answered": 16,
+        "failed": 2
+      }
+    },
+    "posts": 0,
+    "branchesKept": true,
+    "seconds": 48.319
+  },
+  "seconds": 48.581
+}

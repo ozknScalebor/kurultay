@@ -1,0 +1,125 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: file:///tmp/k-fake-gitlab-JCbkkK/app.git
+0:00 GIT branch: kurultay/KUR-81 → main (new)
+
+## Project – skills · rules (0:02) [done]
+0:00 INFO project: /home/runner/work/kurultay/kurultay/.scenario-home/projects/_tmp_k-fake-gitlab-JCbkkK_app
+
+## Agent (0:31) [done]
+0:03 MODEL OpenCode 1.19.6 works on it, on glm-4.5-air (kept for this issue)
+0:07 MODEL works on glm-5.3-flash – not on glm-4.5-air: HTTP 429 (glm-4.5-air@zai): {"error":{"code":"1302","message":"Rate limit reached for requests"}}
+0:18 RUN running `ls -R src test 2>/dev/null; git status --short; git log --oneline -5`
+    src:
+    siparis
+    
+    src/siparis:
+    Kalem.java
+    Siparis.java
+    Urun.java
+    
+    test:
+    siparis
+    
+    test/siparis:
+    SiparisTest.java
+    cdf0969 initial
+    
+0:20 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+0:21 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+0:23 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -6,0 +6,6 @@
+    +
+    +    /** The discount of the line in lira: the undiscounted amount minus the discounted amount. */
+    +    public double indirimTutari() {
+    +        double brut = urun.birimFiyat() * adet;
+    +        return brut - tutar();
+    +    }
+0:25 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest && rm -rf out`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    all tests passed
+    
+0:27 RUN running `git add src/siparis/Kalem.java && git commit -m "feat: add indirimTutari() to Kalem"`
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: empty ident name (for <runner@runnervmee2he.dy0dcyvzke5e5dxxzu5nqqj3qb.cx.internal.cloudapp.net>) not allowed
+    
+0:30 RUN running `git config user.name "Kurultay" && git config user.email "kurultay@local" && git commit -m "feat: add indirimTutari() to Kalem"`
+    [kurultay/KUR-81 8066dc1] feat: add indirimTutari() to Kalem
+     1 file changed, 6 insertions(+)
+    
+0:34 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java) – kept
+0:34 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:34 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/2

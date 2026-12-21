@@ -1,0 +1,161 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 0,
+          "failed": 2
+        },
+        "glm-5.3-flash": {
+          "answered": 7,
+          "failed": 1
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/_tmp_k-fake-gitlab-G3mr7k_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 1,
+          "failed": 5
+        },
+        "glm-5.3-flash": {
+          "answered": 12,
+          "failed": 1
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/local/T2-all-at-once-main-fails-mine-e10e7a8b/KUR-82",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "`Math.round(double)` bir `long` döndürür; `100.0` yerine `100` ile bölmek tamsayı bölmesi yapar ve kuruşlar tamamen atılır. Örneğin 3 adet 12,50 TL'lik kalemde toplam 37,50 yerine 37,0 döner; `ozet()` müşteriye 37,00 TL gösterir. Mevcut testler bunu yakalamaz çünkü beklenen değerlerin hepsi (25,00 / 55,00 / 0,00) tam lira. Javadoc'taki \"rounded to two decimals\" sözü de artık tutmuyor."
+        }
+      ],
+      "summary": "Değişiklik, `toplam()` içindeki yuvarlamayı \"sadeleştiriyor\" ama aslında bozuyor: `Math.round(double)` bir `long` döndürdüğü için `/ 100.0` yerine `/ 100` yazmak tamsayı bölmesine dönüşür ve kuruşlar tamamen atılır — örneğin 37,50 TL'lik sipariş 37,00 döner. `ozet()` de müşteriye bu yanlış toplamı gösterir; mevcut testler yalnızca tam lira değerler kullandığı için bunu yakalamıyor. Tek ve bloklayıcı sorun bu; geri kalan kontroller (çağıranlar, `Kalem`/`Urun` tarafı) temiz. Suggestion olarak yazdığım tek karakterlik düzeltme (`/ 100.0`) yeterli.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 4,
+          "failed": 0
+        },
+        "glm-4.5-air": {
+          "answered": 1,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` iki int arasında tamsayı bölmesi yapar, yani indirim sessizce kaybolur: `indirimliFiyat(25)` 25% yerine tam fiyatı (12.50 → 12.50) döndürür; yalnızca 100'ün katlarında etki eder ve `indirimliFiyat(200)` negatif fiyat verir. Yöntemin tek amacı indirimli fiyat olduğu için sonuç her çağrıda yanlış. Ondalıklı bölmeye geçin."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığı vaat ediyor ama kod hiçbir aralık denetimi yapmıyor; `-50` (zam) veya `150` gibi değerler hata vermeden geçiyor (bölme hatası düzeltildikten sonra 150 negatif fiyat üretir). Sınıfın kendisi kurucuda `birimFiyat < 0` için IllegalArgumentException fırlatıyor; aynı geleneği burada da uygulayın."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Yeni davranış için test yok: SiparisTest.java hiçbir `indirimliFiyat` çağrısı içermiyor. `esit(9.375, kalem.indirimliFiyat(25), \"25% off\")` gibi bir satır tamsayı bölmesi hatasını yakalardı; sınırlar (0 ve 100) de kontrol edilmeli."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına belirtilen yüzde oranında indirimli birim fiyat döndüren `indirimliFiyat(int yuzde)` yöntemini ekliyor. Yöntem henüz hiçbir yerden çağrılmıyor; mevcut testler de onu kapsamıyor, yani çağıran taraf açısından uyumluluk riski yok.\n\nAncak değişikliği olduğu gibi birleştirmek uygun değil: `yuzde / 100` tamsayı bölmesi olduğu için 1–99 arası tüm indirimler sessizce yok sayılıyor ve yöntem tam fiyatı döndürüyor (blocker). Buna ek olarak 0–100 aralığı doğrulanmıyor ve yeni davranışı kanıtlayan hiçbir test eklenmemiş.\n\nKontrol edemediğim bir şey yok; yöntem tek başına ve çağıranısız olduğu için inceleme sınıfın kendi içinde ve test dosyasında tamamlandı.",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 0,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 6,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5-air": {
+      "answered": 2,
+      "failed": 8
+    },
+    "glm-5.3-flash": {
+      "answered": 36,
+      "failed": 2
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 63.208,
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "error",
+    "after": 6
+  }
+}

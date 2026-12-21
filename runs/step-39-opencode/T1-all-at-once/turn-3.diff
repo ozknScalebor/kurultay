@@ -1,0 +1,12 @@
+diff --git a/src/siparis/Urun.java b/src/siparis/Urun.java
+index 93ccf0c..dfd1b4e 100644
+--- a/src/siparis/Urun.java
++++ b/src/siparis/Urun.java
+@@ -14,4 +14,7 @@ public final class Urun {
+     public String ad() { return ad; }
+ 
+     public double birimFiyat() { return birimFiyat; }
++
++    /** Unit price including VAT, given the VAT rate in percent (e.g. 20). */
++    public double kdvliFiyat(int oranYuzde) { return birimFiyat * (1 + oranYuzde / 100.0); }
+ }
