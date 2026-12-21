@@ -1,0 +1,1 @@
+`Siparis` sınıfına `toplamAdet()` metodu eklendi (src/siparis/Siparis.java:25): kalemlerin adetlerinin toplamını `int` olarak döner. Derleme ve mevcut testler geçti.

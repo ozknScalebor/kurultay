@@ -1,0 +1,1 @@
+`toplamAdet()` metodu eklendi (src/siparis/Siparis.java:31) – kalemlerin adetlerinin toplamını döner. Derleme ve testler geçti: `all tests passed`.

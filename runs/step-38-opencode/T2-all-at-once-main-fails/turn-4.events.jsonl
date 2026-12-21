@@ -1,0 +1,12 @@
+{"ts":1797883885774,"type":"llm.request","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","prompt":3015,"window":202752,"via":"gateway","label":"review:7!1","asked":"fast"}}
+{"ts":1797883886132,"type":"llm.request","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","prompt":7440,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797883890034,"type":"llm.response","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","ms":3902,"in":6224,"out":361,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797883890083,"type":"llm.request","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","prompt":8506,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797883891771,"type":"llm.response","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","ms":5997,"in":2540,"out":592,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797883891860,"type":"llm.response","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","ms":1777,"in":7281,"out":113,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797883891874,"type":"llm.request","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","prompt":9190,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797883893186,"type":"llm.response","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","ms":1312,"in":7909,"out":113,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797883893203,"type":"llm.request","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","prompt":9959,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797883901720,"type":"llm.response","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","ms":8517,"in":8636,"out":785,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797883904515,"type":"llm.request","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","prompt":10750,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797883907761,"type":"llm.response","source":"glm-5.3-flash@helper","data":{"purpose":"agent.review","ms":3246,"in":9438,"out":224,"window":202752,"via":"gateway","label":"review:7!1"}}

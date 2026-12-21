@@ -1,0 +1,148 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: file:///tmp/k-fake-gitlab-mjiMcc/app.git
+0:00 GIT branch: kurultay/KUR-81 → main (new)
+
+## Project – skills · rules (0:02) [done]
+0:00 INFO project: /home/runner/work/kurultay/kurultay/.scenario-home/projects/_tmp_k-fake-gitlab-mjiMcc_app
+
+## Agent (0:33) [done]
+0:02 MODEL OpenCode 1.19.6 works on it, on glm-4.7 (kept for this issue)
+0:09 RUN running `ls -R src test`
+    src:
+    siparis
+    
+    src/siparis:
+    Kalem.java
+    Siparis.java
+    Urun.java
+    
+    test:
+    siparis
+    
+    test/siparis:
+    SiparisTest.java
+    
+0:09 RUN running `git status && git log --oneline -5`
+    On branch kurultay/KUR-81
+    Your branch is up to date with 'origin/main'.
+    
+    nothing to commit, working tree clean
+    6126812 initial
+    
+0:14 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+0:15 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+0:20 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -6,0 +6,5 @@
+    +
+    +    /** The amount saved by the line's discount (undiscounted minus discounted amount), in lira. */
+    +    public double indirimTutari() {
+    +        return urun.birimFiyat() * adet * indirimYuzde / 100;
+    +    }
+0:23 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -2,0 +2,3 @@
+    +        esit(2.50, new Kalem(kalem, 2, 10).indirimTutari(), "line discount amount");
+    +        esit(0.00, new Kalem(defter, 1, 0).indirimTutari(), "line with no discount");
+    +        esit(75.00, new Kalem(defter, 5, 50).indirimTutari(), "half off five notebooks");
+0:24 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   line discount amount
+    ok   line with no discount
+    ok   half off five notebooks
+    all tests passed
+    
+0:27 RUN running `rm -rf out && git add src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "feat: add Kalem.indirimTutari for line discount amount in lira"`
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: empty ident name (for <runner@runnervmee2he.be4t5c4wfqgefddii1kkopyapd.cx.internal.cloudapp.net>) not allowed
+    
+0:30 RUN running `git config user.name "Kurultay" && git config user.email "kurultay@example.com" && git commit -m "feat: add Kalem.indirimTutari for line discount amount in lira"`
+    [kurultay/KUR-81 c2361f1] feat: add Kalem.indirimTutari for line discount amount in lira
+     2 files changed, 8 insertions(+)
+    
+0:31 RUN running `git status && git log --oneline -3`
+    On branch kurultay/KUR-81
+    Your branch is ahead of 'origin/main' by 1 commit.
+      (use "git push" to publish your local commits)
+    
+    nothing to commit, working tree clean
+    c2361f1 feat: add Kalem.indirimTutari for line discount amount in lira
+    6126812 initial
+    
+0:35 INFO the agent committed 1 time on the branch (src/siparis/Kalem.java, test/siparis/SiparisTest.java) – kept
+0:35 INFO nothing left uncommitted – the agent committed its work itself
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+0:35 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

@@ -1,0 +1,130 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.7": {
+          "answered": 7,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/_tmp_k-fake-gitlab-mjiMcc_app.issues/KUR-81",
+      "models": {
+        "glm-4.7": {
+          "answered": 10,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/local/T1-all-at-once-mine-299b9a6b/KUR-82",
+      "models": {
+        "glm-4.7": {
+          "answered": 7,
+          "failed": 1
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T1-all-at-once-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(double) long döndürür; bölen 100.0'den 100'e çekildiği için artık tamsayı bölmesi yapılır ve kuruş kısmı atılır. Dönüş tipi double olsa bile sonuç tam lira olur: toplam 12,99 TL iken metod 12.0 döner (Math.round(1299)/100 = 12). Yani \"rounded to kuruş\" davranışı bozuldu; ozet()'te müşteriye gösterilen toplam da aynı hatalı değeri basıyor. Mevcut testler (25.00, 55.00, 0.00) yalnızca kuruşsuz toplamları kontrol ettiği için bu hatayı yakalamıyor. Böleni 100.0 yaparak kuruş hanesini koru; bozulan durumu gösteren kuruşlu bir test eklemek iyi olur."
+        }
+      ],
+      "summary": "Değişiklik, `toplam()` içindeki yuvarlama ifadesini `/ 100.0` yerine `/ 100` yazacak şekilde sadeleştiriyor; tek satırlık bir düzenleme. Ne yazık ki bu sadeleştirme davranışı değiştiriyor: `Math.round(double)` `long` döndürdüğü için `/ 100` artık tamsayı bölmesi ve kuruş kısmı atılıyor — 12,99 TL'lik sipariş 12.0 dönüyor. Mevcut testler yalnızca tam lira toplamlarını kontrol ettiği için bunu görmüyor; tek bulgu bu (blocker). Dosyanın geri kalanını (`Kalem.tutar()`, `ozet()` ve `SiparisTest`) okuyarak çağıranların etkisini kontrol ettim; başka bir sorun görünmüyor, ancak testin kuruşlu bir toplam senaryosuyla çalıştırılmadığını (derleme/koşuma erişimim olmadığı için) buradan doğrulayamıyorum.",
+      "models": {
+        "glm-4.7": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` iki `int` arasında tamsayı bölmesi yapar: 1–99 aralığındaki her indirimde sonuç 0 çıkar ve metot indirim uygulmamış tam fiyatı döndürür (örn. `yuzde=50` için `birimFiyat * (1 - 0)`). En temel kullanım senaryosu yanlış sonuç üretiyor. Bölmeyi kayan noktalı yapın."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığını belirtiyor ama metot bunu doğrulamıyor: `indirimliFiyat(-20)` fiyatı %20 artırır, `indirimliFiyat(150)` negatif fiyat döndürür. Kurucu zaten negatif fiyatı `IllegalArgumentException` ile reddettiği için aynı savunma burada da tutarlı olur."
+        }
+      ],
+      "summary": "Değişiklik `Urun` sınıfına yüzdeye dayalı indirimli fiyat döndüren bir metot ekliyor; `Kalem.java` gibi mevcut çağıran yerleri etkilemiyor, bu kısmı doğruladım. Ancak **blocker** düzeyinde bir hata var: 20. satırdaki `yuzde / 100` tamsayı bölmesi nedeniyle %1–99 arasındaki tüm indirimler yok sayılıyor ve metot indirim yapılmamış tam fiyatı döndürüyor — yani metodun tek amacı şu an çalışmıyor. İkinci olarak, 0–100 aralığı sınırı dokümanda var ama kodda doğrulama yok (negatif yüzde fiyatı artırıyor). Yeni davranış için test de eklenmemiş; mevcut testler olmadığından bu senaryoların kapsandığı bir yer yok. İki bulgu da kısa ve kesin düzeltmelerle çözülebilir.",
+      "models": {
+        "glm-4.7": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.7": {
+      "answered": 34,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 39.336
+}

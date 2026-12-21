@@ -1,0 +1,28 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 77886a8..c64fac1 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -25,4 +25,9 @@ public final class Kalem {
+         double brut = urun.birimFiyat() * adet;
+         return brut * (1 - indirimYuzde / 100);
+     }
++
++    /** The amount saved by the line's discount (undiscounted minus discounted amount), in lira. */
++    public double indirimTutari() {
++        return urun.birimFiyat() * adet * indirimYuzde / 100;
++    }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d144516..a29bb58 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,9 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(2.50, new Kalem(kalem, 2, 10).indirimTutari(), "line discount amount");
++        esit(0.00, new Kalem(defter, 1, 0).indirimTutari(), "line with no discount");
++        esit(75.00, new Kalem(defter, 5, 50).indirimTutari(), "half off five notebooks");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);
