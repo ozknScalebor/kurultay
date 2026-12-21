@@ -1,0 +1,12 @@
+{"ts":1797885634224,"type":"llm.request","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","prompt":25410,"window":202752,"via":"gateway","label":"review:7!2","asked":"auto"}}
+{"ts":1797885634777,"type":"llm.error","source":"glm-5.3-flash@zai-2","message":"HTTP 429 (glm-5.3-flash@zai-2): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}","data":{"kind":"rate_limit","purpose":"agent.review","via":"gateway","label":"review:7!2"}}
+{"ts":1797885634777,"type":"llm.request","source":"glm-4.5@zai-3","data":{"purpose":"agent.review","prompt":25410,"window":202752,"via":"gateway","label":"review:7!2","asked":"auto","instead":"glm-5.3-flash@zai-2","why":"HTTP 429 (glm-5.3-flash@zai-2): {\"error\":{\"code\":\"1302\",\"message\":\"Rate limit reached for requests\"}}"}}
+{"ts":1797885642914,"type":"llm.response","source":"glm-4.5@zai-3","data":{"purpose":"agent.review","ms":8137,"in":20963,"out":809,"window":202752,"via":"gateway","label":"review:7!2"}}
+{"ts":1797885643019,"type":"llm.request","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","prompt":27192,"window":202752,"via":"gateway","label":"review:7!2","asked":"auto"}}
+{"ts":1797885645143,"type":"llm.response","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","ms":2124,"in":22557,"out":166,"window":202752,"via":"gateway","label":"review:7!2"}}
+{"ts":1797885645188,"type":"llm.request","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","prompt":28213,"window":202752,"via":"gateway","label":"review:7!2","asked":"auto"}}
+{"ts":1797885671556,"type":"llm.response","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","ms":26368,"in":23552,"out":2773,"window":202752,"via":"gateway","label":"review:7!2"}}
+{"ts":1797885671590,"type":"llm.request","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","prompt":31307,"window":202752,"via":"gateway","label":"review:7!2","asked":"auto"}}
+{"ts":1797885676564,"type":"llm.response","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","ms":4974,"in":26377,"out":565,"window":202752,"via":"gateway","label":"review:7!2"}}
+{"ts":1797885676621,"type":"llm.request","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","prompt":31919,"window":202752,"via":"gateway","label":"review:7!2","asked":"auto"}}
+{"ts":1797885682073,"type":"llm.response","source":"glm-5.3-flash@zai-2","data":{"purpose":"agent.review","ms":5452,"in":26972,"out":437,"window":202752,"via":"gateway","label":"review:7!2"}}

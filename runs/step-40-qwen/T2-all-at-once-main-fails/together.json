@@ -1,0 +1,171 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/_tmp_k-fake-gitlab-gqhLnZ_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 2,
+          "failed": 6
+        },
+        "glm-5.3-flash": {
+          "answered": 12,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/local/T2-all-at-once-main-fails-mine-e10e7a8b/KUR-82",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        },
+        "glm-4.5": {
+          "answered": 4,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java",
+      "test/siparis/SiparisTest.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(double) long döndürür; bölen artık tam sayı 100 olduğu için işlem long/int tam sayı bölmesi olur ve kuruş kısmı sıfırlanır. Örneğin toplam 12,49 TL iken t*100 ≈ 1249 → 1249/100 = 12 → metod 12.0 döndürür. Metodun dönüş tipi double olduğu için derleyici sessizce long→double genişletir, hata sinyali yok; ozet() müşteriye yanlış toplam basar. Eski / 100.0 böleni tam da bunun için gerekiyordu."
+        }
+      ],
+      "summary": "**Kapanış**\n\nDeğişiklik, `toplam()` içindeki `/ 100.0` bölenini `/ 100` yaparak yuvarlamayı \"sadeleştiriyor\" — ama bu sadeleştirme sonucu bozuyor: `Math.round(double)` bir `long` döndürdüğü için `long / int` tam sayı bölmesi olur ve toplamın kuruş kısmı tamamen sıfırlanır (12,49 TL → 12,0). Dönüş tipi `double` olduğu için kod sessizce derlenir ve `ozet()` müşteriye yanlış toplam gösterir.\n\nBunu blocker olarak kaydettim (src/siparis/Siparis.java satır 28); düzeltme tek kelime: bölene `.0` geri eklenmeli.\n\nÇağıranları kontrol ettim: `toplam()`'ı yalnızca aynı sınıftaki `ozet()` ve testler çağırıyor; başka bir etkilenen yer yok. Mevcut testlerin hepsi tam liralık toplamlar (25,00 / 55,00 / 0,00) kullandığı için ikisi de bölenle aynı sonucu verir ve test paketi bu hatayı yakalamaz — kuruşlu bir toplam (örn. 12,49) case'i yok. Projeyi burada derleyip çalıştırmadım (yorum sadece okur); ancak davranış, Java'nın sayısal yükseltme kurallarından doğrudan kaynaklanıyor.",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 1,
+          "failed": 0
+        },
+        "glm-5.3-flash": {
+          "answered": 3,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "Tamsayı bölmesi: `yuzde / 100` ifadesinde iki taraf da int olduğu için sonuç sıfıra yuvarlanır. `yuzde` 1–99 aralığındayken metot liste fiyatının aynısını döndürür; indirim yalnızca `yuzde == 100`'de etkin olur. Örneğin `indirimliFiyat(50)` yarı fiyat değil tam fiyat verir. Böleni ondalık yazın."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığını söylüyor ama bu aralığın dışındaki girdi sessizce anlamsız sonuç veriyor: `indirimliFiyat(-5)` liste fiyatının üstünde, `indirimliFiyat(150)` negatif bir fiyat döndürüyor. Urun kurucusu ve Kalem kurucusu aralık dışı girdiye IllegalArgumentException atıyor; aynı kontrolü buraya da ekleyin."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 18,
+          "severity": "minor",
+          "body": "Yeni public metot için hiç test yok: SiparisTest yalnızca indirimsiz `toplam()` senaryolarını kapsıyor. `new Urun(\"Kalem\", 12.50).indirimliFiyat(20)` → 10.00 gibi bir satır, bu değişiklikteki bölme hatasını testte yakalardı."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzdelik indirimli birim fiyatı hesaplayan `indirimliFiyat(int yuzde)` metodunu ekliyor; 5 satırlık, yeni bir public API (projede çağıranı yok). Değişikliği sağlam bulmadım: `yuzde / 100` tamsayı bölmesi yüzünden indirim yüzde 1–99 aralığının tamamında hiç uygulanmıyor, yani metodun tek amacı çalışmıyor (blocker). Bunun dışında 0–100 aralık kontrolü eksik ve yeni davranışa test yok (iki minor). Aynı `x / 100` deseninin bu MR'ın dokunmadığı `Kalem.tutar()` içinde de durduğunu gördüm; kapsam dışı olduğu için satır yorumu yazmadım ama gözden geçirilmeye değer. Kodu yalnızca okuyorum, derleyip çalıştırmadım; kullanılan olanaklar düz Java olduğundan sürüm uyumuna dair bir endişem yok.",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 0,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 0,
+          "failed": 1
+        },
+        "glm-4.5": {
+          "answered": 4,
+          "failed": 1
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5": {
+      "answered": 13,
+      "failed": 1
+    },
+    "glm-4.5-air": {
+      "answered": 3,
+      "failed": 7
+    },
+    "glm-5.3-flash": {
+      "answered": 20,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 99.251,
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "error",
+    "after": 6
+  }
+}

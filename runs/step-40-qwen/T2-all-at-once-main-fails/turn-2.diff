@@ -1,0 +1,33 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 77886a8..27e8000 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,12 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
++    }
++
++    /** The amount the line's discount saves: undiscounted amount minus tutar(), in lira. */
++    public double indirimTutari() {
++        double brut = urun.birimFiyat() * adet;
++        return brut - tutar();
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d144516..50b1f44 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,10 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(40.00, new Kalem(kalem, 4, 20).tutar(), "pen line amount after 20% discount");
++        esit(52.00, new Siparis().ekle(kalem, 2).ekle(defter, 1, 10).toplam(), "order total with a discounted line");
++        esit(10.00, new Kalem(kalem, 4, 20).indirimTutari(), "pen line discount amount");
++        esit(0.00, new Kalem(defter, 2, 0).indirimTutari(), "no discount means zero discount amount");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

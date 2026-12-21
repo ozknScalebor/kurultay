@@ -1,0 +1,32 @@
+diff --git a/src/siparis/Siparis.java b/src/siparis/Siparis.java
+index 6969220..a9793ef 100644
+--- a/src/siparis/Siparis.java
++++ b/src/siparis/Siparis.java
+@@ -21,6 +21,13 @@ public final class Siparis {
+         return Collections.unmodifiableList(kalemler);
+     }
+ 
++    /** The total number of items in the order: the sum of the line quantities. */
++    public int toplamAdet() {
++        int t = 0;
++        for (Kalem k : kalemler) t += k.adet();
++        return t;
++    }
++
+     /** The total of the order in lira, rounded to two decimals. */
+     public double toplam() {
+         double t = 0;
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d144516..d3bae82 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -18,6 +18,9 @@ public final class SiparisTest {
+         Urun defter = new Urun("Defter", 30.00);
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
++        esit(0, new Siparis().toplamAdet(), "item count of an empty order");
++        esit(2, new Siparis().ekle(kalem, 2).toplamAdet(), "item count of a single line");
++        esit(5, new Siparis().ekle(kalem, 2).ekle(defter, 3).toplamAdet(), "item count of two lines");
+         esit(0.00, new Siparis().toplam(), "an empty order");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");

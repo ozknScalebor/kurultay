@@ -1,0 +1,31 @@
+diff --git a/src/siparis/Siparis.java b/src/siparis/Siparis.java
+index 6969220..1938865 100644
+--- a/src/siparis/Siparis.java
++++ b/src/siparis/Siparis.java
+@@ -28,6 +28,13 @@ public final class Siparis {
+         return Math.round(t * 100) / 100.0;
+     }
+ 
++    /** The total number of items in the order: the sum of the quantities of the lines. */
++    public int toplamAdet() {
++        int t = 0;
++        for (Kalem k : kalemler) t += k.adet();
++        return t;
++    }
++
+     /** The order summary as shown to the customer. */
+     public String ozet() {
+         StringBuilder sb = new StringBuilder();
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d144516..d5d20cc 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,8 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(0, new Siparis().toplamAdet(), "quantity of an empty order");
++        esit(5, new Siparis().ekle(kalem, 2).ekle(defter, 3).toplamAdet(), "sum of line quantities");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

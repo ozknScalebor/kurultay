@@ -1,0 +1,8 @@
+**Kapanış**
+
+Değişiklik, `toplam()` içindeki `/ 100.0` bölenini `/ 100` yaparak yuvarlamayı "sadeleştiriyor" — ama bu sadeleştirme sonucu bozuyor: `Math.round(double)` bir `long` döndürdüğü için `long / int` tam sayı bölmesi olur ve toplamın kuruş kısmı tamamen sıfırlanır (12,49 TL → 12,0). Dönüş tipi `double` olduğu için kod sessizce derlenir ve `ozet()` müşteriye yanlış toplam gösterir.
+
+Bunu blocker olarak kaydettim (src/siparis/Siparis.java satır 28); düzeltme tek kelime: bölene `.0` geri eklenmeli.
+
+Çağıranları kontrol ettim: `toplam()`'ı yalnızca aynı sınıftaki `ozet()` ve testler çağırıyor; başka bir etkilenen yer yok. Mevcut testlerin hepsi tam liralık toplamlar (25,00 / 55,00 / 0,00) kullandığı için ikisi de bölenle aynı sonucu verir ve test paketi bu hatayı yakalamaz — kuruşlu bir toplam (örn. 12,49) case'i yok. Projeyi burada derleyip çalıştırmadım (yorum sadece okur); ancak davranış, Java'nın sayısal yükseltme kurallarından doğrudan kaynaklanıyor.
+- src/siparis/Siparis.java:28 [blocker] Math.round(double) long döndürür; bölen artık tam sayı 100 olduğu için işlem long/int tam sayı bölmesi olur ve kuruş kısmı sıfırlanır. Örneğin toplam 12,49 TL iken t*100 ≈ 1249 → 1249/100 = 12 → metod 12.0 döndürür. Metodun dönüş tipi double olduğu için derleyici sessizce long→double genişletir, hata sinyali yok; ozet() müşteriye yanlış toplam basar. Eski / 100.0 böleni tam da bunun için gerekiyordu.
