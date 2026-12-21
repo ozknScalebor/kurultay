@@ -3023,6 +3023,24 @@ test('review: the open merge requests in their groups, what was said on one, a r
   // choosing a merge request far down the list does not move the list back to its top
   // low enough for the list to scroll, high enough for a whole row to show in it (a focused row half out of
   // sight is brought into view by the browser – a move that is not the list losing its place)
+  // what the panel showed, frame by frame from the resize on (window height, the list's place and room, its rows and
+  // first line, the panel, a list drawn anew): said if the list does not scroll or loses its place
+  await w.evaluate(() => {
+    const rec = (window.__sideRec = []);
+    const t0 = window.performance.now();
+    let last = '';
+    let list;
+    const look = () => {
+      const e = document.querySelector('.side .scroll');
+      const now = JSON.stringify([window.innerHeight, e?.scrollTop ?? -1, e ? e.scrollHeight - e.clientHeight : -1, e?.querySelectorAll('a.item').length ?? -1, e?.firstElementChild?.textContent?.slice(0, 60), document.querySelector('.side')?.dataset.place, e === list ? '' : 'drawn anew']);
+      list = e;
+      if (now !== last && rec.length < 200) rec.push(`${Math.round(window.performance.now() - t0)} ms ${now}`);
+      last = now;
+      if (!window.__sideRecDone) window.requestAnimationFrame(look);
+    };
+    look();
+  });
+  const sideRec = () => w.evaluate(() => window.__sideRec.join(' · ')).catch((e) => `not read: ${e.message}`);
   await w.setViewportSize({ width: 1440, height: 480 });
   const listTop = () => side.locator('.scroll').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]);
   // the whole list drawn first (it is drawn again when the merge requests come)
@@ -3034,16 +3052,17 @@ test('review: the open merge requests in their groups, what was said on one, a r
     return e.scrollTop > 0 ? [e.scrollTop, e.scrollHeight - e.clientHeight] : false;
   }, null, { timeout: 10_000 }).then((x) => x.jsonValue()).catch(async () => {
     const seen = await w.evaluate(() => ({ height: window.innerHeight, lists: document.querySelectorAll('.side .scroll').length, text: document.querySelector('.side .scroll')?.textContent?.slice(0, 200), loads: window.performance.getEntriesByType('navigation').length }));
-    throw new Error(`the list does not scroll in this window: ${JSON.stringify(seen)}`);
+    throw new Error(`the list does not scroll in this window: ${JSON.stringify(seen)} – ${await sideRec()}`);
   });
   const [was, room] = scrolled;
-  assert.ok(room > 0 && was > 0, `the list scrolls in this window (${was} of ${room})`);
+  if (!(room > 0 && was > 0)) assert.fail(`the list scrolls in this window (${was} of ${room}) – ${await sideRec()}`);
   await side.locator('a.item').last().click();
   await w.locator('.issuehead h1').waitFor();
   await side.locator('a.item.on').waitFor();
   // as far down as before (or as far as the list now goes)
   const [nowTop, nowRoom] = await listTop();
-  assert.ok(nowTop > 0 && nowTop === Math.min(was, nowRoom), `the list kept its place (${nowTop} of ${nowRoom}, was ${was})`);
+  if (!(nowTop > 0 && nowTop === Math.min(was, nowRoom))) assert.fail(`the list kept its place (${nowTop} of ${nowRoom}, was ${was}) – ${await sideRec()}`);
+  await w.evaluate(() => (window.__sideRecDone = true));
   await w.setViewportSize({ width: 1440, height: 900 });
   await go('#/review');
 
