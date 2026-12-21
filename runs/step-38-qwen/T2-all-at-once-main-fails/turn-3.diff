@@ -1,0 +1,28 @@
+diff --git a/src/siparis/Urun.java b/src/siparis/Urun.java
+index 93ccf0c..160a6c2 100644
+--- a/src/siparis/Urun.java
++++ b/src/siparis/Urun.java
+@@ -14,4 +14,10 @@ public final class Urun {
+     public String ad() { return ad; }
+ 
+     public double birimFiyat() { return birimFiyat; }
++
++    /** The unit price with the VAT of the given rate added, in lira. */
++    public double kdvliFiyat(int oranYuzde) {
++        if (oranYuzde < 0) throw new IllegalArgumentException("vat rate cannot be negative");
++        return birimFiyat * (1 + oranYuzde / 100.0);
++    }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d144516..01327de 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -19,6 +19,8 @@ public final class SiparisTest {
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(15.00, kalem.kdvliFiyat(20), "vat included price");
++        esit(12.50, kalem.kdvliFiyat(0), "price with no vat");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

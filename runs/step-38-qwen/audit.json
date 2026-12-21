@@ -1,0 +1,384 @@
+{
+  "summary": "2 scenarios: 1 pass, 1 warn, 0 fail",
+  "results": [
+    {
+      "id": "T1-all-at-once",
+      "title": "Everything at once: an Auto Jira issue from the server, a Manual one in a work tree of the developer's folder, a conversation in that folder and reviews of two merge requests of the same repository – each its own change, the folder stays the developer's",
+      "agent": "qwen",
+      "platform": "linux",
+      "seconds": 78.633,
+      "verdict": "warn",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session its own change",
+          "detail": "/toplamAdet/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 merge request",
+          "detail": "kurultay/KUR-81: src/siparis/Kalem.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 its own change",
+          "detail": "/indirimTutari/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 merge request",
+          "detail": "kurultay/KUR-82: src/siparis/Urun.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 its own change",
+          "detail": "/kdvliFiyat/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's folder",
+          "detail": "on main, its commit as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's own note",
+          "detail": "kept as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1",
+          "detail": "draft · 1 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2",
+          "detail": "draft · 3 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing published",
+          "detail": "the reviews are drafts"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "reviewed branches",
+          "detail": "as they were"
+        },
+        {
+          "turn": 0,
+          "level": "warn",
+          "check": "models",
+          "detail": "1 model(s) answered: glm-4.5-air 27 ok, 0 failed"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Siparis.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 78.363
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 78.363
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Urun.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 78.363
+        },
+        {
+          "n": 4,
+          "status": "answered",
+          "files": [],
+          "seconds": 78.363
+        },
+        {
+          "n": 5,
+          "status": "answered",
+          "files": [],
+          "seconds": 78.363
+        }
+      ]
+    },
+    {
+      "id": "T2-all-at-once-main-fails",
+      "title": "Everything at once while the main model fails (503) after a few of its requests: every work goes on with the other models to its end",
+      "agent": "qwen",
+      "platform": "linux",
+      "seconds": 138.697,
+      "verdict": "pass",
+      "findings": [
+        {
+          "turn": 2,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "2 error(s); models asked: glm-4.5-air@zai, glm-5.3-flash@helper"
+        },
+        {
+          "turn": 3,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "3 error(s); models asked: glm-4.5-air@zai, glm-5.3-flash@helper"
+        },
+        {
+          "turn": 4,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "1 error(s); models asked: glm-4.5-air@zai, glm-5.3-flash@helper"
+        },
+        {
+          "turn": 5,
+          "level": "ok",
+          "check": "model errors",
+          "detail": "2 error(s); models asked: glm-4.5-air@zai, glm-5.3-flash@helper"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session ended",
+          "detail": "done"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session its own change",
+          "detail": "/toplamAdet/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "session only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 merge request",
+          "detail": "kurultay/KUR-81: src/siparis/Kalem.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 its own change",
+          "detail": "/indirimTutari/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-81 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 ended",
+          "detail": "mr – http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 merge request",
+          "detail": "kurultay/KUR-82: src/siparis/Urun.java, test/siparis/SiparisTest.java"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 its own change",
+          "detail": "/kdvliFiyat/ in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "KUR-82 only its own",
+          "detail": "nothing of another work in its change"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's folder",
+          "detail": "on main, its commit as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "the developer's own note",
+          "detail": "kept as it was"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1",
+          "detail": "draft · 1 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !1 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2",
+          "detail": "draft · 3 finding(s)"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "review !2 on its own change",
+          "detail": "every finding on a file of its merge request"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing published",
+          "detail": "the reviews are drafts"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "reviewed branches",
+          "detail": "as they were"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "models",
+          "detail": "2 model(s) answered: glm-4.5-air 3 ok, 8 failed · glm-5.3-flash 24 ok, 0 failed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "fault reached",
+          "detail": "glm-4.5-air failed 8 request(s) (error) – the works went on"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "failover",
+          "detail": "the work went on with another model"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "src/siparis/Siparis.java"
+          ],
+          "model": "glm-5.3-flash",
+          "seconds": 138.43
+        },
+        {
+          "n": 2,
+          "status": "done",
+          "files": [
+            "src/siparis/Kalem.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 138.43
+        },
+        {
+          "n": 3,
+          "status": "done",
+          "files": [
+            "src/siparis/Urun.java",
+            "test/siparis/SiparisTest.java"
+          ],
+          "seconds": 138.43
+        },
+        {
+          "n": 4,
+          "status": "answered",
+          "files": [],
+          "seconds": 138.43
+        },
+        {
+          "n": 5,
+          "status": "answered",
+          "files": [],
+          "seconds": 138.43
+        }
+      ]
+    }
+  ]
+}
