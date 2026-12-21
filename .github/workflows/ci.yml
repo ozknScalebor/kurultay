@@ -23,9 +23,9 @@ on:
         required: false
         default: false
       groups:
-        description: 'scenario jobs to run (comma separated: models,java-a,java-b,cpp,fixtures,windows)'
+        description: 'scenario jobs to run (comma separated: models,java-a,java-b,cpp,fixtures,together,windows)'
         required: false
-        default: 'models,java-a,java-b,cpp,fixtures,windows'
+        default: 'models,java-a,java-b,cpp,fixtures,together,windows'
       only:
         description: 'scenario ids (comma separated, empty = every scenario of the job)'
         required: false
@@ -455,6 +455,9 @@ jobs:
           - { job: java-b, os: ubuntu-latest, args: '--only J5-plan-implement,J6-many-tools,J7-live-message,J8-stop-agent' }
           - { job: cpp, os: ubuntu-latest, args: '--group cpp' }
           - { job: fixtures, os: ubuntu-latest, args: '--group fixtures' }
+          # everything at once: Jira issues, a conversation and reviews of one repository on the same models (and while
+          # the main model fails)
+          - { job: together, os: ubuntu-latest, args: '--group together' }
           - { job: windows, os: windows-latest, args: '--only J2-why,J3-where,F2-unicode-path,C2-why-build' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
@@ -470,7 +473,7 @@ jobs:
         id: sel
         shell: bash
         run: |
-          groups="${{ github.event_name == 'workflow_dispatch' && inputs.groups || 'models,java-a,java-b,cpp,fixtures,windows' }}"
+          groups="${{ github.event_name == 'workflow_dispatch' && inputs.groups || 'models,java-a,java-b,cpp,fixtures,together,windows' }}"
           case ",$groups," in *",${{ matrix.job }},"*) echo "run=1" >> "$GITHUB_OUTPUT";; *) echo "::notice::${{ matrix.job }} not selected";; esac
       - uses: actions/checkout@v5
         if: steps.sel.outputs.run == '1'

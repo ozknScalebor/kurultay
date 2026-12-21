@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
-import { LlmGateway } from '../../src/agents/gateway.js';
+import { LlmGateway, type GatewayKey } from '../../src/agents/gateway.js';
+import { LlmError } from '../../src/llm/types.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
 
@@ -216,5 +217,36 @@ describe('the gateway: models that do not answer', () => {
     const c = g.issueKey({ purpose: 'session' });
     g.setActive(c, true);
     assert.equal((await chat(g, c, { model: 'auto', messages: msg })).model, 'first@a');
+  });
+
+  it('Auto under an outage: a model whose last request failed a moment ago is tried after the ones that answer, however free it looks – a run does not leave its model for it; back to normal once it answers, or a while after', async () => {
+    const { g, router } = await setup([good('first'), good('second')]);
+    const ka: GatewayKey = { purpose: 'jira' };
+    const kb: GatewayKey = { purpose: 'review' };
+    const a = g.issueKey(ka);
+    const b = g.issueKey(kb);
+    g.setActive(a, true);
+    g.setActive(b, true);
+    assert.equal((await chat(g, a, { model: 'auto', messages: msg })).model, 'first@a');
+    assert.equal((await chat(g, b, { model: 'auto', messages: msg })).model, 'second@a', 'the free one');
+    // the second fails once (its work left it for the first): it looks free now – it is not where Auto sends the work
+    router.noteFailure(router.get('second@a')!, new LlmError('the model server is down', 'server', 503));
+    assert.deepEqual(g.candidates('auto', ka, 10, false).map((h) => h.caps.key), ['first@a', 'second@a'], 'a run stays on its model');
+    assert.deepEqual(g.candidates('auto', kb, 10, false).map((h) => h.caps.key), ['first@a', 'second@a'], 'the one that left it does not go back yet');
+    const c = g.issueKey({ purpose: 'session' });
+    g.setActive(c, true);
+    assert.equal((await chat(g, c, { model: 'auto', messages: msg })).model, 'first@a', 'a new run: the one that answers');
+    // chosen by name: still first (the person chose it; its circuit breaker is what keeps work off it)
+    const kp: GatewayKey = { purpose: 'session', pinned: 'second@a' };
+    const pinned = g.issueKey(kp);
+    assert.equal(g.candidates('auto', kp, 10, false)[0].caps.key, 'second@a');
+    // a while later (the breaker's pause): a model again like the others
+    router.get('second@a')!.health.failedAt = Date.now() - 31_000;
+    assert.equal(g.candidates('auto', kb, 10, false)[0].caps.key, 'second@a');
+    // or it answers again
+    router.get('second@a')!.health.failedAt = Date.now();
+    assert.equal(g.candidates('auto', kb, 10, false)[0].caps.key, 'first@a');
+    assert.equal((await chat(g, pinned, { model: 'auto', messages: msg })).model, 'second@a');
+    assert.equal(g.candidates('auto', kb, 10, false)[0].caps.key, 'second@a', 'it answered: free again');
   });
 });

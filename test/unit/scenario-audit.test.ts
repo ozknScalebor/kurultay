@@ -325,3 +325,69 @@ describe('scenario audit: a scenario run more than once', () => {
     assert.deepEqual(JSON.parse(readFileSync(join(out, 'audit.json'), 'utf8')).rates, { J7: { ok: 2, all: 3 } });
   });
 });
+
+describe('scenario audit: several works at once', () => {
+  const works = () => [
+    { work: 'session', mark: 'toplamAdet', status: 'done', diff: '+ public int toplamAdet() {}', models: {} },
+    { work: 'KUR-81', mode: 'auto', place: 'git', mark: 'indirimTutari', status: 'mr', branch: 'kurultay/KUR-81', mr: true, files: ['src/Kalem.java'], diff: '+ double indirimTutari() {}', models: {} },
+    { work: 'KUR-82', mode: 'manual', place: 'local', mark: 'kdvliFiyat', status: 'mr', branch: 'kurultay/KUR-82', mr: true, files: ['src/Urun.java'], diff: '+ double kdvliFiyat(int o) {}', tree: '/w/KUR-82', models: {} },
+  ];
+  const together = (over: Record<string, unknown> = {}) => ({
+    works: works(),
+    mine: { path: '/w/mine', head: true, branch: 'main', note: true, changed: ['src/Siparis.java'] },
+    reviews: [{ id: '7!1', iid: 1, own: ['src/Siparis.java'], status: 'draft', findings: [{ path: 'src/Siparis.java', line: 29, severity: 'major', body: 'x' }] }],
+    models: { glm: { answered: 9, failed: 2 }, kimi: { answered: 5, failed: 0 } },
+    posts: 0,
+    branchesKept: true,
+    ...over,
+  });
+  const fails = (f: Finding[]) => f.filter((x) => x.level === 'fail').map((x) => `${x.check}: ${x.detail}`);
+
+  it('each ended, each only its own, the folder and the reviews as they should be: nothing fails; two models answered', async () => {
+    const a = await load();
+    const f = a.auditExpect({ expect: { together: { models: 2 } }, turns: [{}], together: together({ fault: { model: 'glm', mode: 'error', after: 6 } }) });
+    assert.deepEqual(fails(f), []);
+    assert.deepEqual(levels(f, 'models'), ['ok']);
+    assert.deepEqual(levels(f, 'fault reached'), ['ok']);
+    assert.deepEqual(levels(f, 'KUR-82 merge request'), ['ok']);
+  });
+
+  it('one work\'s change in another\'s, a work not ended, the folder moved, the note gone, a finding on another merge request\'s file, a post, one model: each said', async () => {
+    const a = await load();
+    const w = works();
+    // the conversation's method came into the Auto issue's branch; the Manual one did not end
+    w[1].diff += '\n+ public int toplamAdet() {}';
+    w[2].status = 'failed';
+    const g = together({
+      works: w,
+      mine: { path: '/w/mine', head: false, branch: 'kurultay/KUR-82', note: false, changed: [] },
+      reviews: [{ id: '7!1', iid: 1, own: ['src/Siparis.java'], status: 'draft', findings: [{ path: 'src/Urun.java', line: 3, severity: 'minor', body: 'y' }] }],
+      models: { glm: { answered: 9, failed: 0 } },
+      posts: 1,
+      branchesKept: false,
+      fault: { model: 'kimi', mode: 'error', after: 6 },
+    });
+    const f = a.auditExpect({ expect: { together: true }, turns: [{}], together: g });
+    assert.deepEqual(levels(f, 'KUR-81 only its own'), ['fail']);
+    assert.match(f.find((x) => x.check === 'KUR-81 only its own')!.detail, /the change of session is in KUR-81's change/);
+    assert.deepEqual(levels(f, 'session only its own'), ['ok']);
+    assert.deepEqual(levels(f, 'KUR-82 ended'), ['fail']);
+    assert.deepEqual(levels(f, 'KUR-82 merge request'), [], 'not asked of one that did not end');
+    assert.deepEqual(levels(f, 'the developer\'s folder'), ['fail']);
+    assert.deepEqual(levels(f, 'the developer\'s own note'), ['fail']);
+    assert.deepEqual(levels(f, 'review !1 on its own change'), ['fail']);
+    assert.deepEqual(levels(f, 'nothing published'), ['fail']);
+    assert.deepEqual(levels(f, 'reviewed branches'), ['fail']);
+    assert.deepEqual(levels(f, 'models'), ['warn']);
+    assert.deepEqual(levels(f, 'fault reached'), ['warn']);
+    // a Local issue worked in the developer's folder itself, the note committed
+    const w2 = works();
+    w2[2].tree = '/w/mine';
+    w2[2].files!.push('yerel-not.txt');
+    const f2 = a.auditExpect({ expect: { together: true }, turns: [{}], together: together({ works: w2 }) });
+    assert.deepEqual(levels(f2, 'KUR-82 work tree'), ['fail']);
+    assert.deepEqual(levels(f2, 'KUR-82 the developer\'s note'), ['fail']);
+    // not run at all
+    assert.deepEqual(levels(a.auditExpect({ expect: { together: true }, turns: [{}] }), 'together'), ['fail']);
+  });
+});

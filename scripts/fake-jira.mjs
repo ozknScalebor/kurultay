@@ -6,7 +6,7 @@
 import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
 
-export async function startFakeJira({ issues }) {
+export async function startFakeJira({ issues, route }) {
   const calls = [];
   const mrs = [];
   let nextComment = 100;
@@ -38,7 +38,10 @@ export async function startFakeJira({ issues }) {
     }
     const url = req.url ?? '';
     calls.push({ method: req.method, url, body });
-    const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    const json = (code, v, headers = {}) => res.writeHead(code, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(v));
+    // another stand-in behind the same address (the reviews' GitLab): it answers what it takes
+    const routed = await route?.(req.method ?? 'GET', url, body);
+    if (routed) return json(routed.status, routed.json, routed.headers);
     if (url.startsWith('/rest/api/2/search')) return json(200, { issues: issues.map(raw) });
     if (url.includes('/transitions') && req.method === 'GET') return json(200, { transitions: [{ id: '31', name: 'Start review', to: { name: 'In Review' } }] });
     if (url.includes('/transitions')) return json(204, {});

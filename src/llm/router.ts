@@ -20,6 +20,8 @@ interface Health {
   consecutiveTimeouts: number;
   timeouts: number;
   lastError?: string;
+  /** when the last failure counted against it happened (ms) */
+  failedAt?: number;
 }
 
 /** Roles the main model is preferred for; reviews and judging stay with the other models. */
@@ -478,6 +480,14 @@ export class Router {
     this.learnWindow(h, r.usage.promptTokens + r.usage.completionTokens);
   }
 
+  /**
+   * The model failed its last request a moment ago (an error, not a refusal of the request itself) and has not answered
+   * since: before its circuit breaker opens, work it does not have yet should go elsewhere first.
+   */
+  failing(h: ModelHandle, now = Date.now()): boolean {
+    return h.health.consecutiveFailures > 0 && now - (h.health.failedAt ?? 0) < CIRCUIT_COOLDOWN_MS;
+  }
+
   /** a request that did not go through callModel failed: quarantine on timeouts, circuit breaker, fewer slots on 429 */
   noteFailure(h: ModelHandle, e: LlmError): void {
     if (e.kind === 'rate_limit') this.fewerSlots(h.caps.endpoint);
@@ -512,6 +522,7 @@ export class Router {
     h.health.lastError = e.message;
     if (e.kind === 'context_length' || e.kind === 'bad_request' || e.kind === 'aborted') return;
     h.health.consecutiveFailures++;
+    h.health.failedAt = Date.now();
     if (e.kind === 'timeout') {
       // a model that stops answering is quarantined for every worker (oh-my-openagent runtime fallback)
       h.health.timeouts++;

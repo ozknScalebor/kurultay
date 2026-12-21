@@ -283,7 +283,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // in that server's cache – moving makes it read the whole of it again; on a local model, seconds)
     const mine = asked === 'fast' ? undefined : this.holds.get(key);
     const own = (h: ModelHandle): number => (h.caps.key === mine ? 0 : 1);
-    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
+    // a model whose last request failed a moment ago comes after the ones that answer, however free it looks: the
+    // works that just left it make it the least used one – the others would follow them into the same failure
+    const now = Date.now();
+    const sick = (h: ModelHandle): number => (this.router.failing(h, now) ? 1 : 0);
+    const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => sick(a.h) - sick(b.h) || load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
     const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
     if (!pinned) return ordered;

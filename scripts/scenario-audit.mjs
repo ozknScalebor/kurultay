@@ -301,6 +301,48 @@ export function auditExpect(sc) {
       if (want.sent) add(r.sent ? 'ok' : 'fail', 'sent to the agent', r.sent ? `finding ${r.sent.id} → session ${r.sent.session}` : 'no open finding was sent');
     }
   }
+  if (x.together) {
+    // several works at once: each ended as it should, each changed only its own, nothing crossed over
+    const g = sc.together;
+    const want = x.together === true ? {} : x.together;
+    if (!g) add('fail', 'together', 'the works were not run');
+    else {
+      const endOk = { session: ['done', 'answered', 'no_change'], jira: ['mr'], review: ['draft'] };
+      for (const w of g.works) {
+        const kind = w.work === 'session' ? 'session' : 'jira';
+        const ok = endOk[kind].includes(w.status);
+        add(ok ? 'ok' : 'fail', `${w.work} ended`, `${w.status ?? 'nothing'}${w.detail ? ` – ${w.detail}` : ''}${w.error ? ` – ${w.error}` : ''}`);
+        if (kind === 'jira' && ok) add(w.mr && w.branch ? 'ok' : 'fail', `${w.work} merge request`, w.mr ? `${w.branch}: ${w.files.join(', ')}` : 'no merge request');
+        if (w.mark) add(new RegExp(w.mark, 'i').test(w.diff ?? '') ? 'ok' : 'warn', `${w.work} its own change`, new RegExp(w.mark, 'i').test(w.diff ?? '') ? `/${w.mark}/ in its change` : `/${w.mark}/ not in its change`);
+        // what is another work's: never in this one's change
+        const leaked = g.works.filter((o) => o !== w && o.mark && new RegExp(o.mark, 'i').test(w.diff ?? '')).map((o) => o.work);
+        add(leaked.length ? 'fail' : 'ok', `${w.work} only its own`, leaked.length ? `the change of ${leaked.join(', ')} is in ${w.work}'s change` : 'nothing of another work in its change');
+        if (kind === 'jira') {
+          if ((w.files ?? []).includes('yerel-not.txt')) add('fail', `${w.work} the developer's note`, 'the developer\'s own file, not committed by them, is on the branch');
+          if (w.place === 'local' && w.tree && g.mine?.path && w.tree === g.mine.path) add('fail', `${w.work} work tree`, 'worked in the developer\'s folder itself, not in a work tree');
+        }
+      }
+      const m = g.mine ?? {};
+      if (g.works.some((w) => w.work === 'session')) {
+        add(m.head && m.branch === (want.branch ?? 'main') ? 'ok' : 'fail', 'the developer\'s folder', m.head ? `on ${m.branch}, its commit as it was` : `its HEAD moved (now on ${m.branch})`);
+        add(m.note ? 'ok' : 'fail', 'the developer\'s own note', m.note ? 'kept as it was' : 'changed or gone');
+      }
+      for (const r of g.reviews) {
+        add(r.status === 'draft' ? 'ok' : 'fail', `review !${r.iid}`, `${r.status ?? 'nothing'}${r.error ? ` – ${r.error}` : ''} · ${r.findings.length} finding(s)`);
+        const away = r.findings.filter((f) => !r.own.includes(f.path));
+        add(away.length ? 'fail' : 'ok', `review !${r.iid} on its own change`, away.length ? `findings on files it does not change: ${away.map((f) => `${f.path}:${f.line}`).join(', ')}` : 'every finding on a file of its merge request');
+      }
+      add(g.posts === 0 ? 'ok' : 'fail', 'nothing published', g.posts === 0 ? 'the reviews are drafts' : `${g.posts} post(s) reached GitLab`);
+      add(g.branchesKept ? 'ok' : 'fail', 'reviewed branches', g.branchesKept ? 'as they were' : 'a reviewed branch was changed');
+      const answered = Object.entries(g.models ?? {}).filter(([, v]) => v.answered > 0).map(([k]) => k);
+      const need = want.models ?? 2;
+      add(answered.length >= need ? 'ok' : 'warn', 'models', `${answered.length} model(s) answered: ${Object.entries(g.models ?? {}).map(([k, v]) => `${k} ${v.answered} ok, ${v.failed} failed`).join(' · ') || 'none'}`);
+      if (g.fault) {
+        const f = g.models?.[g.fault.model];
+        add(f?.failed ? 'ok' : 'warn', 'fault reached', f?.failed ? `${g.fault.model} failed ${f.failed} request(s) (${g.fault.mode}) – the works went on` : `${g.fault.model} did not fail any request (the works ended before the fault)`);
+      }
+    }
+  }
   if (x.failover) {
     // the gateway asked another model after the hung one: two models in one turn's requests
     const fo = turns.some((t) => (t.models ?? []).length > 1);

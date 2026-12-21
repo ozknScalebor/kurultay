@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global setTimeout */
+/* global setTimeout, fetch */
 // Real-life scenarios with real models, driven through the desktop app's own service (the same
 // code the app runs: sessions with the bundled agent, Stop, messages, the model tests).
 //
@@ -313,15 +313,18 @@ async function main() {
             const c = JSON.parse(cfgSaved);
             c.endpoints.push({ name: 'dead', baseUrl: 'http://127.0.0.1:59999/v1', apiKey: 'none', models: ['dead-model'] });
             writeFileSync(cfgFile, JSON.stringify(c, null, 2));
-          } else if (/^hang-main-after-(\d+)$/.test(step.config)) {
-            const after = Number(step.config.match(/(\d+)$/)[1]);
+          } else if (/^(hang|error)-main-after-(\d+)$/.test(step.config)) {
+            // the main model stops answering (hang) or fails every request with 503 (error) after N of its requests
+            const [, mode, n] = step.config.match(/^(hang|error)-main-after-(\d+)$/);
+            const after = Number(n);
             const c = JSON.parse(cfgSaved);
             const main = c.endpoints[0];
             const key = (v) => (typeof v === 'string' ? v.replace(/\$\{(\w+)\}/g, (_, n) => process.env[n] ?? '') : v);
-            proxy = await startFaultProxy({ routes: Object.fromEntries(main.models.map((m) => [m, { base: main.baseUrl, key: key(main.apiKey) }])), faulty: main.models[0], mode: 'hang', after });
+            proxy = await startFaultProxy({ routes: Object.fromEntries(main.models.map((m) => [m, { base: main.baseUrl, key: key(main.apiKey) }])), faulty: main.models[0], mode, after });
             c.endpoints[0] = { ...main, baseUrl: proxy.url, apiKey: 'none' };
             writeFileSync(cfgFile, JSON.stringify(c, null, 2));
-            rec.events.push({ at: Date.now() - t0, what: `the main model hangs after ${after} of its requests (fault proxy)` });
+            rec.fault = { model: main.models[0], mode, after };
+            rec.events.push({ at: Date.now() - t0, what: `the main model ${mode === 'hang' ? 'hangs' : 'fails with 503'} after ${after} of its requests (fault proxy)` });
           }
           continue;
         }
@@ -369,6 +372,10 @@ async function main() {
         }
         if (step.mrReview) {
           await mrReviewStep(svc, project, step.mrReview, rec, dirOut, agent, sc, t0);
+          continue;
+        }
+        if (step.together) {
+          await togetherStep(svc, project, step.together, rec, dirOut, agent, sc, work, t0);
           continue;
         }
         if (step.jira) {
@@ -781,6 +788,226 @@ async function mrReviewStep(svc, project, m, rec, dirOut, agent, sc, t0) {
     await gl.close();
     writeFileSync(harness.cfgFile, harness.cfgSaved);
   }
+}
+
+/**
+ * Everything at the same moment, as a developer's day has it: Jira issues (Auto from the server, Manual in a work
+ * tree of the developer's own folder), a conversation in that folder, and reviews of merge requests of the same
+ * repository – all started together on the same models. One repository behind it all (the GitLab stand-in of the
+ * reviews, its bare repository the issues' server too); the developer's folder a clone of it with a note of their own
+ * that is not committed. Each work is recorded on its own (together.json) for the audit: each ended, each changed only
+ * what is its own (the step's `mark` of a work found in no other work's change), the developer's folder stayed theirs,
+ * the reviews' findings stayed on their own merge request, and which models answered.
+ */
+async function togetherStep(svc, project, t, rec, dirOut, agent, sc, work, t0) {
+  const { fakeGitLab } = await import(pathToFileURL(join(root, 'dist', 'test', 'fake-gitlab.js')).href);
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', '-c', 'core.autocrlf=false', ...a], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const gl = await fakeGitLab({ files: filesOf(project), me: 'reviewer' });
+  const repo = pathToFileURL(gl.bare).href;
+  const reviews = (t.mrReview ?? []).map((m, i) => {
+    gl.commit(m.branch, m.change, m.title);
+    gl.open({ iid: i + 1, title: m.title, description: m.description ?? '', author: 'dev', branch: m.branch, reviewers: ['reviewer'] });
+    return { id: `${gl.projectId}!${i + 1}`, iid: i + 1, title: m.title, files: Object.keys(m.change), mark: m.mark };
+  });
+  const heads = Object.fromEntries((t.mrReview ?? []).map((m) => [m.branch, git(gl.bare, 'rev-parse', m.branch)]));
+  // the developer's own folder: a clone, with a note of theirs not committed
+  const mine = join(work, `${sc.id}-mine`);
+  rmSync(mine, { recursive: true, force: true });
+  execFileSync('git', ['clone', '-q', repo, mine], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const NOTE = 'my own note, not for the commit\n';
+  writeFileSync(join(mine, 'yerel-not.txt'), NOTE);
+  const mineHead = git(mine, 'rev-parse', 'HEAD');
+  const issues = (t.jira ?? []).map((j) => ({ key: j.key, summary: j.summary, description: j.description, comments: [] }));
+  // the reviews' requests go to the GitLab stand-in that has the merge requests (same address as the issues' server)
+  const fake = await startFakeJira({
+    issues,
+    route: async (method, url, body) => {
+      const path = url.split('?')[0];
+      if (!(path === '/api/v4/merge_requests' || path === '/api/v4/user' || new RegExp(`^/api/v4/projects/${gl.projectId}(/|$)`).test(path))) return undefined;
+      const r = await fetch(`${gl.url}${url}`, { method, headers: { 'private-token': gl.token, 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { body: JSON.stringify(body ?? {}) }) });
+      const next = r.headers.get('x-next-page');
+      return { status: r.status, json: await r.json(), ...(next !== null ? { headers: { 'x-next-page': next } } : {}) };
+    },
+  });
+  // the configuration as it is now (a fault proxy of an earlier step stays), with the stand-ins
+  const now = readFileSync(harness.cfgFile, 'utf8');
+  const c = JSON.parse(now);
+  c.jira = { ...(c.jira ?? {}), url: fake.url, token: 'jira-token', pollSeconds: 5 };
+  // the issues' clones and work trees: made anew (the developer's folder above is a new clone too)
+  const jiraWork = join(work, `${sc.id}-jira-work`);
+  rmSync(jiraWork, { recursive: true, force: true });
+  c.gitlab = { ...(c.gitlab ?? {}), url: fake.url, token: 'gitlab-token', workDir: jiraWork };
+  writeFileSync(harness.cfgFile, JSON.stringify(c, null, 2));
+  const limit = (t.maxMinutes ?? 60) * 60_000;
+  const start = Date.now();
+  const say = (what) => {
+    rec.events.push({ at: Date.now() - t0, what });
+    log(`  ${what}`);
+  };
+  const out = { works: [], mine: {}, reviews: [], models: {}, posts: 0, branchesKept: true };
+  try {
+    // the person answers what an agent asks: the scenario's way (the suggested answer)
+    const answer = async (s) => {
+      if (!s?.ask?.questions?.length) return false;
+      const answers = suggestedAnswers(s.ask.questions);
+      say(`${s.title ?? s.id}: the agent asks ${s.ask.questions.map((q) => q.question).join(' / ').slice(0, 160)} → ${answers.join(', ')}`);
+      await answerIfAsked(svc, 'sessions.reply', { id: s.id, answers });
+      return true;
+    };
+    // all of them at once
+    const sid = t.send ? (await svc.call('sessions.start', { project: mine, text: t.send })).id : undefined;
+    if (sid) say(`conversation in the developer's folder: ${t.send}`);
+    const sources = {};
+    let auto = false;
+    for (const j of t.jira ?? []) {
+      const source = j.place === 'local' ? { kind: 'local', dir: mine } : { kind: 'git', repo, target: 'main' };
+      sources[j.key] = source;
+      const mode = j.mode ?? 'auto';
+      // one Auto issue at a time: a second one goes into the queue behind it
+      if (mode === 'auto' && auto) await svc.call('jira.queue.add', { key: j.key, source });
+      else await svc.call('jira.run', { key: j.key, source, mode, ...(agent ? { agent } : {}) });
+      if (mode === 'auto') auto = true;
+      say(`Jira ${j.key} (${mode}, ${j.place ?? 'git'}): ${j.summary}`);
+    }
+    await svc.call('reviews.list', { refresh: true });
+    for (const r of reviews) {
+      await svc.call('reviews.start', { id: r.id, ...(agent ? { agent } : {}) });
+      say(`review of !${r.iid}: ${r.title}`);
+    }
+    // each one to its end (or the limit)
+    const ended = new Set();
+    const finished = new Set();
+    const ran = new Set();
+    for (;;) {
+      await sleep(3000);
+      const late = Date.now() - start > limit;
+      if (sid && !ended.has('session')) {
+        const s = await svc.call('sessions.get', { id: sid });
+        if (!(await answer(s)) && !s.running) ended.add('session');
+        else if (late) await svc.call('sessions.stop', { id: sid });
+      }
+      for (const j of t.jira ?? []) {
+        if (ended.has(j.key)) continue;
+        const v = await svc.call('jira.issue', { key: j.key }).catch(() => undefined);
+        const state = v?.row?.state;
+
+        if (state === 'running' || state === 'yours') ran.add(j.key);
+        const s = v?.session ? await svc.call('sessions.get', { id: v.session }).catch(() => undefined) : undefined;
+        if (await answer(s)) continue;
+        // Manual: the agent's turn ended – Create merge request
+        if (j.mode === 'manual' && v?.manual && s && !s.running && s.turns.length && !finished.has(j.key)) {
+          finished.add(j.key);
+          say(`${j.key}: Create merge request`);
+          await svc.call('jira.finish', { key: j.key }).catch((e) => say(`${j.key}: Create merge request failed: ${e.message}`));
+          continue;
+        }
+        // its end: a merge request, nothing to change, failed – or it ran and is no longer at work (stopped)
+        if (['mr', 'nochange', 'failed', 'merged', 'done'].includes(state) || (ran.has(j.key) && state !== 'running' && state !== 'yours')) ended.add(j.key);
+        else if (late) await svc.call('jira.stop', { key: j.key }).catch(() => undefined);
+      }
+      for (const r of reviews) {
+        if (ended.has(r.id)) continue;
+        const d = await svc.call('reviews.get', { id: r.id });
+        if (!d.running) ended.add(r.id);
+        else if (late) await svc.call('reviews.stop', { id: r.id });
+      }
+      if (ended.size === (sid ? 1 : 0) + (t.jira ?? []).length + reviews.length) break;
+      if (Date.now() - start > limit + 5 * 60_000) {
+        say('the works did not end 5 min after the limit');
+        break;
+      }
+    }
+    out.seconds = (Date.now() - start) / 1000;
+    // what each changed
+    const st = JSON.parse(readFileSync(join(harness.home, 'jira-state.json'), 'utf8')).issues ?? {};
+    const take = (l) => {
+      const mine = gatewayEvents.filter((e) => e.data?.label === l);
+      gatewayEvents = gatewayEvents.filter((e) => e.data?.label !== l);
+      return mine;
+    };
+    const modelsOf = (ev) => {
+      const m = {};
+      for (const e of ev) if (e.source && (e.type === 'llm.response' || e.type === 'llm.error')) {
+        const k = e.source.split('@')[0];
+        m[k] ??= { answered: 0, failed: 0 };
+        if (e.type === 'llm.response') m[k].answered++;
+        else m[k].failed++;
+      }
+      return m;
+    };
+    let n = rec.turns.length;
+    if (sid) {
+      const s = await svc.call('sessions.get', { id: sid });
+      const ev = take(sid);
+      // (not trimmed: the first line's status column starts with a space)
+      const status = execFileSync('git', ['status', '--porcelain', '-uall'], { cwd: mine, encoding: 'utf8' }).split('\n').filter(Boolean).map((l) => l.slice(3));
+      const diff = git(mine, 'diff', 'HEAD') + status.filter((p) => !git(mine, 'ls-files', p)).filter((p) => p !== 'yerel-not.txt').map((p) => `\n+++ b/${p}\n${readFileSync(join(mine, p), 'utf8')}`).join('');
+      n++;
+      const tt = s.turns[s.turns.length - 1];
+      writeFileSync(join(dirOut, `turn-${n}.log.txt`), (await svc.call('log.text', { log: tt.log })).text);
+      if (tt.answer) writeFileSync(join(dirOut, `turn-${n}.answer.md`), tt.answer);
+      writeFileSync(join(dirOut, `turn-${n}.diff`), diff);
+      writeFileSync(join(dirOut, `turn-${n}.events.jsonl`), ev.map((e) => JSON.stringify(e)).join('\n') + (ev.length ? '\n' : ''));
+      rec.turns.push({ n, id: tt.id, text: tt.text, model: tt.model, result: tt.result, hasAnswer: !!tt.answer, events: ev.length, seconds: out.seconds });
+      out.works.push({ work: 'session', mark: t.mark, status: tt.result?.status ?? 'failed', error: tt.result?.error, diff, models: modelsOf(ev) });
+      out.mine = { path: mine, head: git(mine, 'rev-parse', 'HEAD') === mineHead, branch: git(mine, 'rev-parse', '--abbrev-ref', 'HEAD'), note: existsSync(join(mine, 'yerel-not.txt')) && readFileSync(join(mine, 'yerel-not.txt'), 'utf8') === NOTE, changed: status.filter((p) => p !== 'yerel-not.txt') };
+    }
+    for (const j of t.jira ?? []) {
+      const v = await svc.call('jira.issue', { key: j.key });
+      const ev = take(`jira:${j.key}`);
+      const conv = v.session ? await svc.call('sessions.get', { id: v.session }).catch(() => undefined) : undefined;
+      // a Manual issue's conversation: its turns' requests are the conversation's
+      if (conv) ev.push(...take(conv.id));
+      const branch = st[j.key]?.branch;
+      let diff = '';
+      let files = [];
+      if (branch) {
+        try {
+          diff = git(gl.bare, 'diff', 'main', branch);
+          files = git(gl.bare, 'diff', '--name-only', 'main', branch).split('\n').filter(Boolean);
+        } catch {
+          // not pushed
+        }
+      }
+      n++;
+      writeFileSync(join(dirOut, `turn-${n}.log.txt`), (await svc.call('log.text', { log: v.log })).text);
+      writeFileSync(join(dirOut, `turn-${n}.diff`), diff);
+      writeFileSync(join(dirOut, `turn-${n}.events.jsonl`), ev.map((e) => JSON.stringify(e)).join('\n') + (ev.length ? '\n' : ''));
+      const comments = fake.comments(j.key);
+      writeFileSync(join(dirOut, `turn-${n}.answer.md`), comments.join('\n\n---\n\n'));
+      const mr = fake.mrs.find((m) => m.source_branch === branch);
+      rec.turns.push({ n, id: j.key, jira: true, text: `${j.summary}\n${j.description}`, result: { status: v.row.state === 'mr' ? 'done' : v.row.state, files: diffFilesOf(diff) }, hasAnswer: comments.length > 0, events: ev.length, seconds: out.seconds });
+      out.works.push({ work: j.key, mode: j.mode ?? 'auto', place: j.place ?? 'git', mark: j.mark, status: v.row.state, detail: v.row.detail, branch, mr: !!mr, files, diff, tree: conv?.project, models: modelsOf(ev) });
+    }
+    for (const r of reviews) {
+      const d = await svc.call('reviews.get', { id: r.id });
+      const s = d.review ?? {};
+      const ev = take(`review:${r.id}`);
+      n++;
+      const findings = (s.findings ?? []).map((f) => ({ path: f.path, line: f.line, severity: f.severity, body: f.body }));
+      writeFileSync(join(dirOut, `turn-${n}.answer.md`), [s.summary ?? '', ...findings.map((f) => `- ${f.path}:${f.line} [${f.severity}] ${f.body}`)].join('\n'));
+      writeFileSync(join(dirOut, `turn-${n}.events.jsonl`), ev.map((e) => JSON.stringify(e)).join('\n') + (ev.length ? '\n' : ''));
+      rec.turns.push({ n, id: r.id, review: true, text: r.title, result: { status: s.status === 'draft' ? 'answered' : s.status ?? 'failed', files: [], ...(s.error ? { error: s.error } : {}) }, hasAnswer: !!s.summary || findings.length > 0, events: ev.length, seconds: out.seconds });
+      out.reviews.push({ id: r.id, iid: r.iid, title: r.title, own: r.files, status: s.status, error: s.error ?? d.error, findings, summary: s.summary, models: modelsOf(ev) });
+    }
+    // the merge requests reviewed: their branches as they were; nothing published (a review by hand is a draft)
+    out.branchesKept = Object.entries(heads).every(([b, h]) => git(gl.bare, 'rev-parse', b) === h);
+    out.posts = gl.posts.length;
+    out.models = {};
+    for (const w of [...out.works, ...out.reviews]) for (const [m, x] of Object.entries(w.models)) {
+      out.models[m] ??= { answered: 0, failed: 0 };
+      out.models[m].answered += x.answered;
+      out.models[m].failed += x.failed;
+    }
+    out.fault = rec.fault;
+  } finally {
+    await fake.close();
+    await gl.close();
+    writeFileSync(harness.cfgFile, now);
+  }
+  rec.together = out;
+  writeFileSync(join(dirOut, 'together.json'), JSON.stringify({ ...out, works: out.works.map((w) => ({ ...w, diff: undefined })) }, null, 2));
+  log(`  together: ${out.works.map((w) => `${w.work} ${w.status}`).concat(out.reviews.map((r) => `!${r.iid} ${r.status}`)).join(' · ')} · models ${Object.entries(out.models).map(([m, x]) => `${m} ${x.answered}/${x.answered + x.failed}`).join(', ')}`);
 }
 
 /** the commits of a pushed branch over main (none when it was not pushed) */

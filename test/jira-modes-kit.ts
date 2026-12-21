@@ -93,10 +93,14 @@ async function fakeServers(bare: string) {
     const t = Buffer.concat(chunks).toString('utf8');
     return t ? (JSON.parse(t) as Record<string, unknown>) : {};
   };
+  /** a test's own answers, asked first (another fake server behind the same address): undefined – the fake answers */
+  const hook: { route?: (method: string, url: string, body: Record<string, unknown>) => Promise<{ status: number; json: unknown; headers?: Record<string, string> } | undefined> } = {};
   const server = createServer(async (req, res) => {
     const b = await body(req);
     const url = req.url ?? '';
-    const json = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+    const json = (code: number, v: unknown, headers: Record<string, string> = {}) => res.writeHead(code, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(v));
+    const routed = await hook.route?.(req.method ?? 'GET', url, b);
+    if (routed) return json(routed.status, routed.json, routed.headers);
     if (url.startsWith('/rest/api/2/search')) return json(200, { issues: issues.filter((i) => !hidden.has(i.key)) });
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
     if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Ozkan E' });
@@ -174,7 +178,7 @@ async function fakeServers(bare: string) {
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, close: () => server.close() };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close: () => server.close() };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */
