@@ -135,7 +135,23 @@ async function main() {
   const labels = [];
   const lists = {};
   const chosen = {};
+  // BENCH_ZAI_MODELS=glm-4.5-air,glm-5.3-flash,…: these GLM models side by side on the Z.AI key, each an endpoint of its
+  // own (the scenarios of works at once: small models, the work spread over them, a rate limit moving it on); the
+  // first one that answers is the main model
+  const zaiModels = process.env.ZAI_API_KEY && process.env.BENCH_ZAI_MODELS ? process.env.BENCH_ZAI_MODELS.split(',').map((x) => x.trim()).filter(Boolean) : [];
+  for (const id of zaiModels) {
+    const p = PROVIDERS.zai;
+    const ok = await firstAnswering(`zai ${id}`, p.base, process.env.ZAI_API_KEY, [id], [], id);
+    if (!ok) {
+      console.error(`::warning::zai: ${id} did not answer – left out`);
+      continue;
+    }
+    endpoints.push({ name: `zai-${endpoints.length + 1}`, baseUrl: p.base, apiKey: '${ZAI_API_KEY}', models: [id], maxConcurrency: 2 });
+    labels.push(`${id} (zai)`);
+    lists.zai ??= await listModels(p.base, process.env.ZAI_API_KEY);
+  }
   for (const [name, p] of Object.entries(PROVIDERS)) {
+    if (zaiModels.length) break;
     if (!process.env[p.env]) continue;
     if (p.only && process.env.BENCH_SECOND_PROVIDER !== p.only) continue;
     // two main models are enough; Mistral / Groq only fill a missing slot
