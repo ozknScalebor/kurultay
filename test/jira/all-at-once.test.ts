@@ -201,7 +201,7 @@ describe('Jira work, a conversation in the project folder and reviews – all at
       assert.notEqual(root, mine);
       assert.equal(readFileSync(join(root, fileOf(k)), 'utf8'), `export const id = '${k}';\n`);
       for (const o of [...KEYS.filter((x) => x !== k).map(fileOf), 'session.txt', 'mine.txt']) assert.equal(existsSync(join(root, o)), false, `${o} in ${k}'s tree`);
-      assert.equal(readFileSync(join(root, 'src', 'base.js'), 'utf8'), BASE['src/base.js'], `${k}: the developer's own change is not in its tree`);
+      assert.equal(readFileSync(join(root, 'src', 'base.js'), 'utf8').replace(/\r\n/g, '\n'), BASE['src/base.js'], `${k}: the developer's own change is not in its tree`);
     }
     // nothing works any more: no model is counted busy
     const end = (await svc.call('status.get')) as { models: Array<{ name: string; usage: { active: number; by: string[] } }> };
@@ -381,8 +381,12 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     await until(() => asked.slice(mark).some((a) => /FULL-TASK/.test(a.user)) && asked.slice(mark).some((a) => /FULL-1: Work/.test(a.user)), 30_000, 'two at the model');
     await svc.call('reviews.list', { refresh: true });
     await svc.call('reviews.start', { id: gl.id(7) });
-    // the review: its agent has started, its first request waits for a free place – the model was not asked
-    await new Promise((r) => setTimeout(r, 1500));
+    // the review: its agent has started, its first request waits for a free place of the server – the model was not
+    // asked (its agent starts in its own time: the place is waited for, not a while)
+    const router = (svc as unknown as { agentRouter(): { list(): Array<{ caps: { endpoint: string } }>; slotsFor(e: string): { queued: number; inUse: number } } }).agentRouter();
+    const slots = router.slotsFor(router.list()[0].caps.endpoint);
+    await until(() => slots.queued === 1, 30_000, 'the review\'s request waiting for a place');
+    assert.equal(slots.inUse, 2);
     assert.equal(asked.slice(mark).some((a) => a.user.includes('src/seven.js')), false, 'the third waits for a place');
     assert.equal((await review(gl.id(7))).running, true);
     // one answer is done: the review gets its place (the conversation's next request waits its turn now)

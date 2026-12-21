@@ -19,6 +19,12 @@ on:
         description: 'how many times each scenario runs (its pass rate in the summary)'
         required: false
         default: '1'
+      second:
+        description: 'where the second model comes from: nvidia (NIM), or zai (another GLM model on the Z.AI key – when NIM does not answer)'
+        required: false
+        default: 'nvidia'
+        type: choice
+        options: [nvidia, zai]
       os:
         description: 'runner'
         required: true
@@ -58,6 +64,7 @@ jobs:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
       ZAI_BASE_URL: ${{ vars.ZAI_BASE_URL }}
+      BENCH_SECOND_PROVIDER: ${{ inputs.second == 'zai' && 'zai' || '' }}
       KURULTAY_HOME: ${{ github.workspace }}/.scenario-home
       NO_COLOR: '1'
     steps:
