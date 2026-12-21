@@ -246,7 +246,7 @@ export class AzureDevOps {
     const word = search?.trim().toLowerCase();
     return list
       .filter((r) => r.name && r.remoteUrl && !r.isDisabled)
-      .map((r) => ({ path: `${r.project?.name ?? ''}/${r.name}`, url: this.reachable(r.remoteUrl!), ...(r.defaultBranch ? { defaultBranch: unref(r.defaultBranch) } : {}) }))
+      .map((r) => ({ path: `${r.project?.name ?? ''}/${r.name}`, url: this.reachable(r.remoteUrl!, r.project?.name, r.name), ...(r.defaultBranch ? { defaultBranch: unref(r.defaultBranch) } : {}) }))
       .filter((r) => !word || r.path.toLowerCase().includes(word))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -345,25 +345,29 @@ export class AzureDevOps {
   /** Where a repository is cloned from; its path is Project/Repository. */
   async project(repoId: number | string, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }> {
     const r = await this.repository(await this.rid(repoId, signal), signal);
-    return { path: `${r.project}/${r.name}`, httpUrl: this.reachable(r.remoteUrl), sshUrl: r.sshUrl };
+    return { path: `${r.project}/${r.name}`, httpUrl: this.reachable(r.remoteUrl, r.project, r.name), sshUrl: r.sshUrl };
   }
 
   /**
    * A repository's address on the collection as it is set up here. The server gives its own (remoteUrl): on Azure
    * DevOps Server the "public URL" of its settings – another host name, port or scheme than the one this computer
    * reaches it by (a clone of it failed: "Authentication failed", while the branches of the address set up here
-   * were read). The same server's repository at the address set up here.
+   * were read). The same server's repository at the address set up here. `project` and `name`: the repository's
+   * own (from the API) – the public URL's path need not hold the project (a repository named as its project) nor
+   * the collection's path as set up here.
    */
-  reachable(remoteUrl: string): string {
+  reachable(remoteUrl: string, project?: string, name?: string): string {
     if (!remoteUrl) return remoteUrl;
     try {
       const u = new URL(remoteUrl);
       u.username = '';
       u.password = '';
-      if (u.toString().toLowerCase().startsWith(`${this.collection.toLowerCase()}/`)) return remoteUrl;
-      const r = azureRepoOf(remoteUrl);
+      // (as a URL: a space in the collection's name as git sends it)
+      const base = strip(new URL(this.collection).toString());
+      if (u.toString().toLowerCase().startsWith(`${base.toLowerCase()}/`)) return remoteUrl;
+      const r = project && name ? { project, repo: name } : azureRepoOf(remoteUrl);
       if (!r.project) return remoteUrl;
-      return `${this.collection}/${encodeURIComponent(r.project)}/_git/${encodeURIComponent(r.repo)}`;
+      return `${base}/${encodeURIComponent(r.project)}/_git/${encodeURIComponent(r.repo)}`;
     } catch {
       return remoteUrl;
     }

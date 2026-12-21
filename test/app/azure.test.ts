@@ -422,6 +422,23 @@ describe('Azure DevOps: every answer with its parts missing', () => {
     assert.equal(az.reachable('https://other/x/y'), 'https://other/x/y', 'no /_git/ in it');
   });
 
+  it('a repository\'s address by its project and name from the server: the public URL\'s path need not hold the project nor the collection\'s path as set up here', () => {
+    const az = new AzureDevOps({ url: 'http://srv:8080/tfs/DefaultCollection', token: 't' });
+    // a repository named as its project: the public URL leaves the project out
+    assert.equal(az.reachable('https://ado.corp/DefaultCollection/_git/App', 'App', 'App'), 'http://srv:8080/tfs/DefaultCollection/App/_git/App');
+    // the public URL without the virtual folder (/tfs) – the project and name are the server's own
+    assert.equal(az.reachable('https://ado.corp/DefaultCollection/Team%20One/_git/App%20X', 'Team One', 'App X'), 'http://srv:8080/tfs/DefaultCollection/Team%20One/_git/App%20X');
+    // no project or name given: read from the address, as before
+    assert.equal(az.reachable('https://ado.corp/DefaultCollection/Team/_git/App', undefined, 'App'), 'http://srv:8080/tfs/DefaultCollection/Team/_git/App');
+    // a space in the collection's name as set up here (as typed): the same collection, and an address git can use
+    const spaced = new AzureDevOps({ url: 'http://srv/tfs/My Collection', token: 't' });
+    assert.equal(spaced.reachable('http://srv/tfs/My%20Collection/P/_git/r', 'P', 'r'), 'http://srv/tfs/My%20Collection/P/_git/r');
+    assert.equal(spaced.reachable('https://public/tfs/My%20Collection/P/_git/r', 'P', 'r'), 'http://srv/tfs/My%20Collection/P/_git/r');
+    // the default port written out in the settings: the same collection
+    const port = new AzureDevOps({ url: 'https://tfs.local:443/tfs/C', token: 't' });
+    assert.equal(port.reachable('https://me@tfs.local/tfs/C/P/_git/r', 'P', 'r'), 'https://me@tfs.local/tfs/C/P/_git/r');
+  });
+
   it('a build timeline with steps in no order, null issues, a target with no list; the repository look-up of CI not allowed (401): CI not there', async () => {
     const s = server([
       [/\/Team\/_apis\/git\/repositories\/App/, () => json({ id: 'r1' })],

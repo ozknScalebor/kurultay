@@ -87,6 +87,8 @@ export interface FakeAzure {
   onBuilds?: () => void;
   /** every request waits for it (a slow server) */
   hold?: Promise<void>;
+  /** the sign-ins git's 401 offers (by default Basic; IIS with Windows sign-in: Negotiate, NTLM) */
+  challenge?: string[];
   git(args: string[], cwd?: string): string;
   commit(branch: string, files: Record<string, string | null>, message: string, from?: string): string;
   open(pr: { id: number; title: string; author: string; branch: string; target?: string; description?: string; draft?: boolean; reviewers?: string[] }): FakePr;
@@ -297,7 +299,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     const pass = auth.startsWith('Basic ') ? Buffer.from(auth.slice(6), 'base64').toString('utf8').split(':').slice(1).join(':') : '';
     if (pass !== az.token) {
       // as Azure DevOps Server: git gets a sign-in request, the API a 401
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Azure DevOps"', 'content-type': 'text/plain' }).end('TF400813: not authorized');
+      res.writeHead(401, { 'WWW-Authenticate': az.challenge ?? 'Basic realm="Azure DevOps"', 'content-type': 'text/plain' }).end('TF400813: not authorized');
       return;
     }
     // git over HTTP: {collection}/{project}/_git/{repo}/... → the bare repository

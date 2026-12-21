@@ -83,6 +83,7 @@ export class GitRepo {
     if (!user || !pass) return { args: [], env };
     env.KURULTAY_GIT_USER = user;
     env.KURULTAY_GIT_PASS = pass;
+    signInFirst(env, this.cfg, user, pass);
     // an empty helper first drops the configured ones (Git Credential Manager would ask in a window)
     return { args: ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f'], env };
   }
@@ -145,14 +146,20 @@ export class GitRepo {
 
   /** The shared clone of the repository: cloned once, fetched on every later call. */
   async sync(url: string): Promise<void> {
+    // a failure says the address it used: the one to compare with the server's in Settings › Git
+    const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`) : e);
     if (!existsSync(join(this.dir, '.git'))) {
       mkdirSync(this.dir, { recursive: true });
-      await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 });
+      await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 }).catch((e: unknown) => {
+        throw from(e);
+      });
     } else {
       // a clone of an earlier version: long paths from now on
       if (longPaths().length) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
       await this.git(['remote', 'set-url', 'origin', url]);
-      await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 });
+      await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 }).catch((e: unknown) => {
+        throw from(e);
+      });
     }
     // Kurultay's state folder never goes into a commit (info/exclude holds for every work tree)
     const exclude = join(this.dir, '.git', 'info', 'exclude');
@@ -327,9 +334,48 @@ export async function openMergeRequest(
 }
 
 /** Never echo the password or token in an error message. */
+/**
+ * The configured server's address (Settings › Git): where git sends the credentials with its first request. git
+ * itself sends them only after a 401, by the strongest way the server offers – Azure DevOps Server (IIS) offers
+ * Windows sign-in (Negotiate, NTLM), with which a token is no password: "Authentication failed", while the API,
+ * which sends Basic with the token, works. The same Basic sign-in goes with every request to that server
+ * (http.<server>.extraHeader, as its documentation says for a token). It is handed to git in the environment
+ * (GIT_CONFIG_COUNT: git 2.31 or newer, else the helper alone) – never on the disk, in the URL or the command line.
+ */
+function signInFirst(env: NodeJS.ProcessEnv, cfg: GitLabConfig, user: string, pass: string): void {
+  let origin: string | undefined;
+  for (const v of [cfg.url, cfg.repo]) {
+    if (origin || !v || !/^https?:\/\//i.test(v.trim())) continue;
+    try {
+      origin = new URL(v.trim()).origin;
+    } catch {
+      /* not an address */
+    }
+  }
+  if (!origin || origin === 'null') return;
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  env.KURULTAY_GIT_BASIC = Buffer.from(`${user}:${pass}`).toString('base64');
+  env[`GIT_CONFIG_KEY_${n}`] = `http.${origin}/.extraHeader`;
+  env[`GIT_CONFIG_VALUE_${n}`] = `Authorization: Basic ${env.KURULTAY_GIT_BASIC}`;
+  env.GIT_CONFIG_COUNT = String(n + 1);
+}
+
+/** An address as it can be shown: without a user name or password in it. */
+export function addressOf(url: string): string {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol)) return url;
+    u.username = '';
+    u.password = '';
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
 function redact(text: string, env: NodeJS.ProcessEnv): string {
   let out = text;
-  for (const v of [env.KURULTAY_GIT_PASS]) if (v && v.length > 3) out = out.split(v).join('***');
+  for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC]) if (v && v.length > 3) out = out.split(v).join('***');
   return out;
 }
 

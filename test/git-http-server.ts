@@ -4,15 +4,25 @@ import { createServer, type Server } from 'node:http';
 /**
  * A git server over HTTP for the tests: git's own smart HTTP (git http-backend) behind a basic
  * sign-in. Every request without the right user and password gets 401, as GitLab answers.
+ * `challenge`: the sign-ins the 401 offers (by default Basic; Azure DevOps Server on IIS offers Windows
+ * sign-in – Negotiate, NTLM – which git cannot do with a token). `seen`: each request's user agent and
+ * whether it came with a sign-in.
  */
-export async function gitHttpServer(projectRoot: string, user: string, pass: string): Promise<{ url: string; close: () => Promise<void>; denied: () => number }> {
+export async function gitHttpServer(
+  projectRoot: string,
+  user: string,
+  pass: string,
+  challenge: string[] = ['Basic realm="git"'],
+): Promise<{ url: string; close: () => Promise<void>; denied: () => number; seen: Array<{ agent: string; auth: boolean }> }> {
   let denied = 0;
+  const seen: Array<{ agent: string; auth: boolean }> = [];
   const server: Server = createServer((req, res) => {
     const auth = req.headers.authorization ?? '';
+    seen.push({ agent: String(req.headers['user-agent'] ?? ''), auth: !!auth });
     const ok = auth === `Basic ${Buffer.from(`${user}:${pass}`).toString('base64')}`;
     if (!ok) {
       denied++;
-      res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="git"' }).end('sign in');
+      res.writeHead(401, { 'WWW-Authenticate': challenge }).end('sign in');
       return;
     }
     const u = new URL(req.url ?? '/', 'http://x');
@@ -54,5 +64,5 @@ export async function gitHttpServer(projectRoot: string, user: string, pass: str
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const port = (server.address() as { port: number }).port;
-  return { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(() => r())), denied: () => denied };
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(() => r())), denied: () => denied, seen };
 }

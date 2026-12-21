@@ -209,4 +209,27 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
       az.repoUrl = was;
     }
   });
+
+  it('the server offers git only Windows sign-in (IIS: Negotiate, NTLM – git cannot sign in so with a token): the clone sends the token with its first request', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    az.challenge = ['Negotiate', 'NTLM'];
+    rmSync(join(home, 'reviews', 'repos', 'Proj_app'), { recursive: true, force: true });
+    rmSync(join(home, 'reviews', 'trees'), { recursive: true, force: true });
+    script = (step) => [call('finish', { summary: 'Tamam.' })][step];
+    try {
+      await svc.call('reviews.start', { id: id(5) });
+      const d = await until(async () => {
+        const x = await get(svc, id(5));
+        return x.running ? undefined : x;
+      }, 120_000, 'the end of the review');
+      assert.equal(d.review!.error, undefined);
+      assert.equal(d.review!.status, 'draft');
+      // nothing of the token in the clone's settings
+      assert.doesNotMatch(readFileSync(join(home, 'reviews', 'repos', 'Proj_app', '.git', 'config'), 'utf8'), new RegExp(`${az.token}|extraheader|authorization`, 'i'));
+    } finally {
+      az.challenge = undefined;
+    }
+  });
 });
