@@ -600,8 +600,12 @@ export function reviewSuite(kind: HostKind): void {
     // started in the same moment: the clone is fetched and both work trees are made
     const [a, b] = (await Promise.all([svc.call('reviews.start', { id: id(2) }), svc.call('reviews.start', { id: id(3) })])) as ReviewState[];
     assert.deepEqual([a.status, b.status], ['running', 'running']);
-    // (stalled: said with what each review did – the file's own time limit would say nothing)
-    await until(async () => ((await get(svc, id(2))).review?.findings.length ?? 0) === 1 && ((await get(svc, id(3))).review?.findings.length ?? 0) === 1, 60_000, 'a finding of each').catch(async (e: Error) => {
+    // (stalled: said with what each review did – the file's own time limit would say nothing; one that failed: at once)
+    await until(async () => {
+      const [r2, r3] = [(await get(svc, id(2))).review, (await get(svc, id(3))).review];
+      if (r2?.status === 'failed' || r3?.status === 'failed') throw new Error('a review failed');
+      return (r2?.findings.length ?? 0) === 1 && (r3?.findings.length ?? 0) === 1;
+    }, 60_000, 'a finding of each').catch(async (e: Error) => {
       const state = async (n: number) => { const r = (await get(svc, id(n))).review; return { status: r?.status, phase: r?.phase, error: r?.error, findings: r?.findings.length, steps: (r as { steps?: unknown } | undefined)?.steps }; };
       throw new Error(`${e.message}: !2 ${JSON.stringify(await state(2))} · !3 ${JSON.stringify(await state(3))} · model requests ${JSON.stringify(mock.log.slice(-6).map((l) => [l.model, ((l.body.tools ?? []) as Array<{ function?: { name?: string } }>).map((t) => t.function?.name).filter((x) => /review/.test(x ?? '')), JSON.stringify(l.body.messages).slice(-160)]))}`);
     });

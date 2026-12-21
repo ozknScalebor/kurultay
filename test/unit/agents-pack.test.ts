@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import { agentsInstallRoot, missingAgentText } from '../../src/agents/driver.js';
 import { agentsUnpacking, ensureAgents, packAgents, packHas, packInfo, unpackAgents, unpackedDir, UNPACKED_MARK, type PackInfo } from '../../src/agents/pack.js';
+import { LlmGateway } from '../../src/agents/gateway.js';
 import { agentAvailable, AgentHost } from '../../src/agents/host.js';
 import { AGENTS } from '../../src/agents/specs.js';
 import { EventBus } from '../../src/util/events.js';
@@ -129,6 +130,50 @@ describe('the agents pack', () => {
     } finally {
       await host.close();
     }
+  });
+
+  it('two runs that start at the same moment both get the gateway listening (its port, the fence\'s too) – the same one; a start that failed is tried again; closed while it starts, it does not listen after', async () => {
+    const router = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), []);
+    const host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+    try {
+      // what each run is handed when its call returns (the agent is started with these addresses at once)
+      const seen = (g: LlmGateway) => ({ g, base: g.baseUrl, tools: g.toolsUrl, fence: host.fence.port });
+      const [a, b, c] = await Promise.all([host.gw().then(seen), host.gw().then(seen), host.gw().then(seen)]);
+      for (const x of [a, b, c]) {
+        assert.doesNotMatch(x.base, /:0\//, 'the gateway listens before a run is given its address');
+        assert.doesNotMatch(x.tools, /:0\//);
+        assert.ok(x.fence > 0, 'the fence listens too');
+        assert.equal(x.g, a.g, 'one gateway');
+      }
+      // the address answers
+      assert.equal((await fetch(a.base.replace(/\/v1$/, '/v1/models'))).status < 500, true);
+    } finally {
+      await host.close();
+    }
+
+    // the gateway could not start (once): that run fails, the next one starts it
+    const again = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+    const start = LlmGateway.prototype.start;
+    let fails = 1;
+    LlmGateway.prototype.start = function (this: LlmGateway) {
+      if (fails-- > 0) return Promise.reject(new Error('listen EACCES'));
+      return start.call(this);
+    };
+    try {
+      await assert.rejects(Promise.all([again.gw(), again.gw()]), /listen EACCES/);
+      const g = await again.gw();
+      assert.doesNotMatch(g.baseUrl, /:0\//);
+    } finally {
+      LlmGateway.prototype.start = start;
+      await again.close();
+    }
+
+    // closed while the gateway starts: it is closed once it listens – nothing is left listening
+    const closing = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+    const pending = closing.gw();
+    await closing.close();
+    const g = await pending;
+    await assert.rejects(fetch(g.baseUrl.replace(/\/v1$/, '/v1/models')), 'not listening after close');
   });
 
   it('packs the agents of the lock and unpacks every file, mode, empty folder and link as they were', async () => {

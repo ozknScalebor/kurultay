@@ -184,19 +184,37 @@ export class AgentHost {
   /** agent processes being ended (`end` is not waited for by the work it ended) */
   private readonly ending = new Set<Promise<void>>();
   private routerRef?: Router;
+  /** the gateway's and the fence's start, once: every run that asks for the gateway meanwhile waits for it */
+  private gatewayUp?: Promise<void>;
 
   constructor(private readonly opts: AgentHostOptions) {}
 
-  /** the gateway, started on first use; its router follows the app's current one */
+  /**
+   * The gateway, started on first use; its router follows the app's current one. Two runs that start at the same
+   * moment (two reviews, a review and the queue) both wait for it to listen: one handed it before had port 0 – its
+   * agent reached neither the models nor Kurultay's tools.
+   */
   async gw(): Promise<LlmGateway> {
     const r = this.opts.router();
     if (!this.gateway) {
-      this.gateway = new LlmGateway(r, this.opts.bus, this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {});
-      await this.gateway.start();
-      await this.fence.start();
+      const g = new LlmGateway(r, this.opts.bus, this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {});
+      this.gateway = g;
+      const up = (async () => {
+        await g.start();
+        await this.fence.start();
+      })();
+      this.gatewayUp = up;
+      // a start that failed is tried again by the next run
+      up.catch(() => {
+        if (this.gatewayUp !== up) return;
+        this.gateway = undefined;
+        this.gatewayUp = undefined;
+      });
     } else if (r !== this.routerRef) this.gateway.setRouter(r);
     this.routerRef = r;
-    return this.gateway;
+    const g = this.gateway;
+    await this.gatewayUp;
+    return g;
   }
 
   spec(agent: AgentId): AgentSpec {
@@ -360,6 +378,8 @@ export class AgentHost {
     this.started.clear();
     await Promise.all(all.map(async (p) => (await p.catch(() => undefined))?.rt.close()));
     await Promise.all([...this.ending].map((p) => p.catch(() => undefined)));
+    // one still starting is closed once it listens (closed before, it would listen after the app closed)
+    await this.gatewayUp?.catch(() => undefined);
     await this.gateway?.close();
     await this.fence.close();
   }
