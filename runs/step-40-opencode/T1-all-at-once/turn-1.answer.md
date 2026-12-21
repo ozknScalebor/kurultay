@@ -1,0 +1,1 @@
+`toplamAdet()` eklendi (src/siparis/Siparis.java:24); derleme ve testler geçti.

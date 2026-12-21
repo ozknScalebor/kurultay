@@ -1,0 +1,1 @@
+`toplamAdet()` metodu eklendi (src/siparis/Siparis.java:26): kalemlerin adetlerinin toplamını döndürüyor. Derleme ve mevcut testler sorunsuz geçiyor.

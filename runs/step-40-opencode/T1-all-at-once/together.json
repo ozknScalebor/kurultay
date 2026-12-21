@@ -1,0 +1,162 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5": {
+          "answered": 1,
+          "failed": 0
+        },
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/_tmp_k-fake-gitlab-Ud4uHm_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 7,
+          "failed": 2
+        },
+        "glm-5.3-flash": {
+          "answered": 1,
+          "failed": 1
+        },
+        "glm-4.5": {
+          "answered": 1,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/local/T1-all-at-once-mine-299b9a6b/KUR-82",
+      "models": {
+        "glm-4.5": {
+          "answered": 6,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 2,
+          "failed": 1
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T1-all-at-once-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "`Math.round(t * 100)` bir `long` döndürür; `long / 100` tam sayı bölmesi olduğundan kuruş haneleri tamamen atılır ve toplam yalnızca tam lira olarak döner. Örneğin t = 10.625 için eski kod 10.63 veriyordu, bu satır 10.0 verir (`Math.round(1062.5) = 1063`, `1063 / 100 = 10`). `Kalem.tutar()` yüzde indirimi uyguladığından (ör. %15) kuruşlu toplamlar rutin olarak oluşur ve müşteriye gösterilen `ozet()` tutarı yanlış olur. Lira/kuruş ayrımını koruyan `100.0` (double bölmesi) geri gelmeli."
+        }
+      ],
+      "summary": "Değişiklik, `toplam()` içindeki yuvarlamayı `/ 100.0` yerine `/ 100` yaparak sadeleştiriyor; ancak bu, sonucu double bölmesinden tam sayı bölmesine düşürüyor ve method'un \"iki haneye yuvarlama\" sözünü bozuyor. `Math.round` bir `long` döndürdüğü için kuruşlar atılıyor: örn. %15 indirimle 10.625 TL'lik toplam 10.63 yerine 10.0 döner; müşteriye gösterilen `ozet()` de bu yanlış tutarı basar. Mevcut testler (25.00, 55.00, 0.00) yalnızca tam lira toplamlarını kontrol ettiği için bu hatayı fark etmezler — kuruşlu bir toplamı kapsayan test yok. Kontrol edemediğim tek şey, projenin diğer yerlerinde bu dönüşümün tam lira sonucu bekleyen bir arayanı olup olmadığı; depoda arama yaptığımda `toplam()`'ı yalnızca `ozet()` ve testler kullanıyor, dolayısıyla sorun kesin. Çıkarmadan önce `/ 100.0` biçimine dönülmesi gerekir.",
+      "models": {
+        "glm-4.5": {
+          "answered": 1,
+          "failed": 1
+        },
+        "glm-4.5-air": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` tamsayı bölmesi olduğu için 0–99 arasındaki her indirimde sonuç 0 çıkar: örneğin `yuzde = 25` için `25 / 100 == 0`, yani yöntem indirimsiz tam fiyatı döndürür. Yalnızca `yuzde = 100`'de fiyat 0 olur; belgelenen \"0–100 arası indirim\" davranışı bu ifadeyle sağlanmıyor. Bölmeyi kayan noktalı yapın."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "minor",
+          "body": "Javadoc 0–100 aralığı vaat ediyor ama `yuzde` denetlenmiyor: `indirimliFiyat(150)` negatif fiyat, `indirimliFiyat(-10)` fiyattan yüksek değer döndürür. Sınıfın kurucusundaki (`birimFiyat < 0`) denetim desenine uyup aralık dışında `IllegalArgumentException` fırlatmak daha tutarlı olur."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzde cinsinden indirim uygulayan `indirimliFiyat` metodunu ekliyor. Yeni bir metod olduğu için mevcut çağıran kod yok, dolayısıyla kırılma riski sınırlı; ancak metod kendi içinde hatalı. En kritik sorun: `yuzde / 100` tamsayı bölmesi olduğundan 1–99 arasındaki tüm indirimlerde sonuç `0` çıkıyor ve metod indirimsiz tam fiyatı döndürüyor (blocker). İkincil olarak, Javadoc'ta vaat edilen 0–100 aralığı denetlenmiyor; 150 gibi bir değer negatif fiyat üretiyor (minor). Test dosyası projede bulunamadı, bu yüzden yeni davranış için test eksikliğini ayrıca işaretlemedim; kayan noktalı bölmeye geçildiğinde değişiklik doğru çalışır hale gelecektir.",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 2,
+          "failed": 0
+        },
+        "glm-5.3-flash": {
+          "answered": 2,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5": {
+      "answered": 9,
+      "failed": 2
+    },
+    "glm-5.3-flash": {
+      "answered": 10,
+      "failed": 2
+    },
+    "glm-4.5-air": {
+      "answered": 14,
+      "failed": 2
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 39.222
+}
