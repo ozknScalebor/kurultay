@@ -1,0 +1,147 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/_tmp_k-fake-gitlab-lJfdSM_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 11,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 0,
+          "failed": 1
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T1-all-at-once-jira-work/local/T1-all-at-once-mine-299b9a6b/KUR-82",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 2,
+          "failed": 0
+        },
+        "glm-5.3-flash": {
+          "answered": 4,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T1-all-at-once-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Bu sadeleştirme yuvarlamayı bozar: Math.round(t * 100) bir long döner, 100 (int) ile bölme long tam sayı bölmesi olur ve kuruşlar kaybolur — örn. t = 55.37 için sonuç 55.37 yerine 55.0 döner. ozet() bu toplamı müşteriye yazdırdığı için müşteri yanlış toplam görür. Mevcut testler yalnızca tam liralık toplamları (25.00, 55.00) kontrol ettiği için bu regresyon testlerde yakalanmaz; kuruşlu bir toplam içeren test eklenmeli."
+        }
+      ],
+      "summary": "## Kapanış\n\nMR, `Siparis.toplam()` içindeki yuvarlamayı \"sadeleştiriyor\": `Math.round(t * 100) / 100.0` ifadesindeki `/ 100.0` yerine `/ 100` yazıyor.\n\nNe yazık ki bu bir sadeleştirme değil, bir davranış değişikliği: `Math.round(double)` bir `long` döndürdüğünden, int `100` ile bölme tam sayı bölmesine dönüşür ve toplamın kuruşları kaybolur (55.37 → 55.0). Müşteriye gösterilen `ozet()` bu toplamı kullandığı için yanlış tutar görünür. Bunu blocker olarak kaydettim; öneri, eski `/ 100.0` yazımını geri koymak.\n\nEk not: Mevcut testler yalnızca tam liralık toplamları (25.00, 55.00, 0.00) kontrol ettiği için bu regresyon testlerden geçer — kuruşlu bir toplam kullanan bir test bu durumu yakalardı; bunu da aynı yorumda belirttim.\n\nÇağıranları (`ozet()`, `SiparisTest`) ve `Kalem.tutar()`'ı okudum; toplamı kullanan başka kod yok. Kod derlemesi veya test koşması bu ortamda yapılamadığı için çalışma zamanı davranışını kod okuyarak değerlendirdim; tek satırlık değişikliğin analizi buna dayanır.\n\nDeğişiklik bu haliyle birleştirilmemeli: `/ 100.0` geri getirilmeli ve kuruşlu bir toplamı doğrulayan bir test eklenmeli.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 4,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` iki `int` olduğu için tam sayı bölmesi yapar ve 0'a doğru yuvarlar. 1–99 arasındaki her indirimde terim 0 olur ve metot indirim_uygulanmamış tam fiyatı döndürür: 12.50 TL'lik bir ürün için `indirimliFiyat(50)` 6.25 yerine 12.50 döner. Yalnızca 0 ve 100 tesadüfen doğru çalışır. Böleni `double` yapın: `yuzde / 100.0`."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "major",
+          "body": "Javadoc 0–100 söz veriyor ama aralık denetlenmiyor: `indirimliFiyat(150)` negatif fiyat, `indirimliFiyat(-10)` liste fiyatının üstünde bir fiyat döndürür, sessizce. Aynı değeri kabul eden `Kalem` kurucusu `IllegalArgumentException(\"discount must be 0-100\")` atıyor; bu sınıfın kurucusu da negatif fiyatı reddediyor. Aynı denetimi buraya da ekleyin."
+        }
+      ],
+      "summary": "Değişiklik, `Urun` sınıfına yüzdeye dayalı indirimli birim fiyat döndüren `indirimliFiyat(int yuzde)` metodunu ekliyor; API olarak doğru yere, doğru imzayla konmuş. Ancak metodun kendisi istenen işi yapmıyor ve olduğu haliyle alınmamalı:\n\n1. **Engelleyici (satır 20):** `yuzde / 100` tam sayı bölmesi olduğu için 1–99 arasındaki hiçbir indirim uygulanmaz; `indirimliFiyat(50)` tam fiyatı döndürür. Düzenleme: `yuzde / 100.0`.\n2. **Önemli (satır 19):** 0–100 aralığı belgelenmiş ama denetlenmemiş; sınıfın geri kalanı (`Urun` kurucusu, `Kalem` kurucusu) geçersiz değerleri istisna ile reddediyor, bu metot ise negatif ya da liste üstü fiyat sessizce döndürüyor.\n\nKontrol edemediklerim: proje burada derlenip çalıştırılamadığı için doğrulamayı yalnızca kod okuyarak yaptım. Yeni metodu test eden bir test de yok — `SiparisTest` yalnızca indirimsiz yolları kapsıyor; satır 20'deki hata tek bir `indirimliFiyat(50)` testiyle yakalanırdı. Bu değişikliğin kapsamı dışında kalan bir gözlem: aynı tam sayı bölmesi deseni önceden var olan `Kalem.tutar()` içinde de (satır 26) geçiyor; indirimli sipariş toplamları da muhtemelen yanlış hesaplanıyor — ayrı bir düzeltmeye değer.",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 3,
+          "failed": 0
+        },
+        "glm-5.3-flash": {
+          "answered": 1,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-5.3-flash": {
+      "answered": 14,
+      "failed": 1
+    },
+    "glm-4.5-air": {
+      "answered": 16,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 105.283
+}

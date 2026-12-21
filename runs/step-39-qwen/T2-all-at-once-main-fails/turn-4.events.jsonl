@@ -1,0 +1,10 @@
+{"ts":1797885272283,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.review","prompt":25419,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797885272287,"type":"llm.error","source":"glm-4.5-air@zai","message":"HTTP 503 (glm-4.5-air@zai): {\"error\":{\"message\":\"Service Unavailable (injected by the bench)\",\"type\":\"server_error\"}}","data":{"kind":"server","purpose":"agent.review","via":"gateway","label":"review:7!1"}}
+{"ts":1797885273746,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","prompt":25419,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto","instead":"glm-4.5-air@zai","why":"HTTP 503 (glm-4.5-air@zai): {\"error\":{\"message\":\"Service Unavailable (injected by the bench)\",\"type\":\"server_error\"}}"}}
+{"ts":1797885279314,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","ms":5568,"in":20962,"out":628,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797885291991,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","prompt":27297,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797885299191,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","ms":7200,"in":22621,"out":715,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797885300364,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","prompt":28362,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797885309806,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","ms":9442,"in":23674,"out":604,"window":202752,"via":"gateway","label":"review:7!1"}}
+{"ts":1797885309842,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","prompt":29010,"window":202752,"via":"gateway","label":"review:7!1","asked":"auto"}}
+{"ts":1797885314458,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.review","ms":4616,"in":24295,"out":344,"window":202752,"via":"gateway","label":"review:7!1"}}

@@ -1,0 +1,152 @@
+{
+  "works": [
+    {
+      "work": "session",
+      "mark": "toplamAdet",
+      "status": "done",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 1,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 4,
+          "failed": 1
+        }
+      }
+    },
+    {
+      "work": "KUR-81",
+      "mode": "auto",
+      "place": "git",
+      "mark": "indirimTutari",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/2 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-81",
+      "mr": true,
+      "files": [
+        "src/siparis/Kalem.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/_tmp_k-fake-gitlab-4aB7Wf_app.issues/KUR-81",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 2,
+          "failed": 4
+        },
+        "glm-5.3-flash": {
+          "answered": 10,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "work": "KUR-82",
+      "mode": "manual",
+      "place": "local",
+      "mark": "kdvliFiyat",
+      "status": "mr",
+      "detail": "http://gitlab.local/team/app/-/merge_requests/1 · pipeline not looked at yet",
+      "branch": "kurultay/KUR-82",
+      "mr": true,
+      "files": [
+        "src/siparis/Urun.java",
+        "test/siparis/SiparisTest.java"
+      ],
+      "tree": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-jira-work/local/T2-all-at-once-main-fails-mine-e10e7a8b/KUR-82",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "mine": {
+    "path": "/home/runner/work/_temp/run-work/T2-all-at-once-main-fails-mine",
+    "head": true,
+    "branch": "main",
+    "note": true,
+    "changed": [
+      "src/siparis/Siparis.java"
+    ]
+  },
+  "reviews": [
+    {
+      "id": "7!1",
+      "iid": 1,
+      "title": "Sipariş toplamı: yuvarlama sadeleştirildi",
+      "own": [
+        "src/siparis/Siparis.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Siparis.java",
+          "line": 28,
+          "severity": "blocker",
+          "body": "Math.round(double) long döndürür; `/ 100` artık tam sayı bölmesi olduğu için kuruş kısmı tamamen kayboluyor. Örneğin toplam 25,50 TL için 2550/100 = 25 olur ve metod 25.0 döndürür; ozet()'te müşteriye \"25.00 TL\" görünür. Yani metodun javadoc'taki \"rounded to two decimals\" davranışı kalktı, sonuç tam liraya yuvarlanıyor. `/ 100.0` (veya `100d`) yazılmalı. Mevcut testler (25.00, 55.00, 0.00) bu hatayı göstermiyor; kuruşlu bir toplam da eklenmeli."
+        }
+      ],
+      "summary": "**Kapanış:** Değişiklik, `Siparis.toplam()`'daki `/ 100.0` böleninden `.0`'ı atarak \"yuvarlamayı sadeleştiriyor\" — ama bu sadeleştirme davranışı bozuyor: `Math.round` `long` döndürdüğü için bölme artık tam sayı bölmesi ve kuruş kısmı her toplamda kayboluyor (25,50 TL → 25,0). Bunu tek bir blocker olarak kaydettim. Dosyadaki diğer çağrıyı (`ozet()` içindeki `toplam()`), `Kalem`/`Urun` sınıflarını ve testleri okudum; başka bir sorun görmüyorum. Yalnız şunu belirteyim: testler yalnızca tam liralı toplamlar kullandığı için bu hatayı göstermiyorlar; kuruşlu bir toplam testi bu değişikliği yakalardı. Kaynak dosya dışında başka bir çağıran ya da build dosyası incelemedim (repo içinde bulunmuyor); derleme/denetim kurallarını burada çalıştıramadığım için yalnız kod okumasına dayanıyorum.",
+      "models": {
+        "glm-4.5-air": {
+          "answered": 0,
+          "failed": 1
+        },
+        "glm-5.3-flash": {
+          "answered": 4,
+          "failed": 0
+        }
+      }
+    },
+    {
+      "id": "7!2",
+      "iid": 2,
+      "title": "Ürün: indirimli fiyat",
+      "own": [
+        "src/siparis/Urun.java"
+      ],
+      "status": "draft",
+      "findings": [
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 20,
+          "severity": "blocker",
+          "body": "`yuzde / 100` tam sayı bölmesi: 1–99 arasındaki her yüzde için sonuç 0 olur ve metod indirim uygulanmamış `birimFiyat`'ı döndürür. Örneğin `indirimliFiyat(50)` 12.50 TL'lik bir üründe 6.25 yerine 12.50 verir; yalnızca `yuzde >= 100` iken sonuç değişir. Bölmeyi double yapın."
+        },
+        {
+          "path": "src/siparis/Urun.java",
+          "line": 19,
+          "severity": "minor",
+          "body": "javadoc 0–100 aralığını belirtiyor ama kod bu aralığı denetlemiyor: `yuzde = 200` için negatif fiyat, `yuzde = -50` için (bölme 0'a yuvarlandığından) sessizce indirimsiz fiyat döner. Aynı aralığı `IllegalArgumentException` ile denetleyen `Kalem` kurucusundaki yaklaşımı burada da uygulayın."
+        }
+      ],
+      "summary": "İnceleme tamamlandı. İki bulgu kaydettim, kapanış aşağıda.\n\nDeğişiklik, `Urun` sınıfına yüzde bazlı indirimli birim fiyatı döndüren `indirimliFiyat(int yuzde)` metodunu ekliyor. Yöntem olarak doğru yerde ve dokümantasyonla uyumlu, ama uygulama çalışmıyor: `yuzde / 100` tam sayı bölmesi olduğundan 1–99 aralığındaki hiçbir indirim fiyata yansımıyor (blocker, satır 20). İkinci olarak metod, javadoc'ta belirtilen 0–100 aralığını denetlemiyor; aynı aralığı `IllegalArgumentException` ile denetleyen `Kalem` kurucusuyla çelişiyor (minor, satır 19).\n\nDoğrulayamadıklarım: yeni metod için hiçbir test yok (`SiparisTest` yalnızca `toplam()`'ı kapsıyor) ve proje burada derlenip çalıştırılamadığı için davranışı çalışma zamanında gözlemleyemedim — %50 gibi bir indirimle test yazılsaydı bölmeye dayalı blocker zaten yakalanırdı. Not olarak: MR'ın dokunmadığı `Kalem.tutar()` içinde de aynı `indirimYuzde / 100` tam sayı bölmesi deseni var; bu değişikliğin kapsamı dışında ama muhtemelen aynı düzeltmeyi isteyecektir.",
+      "models": {
+        "glm-5.3-flash": {
+          "answered": 5,
+          "failed": 0
+        }
+      }
+    }
+  ],
+  "models": {
+    "glm-4.5-air": {
+      "answered": 3,
+      "failed": 6
+    },
+    "glm-5.3-flash": {
+      "answered": 28,
+      "failed": 1
+    }
+  },
+  "posts": 0,
+  "branchesKept": true,
+  "seconds": 99.19,
+  "fault": {
+    "model": "glm-4.5-air",
+    "mode": "error",
+    "after": 6
+  }
+}

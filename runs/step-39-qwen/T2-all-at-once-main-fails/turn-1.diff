@@ -1,0 +1,18 @@
+diff --git a/src/siparis/Siparis.java b/src/siparis/Siparis.java
+index 6969220..a9793ef 100644
+--- a/src/siparis/Siparis.java
++++ b/src/siparis/Siparis.java
+@@ -21,6 +21,13 @@ public final class Siparis {
+         return Collections.unmodifiableList(kalemler);
+     }
+ 
++    /** The total number of items in the order: the sum of the line quantities. */
++    public int toplamAdet() {
++        int t = 0;
++        for (Kalem k : kalemler) t += k.adet();
++        return t;
++    }
++
+     /** The total of the order in lira, rounded to two decimals. */
+     public double toplam() {
+         double t = 0;

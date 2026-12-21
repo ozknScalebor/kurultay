@@ -1,0 +1,10 @@
+{"ts":1797885264466,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","prompt":24360,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e","asked":"auto"}}
+{"ts":1797885268524,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","ms":4058,"in":20105,"out":358,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e"}}
+{"ts":1797885268579,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","prompt":25253,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e","asked":"auto"}}
+{"ts":1797885296887,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","ms":28308,"in":20891,"out":3429,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e"}}
+{"ts":1797885299192,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","prompt":28769,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e","asked":"auto"}}
+{"ts":1797885301214,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","ms":2022,"in":24444,"out":144,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e"}}
+{"ts":1797885303275,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","prompt":29190,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e","asked":"auto"}}
+{"ts":1797885305161,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","ms":1886,"in":24799,"out":129,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e"}}
+{"ts":1797885305623,"type":"llm.request","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","prompt":29495,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e","asked":"auto"}}
+{"ts":1797885308718,"type":"llm.response","source":"glm-5.3-flash@zai2","data":{"purpose":"agent.session","ms":3095,"in":25052,"out":259,"window":202752,"via":"gateway","label":"2026-12-21T20-34-22-9bcd2e"}}
