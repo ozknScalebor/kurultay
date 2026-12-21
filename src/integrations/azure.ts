@@ -246,7 +246,7 @@ export class AzureDevOps {
     const word = search?.trim().toLowerCase();
     return list
       .filter((r) => r.name && r.remoteUrl && !r.isDisabled)
-      .map((r) => ({ path: `${r.project?.name ?? ''}/${r.name}`, url: r.remoteUrl!, ...(r.defaultBranch ? { defaultBranch: unref(r.defaultBranch) } : {}) }))
+      .map((r) => ({ path: `${r.project?.name ?? ''}/${r.name}`, url: this.reachable(r.remoteUrl!), ...(r.defaultBranch ? { defaultBranch: unref(r.defaultBranch) } : {}) }))
       .filter((r) => !word || r.path.toLowerCase().includes(word))
       .sort((a, b) => a.path.localeCompare(b.path));
   }
@@ -345,7 +345,28 @@ export class AzureDevOps {
   /** Where a repository is cloned from; its path is Project/Repository. */
   async project(repoId: number | string, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }> {
     const r = await this.repository(await this.rid(repoId, signal), signal);
-    return { path: `${r.project}/${r.name}`, httpUrl: r.remoteUrl, sshUrl: r.sshUrl };
+    return { path: `${r.project}/${r.name}`, httpUrl: this.reachable(r.remoteUrl), sshUrl: r.sshUrl };
+  }
+
+  /**
+   * A repository's address on the collection as it is set up here. The server gives its own (remoteUrl): on Azure
+   * DevOps Server the "public URL" of its settings – another host name, port or scheme than the one this computer
+   * reaches it by (a clone of it failed: "Authentication failed", while the branches of the address set up here
+   * were read). The same server's repository at the address set up here.
+   */
+  reachable(remoteUrl: string): string {
+    if (!remoteUrl) return remoteUrl;
+    try {
+      const u = new URL(remoteUrl);
+      u.username = '';
+      u.password = '';
+      if (u.toString().toLowerCase().startsWith(`${this.collection.toLowerCase()}/`)) return remoteUrl;
+      const r = azureRepoOf(remoteUrl);
+      if (!r.project) return remoteUrl;
+      return `${this.collection}/${encodeURIComponent(r.project)}/_git/${encodeURIComponent(r.repo)}`;
+    } catch {
+      return remoteUrl;
+    }
   }
 
   /** The ref the head of a pull request is fetched by (its merge commit has the head as a parent). */

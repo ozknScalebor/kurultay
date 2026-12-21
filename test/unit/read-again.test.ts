@@ -63,7 +63,8 @@ describe('a read of the git server is asked again once when its connection break
     assert.deepEqual(await new GitLabMrs({ url: gl.url, token: 't' }).repos(), [{ path: 'team/app', url: 'https://x/team/app.git' }]);
     assert.equal(gl.hits.filter((h) => h.startsWith('GET /api/v4/projects')).length, 2);
     const az = await dropsFirst();
-    assert.deepEqual(await new AzureDevOps({ url: `${az.url}/Coll`, token: 't' }).repos(), [{ path: 'Proj/app', url: 'https://x/Coll/Proj/_git/app', defaultBranch: 'main' }]);
+    // (the server names it on another host: the same repository on the collection set up here – AzureDevOps.reachable)
+    assert.deepEqual(await new AzureDevOps({ url: `${az.url}/Coll`, token: 't' }).repos(), [{ path: 'Proj/app', url: `${az.url}/Coll/Proj/_git/app`, defaultBranch: 'main' }]);
     assert.equal(az.hits.filter((h) => h.startsWith('GET /Coll/_apis/git/repositories')).length, 2);
   });
 

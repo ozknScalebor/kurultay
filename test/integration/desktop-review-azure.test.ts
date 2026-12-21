@@ -184,4 +184,29 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     const after = await get(svc, id(4));
     assert.equal(after.discussions.filter((x) => x.kurultay).length, 3);
   });
+
+  it('the server names its repository by another address (Azure DevOps Server\'s public URL – one this computer does not reach): cloned from the address set up here', async () => {
+    const svc = service();
+    await setup(svc);
+    await list(svc);
+    const was = az.repoUrl;
+    // the server's own name for itself: not reachable from here
+    az.repoUrl = 'http://tfs-public.invalid:8080/Coll/Proj/_git/app';
+    rmSync(join(home, 'reviews', 'repos', 'Proj_app'), { recursive: true, force: true });
+    rmSync(join(home, 'reviews', 'trees'), { recursive: true, force: true });
+    script = (step) => [call('finish', { summary: 'Tamam.' })][step];
+    try {
+      await svc.call('reviews.start', { id: id(5) });
+      const d = await until(async () => {
+        const x = await get(svc, id(5));
+        return x.running ? undefined : x;
+      }, 120_000, 'the end of the review');
+      assert.equal(d.review!.error, undefined);
+      assert.equal(d.review!.status, 'draft');
+      const origin = execFileSync('git', ['config', '--get', 'remote.origin.url'], { cwd: join(home, 'reviews', 'repos', 'Proj_app'), encoding: 'utf8' }).trim();
+      assert.equal(origin, `${az.collection}/Proj/_git/app`, 'the address set up here');
+    } finally {
+      az.repoUrl = was;
+    }
+  });
 });

@@ -408,6 +408,20 @@ describe('Azure DevOps: every answer with its parts missing', () => {
     assert.deepEqual(await noThreads.discussions('r1', 2), []);
   });
 
+  it('a repository\'s address: the server\'s own when it is on the collection set up here (its user name too); else the same repository on the collection set up here', () => {
+    const az = new AzureDevOps({ url: 'https://tfs.local/tfs/DefaultCollection', token: 't' });
+    // Azure DevOps Server's public URL: another host, port and scheme
+    assert.equal(az.reachable('http://TFS-PUBLIC:8080/tfs/DefaultCollection/Team%20One/_git/App'), 'https://tfs.local/tfs/DefaultCollection/Team%20One/_git/App');
+    assert.equal(az.reachable('https://tfs.local/tfs/DefaultCollection/Team/_git/App'), 'https://tfs.local/tfs/DefaultCollection/Team/_git/App');
+    assert.equal(az.reachable('https://me@TFS.local/tfs/DefaultCollection/Team/_git/App'), 'https://me@TFS.local/tfs/DefaultCollection/Team/_git/App', 'the same collection: as given');
+    const cloud = new AzureDevOps({ url: 'https://dev.azure.com/org', token: 't' });
+    assert.equal(cloud.reachable('https://org@dev.azure.com/org/Team/_git/App'), 'https://org@dev.azure.com/org/Team/_git/App');
+    // nothing to make of it: as given
+    assert.equal(az.reachable(''), '');
+    assert.equal(az.reachable('not a url'), 'not a url');
+    assert.equal(az.reachable('https://other/x/y'), 'https://other/x/y', 'no /_git/ in it');
+  });
+
   it('a build timeline with steps in no order, null issues, a target with no list; the repository look-up of CI not allowed (401): CI not there', async () => {
     const s = server([
       [/\/Team\/_apis\/git\/repositories\/App/, () => json({ id: 'r1' })],
