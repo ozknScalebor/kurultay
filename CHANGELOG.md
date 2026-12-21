@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.34
 
 - **A model that just failed no longer draws the other works to it**: when a model fails (an error, before its pause starts), the works on it go on with the other models – and it then looked like the least used one, so Auto sent the next request of a work that was fine on its own model there too, into the same failure. A model whose last request failed a moment ago now comes after the ones that answer; a work stays on its own model, and the failed one is a model like the others again once it answers (or 30 s later).
 - **Azure DevOps Server: reviews clone from the address set up here**: the server names its repositories by its own "public URL" (another host, port or scheme) – a clone of that failed ("Authentication failed", or the host not reached) while the branches of the address set up here were read. A repository's address is now the same repository on the collection set up in Settings › Git; the server's own when it is on that collection.
