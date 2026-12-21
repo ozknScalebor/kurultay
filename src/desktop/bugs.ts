@@ -195,21 +195,22 @@ export async function reportBug(address: string, auth: ConfluenceAuth, bug: BugR
   if (bug.description.length > BUG_TEXT_MAX) throw new Error(`the description is too long (${bug.description.length} characters, at most ${BUG_TEXT_MAX})`);
   const place = confluencePlace(address);
   const c = new Confluence(place.base, auth, opts.fetchImpl, opts.timeoutMs);
-  const forbidden = (e: unknown, what: string) => (e instanceof ConfluenceError && e.status === 403 ? new Error(`Confluence: your token may not ${what} – ask for the right to edit pages in that space`) : e);
+  const forbidden = (e: unknown, what: string) => (e instanceof ConfluenceError && e.status === 403 ? new Error(`Confluence: your token may not ${what}`) : e);
   const parent = place.id ? await c.page(place.id) : await c.byTitle(place.space!, place.title!);
   if (!parent) throw new Error(`no such page in Confluence: ${place.title} in the space ${place.space}`);
   const space = parent.space?.key;
   if (!space) throw new Error(`Confluence did not say the space of the page ${parent.title}`);
   const by = opts.by || (await c.me()) || 'someone';
   const one = { ...bug, title };
-  let page = await c.byTitle(space, BUG_PAGE_TITLE, true);
+  // the page as made by hand: its title with a plain "-" too (a keyboard has no "–")
+  let page = (await c.byTitle(space, BUG_PAGE_TITLE, true)) ?? (await c.byTitle(space, BUG_PAGE_TITLE.replace(' – ', ' - '), true));
   if (!page) {
     try {
       page = await c.create(space, parent.id, BUG_PAGE_TITLE, bugPageBody());
     } catch (e) {
       // made by another person meanwhile (the title is taken in the space): theirs
       const again = e instanceof ConfluenceError && e.status === 400 ? await c.byTitle(space, BUG_PAGE_TITLE, true) : undefined;
-      if (!again) throw forbidden(e, `make the page ${BUG_PAGE_TITLE} under ${parent.title}`);
+      if (!again) throw forbidden(e, `make the page "${BUG_PAGE_TITLE}" under "${parent.title}" (space ${space}) – make that page there yourself (empty is fine; Kurultay then only adds its rows), or ask the space's admin for the right to add pages`);
       page = again;
     }
     if (!page.body?.storage) page = await c.page(page.id, true);
@@ -218,9 +219,9 @@ export async function reportBug(address: string, auth: ConfluenceAuth, bug: BugR
     const next = withBugRow(page.body?.storage?.value ?? '', one, by);
     try {
       await c.update(page, next.body, `Kurultay: bug ${next.n} – ${title.slice(0, 80)}`);
-      return { n: next.n, url: c.link(page), page: BUG_PAGE_TITLE };
+      return { n: next.n, url: c.link(page), page: page.title };
     } catch (e) {
-      if (!(e instanceof ConfluenceError && e.status === 409) || i >= 4) throw forbidden(e, `edit the page ${BUG_PAGE_TITLE}`);
+      if (!(e instanceof ConfluenceError && e.status === 409) || i >= 4) throw forbidden(e, `edit the page "${page.title}" – ask for the right to edit it (its page restrictions, or the space's permissions)`);
       page = await c.page(page.id, true);
     }
   }

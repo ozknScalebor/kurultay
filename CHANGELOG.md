@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The exe's icon after an update**: Windows is told to draw its icons again once the new exe is in place. Explorer keeps an exe's icon by its path, so the new version in the same place kept showing the old icon until that cache was cleared by hand.
+- **A sharp icon at every size**: the exe has the icon in each size Windows asks for (16 to 256 px), each drawn from the drawing – with one 256 px picture, Windows made the small ones itself and they came out blurred in the list view and the taskbar.
+- **Bug reports where Kurultay may not make the page**: the message says what to do – make the page "Kurultay – Bug reports" under the update page yourself (empty is fine; Kurultay then only adds its rows), or ask for the right to add pages. A page made by hand is found also with a plain "-" in its title. A page it may not edit: said with what right is missing.
+
 ## v0.5.33
 
 - Git panel: what an action said (a push the server refused, with *Force push* beside it) stays until the next action or *Refresh*. The panel's own look every 3 s took it away again, often before it could be read.

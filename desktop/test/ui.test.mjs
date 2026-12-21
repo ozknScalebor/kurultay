@@ -3739,7 +3739,7 @@ test('a bug: the button beside Settings; a title and a description – sent as a
   // Confluence refuses: said in the window, which stays with the text
   fake.confl.refuse = true;
   await send.click();
-  await dlg.getByRole('alert').filter({ hasText: 'Confluence: your token may not edit the page Kurultay – Bug reports – ask for the right to edit pages in that space' }).waitFor();
+  await dlg.getByRole('alert').filter({ hasText: 'Confluence: your token may not edit the page "Kurultay – Bug reports" – ask for the right to edit it (its page restrictions, or the space\'s permissions)' }).waitFor();
   assert.equal(await dlg.getByLabel('Bug title').inputValue(), 'The bar is empty');
   fake.confl.refuse = false;
   await shot('40-bug-report');

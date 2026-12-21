@@ -316,7 +316,9 @@ export async function downloadParts(manifestUrl: string, dest: string, m: Pick<U
  * program of its own – the ping of the cmd script before – opened a console window each second,
  * as a process started apart from the app has no console to share. What it did is written next to
  * the exe (Kurultay.exe.update.log). The paths come in environment variables, so a user name with
- * "ö" or a space in it changes nothing.
+ * "ö" or a space in it changes nothing. Once replaced, Windows is told to draw its icons again
+ * (ie4uinit -show): Explorer keeps an exe's icon by its path, and the new exe in the same place kept
+ * showing the old version's icon until that cache was cleared by hand.
  */
 export const WINDOWS_UPDATE_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
@@ -335,6 +337,8 @@ export const WINDOWS_UPDATE_SCRIPT = [
   '}',
   "if (-not $moved) { Say 'gave up: the exe stayed in use for 15 minutes - start Kurultay again'; exit 1 }",
   "Say ('replaced after ' + $n + ' tries')",
+  "$ie = Join-Path $env:SystemRoot 'System32\\ie4uinit.exe'",
+  "try { if (Test-Path -LiteralPath $ie) { Start-Process -FilePath $ie -ArgumentList '-show' -WindowStyle Hidden; Say 'icons: asked Windows to draw them again' } else { Say 'icons: no ie4uinit here' } } catch { Say ('icons: ' + $_.Exception.Message) }",
   "if ($env:KURULTAY_UPD_RUN -eq '1') { Start-Process -FilePath $dst -ArgumentList '--kurultay-updated'; Say 'started' }",
   '',
 ].join('\r\n');
@@ -353,6 +357,8 @@ export const WINDOWS_UPDATE_CMD = [
   'ping -n 2 127.0.0.1 >nul',
   'goto again',
   ':moved',
+  // the icon Explorer keeps for this path is the old version's: drawn again (see WINDOWS_UPDATE_SCRIPT)
+  'if exist "%SystemRoot%\\System32\\ie4uinit.exe" start "" /b "%SystemRoot%\\System32\\ie4uinit.exe" -show',
   'if "%KURULTAY_UPD_RUN%"=="1" start "" "%KURULTAY_UPD_DST%" --kurultay-updated',
   ':end',
   'del "%~f0"',

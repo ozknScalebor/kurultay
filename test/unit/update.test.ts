@@ -257,6 +257,17 @@ describe('updates: putting the new exe in place', () => {
     assert.match(WINDOWS_UPDATE_SCRIPT, /Start-Sleep -Seconds 1/);
     assert.match(WINDOWS_UPDATE_SCRIPT, /AddMinutes\(15\)/, 'up to 15 minutes: the portable exe deletes what it unpacked first');
     assert.match(WINDOWS_UPDATE_SCRIPT, /^[\x20-\x7e\r\n]*$/);
+    // once replaced – not before, and before the new exe starts – Windows draws its icons again: Explorer keeps an
+    // exe's icon by its path, and the new one in the same place showed the old version's icon
+    const ps = WINDOWS_UPDATE_SCRIPT.split('\r\n');
+    const lineOf = (re: RegExp, lines: string[]) => lines.findIndex((l) => re.test(l));
+    assert.ok(lineOf(/replaced after/, ps) < lineOf(/ie4uinit/, ps) && lineOf(/ie4uinit/, ps) < lineOf(/Start-Process -FilePath \$dst/, ps), 'after the move, before the start');
+    assert.match(WINDOWS_UPDATE_SCRIPT, /Join-Path \$env:SystemRoot 'System32\\ie4uinit\.exe'/);
+    assert.match(WINDOWS_UPDATE_SCRIPT, /Start-Process -FilePath \$ie -ArgumentList '-show' -WindowStyle Hidden;/, 'not waited for, no window');
+    assert.match(WINDOWS_UPDATE_SCRIPT, /else \{ Say 'icons: no ie4uinit here' \}[^\n]*catch \{ Say/, 'a Windows without it, or one that refuses it: said, the update goes on');
+    const cmd = WINDOWS_UPDATE_CMD.split('\r\n');
+    assert.ok(lineOf(/^:moved$/, cmd) < lineOf(/ie4uinit/, cmd) && lineOf(/ie4uinit/, cmd) < lineOf(/KURULTAY_UPD_RUN/, cmd), 'the cmd script the same');
+    assert.match(WINDOWS_UPDATE_CMD, /if exist "%SystemRoot%\\System32\\ie4uinit\.exe" start "" \/b "%SystemRoot%\\System32\\ie4uinit\.exe" -show/);
     applyUpdate({ exe, pending: `${exe}.download`, relaunch: false, platform: 'win32', spawnImpl, tmp, waitMs: 1 });
     assert.equal(calls[1].opts.env.KURULTAY_UPD_RUN, '0');
   });
@@ -466,7 +477,7 @@ describe('updates: putting the new exe in place', () => {
       }
       // what it did is written next to the exe: waited, replaced, started – and the next start clears it
       await until(() => existsSync(`${exe}.update.log`) && /started\s*$/.test(readFileSync(`${exe}.update.log`, 'utf8')), 10_000, 'the log');
-      assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /waiting for the exe to be free[\s\S]*still in use \(1\)[\s\S]*replaced after \d+ tries[\s\S]*started/);
+      assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /waiting for the exe to be free[\s\S]*still in use \(1\)[\s\S]*replaced after \d+ tries[\s\S]*icons: (asked Windows to draw them again|no ie4uinit here)[\s\S]*started/);
       assert.deepEqual(readdirSync(tmp), [], 'no script file');
       cleanupUpdate(exe);
       assert.equal(existsSync(`${exe}.update.log`), false);

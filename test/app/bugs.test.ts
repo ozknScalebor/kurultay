@@ -172,10 +172,28 @@ describe('Bug reports: written to Confluence', () => {
     assert.equal(c.pages.get('8000')!.version, 2, 'written on theirs');
     const no = confluence();
     no.fail.create = 1;
-    await assert.rejects(() => reportBug(DOWNLOAD, AUTH, BUG, { fetchImpl: no.f }), /^Error: Confluence: your token may not make the page Kurultay – Bug reports under Kurultay downloads – ask for the right to edit pages in that space$/);
+    // what to do is said: make the page by hand there, or get the right to add pages
+    await assert.rejects(() => reportBug(DOWNLOAD, AUTH, BUG, { fetchImpl: no.f }), (e: Error) => e.message === 'Confluence: your token may not make the page "Kurultay – Bug reports" under "Kurultay downloads" (space KUR) – make that page there yourself (empty is fine; Kurultay then only adds its rows), or ask the space\'s admin for the right to add pages');
     no.fail.put = 1;
     no.fail.putStatus = 403;
-    await assert.rejects(() => reportBug(DOWNLOAD, AUTH, BUG, { fetchImpl: no.f }), /^Error: Confluence: your token may not edit the page Kurultay – Bug reports – ask for the right to edit pages in that space$/);
+    await assert.rejects(() => reportBug(DOWNLOAD, AUTH, BUG, { fetchImpl: no.f }), (e: Error) => e.message === 'Confluence: your token may not edit the page "Kurultay – Bug reports" – ask for the right to edit it (its page restrictions, or the space\'s permissions)');
+  });
+
+  it('the page made by hand where Kurultay may not make it: found by its title – also with a plain "-" –, empty is fine: the table is put on it, then the rows', async () => {
+    for (const title of [BUG_PAGE_TITLE, 'Kurultay - Bug reports']) {
+      const c = confluence();
+      c.pages.set('7000', { id: '7000', title, space: 'KUR', parent: '144161681', version: 1, body: '' });
+      // Kurultay may not make pages here: it does not try
+      c.fail.create = 5;
+      const one = await reportBug(DOWNLOAD, AUTH, BUG, { fetchImpl: c.f });
+      assert.deepEqual([one.n, one.page], [1, title]);
+      assert.equal((await reportBug(DOWNLOAD, AUTH, { ...BUG, title: 'Second' }, { fetchImpl: c.f })).n, 2);
+      const rows = rowsOf(c.pages.get('7000')!.body);
+      assert.deepEqual(rows.map((r) => r[0]), ['#', '1', '2']);
+      assert.deepEqual(rows.slice(1).map((r) => r[3]), ['Run window freezes', 'Second']);
+      assert.equal(c.asked.filter((a) => a.method === 'POST').length, 0, 'no page made');
+      assert.equal(c.pages.size, 2);
+    }
   });
 
   it('the sign-in: Bearer refused – user name and token (Basic); a sign-in page instead of an answer – the same; neither taken, or no token: said', async () => {
