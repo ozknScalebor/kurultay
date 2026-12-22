@@ -230,7 +230,7 @@ export function auditExpect(sc) {
     add(hit ? 'ok' : 'fail', 'asked', `/${p}/ ${hit ? 'was' : 'was NOT'} asked`);
   }
   for (const p of x.log ?? []) {
-    const hit = turns.some((t) => new RegExp(p, 'i').test(t.log ?? ''));
+    const hit = turns.some((t) => new RegExp(p, 'i').test(t.logText ?? ''));
     add(hit ? 'ok' : 'fail', 'steps', `/${p}/ ${hit ? 'is' : 'is NOT'} in the log`);
   }
   if (x.stopWithinSec !== undefined) {
