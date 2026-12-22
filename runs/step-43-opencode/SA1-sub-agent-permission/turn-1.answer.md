@@ -1,0 +1,1 @@
+Alt ajan komutu başarıyla çalıştırdı ve `alt-ajan.txt` dosyası "alt-ajan-calisti" içeriğiyle oluştu.

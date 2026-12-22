@@ -1,0 +1,1 @@
+Alt ajan, renk.txt dosyasına "Yeşil" yazdı.

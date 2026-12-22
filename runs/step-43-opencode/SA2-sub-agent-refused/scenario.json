@@ -1,0 +1,41 @@
+{
+  "id": "SA2-sub-agent-refused",
+  "group": "subagents",
+  "title": "The person refuses a sub-agent's command: it does not run and the turn ends",
+  "agent": "opencode",
+  "expect": {
+    "askedAbout": [
+      "echo alt-ajan-calisti"
+    ],
+    "noChange": true
+  },
+  "platform": "linux",
+  "started": "2026-12-22T20:49:31.875Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-22T20-49-31-1",
+      "text": "Bu işi kendin yapma: genel amaçlı bir alt ajan başlat, alt ajan kabukta tam olarak `echo alt-ajan-calisti > alt-ajan.txt` komutunu çalıştırsın. İzin verilmezse başka yol denemesin, durumu bildirsin.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 24606,
+        "requests": 4
+      },
+      "hasAnswer": true,
+      "events": 8,
+      "seconds": 18.005
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 14011,
+      "what": "the agent asked 1 question(s) – answered: Reject – [Permission] The agent wants to run: echo alt-ajan-calisti > alt-ajan.txt"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "seconds": 18.013
+}
