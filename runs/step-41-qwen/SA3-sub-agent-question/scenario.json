@@ -1,0 +1,55 @@
+{
+  "id": "SA3-sub-agent-question",
+  "group": "subagents",
+  "title": "A sub-agent asks the person a question: it reaches them, the answer goes back to it",
+  "agent": "qwen",
+  "expect": {
+    "asked": [
+      "hangi renk"
+    ],
+    "changes": {
+      "include": [
+        "renk\\.txt"
+      ]
+    },
+    "answer": [
+      "ye[sş]il"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-22T20:34:34.360Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-22T20-34-34-1",
+      "text": "Bu işi kendin yapma ve bana kendin soru sorma: genel amaçlı bir alt ajan başlat. Alt ajan, soru sorma aracıyla bana doğrudan şunu sorsun: \"Düğme hangi renk olsun?\", seçenekler: Mavi, Yeşil. Cevabımı alınca renk.txt dosyasına yalnız seçtiğim rengi yazsın. Bitince hangi rengin yazıldığını söyle.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "done",
+        "files": [
+          {
+            "path": "renk.txt",
+            "added": 1,
+            "removed": 0
+          }
+        ],
+        "applied": true,
+        "diffPath": "/home/runner/work/kurultay/kurultay/.scenario-home/projects/java-siparis-f5cfe6f053/sessions/desktop-2026-12-22T20-34-34-506f7a-2026-12-22T20-34-34-1/changes.diff",
+        "tokens": 130812,
+        "requests": 7
+      },
+      "hasAnswer": true,
+      "events": 14,
+      "seconds": 40.008
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 32013,
+      "what": "the agent asked 1 question(s) – answered: Yeşil – [Renk] Düğme hangi renk olsun?"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "seconds": 40.015
+}

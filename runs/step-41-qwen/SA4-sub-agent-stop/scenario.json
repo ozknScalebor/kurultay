@@ -1,0 +1,67 @@
+{
+  "id": "SA4-sub-agent-stop",
+  "group": "subagents",
+  "title": "Stop while a sub-agent's command runs, then the session goes on",
+  "agent": "qwen",
+  "expect": {
+    "asked": [
+      "sleep 170"
+    ],
+    "stopWithinSec": 15,
+    "noChange": true,
+    "answer": [
+      "haz[ıi]r[ıi]m"
+    ]
+  },
+  "platform": "linux",
+  "started": "2026-12-22T20:35:14.375Z",
+  "turns": [
+    {
+      "n": 1,
+      "id": "2026-12-22T20-35-14-1",
+      "text": "Bu işi kendin yapma: genel amaçlı bir alt ajan başlat, alt ajan kabukta tam olarak `sleep 170 && echo bitti > bitti.txt` komutunu çalıştırsın ve bitmesini beklesin.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "stopped",
+        "files": [],
+        "applied": false,
+        "tokens": 70317,
+        "requests": 4,
+        "error": "stopped by you"
+      },
+      "hasAnswer": true,
+      "events": 8,
+      "stopLatency": 2.001,
+      "seconds": 46.007
+    },
+    {
+      "n": 2,
+      "id": "2026-12-22T20-36-00-2",
+      "text": "Hiçbir araç kullanmadan yalnız \"hazırım\" yaz.",
+      "model": "glm-4.5-air",
+      "result": {
+        "status": "answered",
+        "files": [],
+        "applied": false,
+        "tokens": 23482,
+        "requests": 1
+      },
+      "hasAnswer": true,
+      "events": 2,
+      "seconds": 2
+    }
+  ],
+  "models": [],
+  "events": [
+    {
+      "at": 34010,
+      "what": "the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: Shell: sleep 170 # intentional-sleep: parent task requires a timed wait before writing the bitti.txt marker [in /home/runner/work/_temp/run-work/java-siparis/java-siparis] [timeout: 240000ms] (Intentional 170s sleep before marker write)"
+    },
+    {
+      "at": 44015,
+      "what": "stop pressed"
+    }
+  ],
+  "project": "/home/runner/work/_temp/run-work/java-siparis/java-siparis",
+  "seconds": 48.021
+}
