@@ -485,7 +485,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const q = asked.slice(n).find((a) => a.questions);
       assert.ok(q, `asked as questions: ${JSON.stringify(asked.slice(n).map((a) => a.step.title))}`);
       assert.deepEqual(q.questions!.map((x) => [x.question, x.header, x.options.map((o) => o.label)]), [['Which colour should the button be?', 'Colour', ['Blue', 'Green']]]);
-      assert.match(r.said, /GOT BACK: [\s\S]*Colour[\s\S]*Green/, r.said);
+      assert.match(r.said, /GOT BACK: [\s\S]*colour[\s\S]*Green/i, r.said);
       assert.doesNotMatch(r.said, /No valid answers|declined/);
     });
 

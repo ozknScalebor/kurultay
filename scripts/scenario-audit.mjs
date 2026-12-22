@@ -225,7 +225,7 @@ export function auditExpect(sc) {
     add(asks <= x.maxAsks ? 'ok' : 'fail', 'questions', `${asks} question(s) asked (at most ${x.maxAsks})`);
   }
   // what the person was asked, and the steps the turns' logs must show (a sub-agent's among them)
-  for (const p of x.asked ?? []) {
+  for (const p of x.askedAbout ?? []) {
     const hit = (sc.events ?? []).some((e) => /^the agent asked /.test(e.what ?? '') && new RegExp(p, 'i').test(e.what));
     add(hit ? 'ok' : 'fail', 'asked', `/${p}/ ${hit ? 'was' : 'was NOT'} asked`);
   }

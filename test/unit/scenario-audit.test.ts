@@ -390,4 +390,10 @@ describe('scenario audit: several works at once', () => {
     // not run at all
     assert.deepEqual(levels(a.auditExpect({ expect: { together: true }, turns: [{}] }), 'together'), ['fail']);
   });
+
+  it('what the person was asked about and what the log shows (a sub-agent\'s steps): looked for in the events and the turns\' logs', () => {
+    const run = { turns: [{ logText: '0:08 RUN running `echo x`' }], events: [{ at: 1, what: 'the agent asked 1 question(s) – answered: Allow – [Permission] The agent wants to run: echo x' }] };
+    const f = a.auditExpect({ ...run, expect: { askedAbout: ['echo x', 'which colour'], log: ['echo x', 'rm -rf'] } });
+    assert.deepEqual([levels(f, 'asked'), levels(f, 'steps')], [['ok', 'fail'], ['ok', 'fail']]);
+  });
 });
