@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -216,6 +216,124 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.equal(r2.stop, 'end_turn');
       assert.equal(asked.length, 2);
       assert.ok(existsSync(join(work, 'ran.txt')), 'allowed: the command ran');
+    });
+
+    describe('its sub-agents', () => {
+      const LIMIT = 60_000;
+      /** a runtime of its own, a turn whose model starts a sub-agent with this task; how the turn ended, its steps, what was asked */
+      const run = async (policy: PermissionPolicy, task: string, o: { how?: '_BG' | '_FORK'; answer?: PermissionAnswer; unattended?: boolean; stopWhen?: (e: AgentEvent) => boolean; whenAsked?: (r: AgentRuntime, sid: string) => void } = {}) => {
+        const r = make(policy, o.unattended);
+        if (o.unattended) r.opts.unattendedRoot = work;
+        const evs: AgentEvent[] = [];
+        const questions: PermissionAsk[] = [];
+        let sid = '';
+        r.opts.askPermission = async (a) => { questions.push(a); o.whenAsked?.(r, sid); return o.answer ?? 'reject'; };
+        r.on('event', (id, e) => { if (id === sid) { evs.push(e); if (o.stopWhen?.(e)) r.cancel(sid); } });
+        const n = mock.log.length;
+        try {
+          await r.start();
+          sid = (await r.newSession(work, mcpServers)).sessionId;
+          let timer: NodeJS.Timeout | undefined;
+          const stop = await Promise.race([
+            r.prompt(sid, `SUB_AGENT${o.how ?? ''} ${task}`),
+            new Promise<string>((res) => { timer = setTimeout(() => res('still running'), LIMIT); }),
+          ]).finally(() => clearTimeout(timer));
+          const steps = new Map(evs.flatMap((e) => (e.type === 'tool' ? [[e.step.id, e.step] as const] : [])));
+          const said = evs.map((e) => (e.type === 'text' ? e.text : '')).join('');
+          return { stop, said, steps: [...steps.values()], questions, evs, sid, requests: mock.log.slice(n) };
+        } finally {
+          await r.close();
+        }
+      };
+      const ran = join(work, 'ran.txt');
+      const tell = (x: Awaited<ReturnType<typeof run>>) => `stop ${x.stop}; said ${x.said.slice(0, 200)}; asked ${JSON.stringify(x.questions.map((a) => [a.step.kind, a.step.title]))}; steps ${JSON.stringify(x.steps.map((s) => [s.title, s.kind, s.status]))}`;
+
+      it('a command one asks for reaches the person: allowed, it runs; its step is shown and the turn ends', async () => {
+        rmSync(ran, { force: true });
+        const x = await run('ask-commands', 'RUN_CMD now', { answer: 'allow' });
+        assert.equal(x.stop, 'end_turn', tell(x));
+        assert.equal(x.questions.length, 1, tell(x));
+        assert.equal(x.questions[0].step.kind, 'execute');
+        assert.match(JSON.stringify([x.questions[0].step.title, x.questions[0].step.input]), /echo ran > ran\.txt/, 'the person sees the command');
+        assert.equal(x.questions[0].sessionId, x.sid, 'in the session the person sees');
+        assert.ok(existsSync(ran), 'it ran');
+        assert.ok(x.steps.some((s) => s.kind === 'execute' && s.status === 'completed'), `its step is shown: ${tell(x)}`);
+        assert.deepEqual(x.steps.filter((s) => s.status !== 'completed' && s.status !== 'failed'), [], 'no step stays open');
+      });
+
+      it('one the model wants in the background still ends before the turn does, whatever is asked before', async () => {
+        for (const policy of ['ask-commands', 'auto'] as const) {
+          rmSync(ran, { force: true });
+          const x = await run(policy, 'RUN_CMD now', { how: '_BG', answer: 'allow' });
+          assert.equal(x.stop, 'end_turn', tell(x));
+          assert.ok(existsSync(ran), `${policy}: it ran within the turn: ${tell(x)}`);
+          assert.equal(x.questions.length, policy === 'auto' ? 0 : 1, tell(x));
+        }
+        rmSync(ran, { force: true });
+        const y = await run('ask-commands', 'RUN_CMD now', { how: '_FORK', answer: 'allow' });
+        assert.equal(y.stop, 'end_turn', tell(y));
+        assert.match(y.said, /DONE/, `the agent went on: ${tell(y)}`);
+        assert.ok(id !== 'qwen' || !existsSync(ran), 'a fork (only in the background) is not started');
+      });
+
+      it('rejected, it does not run and the turn ends', async () => {
+        rmSync(ran, { force: true });
+        const x = await run('ask-commands', 'RUN_CMD now', { answer: 'reject' });
+        assert.equal(x.stop, 'end_turn', tell(x));
+        assert.equal(x.questions.length, 1, tell(x));
+        assert.ok(!existsSync(ran), 'it did not run');
+      });
+
+      it('a file one writes in the project: not asked, shown as an edit of that file; outside the project: asked', async () => {
+        const target = join(work, 'sub.txt');
+        const x = await run('ask-commands', `WRITE_FILE ${target}`);
+        assert.equal(x.stop, 'end_turn', tell(x));
+        assert.ok(existsSync(target), `written: ${tell(x)}`);
+        assert.deepEqual(x.questions, []);
+        assert.ok(x.steps.some((s) => s.kind === 'edit' && s.status === 'completed' && s.paths.some((p) => p.endsWith('sub.txt'))), tell(x));
+        rmSync(target);
+        const out = join(base, 'elsewhere', 'sub.txt');
+        mkdirSync(join(base, 'elsewhere'), { recursive: true });
+        const y = await run('ask-commands', `WRITE_FILE ${out}`);
+        assert.equal(y.stop, 'end_turn', tell(y));
+        assert.ok(y.questions.length >= 1, `asked: ${tell(y)}`);
+        assert.ok(!existsSync(out), 'refused');
+      });
+
+      it('a review: one can neither write nor run, nobody is asked, the turn ends', async () => {
+        rmSync(ran, { force: true });
+        const target = join(work, 'sub-ro.txt');
+        for (const task of [`WRITE_FILE ${target}`, 'RUN_CMD now']) {
+          const x = await run('read-only', task);
+          assert.equal(x.stop, 'end_turn', tell(x));
+          assert.ok(x.requests.some((l) => JSON.stringify(l.body.messages).includes(task) && !JSON.stringify(l.body.messages).includes('SUB_AGENT')), `a sub-agent worked: ${tell(x)}`);
+          assert.deepEqual(x.questions, [], tell(x));
+        }
+        assert.ok(!existsSync(target), 'nothing written');
+        assert.ok(!existsSync(ran), 'nothing run');
+      });
+
+      it('a run nobody watches (Jira): its command in the work folder runs, one that reaches outside is refused', async () => {
+        rmSync(ran, { force: true });
+        const x = await run('ask-commands', 'RUN_CMD now', { unattended: true });
+        assert.equal(x.stop, 'end_turn', tell(x));
+        assert.ok(existsSync(ran), `it ran: ${tell(x)}`);
+        const y = await run('ask-commands', 'RUN_OUTSIDE now', { unattended: true });
+        assert.equal(y.stop, 'end_turn', tell(y));
+        assert.ok(y.evs.some((e) => e.type === 'refused'), `refused with why: ${tell(y)}`);
+        assert.deepEqual([...x.questions, ...y.questions], []);
+      });
+
+      it('Stop while one waits for an answer, and while one works: the turn ends as cancelled', async () => {
+        rmSync(ran, { force: true });
+        const x = await run('ask-commands', 'RUN_CMD now', { answer: 'reject', whenAsked: (r, sid) => r.cancel(sid) });
+        assert.equal(x.stop, 'cancelled', tell(x));
+        assert.ok(!existsSync(ran));
+        const t0 = Date.now();
+        const y = await run('ask-commands', 'SLOW please', { stopWhen: (e) => e.type === 'tool' && e.step.status === 'in_progress' });
+        assert.equal(y.stop, 'cancelled', tell(y));
+        assert.ok(Date.now() - t0 < 30_000, 'promptly');
+      });
     });
 
     it('Stop ends a running turn as cancelled', async () => {

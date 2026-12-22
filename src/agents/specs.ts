@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { SideChannel } from './sub-agents.js';
 
 export type AgentId = 'opencode' | 'qwen';
 export const AGENT_IDS: AgentId[] = ['opencode', 'qwen'];
@@ -43,6 +44,8 @@ export interface LaunchContext {
   gitBash?: string;
   /** nobody watches the run (the Jira work, a review): the agent's own tools that ask the user are taken away */
   unattended?: boolean;
+  /** the agent serves its own interface here, and Kurultay reads its sub-agents there (see sub-agents.ts); none: no sub-agents */
+  side?: SideChannel;
 }
 
 export interface AgentLaunch { command: string; args: string[]; env: Record<string, string> }
@@ -68,9 +71,14 @@ export interface AgentSpec {
   stopHelpers?(home: string): void;
   /** the options that open the agent's own terminal interface instead of its ACP mode (kurultay tui) */
   interactive?(args: string[]): string[];
+  /** its sub-agents reach Kurultay only over its own interface, not over ACP (LaunchContext.side) */
+  sideChannel?: boolean;
   /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
   unixShell?: boolean;
 }
+
+/** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start */
+export const SUB_AGENT_HOOK = '/kurultay/sub-agent';
 
 /** why a setting of an agent is not the user's to change */
 export const WHY = {
@@ -82,6 +90,7 @@ export const WHY = {
   mcp: 'Kurultay gives the agent its MCP servers: its own and those of Settings › Agents › MCP servers.',
   acp: 'Kurultay runs the agent over ACP, in its own folder: this is part of how it is started.',
   side: 'Requests to the model beside the work (suggestions of what to write next, notes for its memory): on a local model they keep the model the work waits for busy.',
+  turn: 'What a sub-agent does belongs to the turn that started it: in the background the turn would end before its work does.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
 
@@ -184,6 +193,7 @@ export const opencode: AgentSpec = {
   acpMcp: true,
   modelValue: (id) => `kurultay/${id}`,
   interactive: (args) => args.filter((a) => a !== 'acp'),
+  sideChannel: true,
   locked: [
     ...['provider', 'enabled_providers', 'disabled_providers', 'model', 'small_model'].map((key) => ({ key, why: WHY.gateway })),
     { key: 'autoupdate', why: WHY.update },
@@ -196,6 +206,7 @@ export const opencode: AgentSpec = {
   ],
   prepare(ctx) {
     const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
+    const sub = !!ctx.side;
     const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
     const locked = {
       $schema: 'https://opencode.ai/config.json',
@@ -208,9 +219,11 @@ export const opencode: AgentSpec = {
       provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey }, models } },
       model: `kurultay/${autoOf(ctx).id}`,
       small_model: `kurultay/${fastOf(ctx).id}`,
-      // no sub-agents (the task tool): what a sub-agent asks never reaches Kurultay over ACP, so it waits
-      // for an answer for ever – and the turn with it (seen with OpenCode 1.19.6)
-      permission: { ...perm, webfetch: 'deny', task: 'deny' },
+      // sub-agents (the task tool) only where Kurultay hears them: what one asks never comes over ACP, so it waited
+      // for an answer for ever – and the turn with it (OpenCode 1.19.6)
+      permission: { ...perm, webfetch: 'deny', task: sub ? 'allow' : 'deny' },
+      // a sub-agent starts none of its own; the one that explores only reads (the permissions above would let it edit)
+      ...(sub ? { agent: { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } } } : {}),
     };
     const cfg = merge(userSettings(opencode, ctx.settings), locked);
     const file = join(ensure(ctx.home), 'opencode.json');
@@ -228,7 +241,8 @@ export const opencode: AgentSpec = {
       OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
     };
     if (ctx.gitBash) env.OPENCODE_GIT_BASH_PATH = ctx.gitBash;
-    return { command: join(ctx.installDir, opencode.bin()), args: ['acp'], env };
+    if (ctx.side) env.OPENCODE_SERVER_PASSWORD = ctx.side.password;
+    return { command: join(ctx.installDir, opencode.bin()), args: ['acp', ...(ctx.side ? ['--port', String(ctx.side.port), '--hostname', '127.0.0.1'] : [])], env };
   },
 };
 
@@ -248,6 +262,7 @@ export const qwen: AgentSpec = {
     ...['tools.approvalMode', 'permissions'].map((key) => ({ key, why: WHY.permissions })),
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
+    ...['agents.defaultBackground', 'disableAllHooks'].map((key) => ({ key, why: WHY.turn })),
   ],
   prepare(ctx) {
     const qhome = ensure(join(ctx.home, 'qwen'));
@@ -261,7 +276,12 @@ export const qwen: AgentSpec = {
       modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context } })) },
       // MCP tools go to the model directly, not behind its tool_search (Kurultay's review_comment must be at hand)
       tools: { approvalMode: approval, toolSearch: { enabled: false } },
-      ...(ctx.unattended ? { permissions: { deny: ['AskUserQuestionTool', 'ask_user_question'] } } : {}),
+      // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
+      // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
+      permissions: {
+        ...(ctx.permissions === 'auto' ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command'] }),
+        ...(ctx.unattended ? { deny: ['AskUserQuestionTool', 'ask_user_question'] } : {}),
+      },
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
       general: { enableAutoUpdate: false },
@@ -270,8 +290,16 @@ export const qwen: AgentSpec = {
       // tidied them (auto memory, its "dream"); on a local model each one keeps the model the work waits for busy
       ui: { enableFollowupSuggestions: false },
       memory: { enableManagedAutoMemory: false, enableManagedAutoDream: false },
+      // a sub-agent's work belongs to the turn that started it: by default it ran in the background, and the turn ended
+      // before it – the work looked done, and what the sub-agent found or asked came when nobody waited for it
+      agents: { defaultBackground: false },
+      disableAllHooks: false,
     };
     const cfg = merge(userSettings(qwen, ctx.settings), locked);
+    // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook)
+    const hooks = (cfg.hooks ?? {}) as Record<string, unknown>;
+    const own = { matcher: '^agent$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: 'Bearer $OPENAI_API_KEY' }, allowedEnvVars: ['OPENAI_API_KEY'], timeout: 30 }] };
+    cfg.hooks = { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), own] };
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = {
       ...ctx.fenceEnv,

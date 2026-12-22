@@ -21,7 +21,7 @@ import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
 import { estimateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
-import type { GatewayModel } from './specs.js';
+import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
 export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
@@ -66,6 +66,18 @@ export interface GatewayOptions {
 }
 
 interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; stream?: boolean; stream_options?: Record<string, unknown>; [k: string]: unknown }
+
+/**
+ * The answer to an agent's hook before it starts a sub-agent (Qwen Code's PreToolUse): the sub-agent runs in the turn
+ * that starts it. In the background the turn ended before the sub-agent did – the work looked done, and what came
+ * later reached nobody. A copy of the conversation ("fork") only runs in the background here: refused, with what to do.
+ */
+export function subAgentHook(input: { tool_input?: Record<string, unknown> }): Record<string, unknown> {
+  const t = input.tool_input ?? {};
+  const say = (o: Record<string, unknown>): Record<string, unknown> => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...o } });
+  if (String(t.subagent_type ?? '').toLowerCase() === 'fork') return say({ permissionDecision: 'deny', permissionDecisionReason: 'A fork is not available here. Start a sub-agent with another subagent_type (general-purpose) and write what it needs to know into its prompt.' });
+  return t.run_in_background === true ? say({ updatedInput: { ...t, run_in_background: false } }) : {};
+}
 
 export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fallback: [{ from: string; reason: string; key: GatewayKey }] }> {
   private server?: Server;
@@ -365,6 +377,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       } catch (e) {
         return json(200, { ok: false, text: e instanceof Error ? e.message : String(e) });
       }
+    }
+    if (url === SUB_AGENT_HOOK && req.method === 'POST') {
+      let raw = '';
+      for await (const c of req) raw += c;
+      try { return json(200, subAgentHook(JSON.parse(raw) as Parameters<typeof subAgentHook>[0])); } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
     }
     if (req.method === 'GET' && /\/models\/?$/.test(url)) {
       return json(200, { object: 'list', data: this.models().map((m) => ({ id: m.id, object: 'model', owned_by: 'kurultay', name: m.name, context_length: m.context, max_model_len: m.context, max_output_tokens: m.output })) });

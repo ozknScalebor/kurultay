@@ -13,6 +13,7 @@ import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext, type PermissionPolicy } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import type { AskQuestion } from './ask.js';
+import { newSideChannel, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
@@ -134,9 +135,20 @@ function stepDiffs(u: AcpUpdate): ToolStep['diffs'] {
   return d.length ? d : undefined;
 }
 
+/** the answers OpenCode takes, as it offers them over ACP */
+const SUB_AGENT_OPTIONS: AcpPermissionRequest['options'] = [
+  { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
+  { optionId: 'always', kind: 'allow_always', name: 'Always allow' },
+  { optionId: 'reject', kind: 'reject_once', name: 'Reject' },
+];
+
+/** the agent did not come up with its own interface beside ACP */
+class SideChannelError extends Error {}
+
 export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; exit: [code: number | null]; stderr: [string] }> {
   readonly spec: AgentSpec;
   private client?: AcpClient;
+  private subAgents?: SubAgents;
   private steps = new Map<string, ToolStep>();
   private turnsRunning = new Set<string>();
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
@@ -166,29 +178,76 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** start the agent process and run the ACP handshake */
   async start(): Promise<AcpInitResult> {
-    const launch = this.spec.prepare(this.opts);
+    if (this.spec.sideChannel) {
+      const side = await newSideChannel().catch(() => undefined);
+      if (side) {
+        try {
+          return await this.launch(side);
+        } catch (e) {
+          if (!(e instanceof SideChannelError)) throw e;
+          // its sub-agents could not be heard (the port taken meanwhile, something on this computer in between):
+          // started again without them – one that asks would wait for ever
+          const given = this.client;
+          this.client = undefined;
+          this.subAgents?.close();
+          await given?.close().catch(() => undefined);
+        }
+      }
+    }
+    return this.launch();
+  }
+
+  private async launch(side?: SideChannel): Promise<AcpInitResult> {
+    const launch = this.spec.prepare({ ...this.opts, ...(side ? { side } : {}) });
     if (!existsSync(launch.command)) throw new Error(missingAgentText(this.spec.title, launch.command));
     // the machine's proxy settings are dropped (the fence's take their place); package managers an agent
     // may start on its own keep their caches in the agent's folder, not in the user's home
     const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(this.opts.home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(this.opts.home, 'bun-cache'), ...launch.env };
     const c = new AcpClient({ command: launch.command, args: launch.args, cwd: this.opts.cwd, env });
-    c.onPermission = async (req) => {
-      // a question waiting for its answer: the turn is not stuck, however long the person takes
-      this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 0) + 1);
-      try {
-        return await this.onPermission(req);
-      } finally {
-        this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 1) - 1);
-        this.lastAt.set(req.sessionId, Date.now());
-      }
-    };
+    c.onPermission = (req) => this.asked(req);
     c.on('update', (sid, u) => this.onUpdate(sid, u));
     c.on('stderr', (d) => this.emit('stderr', d));
-    c.on('exit', (code) => this.emit('exit', code));
+    c.on('exit', (code) => {
+      // one that was given up for a start without sub-agents is not this runtime's end
+      if (this.client !== c) return;
+      this.subAgents?.close();
+      this.emit('exit', code);
+    });
     c.start();
     this.client = c;
-    this.init = await c.initialize(this.opts.clientVersion);
+    try {
+      this.init = await c.initialize(this.opts.clientVersion);
+    } catch (e) {
+      // a port taken between the look and the start ends the agent before it answers
+      throw side ? new SideChannelError(e instanceof Error ? e.message : String(e)) : e;
+    }
+    if (side) {
+      const sub = new SubAgents(side, {
+        isOwn: (id) => this.cwds.has(id),
+        onUpdate: (own, u) => this.onUpdate(own, u),
+        onPermission: (own, call) => this.subAgentAsks(own, call),
+      });
+      this.subAgents = sub;
+      await sub.start().catch((e: unknown) => { throw new SideChannelError(e instanceof Error ? e.message : String(e)); });
+    }
     return this.init;
+  }
+
+  private async asked(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
+    // a question waiting for its answer: the turn is not stuck, however long the person takes
+    this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 0) + 1);
+    try {
+      return await this.onPermission(req);
+    } finally {
+      this.asking.set(req.sessionId, (this.asking.get(req.sessionId) ?? 1) - 1);
+      this.lastAt.set(req.sessionId, Date.now());
+    }
+  }
+
+  /** what a sub-agent asks: the rules and the person of the session it works for decide, as for the agent itself */
+  private async subAgentAsks(own: string, toolCall: AcpUpdate): Promise<SubAgentReply> {
+    const r = await this.asked({ sessionId: own, toolCall, options: SUB_AGENT_OPTIONS });
+    return r.outcome === 'selected' && (r.optionId === 'once' || r.optionId === 'always') ? r.optionId : 'reject';
   }
 
   private need(): AcpClient {
@@ -252,7 +311,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
               const quiet = now - Math.max(c.at, this.lastAt.get(sessionId) ?? 0, gw?.at ?? 0);
               // only a command (or a tool of its own: a sub-task, an MCP tool) may run long; an edit, a read, a
               // search does not take minutes (seen: an OpenCode edit that never ended held W1 for 30 min)
-              const long = c.ran && (c.kind === 'execute' || c.kind === 'other');
+              // a sub-agent's step (kind think) is as long as what the sub-agent runs
+              const runs = (k: { ran: boolean; kind: string }): boolean => k.ran && (k.kind === 'execute' || k.kind === 'other');
+              const long = runs(c) || (c.kind === 'think' && [...open].some((x) => { const k = this.stepClock.get(x); return !!k && runs(k); }));
               if (quiet < (long ? commandMs : stuckMs)) continue;
               const what = c.title.split('\n')[0].slice(0, 120);
               reject(new AgentStuckError(c.ran
@@ -294,6 +355,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   async close(): Promise<void> {
+    this.subAgents?.close();
     await this.client?.close();
     this.spec.stopHelpers?.(this.opts.home);
   }
@@ -370,6 +432,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
       return { ...pick('allow_once'), answers: Object.fromEntries(answer.answers.map((a, i) => [String(i), a])) };
     }
+    // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
+    if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
     if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
@@ -417,6 +481,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'options'>, knownTitle?: string): boolean {
   const tool = /^(exit_?plan_?mode|plan_?exit)\b/i;
   return [knownTitle, req.toolCall.title].some((t) => !!t && tool.test(t.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
+}
+
+/** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */
+export function isSubAgentStart(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
+  return (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'agent';
 }
 
 /**

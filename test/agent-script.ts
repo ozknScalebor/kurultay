@@ -3,9 +3,13 @@
  * The last user message picks what the "model" does (it finds the agent's own tool by its schema):
  *   WRITE_FILE <abs path>   → calls the agent's file-writing tool for that path
  *   RUN_CMD                 → calls the agent's shell tool: `echo ran > ran.txt`
+ *   RUN_OUTSIDE             → calls the agent's shell tool with a command that deletes outside the project
  *   MCP_CALL                → calls the Kurultay MCP tool review_comment
  *   RECALL                  → answers whether an earlier user message said "ping"
  *   ASK_QUESTION            → asks the person with the agent's own question tool (Qwen Code's ask_user_question); then says what it got back
+ *   SUB_AGENT <text>        → starts one of the agent's own sub-agents with <text> as its task (which picks what the sub-agent does)
+ *   SUB_AGENT_BG <text>     → the same, asked to run in the background
+ *   SUB_AGENT_FORK <text>   → the same, as a copy of the conversation (Qwen Code's fork)
  *   SLOW                    → answers after a minute (the test stops the turn first)
  *   TOO_LONG                → every request of that conversation is refused as too long for the model (HTTP 400)
  *   BAD_ARGS                → calls the agent's file-writing tool with arguments that are not JSON (a weak model)
@@ -34,17 +38,24 @@ function writeCall(tools: Fn[], path: string): MockReply {
   return { toolCall: { name: fn.name, args } };
 }
 
-function shellCall(tools: Fn[]): MockReply {
+function shellCall(tools: Fn[], cmd = 'echo ran > ran.txt'): MockReply {
   const fn = tools.find((f) => /^(bash|run_shell_command|shell|run_commands|developer__shell)$/i.test(f.name)) ?? tools.find((f) => /shell|bash|command/i.test(f.name));
   if (!fn) return { content: 'NO SHELL TOOL' };
   const props = fn.parameters?.properties ?? {};
   const args: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(props)) {
-    if (/^(command|cmd)$/.test(k)) args[k] = 'echo ran > ran.txt';
-    else if (k === 'commands') args[k] = v.type === 'array' ? ['echo ran > ran.txt'] : 'echo ran > ran.txt';
+    if (/^(command|cmd)$/.test(k)) args[k] = cmd;
+    else if (k === 'commands') args[k] = v.type === 'array' ? [cmd] : cmd;
     else if (k === 'description') args[k] = 'write ran.txt';
   }
   return { toolCall: { name: fn.name, args } };
+}
+
+/** the agent's own tool that starts a sub-agent (OpenCode's task, Qwen Code's agent) */
+function subAgentCall(tools: Fn[], prompt: string, background = false, fork = false): MockReply {
+  const fn = tools.find((f) => /^(task|agent)$/i.test(f.name) && f.parameters?.properties?.prompt);
+  if (!fn) return { content: `NO SUB-AGENT TOOL: ${tools.map((f) => f.name).join(',')}` };
+  return { toolCall: { name: fn.name, args: { description: 'a part of it', prompt, subagent_type: fn.name === 'task' ? 'general' : fork ? 'fork' : 'general-purpose', ...(background ? { run_in_background: true } : {}) } } };
 }
 
 /** a tool call whose arguments are cut off in the middle (not JSON), streamed or not */
@@ -70,8 +81,11 @@ export function agentScript(req: MockRequest): MockReply {
     return brokenToolCall(name, req.body.stream === true);
   }
   const u = lastUser(msgs);
+  const sub = u.match(/SUB_AGENT(_BG|_FORK)? ([\s\S]+)/);
+  if (sub) return subAgentCall(tools, sub[2].trim(), sub[1] === '_BG', sub[1] === '_FORK');
   const w = u.match(/WRITE_FILE (\S+)/);
   if (w) return writeCall(tools, w[1]);
+  if (/RUN_OUTSIDE/.test(u)) return shellCall(tools, 'rm -rf ../outside-the-work-folder');
   if (/RUN_CMD/.test(u)) return shellCall(tools);
   if (/MCP_CALL/.test(u)) {
     const fn = tools.find((f) => /review_comment/.test(f.name));

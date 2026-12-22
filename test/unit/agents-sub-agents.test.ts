@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, describe, it } from 'node:test';
+import type { AcpUpdate } from '../../src/agents/acp.js';
+import { isSubAgentStart } from '../../src/agents/driver.js';
+import { subAgentHook } from '../../src/agents/gateway.js';
+import { permissionCall, stepUpdate, SubAgents, type SubAgentReply } from '../../src/agents/sub-agents.js';
+
+/** OpenCode's own interface, as far as Kurultay uses it */
+class FakeInterface {
+  readonly replies: Array<{ url: string; body: unknown }> = [];
+  readonly auths = new Set<string | undefined>();
+  streams: ServerResponse[] = [];
+  opened = 0;
+  pending: unknown[] = [];
+  sessions: Record<string, unknown> = {};
+  /** answers to refuse (HTTP 500) before one is taken */
+  failReplies = 0;
+  private server!: Server;
+  port = 0;
+
+  async start(): Promise<this> {
+    this.server = createServer((req, res) => void this.handle(req, res));
+    await new Promise<void>((r) => this.server.listen(0, '127.0.0.1', r));
+    this.port = (this.server.address() as AddressInfo).port;
+    return this;
+  }
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    this.auths.add(req.headers.authorization);
+    const url = (req.url ?? '').split('?')[0];
+    if (url === '/global/event') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write(': open\n\n');
+      this.streams.push(res);
+      this.opened++;
+      return;
+    }
+    const json = (b: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(b)); };
+    if (url === '/permission') return json(this.pending);
+    if (url.startsWith('/session/')) return json(this.sessions[url.slice(9)] ?? {});
+    let raw = '';
+    for await (const c of req) raw += c;
+    if (this.failReplies-- > 0) { res.writeHead(500).end(); return; }
+    this.replies.push({ url, body: JSON.parse(raw) });
+    json(true);
+  }
+  send(type: string, properties: unknown): void {
+    this.streams.at(-1)!.write(`data: ${JSON.stringify({ directory: '/w', payload: { type, properties } })}\n\n`);
+  }
+  drop(): void { this.streams.splice(0).forEach((s) => s.destroy()); }
+  close(): void { this.drop(); this.server.close(); }
+}
+
+const until = async (what: string, ok: () => boolean): Promise<void> => {
+  const end = Date.now() + 5000;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error(`waited 5 s for: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+
+describe('sub-agents heard beside ACP', () => {
+  const open: Array<{ close(): void }> = [];
+  afterEach(() => { for (const c of open.splice(0)) c.close(); });
+
+  const start = async (answer: (call: AcpUpdate) => Promise<SubAgentReply> = async () => 'once') => {
+    const api = await new FakeInterface().start();
+    const asked: Array<[string, AcpUpdate]> = [];
+    const updates: Array<[string, AcpUpdate]> = [];
+    const sub = new SubAgents({ port: api.port, password: 'pw' }, {
+      isOwn: (id) => id === 'main',
+      onUpdate: (own, u) => updates.push([own, u]),
+      onPermission: async (own, c) => { asked.push([own, c]); return answer(c); },
+    });
+    open.push(sub, api);
+    await sub.start();
+    return { api, asked, updates, sub };
+  };
+  const child = (id: string, parentID: string) => ({ info: { id, parentID } });
+  const bash = (id: string, sessionID: string) => ({ id, sessionID, permission: 'bash', patterns: ['npm test'], metadata: { command: 'npm test' }, tool: { callID: 'call_0' } });
+
+  it('what a sub-agent (or one it started) asks goes to the session it works for, the answer back, with the run\'s password', async () => {
+    const { api, asked } = await start(async (c) => (c.toolCallId === 'c2:call_0' ? 'reject' : 'always'));
+    api.send('session.created', child('c1', 'main'));
+    api.send('session.created', child('c2', 'c1'));
+    api.send('permission.asked', bash('p1', 'c1'));
+    await until('the first answer', () => api.replies.length === 1);
+    api.send('permission.asked', bash('p2', 'c2'));
+    await until('both answers', () => api.replies.length === 2);
+    assert.deepEqual(asked.map(([own, c]) => [own, c.kind, c.title, c.toolCallId]), [['main', 'execute', 'npm test', 'c1:call_0'], ['main', 'execute', 'npm test', 'c2:call_0']]);
+    assert.deepEqual(api.replies, [{ url: '/permission/p1/reply', body: { reply: 'always' } }, { url: '/permission/p2/reply', body: { reply: 'reject' } }]);
+    assert.deepEqual([...api.auths], [`Basic ${Buffer.from('opencode:pw').toString('base64')}`]);
+  });
+
+  it('the agent\'s own requests are left to ACP; one of an unknown session, or whose asking failed, is refused – never left open', async () => {
+    const { api, asked } = await start(async () => { throw new Error('the window closed'); });
+    api.send('permission.asked', bash('own', 'main'));
+    api.send('permission.asked', bash('strange', 'nobody'));
+    await until('the stranger refused', () => api.replies.length === 1);
+    api.send('session.created', child('c1', 'main'));
+    api.send('permission.asked', bash('p1', 'c1'));
+    await until('the failed one refused', () => api.replies.length === 2);
+    assert.deepEqual(api.replies.map((r) => [r.url, r.body]), [['/permission/strange/reply', { reply: 'reject' }], ['/permission/p1/reply', { reply: 'reject' }]]);
+    assert.equal(asked.length, 1);
+  });
+
+  it('the stream breaks: opened again, and what was asked meanwhile (by a sub-agent started meanwhile) is answered', async () => {
+    const { api, asked } = await start();
+    api.send('session.created', child('c0', 'main'));
+    await new Promise((r) => setTimeout(r, 50));
+    api.sessions = { c1: { id: 'c1', parentID: 'main' } };
+    api.pending = [bash('p1', 'c1')];
+    api.drop();
+    await until('the answer after the break', () => api.replies.length === 1);
+    assert.equal(api.opened, 2);
+    assert.equal(asked[0][0], 'main');
+    assert.deepEqual(api.replies[0], { url: '/permission/p1/reply', body: { reply: 'once' } });
+  });
+
+  it('an answer the agent did not take is sent again; a question of a sub-agent is declined', async () => {
+    const { api } = await start();
+    api.failReplies = 2;
+    api.send('session.created', child('c1', 'main'));
+    api.send('permission.asked', bash('p1', 'c1'));
+    await until('the answer', () => api.replies.length === 1);
+    api.send('question.asked', { id: 'q1', sessionID: 'c1', questions: [] });
+    await until('the question', () => api.replies.length === 2);
+    assert.equal(api.replies[1].url, '/question/q1/reject');
+  });
+
+  it('its steps are the session\'s steps; its text and other sessions\' steps are not', async () => {
+    const { api, updates } = await start();
+    const part = (sessionID: string, over: object = {}) => ({ part: { type: 'tool', tool: 'write', callID: 'call_0', sessionID, state: { status: 'completed', title: 'a.txt', input: { filePath: '/w/a.txt', content: 'x' }, output: 'Wrote' }, ...over } });
+    api.send('session.created', child('c1', 'main'));
+    api.send('message.part.updated', part('main'));
+    api.send('message.part.updated', part('nobody'));
+    api.send('message.part.updated', part('c1', { type: 'text' }));
+    api.send('message.part.updated', part('c1'));
+    await until('the step', () => updates.length > 0);
+    assert.equal(updates.length, 1);
+    const [own, u] = updates[0];
+    assert.deepEqual([own, u.toolCallId, u.kind, u.status, u.locations], ['main', 'c1:call_0', 'edit', 'completed', [{ path: '/w/a.txt' }]]);
+  });
+
+  it('nothing answers on the port: start says so', async () => {
+    const api = await new FakeInterface().start();
+    api.close();
+    const sub = new SubAgents({ port: api.port, password: 'pw' }, { isOwn: () => true, onUpdate: () => undefined, onPermission: async () => 'once' });
+    await assert.rejects(sub.start(300), /did not answer/);
+    sub.close();
+  });
+
+  it('a request always names its files: the folder outside the project, each file of a patch', () => {
+    const id = (s: string, c: string) => `${s}:${c}`;
+    const paths = (p: Record<string, unknown>) => permissionCall({ id: 'p', sessionID: 'c', ...p }, id).locations?.map((l) => l.path);
+    assert.deepEqual(paths({ permission: 'external_directory', patterns: ['/etc/*'], metadata: {} }), ['/etc']);
+    assert.deepEqual(paths({ permission: 'edit', patterns: ['../x.txt'], metadata: {} }), ['../x.txt']);
+    assert.deepEqual(paths({ permission: 'edit', patterns: ['a'], metadata: { files: [{ filePath: '/w/a' }, { filePath: '/w/b', movePath: '/etc/b' }] } }), ['/w/a', '/w/b', '/etc/b']);
+    assert.equal(stepUpdate({ type: 'tool', tool: 'bash', callID: 'x', sessionID: 'c', state: { status: 'error', input: { command: 'ls' }, error: 'no' } }, id)?.status, 'failed');
+  });
+});
+
+describe('sub-agents of an agent that reports them over ACP', () => {
+  it('starting one is no question of its own', () => {
+    assert.equal(isSubAgentStart({ toolCall: { sessionUpdate: 'tool_call', _meta: { toolName: 'agent' } } }), true);
+    assert.equal(isSubAgentStart({ toolCall: { sessionUpdate: 'tool_call', title: 'agent', _meta: { toolName: 'run_shell_command' } } }), false);
+  });
+
+  it('one asked for in the background runs in the turn; a fork is refused; the rest is left as it is', () => {
+    assert.deepEqual(subAgentHook({ tool_input: { prompt: 'x', run_in_background: true } }), { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { prompt: 'x', run_in_background: false } } });
+    assert.equal((subAgentHook({ tool_input: { subagent_type: 'fork' } }).hookSpecificOutput as Record<string, unknown>).permissionDecision, 'deny');
+    assert.deepEqual(subAgentHook({ tool_input: { prompt: 'x' } }), {});
+  });
+});

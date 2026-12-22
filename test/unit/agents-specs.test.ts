@@ -57,6 +57,14 @@ describe('bundled agents', () => {
     assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'ask-all' })).env.OPENCODE_CONFIG).permission, { edit: 'ask', bash: 'ask', webfetch: 'deny', task: 'deny' });
     assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission, { edit: 'allow', bash: 'allow', webfetch: 'deny', task: 'deny' });
     assert.deepEqual(json(AGENTS.opencode.prepare(ctx({ permissions: 'read-only' })).env.OPENCODE_CONFIG).permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'deny' }, 'a review cannot edit or run');
+    // where Kurultay hears its sub-agents (its own interface, with a password of this run): they are on, also in a review
+    const side = AGENTS.opencode.prepare(ctx({ permissions: 'read-only', side: { port: 4567, password: 'pw-1' } }));
+    assert.deepEqual(side.args, ['acp', '--port', '4567', '--hostname', '127.0.0.1']);
+    assert.equal(side.env.OPENCODE_SERVER_PASSWORD, 'pw-1');
+    assert.ok(!readFileSync(side.env.OPENCODE_CONFIG, 'utf8').includes('pw-1'), 'the password is in no file');
+    const on = json(side.env.OPENCODE_CONFIG);
+    assert.deepEqual(on.permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'allow' });
+    assert.deepEqual(on.agent, { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } });
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
   });
 
@@ -80,7 +88,13 @@ describe('bundled agents', () => {
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
     assert.equal(s.tools.toolSearch.enabled, false, 'MCP tools go to the model directly');
-    assert.equal(s.permissions, undefined, 'a watched session keeps its question tool');
+    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command'] }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
+    // a sub-agent's work ends within the turn, also with the person's own hooks and settings
+    assert.equal(s.agents.defaultBackground, false);
+    const hooked = json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', settings: { hooks: { PreToolUse: [{ matcher: 'x', hooks: [] }], Stop: [{ hooks: [] }] }, disableAllHooks: true, 'agents.defaultBackground': true } })).env.QWEN_HOME, 'settings.json'));
+    assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{}, false, false, 1]);
+    assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^agent$']);
+    assert.equal(hooked.hooks.PreToolUse[1].hooks[0].url, 'http://127.0.0.1:4100/kurultay/sub-agent');
     assert.deepEqual(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).permissions.deny, ['AskUserQuestionTool', 'ask_user_question'], 'nobody watches: no question tool');
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
