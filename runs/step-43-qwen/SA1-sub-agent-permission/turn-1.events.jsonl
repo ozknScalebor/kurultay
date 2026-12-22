@@ -1,0 +1,12 @@
+{"ts":1797972736158,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":24169,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf","asked":"auto"}}
+{"ts":1797972744793,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":8635,"in":19900,"out":527,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf"}}
+{"ts":1797972744872,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":26109,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf","asked":"auto"}}
+{"ts":1797972749270,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":4398,"in":21436,"out":302,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf"}}
+{"ts":1797972749535,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":14141,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf","asked":"auto"}}
+{"ts":1797972757368,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":7833,"in":11949,"out":762,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf"}}
+{"ts":1797972757967,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":15246,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf","asked":"auto"}}
+{"ts":1797972759348,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1381,"in":12848,"out":64,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf"}}
+{"ts":1797972759397,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":15450,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf","asked":"auto"}}
+{"ts":1797972761337,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1940,"in":12979,"out":77,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf"}}
+{"ts":1797972761371,"type":"llm.request","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","prompt":26533,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf","asked":"auto"}}
+{"ts":1797972763226,"type":"llm.response","source":"glm-4.5-air@zai","data":{"purpose":"agent.session","ms":1855,"in":21817,"out":90,"window":202752,"via":"gateway","label":"2026-12-22T20-52-13-8d05cf"}}
