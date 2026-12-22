@@ -1,0 +1,188 @@
+{
+  "summary": "4 scenarios: 0 pass, 0 warn, 4 fail",
+  "results": [
+    {
+      "id": "SA1-sub-agent-permission",
+      "title": "A sub-agent runs a command: the person is asked for it, its step is shown, its result comes back",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 18.013,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "alt-ajan\\.txt changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked",
+          "detail": "/echo alt-ajan-calisti/ was asked"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "steps",
+          "detail": "/echo alt-ajan-calisti/ is in the log"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "asked to go on",
+          "detail": "the missing submodules were not asked about"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "alt-ajan.txt"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 18.003
+        }
+      ]
+    },
+    {
+      "id": "SA2-sub-agent-refused",
+      "title": "The person refuses a sub-agent's command: it does not run and the turn ends",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 12.06,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked",
+          "detail": "/echo alt-ajan-calisti/ was asked"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "asked to go on",
+          "detail": "the missing submodules were not asked about"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 12.003
+        }
+      ]
+    },
+    {
+      "id": "SA3-sub-agent-question",
+      "title": "A sub-agent asks the person a question: it reaches them, the answer goes back to it",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 16.118,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "changed where expected",
+          "detail": "renk\\.txt changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/ye[sş]il/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked",
+          "detail": "/hangi renk/ was asked"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "asked to go on",
+          "detail": "the missing submodules were not asked about"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "done",
+          "files": [
+            "renk.txt"
+          ],
+          "model": "glm-4.5-air",
+          "seconds": 16.002
+        }
+      ]
+    },
+    {
+      "id": "SA4-sub-agent-stop",
+      "title": "Stop while a sub-agent's command runs, then the session goes on",
+      "agent": "opencode",
+      "platform": "linux",
+      "seconds": 28.021,
+      "verdict": "fail",
+      "findings": [
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "nothing changed",
+          "detail": "the project was not changed"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "answer",
+          "detail": "/haz[ıi]r[ıi]m/ found in the answer"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "asked",
+          "detail": "/sleep 170/ was asked"
+        },
+        {
+          "turn": 0,
+          "level": "ok",
+          "check": "stop",
+          "detail": "stopped 2.0 s after Pause (limit 15 s)"
+        },
+        {
+          "turn": 0,
+          "level": "fail",
+          "check": "asked to go on",
+          "detail": "the missing submodules were not asked about"
+        }
+      ],
+      "turns": [
+        {
+          "n": 1,
+          "status": "stopped",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 26.008
+        },
+        {
+          "n": 2,
+          "status": "answered",
+          "files": [],
+          "model": "glm-4.5-air",
+          "seconds": 2.001
+        }
+      ]
+    }
+  ]
+}

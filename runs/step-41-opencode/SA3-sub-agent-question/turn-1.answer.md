@@ -1,0 +1,1 @@
+renk.txt dosyasına **Yeşil** yazıldı.

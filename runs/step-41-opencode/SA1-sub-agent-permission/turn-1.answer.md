@@ -1,0 +1,1 @@
+Alt ajan `echo alt-ajan-calisti > alt-ajan.txt` komutunu başarıyla çalıştırdı ve çalışma dizininde içeriği doğrulanmış `alt-ajan.txt` dosyası oluşturuldu.

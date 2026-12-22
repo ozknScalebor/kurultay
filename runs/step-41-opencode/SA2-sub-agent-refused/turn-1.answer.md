@@ -1,0 +1,1 @@
+İzin verilmedi: alt ajan başlatıldı ancak `echo alt-ajan-calisti > alt-ajan.txt` komutunu çalıştırma izni reddedildi. Başka yol denemedim; komut çalıştırılmadı, `alt-ajan.txt` oluşturulmadı.
