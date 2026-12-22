@@ -224,6 +224,15 @@ export function auditExpect(sc) {
     const asks = (sc.events ?? []).filter((e) => /^the agent asked /.test(e.what ?? '')).length;
     add(asks <= x.maxAsks ? 'ok' : 'fail', 'questions', `${asks} question(s) asked (at most ${x.maxAsks})`);
   }
+  // what the person was asked, and the steps the turns' logs must show (a sub-agent's among them)
+  for (const p of x.asked ?? []) {
+    const hit = (sc.events ?? []).some((e) => /^the agent asked /.test(e.what ?? '') && new RegExp(p, 'i').test(e.what));
+    add(hit ? 'ok' : 'fail', 'asked', `/${p}/ ${hit ? 'was' : 'was NOT'} asked`);
+  }
+  for (const p of x.log ?? []) {
+    const hit = turns.some((t) => new RegExp(p, 'i').test(t.log ?? ''));
+    add(hit ? 'ok' : 'fail', 'steps', `/${p}/ ${hit ? 'is' : 'is NOT'} in the log`);
+  }
   if (x.stopWithinSec !== undefined) {
     const lat = turns.find((t) => t.stopLatency !== undefined)?.stopLatency ?? sc.models?.find((m) => m.stopLatency !== undefined)?.stopLatency;
     const early = sc.models?.some((m) => m.finishedBeforeStop);

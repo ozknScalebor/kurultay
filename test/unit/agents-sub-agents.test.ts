@@ -38,6 +38,7 @@ class FakeInterface {
     }
     const json = (b: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(b)); };
     if (url === '/permission') return json(this.pending);
+    if (url === '/question') return json([]);
     if (url.startsWith('/session/')) return json(this.sessions[url.slice(9)] ?? {});
     let raw = '';
     for await (const c of req) raw += c;
@@ -72,6 +73,7 @@ describe('sub-agents heard beside ACP', () => {
       isOwn: (id) => id === 'main',
       onUpdate: (own, u) => updates.push([own, u]),
       onPermission: async (own, c) => { asked.push([own, c]); return answer(c); },
+      onQuestion: async (_own, _c, qs) => (qs[0].question === 'Which?' ? ['Green'] : undefined),
     });
     open.push(sub, api);
     await sub.start();
@@ -118,15 +120,18 @@ describe('sub-agents heard beside ACP', () => {
     assert.deepEqual(api.replies[0], { url: '/permission/p1/reply', body: { reply: 'once' } });
   });
 
-  it('an answer the agent did not take is sent again; a question of a sub-agent is declined', async () => {
+  it('an answer the agent did not take is sent again; a question gets its answers, a declined one is declined', async () => {
     const { api } = await start();
     api.failReplies = 2;
     api.send('session.created', child('c1', 'main'));
     api.send('permission.asked', bash('p1', 'c1'));
     await until('the answer', () => api.replies.length === 1);
-    api.send('question.asked', { id: 'q1', sessionID: 'c1', questions: [] });
+    api.send('question.asked', { id: 'q1', sessionID: 'c1', questions: [{ question: 'Which?' }] });
     await until('the question', () => api.replies.length === 2);
-    assert.equal(api.replies[1].url, '/question/q1/reject');
+    assert.deepEqual(api.replies[1], { url: '/question/q1/reply', body: { answers: [['Green']] } });
+    api.send('question.asked', { id: 'q2', sessionID: 'main', questions: [{ question: 'Other?' }] });
+    await until('the declined one', () => api.replies.length === 3);
+    assert.equal(api.replies[2].url, '/question/q2/reject');
   });
 
   it('its steps are the session\'s steps; its text and other sessions\' steps are not', async () => {
@@ -146,7 +151,7 @@ describe('sub-agents heard beside ACP', () => {
   it('nothing answers on the port: start says so', async () => {
     const api = await new FakeInterface().start();
     api.close();
-    const sub = new SubAgents({ port: api.port, password: 'pw' }, { isOwn: () => true, onUpdate: () => undefined, onPermission: async () => 'once' });
+    const sub = new SubAgents({ port: api.port, password: 'pw' }, { isOwn: () => true, onUpdate: () => undefined, onPermission: async () => 'once', onQuestion: async () => undefined });
     await assert.rejects(sub.start(300), /did not answer/);
     sub.close();
   });

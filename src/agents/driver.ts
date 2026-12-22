@@ -13,6 +13,7 @@ import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext, type PermissionPolicy } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import type { AskQuestion } from './ask.js';
+import type { KurultayTool } from './gateway.js';
 import { newSideChannel, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
@@ -151,6 +152,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private subAgents?: SubAgents;
   private steps = new Map<string, ToolStep>();
   private turnsRunning = new Set<string>();
+  /** the person's answers to a sub-agent's questions, until its call takes them */
+  private personAnswers = new Map<string, string[] | undefined>();
   /** sessions whose running turn was told to stop */
   private stopping = new Set<string>();
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
@@ -228,6 +231,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         isOwn: (id) => this.cwds.has(id),
         onUpdate: (own, u) => this.onUpdate(own, u),
         onPermission: (own, call) => this.subAgentAsks(own, call),
+        onQuestion: async (own, call, questions) => {
+          const r = await this.asked({ sessionId: own, toolCall: { ...call, _meta: { qwenInteractionKind: 'user_question', qwenQuestions: questions } }, options: SUB_AGENT_OPTIONS });
+          return r.answers ? questions.map((_, i) => r.answers![String(i)] ?? '') : undefined;
+        },
       });
       this.subAgents = sub;
       await sub.start().catch((e: unknown) => { throw new SideChannelError(e instanceof Error ? e.message : String(e)); });
@@ -370,8 +377,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     const emit = (ev: AgentEvent): boolean => this.emit('event', sid, ev);
     this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
-      case 'agent_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'text', text: t }); return; }
-      case 'agent_thought_chunk': { const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
+      // what a sub-agent says is for the agent that started it (its result), not a part of the answer
+      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'text', text: t }); return; }
+      case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
       case 'tool_call':
       case 'tool_call_update': {
@@ -407,6 +415,51 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
+  /** the person's answers to an agent's questions; none: nobody to ask, or declined */
+  private async askPerson(sessionId: string, questions: AskQuestion[], step: ToolStep): Promise<string[] | undefined> {
+    if (!this.opts.askPermission || this.opts.unattendedRoot || this.readOnly.has(sessionId) || this.opts.permissions === 'read-only') return undefined;
+    const answer = await this.opts.askPermission({ sessionId, step, options: SUB_AGENT_OPTIONS.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
+    return typeof answer === 'object' ? answer.answers : undefined;
+  }
+
+  /**
+   * The tool a sub-agent asks the person with, for an agent that gives its sub-agents none (Qwen Code takes its
+   * ask_user_question away from them). The person is asked when the agent asks to allow the call – that waits as long
+   * as the person takes, a tool call has a time limit – and the call then gets the answers.
+   */
+  askPersonTool(): KurultayTool {
+    return {
+      name: ASK_PERSON,
+      description: 'Ask the person who gave the task, when you work as a sub-agent and need a decision or information only they have. They see your questions with the options and answer; their answers are the result. Do not use it to report progress.',
+      inputSchema: {
+        type: 'object',
+        required: ['questions'],
+        properties: {
+          questions: {
+            type: 'array', minItems: 1, maxItems: 4,
+            items: {
+              type: 'object', required: ['question', 'header', 'options'],
+              properties: {
+                question: { type: 'string', description: 'the whole question, in the language of the person' },
+                header: { type: 'string', description: 'a very short label (1-3 words)' },
+                options: { type: 'array', maxItems: 4, description: 'the answers to choose from (the person can also write their own)', items: { type: 'object', required: ['label', 'description'], properties: { label: { type: 'string' }, description: { type: 'string' } } } },
+                multiSelect: { type: 'boolean', description: 'more than one option may be chosen' },
+              },
+            },
+          },
+        },
+      },
+      call: (args) => {
+        const questions = asQuestions(args.questions);
+        if (!questions) return { ok: false, text: 'questions: a list of 1 to 4 questions, each with question, header and options' };
+        const key = JSON.stringify(questions);
+        const answers = this.personAnswers.get(key);
+        this.personAnswers.delete(key);
+        return { ok: true, text: answers ? questions.map((q, i) => `${q.question}\n${answers[i] ?? ''}`).join('\n\n') : 'The person gave no answer. Go on with your own best judgement and say what you assumed.' };
+      },
+    };
+  }
+
   private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
@@ -431,6 +484,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // questions beside it): asked as questions – the answers go back with the request's answer; nobody to ask (a run
     // nobody watches, a review): declined, the agent goes on without them
     const questions = userQuestions(req);
+    // a sub-agent's, with Kurultay's own tool: the answers wait for the call (one that is declined is told so there)
+    if (questions && isAskPerson(req, known?.title)) {
+      this.personAnswers.set(JSON.stringify(questions), await this.askPerson(req.sessionId, questions, step));
+      return pick('allow_once');
+    }
     if (questions) {
       const ask = this.opts.askPermission;
       if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
@@ -489,6 +547,11 @@ export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'opt
   return [knownTitle, req.toolCall.title].some((t) => !!t && tool.test(t.trim())) || req.options.some((o) => o.kind.startsWith('reject') && /keep planning/i.test(o.name));
 }
 
+/** Did a sub-agent say this (Qwen Code names the step it works for)? */
+function bySubAgent(u: AcpUpdate): boolean {
+  return typeof (u._meta as { parentToolCallId?: unknown } | undefined)?.parentToolCallId === 'string';
+}
+
 /** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */
 export function isSubAgentStart(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
   return (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName === 'agent';
@@ -500,8 +563,20 @@ export function isSubAgentStart(req: Pick<AcpPermissionRequest, 'toolCall'>): bo
  */
 export function userQuestions(req: Pick<AcpPermissionRequest, 'toolCall'>): AskQuestion[] | undefined {
   const meta = (req.toolCall._meta ?? {}) as Record<string, unknown>;
+  const input = (req.toolCall.rawInput as { questions?: unknown } | undefined)?.questions;
+  if (isAskPerson(req)) return asQuestions(input);
   if (meta.qwenInteractionKind !== 'user_question') return undefined;
-  const raw = Array.isArray(meta.qwenQuestions) ? meta.qwenQuestions : (req.toolCall.rawInput as { questions?: unknown } | undefined)?.questions;
+  return asQuestions(Array.isArray(meta.qwenQuestions) ? meta.qwenQuestions : input);
+}
+
+const ASK_PERSON = 'ask_person';
+/** Is this the call of Kurultay's own tool for a sub-agent's questions? */
+function isAskPerson(req: Pick<AcpPermissionRequest, 'toolCall'>, knownTitle?: string): boolean {
+  const name = (req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName;
+  return name === `mcp__kurultay__${ASK_PERSON}` || [req.toolCall.title, knownTitle].some((t) => !!t && /^ask_person \(kurultay mcp server\)/i.test(t.trim()));
+}
+
+function asQuestions(raw: unknown): AskQuestion[] | undefined {
   if (!Array.isArray(raw) || !raw.length) return undefined;
   const qs = raw.map((q, i): AskQuestion | undefined => {
     const x = (q ?? {}) as Record<string, unknown>;

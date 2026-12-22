@@ -73,6 +73,8 @@ export interface AgentSpec {
   interactive?(args: string[]): string[];
   /** its sub-agents reach Kurultay only over its own interface, not over ACP (LaunchContext.side) */
   sideChannel?: boolean;
+  /** it takes the question tool away from its sub-agents: they ask with Kurultay's (AgentRuntime.askPersonTool) */
+  askPersonTool?: boolean;
   /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
   unixShell?: boolean;
 }
@@ -207,6 +209,7 @@ export const opencode: AgentSpec = {
   prepare(ctx) {
     const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
     const sub = !!ctx.side;
+    const asks = sub && !ctx.unattended && ctx.permissions !== 'read-only';
     const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
     const locked = {
       $schema: 'https://opencode.ai/config.json',
@@ -221,7 +224,8 @@ export const opencode: AgentSpec = {
       small_model: `kurultay/${fastOf(ctx).id}`,
       // sub-agents (the task tool) only where Kurultay hears them: what one asks never comes over ACP, so it waited
       // for an answer for ever – and the turn with it (OpenCode 1.19.6)
-      permission: { ...perm, webfetch: 'deny', task: sub ? 'allow' : 'deny' },
+      // the question tool reaches the person the same way, the agent's and its sub-agents'; a run nobody watches has none
+      permission: { ...perm, webfetch: 'deny', task: sub ? 'allow' : 'deny', ...(sub ? { question: asks ? 'allow' : 'deny' } : {}) },
       // a sub-agent starts none of its own; the one that explores only reads (the permissions above would let it edit)
       ...(sub ? { agent: { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } } } : {}),
     };
@@ -242,6 +246,7 @@ export const opencode: AgentSpec = {
     };
     if (ctx.gitBash) env.OPENCODE_GIT_BASH_PATH = ctx.gitBash;
     if (ctx.side) env.OPENCODE_SERVER_PASSWORD = ctx.side.password;
+    if (asks) env.OPENCODE_ENABLE_QUESTION_TOOL = '1';
     return { command: join(ctx.installDir, opencode.bin()), args: ['acp', ...(ctx.side ? ['--port', String(ctx.side.port), '--hostname', '127.0.0.1'] : [])], env };
   },
 };
@@ -254,6 +259,7 @@ export const qwen: AgentSpec = {
   acpMcp: true,
   modelValue: (id) => id,
   interactive: (args) => args.filter((a) => a !== '--acp'),
+  askPersonTool: true,
   locked: [
     ...['security.auth', 'model.name', 'model.baseUrl', 'model.generationConfig', 'modelProviders', 'providerProtocol', 'batch.authType', 'batch.baseUrl', 'env'].map((key) => ({ key, why: WHY.gateway })),
     ...['privacy', 'telemetry'].map((key) => ({ key, why: WHY.telemetry })),
@@ -269,7 +275,9 @@ export const qwen: AgentSpec = {
     // read only: every edit and command is asked, and Kurultay refuses them (its plan mode would refuse the MCP tools too).
     // Before commands: every edit is asked too, and Kurultay allows the ones in the project by itself – Qwen Code's own
     // auto-edit also wrote outside the project without asking
-    const approval = ctx.permissions === 'auto' ? 'yolo' : 'default';
+    // where somebody watches, also "never ask" goes through Kurultay, which allows all of it: a sub-agent's question
+    // to the person comes the same way, and yolo would skip it
+    const approval = ctx.permissions === 'auto' && ctx.unattended ? 'yolo' : 'default';
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },

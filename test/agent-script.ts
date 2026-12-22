@@ -6,7 +6,7 @@
  *   RUN_OUTSIDE             → calls the agent's shell tool with a command that deletes outside the project
  *   MCP_CALL                → calls the Kurultay MCP tool review_comment
  *   RECALL                  → answers whether an earlier user message said "ping"
- *   ASK_QUESTION            → asks the person with the agent's own question tool (Qwen Code's ask_user_question); then says what it got back
+ *   ASK_QUESTION            → asks the person with the agent's own question tool (Qwen Code's ask_user_question, OpenCode's question); then says what it got back
  *   SUB_AGENT <text>        → starts one of the agent's own sub-agents with <text> as its task (which picks what the sub-agent does)
  *   SUB_AGENT_BG <text>     → the same, asked to run in the background
  *   SUB_AGENT_FORK <text>   → the same, as a copy of the conversation (Qwen Code's fork)
@@ -94,8 +94,8 @@ export function agentScript(req: MockRequest): MockReply {
     return fn ? { toolCall: { name: fn.name, args: { file: 'README.md', line: 1, body: 'contract finding' } } } : { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/ASK_QUESTION/.test(u)) {
-    const fn = tools.find((f) => /^ask_user_question$/i.test(f.name));
-    return fn ? { toolCall: { name: fn.name, args: { questions: [{ question: 'Which colour should the button be?', header: 'Colour', options: [{ label: 'Blue', description: 'as the others' }, { label: 'Green', description: 'stands out' }], multiSelect: false }] } } } : { content: `NO QUESTION TOOL: ${tools.map((f) => f.name).join(',')}` };
+    const fn = tools.find((f) => /^(ask_user_question|question|mcp__kurultay__ask_person)$/i.test(f.name));
+    return fn ? { toolCall: { name: fn.name, args: { questions: [{ question: 'Which colour should the button be?', header: 'Colour', options: [{ label: 'Blue', description: 'as the others' }, { label: 'Green', description: 'stands out' }], ...(fn.name === 'question' ? {} : { multiSelect: false }) }] } } } : { content: `NO QUESTION TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/RECALL/.test(u)) return { content: msgs.some((m) => m.role === 'user' && /\bping\b/.test(text(m))) ? 'I REMEMBER ping' : 'NO MEMORY' };
   if (/SLOW/.test(u)) return { content: 'slow answer', delayMs: 60_000 };

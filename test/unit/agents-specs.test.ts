@@ -63,7 +63,11 @@ describe('bundled agents', () => {
     assert.equal(side.env.OPENCODE_SERVER_PASSWORD, 'pw-1');
     assert.ok(!readFileSync(side.env.OPENCODE_CONFIG, 'utf8').includes('pw-1'), 'the password is in no file');
     const on = json(side.env.OPENCODE_CONFIG);
-    assert.deepEqual(on.permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'allow' });
+    assert.deepEqual(on.permission, { edit: 'deny', bash: 'deny', webfetch: 'deny', task: 'allow', question: 'deny' });
+    assert.equal(side.env.OPENCODE_ENABLE_QUESTION_TOOL, undefined, 'a review asks nobody');
+    const watched = AGENTS.opencode.prepare(ctx({ side: { port: 1, password: 'p' } }));
+    assert.equal(json(watched.env.OPENCODE_CONFIG).permission.question, 'allow');
+    assert.equal(watched.env.OPENCODE_ENABLE_QUESTION_TOOL, '1');
     assert.deepEqual(on.agent, { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } });
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
   });
@@ -84,7 +88,8 @@ describe('bundled agents', () => {
     assert.ok(s.modelProviders.openai.every((m: { generationConfig: Record<string, unknown> }) => !('timeout' in m.generationConfig)));
     // every edit is asked and Kurultay answers: its own auto-edit also wrote outside the project without asking
     assert.equal(s.tools.approvalMode, 'default');
-    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'yolo');
+    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'yolo');
+    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default', 'watched: Kurultay allows it all, so that a question still comes');
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
     assert.equal(s.tools.toolSearch.enabled, false, 'MCP tools go to the model directly');

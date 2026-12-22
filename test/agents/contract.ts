@@ -15,6 +15,7 @@ import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAs
 import { NetworkFence } from '../../src/agents/fence.js';
 import { AGENTS, type AgentId, type PermissionPolicy } from '../../src/agents/specs.js';
 import { LlmGateway } from '../../src/agents/gateway.js';
+import { kurultayMcpServer } from '../../src/agents/host.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { SCRIPTED_MODELS } from '../agent-script.js';
 import { caps, config, routerFor } from '../helpers.js';
@@ -221,7 +222,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
     describe('its sub-agents', () => {
       const LIMIT = 60_000;
       /** a runtime of its own, a turn whose model starts a sub-agent with this task; how the turn ended, its steps, what was asked */
-      const run = async (policy: PermissionPolicy, task: string, o: { how?: '_BG' | '_FORK'; answer?: PermissionAnswer; unattended?: boolean; stopWhen?: (e: AgentEvent) => boolean; whenAsked?: (r: AgentRuntime, sid: string) => void } = {}) => {
+      const run = async (policy: PermissionPolicy, task: string, o: { askTool?: boolean; how?: '_BG' | '_FORK'; answer?: PermissionAnswer; unattended?: boolean; stopWhen?: (e: AgentEvent) => boolean; whenAsked?: (r: AgentRuntime, sid: string) => void } = {}) => {
         const r = make(policy, o.unattended);
         if (o.unattended) r.opts.unattendedRoot = work;
         const evs: AgentEvent[] = [];
@@ -232,7 +233,11 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         const n = mock.log.length;
         try {
           await r.start();
-          sid = (await r.newSession(work, mcpServers)).sessionId;
+          // as AgentHost does for an agent that gives its sub-agents no question tool
+          if (o.askTool && spec.askPersonTool) gateway.setTools(localKey, [r.askPersonTool()]);
+          const k = kurultayMcpServer(gateway.toolsUrl, localKey);
+          const own: AcpMcpServerStdio = { name: k.name, command: k.command, args: k.args, env: Object.entries(k.env).map(([name, value]) => ({ name, value })) };
+          sid = (await r.newSession(work, o.askTool && spec.askPersonTool ? [own] : mcpServers)).sessionId;
           let timer: NodeJS.Timeout | undefined;
           const stop = await Promise.race([
             r.prompt(sid, `SUB_AGENT${o.how ?? ''} ${task}`),
@@ -259,6 +264,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         assert.match(JSON.stringify([x.questions[0].step.title, x.questions[0].step.input]), /echo ran > ran\.txt/, 'the person sees the command');
         assert.equal(x.questions[0].sessionId, x.sid, 'in the session the person sees');
         assert.ok(existsSync(ran), 'it ran');
+        assert.equal(x.said, 'DONE', 'what the sub-agent says is the agent\'s to use, not a part of the answer');
         assert.ok(x.steps.some((s) => s.kind === 'execute' && s.status === 'completed'), `its step is shown: ${tell(x)}`);
         assert.deepEqual(x.steps.filter((s) => s.status !== 'completed' && s.status !== 'failed'), [], 'no step stays open');
       });
@@ -317,13 +323,29 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
 
       it('a run nobody watches (Jira): its command in the work folder runs, one that reaches outside is refused', async () => {
         rmSync(ran, { force: true });
-        const x = await run('ask-commands', 'RUN_CMD now', { unattended: true });
+        // (Jira works run under 'auto'; the folder rule is Kurultay's own, asked under the other policies)
+        const x = await run('auto', 'RUN_CMD now', { unattended: true });
         assert.equal(x.stop, 'end_turn', tell(x));
         assert.ok(existsSync(ran), `it ran: ${tell(x)}`);
         const y = await run('ask-commands', 'RUN_OUTSIDE now', { unattended: true });
         assert.equal(y.stop, 'end_turn', tell(y));
         assert.ok(y.evs.some((e) => e.type === 'refused'), `refused with why: ${tell(y)}`);
         assert.deepEqual([...x.questions, ...y.questions], []);
+      });
+
+      it('a question one has for the person reaches them (its words and options), and the answer reaches it – also under "never ask"', async () => {
+        for (const policy of ['ask-commands', 'auto'] as const) {
+          const x = await run(policy, 'ASK_QUESTION please', { askTool: true, answer: { optionId: 'proceed_once', answers: ['Green'] } });
+          assert.equal(x.stop, 'end_turn', tell(x));
+          assert.equal(x.questions.length, 1, tell(x));
+          assert.deepEqual(x.questions[0].questions?.map((q) => [q.question, q.header, q.options.map((o) => o.label)]), [['Which colour should the button be?', 'Colour', ['Blue', 'Green']]], tell(x));
+          const back = x.requests.flatMap((l) => (l.body.messages as Array<{ role: string; content?: unknown }>).filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content)));
+          assert.ok(back.some((t) => /Which colour/.test(t) && /Green/.test(t)), `the sub-agent got it: ${back.join(' | ').slice(0, 600)}`);
+        }
+        // declined: it goes on without, and the turn ends
+        const y = await run('ask-commands', 'ASK_QUESTION please', { askTool: true, answer: 'reject' });
+        assert.equal(y.stop, 'end_turn', tell(y));
+        assert.equal(y.questions.length, 1, tell(y));
       });
 
       it('Stop while one waits for an answer, and while one works: the turn ends as cancelled', async () => {

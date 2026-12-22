@@ -254,7 +254,9 @@ export class AgentHost {
     const g = await this.gw();
     const spec = this.spec(agent);
     const key = g.issueKey({ purpose: o.purpose, label: o.label, ...(o.tools?.length ? { tools: o.tools } : {}) });
-    const mcp = [...(o.tools?.length ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
+    // somebody watches: a sub-agent's questions reach them too, with Kurultay's tool where the agent has none for it
+    const asks = !!spec.askPersonTool && !!o.askPermission && !o.unattendedRoot && o.permissions !== 'read-only';
+    const mcp = [...(o.tools?.length || asks ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
     const rt = new AgentRuntime({
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),
@@ -272,6 +274,7 @@ export class AgentHost {
       ...(mcp.length ? { mcpServers: mcp } : {}),
       ...(process.versions.electron ? { node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
     });
+    if (asks) g.setTools(key, [...(o.tools ?? []), rt.askPersonTool()]);
     rt.on('exit', () => g.revokeKey(key));
     try {
       await rt.start();

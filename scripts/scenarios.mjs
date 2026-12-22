@@ -513,6 +513,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
   let messaged = false;
   let asked = 0;
   let agentAt;
+  let repliedAt;
   const limit = (step.maxMinutes ?? 45) * 60_000;
   let s;
   for (;;) {
@@ -522,7 +523,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
     // a turn's log is one list of steps: the agent has started at its "<agent> works on it" step
     const lines = (t?.log?.stages ?? []).flatMap((x) => x.lines ?? []);
     if (!agentAt && lines.some((l) => / works on it$/.test(l.what ?? ''))) agentAt = Date.now();
-    if (!stopAt && s.running && ((step.stopAfterSec && Date.now() - start > step.stopAfterSec * 1000) || (step.stopAfterAgentSec && agentAt && Date.now() - agentAt > step.stopAfterAgentSec * 1000))) {
+    if (!stopAt && s.running && ((step.stopAfterSec && Date.now() - start > step.stopAfterSec * 1000) || (step.stopAfterReplySec && repliedAt && Date.now() - repliedAt > step.stopAfterReplySec * 1000) || (step.stopAfterAgentSec && agentAt && Date.now() - agentAt > step.stopAfterAgentSec * 1000))) {
       stopAt = Date.now();
       rec.events.push({ at: stopAt - t0, what: 'stop pressed' });
       await svc.call('sessions.stop', { id });
@@ -546,7 +547,8 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
       const { answers, used } = stepAnswers(s.ask.questions, step.reply?.[asked]);
       if (used) asked++;
       const done = await answerIfAsked(svc, 'sessions.reply', { id, answers });
-      rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – ${done ? `answered: ${answers.join(' | ')}` : 'gone before the answer'}` });
+      rec.events.push({ at: Date.now() - t0, what: `the agent asked ${s.ask.questions.length} question(s) – ${done ? `answered: ${answers.join(' | ')}` : 'gone before the answer'} – ${s.ask.questions.map((q) => `[${q.header}] ${q.question}`).join(' / ').slice(0, 400)}` });
+      repliedAt ??= Date.now();
       continue;
     }
     if (!s.running && s.turns.length >= before) break;

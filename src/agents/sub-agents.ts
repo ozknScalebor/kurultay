@@ -37,6 +37,8 @@ export interface SubAgentHooks {
   onUpdate(own: string, update: AcpUpdate): void;
   /** a sub-agent asks for a step: answered as when the agent asks for it itself */
   onPermission(own: string, toolCall: AcpUpdate): Promise<SubAgentReply>;
+  /** the agent or a sub-agent asks the person: an answer per question, or none (nobody to ask, declined) */
+  onQuestion(own: string, toolCall: AcpUpdate, questions: Json[]): Promise<string[] | undefined>;
 }
 
 const KIND: Record<string, string> = { bash: 'execute', shell: 'execute', webfetch: 'fetch', edit: 'edit', write: 'edit', patch: 'edit', apply_patch: 'edit', read: 'read', grep: 'search', glob: 'search', list: 'search', task: 'think' };
@@ -100,7 +102,7 @@ const RETRY_MS = 500;
 export class SubAgents {
   /** sub-agent session → the session it was started from (another sub-agent's, or one of Kurultay's) */
   private readonly parents = new Map<string, string>();
-  /** permission requests being answered (the stream and the look after a reconnect may both name one) */
+  /** permission requests and questions being answered (the stream and the look after a reconnect may both name one) */
   private readonly answering = new Set<string>();
   private readonly ctl = new AbortController();
 
@@ -189,8 +191,12 @@ export class SubAgents {
 
   private async catchUp(): Promise<void> {
     for (const directory of this.directories) {
-      const list = await this.request('/permission', { directory }).then((r) => (r.ok ? r.json() : []), () => []) as unknown;
-      for (const p of Array.isArray(list) ? list : []) void this.asked(obj(p), directory);
+      const open = async (path: string): Promise<Json[]> => {
+        const list = await this.request(path, { directory }).then((r) => (r.ok ? r.json() : []), () => []) as unknown;
+        return (Array.isArray(list) ? list : []).map(obj);
+      };
+      for (const p of await open('/permission')) void this.asked(p, directory);
+      for (const q of await open('/question')) void this.question(q, directory);
     }
   }
 
@@ -258,12 +264,22 @@ export class SubAgents {
     }
   }
 
-  /** a sub-agent has no question tool; should one ask all the same (the person's own agent files), it goes on without */
+  /** a question to the person, a sub-agent's or the agent's own (ACP carries neither): never left open */
   private async question(p: Json, directory?: string): Promise<void> {
     const id = str(p.id);
     const session = str(p.sessionID);
-    if (!id || !session || this.hooks.isOwn(session)) return;
-    await this.answer(`/question/${encodeURIComponent(id)}/reject`, {}, directory);
+    if (!id || !session || this.answering.has(id)) return;
+    this.answering.add(id);
+    try {
+      const own = this.hooks.isOwn(session) ? session : await this.ownOf(session, directory);
+      const questions = (Array.isArray(p.questions) ? p.questions : []).map(obj);
+      const call: AcpUpdate = { sessionUpdate: 'tool_call', toolCallId: this.stepId(session, str(obj(p.tool).callID) ?? id), title: str(questions[0]?.question) ?? 'question', kind: 'other', rawInput: { questions } };
+      const answers = own && questions.length ? await this.hooks.onQuestion(own, call, questions.map((q) => ({ ...q, multiSelect: q.multiple === true }))).catch(() => undefined) : undefined;
+      if (answers) await this.answer(`/question/${encodeURIComponent(id)}/reply`, { answers: answers.map((a) => [a]) }, directory);
+      else await this.answer(`/question/${encodeURIComponent(id)}/reject`, {}, directory);
+    } finally {
+      this.answering.delete(id);
+    }
   }
 
   /** an answer that does not arrive leaves the sub-agent waiting: sent again a few times */
