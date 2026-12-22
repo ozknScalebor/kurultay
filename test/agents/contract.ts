@@ -246,6 +246,8 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         }
       };
       const ran = join(work, 'ran.txt');
+      // the file the command of the test before left: the last test looks for it
+      after(() => writeFileSync(ran, 'ran\n'));
       const tell = (x: Awaited<ReturnType<typeof run>>) => `stop ${x.stop}; said ${x.said.slice(0, 200)}; asked ${JSON.stringify(x.questions.map((a) => [a.step.kind, a.step.title]))}; steps ${JSON.stringify(x.steps.map((s) => [s.title, s.kind, s.status]))}`;
 
       it('a command one asks for reaches the person: allowed, it runs; its step is shown and the turn ends', async () => {
@@ -330,6 +332,9 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         assert.equal(x.stop, 'cancelled', tell(x));
         assert.ok(!existsSync(ran));
         const t0 = Date.now();
+        // the agent may ask its model once more before its own turn stops: that request ends too
+        const z = await run('ask-commands', 'RUN_CMD SLOW_AFTER', { answer: 'reject', whenAsked: (r, sid) => r.cancel(sid) });
+        assert.equal(z.stop, 'cancelled', tell(z));
         const y = await run('ask-commands', 'SLOW please', { stopWhen: (e) => e.type === 'tool' && e.step.status === 'in_progress' });
         assert.equal(y.stop, 'cancelled', tell(y));
         assert.ok(Date.now() - t0 < 30_000, 'promptly');

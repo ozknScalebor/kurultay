@@ -151,6 +151,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private subAgents?: SubAgents;
   private steps = new Map<string, ToolStep>();
   private turnsRunning = new Set<string>();
+  /** sessions whose running turn was told to stop */
+  private stopping = new Set<string>();
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
   readonly readOnly = new Set<string>();
   /** the folder each session works in (permissions are judged against it) */
@@ -288,7 +290,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
     try {
-      const turn = this.need().prompt(sessionId, text);
+      // a stopped turn is a stopped one, whatever the agent says: OpenCode first ends the sub-agent, and the agent may
+      // get a last request in before its own turn is stopped (it then said end_turn)
+      const turn = this.need().prompt(sessionId, text).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
       if (!stuckMs) return (await turn).stopReason;
       turn.catch(() => undefined);
       // an agent can hang in a turn (its own step failed and it never went on): when it shows no sign of
@@ -340,12 +344,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     } finally {
       clearInterval(timer);
       this.turnsRunning.delete(sessionId);
+      this.stopping.delete(sessionId);
       for (const id of this.openSteps.get(sessionId) ?? []) this.stepClock.delete(id);
       this.openSteps.delete(sessionId);
     }
   }
 
   cancel(sessionId: string): void {
+    if (this.turnsRunning.has(sessionId)) this.stopping.add(sessionId);
     this.client?.cancel(sessionId);
   }
 

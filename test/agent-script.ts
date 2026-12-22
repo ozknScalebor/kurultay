@@ -11,6 +11,7 @@
  *   SUB_AGENT_BG <text>     → the same, asked to run in the background
  *   SUB_AGENT_FORK <text>   → the same, as a copy of the conversation (Qwen Code's fork)
  *   SLOW                    → answers after a minute (the test stops the turn first)
+ *   SLOW_AFTER (with another) → what it says after a tool result takes a minute
  *   TOO_LONG                → every request of that conversation is refused as too long for the model (HTTP 400)
  *   BAD_ARGS                → calls the agent's file-writing tool with arguments that are not JSON (a weak model)
  *   anything else           → "PONG"
@@ -74,6 +75,7 @@ export function agentScript(req: MockRequest): MockReply {
   if (msgs.some((m) => m.role === 'user' && /TOO_LONG/.test(text(m)))) return { status: 400, error: "This model's maximum context length is 32768 tokens. However, your messages resulted in 41250 tokens. Please reduce the length of the messages." };
   if (!tools.length) return { content: 'Contract test' };
   const last = msgs[msgs.length - 1];
+  if (last?.role === 'tool' && /SLOW_AFTER/.test(lastUser(msgs))) return { content: 'DONE', delayMs: 60_000 };
   if (last?.role === 'tool') return { content: /ASK_QUESTION/.test(lastUser(msgs)) ? `GOT BACK: ${text(last)}` : 'DONE' };
   if (/BAD_ARGS/.test(lastUser(msgs))) {
     const fn = writeCall(tools, '/x');
