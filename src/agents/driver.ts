@@ -13,7 +13,7 @@ import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import type { AskQuestion } from './ask.js';
-import type { KurultayTool } from './gateway.js';
+import { windowOf, type KurultayTool } from './gateway.js';
 import { newSideChannel, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
@@ -73,6 +73,8 @@ export interface RuntimeOptions extends LaunchContext {
   writeRoots?: string[];
   /** a folder an unattended run may write in: edits inside it are allowed, anything else is refused without asking */
   unattendedRoot?: string;
+  /** the window of the model the next request goes to: the agent is told when it is another one than before (see fitWindow) */
+  window?: () => number | undefined;
   /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
   activity?: () => { open: number; at: number };
   /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
@@ -158,6 +160,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private stopping = new Set<string>();
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
   readonly readOnly = new Set<string>();
+  /** the virtual model (one per window) each session was told */
+  private toldWindow = new Map<string, string>();
   /** the folder each session works in (permissions are judged against it) */
   private cwds = new Map<string, string>();
   /** per session: when the agent last told something, the steps it has running, the questions open */
@@ -292,6 +296,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** one turn; events arrive on 'event' while it runs */
   async prompt(sessionId: string, text: string): Promise<AcpStopReason> {
+    await this.fitWindow(sessionId);
     this.turnsRunning.add(sessionId);
     this.lastAt.set(sessionId, Date.now());
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
@@ -360,6 +365,24 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   cancel(sessionId: string): void {
     if (this.turnsRunning.has(sessionId)) this.stopping.add(sessionId);
     this.client?.cancel(sessionId);
+  }
+
+  /**
+   * The agent shortens its conversation by the window it was told: before a message it is told the one of the model that
+   * answers now – the chosen model's, or the one Auto takes –, and again when that changes. Of the windows it was
+   * started with the largest that is not larger; without one (the models changed since) it keeps what it has.
+   */
+  private async fitWindow(sessionId: string): Promise<void> {
+    const w = this.opts.window?.();
+    if (!w) return;
+    const id = this.opts.models.map((m) => m.id).filter((m) => (windowOf(m) ?? Infinity) <= w).sort((a, b) => windowOf(b)! - windowOf(a)!)[0];
+    if (!id || this.toldWindow.get(sessionId) === id) return;
+    try {
+      await this.setModel(sessionId, id);
+      this.toldWindow.set(sessionId, id);
+    } catch {
+      /* it goes on with the window it has: a request that is too long is answered so, and it shortens then */
+    }
   }
 
   /** pin the session to a gateway model (`auto`, `fast` or a model id) */

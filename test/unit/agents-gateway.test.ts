@@ -399,16 +399,88 @@ describe('LLM gateway', () => {
     assert.equal(router.get('stall@a')!.health.failures, 1);
   });
 
-  it('models offered to agents: auto with the smallest usable window, fast, and each agent model; tiny and tool-less models are left out', async () => {
-    const { g } = await setup({ a: [good('tiny', { ctx: 8192 }), good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 }), good('plain', { ctx: 65_536, tools: false })] }, { 'big@a': { tokensPerSec: 100 } });
+  describe('the window an agent is told', () => {
+    const tools = [{ type: 'function', function: { name: 'x', parameters: { type: 'object' } } }];
+    const talk = (words: number) => [{ role: 'user', content: 'do it' }, { role: 'assistant', content: 'word '.repeat(words) }, { role: 'user', content: 'go on' }];
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const three = () => setup({ a: [good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 }), good('huge', { ctx: 262_144 })] }, { 'big@a': best }, { pauseWaitMs: 400 });
+
+    it('is that of the model that answers: the chosen one\'s, or the one Auto takes; paused, the next one\'s – and back', async () => {
+      const { g, router } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      assert.equal(g.windowFor(k), 131_072, 'Auto: not the smallest of all');
+      g.pin(k, 'huge@a');
+      assert.equal(g.windowFor(k), 262_144);
+      g.pin(k, 'mid@a');
+      assert.equal(g.windowFor(k), 32_768);
+      g.pin(k, 'big@a');
+      router.get('big@a')!.health.circuitOpenUntil = router.get('huge@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+      assert.equal(g.windowFor(k), 32_768, 'the model that steps in');
+      router.get('big@a')!.health.circuitOpenUntil = 0;
+      assert.equal(g.windowFor(k), 131_072, 'it is back');
+      for (const h of router.list()) h.health.circuitOpenUntil = Date.now() + 60_000;
+      assert.equal(g.windowFor(k), undefined, 'none answers: nothing is told');
+      g.revokeKey(k);
+      assert.equal(g.windowFor(k), undefined);
+    });
+
+    it('a long conversation is not told a smaller window while a model that holds it answers', async () => {
+      const { g } = await setup({ a: [good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 })] }, { 'mid@a': best });
+      const k = g.issueKey({ purpose: 'session' });
+      assert.equal(g.windowFor(k), 32_768, 'the better one is the smaller one');
+      assert.equal((await chat(g, k, { model: 'auto-32768', messages: talk(40_000), tools })).model, 'big@a');
+      assert.equal(g.windowFor(k), 131_072);
+      await chat(g, k, { model: 'auto-131072', messages: talk(10), tools });
+      assert.equal(g.windowFor(k), 32_768, 'shortened: the better one again');
+    });
+
+    it('the virtual model of a window is Auto: the chosen model holds, and Auto picks by itself', async () => {
+      const { g } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      assert.equal((await chat(g, k, { model: 'auto-32768', messages: msg(), tools })).model, 'big@a');
+      g.pin(k, 'huge@a');
+      assert.equal((await chat(g, k, { model: 'kurultay/auto-32768', messages: msg(), tools })).model, 'huge@a');
+    });
+
+    it('in the middle of a turn only a smaller model answers: a long conversation is told so (the agent shortens it), and goes on there', async () => {
+      const { g, router, bus } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      router.get('big@a')!.health.circuitOpenUntil = router.get('huge@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+      const r = await chat(g, k, { model: 'auto-131072', messages: talk(40_000), tools });
+      assert.equal(r.status, 400);
+      assert.match(r.text, /context_length_exceeded/);
+      assert.match(r.text, /the window of the model that answers now is 32768/);
+      assert.ok(bus.history.some((e) => /too long for mid@a, which answers now/.test(e.message ?? '')), 'said in the log');
+      assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(100), tools })).model, 'mid@a');
+      // one that cannot get it shorter is not told so for ever: it waits for the larger model, as before
+      for (let i = 0; i < 3; i++) assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(40_000), tools })).status, 400);
+      assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(40_000), tools })).status, 503);
+      // a first message has nothing to shorten: it waits
+      const k2 = g.issueKey({ purpose: 'session' });
+      assert.equal((await chat(g, k2, { model: 'auto-131072', messages: msg('word '.repeat(40_000)), tools })).status, 503);
+    });
+
+    it('an answer longer than the model has room for is asked shorter: a server refuses the whole request otherwise', async () => {
+      const { g, router, sa } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      await chat(g, k, { model: 'auto-131072', messages: talk(20_000), tools, max_tokens: 16_384 });
+      assert.equal(sa.log.at(-1)!.body.max_tokens, 16_384, 'there is room: as the agent asked');
+      router.get('big@a')!.health.circuitOpenUntil = router.get('huge@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+      assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(16_000), tools, max_tokens: 16_384 })).model, 'mid@a');
+      const asked = sa.log.at(-1)!.body.max_tokens as number;
+      assert.ok(asked >= 1024 && asked < 16_384, String(asked));
+    });
+  });
+
+  it('models offered to agents: auto with the window of the model it takes now, fast, one per window, and each agent model; tiny and tool-less models are left out', async () => {
+    const { g } = await setup({ a: [good('tiny', { ctx: 8192 }), good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 }), good('plain', { ctx: 65_536, tools: false })] }, { 'big@a': { tokensPerSec: 100, roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
     const ms = g.models();
-    assert.deepEqual(ms.map((m) => m.id), ['auto', 'fast', 'mid@a', 'big@a']);
-    assert.equal(ms[0].context, 32_768);
+    assert.deepEqual(ms.map((m) => [m.id, m.context]), [['auto', 131_072], ['fast', 131_072], ['auto-131072', 131_072], ['auto-32768', 32_768], ['mid@a', 32_768], ['big@a', 131_072]]);
     assert.equal(ms[1].context, 131_072, 'fast = big (the only measured speed)');
     assert.ok(ms.every((m) => m.context >= MIN_AGENT_WINDOW && m.tools));
     const res = await fetch(`${g.baseUrl}/models`, { headers: { authorization: `Bearer ${g.issueKey({ purpose: 'test' })}` } });
     const body = (await res.json()) as { data: Array<{ id: string; context_length: number }> };
-    assert.deepEqual(body.data.map((m) => [m.id, m.context_length]), [['auto', 32_768], ['fast', 131_072], ['mid@a', 32_768], ['big@a', 131_072]]);
+    assert.deepEqual(body.data.map((m) => [m.id, m.context_length]), [['auto', 131_072], ['fast', 131_072], ['auto-131072', 131_072], ['auto-32768', 32_768], ['mid@a', 32_768], ['big@a', 131_072]]);
   });
 });
 

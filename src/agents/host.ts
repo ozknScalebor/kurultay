@@ -13,7 +13,7 @@ import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswe
 import { NetworkFence, withoutProxies } from './fence.js';
 import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
-import { LlmGateway, type GatewayPurpose, type KurultayTool } from './gateway.js';
+import { LlmGateway, windowOf, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
 import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
@@ -267,6 +267,7 @@ export class AgentHost {
       unattended: !!o.unattendedRoot || o.permissions === 'read-only',
       askPermission: o.askPermission,
       activity: () => g.activity(key),
+      window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
       ...(this.opts.commandMs !== undefined ? { commandMs: this.opts.commandMs } : {}),
       settings: this.opts.settings?.(agent),
@@ -299,7 +300,7 @@ export class AgentHost {
     const home = agentHomeFor(cwd, agent);
     try {
       const l = spec.prepare({
-        installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
+        installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models().filter((m) => !windowOf(m.id)), fenceEnv: this.fence.env(),
         permissions: this.opts.permissions?.() ?? 'ask-commands', settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
       });
       if (!existsSync(l.command)) throw new Error(missingAgentText(spec.title, l.command));

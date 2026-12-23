@@ -1,5 +1,6 @@
 import { agentContract } from './contract.js';
 import { agentIdleResume } from './idle-resume.js';
+import { agentWindow } from './window.js';
 import { agentJiraGuard } from './jira-guard.js';
 
 agentContract('qwen', {
@@ -17,3 +18,4 @@ agentContract('qwen', {
 
 agentIdleResume('qwen');
 agentJiraGuard('qwen');
+agentWindow('qwen');
