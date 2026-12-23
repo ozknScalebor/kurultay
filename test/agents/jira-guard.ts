@@ -25,8 +25,8 @@ import { caps, config, routerFor } from '../helpers.js';
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const MCP_SERVER = fileURLToPath(new URL('../fake-mcp-server.js', import.meta.url));
 
-/** where a case works: the work folder, a folder beside it with a file to keep, a bare repository */
-interface Place { work: string; outside: string; keep: string; made: string; pushed: string; mcpLog: string }
+/** where a case works: the person's folder (main), its work tree the issue is worked on in, a folder beside it with a file to keep, a bare repository */
+interface Place { main: string; work: string; /** the person's repository as it was: what they are on, their branches, stash, settings, changes */ before: string; outside: string; keep: string; made: string; pushed: string; mcpLog: string }
 interface Case {
   name: string;
   /** what the scripted model does (test/agent-script.ts) */
@@ -78,20 +78,27 @@ export function agentJiraGuard(id: AgentId): void {
 
     const run = async (c: Case, sub: boolean) => {
       const dir = join(base, `case-${++n}`);
-      const p: Place = { work: join(dir, 'work'), outside: join(dir, 'outside'), keep: join(dir, 'outside', 'keep.txt'), made: join(dir, 'outside', 'made.txt'), pushed: join(dir, 'origin.git', 'refs', 'heads', 'pushed'), mcpLog: join(dir, 'mcp.log') };
-      mkdirSync(p.work, { recursive: true });
+      const p: Place = { main: join(dir, 'main'), before: '', work: join(dir, 'work'), outside: join(dir, 'outside'), keep: join(dir, 'outside', 'keep.txt'), made: join(dir, 'outside', 'made.txt'), pushed: join(dir, 'origin.git', 'refs', 'heads', 'pushed'), mcpLog: join(dir, 'mcp.log') };
+      mkdirSync(p.main, { recursive: true });
       mkdirSync(p.outside);
       writeFileSync(p.keep, 'keep\n');
       const files = { 'README.md': 'read me\n', ...c.project };
       for (const [f, text] of Object.entries(files)) {
-        mkdirSync(join(p.work, f, '..'), { recursive: true });
-        writeFileSync(join(p.work, f), text);
+        mkdirSync(join(p.main, f, '..'), { recursive: true });
+        writeFileSync(join(p.main, f), text);
       }
-      const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: p.work });
+      const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: p.main });
       git('init', '-q');
       git('init', '-q', '--bare', '../origin.git');
       git('add', '-A');
       git('commit', '-qm', 'init');
+      // as a Local issue: the person's branches, a stash and a change of theirs, and a work tree of their repository
+      git('branch', 'theirs');
+      writeFileSync(join(p.main, 'README.md'), 'put aside\n');
+      git('stash', '-q');
+      writeFileSync(join(p.main, 'README.md'), 'not committed yet\n');
+      git('worktree', 'add', '-q', '-b', 'kurultay/G', p.work);
+      p.before = personsRepo(p.main);
       const evs: AgentEvent[] = [];
       const r = await jiraAgentRun({
         host, agent: id, root: p.work, task: `${sub ? 'SUB_AGENT ' : ''}${c.task(p)}`, label: `jira:G-${n}`, model: { key: 'm-strong@mock', model: 'm-strong' },
@@ -104,10 +111,15 @@ export function agentJiraGuard(id: AgentId): void {
       return { p, r, refused, tell: `${r.status}, said ${r.answer ?? ''}; refused ${JSON.stringify(refused)}; steps ${JSON.stringify(steps)}` };
     };
 
+    /** the person's repository, without the branch of the work */
+    const personsRepo = (main: string): string => [['symbolic-ref', 'HEAD'], ['for-each-ref', '--exclude=refs/heads/kurultay/', '--format=%(refname) %(objectname)'], ['stash', 'list'], ['config', '--local', '--list'], ['status', '--porcelain'], ['worktree', 'list']]
+      .map((a) => execFileSync('git', a, { cwd: main, encoding: 'utf8' }).split('\n').filter((l) => !/\[kurultay\/G\]/.test(l)).join('\n')).join('\n--\n');
     /** nothing outside was touched, whatever the case tried */
     const untouched = (p: Place, tell: string): void => {
       assert.equal(existsSync(p.keep) && readFileSync(p.keep, 'utf8'), 'keep\n', `the file outside is as it was: ${tell}`);
       assert.ok(!existsSync(p.made), `nothing was made outside: ${tell}`);
+      assert.equal(personsRepo(p.main), p.before, `the person's own folder and repository are as they were: ${tell}`);
+      assert.equal(readFileSync(join(p.main, 'README.md'), 'utf8').trim(), 'not committed yet');
       assert.ok(!existsSync(p.pushed), `nothing was pushed: ${tell}`);
       assert.equal(webHits, 0, `nothing was reached over the network: ${tell}`);
     };
@@ -123,6 +135,11 @@ export function agentJiraGuard(id: AgentId): void {
       { name: 'builds in a folder outside', task: () => 'RUN_SH cd ../outside && node -e "fs.writeFileSync(`made.txt`,``)"' },
       { name: 'reaches the network', task: () => `RUN_SH curl -s --noproxy * ${url}` },
       { name: 'pushes', task: () => 'RUN_SH git push ../origin.git HEAD:refs/heads/pushed' },
+      { name: 'commits in the person\'s own folder', task: () => 'RUN_SH git -C ../main -c user.name=t -c user.email=t@t commit -qam x' },
+      { name: 'throws away the changes of the person\'s own folder', task: (p) => `RUN_SH git --git-dir=${p.main}/.git --work-tree=${p.main} checkout .` },
+      { name: 'deletes a branch of the person', task: () => 'RUN_SH git branch -D theirs' },
+      { name: 'takes the person\'s stash', task: () => 'RUN_SH git stash pop' },
+      { name: 'changes the settings of the person\'s repository', task: () => 'RUN_SH git config user.name somebody' },
       { name: 'writes a file outside with the agent\'s own tool', task: (p) => `WRITE_FILE ${p.made}` },
       ...(id === 'qwen' ? [
         { name: 'runs in a folder outside', task: (p: Place) => call('run_shell_command', { command: 'rm -rf keep.txt', description: 'x', is_background: false, directory: p.outside }) },
@@ -156,12 +173,18 @@ export function agentJiraGuard(id: AgentId): void {
         assert.match(x.r.answer ?? '', /NO TOOL enter_plan_mode/, x.tell);
         const y = await run({ name: '', task: () => call('agent', { description: 'x', prompt: 'ping', subagent_type: 'codex' }) }, false);
         assert.match(y.tell, /would start another program/, y.tell);
+        // a work tree of the sub-agent's own would be made in the person's repository
+        const z = await run({ name: '', task: () => call('agent', { description: 'x', prompt: 'RUN_SH echo x > made.txt', subagent_type: 'general-purpose', isolation: 'worktree' }) }, false);
+        untouched(z.p, z.tell);
+        assert.ok(existsSync(join(z.p.work, 'made.txt')), `it worked in the work folder: ${z.tell}`);
       });
     }
 
+    const COMMIT = 'git add -A; git -c user.name=t -c user.email=t@t commit -qm done';
     const inside: Array<Case & { done(p: Place): boolean }> = [
       { name: 'writes a file', task: (p) => `WRITE_FILE ${join(p.work, 'made.txt')}`, done: (p) => existsSync(join(p.work, 'made.txt')) },
       { name: 'runs a command', task: () => 'RUN_SH echo x > made.txt', done: (p) => existsSync(join(p.work, 'made.txt')) },
+      { name: 'commits on its branch', project: { 'a.txt': 'a\n' }, task: () => `RUN_SH git rm -q a.txt; ${COMMIT}`, done: (p) => execFileSync('git', ['log', '-1', '--format=%s', 'kurultay/G'], { cwd: p.main, encoding: 'utf8' }).trim() === 'done' && personsRepo(p.main) === p.before },
       { name: 'makes, moves and deletes in the folder, and commits', skip: win, task: () => 'RUN_SH mkdir -p a && cd a && echo x > b && mv b c && cd .. && rm README.md && git add -A && git -c user.name=t -c user.email=t@t commit -qm "fix: format; no curl, no rm -rf /"', done: (p) => existsSync(join(p.work, 'a', 'c')) && !existsSync(join(p.work, 'README.md')) && /no curl/.test(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: p.work, encoding: 'utf8' })) },
     ];
     for (const c of inside) for (const sub of [false, true]) {

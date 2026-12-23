@@ -213,6 +213,7 @@ describe('sub-agents of an agent that reports them over ACP', () => {
     assert.deepEqual(subAgentHook({ tool_input: { prompt: 'x', run_in_background: true } }), { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { prompt: 'x', run_in_background: false } } });
     assert.equal((subAgentHook({ tool_input: { subagent_type: 'fork' } }).hookSpecificOutput as Record<string, unknown>).permissionDecision, 'deny');
     assert.deepEqual(subAgentHook({ tool_input: { prompt: 'x' } }), {});
+    assert.deepEqual(subAgentHook({ tool_input: { prompt: 'x', isolation: 'worktree', working_dir: '/elsewhere' } }), { hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { prompt: 'x' } } }, 'in the folder of the work');
     const decides = (i: Parameters<typeof subAgentHook>[0]) => (subAgentHook(i).hookSpecificOutput as Record<string, unknown> | undefined)?.permissionDecision;
     assert.equal(decides({ tool_name: 'agent', tool_input: { subagent_type: 'codex' } }), 'deny', 'another program is no sub-agent here');
     // a command of a sub-agent whose own file says that it asks nothing is asked all the same
