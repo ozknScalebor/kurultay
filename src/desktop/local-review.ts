@@ -114,6 +114,8 @@ export interface LocalProject {
   running: boolean;
 }
 
+type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target'>;
+
 export interface LocalReviewsDeps {
   config(): KurultayConfig;
   openProject(root: string, bus: EventBus): Promise<App>;
@@ -264,11 +266,29 @@ export class LocalReviews {
 
   async project(root: string): Promise<LocalProject> {
     const key = resolve(root);
-    const top = await git(key, ['rev-parse', '--show-toplevel']);
+    // while its review runs the screen reads it several times a second: git is asked every few seconds then (each
+    // look starts five git processes and reads the whole work tree)
+    const had = this.looks.get(key);
+    if (this.running.has(key) && had?.running && Date.now() - had.at < 5000) return { ...(await had.git), ...this.own(key) };
+    const look = this.gitOf(key);
+    this.looks.set(key, { at: Date.now(), running: this.running.has(key), git: look });
+    look.catch(() => this.looks.delete(key));
+    return { ...(await look), ...this.own(key) };
+  }
+
+  private readonly looks = new Map<string, { at: number; running: boolean; git: Promise<GitSide> }>();
+
+  /** what Kurultay itself knows of a project: its review */
+  private own(key: string): Omit<LocalProject, keyof GitSide> {
     const st = this.state(key);
     const review = st ? { status: st.status, findings: st.findings.length, open: st.findings.filter((f) => f.state === 'open').length, at: st.endedAt ?? st.startedAt } : undefined;
-    const base = { root: key, name: basename(key), running: this.running.has(key), ...(review ? { review } : {}) };
-    if (top.code !== 0) return { ...base, git: false, changed: 0, branches: [] };
+    return { root: key, name: basename(key), running: this.running.has(key), ...(review ? { review } : {}) };
+  }
+
+  /** what git says of it */
+  private async gitOf(key: string): Promise<GitSide> {
+    const top = await git(key, ['rev-parse', '--show-toplevel']);
+    if (top.code !== 0) return { git: false, changed: 0, branches: [] };
     const [branch, status, refs, originHead] = await Promise.all([
       git(key, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
       git(key, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
@@ -277,7 +297,7 @@ export class LocalReviews {
     ]);
     const name = branch.code === 0 ? branch.stdout.trim() : '';
     const branches = refs.stdout.split('\n').map((l) => l.trim()).filter((b) => b && b !== name && !/\/HEAD$/.test(b) && b !== 'origin');
-    return { ...base, git: true, ...(name ? { branch: name } : {}), changed: countStatus(status.stdout), branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}) };
+    return { git: true, ...(name ? { branch: name } : {}), changed: countStatus(status.stdout), branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}) };
   }
 
   /**

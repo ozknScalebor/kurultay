@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { JiraLineKind } from '../integrations/jira-progress.js';
 import { describePurpose, describeTool } from '../ui/activity.js';
 import { commandIn, commandOf as commandOfStep, type AgentEvent } from '../agents/driver.js';
@@ -47,6 +48,22 @@ export interface WorkLogSnapshot {
   startedAt: number;
   endedAt?: number;
   stages: LogStage[];
+}
+
+/**
+ * What of a log is new since the window last read it: the stages as they are now, each with the numbers of its steps
+ * in order, and only the steps that are new or changed. A long turn's log is hundreds of KB, and it changes several
+ * times a second – sent whole each time, the window spent its time copying and drawing it instead of scrolling.
+ */
+export interface WorkLogChanges {
+  /** which log this is, and up to where it was read: given back with the next question */
+  uid: string;
+  rev: number;
+  kind: WorkLogSnapshot['kind'];
+  startedAt: number;
+  endedAt?: number;
+  stages: Array<Omit<LogStage, 'lines'> & { ids: number[] }>;
+  steps: Array<[id: number, step: LogStep]>;
 }
 
 export type StageId = 'prepare' | 'project' | 'agent' | 'verify' | 'apply' | 'deliver';
@@ -108,6 +125,11 @@ export class WorkLog {
   todos: Array<{ content: string; status: string }> = [];
   /** the agent the shown list belongs to (T1, T1-2, T1r-1…) */
   todoOwner: string | undefined;
+  private readonly uid = randomUUID();
+  private rev = 0;
+  private stepIds = 0;
+  /** each step's number, what it said when it was last looked at, and at which look that had changed */
+  private readonly seen = new WeakMap<LogStep, { id: number; print: string; rev: number }>();
   private readonly todoBy = new Map<string, Array<{ content: string; status: string }>>();
   /** called after every change (the app throttles what it sends) */
   onChange?: () => void;
@@ -564,14 +586,38 @@ export class WorkLog {
     this.changed();
   }
 
+  /** how long a stage took, or runs by now */
+  private timeOf(s: (typeof this.stages)[number]): string {
+    return s.st === 'running' && s.started !== undefined ? fmtClock(this.now() - s.started) : s.time;
+  }
+
   snapshot(): WorkLogSnapshot {
-    const live = (s: (typeof this.stages)[number]) => (s.st === 'running' && s.started !== undefined ? fmtClock(this.now() - s.started) : s.time);
     return {
       kind: this.kind,
       startedAt: this.startedAt,
       ...(this.endedAt ? { endedAt: this.endedAt } : {}),
-      stages: this.stages.map((s) => ({ id: s.id, name: s.name, st: s.st, summary: s.summary, time: live(s), lines: s.lines.map((l) => ({ ...l, logs: [...l.logs] })) })),
+      stages: this.stages.map((s) => ({ id: s.id, name: s.name, st: s.st, summary: s.summary, time: this.timeOf(s), lines: s.lines.map((l) => ({ ...l, logs: [...l.logs] })) })),
     };
+  }
+
+  /** What changed since `have` (an earlier answer of this one); all of it for another log, or none given. */
+  changes(have?: { uid?: unknown; rev?: unknown }): WorkLogChanges {
+    const since = have?.uid === this.uid && typeof have.rev === 'number' ? have.rev : -1;
+    const rev = ++this.rev;
+    const steps: WorkLogChanges['steps'] = [];
+    const stages = this.stages.map((s) => ({
+      id: s.id, name: s.name, st: s.st, summary: s.summary, time: this.timeOf(s),
+      ids: s.lines.map((l) => {
+        // the lines of a step are only ever added to: their number and the last one say whether they changed
+        const print = JSON.stringify([l.t, l.k, l.what, l.dim, l.link, l.logs.length, l.logs[l.logs.length - 1]]);
+        let had = this.seen.get(l);
+        if (!had) this.seen.set(l, (had = { id: ++this.stepIds, print, rev }));
+        else if (had.print !== print) Object.assign(had, { print, rev });
+        if (had.rev > since) steps.push([had.id, { ...l, logs: [...l.logs] }]);
+        return had.id;
+      }),
+    }));
+    return { uid: this.uid, rev, kind: this.kind, startedAt: this.startedAt, ...(this.endedAt ? { endedAt: this.endedAt } : {}), stages, steps };
   }
 
   /** The whole log as text (Copy log). */

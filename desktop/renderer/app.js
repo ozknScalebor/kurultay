@@ -373,6 +373,63 @@ const throttle = (fn, ms) => {
   };
 };
 
+/**
+ * One at a time: asked again while it runs, it runs once more when it is done – however often it was asked. The changes
+ * of a working agent come faster than a long conversation can be read; read at each, the reads piled up and the window
+ * did nothing else.
+ */
+const oneAtATime = (fn) => {
+  let running;
+  let next;
+  const run = () => {
+    const mine = Promise.resolve().then(fn).finally(() => { if (running === mine) running = undefined; });
+    return (running = mine);
+  };
+  return () => {
+    if (!running) return run();
+    return (next ??= running.catch(() => undefined).then(() => {
+      next = undefined;
+      return run();
+    }));
+  };
+};
+
+/**
+ * Parts of a screen that are read again and again: each is made once and made anew only when what it shows (`sig`)
+ * changed. A part that stays keeps its hover, its selection, its scroll and a click that has begun on it – and costs
+ * nothing, however long it is.
+ */
+function partsOf() {
+  const made = new Map();
+  return (name, sig, make) => {
+    const had = made.get(name);
+    if (had && had.sig === sig) return had.node;
+    const node = make();
+    made.set(name, { sig, node });
+    return node;
+  };
+}
+
+/** set the text of an element, only when it is another one */
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * The log `next`, with the steps it has in common with `prev` being the same objects: what is drawn is kept per step
+ * (a step's lines are coloured once, not at every step that comes after it).
+ */
+function sameSteps(prev, next) {
+  if (!prev || !next || prev === next) return next;
+  return { ...next, stages: next.stages.map((st) => {
+    const old = prev.stages.find((x) => x.id === st.id)?.lines ?? [];
+    return { ...st, lines: st.lines.map((l, i) => {
+      const o = old[i];
+      return o && (o === l || (o.t === l.t && o.k === l.k && o.what === l.what && !o.dim === !l.dim && o.link === l.link && sameList(o.logs, l.logs))) ? o : l;
+    }) };
+  }) };
+}
+
 const relTime = (iso) => {
   if (!iso) return '';
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -1307,14 +1364,28 @@ function workLog(maxHeight) {
   });
   // ticking it goes to the end at once
   follow.addEventListener('change', () => stick());
+  const part = partsOf();
+  /** the steps already drawn: a step stays the same object while nothing of it changes (sameSteps) */
+  const drawn = new WeakMap();
+  const stepEl = (l) => {
+    let node = drawn.get(l);
+    if (!node) {
+      node = h('div', { class: `step t-${l.k}${l.dim ? ' dim' : ''}` },
+        h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what),
+          l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: () => api.openExternal(l.link) }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null),
+        logLines(l));
+      drawn.set(l, node);
+    }
+    return node;
+  };
   function update(s) {
     snap = s;
     if (!s) return;
-    set(prog, ...s.stages.map((st) => h('span', { class: `prog st-${st.st}` }, h('b', { 'aria-hidden': 'true' }, MARK[st.st]), st.name, h('span', { class: 'sr' }, ` – ${WORD[st.st]}`))));
-    foldAll.textContent = s.stages.length && s.stages.every((st) => folded.has(st.id)) ? 'Expand all' : 'Collapse all';
+    setInPlace(prog, s.stages.map((st) => part(`prog ${st.id}`, `${st.st} ${st.name}`, () => h('span', { class: `prog st-${st.st}` }, h('b', { 'aria-hidden': 'true' }, MARK[st.st]), st.name, h('span', { class: 'sr' }, ` – ${WORD[st.st]}`)))));
+    setText(foldAll, s.stages.length && s.stages.every((st) => folded.has(st.id)) ? 'Expand all' : 'Collapse all');
     const top = log.scrollTop;
-    set(log,
-      ...s.stages.map((st) => {
+    setInPlace(log,
+      s.stages.map((st) => {
         const shut = folded.has(st.id);
         const toggle = () => {
           if (shut) folded.delete(st.id);
@@ -1323,26 +1394,23 @@ function workLog(maxHeight) {
           update(snap);
           [...log.querySelectorAll('.stage')].find((x) => x.dataset.stage === st.id)?.querySelector('.fold')?.focus();
         };
-        return h('section', { class: `stage${shut ? ' folded' : ''}`, 'data-stage': st.id },
-          h('h2', { class: 'st' },
-            h('button', { class: 'fold', type: 'button', 'aria-expanded': String(!shut), title: shut ? 'Expand' : 'Collapse', onclick: toggle },
-              h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'),
-              h('span', { class: `mark st-${st.st}`, 'aria-hidden': 'true' }),
-              h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : st.st === 'warn' ? 'var(--orange)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`)),
-            h('span', { class: 'sum' }, st.summary, shut && st.lines.length ? h('span', { class: 'hidden-n' }, ` · ${st.lines.length} step${st.lines.length === 1 ? '' : 's'} hidden`) : null),
-            h('span', { class: 'time' }, st.time)),
-          shut ? null : st.lines.map((l) =>
-            h('div', { class: `step t-${l.k}${l.dim ? ' dim' : ''}` },
-              h('h3', {}, h('span', { class: 'tt' }, l.t), h('span', { class: 'tag' }, TAG[l.k] ?? l.k.toUpperCase()), h('span', { class: 'what' }, l.what),
-                l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: () => api.openExternal(l.link) }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null),
-              logLines(l),
-            ),
-          ),
-        );
+        const sec = part(`stage ${st.id}`, '', () => h('section', { 'data-stage': st.id }));
+        sec.className = `stage${shut ? ' folded' : ''}`;
+        const hidden = shut && st.lines.length ? st.lines.length : 0;
+        const time = part(`time ${st.id}`, '', () => h('span', { class: 'time' }));
+        setText(time, st.time);
+        const head = part(`head ${st.id}`, JSON.stringify([shut, st.st, st.name, st.summary, hidden]), () => h('h2', { class: 'st' },
+          h('button', { class: 'fold', type: 'button', 'aria-expanded': String(!shut), title: shut ? 'Expand' : 'Collapse', onclick: toggle },
+            h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'),
+            h('span', { class: `mark st-${st.st}`, 'aria-hidden': 'true' }),
+            h('span', { class: 'name', style: `color:${st.st === 'next' ? 'var(--dim)' : st.st === 'failed' ? 'var(--red)' : st.st === 'warn' ? 'var(--orange)' : STAGE_COLOR[st.id]}` }, `${MARK[st.st]} ${st.name}`)),
+          h('span', { class: 'sum' }, st.summary, hidden ? h('span', { class: 'hidden-n' }, ` · ${hidden} step${hidden === 1 ? '' : 's'} hidden`) : null),
+          time));
+        return setInPlace(sec, head, shut ? null : st.lines.map(stepEl));
       }),
     );
     if (follow.checked) stick();
-    else {
+    else if (log.scrollTop !== top) {
       log.scrollTop = top;
       setTop = log.scrollTop;
     }
@@ -1398,7 +1466,7 @@ function flowLog(opts = {}) {
   const live = h('div', { class: 'flive' });
   const el = h('div', { class: 'flow', 'aria-label': 'The work, stage by stage' }, live, body, fullBtn);
   function setLive(node) {
-    set(live, node);
+    setInPlace(live, node);
     el.classList.toggle('live', !!node);
   }
   function showFull() {
@@ -1424,45 +1492,56 @@ function flowLog(opts = {}) {
     wl.update(snap);
     wl.stick();
   }
+  const part = partsOf();
+  /** the steps already drawn (a step stays the same object while nothing of it changes – sameSteps) */
+  const drawn = new WeakMap();
+  function stepEl(l, key) {
+    const shown = openStep.has(key);
+    const had = drawn.get(l);
+    if (had?.key === key && had.shown === shown) return had.node;
+    const diff = /^(edit|write)$/.test(l.k) ? l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)) : [];
+    const plus = diff.filter((g) => g.startsWith('+')).length;
+    const minus = diff.filter((g) => g.startsWith('-')).length;
+    const row = [h('span', { class: `fdot k-${l.k}`, 'aria-hidden': 'true' }), h('span', { class: 'ftxt' }, ...stepText(capital(l.what))),
+      plus || minus ? h('span', { class: 'fdiff' }, h('span', { class: 'plus' }, `+${plus}`), ' ', h('span', { class: 'minus' }, `−${minus}`)) : null,
+      l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: (e) => {
+        e.stopPropagation();
+        api.openExternal(l.link);
+      } }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null];
+    const node = h('div', { class: `fstep${l.dim ? ' dim' : ''}${l.k === 'fail' ? ' bad' : l.k === 'warn' ? ' warnl' : ''}` },
+      l.logs.length ? h('button', { class: 'fline', type: 'button', 'aria-expanded': String(shown), title: shown ? 'Hide the detail' : 'Show the detail', onclick: () => {
+        if (shown) openStep.delete(key);
+        else openStep.add(key);
+        update(snap);
+      } }, ...row) : h('div', { class: 'fline' }, ...row),
+      shown ? h('div', { class: 'fdetail mono' }, logLines(l)) : diff.length ? editCard(l, diff) : null);
+    drawn.set(l, { key, shown, node });
+    return node;
+  }
   function steps(st) {
     const lines = st.lines;
     const more = lines.length > LAST && !allSteps.has(st.id) ? lines.length - LAST : 0;
-    return h('div', { class: 'fsteps' },
-      more ? h('button', { class: 'fmore', type: 'button', onclick: () => {
-        allSteps.add(st.id);
-        update(snap);
-      } }, `${more} earlier step${more === 1 ? '' : 's'}`) : null,
-      ...lines.slice(more).map((l, j) => {
-        const key = `${st.id}:${more + j}`;
-        const shown = openStep.has(key);
-        const diff = /^(edit|write)$/.test(l.k) ? l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)) : [];
-        const plus = diff.filter((g) => g.startsWith('+')).length;
-        const minus = diff.filter((g) => g.startsWith('-')).length;
-        const row = [h('span', { class: `fdot k-${l.k}`, 'aria-hidden': 'true' }), h('span', { class: 'ftxt' }, ...stepText(capital(l.what))),
-          plus || minus ? h('span', { class: 'fdiff' }, h('span', { class: 'plus' }, `+${plus}`), ' ', h('span', { class: 'minus' }, `−${minus}`)) : null,
-          l.link ? h('button', { class: 'btn small open-link', type: 'button', title: l.link, onclick: (e) => {
-            e.stopPropagation();
-            api.openExternal(l.link);
-          } }, /merge request/i.test(l.what) ? 'Open merge request' : 'Open') : null];
-        return h('div', { class: `fstep${l.dim ? ' dim' : ''}${l.k === 'fail' ? ' bad' : l.k === 'warn' ? ' warnl' : ''}` },
-          l.logs.length ? h('button', { class: 'fline', type: 'button', 'aria-expanded': String(shown), title: shown ? 'Hide the detail' : 'Show the detail', onclick: () => {
-            if (shown) openStep.delete(key);
-            else openStep.add(key);
-            update(snap);
-          } }, ...row) : h('div', { class: 'fline' }, ...row),
-          shown ? h('div', { class: 'fdetail mono' }, logLines(l)) : diff.length ? editCard(l, diff) : null);
-      }));
+    const moreBtn = part(`more ${st.id}`, '', () => h('button', { class: 'fmore', type: 'button', onclick: () => {
+      allSteps.add(st.id);
+      update(snap);
+    } }));
+    setText(moreBtn, `${more} earlier step${more === 1 ? '' : 's'}`);
+    return setInPlace(part(`steps ${st.id}`, '', () => h('div', { class: 'fsteps' })), more ? moreBtn : null, lines.slice(more).map((l, j) => stepEl(l, `${st.id}:${more + j}`)));
   }
   /** a folded stage keeps its edits in sight: the last files it changed, each with its first lines */
+  const foldedOf = new Map();
   function folded(st) {
-    const edits = st.lines.filter((l) => /^(edit|write)$/.test(l.k) && l.logs?.length);
-    if (!edits.length) return null;
     const last = new Map();
-    for (const l of edits) last.set(l.what, l);
+    for (const l of st.lines) if (/^(edit|write)$/.test(l.k) && l.logs?.length) last.set(l.what, l);
+    if (!last.size) return null;
     const shown = [...last.values()].slice(-3);
-    return h('div', { class: 'fedits' },
+    const had = foldedOf.get(st.id);
+    if (had && had.size === last.size && sameList(had.shown, shown)) return had.node;
+    const node = h('div', { class: 'fedits' },
       last.size > shown.length ? h('button', { class: 'linkbtn', type: 'button', onclick: () => opts.viewDiff?.() }, `${last.size - shown.length} more file${last.size - shown.length === 1 ? '' : 's'} – View diff`) : null,
       shown.map((l) => editCard(l, l.logs.filter((g) => !/^(\+\+\+|---)/.test(g)))));
+    foldedOf.set(st.id, { size: last.size, shown, node });
+    return node;
   }
   /** an edit in the flow, where it happened: its first lines; View diff shows all */
   function editCard(l, diff) {
@@ -1478,23 +1557,30 @@ function flowLog(opts = {}) {
     snap = s;
     full?.wl.update(s);
     if (!s) return;
-    set(body, ...s.stages.map((st) => {
+    setInPlace(body, s.stages.map((st) => {
       const pending = st.st === 'next';
+      const plain = pending || !st.lines.length;
       const open = !pending && (choice.get(st.id) ?? ['running', 'failed', 'waiting'].includes(st.st)) && st.lines.length > 0;
-      const head = [
-        h('span', { class: 'chev', 'aria-hidden': 'true' }, pending || !st.lines.length ? '' : open ? '▾' : '▸'),
-        h('span', { class: `mk st-${st.st}`, 'aria-hidden': 'true' }, MARK[st.st]),
-        st.name ? h('b', {}, st.name) : null,
-        h('span', { class: 'sr' }, ` – ${WORD[st.st]}`),
-        h('span', { class: 'sum' }, st.summary),
-        h('span', { class: 'tm' }, pending ? '' : st.time),
-      ];
-      return h('section', { class: `fstage st-${st.st}${pending ? ' next' : ''}`, 'data-stage': st.id },
-        pending || !st.lines.length ? h('div', { class: 'sth' }, ...head) : h('button', { class: 'sth', type: 'button', 'aria-expanded': String(open), onclick: () => {
+      const sec = part(`stage ${st.id}`, '', () => h('section', { 'data-stage': st.id }));
+      sec.className = `fstage st-${st.st}${pending ? ' next' : ''}`;
+      // the head stays while the stage works: its time and its count of steps change every second under the pointer
+      const head = part(`head ${st.id}`, JSON.stringify([plain, st.st, st.name, open]), () => {
+        const kids = [
+          h('span', { class: 'chev', 'aria-hidden': 'true' }, plain ? '' : open ? '▾' : '▸'),
+          h('span', { class: `mk st-${st.st}`, 'aria-hidden': 'true' }, MARK[st.st]),
+          st.name ? h('b', {}, st.name) : null,
+          h('span', { class: 'sr' }, ` – ${WORD[st.st]}`),
+          h('span', { class: 'sum' }),
+          h('span', { class: 'tm' }),
+        ];
+        return plain ? h('div', { class: 'sth' }, ...kids) : h('button', { class: 'sth', type: 'button', 'aria-expanded': String(open), onclick: () => {
           choice.set(st.id, !open);
           update(snap);
-        } }, ...head),
-        open ? steps(st) : folded(st));
+        } }, ...kids);
+      });
+      setText(head.querySelector('.sum'), st.summary);
+      setText(head.querySelector('.tm'), pending ? '' : st.time);
+      return setInPlace(sec, head, open ? steps(st) : folded(st));
     }));
   }
   return { el, update, setLive, stick: () => full?.wl.stick(), full: () => showFull() };
@@ -1544,8 +1630,9 @@ function inlineEl(text, mention) {
 }
 
 /** Blocks of parseMarkdown / parseJira as elements. */
-function blocksEl(blocks, mention) {
-  return blocks.map((b, bi) => {
+function blocksEl(blocks, mention, from = 0) {
+  return blocks.map((b, i) => {
+    const bi = from + i;
     if (b.k === 'h') return h(`h${Math.min(6, b.level + 2)}`, { class: 'mdh' }, inlineEl(b.text, mention));
     if (b.k === 'p') return h('p', {}, inlineEl(b.text, mention));
     if (b.k === 'code') return codeBlock(b.code, b.lang);
@@ -1573,6 +1660,32 @@ function streamEl(text) {
   return h('div', { class: 'streaming', 'data-streaming': '', 'aria-live': 'polite', 'aria-busy': 'true' }, renderAnswer(text));
 }
 
+/**
+ * The text so far in its place: the blocks (paragraphs, lists, code) that are already there stay, only the ones from
+ * the first that changed are drawn – mostly the last one, which the text goes on in.
+ */
+const streamedBlocks = new WeakMap();
+function streamInto(place, text) {
+  const blocks = parseMarkdown(text);
+  const sigs = blocks.map((b) => JSON.stringify(b));
+  const box = place.firstElementChild;
+  let had = box && streamedBlocks.get(box);
+  if (!had) {
+    const fresh = streamEl('');
+    had = { sigs: [], nodes: [], answer: fresh.querySelector('.answer') };
+    streamedBlocks.set(fresh, had);
+    set(place, fresh);
+  }
+  let same = 0;
+  while (same < sigs.length && sigs[same] === had.sigs[same]) same++;
+  for (const n of had.nodes.splice(same)) n?.remove();
+  const more = blocksEl(blocks.slice(same), undefined, same);
+  add(had.answer, more);
+  had.nodes.push(...more);
+  had.sigs = sigs;
+  return place;
+}
+
 /** One line of a diff: its +/− kept, the code after it coloured in the file's language. */
 function diffLine(line, lang) {
   const kind = line.startsWith('+++') || line.startsWith('---') ? 'file' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : line.startsWith('@@') ? 'hunk' : 'ctx';
@@ -1583,7 +1696,9 @@ function diffLine(line, lang) {
 function sessionScreen(id, projectArg, opts = {}) {
   let data;
   let picker;
-  const logs = new Map();
+  // what is drawn of each turn (turn id → its element, its parts, its log)
+  const views = new Map();
+  const pendingPart = partsOf();
   const titleEl = h('h1', {}, id ? '' : 'New session');
   const projSelect = h('select', { 'aria-label': 'Project' });
   // nothing above the middle but the session's name: its actions are on the Session tab of the right bar
@@ -2035,6 +2150,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     return el;
   }
 
+  /** the last turn whose changes are still in the folder can be discarded – when nothing is working */
+  const discardable = (t) => !!(!opts.readOnly && !data.running && t.result?.applied && t.result.files?.length && !t.result.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded));
   function resultBar(t) {
     const r = t.result;
     if (!r) return null;
@@ -2045,8 +2162,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // (a diff that cannot be read says why – it did nothing)
     const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
-    // the last turn whose changes are still in the folder can be discarded – when nothing is working
-    const canDiscard = !opts.readOnly && !data.running && r.applied && files.length && !r.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
+    const canDiscard = discardable(t);
     const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null;
     const lost = r.unrestorable?.length ? h('div', { class: 'note', style: 'color:var(--orange);padding:4px 0 0', title: r.unrestorable.join('\n') }, `A command changed ${plural(r.unrestorable.length, 'file')} that Discard cannot put back: ${r.unrestorable.slice(0, 4).join(', ')}${r.unrestorable.length > 4 ? ' …' : ''}`) : null;
     if (r.discarded) {
@@ -2506,16 +2622,27 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
 
   /** What a running turn does now: its last step, and Stop. */
+  const activityPart = partsOf();
   function activityRow() {
-    const last = (data.turns.at(-1)?.log?.stages ?? []).flatMap((x) => x.lines).at(-1);
+    const last = data.turns.at(-1)?.log?.stages.findLast((x) => x.lines.length)?.lines.at(-1);
     const waits = data.ask || data.question || data.credentials;
-    return h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
+    // one row while the turn works: only its words are written anew (Stop drawn anew under the pointer loses the click)
+    const row = activityPart('row', '', () => h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
       icon('clock', 'spin'),
-      // what it does now: the last step of the box (said to a screen reader); waiting for you: said
-      h('span', { class: waits ? 'txt' : 'txt sr' }, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …'),
+      h('span', { 'data-now': '' }),
       // how long the turn works (the clock of the screen keeps it going)
-      h('span', { class: 'muted atime', 'data-turn-time': '' }, turnTime()),
-      h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop'));
+      h('span', { class: 'muted atime', 'data-turn-time': '' }),
+      h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop')));
+    const now = row.querySelector('[data-now]');
+    const sig = waits ? 'waits' : `at ${last?.what ?? ''}`;
+    if (now.dataset.now !== sig) {
+      now.dataset.now = sig;
+      // what it does now: the last step of the box (said to a screen reader); waiting for you: said
+      now.className = waits ? 'txt' : 'txt sr';
+      set(now, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …');
+    }
+    setText(row.querySelector('[data-turn-time]'), turnTime());
+    return row;
   }
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -2543,37 +2670,46 @@ function sessionScreen(id, projectArg, opts = {}) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project in the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
+    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
     const nodes = data.turns.map((t, i) => {
       const live = data.running && i === data.turns.length - 1;
-      let wl = logs.get(t.id);
-      if (!wl) {
-        wl = flowLog({ viewDiff: () => showDiff() });
-        logs.set(t.id, wl);
+      let v = views.get(t.id);
+      if (!v) {
+        v = { el: h('div', { class: 'turn', 'data-turn': t.id }), part: partsOf(), wl: flowLog({ viewDiff: () => showDiff() }) };
+        views.set(t.id, v);
       }
-      wl.update(t.log);
-      wl.setLive(live && t.mode !== 'question' ? activityRow() : null);
+      if (v.log !== t.log) v.wl.update((v.log = t.log));
+      v.wl.setLive(live && t.mode !== 'question' ? activityRow() : null);
       // a turn: its steps as they come, then the agent's reply (an answer, a plan, a report) and what changed.
       // A question of an earlier version (Ask) has no steps: only its answer
       const q = t.mode === 'question';
+      const plannable = !(t.result?.applied && t.result.files?.length);
+      const label = t.model ? modelLabel(t.model) : '';
+      const reply = t.answer ? v.part('answer', `${plannable} ${t.answer}`, () => (stepsOf(t).length ? planCard(t, stepsOf(t)) : renderAnswer(t.answer)))
+        : live && streamed(t) ? streamInto(streamSlot(v, t), streamed(t))
+          : q && live ? v.part('reading', '', () => h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …'))
+            : q && t.result?.error ? v.part('error', t.result.error, () => h('div', { class: 'banner fail' }, t.result.error)) : null;
       // the message; the steps with each edit where it happened (one flow); the reply; what waits for an answer, at the bottom; what it does now; what changed; the model and the time
-      return h('div', { class: 'turn', 'data-turn': t.id },
-        markdownEl(t.text, 'bubble md'),
-        q ? null : wl.el,
-        t.answer ? (stepsOf(t).length ? planCard(t, stepsOf(t)) : renderAnswer(t.answer)) : live && streamed(t) ? h('div', { 'data-stream-slot': t.id }, streamEl(streamed(t))) : q && live ? h('div', { class: 'reading' }, mark('running', 'reading'), 'Reading the project …') : q && t.result?.error ? h('div', { class: 'banner fail' }, t.result.error) : null,
-        live && data.question ? questionBar() : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
+      return setInPlace(v.el,
+        v.part('text', t.text, () => markdownEl(t.text, 'bubble md')),
+        q ? null : v.wl.el,
+        reply,
+        live && data.question ? v.part('question', JSON.stringify(data.question), questionBar) : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         live && q ? activityRow() : null,
-        q ? null : resultBar(t, live),
-        h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: modelLabel(t.model) !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, modelLabel(t.model)) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at))));
+        q || !t.result ? null : v.part('result', JSON.stringify([t.result, data.running, discardable(t)]), () => resultBar(t)),
+        v.part('meta', `${t.model} ${label} ${t.at}`, () => h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: label !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, label) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at)))));
     });
     // what the person wrote while the turn runs: under it, as written, until the next turn takes it
-    if (data.pending?.length) nodes.push(h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
+    if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify(data.pending), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
       ...data.pending.map((p) => markdownEl(p, 'bubble md')),
-      h('div', { class: 'pwait', title: 'Sent when the agent ends this turn' }, 'Waiting')));
-    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
-    set(turns, ...nodes);
-    for (const t of data.turns) logs.get(t.id)?.stick();
+      h('div', { class: 'pwait', title: 'Sent when the agent ends this turn' }, 'Waiting'))));
+    // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
+    setInPlace(turns, nodes);
+    for (const t of data.turns) views.get(t.id)?.wl.stick();
     if (atEnd) turns.scrollTop = turns.scrollHeight;
   }
+  /** the place of the running turn's answer as it comes */
+  const streamSlot = (v, t) => v.part('slot', '', () => h('div', { 'data-stream-slot': t.id }));
 
   // the answer of the running turn as it comes: kept per turn, so that a read of the session that began before the
   // last piece came does not take it back
@@ -2585,45 +2721,79 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (text) streams.set(t.id, text);
     return text;
   }
-  let streamSeq = 0;
   /** a new piece of the running turn's answer: only its place under the turn is drawn again */
-  async function stream() {
-    if (!id || !data?.running) return;
-    const n = ++streamSeq;
+  const stream = oneAtATime(async () => {
+    if (!id || !data?.running || !el.isConnected) return;
     const r = await call('sessions.stream', { id }).catch(() => undefined);
     const t = data?.turns.at(-1);
-    if (n !== streamSeq || !r?.turn || !data?.running || !t || t.id !== r.turn || t.answer) return;
+    if (!r?.turn || !data?.running || !t || t.id !== r.turn || t.answer) return;
     data.streaming = r.text;
     const text = streamed(t);
-    const node = [...turns.querySelectorAll('.turn[data-turn]')].find((x) => x.dataset.turn === t.id);
-    if (!node || !text) return;
+    const v = views.get(t.id);
+    if (!v || !text) return;
+    const slot = streamSlot(v, t);
+    // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
+    if (slot.parentElement !== v.el) return renderTurns();
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
-    let slot = [...node.querySelectorAll('[data-stream-slot]')].find((x) => x.dataset.streamSlot === t.id);
-    if (!slot) {
-      // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
-      slot = h('div', { 'data-stream-slot': t.id });
-      const reading = node.querySelector(':scope > .reading');
-      const flow = logs.get(t.id)?.el;
-      if (reading) reading.replaceWith(slot);
-      else if (flow?.parentElement === node) flow.after(slot);
-      else node.querySelector(':scope > .bubble')?.after(slot);
-    }
-    set(slot, streamEl(text));
+    streamInto(slot, text);
     if (atEnd) turns.scrollTop = turns.scrollHeight;
+  });
+
+  /** what the running turn's log said last: which log, up to where it was read, its steps by their numbers */
+  let logAt;
+  /**
+   * The running turn went on: only that turn is read, and of its log only what is new. False: it is not the turn shown
+   * here (it ended, another one began) – the whole session is read.
+   */
+  async function readLive() {
+    const t = data?.turns.at(-1);
+    if (!data?.running || !t) return false;
+    const have = logAt?.turn === t.id ? logAt : undefined;
+    const { count, turn, log, ...head } = await call('sessions.live', { id, ...(have ? { log: have.uid, rev: have.rev } : {}) });
+    if (!turn || count !== data.turns.length || turn.id !== data.turns.at(-1).id) return false;
+    const known = have?.uid === log.uid ? have.steps : new Map();
+    for (const [n, step] of log.steps) known.set(n, step);
+    logAt = { turn: turn.id, uid: log.uid, rev: log.rev, steps: known };
+    const now = { kind: log.kind, startedAt: log.startedAt, stages: log.stages.map(({ ids, ...st }) => ({ ...st, lines: ids.map((n) => known.get(n)) })) };
+    // (steps the log no longer has are let go)
+    const kept = new Set(log.stages.flatMap((st) => st.ids));
+    for (const n of known.keys()) if (!kept.has(n)) known.delete(n);
+    data = { ...head, turns: [...data.turns.slice(0, -1), { ...turn, log: sameSteps(t.log, now) }] };
+    return true;
+  }
+  async function readAll() {
+    const was = new Map((data?.turns ?? []).map((t) => [t.id, t.log]));
+    data = await call('sessions.get', { id });
+    for (const t of data.turns) t.log = sameSteps(was.get(t.id), t.log);
   }
 
-  async function refresh() {
-    if (!id) {
-      fillProjects();
-      renderTurns();
-      renderAside();
-      lockForTest();
-      return;
-    }
+  /** what the right card shows of the running turn: drawn again only when that changed (its lists keep their scroll) */
+  let asideSig = '';
+  const cardSig = () => {
+    const t = data?.turns.at(-1);
+    return JSON.stringify([t?.id, t?.todos, t?.todoOwner, t?.context, t?.result, t?.answer, data?.agent]);
+  };
+
+  let whole = true;
+  const read = oneAtATime(async () => {
+    // a screen that was left: nothing to draw
+    if (data && !el.isConnected) return;
+    const all = whole;
+    whole = false;
+    let live = false;
     try {
-      data = await call('sessions.get', { id });
+      live = !all && (await readLive());
+      if (!live) await readAll();
     } catch (e) {
       set(turns, h('div', { class: 'empty' }, e.message));
+      return;
+    }
+    if (live) {
+      paintPill();
+      renderTurns();
+      syncComposer();
+      if (sideTab !== 'git' && cardSig() !== asideSig) keepFocus(renderAside);
+      asideSig = cardSig();
       return;
     }
     titleEl.textContent = data.title;
@@ -2641,8 +2811,21 @@ function sessionScreen(id, projectArg, opts = {}) {
     renderTurns();
     syncComposer();
     renderAside();
+    asideSig = cardSig();
     lockForTest();
     if (data.unsent) void takeBack();
+  });
+  /** `live`: only the running turn went on */
+  async function refresh(live = false) {
+    if (!id) {
+      fillProjects();
+      renderTurns();
+      renderAside();
+      lockForTest();
+      return;
+    }
+    if (!live) whole = true;
+    await read();
   }
   /** the turn was stopped before what waited was sent: it comes back into the box, before what is written there now */
   let taking = false;
@@ -2683,20 +2866,19 @@ function sessionScreen(id, projectArg, opts = {}) {
     el,
     // its card (the context, the changes, Git): a Jira issue's screen shows it beside the issue
     aside,
-    /** sections the Session tab shows on top (a Jira issue's), drawn again with the card */
-    setExtra: (fn) => {
-      extra = fn;
-      renderAside();
+    /**
+     * sections on top of the Session tab and of the Git tab (a Jira issue's own; Create merge request), drawn again
+     * with the card
+     */
+    setExtras: (session, git) => {
+      extra = session;
+      gitExtra = git;
+      keepFocus(renderAside);
     },
-    /** sections the Git tab shows on top (a Jira issue's Create merge request and Kurultay's own steps) */
-    setGitExtra: (fn) => {
-      gitExtra = fn;
-      renderAside();
-    },
-    refresh: (topic, cid) => {
+    refresh: (topic, cid, live) => {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'usage' || topic === 'status') showChoice();
-      if (topic === 'session' && cid === id) return refresh();
+      if (topic === 'session' && cid === id) return refresh(live);
       if (topic === 'stream' && cid === id) return stream();
       if (topic === 'projects' && !id) fillProjects();
       // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
@@ -3412,7 +3594,7 @@ function reviewScreen(id) {
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
       facts(review),
       review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || data.running ? markdownEl(review.summary || '—', 'md') : summary),
-      open.map((f) => finding(f, review, canEdit)),
+      open.map((f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing === f.id]), () => finding(f, review, canEdit))),
       // what this review already put on the merge request is in the conversation below
       done.length && open.length ? h('small', { style: 'color:var(--muted)' }, `${plural(done.length, 'comment')} of this review ${done.length === 1 ? 'is' : 'are'} already published.`) : null,
       !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, 'No line comments: the reviewer found nothing to put on a line.') : null);
@@ -3460,17 +3642,19 @@ function reviewScreen(id) {
           markdownEl(commentText(n.body), 'md rvbody'))))));
   }
 
+  // (as in the local review: a finding, a discussion is made anew only when it changed)
+  const part = partsOf();
   function render() {
     if (!data) return;
     header();
     const r = data.review;
     const showDraft = r && (data.running || r.status !== 'published' || r.findings.some((f) => f.state !== 'published'));
-    set(body,
+    setInPlace(body,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
-      conversation(),
+      part('conversation', JSON.stringify([data.discussions, data.jira]), conversation),
       !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
   }
 
@@ -3660,12 +3844,15 @@ function localReviewScreen(root) {
       rest.length ? h('div', { class: 'lrnotes' }, rest.map((f) => findingEl(f, rv, busy))) : null);
   }
 
+  // each part is made anew only when what it shows changed: a review brings its steps several times a second, and the
+  // change of a large branch is thousands of coloured lines (a file folded or opened stays so, too)
+  const part = partsOf();
   function results(rv) {
     const busy = data.project.running;
     const open = rv.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined);
     const applied = rv.findings.filter((f) => f.state === 'applied');
     const what = rv.scope.kind === 'uncommitted' ? 'what is not committed' : `${rv.branch || 'this branch'} against ${rv.scope.target}`;
-    return h('section', { class: 'rvsection', 'aria-label': 'Local review' },
+    return setInPlace(part('results', '', () => h('section', { class: 'rvsection', 'aria-label': 'Local review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
         copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings)),
         !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
@@ -3679,14 +3866,14 @@ function localReviewScreen(root) {
         rv.files.length ? h('span', { class: 'chip' }, `${plural(rv.files.length, 'file')} · +${rv.added} −${rv.removed}`) : null),
       rv.summary ? h('div', { class: 'rvsummary' }, h('small', {}, 'Summary'), markdownEl(rv.summary, 'md')) : null,
       !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, 'No findings: the reviewer found nothing to put on a line.') : null,
-      rv.files.map((f) => fileEl(f, rv, busy)));
+      rv.files.map((f) => part(`file ${f.path}`, JSON.stringify([f, rv.findings.filter((x) => x.path === f.path), rv.files.length <= 3, busy]), () => fileEl(f, rv, busy))));
   }
 
   function render() {
     if (!data) return;
     header();
     const rv = data.review;
-    set(body, scopeCard(), data.project.running ? progress(rv ?? { phase: 'starting', findings: [] }) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
+    setInPlace(body, scopeCard(), data.project.running ? progress(rv ?? { phase: 'starting', findings: [] }) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
   }
 
   // what the screen shows now, as it came: a refresh that brings nothing new leaves it as it is – a button is not
@@ -3977,11 +4164,13 @@ function issueScreen(key) {
     if (body.firstChild !== logcol) set(body, logcol);
   }
   let mention = '@kurultay';
-  async function refresh() {
+  let gitLog;
+  let partsSig = '';
+  const refresh = oneAtATime(async () => {
     let d;
     const goals = (await call('goals.list', { key }).catch(() => ({ goals: [] }))).goals;
     try {
-      d = await call('jira.issue', { key });
+      d = await call('jira.issue', { key, own: true });
     } catch (e) {
       set(logcol, h('div', { class: 'empty' }, e.message));
       return;
@@ -4036,7 +4225,7 @@ function issueScreen(key) {
     else showAuto();
     // before the agent starts (fetch, work tree) and after it (commit, push, merge request): Kurultay's own steps
     const own = d.log ? { ...d.log, stages: d.log.stages.filter((x) => x.id !== 'agent' && x.id !== 'project' && x.lines.length) } : undefined;
-    git.update(own ?? { kind: 'jira', stages: [] });
+    git.update((gitLog = sameSteps(gitLog, own ?? { kind: 'jira', stages: [] })));
     git.el.style.display = own?.stages.length ? '' : 'none';
     // nothing ran yet: said in the middle; Kurultay's steps so far (no conversation yet): they are the middle
     const nothing = own?.stages.length ? '' : `Kurultay has not worked on this issue yet. ${d.row.state === 'running' ? 'It starts now…' : 'Run starts it.'}`;
@@ -4074,19 +4263,25 @@ function issueScreen(key) {
     ];
     if (inConv) {
       if (aside.firstChild !== conv.v.aside) set(aside, conv.v.aside);
-      conv.v.setExtra(issueParts);
-      conv.v.setGitExtra(gitParts);
+      // drawn again only when they show something else: the work's log changes many times a second (and the card is
+      // drawn by its own screen when the session changes)
+      const now = JSON.stringify([conv.id, conv.manual, goals, mention, !!own?.stages.length, { ...d, log: undefined, todos: undefined, row: [d.row.state, d.row.state === 'failed' ? d.row.detail : '', d.row.mr] }]);
+      if (now !== partsSig) {
+        partsSig = now;
+        conv.v.setExtras(issueParts, gitParts);
+      }
     } else {
+      partsSig = '';
       set(aside, h('div', { class: 'scard' }, barTop(h('h2', { class: 'cap' }, 'ISSUE')), ...issueParts()));
       // no conversation yet: Kurultay's steps are the middle
       if (own?.stages.length && git.el.parentElement !== logcol) set(logcol, git.el);
     }
-  }
+  });
   void refresh();
   return {
     el,
-    refresh: (topic, id) => {
-      conv?.v.refresh(topic, id);
+    refresh: (topic, id, live) => {
+      conv?.v.refresh(topic, id, live);
       return (topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined;
     },
     status: () => conv?.v.status?.(),
@@ -4193,25 +4388,25 @@ function askScreen(id) {
     set(turns, t.turns.map((x, i) => h('div', { class: 'turn', 'data-at': x.at },
       markdownEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode', title: x.model }, modelLabel(x.model)) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
-      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? streamEl(askStream.text) : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
+      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? null : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
+    const live = turns.querySelector('[data-ask-live]:empty');
+    if (live) streamInto(live, askStream.text);
     turns.scrollTop = turns.scrollHeight;
   }
   // the answer so far of the question being answered (kept: a read that began before the last piece does not take it back)
   let askStream;
-  let askSeq = 0;
-  async function streamAsk() {
+  const streamAsk = oneAtATime(async () => {
     if (!id || !askRunning) return;
-    const n = ++askSeq;
     const so = await call('ask.stream', { id }).catch(() => ({}));
-    if (n !== askSeq || !so.text) return;
+    if (!so.text) return;
     if (askStream?.at === so.at && askStream.text.length > so.text.length && askStream.text.startsWith(so.text)) return;
     askStream = { at: so.at, text: so.text };
     const place = turns.querySelector('.turn:last-child [data-ask-live]');
     if (!place || place.parentElement?.dataset.at !== so.at) return;
     const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
-    set(place, streamEl(so.text));
+    streamInto(place, so.text);
     if (atEnd) turns.scrollTop = turns.scrollHeight;
-  }
+  });
   gate();
   void refresh();
   return { el, refresh: (topic, cid) => (topic === 'ask' && (!cid || cid === id) ? refresh() : topic === 'ask-stream' && cid === id ? streamAsk() : undefined), status: gate, focus: () => input.focus() };
@@ -5094,10 +5289,11 @@ const refreshStatus = throttle(async () => {
 }, 1000);
 selectMenus();
 api.onChange((c) => {
-  if (['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
+  // (live: a running turn went on – the side panel shows nothing of its steps)
+  if (!c.live && ['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'update') return void refreshUpdate();
-  S.screen?.refresh?.(c.topic, c.id);
+  S.screen?.refresh?.(c.topic, c.id, c.live);
 });
 window.addEventListener('hashchange', show);
 // links to other sites open in the browser

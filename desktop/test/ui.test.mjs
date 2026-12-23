@@ -3628,8 +3628,9 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
   await go('#/new');
   // what is in work now, kind by kind: the line of each kind and its rows
   const kinds = () => work.evaluateAll((els) => els.flatMap((g) => [...g.querySelectorAll('.wkind')].map((k) => [k.querySelector('.wkhead').textContent, ...[...k.querySelectorAll('.wk')].map((x) => `${x.querySelector('.wt').textContent} | ${x.querySelector('.wr').textContent}`)])));
-  // (an issue paused by an earlier test is in work too)
+  // (an issue paused by an earlier test is in work too; the session the test before handed a finding to ends first)
   await side.locator('.wgroup').first().waitFor();
+  await work.locator('.wkind[data-work="session"]').waitFor({ state: 'detached', timeout: 60_000 });
   const before = await kinds();
   assert.ok(before.every((k) => k[0].startsWith('Jira issues')), JSON.stringify(before));
   const issues = (before[0]?.length ?? 1) - 1;
@@ -4169,10 +4170,20 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
   // its last words wait until the ones between its steps were seen (a fast machine ends the turn before a look)
   let narrated;
   narrateHeld = new Promise((r) => (narrated = r));
+  // the turn before is not drawn again at the steps of this one (a long conversation drawn anew several times a second
+  // did not scroll), nor is the session read whole at each of them
+  await w.evaluate(() => {
+    const t = document.querySelector('.turns .turn');
+    window.__kept = [t, ...t.children];
+  });
+  const readsBefore = await w.evaluate(() => ({ ...window.kurultayCalls }));
   await w.getByLabel('Message').fill('NARRATE AS YOU GO');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.turns .turn').last().locator('[data-streaming]', { hasText: 'Now the rest of the project.' }).waitFor({ timeout: 60_000 });
+  assert.ok(await w.evaluate(() => window.__kept.every((e) => e.isConnected)), 'the turn before stays as it was drawn');
   narrated();
+  const reads = await w.evaluate(() => ({ ...window.kurultayCalls }));
+  assert.ok((reads['sessions.live'] ?? 0) > (readsBefore['sessions.live'] ?? 0), 'the running turn is read by itself');
   await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
   // (each its own paragraph)
   assert.deepEqual(await w.locator('.turns .turn').last().locator('.answer').last().locator('p').allTextContents(), ['First I read the README.', 'Now the rest of the project.', 'The answer: the project has a README.']);
