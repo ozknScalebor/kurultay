@@ -70,6 +70,8 @@ describe('folder snapshot', () => {
     files['bin/run.sh'] = '#!/bin/sh\necho hi\n';
     files['ü ş/ğ.txt'] = 'türkçe\n';
     files['empty.txt'] = '';
+    // larger than git's input takes at once: the writer has to wait for it, however fast git reads
+    files['big.txt'] = 'a line of a big file\n'.repeat(100_000);
     const root = tmpProject(files, { prefix: 'k-snap-bulk-' });
     if (process.platform !== 'win32') {
       chmodSync(join(root, 'bin/run.sh'), 0o755);
