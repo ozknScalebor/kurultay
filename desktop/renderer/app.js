@@ -2662,6 +2662,41 @@ function modelPicker(state) {
 
 // ---------- Jira ----------
 
+/**
+ * The model of a Jira issue, beside its Run (Auto and Manual alike): Auto – the best free one – unless the settings
+ * name one for the Jira work or one is chosen here. Kept for the issue as soon as it is chosen.
+ */
+function issueModelPicker(key, d) {
+  const auto = (best) => `Auto model${best ? ` (${best})` : ''}`;
+  let now = d.model;
+  const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this issue', title: 'The model that works on this issue, Auto or Manual. It is kept for the issue: Resume, Retry and the queue go on with it. In a Manual conversation it can be changed at any time (Model under the message box).' }, h('option', { value: now }, now && now !== 'auto' ? modelLabel(now) : auto()));
+  void call('models.list').then((l) => {
+    const known = l.models.some((m) => m.name === now);
+    set(sel,
+      d.settingsModel ? h('option', { value: '' }, `${modelLabel(d.settingsModel)} (as in Settings)`) : null,
+      h('option', { value: d.settingsModel ? 'auto' : '' }, auto(l.best && modelLabel(l.best))),
+      l.models.map((m) => {
+        const by = worksOn(m).filter((w) => w !== `Jira ${key}`);
+        const says = [m.nativeTools === false ? 'no native tool calls: an agent cannot work on it' : '', by.length ? `also works for ${by.join(', ')}` : ''].filter(Boolean).join(' · ');
+        return h('option', { value: m.name }, `${modelLabel(m.name)}${says ? ` – ${says}` : ''}`);
+      }),
+      // chosen before, and gone from the settings since: shown as it is, the work says it cannot be used
+      now && now !== 'auto' && !known ? h('option', { value: now }, `${now} – not in Settings › Models any more`) : null);
+    // Auto chosen while the settings named a model that they do not name any more: it is the first line
+    sel.value = now === 'auto' && !d.settingsModel ? '' : now;
+  }).catch(() => undefined);
+  sel.addEventListener('change', () => act(null, async () => {
+    try {
+      await call('jira.setModel', { key, model: sel.value });
+      now = sel.value;
+    } catch (e) {
+      sel.value = now;
+      throw e;
+    }
+  }));
+  return sel;
+}
+
 function jiraAction(row, after, agentOf) {
   // Manual with its conversation: it goes on by writing in it – no Stop, Pause, Resume or Retry of its own (its
   // merge request can still be opened); Auto keeps them all
@@ -2694,7 +2729,7 @@ const MODE_TIP = {
  * to) – and how: Auto or Manual. A first note for the agent goes with it. Resolves true when it ran.
  */
 async function runDialog(row, agent, opts = {}) {
-  const [place, known] = await Promise.all([call('jira.place', { key: row.key }), call('models.list').catch(() => ({ models: [] }))]);
+  const place = await call('jira.place', { key: row.key });
   const start = place.choice ?? (place.fromIssue ? { source: { kind: 'git', repo: place.fromIssue.repo, target: place.fromIssue.target }, mode: 'auto' } : place.sibling ? { source: place.sibling.source, mode: place.sibling.mode } : undefined);
   let where = start?.source.kind ?? (place.server.ready ? 'git' : 'local');
   // the queue does issues by itself: Auto only
@@ -2788,20 +2823,6 @@ async function runDialog(row, agent, opts = {}) {
   branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
-  // the model of this issue, Auto and Manual alike: the one of the settings unless another is chosen (kept for the issue)
-  const setting = place.settingsModel;
-  const was = place.choice?.model ?? '';
-  const autoText = `Auto – the best free model${known.best ? ` (now ${modelLabel(known.best)})` : ''}`;
-  const modelSel = h('select', { class: 'inp', 'aria-label': 'Model', style: 'flex:1;min-width:0', title: 'The model that works on this issue, Auto or Manual. It is kept for the issue: Resume, Retry and the queue go on with it. In a Manual conversation it can be changed at any time (Model under the message box).' },
-    h('option', { value: '' }, setting ? `As in Settings – ${modelLabel(setting)}` : autoText),
-    setting ? h('option', { value: 'auto' }, autoText) : null,
-    known.models.map((m) => {
-      const by = worksOn(m).filter((w) => w !== `Jira ${row.key}`);
-      const says = [m.nativeTools === false ? 'no native tool calls: an agent cannot work on it' : '', by.length ? `also works for ${by.join(', ')}` : ''].filter(Boolean).join(' · ');
-      return h('option', { value: m.name }, `${modelLabel(m.name)}${says ? ` – ${says}` : ''}`);
-    }));
-  // chosen before – unless it is gone from the settings since
-  if ([...modelSel.options].some((o) => o.value === was)) modelSel.value = was;
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   const paneHost = h('div');
   function paint() {
@@ -2820,7 +2841,6 @@ async function runDialog(row, agent, opts = {}) {
     paneHost,
     modeSeg,
     modeInfo,
-    h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'Model'), modelSel),
     note,
     err);
   return new Promise((resolve) => {
@@ -2838,7 +2858,7 @@ async function runDialog(row, agent, opts = {}) {
       const source = where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
       try {
         if (note.value.trim() && opts.queue) await call('goals.add', { key: row.key, text: note.value });
-        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source, model: modelSel.value }) : call('jira.run', { key: row.key, source, mode, model: modelSel.value, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
+        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
       } catch (e) {
         err.textContent = e.message;
         err.style.display = '';
@@ -2951,6 +2971,30 @@ const REVIEW_GROUPS = [
 ];
 const REVIEW_SCOPES = [['all', 'All'], ['forme', 'For me to review'], ['mine', 'Mine']];
 const SEVERITIES = [['blocker', 'Blocker'], ['major', 'Major'], ['minor', 'Minor'], ['nit', 'Nit']];
+
+/** A finding as Markdown: where it stands, how grave it is, what the reviewer says and the fix. */
+function findingText(f) {
+  const sev = SEVERITIES.find(([v]) => v === f.severity)?.[1] ?? f.severity;
+  const parts = [`## ${f.path}:${f.line} – ${sev}${f.state === 'applied' ? ' (applied)' : ''}`, f.body.trim()];
+  if (f.suggestion) {
+    // a fence longer than any in the code, so the code cannot close it
+    const fence = '`'.repeat(Math.max(3, ...(f.suggestion.match(/`+/g) ?? []).map((x) => x.length + 1)));
+    parts.push('Suggested:', `${fence}${langOfPath(f.path) ?? ''}\n${f.suggestion}\n${fence}`);
+  } else if (f.suggestion === '') parts.push('Suggested: the line is taken out.');
+  return parts.join('\n\n');
+}
+
+/** A whole review as Markdown: what was reviewed, the summary, every finding. */
+const reviewText = (what, summary, findings) => `${[`# Review: ${what}`, summary?.trim(), ...findings.map(findingText)].filter(Boolean).join('\n\n')}\n`;
+
+/** Copy on one finding or comment (text: read when it is pressed). */
+const copyFindingBtn = (where, text) => h('button', { class: 'iconbtn', title: 'Copy this finding', 'aria-label': `Copy the finding on ${where}`, onclick: (e) => act(e.currentTarget, async () => { await api.copy(text()); toast('The finding is on the clipboard.'); }) }, icon('copy'));
+
+/** Copy of a whole review: none while it has nothing to copy. */
+const copyReviewBtn = (review, text) => (review.findings.length || review.summary
+  ? h('button', { class: 'btn small', title: 'The summary and every finding, as Markdown', onclick: (e) => act(e.currentTarget, async () => { await api.copy(text()); toast('The review is on the clipboard.'); }) }, icon('copy'), 'Copy review')
+  : null);
+
 const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'done' : 'waiting');
 
 /** The filter of the Review panel: kept for the next time the app opens. */
@@ -3231,6 +3275,7 @@ function reviewScreen(id) {
         h('span', { class: 'grow' }),
         f.state === 'published' ? h('span', { class: 'pill s-done' }, h('i'), f.general ? 'Sent as a general comment' : 'Published') : sev,
         canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => { editing = f.id; render(); } }, 'Edit') : null,
+        copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f)),
         canEdit ? h('button', { class: 'iconbtn', title: 'Take this comment out', 'aria-label': `Remove the comment on ${f.path}:${f.line}`, onclick: (e) => run(e.currentTarget, () => call('reviews.edit', { id, finding: f.id, remove: true })) }, icon('trash')) : null),
       f.code?.length ? codeLines(f.code, f.path, f.line) : null,
       editingThis
@@ -3241,6 +3286,8 @@ function reviewScreen(id) {
         : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
+
+  const mrReviewText = (review, summary = review.summary) => reviewText(`${data.mr.project}!${data.mr.iid} – ${data.mr.title}`, summary, review.findings);
 
   function draft(review) {
     const open = review.findings.filter((f) => f.state !== 'published');
@@ -3253,6 +3300,8 @@ function reviewScreen(id) {
     const head = data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
     return h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' },
       h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
+        // the summary as it stands in its box: what was just typed there is not saved yet
+        copyReviewBtn(review, () => mrReviewText(review, summary.value)),
         !data.running && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
         !data.running && waiting ? h('button', { class: 'btn small green', title: 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
@@ -3297,6 +3346,7 @@ function reviewScreen(id) {
           d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null,
           waiting.has(d.id) ? h('span', { class: 'chip', 'data-waiting': '', title: 'not answered by Kurultay yet' }, 'Not answered') : null,
           inWork.has(d.id) ? h('span', { class: 'chip', 'data-in-work': '', title: `with ${data.jira.key}'s work – answered when it is handed on` }, 'With the work') : null,
+          d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body).trim()}`) : null,
           (waiting.has(d.id) || inWork.has(d.id)) && d.url ? h('button', { class: 'btn small', title: `Open this comment in ${gitName()}`, onclick: () => api.openExternal(d.url) }, `Open in ${gitName()}`) : null),
         // the lines of the change the comment stands on, as on the merge request's page: the commented line last
         d.code?.length ? hunkLines(d.code, d.path) : null,
@@ -3314,7 +3364,7 @@ function reviewScreen(id) {
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
       showDraft ? draft(r) : null,
-      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r)) : null,
+      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
       conversation(),
       !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
   }
@@ -3476,7 +3526,7 @@ function localReviewScreen(root) {
     else if (f.suggestion !== undefined) btns.push(h('button', { class: 'btn small green', disabled: busy, title: 'Put this fix in the file', onclick: (e) => run(e.currentTarget, async () => { await call('local.apply', { root, finding: f.id }); toast(`Applied in ${f.path}.`); }) }, 'Apply'));
     else btns.push(h('button', { class: 'btn small', disabled: busy, title: 'Give this finding to the agent of a session of the project', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.toAgent', { root, finding: f.id }); toast('The agent has the finding.'); void r; }) }, 'Fix with the agent'));
     return h('article', { class: `rvf lrf sev-${f.severity}`, 'data-finding': f.id, 'data-state': f.state },
-      h('div', { class: 'rvfhead' }, h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns),
+      h('div', { class: 'rvfhead' }, h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns, copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f))),
       markdownEl(f.body, 'md rvbody'),
       f.suggestion !== undefined ? h('div', { class: 'rvsug' }, h('small', {}, 'Fix'), codeBlock(f.suggestion || '(the line is taken out)', langOfPath(f.path))) : null);
   }
@@ -3512,6 +3562,7 @@ function localReviewScreen(root) {
     const what = rv.scope.kind === 'uncommitted' ? 'what is not committed' : `${rv.branch || 'this branch'} against ${rv.scope.target}`;
     return h('section', { class: 'rvsection', 'aria-label': 'Local review' },
       h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
+        copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings)),
         !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
@@ -3576,7 +3627,7 @@ function jiraScreen() {
   const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
-  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – how: Auto (by itself, to the merge request) or Manual (with you, in a conversation) – and on which model. Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips)),
     // the buttons on the row of the filters, at its right (they go under them, still at the right, when the window is narrow)
@@ -3853,7 +3904,7 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder]);
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
@@ -3869,6 +3920,7 @@ function issueScreen(key) {
       const picker = ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null;
       set(actions,
         h('div', { class: 'iarow' }, jiraAction(d.row, refresh, () => pick.value), picker),
+        picker ? h('div', { class: 'iarow' }, issueModelPicker(key, d)) : null,
         h('div', { class: 'iarow' }, running ? null : queueToggle(d.row, refresh), h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira')));
       // Git tab: where the work is (open it, its path, a command window), its merge request, Clean
       const mrBtn = d.row.mr && d.row.state !== 'mr' && d.row.state !== 'merged' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null;

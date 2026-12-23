@@ -2351,6 +2351,21 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   const row = w.locator('.table .tr', { hasText: 'ABC-11' });
   await row.waitFor({ timeout: 30_000 });
   assert.match(await row.textContent(), /assigned to you – Run hands it to Kurultay and asks where the work is done/);
+  // its model, beside its Run and under the agent: Auto by default; what is chosen is kept – Run from the list takes it
+  await go('#/jira/ABC-11');
+  const issueModel = w.getByLabel('Model for this issue', { exact: true });
+  await issueModel.locator('option').nth(2).waitFor({ state: 'attached' });
+  assert.equal(await issueModel.inputValue(), '');
+  assert.match((await issueModel.locator('option').allTextContents())[0], /^Auto model \(/);
+  await issueModel.selectOption('mock-coder-strong');
+  await w.waitForFunction(async () => (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value.model === 'mock-coder-strong');
+  await go('#/jira');
+  await go('#/jira/ABC-11');
+  await issueModel.locator('option').nth(2).waitFor({ state: 'attached' });
+  assert.equal(await issueModel.inputValue(), 'mock-coder-strong');
+  await shot('13-jira-issue-model');
+  await designCheck('an issue with its model');
+  await go('#/jira');
   await row.getByRole('button', { name: 'Run' }).click();
   const dlg = w.getByRole('dialog', { name: 'Run ABC-11' });
   await dlg.waitFor();
@@ -2423,11 +2438,6 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
   await dlg.locator('[data-mode="manual"]').click();
   assert.match(await dlg.locator('.askbody').textContent(), /Manual: you work on the issue with the agent/);
-  // the model of this issue: Auto unless one is chosen – for Manual as well
-  const runModel = dlg.getByLabel('Model', { exact: true });
-  assert.equal(await runModel.inputValue(), '');
-  assert.match((await runModel.locator('option').allTextContents())[0], /^Auto – the best free model/);
-  await runModel.selectOption('mock-coder-strong');
   await dlg.getByLabel('First note').fill('Keep it short');
   await shot('13-jira-run-window');
   await designCheck('Run\'s window');
@@ -2440,7 +2450,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.locator('main aside.details [data-issue-part="mode"] [data-mode-chip="manual"]').waitFor();
   assert.equal(await w.locator('.issuehead [data-mode-chip], .issuehead [data-finish], .issuehead .pill').count(), 0);
   assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
-  // it works on the model chosen in Run's window
+  // it works on the model chosen beside the issue's Run
   await w.locator('.issuemid .modelbtn').filter({ hasText: /^mock-coder-strong$/ }).waitFor();
   assert.equal(await w.locator('.goalbox').isVisible(), false);
   // the box to write in (named "Your answer" once the agent asks – on a slow machine that may come first)
@@ -3204,6 +3214,16 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await shot('49-review-draft');
   await designCheck('a review draft');
 
+  // copied as Markdown: the whole draft with its summary, or one finding
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await draft.getByRole('button', { name: 'Copy review' }).click();
+  await toast(/The review is on the clipboard/);
+  assert.match(await clip(), /^# Review: team\/app!1 – [^\n]+\n\nclamp eklendi; üst sınır yanlış\.\n\n## src\/mathutil\.js:3 – \w+\n\n[\s\S]+\n\nSuggested:\n\n```\w+\n {2}return Math\.min\(Math\.max\(value, min\), max\);\n```\n$/);
+  await f.getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
+  await toast(/The finding is on the clipboard/);
+  assert.match(await clip(), /^## src\/mathutil\.js:3 – \w+\n\n[\s\S]+```$/);
+  assert.equal(mrPosts.length, 0, 'copying sends nothing');
+
   // edit the finding, then publish
   await f.getByRole('button', { name: 'Edit' }).click();
   await f.getByRole('textbox', { name: 'Comment' }).fill('Üst sınır yerine `min` kullanılmış.');
@@ -3223,6 +3243,14 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.equal(await w.locator('.rvf').count(), 0);
   await w.getByText(/Reviewed by Kurultay .* at commit/).waitFor();
   assert.deepEqual(await groups(), ['Unreviewed 1', 'Reviewed 2']);
+  // published: the whole review is copied from its line on top, one comment from the conversation
+  await w.getByRole('button', { name: 'Copy review' }).click();
+  await toast(/The review is on the clipboard/);
+  assert.match(await clip(), /## src\/mathutil\.js:3 – Blocker\n\nÜst sınır yerine `min` kullanılmış\./);
+  await w.locator('.rvd').getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
+  await toast(/The finding is on the clipboard/);
+  assert.match(await clip(), /^## src\/mathutil\.js:3\n\n\*\*Engelleyici:\*\* Üst sınır yerine `min` kullanılmış\./);
+  assert.doesNotMatch(await clip(), /<sub>/, 'without the mark Kurultay puts under its comments');
   await shot('50-review-published');
 
   // through the queue: reviewed when its turn comes, and published at once
@@ -3427,6 +3455,15 @@ test('review, Local: a project open here – what is not committed, its findings
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
+  // copied as Markdown: every finding (one without a fix too), or one
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await w.getByRole('button', { name: 'Copy review' }).click();
+  await toast(/The review is on the clipboard/);
+  assert.match(await clip(), /^# Review: [^\n]+ – what is not committed\n[\s\S]*\n## src\/mathutil\.js:3 – Major\n[\s\S]*Suggested:\n\n```[\s\S]*\n## src\/extra\.js:\d+ – \w+\n/);
+  await f1.getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
+  await toast(/The finding is on the clipboard/);
+  assert.match(await clip(), /^## src\/mathutil\.js:3 – Major\n\n/);
+  assert.doesNotMatch(await clip(), /extra\.js/);
   await shot('49-local-review');
   // Apply: the fix in the file; Discard puts it back (asked first)
   await f1.getByRole('button', { name: 'Apply', exact: true }).click();

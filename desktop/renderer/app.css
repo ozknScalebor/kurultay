@@ -990,6 +990,8 @@ aside.details .gitp .gacts > * { min-width: 0; width: 100%; justify-content: cen
 .iacts { display: flex; flex-direction: column; gap: 8px; }
 .iacts .iarow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .iacts .iarow > .btn, .iacts .iarow > select { flex: 1 1 auto; justify-content: center; min-width: 0; }
+/* a row of its own: as wide as the rows beside it */
+.iacts .iarow > select.modelpick { max-width: none; }
 .iacts .iwhere { display: flex; flex-direction: column; gap: 6px; }
 /* a long path: its end is what tells it apart – cut at its start */
 .iacts .iwpath { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }

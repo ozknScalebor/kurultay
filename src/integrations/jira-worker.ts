@@ -154,16 +154,14 @@ export type IssueMode = 'auto' | 'manual';
 export const AUTO_MODEL = 'auto';
 
 /** the model an issue's work is to run on: the one chosen for it, else the one of the settings; undefined: Auto */
-export function modelFor(choice: Pick<IssueChoice, 'model'> | undefined, setting: string | undefined): string | undefined {
-  if (choice?.model === AUTO_MODEL) return undefined;
-  return choice?.model || setting || undefined;
+export function modelFor(chosen: string | undefined, setting: string | undefined): string | undefined {
+  if (chosen === AUTO_MODEL) return undefined;
+  return chosen || setting || undefined;
 }
 
 export interface IssueChoice {
   source: IssueSource;
   mode: IssueMode;
-  /** the model of its work: a name, or AUTO_MODEL (the best free one); none: the one of the settings (agents.jiraModel) */
-  model?: string;
   /** manual: the conversation of the work */
   session?: string;
   at: string;
@@ -205,6 +203,26 @@ export function saveChoice(key: string, choice: IssueChoice | undefined, home = 
   st.choices = { ...(st.choices ?? {}) };
   if (choice) st.choices[key] = choice;
   else delete st.choices[key];
+  mkdirSync(home, { recursive: true });
+  writeFileAtomic(f, JSON.stringify(st, null, 2));
+}
+
+/** the model chosen for an issue – also before it was ever run (no place chosen yet); none: the one of the settings */
+export function readModel(key: string, home = kurultayHome()): string | undefined {
+  try {
+    const f = join(home, 'jira-state.json');
+    return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as StateFile).models?.[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveModel(key: string, model: string | undefined, home = kurultayHome()): void {
+  const f = join(home, 'jira-state.json');
+  const st = readStateFile(f);
+  st.models = { ...(st.models ?? {}) };
+  if (model) st.models[key] = model;
+  else delete st.models[key];
   mkdirSync(home, { recursive: true });
   writeFileAtomic(f, JSON.stringify(st, null, 2));
 }
@@ -359,6 +377,8 @@ interface StateFile {
   issues: Record<string, IssueState>;
   /** how each issue was handed over (Run): where its work is done, and how */
   choices?: Record<string, IssueChoice>;
+  /** the model chosen for an issue: a name, or AUTO_MODEL; none: the one of the settings (agents.jiraModel) */
+  models?: Record<string, string>;
 }
 
 export interface JiraPassResult {

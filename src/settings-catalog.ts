@@ -168,7 +168,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     options: AGENT_OPTIONS,
   })),
   { path: 'agents.jiraModel', tab: 'agents', section: 'Which agent', label: 'Model of the Jira work', type: 'text', default: '', example: 'qwen3-coder-30b',
-    help: 'The model the Jira work uses. Run\'s window can choose another one for an issue (Auto and Manual). A session on Auto takes another model while one is free.',
+    help: 'The model the Jira work uses. Another one can be chosen for an issue, beside its Run button (Auto and Manual). A session on Auto takes another model while one is free.',
     values: 'A model name as the server lists it. Empty: Auto – the best model an agent can work with.' },
   { path: 'agents.permissions', tab: 'agents', section: 'Which agent', label: 'Ask before', type: 'enum', default: 'ask-commands',
     help: 'What the agent of a project session asks you before it does it. The Jira work never asks (it works in its own copy of the repository), a review only reads.',
