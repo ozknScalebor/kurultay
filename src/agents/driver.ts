@@ -297,12 +297,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** one turn; events arrive on 'event' while it runs */
   async prompt(sessionId: string, text: string): Promise<AcpStopReason> {
-    await this.fitWindow(sessionId);
     this.turnsRunning.add(sessionId);
-    this.lastAt.set(sessionId, Date.now());
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
     try {
+      await this.fitWindow(sessionId);
+      // stopped while the agent was told its window: it had no turn to stop then, and would work on this message
+      if (this.stopping.has(sessionId)) return 'cancelled';
+      this.lastAt.set(sessionId, Date.now());
       // a stopped turn is a stopped one, whatever the agent says: OpenCode first ends the sub-agent, and the agent may
       // get a last request in before its own turn is stopped (it then said end_turn)
       const turn = this.need().prompt(sessionId, text).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));

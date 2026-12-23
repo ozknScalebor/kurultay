@@ -174,6 +174,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     }, NOTE_LOOK_MS);
     look.unref?.();
     const turn = async (text: string) => {
+      if (o.signal.aborted) return 'cancelled';
       turning = true;
       forNote = 0;
       cut = false;
