@@ -114,6 +114,21 @@ describe('ACP client', () => {
 });
 
 describe('agent runtime', () => {
+  it('stopped while the agent is told its window (just before the message goes out): the turn is stopped, the next one works', { timeout: 20_000 }, async () => {
+    const spec = { ...fakeSpec, modelValue: () => 'kurultay/fast' };
+    const rt = runtime({ spec, models: [{ id: 'auto-32768', context: 32768, output: 4096, tools: true }], window: () => 32768 });
+    try {
+      await rt.start();
+      const { sessionId } = await rt.newSession(cwd);
+      const turn = rt.prompt(sessionId, 'slow');
+      rt.cancel(sessionId);
+      assert.equal(await turn, 'cancelled');
+      assert.equal(await rt.prompt(sessionId, 'hello'), 'end_turn');
+    } finally {
+      await rt.close();
+    }
+  });
+
   it('ACP updates become agent events: text, tool steps with their files, plan, usage', async () => {
     const rt = runtime();
     await rt.start();

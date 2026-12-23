@@ -180,6 +180,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
   let failed = 0;
   let lastError = '';
   const ask = async (t: Talk, text: string): Promise<string> => {
+    stopped();
     const r = await t.say(text);
     if (signal.aborted || r.stop === 'cancelled') throw new Stopped();
     if (r.stop !== 'end_turn') throw new Error(`${host.title()} stopped: ${r.stop}`);

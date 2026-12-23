@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.35
 
 - **Shorter requests in sessions and Jira works**: one of the bundled agents sent the model the description of every tool it has with each request, also the ones it seldom needs – that made each request nearly twice as long, and a model server without a prompt cache reads all of it again at every step. It now sends the tools of the everyday work, and the model looks up the others when it needs one (one more request the first time). A review still has every tool at hand, so that its findings come at their lines.
 - **A long conversation is no longer shortened before it has to be**: the agents were told the smallest context window of all your models, also when a larger one answered – with one small model in the list, a long work was summarised again and again, or stopped. They are told the window of the model that works now: the chosen one, or the one Auto takes. When a smaller model has to step in, the agent is told then, shortens the conversation and goes on; when the larger one is back, it has the whole window again.
