@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import type { ReviewState } from '../../src/desktop/reviews.js';
 import type { MockReply } from '../../src/mock/server.js';
+import { secondLook } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 import { tmpProject } from '../helpers.js';
 import { asked, ctl, fake, git, issue, lines, session, settled, svc, THIRD, SECOND, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
@@ -88,6 +89,8 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     const gate = new Promise<void>((r) => (release = r));
     // every work's first step is held until all of them run; the ones that wait their turn (queued) are not
     ctl.script = (user, step) => {
+      const looked = secondLook(user);
+      if (looked) return looked;
       const key = KEYS.find((k) => user.includes(`${k}: Work ${k}`));
       if (key) return [{ ...write(fileOf(key), `export const id = '${key}';\n`), ...(key === 'ALL-4' ? {} : { after: gate }) }][step] ?? say(`${fileOf(key)} is written.`);
       if (/SESSION-TASK/.test(user)) return [{ ...write('session.txt', 'hello\n'), after: gate }][step] ?? say('session.txt is written.');

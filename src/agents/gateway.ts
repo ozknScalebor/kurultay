@@ -148,6 +148,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     return !k?.tools?.length || k.listed === true;
   }
 
+  /** another session of the run opens: its own MCP server reads the tools once more */
+  expectTools(key: string): void {
+    const k = this.keys.get(key);
+    if (k) k.listed = false;
+  }
+
   toolsListed(key: string, ms: number): Promise<boolean> {
     const k = this.keys.get(key);
     if (!k?.tools?.length) return Promise.resolve(true);

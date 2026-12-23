@@ -3276,7 +3276,7 @@ const SEVERITIES = [['blocker', 'Blocker'], ['major', 'Major'], ['minor', 'Minor
 /** A finding as Markdown: where it stands, how grave it is, what the reviewer says and the fix. */
 function findingText(f) {
   const sev = SEVERITIES.find(([v]) => v === f.severity)?.[1] ?? f.severity;
-  const parts = [`## ${f.path}:${f.line} – ${sev}${f.state === 'applied' ? ' (applied)' : ''}`, f.body.trim()];
+  const parts = [`## ${f.path}:${f.line} – ${f.unsure ? 'Not certain' : sev}${f.state === 'applied' ? ' (applied)' : ''}`, f.body.trim()];
   if (f.suggestion) {
     // a fence longer than any in the code, so the code cannot close it
     const fence = '`'.repeat(Math.max(3, ...(f.suggestion.match(/`+/g) ?? []).map((x) => x.length + 1)));
@@ -3285,8 +3285,8 @@ function findingText(f) {
   return parts.join('\n\n');
 }
 
-/** A whole review as Markdown: what was reviewed, the summary, every finding. */
-const reviewText = (what, summary, findings) => `${[`# Review: ${what}`, summary?.trim(), ...findings.map(findingText)].filter(Boolean).join('\n\n')}\n`;
+/** A whole review as Markdown: what was reviewed, the summary, every finding (the unsure ones last), what was not looked at. */
+const reviewText = (what, summary, findings, gaps) => `${[`# Review: ${what}`, summary?.trim(), ...[...findings].sort((a, b) => Number(!!a.unsure) - Number(!!b.unsure)).map(findingText), gaps?.length ? `## Not reviewed\n\n${gaps.map((g) => `- ${g}`).join('\n')}` : ''].filter(Boolean).join('\n\n')}\n`;
 
 /** Copy on one finding or comment (text: read when it is pressed). */
 const copyFindingBtn = (where, text) => h('button', { class: 'iconbtn', title: 'Copy this finding', 'aria-label': `Copy the finding on ${where}`, onclick: (e) => act(e.currentTarget, async () => { await api.copy(text()); toast('The finding is on the clipboard.'); }) }, icon('copy'));
@@ -3295,6 +3295,12 @@ const copyFindingBtn = (where, text) => h('button', { class: 'iconbtn', title: '
 const copyReviewBtn = (review, text) => (review.findings.length || review.summary
   ? h('button', { class: 'btn small', title: 'The summary and every finding, as Markdown', onclick: (e) => act(e.currentTarget, async () => { await api.copy(text()); toast('The review is on the clipboard.'); }) }, icon('copy'), 'Copy review')
   : null);
+
+/** The findings a second look could neither confirm nor refute: apart, under the certain ones. */
+const unsureHead = (n, note) => h('div', { class: 'rvunsure', 'data-unsure': String(n) }, h('h3', {}, 'Not certain'), h('small', {}, note));
+
+/** What a review did not look at, and why. */
+const gapsEl = (gaps) => (gaps?.length ? h('details', { class: 'rvgaps', open: gaps.length <= 5 }, h('summary', {}, `Not reviewed (${gaps.length})`), h('ul', {}, gaps.map((g) => h('li', {}, g)))) : null);
 
 const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'done' : 'waiting');
 
@@ -3592,11 +3598,13 @@ function reviewScreen(id) {
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
 
-  const mrReviewText = (review, summary = review.summary) => reviewText(`${data.mr.project}!${data.mr.iid} – ${data.mr.title}`, summary, review.findings);
+  const mrReviewText = (review, summary = review.summary) => reviewText(`${data.mr.project}!${data.mr.iid} – ${data.mr.title}`, summary, review.findings, review.gaps);
 
   function draft(review) {
     const open = review.findings.filter((f) => f.state !== 'published');
     const done = review.findings.filter((f) => f.state === 'published');
+    const unsure = open.filter((f) => f.unsure);
+    const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing === f.id]), () => finding(f, review, canEdit));
     const canEdit = !data.running;
     const waiting = open.length > 0 || (!review.summaryPublished && review.status !== 'failed');
     const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
@@ -3612,7 +3620,10 @@ function reviewScreen(id) {
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
       facts(review),
       review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || data.running ? markdownEl(review.summary || '—', 'md') : summary),
-      open.map((f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing === f.id]), () => finding(f, review, canEdit))),
+      open.filter((f) => !f.unsure).map(findingPart),
+      unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems. They are published as questions; take out the ones you can answer.') : null,
+      unsure.map(findingPart),
+      gapsEl(review.gaps),
       // what this review already put on the merge request is in the conversation below
       done.length && open.length ? h('small', { style: 'color:var(--muted)' }, `${plural(done.length, 'comment')} of this review ${done.length === 1 ? 'is' : 'are'} already published.`) : null,
       !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, 'No line comments: the reviewer found nothing to put on a line.') : null);
@@ -3833,14 +3844,16 @@ function localReviewScreen(root) {
     else if (f.suggestion !== undefined) btns.push(h('button', { class: 'btn small green', disabled: busy, title: 'Put this fix in the file', onclick: (e) => run(e.currentTarget, async () => { await call('local.apply', { root, finding: f.id }); toast(`Applied in ${f.path}.`); }) }, 'Apply'));
     else btns.push(h('button', { class: 'btn small', disabled: busy, title: 'Give this finding to the agent of a session of the project', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.toAgent', { root, finding: f.id }); toast('The agent has the finding.'); void r; }) }, 'Fix with the agent'));
     return h('article', { class: `rvf lrf sev-${f.severity}`, 'data-finding': f.id, 'data-state': f.state },
-      h('div', { class: 'rvfhead' }, h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns, copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f))),
+      h('div', { class: 'rvfhead' }, f.unsure ? null : h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns, copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f))),
+      // (a certain one stands under its line of the change)
+      f.unsure && f.code?.length ? codeLines(f.code, f.path, f.reviewedLine) : null,
       markdownEl(f.body, 'md rvbody'),
       f.suggestion !== undefined ? h('div', { class: 'rvsug' }, h('small', {}, 'Fix'), codeBlock(f.suggestion || '(the line is taken out)', langOfPath(f.path))) : null);
   }
 
   function fileEl(file, rv, busy) {
     const lang = langOfPath(file.path);
-    const mine = rv.findings.filter((f) => f.path === file.path);
+    const mine = rv.findings.filter((f) => f.path === file.path && !f.unsure);
     const at = new Map();
     for (const f of mine) at.set(f.reviewedLine, [...(at.get(f.reviewedLine) ?? []), f]);
     const placed = new Set();
@@ -3867,12 +3880,13 @@ function localReviewScreen(root) {
   const part = partsOf();
   function results(rv) {
     const busy = data.project.running;
-    const open = rv.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined);
+    const open = rv.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined && !f.unsure);
+    const unsure = rv.findings.filter((f) => f.unsure);
     const applied = rv.findings.filter((f) => f.state === 'applied');
     const what = rv.scope.kind === 'uncommitted' ? 'what is not committed' : `${rv.branch || 'this branch'} against ${rv.scope.target}`;
     return setInPlace(part('results', '', () => h('section', { class: 'rvsection', 'aria-label': 'Local review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
-        copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings)),
+        copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings, rv.gaps)),
         !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
@@ -3884,7 +3898,10 @@ function localReviewScreen(root) {
         rv.files.length ? h('span', { class: 'chip' }, `${plural(rv.files.length, 'file')} · +${rv.added} −${rv.removed}`) : null),
       rv.summary ? h('div', { class: 'rvsummary' }, h('small', {}, 'Summary'), markdownEl(rv.summary, 'md')) : null,
       !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, 'No findings: the reviewer found nothing to put on a line.') : null,
-      rv.files.map((f) => part(`file ${f.path}`, JSON.stringify([f, rv.findings.filter((x) => x.path === f.path), rv.files.length <= 3, busy]), () => fileEl(f, rv, busy))));
+      rv.files.map((f) => part(`file ${f.path}`, JSON.stringify([f, rv.findings.filter((x) => x.path === f.path && !x.unsure), rv.files.length <= 3, busy]), () => fileEl(f, rv, busy))),
+      unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems: you may know.') : null,
+      unsure.map((f) => part(`unsure ${f.id}`, JSON.stringify([f, busy]), () => findingEl(f, rv, busy))),
+      gapsEl(rv.gaps));
   }
 
   function render() {

@@ -346,6 +346,11 @@ export class AgentHost {
     return ok;
   }
 
+  /** before another session of the run opens: `toolsReady` waits for that session's reading of the tools, not the first one's */
+  toolsAgain(h: RunHandle): void {
+    this.gateway?.expectTools(h.key);
+  }
+
   /** a run starts or ends its work: while it works, it is shown on its model (works share models) */
   active(h: RunHandle, on: boolean): void {
     this.gateway?.setActive(h.key, on);
