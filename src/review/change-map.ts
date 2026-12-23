@@ -437,6 +437,16 @@ export async function mapChange(input: ChangeMapInput): Promise<ChangeMap> {
       if (t && !map.classes.has(n)) map.classes.set(n, { path, text: skeleton(o!, t) });
     }
   }
+  // code the change did not write was there before what is new: the same name in it is something else, most likely
+  // (or a method that moved to a base class: listed, not asked about one by one)
+  const added = new Map(files.map((f) => [f.path, touched(f).added]));
+  for (const c of map.cards) {
+    if (c.kind !== 'new' && c.kind !== 'field') continue;
+    const before = c.uses.filter((u) => !added.get(u.path)?.has(u.line));
+    if (!before.length) continue;
+    c.uses = c.uses.filter((u) => added.get(u.path)?.has(u.line));
+    c.maybe.push(...before);
+  }
   // a name with many declarations says nothing about which one is called
   for (const [n, list] of map.callees) if (list.length > 3) map.callees.delete(n);
   return map;

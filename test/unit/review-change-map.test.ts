@@ -66,6 +66,17 @@ describe('what a change touches', () => {
     assert.deepEqual(of('clear').uses, []);
   });
 
+  it('something new is used by lines the change adds; code that was there before has another thing of that name, it is only listed', async () => {
+    const m = await changed(
+      { 'src/errors.h': 'namespace E {\nextern const int LOGIC;\n}\n', 'src/old.cpp': '#include "errors.h"\nint old() {\n  return E::LOGIC;\n}\n', 'src/a.cpp': 'int a() {\n  return 1;\n}\n' },
+      { 'src/a.cpp': 'namespace E {\nextern const int LOGIC;\n}\nint a() {\n  return E::LOGIC;\n}\n' },
+    );
+    const c = m.cards.find((x) => x.name === 'LOGIC')!;
+    assert.equal(c.kind, 'field');
+    assert.deepEqual(at(c.uses), ['src/a.cpp:5']);
+    assert.ok(at(c.maybe).includes('src/old.cpp:3'), at(c.maybe).join());
+  });
+
   it('C++: the header\'s declaration is a place too, the class in the header is shown, overloads are told apart by their arguments', async () => {
     const cpp = '#include "total.h"\nint Total::sum(int a) {\n  return a;\n}\nint Total::sum(int a, int b) {\n  return a + b;\n}\n';
     const m = await changed(
