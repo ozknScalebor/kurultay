@@ -4237,9 +4237,9 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.turns .turn').last().locator('[data-streaming]', { hasText: 'Now the rest of the project.' }).waitFor({ timeout: 60_000 });
   assert.ok(await w.evaluate(() => window.__kept.every((e) => e.isConnected)), 'the turn before stays as it was drawn');
+  // the running turn is read by itself (its words come by their own way and may be on the screen before its steps are read)
+  await w.waitForFunction((n) => (window.kurultayCalls['sessions.live'] ?? 0) > n, readsBefore['sessions.live'] ?? 0, { timeout: 30_000 });
   narrated();
-  const reads = await w.evaluate(() => ({ ...window.kurultayCalls }));
-  assert.ok((reads['sessions.live'] ?? 0) > (readsBefore['sessions.live'] ?? 0), 'the running turn is read by itself');
   await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
   // (each its own paragraph)
   assert.deepEqual(await w.locator('.turns .turn').last().locator('.answer').last().locator('p').allTextContents(), ['First I read the README.', 'Now the rest of the project.', 'The answer: the project has a README.']);
