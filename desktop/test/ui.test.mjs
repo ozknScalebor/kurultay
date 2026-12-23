@@ -3042,7 +3042,9 @@ test('review: the open merge requests in their groups, what was said on one, a r
   });
   const sideRec = () => w.evaluate(() => window.__sideRec.join(' · ')).catch((e) => `not read: ${e.message}`);
   await w.setViewportSize({ width: 1440, height: 480 });
-  const listTop = () => side.locator('.scroll').evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight]);
+  // found and measured in one step: a list found first and measured after it was drawn anew is a list no longer on
+  // the page ("0 of 0", while every frame showed it in its place)
+  const listTop = () => w.evaluate(() => { const e = document.querySelector('.side .scroll'); return e ? [e.scrollTop, e.scrollHeight - e.clientHeight] : [0, 0]; });
   // the whole list drawn first (it is drawn again when the merge requests come)
   // scrolled to its end and measured in one step; what the panel shows is kept for the message if it does not scroll
   const scrolled = await w.waitForFunction(() => {

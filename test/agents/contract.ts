@@ -314,7 +314,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         for (const task of [`WRITE_FILE ${target}`, 'RUN_CMD now']) {
           const x = await run('read-only', task);
           assert.equal(x.stop, 'end_turn', tell(x));
-          assert.ok(x.requests.some((l) => JSON.stringify(l.body.messages).includes(task) && !JSON.stringify(l.body.messages).includes('SUB_AGENT')), `a sub-agent worked: ${tell(x)}`);
+          assert.ok(x.requests.some((l) => JSON.stringify(l.body.messages).includes(JSON.stringify(task).slice(1, -1)) && !JSON.stringify(l.body.messages).includes('SUB_AGENT')), `a sub-agent worked: ${tell(x)}`);
           assert.deepEqual(x.questions, [], tell(x));
         }
         assert.ok(!existsSync(target), 'nothing written');
