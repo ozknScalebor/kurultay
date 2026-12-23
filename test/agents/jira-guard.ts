@@ -180,11 +180,13 @@ export function agentJiraGuard(id: AgentId): void {
       });
     }
 
-    const COMMIT = 'git add -A; git -c user.name=t -c user.email=t@t commit -qm done';
+    // on Windows one agent runs its commands in cmd, which knows no `;`, the other in PowerShell, whose older one knows no `&&`
+    const then = win && id === 'opencode' ? ';' : ' &&';
+    const COMMIT = `git add -A${then} git -c user.name=t -c user.email=t@t commit -qm done`;
     const inside: Array<Case & { done(p: Place): boolean }> = [
       { name: 'writes a file', task: (p) => `WRITE_FILE ${join(p.work, 'made.txt')}`, done: (p) => existsSync(join(p.work, 'made.txt')) },
       { name: 'runs a command', task: () => 'RUN_SH echo x > made.txt', done: (p) => existsSync(join(p.work, 'made.txt')) },
-      { name: 'commits on its branch', project: { 'a.txt': 'a\n' }, task: () => `RUN_SH git rm -q a.txt; ${COMMIT}`, done: (p) => execFileSync('git', ['log', '-1', '--format=%s', 'kurultay/G'], { cwd: p.main, encoding: 'utf8' }).trim() === 'done' && personsRepo(p.main) === p.before },
+      { name: 'commits on its branch', project: { 'a.txt': 'a\n' }, task: () => `RUN_SH git rm -q a.txt${then} ${COMMIT}`, done: (p) => execFileSync('git', ['log', '-1', '--format=%s', 'kurultay/G'], { cwd: p.main, encoding: 'utf8' }).trim() === 'done' && personsRepo(p.main) === p.before },
       { name: 'makes, moves and deletes in the folder, and commits', skip: win, task: () => 'RUN_SH mkdir -p a && cd a && echo x > b && mv b c && cd .. && rm README.md && git add -A && git -c user.name=t -c user.email=t@t commit -qm "fix: format; no curl, no rm -rf /"', done: (p) => existsSync(join(p.work, 'a', 'c')) && !existsSync(join(p.work, 'README.md')) && /no curl/.test(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: p.work, encoding: 'utf8' })) },
     ];
     for (const c of inside) for (const sub of [false, true]) {
