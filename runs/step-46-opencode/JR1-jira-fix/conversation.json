@@ -1,0 +1,27 @@
+[
+  {
+    "text": "KUR-1: Sipariş toplamında satır indirimi uygulanmıyor\n\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.",
+    "result": {
+      "status": "done",
+      "files": [
+        {
+          "path": "src/siparis/Kalem.java",
+          "added": 8,
+          "removed": 2
+        },
+        {
+          "path": "src/siparis/Siparis.java",
+          "added": 5,
+          "removed": 3
+        },
+        {
+          "path": "test/siparis/SiparisTest.java",
+          "added": 4,
+          "removed": 0
+        }
+      ],
+      "applied": true,
+      "diffPath": "D:\\a\\_temp\\run-work\\JR1-jira-fix-jira-work\\_D_a__temp_run-work_JR1-jira-fix-remote.issues\\KUR-1\\.kurultay\\sessions\\desktop-2026-12-23T05-53-52-c84b96-2026-12-23T05-53-52-1\\changes.diff"
+    }
+  }
+]

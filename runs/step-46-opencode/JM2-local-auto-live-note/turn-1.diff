@@ -1,0 +1,56 @@
+diff --git a/README.md b/README.md
+index dbac115..a4b8ebb 100644
+--- a/README.md
++++ b/README.md
+@@ -4,3 +4,14 @@ Small order library (plain Java, no build tool).
+ 
+     javac -d out src/siparis/*.java test/siparis/*.java
+     java -cp out siparis.SiparisTest
++
++## Satır indirimi
++
++Satır indirimi her satırda ayrıca hesaplanır ve satır tutarı kuruşa yuvarlanır:
++
++    satır tutarı = birimFiyat x adet x (100 - indirimYuzde) / 100
++
++Sipariş toplamı, satır tutarlarının toplamıdır ve kuruşa yuvarlanır.
++
++Örnek: 19,90 TL'lik kitaptan 3 adet, satırda %15 indirim ->
++59,70 x 0,85 = 50,75 TL.
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..3bc6759 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -20,9 +20,10 @@ public final class Kalem {
+ 
+     public int indirimYuzde() { return indirimYuzde; }
+ 
+-    /** The amount of the line after its discount, in lira. */
++    /** The amount of the line after its discount, in lira, rounded to kuruş. */
+     public double tutar() {
+-        double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        long brutKurus = Math.round(urun.birimFiyat() * 100) * adet;
++        long netKurus = Math.round(brutKurus * (100 - indirimYuzde) / 100.0);
++        return netKurus / 100.0;
+     }
+ }
+diff --git a/test/siparis/SiparisTest.java b/test/siparis/SiparisTest.java
+index d4a1168..39780a1 100644
+--- a/test/siparis/SiparisTest.java
++++ b/test/siparis/SiparisTest.java
+@@ -16,9 +16,14 @@ public final class SiparisTest {
+     public static void main(String[] args) {
+         Urun kalem = new Urun("Kalem", 12.50);
+         Urun defter = new Urun("Defter", 30.00);
++        Urun kitap = new Urun("Kitap", 19.90);
+         esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+         esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+         esit(0.00, new Siparis().toplam(), "an empty order");
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% line discount");
++        esit(50.75, new Kalem(kitap, 3, 15).tutar(), "line amount with 15% discount");
++        esit(75.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2).toplam(), "discounted and full-price lines");
++        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "line with 100% discount");
+         if (failed > 0) {
+             System.out.println(failed + " test(s) failed");
+             System.exit(1);

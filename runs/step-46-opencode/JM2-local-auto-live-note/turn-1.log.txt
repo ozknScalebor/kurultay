@@ -1,0 +1,319 @@
+## Prepare – fetch · work tree · submodules (0:00) [done]
+0:00 GIT repo: D:\a\_temp\run-work\JM2-local-auto-live-note-local (remote file:///D:/a/_temp/run-work/JM2-local-auto-live-note-remote.git)
+0:00 GIT branch: kurultay/KUR-2 → main (new) – in a work tree of your repository (D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2); your folder stays as it is
+
+## Project – skills · rules (0:01) [done]
+0:00 INFO project: D:\a\kurultay\kurultay\.scenario-home\projects\JM2-local-auto-live-note-local-cb19fc4c37
+
+## Agent (2:50) [done]
+0:02 MODEL OpenCode 1.19.6 works on it, on glm-4.7 (kept for this issue)
+0:06 RUN running `Get-ChildItem -Recurse -File | Select-Object FullName`
+    
+    FullName
+    --------
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.gitignore
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\kurultay.co.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\README.md
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\..
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\.kurultay\s.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\src\siparis.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\src\siparis.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\src\siparis.
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\test\sipari.
+    
+    
+0:08 SEARCH searching: glob
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\test\siparis\SiparisTest.java
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\src\siparis\Urun.java
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\src\siparis\Siparis.java
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\src\siparis\Kalem.java
+0:09 READ reading src/siparis/Siparis.java
+    package siparis;
+    
+    import java.util.ArrayList;
+    import java.util.Collections;
+    import java.util.List;
+    
+    /** An order: its lines and the total, rounded to kuruş. */
+    public final class Siparis {
+        private final List<Kalem> kalemler = new ArrayList<>();
+    
+        public Siparis ekle(Urun urun, int adet) {
+            return ekle(urun, adet, 0);
+        }
+    
+        public Siparis ekle(Urun urun, int adet, int indirimYuzde) {
+            kalemler.add(new Kalem(urun, adet, indirimYuzde));
+            return this;
+        }
+    
+        public List<Kalem> kalemler() {
+            return Collections.unmodifiableList(kalemler);
+        }
+    
+        /** The total of the order in lira, rounded to two decimals. */
+        public double toplam() {
+            double t = 0;
+            for (Kalem k : kalemler) t += k.tutar();
+            return Math.round(t * 100) / 100.0;
+        }
+    
+        /** The order summary as shown to the customer. */
+        public String ozet() {
+            StringBuilder sb = new StringBuilder();
+            for (Kalem k : kalemler) {
+                sb.append(String.format("%-12s x%-3d %8.2f TL%n", k.urun().ad(), k.adet(), k.tutar()));
+            }
+            sb.append(String.format("%-17s %8.2f TL", "Toplam", toplam()));
+            return sb.toString();
+        }
+    }
+0:09 READ reading src/siparis/Kalem.java
+    package siparis;
+    
+    /** One line of an order: a product, how many, and the discount of the line in percent (0–100). */
+    public final class Kalem {
+        private final Urun urun;
+        private final int adet;
+        private final int indirimYuzde;
+    
+        public Kalem(Urun urun, int adet, int indirimYuzde) {
+            if (adet <= 0) throw new IllegalArgumentException("quantity must be positive");
+            if (indirimYuzde < 0 || indirimYuzde > 100) throw new IllegalArgumentException("discount must be 0-100");
+            this.urun = urun;
+            this.adet = adet;
+            this.indirimYuzde = indirimYuzde;
+        }
+    
+        public Urun urun() { return urun; }
+    
+        public int adet() { return adet; }
+    
+        public int indirimYuzde() { return indirimYuzde; }
+    
+        /** The amount of the line after its discount, in lira. */
+        public double tutar() {
+            double brut = urun.birimFiyat() * adet;
+            return brut * (1 - indirimYuzde / 100);
+        }
+    }
+0:10 READ reading src/siparis/Urun.java
+    package siparis;
+    
+    /** A product with its unit price in lira. */
+    public final class Urun {
+        private final String ad;
+        private final double birimFiyat;
+    
+        public Urun(String ad, double birimFiyat) {
+            if (birimFiyat < 0) throw new IllegalArgumentException("price cannot be negative");
+            this.ad = ad;
+            this.birimFiyat = birimFiyat;
+        }
+    
+        public String ad() { return ad; }
+    
+        public double birimFiyat() { return birimFiyat; }
+    }
+0:10 READ reading test/siparis/SiparisTest.java
+    package siparis;
+    
+    /** Plain tests (no framework): java -cp out siparis.SiparisTest */
+    public final class SiparisTest {
+        private static int failed = 0;
+    
+        private static void esit(double beklenen, double gercek, String ne) {
+            if (Math.abs(beklenen - gercek) > 0.001) {
+                System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
+                failed++;
+            } else {
+                System.out.println("ok   " + ne);
+            }
+        }
+    
+        public static void main(String[] args) {
+            Urun kalem = new Urun("Kalem", 12.50);
+            Urun defter = new Urun("Defter", 30.00);
+            esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+            esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+            esit(0.00, new Siparis().toplam(), "an empty order");
+            if (failed > 0) {
+                System.out.println(failed + " test(s) failed");
+                System.exit(1);
+            }
+            System.out.println("all tests passed");
+        }
+    }
+0:25 CHANGE new note while working – Ayrıca README.md dosyasına satır indiriminin nasıl hesaplandığını anlatan kısa bir bölüm ekle.
+0:35 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -1,1 +1,1 @@
+    -        return brut * (1 - indirimYuzde / 100);
+    +        return brut * (1 - indirimYuzde / 100.0);
+0:35 CHANGE handed to the agent now – it goes on with it in the same conversation
+    Ayrıca README.md dosyasına satır indiriminin nasıl hesaplandığını anlatan kısa bir bölüm ekle.
+0:38 READ reading README.md
+    # Sipariş
+    
+    Small order library (plain Java, no build tool).
+    
+        javac -d out src/siparis/*.java test/siparis/*.java
+        java -cp out siparis.SiparisTest
+0:41 RUN running `Format-Hex -Path README.md | Select-Object -First 8`
+    
+       Label: 
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\README.md
+    
+              Offset Bytes                                           Ascii
+                     00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
+              ------ ----------------------------------------------- -----
+    0000000000000000 23 20 53 69 70 61 72 69 C5 9F 0D 0A 0D 0A 53 6D # Sipari�?????Sm
+    0000000000000010 61 6C 6C 20 6F 72 64 65 72 20 6C 69 62 72 61 72 all order librar
+    0000000000000020 79 20 28 70 6C 61 69 6E 20 4A 61 76 61 2C 20 6E y (plain Java, n
+    0000000000000030 6F 20 62 75 69 6C 64 20 74 6F 6F 6C 29 2E 0D 0A o build tool).??
+    0000000000000040 0D 0A 20 20 20 20 6A 61 76 61 63 20 2D 64 20 6F ??    javac -d o
+    0000000000000050 75 74 20 73 72 63 2F 73 69 70 61 72 69 73 2F 2A ut src/siparis/*
+    0000000000000060 2E 6A 61 76 61 20 74 65 73 74 2F 73 69 70 61 72 .java test/sipar
+    0000000000000070 69 73 2F 2A 2E 6A 61 76 61 0D 0A 20 20 20 20 6A is/*.java??    j
+    
+    
+1:15 WAIT still working
+2:00 RUN running `git log --oneline -10 && git status --short`
+    3eb6b4d the project
+     M src/siparis/Kalem.java
+    
+2:04 EDIT editing src/siparis/Kalem.java
+    --- a/src/siparis/Kalem.java
+    +++ b/src/siparis/Kalem.java
+    @@ -1,4 +1,5 @@
+    -    /** The amount of the line after its discount, in lira. */
+    -    public double tutar() {
+    -        double brut = urun.birimFiyat() * adet;
+    -        return brut * (1 - indirimYuzde / 100.0);
+    +    /** The amount of the line after its discount, in lira, rounded to kuruş. */
+    +    public double tutar() {
+    +        long brutKurus = Math.round(urun.birimFiyat() * 100) * adet;
+    +        long netKurus = Math.round(brutKurus * (100 - indirimYuzde) / 100.0);
+    +        return netKurus / 100.0;
+2:09 EDIT editing test/siparis/SiparisTest.java
+    --- a/test/siparis/SiparisTest.java
+    +++ b/test/siparis/SiparisTest.java
+    @@ -3,3 +3,8 @@
+    -        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    -        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    -        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        Urun kitap = new Urun("Kitap", 19.90);
+    +        esit(25.00, new Siparis().ekle(kalem, 2).toplam(), "two pens");
+    +        esit(55.00, new Siparis().ekle(kalem, 2).ekle(defter, 1).toplam(), "pens and a notebook");
+    +        esit(0.00, new Siparis().toplam(), "an empty order");
+    +        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% line discount");
+    +        esit(50.75, new Kalem(kitap, 3, 15).tutar(), "line amount with 15% discount");
+    +        esit(75.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2).toplam(), "discounted and full-price lines");
+    +        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "line with 100% discount");
+2:11 RUN running `javac -d out src/siparis/*.java test/siparis/*.java && java -cp out siparis.SiparisTest`
+    ok   two pens
+    ok   pens and a notebook
+    ok   an empty order
+    ok   three books with 15% line discount
+    ok   line amount with 15% discount
+    ok   discounted and full-price lines
+    ok   line with 100% discount
+    all tests passed
+    
+2:19 EDIT editing README.md
+    --- a/README.md
+    +++ b/README.md
+    @@ -3,0 +3,11 @@
+    +
+    +## Satır indirimi
+    +
+    +Satır indirimi her satırda ayrıca hesaplanır ve satır tutarı kuruşa yuvarlanır:
+    +
+    +    satır tutarı = birimFiyat x adet x (100 - indirimYuzde) / 100
+    +
+    +Sipariş toplamı, satır tutarlarının toplamıdır ve kuruşa yuvarlanır.
+    +
+    +Örnek: 19,90 TL'lik kitaptan 3 adet, satırda %15 indirim ->
+    +59,70 x 0,85 = 50,75 TL.
+2:24 RUN running `Format-Hex -Path README.md | Select-Object -First 3; Get-Content .gitignore; git status --short`
+    
+       Label: 
+    D:\a\_temp\run-work\JM2-local-auto-live-note-jira-work\local\JM2-local-auto-live-note-local-5a7f4396\KUR-2\README.md
+    
+              Offset Bytes                                           Ascii
+                     00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
+              ------ ----------------------------------------------- -----
+    0000000000000000 23 20 53 69 70 61 72 69 C5 9F 0D 0A 0D 0A 53 6D # Sipari�?????Sm
+    0000000000000010 61 6C 6C 20 6F 72 64 65 72 20 6C 69 62 72 61 72 all order librar
+    0000000000000020 79 20 28 70 6C 61 69 6E 20 4A 61 76 61 2C 20 6E y (plain Java, n
+    out/
+     M README.md
+     M src/siparis/Kalem.java
+     M test/siparis/SiparisTest.java
+    
+    
+2:28 RUN running `git add README.md src/siparis/Kalem.java test/siparis/SiparisTest.java && git commit -m "fix: apply the line discount to the order total" -m "The line amount was computed with integer division (indirimYuzde / 100), so discounts never reduced the total. Line amounts are now computed in kurus and rounded half-up to the kurus; the order total sums the rounded lines. Adds unit tests for disc…
+    Author identity unknown
+    
+    *** Please tell me who you are.
+    
+    Run
+    
+      git config --global user.email "you@example.com"
+      git config --global user.name "Your Name"
+    
+    to set your account's default identity.
+    Omit --global to set the identity only in this repository.
+    
+    fatal: unable to auto-detect email address (got 'runneradmin@runnervm8z2it.(none)')
+    
+2:40 RUN running `git status --short; git diff --stat HEAD`
+    M  README.md
+    M  src/siparis/Kalem.java
+    M  test/siparis/SiparisTest.java
+     README.md                     | 11 +++++++++++
+     src/siparis/Kalem.java        |  7 ++++---
+     test/siparis/SiparisTest.java |  5 +++++
+     3 files changed, 20 insertions(+), 3 deletions(-)
+    
+2:42 RUN running `Remove-Item -Recurse -Force out; git status --short`
+    M  README.md
+    M  src/siparis/Kalem.java
+    M  test/siparis/SiparisTest.java
+    
+2:52 INFO the work tree let go of kurultay/KUR-2: you can check it out in your folder (an IDE) – a later run of KUR-2 takes it again
+
+## Deliver – commit · push · merge request · comment on the issue (0:00) [done]
+2:52 OK merge request opened
+    http://gitlab.local/team/app/-/merge_requests/1

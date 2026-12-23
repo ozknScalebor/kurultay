@@ -1,0 +1,48 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SatirIndirimiTest.java b/test/siparis/SatirIndirimiTest.java
+new file mode 100644
+index 0000000..befe4fd
+--- /dev/null
++++ b/test/siparis/SatirIndirimiTest.java
+@@ -0,0 +1,30 @@
++package siparis;
++
++/** Plain tests (no framework): java -cp out siparis.SatirIndirimiTest */
++public final class SatirIndirimiTest {
++    private static int failed = 0;
++
++    private static void esit(double beklenen, double gercek, String ne) {
++        if (Math.abs(beklenen - gercek) > 0.001) {
++            System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
++            failed++;
++        } else {
++            System.out.println("ok   " + ne);
++        }
++    }
++
++    public static void main(String[] args) {
++        Urun kitap = new Urun("Kitap", 19.90);
++        Urun kalem = new Urun("Kalem", 12.50);
++        esit(50.745, new Kalem(kitap, 3, 15).tutar(), "line total with 15% discount");
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "order from the issue: 3 x 19.90 TL with 15% line discount");
++        esit(25.00, new Siparis().ekle(kalem, 2, 0).toplam(), "no discount stays correct");
++        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "100% line discount");
++        esit(75.75, new Siparis().ekle(kitap, 3, 15).ekle(kalem, 2, 0).toplam(), "mixed discounted and non-discounted lines");
++        if (failed > 0) {
++            System.out.println(failed + " test(s) failed");
++            System.exit(1);
++        }
++        System.out.println("all tests passed");
++    }
++}
