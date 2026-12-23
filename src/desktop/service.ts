@@ -274,6 +274,7 @@ const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${k
 
 interface IssueStateFile {
   issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; mrRound?: unknown[]; merged?: { at: string; kept?: string; note?: string } }>;
+  choices?: Record<string, IssueChoice>;
 }
 
 export interface ModelTestResult {
@@ -747,6 +748,8 @@ export class DesktopService extends EventEmitter {
         return this.setModel(s('id'), s('model'));
       case 'sessions.get':
         return this.session(s('id'));
+      case 'sessions.live':
+        return this.sessionLive(s('id'), { uid: p.log, rev: p.rev });
       case 'sessions.takeUnsent':
         return this.takeUnsent(s('id'));
       case 'sessions.stream':
@@ -828,7 +831,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.stop':
         return this.jiraStop(s('key') || undefined);
       case 'jira.issue':
-        return this.jiraIssue(s('key'));
+        return this.jiraIssue(s('key'), p.own === true);
       case 'ask.list':
         return this.askList();
       case 'ask.get':
@@ -978,17 +981,21 @@ export class DesktopService extends EventEmitter {
     }
   }
 
-  /** Tell the window that something changed (sessions are throttled: the log changes often). */
-  private changed(topic: string, id = '', delay = 0): void {
+  /**
+   * Tell the window that something changed (sessions are throttled: the log changes often). `live`: only the work of
+   * the running turn went on – the window reads that turn (sessions.live), not the whole session.
+   */
+  private changed(topic: string, id = '', delay = 0, live = false): void {
     if (this.disposed) return;
-    const k = `${topic}:${id}`;
-    if (!delay) return void this.emit('change', { topic, id });
+    const k = `${topic}:${id}${live ? ':live' : ''}`;
+    const change = { topic, id, ...(live ? { live } : {}) };
+    if (!delay) return void this.emit('change', change);
     if (this.pendingChange.has(k)) return;
     this.pendingChange.set(
       k,
       setTimeout(() => {
         this.pendingChange.delete(k);
-        if (!this.disposed) this.emit('change', { topic, id });
+        if (!this.disposed) this.emit('change', change);
       }, delay),
     );
   }
@@ -1451,13 +1458,35 @@ export class DesktopService extends EventEmitter {
 
   private session(id: string) {
     const s = this.get(id);
-    const live = this.running.get(id)?.log ?? this.autoTurns.get(id);
+    const live = this.liveLog(id);
     const turns = s.turns.map((t, i) => (live && i === s.turns.length - 1 ? { ...t, log: live.snapshot(), todos: live.todos, todoOwner: live.todoOwner } : t));
+    return { ...this.sessionHead(s), turns };
+  }
+
+  /** the log of the turn that runs in a session (none runs: undefined) */
+  private liveLog(id: string): WorkLog | undefined {
+    return this.running.get(id)?.log ?? this.autoTurns.get(id);
+  }
+
+  /** what the window shows of a session beside its turns */
+  private sessionHead(s: SessionData) {
+    const live = this.liveLog(s.id);
     const dt = this.diffTurn(s);
-    const so = live ? this.streamOf(id) : undefined;
-    const pending = this.pendingOf(id);
-    const unsent = this.unsent.get(id);
-    return { ...s, turns, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}) };
+    const so = live ? this.streamOf(s.id) : undefined;
+    const pending = this.pendingOf(s.id);
+    const unsent = this.unsent.get(s.id);
+    const { turns: _turns, ...head } = s;
+    return { ...head, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}) };
+  }
+
+  /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
+  private sessionLive(id: string, have: { uid?: unknown; rev?: unknown }) {
+    const s = this.get(id);
+    const live = this.liveLog(id);
+    const last = s.turns.at(-1);
+    if (!live || !last) return { ...this.sessionHead(s), count: s.turns.length };
+    const { log: _log, ...turn } = last;
+    return { ...this.sessionHead(s), count: s.turns.length, turn: { ...turn, todos: live.todos, todoOwner: live.todoOwner }, log: live.changes(have) };
   }
 
   /** What the person wrote that waits: for the running turn to end (it is the next turn), or for the issue's work tree */
@@ -2016,7 +2045,7 @@ export class DesktopService extends EventEmitter {
     // its agent works again: not ended while it waits for this turn
     clearTimeout(this.idleAgents.get(s.id));
     this.idleAgents.delete(s.id);
-    log.onChange = () => this.changed('session', s.id, 150);
+    log.onChange = () => this.changed('session', s.id, 150, true);
     this.save(s);
     this.changed('session', s.id);
     this.changed('projects');
@@ -3004,8 +3033,11 @@ export class DesktopService extends EventEmitter {
       this.jiraFetchedAt = Date.now();
     }
     const mention = cfg.jira.mention ?? '@kurultay';
-    const st = this.issueState().issues;
-    const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg));
+    // the state and the notes are read once for the whole list, not again for every issue of it
+    const file = this.issueState();
+    const st = file.issues;
+    const goals = this.goals();
+    const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg, file.choices?.[i.key], goals));
     // an issue being worked on that the query no longer returns is still shown
     if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', detail: this.liveDetail(), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
     const queued = new Map(this.queue().items.map((i, n) => [i.key, n + 1]));
@@ -3024,8 +3056,7 @@ export class DesktopService extends EventEmitter {
     return stage ? `${stage.name}${step ? ` · ${step.what}` : ''}` : 'starting';
   }
 
-  private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig): JiraRow {
-    const choice = readChoice(i.key);
+  private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig, choice = readChoice(i.key), goals = this.goals()): JiraRow {
     const src = choice?.source;
     const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? undefined : repoFor(i, cfg.jira?.repos, undefined, mention);
     const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), ...(src?.kind === 'local' ? { repo: src.dir } : repo ? { repo } : {}), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr && /^https?:\/\//i.test(st.mr) ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}), ...(choice?.mode === 'manual' && this.issueSessionOf(i.key) ? { conv: true } : {}) };
@@ -3049,7 +3080,7 @@ export class DesktopService extends EventEmitter {
     if (st.status === 'working' && st.mrRound?.length) return { ...base, state: 'paused', detail: `comments on the merge request – goes on with the next look` };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
-    if (this.goals().some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new note' };
+    if (goals.some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new note' };
     if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
     if (st.status === 'merged') return { ...base, state: 'merged', detail: st.merged?.kept ? `merged – its work tree is kept: ${st.merged.kept} – Clean removes it` : `merged – ${st.merged?.note ?? 'its work tree was removed'}` };
     if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${st.ci ? ` · pipeline ${st.ci.status ?? 'not looked at yet'}${st.ci.round ? ` (after fix round ${st.ci.round})` : ''}` : ''}` };
@@ -3639,7 +3670,7 @@ export class DesktopService extends EventEmitter {
     s.status = 'running';
     s.updatedAt = t.at;
     this.autoTurns.set(s.id, log);
-    log.onChange = () => this.changed('session', s.id, 150);
+    log.onChange = () => this.changed('session', s.id, 150, true);
     log.begin('agent');
     const said = new AnswerText();
     this.autoSaid.set(s.id, said);
@@ -4334,7 +4365,18 @@ export class DesktopService extends EventEmitter {
     return p;
   }
 
-  private async jiraIssue(key: string) {
+  private readonly remotes = new Map<string, { at: number; url: string | undefined }>();
+  /** the remote of a local repository; kept half a minute – an issue's screen asks at every step of its work, and each ask ran git */
+  private remoteAt(dir: string): string | undefined {
+    const had = this.remotes.get(dir);
+    if (had && Date.now() - had.at < 30_000) return had.url;
+    const url = remoteOf(dir);
+    this.remotes.set(dir, { at: Date.now(), url });
+    return url;
+  }
+
+  /** An issue's screen. `own`: of its log only Kurultay's own steps – the agent's are in the conversation beside them. */
+  private async jiraIssue(key: string, own = false) {
     const cfg = this.userConfig();
     if (!cfg.jira?.url) throw new Error('Jira is not configured');
     let issue = this.jiraIssues.find((i) => i.key === key);
@@ -4344,14 +4386,16 @@ export class DesktopService extends EventEmitter {
       if (!issue) throw e;
     }
     const mention = cfg.jira.mention ?? '@kurultay';
-    const st = this.issueState().issues[key];
+    const file = this.issueState();
+    const st = file.issues[key];
     const live = this.jira?.key === key ? this.jira.log : this.manualRuns.get(key)?.log;
-    const saved = readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos']; todoOwner?: string }>(join(jiraLogDir(), `${safe(key)}.json`));
-    const log = live?.snapshot() ?? saved?.log;
+    const saved = live ? undefined : readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos']; todoOwner?: string }>(join(jiraLogDir(), `${safe(key)}.json`));
+    const whole = live?.snapshot() ?? saved?.log;
+    const log = whole && own ? { ...whole, stages: whole.stages.map((x) => (x.id === 'agent' || x.id === 'project' ? { ...x, lines: [] } : x)) } : whole;
     // where the work is done: as chosen in Run's window, else as the issue says
-    const choice = readChoice(key);
+    const choice = file.choices?.[key];
     const src = choice?.source;
-    const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? remoteOf(src.dir) : repoFor(issue, cfg.jira.repos, undefined, mention);
+    const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? this.remoteAt(src.dir) : repoFor(issue, cfg.jira.repos, undefined, mention);
     const target = src?.kind === 'git' ? src.target : src?.kind === 'local' ? ((st as { localTarget?: string } | undefined)?.localTarget ?? branchOf(src.dir)) : targetBranchFor(issue, mention);
     let branch = '';
     try {
@@ -4363,7 +4407,7 @@ export class DesktopService extends EventEmitter {
     const lacks = missingSettings(issue, mention);
     return {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
-      row: this.row(issue, st, mention, cfg),
+      row: this.row(issue, st, mention, cfg, choice),
       log,
       todos: live?.todos ?? saved?.todos ?? [],
       todoOwner: live ? live.todoOwner : saved?.todoOwner,

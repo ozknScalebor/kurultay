@@ -139,7 +139,7 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   if (isInside !== 'true') return { repo: false, why: 'not a git repository' };
   const unborn = head.code !== 0;
   const [st, work, staged, log, remote] = await Promise.all([
-    git(root, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']),
+    git(root, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']),
     git(root, ['diff', '--numstat', '-z']),
     git(root, ['diff', '--cached', '--numstat', '-z', ...(unborn ? ['--root'] : [])]),
     unborn ? undefined : git(root, ['log', '-n', '8', '--format=%h%x1f%s%x1f%an%x1f%aI%x1e']),
