@@ -1430,6 +1430,20 @@ test('a plan when asked for one: nothing changed; no buttons on it – what shou
   await dv.getByRole('button', { name: 'Add comment' }).click();
   await dv.locator('.dvc', { hasText: 'Keep a NaN check' }).waitFor();
   assert.equal(await dv.locator('.dvl.hascomment').count(), 1);
+  // a line longer than the window: scrolled to its end, the comment and the file's name are still in view
+  const wide = await dv.locator('.dvfiles').evaluate((e) => {
+    const code = e.querySelector('.dvl.add .code');
+    const text = code.textContent;
+    code.textContent = 'x'.repeat(600);
+    e.scrollLeft = e.scrollWidth;
+    const box = e.getBoundingClientRect();
+    const inView = (q) => { const r = e.querySelector(q).getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; };
+    const out = { scrolled: e.scrollLeft > 1000, comment: inView('.dvc'), name: inView('.dvfh') };
+    code.textContent = text;
+    e.scrollLeft = 0;
+    return out;
+  });
+  assert.deepEqual(wide, { scrolled: true, comment: true, name: true });
   await dv.getByRole('button', { name: 'Comment on removed line 3 of src/mathutil.js' }).click();
   await dv.getByLabel('Comment on removed line 3', { exact: true }).fill('Why did the throw go?');
   await dv.getByLabel('Comment on removed line 3', { exact: true }).press('Control+Enter');
@@ -4601,6 +4615,82 @@ test('Projects: every project has its sessions under it before one is opened; a 
   // a session opens straight from the panel
   await tree(few).locator('.sess a').click();
   await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor();
+  } finally {
+    await second.close();
+  }
+});
+
+test('a diff with lines longer than its window scrolls sideways to their end: the Changes window and a local review', async () => {
+  // a start of its own: a project with a long line in a changed file, and a review of it that is done
+  const own = tmp('k-ui-wide-home-');
+  const long = `export const LONG = '${'abcdefghi '.repeat(60)}END';`;
+  const many = Array.from({ length: 120 }, (_, i) => `export const v${i} = ${i};`);
+  const proj = write(tmp('k-ui-wide-'), { 'src/wide.js': 'export const a = 1;\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  write(proj, { 'src/wide.js': `${['export const a = 1;', long, ...many].join('\n')}\n` });
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/wide-1.json': JSON.stringify({ id: 'wide-1', project: proj, title: 'Long lines', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+  });
+  process.env.KURULTAY_HOME = own;
+  const state = projectStateDir(proj);
+  process.env.KURULTAY_HOME = home;
+  assert.ok(state.startsWith(own), 'the review is put in the home of this test');
+  const finding = { id: 'f1', path: 'src/wide.js', line: 2, reviewedLine: 2, text: long, severity: 'major', body: 'The line is long.', code: [], state: 'open' };
+  write(state, {
+    'local-review.json': JSON.stringify({
+      root: proj, scope: { kind: 'uncommitted' }, branch: 'main', head: 'x', base: 'x', status: 'done', startedAt: at, endedAt: at, languages: [], skills: [], added: 121, removed: 0, summary: '', findings: [finding],
+      files: [{ path: 'src/wide.js', oldPath: 'src/wide.js', status: 'modified', binary: false, added: 121, removed: 0, rows: [{ kind: 'hunk', text: '@@ -1 +1,122 @@' }, { kind: 'ctx', old: 1, line: 1, text: 'export const a = 1;' }, ...[long, ...many].map((text, i) => ({ kind: 'add', line: i + 2, text }))] }],
+    }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    // the Changes window
+    await w.evaluate(() => { location.hash = '#/s/wide-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    await w.locator('.gfile[data-path="src/wide.js"] button.p').click();
+    const files = w.getByRole('dialog', { name: /^Changes/ }).locator('.dvfiles');
+    const line = files.locator('.dvl.add', { hasText: 'LONG' });
+    await line.waitFor();
+    /** the right end of a line's text against the right end of what is seen of the box */
+    const past = (row, box) => row.evaluate((e, b) => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().right - document.querySelector(b).getBoundingClientRect().right); }, box);
+    assert.ok((await past(line.locator('.code'), '.dvfiles')) > 500, 'the line is longer than the window');
+    await line.hover();
+    await w.mouse.wheel(5000, 0);
+    await w.waitForFunction(() => { const e = document.querySelector('.dvfiles'); return e.scrollLeft > 0 && e.scrollLeft + e.clientWidth >= e.scrollWidth - 1; });
+    assert.ok((await past(line.locator('.code'), '.dvfiles')) <= 0, 'its end is seen');
+    const name = await files.evaluate((e) => { const [r, b] = [e.querySelector('.dvfh').getBoundingClientRect(), e.getBoundingClientRect()]; return [r.left - b.left, r.right - b.left - e.clientWidth].map((x) => Math.abs(x) <= 1); });
+    assert.deepEqual(name, [true, true], "the file's name stays in view, beside the scrollbar");
+    // the tint of a short line goes on as far as the long one's
+    const rights = await files.locator('.dvl.add').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
+    assert.equal(rights.length, 1);
+    if (shots) await w.screenshot({ path: join(shots, '36-diff-scrolled.png') });
+    await w.keyboard.press('Escape');
+    // the local review: its scrollbar is in view though the end of the file is not, and moves the diff
+    await w.evaluate((p) => { location.hash = `#/review/local/${encodeURIComponent(p)}`; }, proj);
+    const box = w.locator('details.lrfilebox[data-file="src/wide.js"]');
+    const bar = box.locator('.dscroll');
+    await bar.waitFor();
+    const seen = await bar.evaluate((e) => { const r = e.getBoundingClientRect(); const page = e.closest('.rvpage').getBoundingClientRect(); return [Math.abs(page.bottom - r.bottom) <= 1, e.parentElement.getBoundingClientRect().bottom > page.bottom]; });
+    assert.deepEqual(seen, [true, true], 'the bar is in view, the end of the file is not');
+    await bar.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+    await w.waitForFunction(() => { const e = document.querySelector('.lrdiff'); return e.scrollLeft > 0 && e.scrollLeft + e.clientWidth >= e.scrollWidth - 1; });
+    assert.ok((await past(box.locator('.dl.add', { hasText: 'LONG' }), '.lrdiff')) <= 0, 'the end of the line is seen');
+    const note = await box.locator('.lrnotes').evaluate((e) => { const [a, b] = [e.getBoundingClientRect(), e.closest('.lrdiff').getBoundingClientRect()]; return [a.left - b.left, a.right - b.right].map((x) => Math.abs(x) <= 1); });
+    assert.deepEqual(note, [true, true], 'the finding stays in view');
+    if (shots) await w.screenshot({ path: join(shots, '36b-local-review-scrolled.png') });
+    // the diff moved by the wheel moves the bar
+    await box.locator('.dl.add', { hasText: 'LONG' }).hover();
+    await w.mouse.wheel(-9000, 0);
+    await w.waitForFunction(() => document.querySelector('.dscroll').scrollLeft === 0);
   } finally {
     await second.close();
   }
