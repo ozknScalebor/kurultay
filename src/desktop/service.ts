@@ -17,6 +17,7 @@ import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker,
 import type { MrDiscussion } from '../integrations/gitlab-mr.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
+import { measureParallel } from '../probe/probe.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from './state.js';
 import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
@@ -320,6 +321,8 @@ export interface DesktopOptions {
   quickAnswerMs?: number;
   /** the most one model's quick test may take (default 45 s) */
   quickModelMs?: number;
+  /** how long the quick test may measure how many requests at a time a server takes (default 30 s) */
+  parallelMs?: number;
   /** the start-up quick test is repeated this much later when a model did not answer (default 60 s) */
   startupRetryMs?: number;
   /** quiet time before a "still working" step (default 30 s) */
@@ -1139,11 +1142,11 @@ export class DesktopService extends EventEmitter {
   private savedPeaks: Record<string, number> = {};
   private peaksTimer?: ReturnType<typeof setTimeout>;
 
-  private checks(): { jira?: CheckResult; gitlab?: CheckResult; azure?: CheckResult; models?: { at: string; rows: ModelRow[] }; speedPeaks?: Record<string, number> } {
+  private checks(): { jira?: CheckResult; gitlab?: CheckResult; azure?: CheckResult; models?: { at: string; rows: ModelRow[] }; speedPeaks?: Record<string, number>; parallel?: Record<string, { url: string; at: string; n?: number }> } {
     return readJson(checksFile()) ?? {};
   }
 
-  private saveCheck(kind: 'jira' | 'gitlab' | 'azure' | 'models', r: unknown): void {
+  private saveCheck(kind: 'jira' | 'gitlab' | 'azure' | 'models' | 'parallel', r: unknown): void {
     writeJson(checksFile(), { ...this.checks(), [kind]: r });
   }
 
@@ -1410,9 +1413,11 @@ export class DesktopService extends EventEmitter {
           const keep = (this.checks().models?.rows ?? []).filter((x) => !r.rows.some((y) => y.key === x.key) && setUp(all, x.key));
           const merged = { ...r, rows: [...keep, ...r.rows] };
           this.saveCheck('models', merged);
+          if (kind === 'quick') await this.measureServers(cfg, r.rows, bus, ctl.signal);
           return merged;
         }
         this.saveCheck('models', r);
+        if (kind === 'quick') await this.measureServers(cfg, r.rows, bus, ctl.signal);
         return r;
       } catch (e) {
         return { at: new Date().toISOString(), rows: [], error: ctl.signal.aborted ? errorMessage(ctl.signal.reason ?? e) : connectionText(errorMessage(e)) };
@@ -1429,6 +1434,39 @@ export class DesktopService extends EventEmitter {
       }
     })();
     return test.done;
+  }
+
+  /**
+   * After a quick test: how many requests at a time each server takes, once per server – a full probe measures it too,
+   * and what the settings say wins. Not beside other work (it would make the server look slower than it is) and not
+   * where a plan counts the requests per minute. A server that did not get through it in time is asked again the next
+   * day, not at every start. The rows of the test are saved by then: a stop here loses only this.
+   */
+  private async measureServers(cfg: KurultayConfig, rows: ModelRow[], bus: EventBus, signal: AbortSignal): Promise<void> {
+    if ([...this.usage.keys()].some((owner) => owner !== 'test')) return;
+    await Promise.all(cfg.endpoints.map(async (ep) => {
+      if (!this.toMeasure(ep)) return;
+      const fastest = rows.filter((r) => r.reachable && r.key.endsWith(`@${ep.name}`)).sort((a, b) => (b.tokensPerSec ?? 0) - (a.tokensPerSec ?? 0))[0];
+      if (!fastest || signal.aborted) return;
+      const n = await measureParallel(ep, cfg, fastest.key.slice(0, -(ep.name.length + 1)), bus, AbortSignal.any([signal, AbortSignal.timeout(this.opts.parallelMs ?? 30_000)]));
+      if (signal.aborted) return;
+      this.saveCheck('parallel', { ...this.checks().parallel, [ep.name]: { url: ep.baseUrl, at: new Date().toISOString(), ...(n ? { n } : {}) } });
+    }));
+  }
+
+  /** is it not known yet how many requests at a time this server takes, and may the quick test find out */
+  private toMeasure(ep: KurultayConfig['endpoints'][number]): boolean {
+    if (ep.disabled || ep.maxConcurrency || ep.requestsPerMinute || this.parallelOf(ep)) return false;
+    const before = this.checks().parallel?.[ep.name];
+    return before?.url !== ep.baseUrl || Date.now() - Date.parse(before.at) >= 24 * 3600_000;
+  }
+
+  /** the requests at a time measured for a server: by the full probe, else by the quick test (of this address); undefined: not measured */
+  private parallelOf(ep: { name: string; baseUrl: string }): number | undefined {
+    const full = (loadProfile()?.models ?? []).filter((m) => m.endpoint === ep.name && m.aggregateTokensPerSec > 0).map((m) => m.maxConcurrency);
+    if (full.length) return Math.max(...full);
+    const quick = this.checks().parallel?.[ep.name];
+    return quick?.url === ep.baseUrl ? quick.n : undefined;
   }
 
   // ---------- projects and sessions ----------
@@ -1793,7 +1831,7 @@ export class DesktopService extends EventEmitter {
     }
     const prof = loadProfile()?.models.find((m) => m.model === model);
     const ep = cfg?.endpoints.find((e) => (e.models ?? []).includes(model));
-    const capacity = Math.max(1, prof?.maxConcurrency || ep?.maxConcurrency || 1);
+    const capacity = Math.max(1, ep?.maxConcurrency || (ep && this.parallelOf(ep)) || prof?.maxConcurrency || 1);
     // the model's highest speed is 100 %: the measured one (the profile, else the last quick test)
     // or a higher one seen since, over every request of the app – how much of it the model gives
     // now; without a measurement, requests in flight
@@ -2963,7 +3001,7 @@ export class DesktopService extends EventEmitter {
   private agentRouter(): Router {
     const cfg = this.userConfig();
     const prof = loadProfile();
-    const sig = JSON.stringify([cfg.endpoints, cfg.models, prof?.models.map((m) => [m.key, m.reachable, m.contextWindow, m.nativeTools, m.tokensPerSec]), this.checks().models?.at]);
+    const sig = JSON.stringify([cfg.endpoints, cfg.models, prof?.models.map((m) => [m.key, m.reachable, m.contextWindow, m.nativeTools, m.tokensPerSec, m.maxConcurrency]), this.checks().models?.at, this.checks().parallel]);
     const c = this.routerCache;
     if (c && c.sig === sig) {
       this.pauseSilent(c.router);
@@ -2982,7 +3020,9 @@ export class DesktopService extends EventEmitter {
       if (!r?.reachable) return c;
       return { ...c, ...(r.nativeTools !== undefined ? { nativeTools: r.nativeTools } : {}), ...(r.contextWindow ? { contextWindow: r.contextWindow } : {}), ...(r.tokensPerSec ? { tokensPerSec: r.tokensPerSec, ttftMs: r.ttftMs ?? 0 } : {}) };
     });
-    router.register([...profile, ...fresh]);
+    // the requests at a time are the server's, not a model's: one measured number for all of its models
+    const parallel = new Map(eps.map((e) => [e.name, this.parallelOf(e)]));
+    router.register([...profile, ...fresh].map((c) => ({ ...c, maxConcurrency: parallel.get(c.endpoint) ?? c.maxConcurrency })));
     this.pauseSilent(router);
     this.routerCache = { at: Date.now(), router, sig };
     return router;
@@ -4392,7 +4432,12 @@ export class DesktopService extends EventEmitter {
       // only the models that did not answer last time (red) or were never measured: a green one stays green – its
       // mark follows the work from now on (a model that stops answering turns red and the work moves on)
       const rows = this.checks().models?.rows ?? [];
-      const only = modelsToRecheck(cfg, rows);
+      const only = new Set(modelsToRecheck(cfg, rows));
+      // a server whose requests at a time were never measured: its fastest model is tested, and the server with it
+      for (const e of cfg.endpoints.filter((x) => this.toMeasure(x))) {
+        const best = rows.filter((r) => r.reachable && setUp(cfg, r.key) && r.key.endsWith(`@${e.name}`)).sort((a, b) => (b.tokensPerSec ?? 0) - (a.tokensPerSec ?? 0))[0];
+        if (best) only.add(e.models?.length ? best.key : `*@${e.name}`);
+      }
       // the ones that answered last time are green at once, as last measured
       for (const r of rows) if (r.reachable && !only.has(r.key) && !this.tested.has(r.key)) this.tested.set(r.key, 1);
       this.changed('status');

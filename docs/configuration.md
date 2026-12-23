@@ -78,7 +78,7 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 | `baseUrl` | *required* | OpenAI-compatible base URL, e.g. `http://10.0.0.11:8000/v1` (vLLM, llama.cpp, Ollama, LM Studio, TGI, LiteLLM, SGLang) |
 | `apiKey` | – | Sent as `Authorization: Bearer …`; local servers often accept any value |
 | `models` | discovered | Model ids to use; strings or `{ "id": …, "apiKey": … }` |
-| `maxConcurrency` | probe decides | Most requests at the same time for this server (shared by its models). Set it only when the server or the provider plan needs a cap |
+| `maxConcurrency` | measured | Most requests at the same time for this server (shared by its models). The app's quick test measures it once per server, the full test again; two until then. Set it only when the server or the provider plan needs a cap |
 | `requestsPerMinute` | no limit | Requests are spaced to stay under a provider limit (NVIDIA NIM free tier: 40); servers with the same URL and key share it |
 | `timeoutMs`, `firstTokenTimeoutMs`, `idleTimeoutMs` | from `llm` | Watchdog times for this server |
 | `headers` | – | Extra HTTP headers |

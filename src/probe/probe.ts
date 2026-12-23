@@ -485,23 +485,36 @@ export function busy(e: unknown): e is LlmError {
   return e.kind === 'rate_limit' || (e.kind === 'server' && [502, 503, 504, 529].includes(e.status ?? 0));
 }
 
-/** Measure aggregate throughput as parallelism grows; returns best concurrency. */
+/**
+ * How many requests at a time a server takes, without a full probe (the quick test): the same ramp with its fastest
+ * model. A step that brought nothing is measured once more – one slow answer must not stand for the server. Undefined:
+ * not measured (no answer, or stopped before it ended).
+ */
+export async function measureParallel(ep: EndpointConfig, cfg: KurultayConfig, model: string, bus?: EventBus, signal?: AbortSignal): Promise<number | undefined> {
+  const r = await probeConcurrency(clientFor(ep, cfg.models[`${model}@${ep.name}`] ?? cfg.models[model]), model, false, bus, signal, true);
+  return signal?.aborted || !r.aggregateTps ? undefined : r.concurrency;
+}
+
+/** Measure aggregate throughput as parallelism grows; returns best concurrency. `twice`: a step without a gain is measured again. */
 async function probeConcurrency(
   client: OpenAICompatClient,
   model: string,
   deep: boolean,
   bus?: EventBus,
   signal?: AbortSignal,
+  twice = false,
 ): Promise<{ concurrency: number; aggregateTps: number }> {
   const levels = deep ? [1, 2, 4, 8, 16] : [1, 2, 4];
   let best = { concurrency: 1, aggregateTps: 0 };
-  for (const n of levels) {
+  let again = twice;
+  for (let i = 0; i < levels.length; i++) {
+    const n = levels[i];
     const started = Date.now();
     try {
       const results = await Promise.all(
-        Array.from({ length: n }, (_, i) =>
+        Array.from({ length: n }, (_, k) =>
           client.chat(model, {
-            messages: [{ role: 'user', content: `Write ${30 + i} short words about rivers, separated by spaces.` }],
+            messages: [{ role: 'user', content: `Write ${30 + k} short words about rivers, separated by spaces.` }],
             maxTokens: 96,
             temperature: 0.7,
             signal,
@@ -513,7 +526,10 @@ async function probeConcurrency(
       const tps = (tokens / Math.max(1, Date.now() - started)) * 1000;
       bus?.debug(`probe:${model}@${client.endpoint.name}`, `concurrency ${n}: ${tps.toFixed(1)} tok/s in total`);
       if (tps > best.aggregateTps * 1.15) best = { concurrency: n, aggregateTps: Math.round(tps * 10) / 10 };
-      else break; // no meaningful gain → saturated
+      else if (again) {
+        again = false;
+        i--;
+      } else break; // no meaningful gain → saturated
     } catch (e) {
       bus?.warn(`probe:${model}@${client.endpoint.name}`, `concurrency ${n} failed: ${errorMessage(e)}`);
       break;
