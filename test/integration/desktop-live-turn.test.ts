@@ -41,8 +41,10 @@ describe('desktop: the running turn is read by itself', () => {
     assert.equal(last!.turn!.text, 'Write two');
     assert.equal(last!.turn!.log, undefined, 'the log is not sent a second time with the turn');
     assert.equal(last!.turns, undefined, 'the other turns are not sent');
-    assert.equal((await read()).log!.steps.length, 0, 'what was read is not sent again');
-    assert.ok(told.some((c) => c.topic === 'session' && c.id === id && c.live), 'told as the running turn going on');
+    // (the agent waits for the model now: once its last step has come there is nothing new)
+    await until(async () => (await read()).log!.steps.length === 0, 10_000, 'a read with nothing new: what was read is not sent again');
+    // (told a moment after the step, the ones that come together at once)
+    await until(() => told.some((c) => c.topic === 'session' && c.id === id && c.live), 10_000, 'the word that the running turn went on');
     letGo();
     const s = await kit.ended(svc, id);
     assert.equal(s.turns[1].answer, 'Both are written.');
