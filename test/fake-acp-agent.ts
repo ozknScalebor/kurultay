@@ -4,6 +4,7 @@
  *   "hello"       → one text chunk, end_turn
  *   "tool"        → a tool call (edit, with a location) + update + text
  *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp|mcp-args), reports the chosen option
+ *   "ask-person <questions JSON>" → asks to allow Kurultay's ask_person tool with these questions
  *   "slow"        → waits until session/cancel, then stopReason cancelled
  *   "crash"       → writes to stderr and exits with code 3
  *   "callme"      → sends the client an unknown request and reports the error code it got
@@ -70,6 +71,14 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         if (kind === 'mcp-args') update(sid, { sessionUpdate: 'tool_call', toolCallId: `p-${kind}`, title: 'review_comment (kurultay MCP Server)', kind: 'other', status: 'pending' });
         const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: `p-${kind}`, ...(steps[kind] ?? steps.execute) }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
         const o = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome;
+        text(sid, `chose:${o.optionId ?? o.outcome}`);
+        return reply({ stopReason: 'end_turn' });
+      }
+      // a sub-agent's question with Kurultay's own tool: the call is asked to be allowed, its arguments beside it
+      if (t.startsWith('ask-person ')) {
+        const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'p1', title: '{"questions":…}', kind: 'other', status: 'pending', rawInput: { questions: JSON.parse(t.slice(11)) as unknown }, _meta: { toolName: 'mcp__kurultay__ask_person' } }, options: [{ optionId: 'proceed_once', name: 'Allow', kind: 'allow_once' }, { optionId: 'cancel', name: 'Reject', kind: 'reject_once' }] });
+        const o = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome;
+        update(sid, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'the sub-agent says' }, _meta: { parentToolCallId: 'x' } });
         text(sid, `chose:${o.optionId ?? o.outcome}`);
         return reply({ stopReason: 'end_turn' });
       }
