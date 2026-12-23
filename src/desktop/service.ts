@@ -22,6 +22,7 @@ import { loadState, rememberWorkspace, saveState } from './state.js';
 import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
+import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural, stripThinking } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
@@ -4676,7 +4677,7 @@ function textHash(text: string): string {
 /** the changed files of a work tree with git's status letter (M, A, D, R, ?), Kurultay's own folder left out */
 async function changedWithStatus(root: string): Promise<Array<{ path: string; status: string }>> {
   try {
-    const out = execFileSync('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const out = execFileSync('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     const parts = out.split('\0').filter(Boolean);
     const files: Array<{ path: string; status: string }> = [];
     for (let i = 0; i < parts.length; i++) {

@@ -5,6 +5,7 @@
  * the agent's own question tool taken away) on the model kept for the issue; the worker after it
  * commits what is left, pushes and opens the merge request.
  */
+import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { AnswerText } from './answer.js';
 import { execFile } from 'node:child_process';
 import type { AgentEvent } from './driver.js';
@@ -43,7 +44,7 @@ const NOTE_LET_GO_MS = 2_000;
 /** files changed in a work tree (not committed yet), as git status lists them */
 export async function changedIn(root: string): Promise<string[]> {
   try {
-    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, so) => (e ? rej(e) : res(so))));
+    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, so) => (e ? rej(e) : res(so))));
     const parts = out.split('\0').filter(Boolean);
     const files: string[] = [];
     for (let i = 0; i < parts.length; i++) {

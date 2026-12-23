@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
+import { NO_INDEX_WRITES } from '../util/git-env.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
@@ -137,7 +138,7 @@ const MAX_ROWS = 6000;
 export function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((done) => {
     // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
-    execFile('git', ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', signal, windowsHide: true }, (err, stdout, stderr) => {
+    execFile('git', ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', signal, windowsHide: true }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
       done({ code, stdout: stdout ? decodeLines(stdout) : '', stderr: stderr?.length ? decodeLines(stderr) : String(err?.message ?? '') });
     });

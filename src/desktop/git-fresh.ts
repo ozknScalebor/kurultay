@@ -1,3 +1,4 @@
+import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,7 +43,7 @@ export async function git(root: string, args: string[], env: NodeJS.ProcessEnv =
 function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
     // a fast-forward checks files out: long paths on Windows as in the Jira work
-    execFile('git', [...longPaths(), ...args], { cwd: root, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+    execFile('git', [...longPaths(), ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (signal?.aborted) return reject(signal.reason ?? err);
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) + (err && (err as { killed?: boolean }).killed ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : '') });

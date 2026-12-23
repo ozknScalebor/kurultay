@@ -140,7 +140,8 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   const unborn = head.code !== 0;
   const [st, work, staged, log, remote] = await Promise.all([
     git(root, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']),
-    git(root, ['diff', '--numstat', '-z']),
+    // (git diff writes the index too, unless told not to: the panel only looks, every few seconds)
+    git(root, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--numstat', '-z']),
     git(root, ['diff', '--cached', '--numstat', '-z', ...(unborn ? ['--root'] : [])]),
     unborn ? undefined : git(root, ['log', '-n', '8', '--format=%h%x1f%s%x1f%an%x1f%aI%x1e']),
     git(root, ['remote']),
