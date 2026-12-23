@@ -225,6 +225,14 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'auto', messages: msg('short') })).model, 'small@b');
   });
 
+  it('… it finds the conversation too long: the agent hears that and shortens it, no model with a larger window takes over', async () => {
+    const { g, sb } = await setup({ a: [good('mine', { handler: () => ({ status: 400, error: 'maximum context length is 1000 tokens' }) })], b: [good('big', { ctx: 400_000 })] });
+    const { asked, onStuck } = asker(() => undefined);
+    const r = await chat(g, g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' }), { model: 'auto', messages: msg() });
+    assert.deepEqual([r.status, asked.length, sb!.log.length], [400, 0, 0]);
+    assert.match(r.text, /context_length_exceeded/);
+  });
+
   it('… Auto the same: its model is taken when the turn begins, and only the person takes the run off it', async () => {
     let fail = false;
     const { g, router } = await setup({ a: [good('mine', { handler: () => (fail ? { status: 500, error: 'x' } : undefined) })], b: [good('ok')] }, { 'mine@a': best });
@@ -451,6 +459,21 @@ describe('LLM gateway', () => {
     const took = Date.now() - t0;
     assert.deepEqual(rs.map((r) => [r.status, r.model]), [[200, 'strong@a'], [200, 'strong@a'], [200, 'strong@a']]);
     assert.ok(took < 1000, `side by side (${took} ms), not one after another`);
+  });
+
+  it('no limit of requests per server unless one is set: its own queue does the waiting', async () => {
+    for (const limit of [undefined, 2]) {
+      let open = 0;
+      const { g, router } = await setup({ a: [good('m', { handler: () => { open++; return { hangMs: 20_000 }; } })] });
+      if (limit) router.slotsFor('a').setLimit(limit);
+      const c = new AbortController();
+      const runs = Array.from({ length: 12 }, () => chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true }, c.signal).catch(() => undefined));
+      for (let i = 0; i < 100 && open < (limit ?? 12); i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
+      assert.equal(open, limit ?? 12);
+      c.abort();
+      await Promise.all(runs);
+    }
   });
 
   it('a working run that asks its model for nothing a while (it waits for its person, or a long command runs) does not count on it: Auto may take it', async () => {
