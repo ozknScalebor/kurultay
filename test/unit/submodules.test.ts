@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
-import { findSubmodules, gitReason, missingCodeNote, parseGitmodules, prepareSubmodules, readSubmoduleState, stripArchitectureNote, syncArchitectureNote } from '../../src/analyze/submodules.js';
+import { findSubmodules, gitReason, missingCodeNote, parseGitmodules, prepareSubmodules, readSubmoduleState, runGit, stripArchitectureNote, syncArchitectureNote } from '../../src/analyze/submodules.js';
 import { tmpProject } from '../helpers.js';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -116,5 +116,20 @@ describe('submodules', () => {
     assert.deepEqual(s?.missing.map((m) => m.path), ['x']);
     assert.match(s?.error ?? '', /not a git repository/i);
     assert.equal(gitReason('Cloning into x...\nfatal: unable to access x\nfatal: clone of x failed'), 'fatal: unable to access x fatal: clone of x failed');
+  });
+
+  it('a git that takes too long is ended at its time limit, a stopped one at once: each says why', async () => {
+    const root = tmpProject({});
+    const slow = ['-c', 'alias.slow=!sleep 3', 'slow'];
+    const t0 = Date.now();
+    const [late, stopped, never] = await Promise.all([
+      runGit(root, slow, { timeoutMs: 300 }),
+      runGit(root, slow, { signal: AbortSignal.timeout(300) }),
+      runGit(root, slow, { signal: AbortSignal.abort() }),
+    ]);
+    assert.ok(Date.now() - t0 < 2500, 'none was waited for');
+    assert.deepEqual([late.code, stopped.code, never.code], [-1, -1, -1]);
+    assert.match(late.out, /no answer in/);
+    assert.deepEqual([stopped.out, never.out], ['stopped', 'stopped']);
   });
 });

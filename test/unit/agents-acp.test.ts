@@ -45,6 +45,8 @@ describe('ACP client', () => {
     const r = await c.prompt(s.sessionId, 'hello');
     assert.equal(r.stopReason, 'end_turn');
     assert.equal(texts.join(''), 'Hi there');
+    // a request that is not answered ends at its time limit, not never
+    await assert.rejects(c.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: 'slow' }] }, 200), /did not answer session\/prompt/);
     await c.close();
     assert.equal(c.alive, false);
   });
