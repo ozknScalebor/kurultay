@@ -2419,13 +2419,29 @@ function sessionScreen(id, projectArg, opts = {}) {
       h('span', { class: `st ${ST(f) === '?' ? 'Q' : ST(f)}` }, ST(f)),
       h('button', { class: 'p', type: 'button', title: `${f.path} – show its changes`, onclick: (e) => { e.preventDefault(); void act(null, () => gitAllDiff(f.path)); } }, f.path),
       f.binary ? h('span', { class: 'dim' }, 'bin') : f.added !== undefined ? h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)) : f.untracked ? h('span', { class: 'dim' }, 'new') : null);
+    // what is typed is kept in G.creds: the card is drawn again under the person's hands (a look at the repository that
+    // was on its way when the server asked) – an emptied password went out as none, and the server only asked again
     const credBox = G.creds ? (() => {
-      const user = G.creds.kind === 'ssh' ? null : h('input', { class: 'inp', type: 'text', value: G.creds.user ?? '', 'aria-label': 'Git user name', placeholder: 'user name', autocomplete: 'off' });
-      const pass = h('input', { class: 'inp', type: 'password', 'aria-label': G.creds.kind === 'ssh' ? 'SSH key passphrase' : 'Git password or token', placeholder: G.creds.kind === 'ssh' ? 'passphrase of your SSH key' : 'password or access token', autocomplete: 'off' });
-      const go = (e) => gitAct(e.currentTarget, G.creds.op, { user: user?.value.trim() ?? '', pass: pass.value });
-      pass.addEventListener('keydown', (e) => e.key === 'Enter' && go(e));
+      const c = G.creds;
+      const off = c.sending ? true : undefined;
+      const user = G.creds.kind === 'ssh' ? null : h('input', { class: 'inp', type: 'text', value: G.creds.user ?? '', 'aria-label': 'Git user name', placeholder: 'user name', autocomplete: 'off', disabled: off });
+      const pass = h('input', { class: 'inp', type: 'password', 'aria-label': G.creds.kind === 'ssh' ? 'SSH key passphrase' : 'Git password or token', placeholder: G.creds.kind === 'ssh' ? 'passphrase of your SSH key' : 'password or access token', autocomplete: 'off', disabled: off });
+      pass.value = c.pass ?? '';
+      user?.addEventListener('input', () => (c.user = user.value));
+      pass.addEventListener('input', () => (c.pass = pass.value));
+      // while it is sent the box is off, also when drawn again: what is typed then would go with the server's answer
+      const go = async () => {
+        c.sending = true;
+        renderAside();
+        await gitAct(null, c.op, { user: user ? (c.user ?? '').trim() : '', pass: c.pass ?? '' });
+        // (no answer came – the request itself failed: the same box again, to send once more)
+        if (G.creds !== c) return;
+        c.sending = false;
+        renderAside();
+      };
+      pass.addEventListener('keydown', (e) => e.key === 'Enter' && void go());
       return h('div', { class: 'gcreds', role: 'group', 'aria-label': 'Git credentials' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${G.creds.host || 'The server'} asks for ${G.creds.kind === 'ssh' ? 'the passphrase of your SSH key' : 'a user name and password or token'} – kept in memory only.`), user, pass,
-        h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.creds = null; G.error = ''; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', onclick: go }, G.creds.op === 'git.push' ? 'Push' : 'Pull')));
+        h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.creds = null; G.error = ''; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', disabled: off, onclick: () => void go() }, G.creds.op === 'git.push' ? 'Push' : 'Pull')));
     })() : null;
     const msg = h('textarea', { class: 'inp', 'aria-label': 'Commit text', placeholder: 'fix: what changed', disabled: busy ? true : undefined });
     msg.value = G.message;
