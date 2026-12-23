@@ -3118,6 +3118,30 @@ const REVIEW_GROUPS = [
 ];
 const REVIEW_SCOPES = [['all', 'All'], ['forme', 'For me to review'], ['mine', 'Mine']];
 const SEVERITIES = [['blocker', 'Blocker'], ['major', 'Major'], ['minor', 'Minor'], ['nit', 'Nit']];
+
+/** A finding as Markdown: where it stands, how grave it is, what the reviewer says and the fix. */
+function findingText(f) {
+  const sev = SEVERITIES.find(([v]) => v === f.severity)?.[1] ?? f.severity;
+  const parts = [`## ${f.path}:${f.line} – ${sev}${f.state === 'applied' ? ' (applied)' : ''}`, f.body.trim()];
+  if (f.suggestion) {
+    // a fence longer than any in the code, so the code cannot close it
+    const fence = '`'.repeat(Math.max(3, ...(f.suggestion.match(/`+/g) ?? []).map((x) => x.length + 1)));
+    parts.push('Suggested:', `${fence}${langOfPath(f.path) ?? ''}\n${f.suggestion}\n${fence}`);
+  } else if (f.suggestion === '') parts.push('Suggested: the line is taken out.');
+  return parts.join('\n\n');
+}
+
+/** A whole review as Markdown: what was reviewed, the summary, every finding. */
+const reviewText = (what, summary, findings) => `${[`# Review: ${what}`, summary?.trim(), ...findings.map(findingText)].filter(Boolean).join('\n\n')}\n`;
+
+/** Copy on one finding or comment (text: read when it is pressed). */
+const copyFindingBtn = (where, text) => h('button', { class: 'iconbtn', title: 'Copy this finding', 'aria-label': `Copy the finding on ${where}`, onclick: (e) => act(e.currentTarget, async () => { await api.copy(text()); toast('The finding is on the clipboard.'); }) }, icon('copy'));
+
+/** Copy of a whole review: none while it has nothing to copy. */
+const copyReviewBtn = (review, text) => (review.findings.length || review.summary
+  ? h('button', { class: 'btn small', title: 'The summary and every finding, as Markdown', onclick: (e) => act(e.currentTarget, async () => { await api.copy(text()); toast('The review is on the clipboard.'); }) }, icon('copy'), 'Copy review')
+  : null);
+
 const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'done' : 'waiting');
 
 /** The filter of the Review panel: kept for the next time the app opens. */
@@ -3398,6 +3422,7 @@ function reviewScreen(id) {
         h('span', { class: 'grow' }),
         f.state === 'published' ? h('span', { class: 'pill s-done' }, h('i'), f.general ? 'Sent as a general comment' : 'Published') : sev,
         canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => { editing = f.id; render(); } }, 'Edit') : null,
+        copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f)),
         canEdit ? h('button', { class: 'iconbtn', title: 'Take this comment out', 'aria-label': `Remove the comment on ${f.path}:${f.line}`, onclick: (e) => run(e.currentTarget, () => call('reviews.edit', { id, finding: f.id, remove: true })) }, icon('trash')) : null),
       f.code?.length ? codeLines(f.code, f.path, f.line) : null,
       editingThis
@@ -3408,6 +3433,8 @@ function reviewScreen(id) {
         : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
+
+  const mrReviewText = (review, summary = review.summary) => reviewText(`${data.mr.project}!${data.mr.iid} – ${data.mr.title}`, summary, review.findings);
 
   function draft(review) {
     const open = review.findings.filter((f) => f.state !== 'published');
@@ -3420,6 +3447,8 @@ function reviewScreen(id) {
     const head = data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
     return h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' },
       h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
+        // the summary as it stands in its box: what was just typed there is not saved yet
+        copyReviewBtn(review, () => mrReviewText(review, summary.value)),
         !data.running && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
         !data.running && waiting ? h('button', { class: 'btn small green', title: 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
@@ -3464,6 +3493,7 @@ function reviewScreen(id) {
           d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null,
           waiting.has(d.id) ? h('span', { class: 'chip', 'data-waiting': '', title: 'not answered by Kurultay yet' }, 'Not answered') : null,
           inWork.has(d.id) ? h('span', { class: 'chip', 'data-in-work': '', title: `with ${data.jira.key}'s work – answered when it is handed on` }, 'With the work') : null,
+          d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body).trim()}`) : null,
           (waiting.has(d.id) || inWork.has(d.id)) && d.url ? h('button', { class: 'btn small', title: `Open this comment in ${gitName()}`, onclick: () => api.openExternal(d.url) }, `Open in ${gitName()}`) : null),
         // the lines of the change the comment stands on, as on the merge request's page: the commented line last
         d.code?.length ? hunkLines(d.code, d.path) : null,
@@ -3483,7 +3513,7 @@ function reviewScreen(id) {
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
       showDraft ? draft(r) : null,
-      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r)) : null,
+      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
       part('conversation', JSON.stringify([data.discussions, data.jira]), conversation),
       !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
   }
@@ -3645,7 +3675,7 @@ function localReviewScreen(root) {
     else if (f.suggestion !== undefined) btns.push(h('button', { class: 'btn small green', disabled: busy, title: 'Put this fix in the file', onclick: (e) => run(e.currentTarget, async () => { await call('local.apply', { root, finding: f.id }); toast(`Applied in ${f.path}.`); }) }, 'Apply'));
     else btns.push(h('button', { class: 'btn small', disabled: busy, title: 'Give this finding to the agent of a session of the project', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.toAgent', { root, finding: f.id }); toast('The agent has the finding.'); void r; }) }, 'Fix with the agent'));
     return h('article', { class: `rvf lrf sev-${f.severity}`, 'data-finding': f.id, 'data-state': f.state },
-      h('div', { class: 'rvfhead' }, h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns),
+      h('div', { class: 'rvfhead' }, h('span', { class: `chip sev sev-${f.severity}` }, sev), h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`), f.line !== f.reviewedLine ? h('small', { title: 'a fix above it moved the line' }, ` (line ${f.reviewedLine} at the review)`) : null, h('span', { class: 'grow' }), ...btns, copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f))),
       markdownEl(f.body, 'md rvbody'),
       f.suggestion !== undefined ? h('div', { class: 'rvsug' }, h('small', {}, 'Fix'), codeBlock(f.suggestion || '(the line is taken out)', langOfPath(f.path))) : null);
   }
@@ -3684,6 +3714,7 @@ function localReviewScreen(root) {
     const what = rv.scope.kind === 'uncommitted' ? 'what is not committed' : `${rv.branch || 'this branch'} against ${rv.scope.target}`;
     return setInPlace(part('results', '', () => h('section', { class: 'rvsection', 'aria-label': 'Local review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
+        copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings)),
         !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
