@@ -102,6 +102,19 @@ describe('folder snapshot', () => {
     assert.equal(await snap.take(), tree(root, `${store}-plain2`));
   });
 
+  it('a first record with files larger than git takes at once: the reading waits for git, and every byte is in the record', async () => {
+    const big = Buffer.alloc(3 * 1024 * 1024, 'a line of a big file\n');
+    const root = tmpProject(Object.fromEntries(Array.from({ length: 220 }, (_, i) => [`src/f${i}.txt`, `file ${i}\n`])), { prefix: 'k-snap-big-' });
+    // in the middle of the others: what comes after it must not run into it
+    writeFileSync(join(root, 'src', 'f100-big.txt'), big);
+    const store = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const snap = new FolderSnapshot(root, store);
+    const rec = await snap.take();
+    assert.equal(loose(store) < 20, true, 'the contents went in as one pack, not a file each');
+    assert.ok((await snap.raw(rec, 'src/f100-big.txt'))?.equals(big), 'the big file, byte for byte');
+    for (const n of [0, 99, 101, 219]) assert.equal(String(await snap.raw(rec, `src/f${n}.txt`)), `file ${n}\n`);
+  });
+
   it('finds added, changed and deleted files; .gitignore applies; the project\'s own git is not touched', async () => {
     const root = tmpProject({ 'a.txt': 'one\n', 'b.txt': 'bee\n', '.gitignore': 'build/\n', 'build/out.o': 'x' }, { git: true });
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.'], { cwd: root });

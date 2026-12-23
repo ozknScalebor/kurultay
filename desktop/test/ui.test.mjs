@@ -4788,3 +4788,96 @@ test('a diff with lines longer than its window scrolls sideways to their end: th
     await second.close();
   }
 });
+
+test('a long conversation keeps its place: read further up while the agent works, scrolled through, and at its end when its room changes', async () => {
+  const own = tmp('k-ui-long-home-');
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    // the core's answers for one session, made here: 30 turns of very different heights, the last one at work
+    await second.evaluate(({ ipcMain, BrowserWindow }) => {
+      const at = new Date(Date.now() - 60_000).toISOString();
+      const text = (n) => Array.from({ length: n }, (_, i) => `Paragraph ${i} of an answer, with \`code\` and enough words to wrap over more than one line of the conversation on this screen, however wide it is.`).join('\n\n');
+      const log = (n, st) => ({ kind: 'task', startedAt: at, stages: [{ id: 'work', name: 'Work', st, summary: `${n} steps`, time: '3s', lines: Array.from({ length: n }, (_, i) => ({ t: '10:00:00', k: 'edit', what: `edit src/f${i}.js`, logs: ['+const a = 1;', '+const b = 2;', '+const c = 3;'] })) }] });
+      const turn = (id, more) => ({ id, text: `Message ${id}`, at, mode: 'task', ...more });
+      const s = { id: 'long', title: 'Long one', name: 'p', project: '/p', running: true, turns: [
+        ...Array.from({ length: 30 }, (_, i) => turn(`t${i}`, { log: log(1 + (i % 5), 'done'), answer: text(1 + ((i * 7) % 23)), result: { status: 'answered', applied: false, files: [] } })),
+        turn('live', { log: log(1, 'running') }),
+      ] };
+      let rev = 1;
+      const live = () => {
+        const { turns, ...head } = s;
+        const { log: l, ...t } = turns.at(-1);
+        const steps = l.stages[0].lines.map((x, i) => [i, x]);
+        return { ...head, count: turns.length, turn: t, log: { kind: l.kind, startedAt: l.startedAt, uid: 'live', rev, steps, stages: l.stages.map(({ lines, ...st }) => ({ ...st, ids: lines.map((_, i) => i) })) } };
+      };
+      const mine = { 'sessions.get': () => s, 'sessions.live': live, 'sessions.stream': () => ({ turn: 'live', text: s.streaming ?? '' }) };
+      const core = ipcMain._invokeHandlers.get('call');
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', (e, method, params) => (params?.id === 'long' && mine[method] ? { ok: true, value: mine[method]() } : core(e, method, params)));
+      const send = (c) => BrowserWindow.getAllWindows()[0].webContents.send('change', { id: 'long', ...c });
+      globalThis.__long = {
+        step: (n) => {
+          s.turns.at(-1).log = log(n, 'running');
+          s.streaming = text(n);
+          rev++;
+          send({ topic: 'session', live: true });
+          send({ topic: 'stream' });
+        },
+        whole: () => send({ topic: 'session' }),
+      };
+    });
+    await w.evaluate(() => (location.hash = '#/s/long'));
+    await w.locator('.turn[data-turn="live"]').waitFor({ state: 'attached' });
+    const at = () => w.evaluate(() => {
+      const e = document.querySelector('.turns');
+      return { top: Math.round(e.scrollTop), height: e.scrollHeight, end: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight) };
+    });
+    /** the agent goes on: `from`…`to` steps, its answer longer with each; every one is on the screen before the next */
+    const work = async (from, to) => {
+      for (let n = from; n <= to; n++) {
+        await second.evaluate((_, x) => globalThis.__long.step(x), n);
+        await w.waitForFunction((x) => {
+          const t = document.querySelector('.turn[data-turn="live"]');
+          return t.querySelector('.sth .sum').textContent === `${x} steps` && t.querySelectorAll('[data-streaming] p').length === x;
+        }, n);
+      }
+    };
+    const settled = () => w.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => r()))));
+    // at its end it follows what comes – also when its room got smaller between two steps
+    await w.waitForFunction(() => { const e = document.querySelector('.turns'); return e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 2; });
+    await work(2, 6);
+    assert.ok((await at()).end < 2, 'it follows its end');
+    await w.setViewportSize({ width: 1280, height: 640 });
+    await settled();
+    assert.ok((await at()).end < 2, 'at its end in a smaller window too');
+    await work(7, 10);
+    assert.ok((await at()).end < 2, 'and it goes on following');
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await settled();
+    // scrolled through: the bar moves by what was scrolled, and what is above is as long as the bar said
+    const from = await at();
+    for (let i = 1; i <= 40; i++) {
+      await w.evaluate(() => { document.querySelector('.turns').scrollTop -= 400; });
+      await settled();
+      const now = await at();
+      assert.equal(now.height, from.height, `the length of the conversation stays (step ${i})`);
+      assert.equal(now.top, from.top - i * 400, `the place is where it was scrolled to (step ${i})`);
+    }
+    // read there while the agent works: nothing moves, whatever is drawn at the end
+    const read = await at();
+    await work(11, 20);
+    for (let i = 0; i < 5; i++) {
+      await second.evaluate(() => globalThis.__long.whole());
+      await w.waitForTimeout(60);
+    }
+    await w.setViewportSize({ width: 1280, height: 860 });
+    await settled();
+    const later = await at();
+    assert.ok(later.height > read.height, 'the agent went on');
+    assert.equal(later.top, read.top, 'the place that is read stays');
+  } finally {
+    await second.close();
+  }
+});
