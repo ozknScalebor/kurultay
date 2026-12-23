@@ -121,6 +121,17 @@ nav.side { position: relative; width: 300px; flex: none; height: 100vh; backgrou
 .side .whead { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; font-weight: 600; color: var(--text2); }
 .side .whead .ring { width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid; flex: none; }
 .side .whead .wcount { color: var(--dim); font-weight: 400; }
+/* the line over a group: a click folds it; its chevron points down while it is open */
+.side .foldhead { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; cursor: pointer; border-radius: var(--r); }
+.side .foldhead:disabled { cursor: default; }
+.side .foldhead:hover:not(:disabled) { color: var(--text); background: var(--hover); }
+.side .foldmark { display: inline-flex; color: var(--dim); transition: transform 0.12s; }
+.side [aria-expanded="true"] > .foldmark { transform: rotate(90deg); }
+.side .foldhead.day { display: flex; align-items: center; width: calc(100% - 16px); margin: 6px 8px 0; padding: 6px 10px; }
+/* in work: by kind, each under a quieter line of its own */
+.side .wkind + .wkind { margin-top: 6px; }
+.side .wkhead { display: flex; align-items: center; gap: 7px; padding: 4px 10px 3px; font-size: 12px; color: var(--muted); }
+.side .wkhead svg { width: 14px; height: 14px; flex: none; }
 .side .wk { position: relative; display: flex; align-items: center; border-radius: 10px; }
 .side .wk > a { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; color: var(--text); text-decoration: none; }
 .side .wk:hover, .side .wk.on { background: var(--sel); }
@@ -167,6 +178,11 @@ nav.side { position: relative; width: 300px; flex: none; height: 100vh; backgrou
 .side .sess:not(.wk) { display: flex; align-items: center; margin: 1px 8px; border-radius: 10px; }
 .side .sess:not(.wk) a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 32px; color: var(--text2); white-space: nowrap; overflow: hidden; text-decoration: none; }
 .side .sess:not(.wk) a span { overflow: hidden; text-overflow: ellipsis; }
+.side .proj .pfold { visibility: visible; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r); background: transparent; cursor: pointer; }
+.side .proj .pfold:hover { background: var(--hover); }
+.side .smore { all: unset; box-sizing: border-box; cursor: pointer; margin: 1px 8px; padding: 4px 10px 4px 32px; border-radius: 10px; font-size: 12px; color: var(--muted); }
+.side .smore:hover { color: var(--text); text-decoration: underline; }
+.side .smore:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .side .sess:not(.wk):hover, .side .sess:not(.wk).on { background: var(--sel); }
 .side .sess:not(.wk):hover a, .side .sess:not(.wk).on a { color: var(--text); text-decoration: none; }
 .side .sess:not(.wk) .del, .side .proj .del { visibility: hidden; }
@@ -997,6 +1013,8 @@ aside.details .gitp .gacts > * { min-width: 0; width: 100%; justify-content: cen
 .iacts { display: flex; flex-direction: column; gap: 8px; }
 .iacts .iarow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .iacts .iarow > .btn, .iacts .iarow > select { flex: 1 1 auto; justify-content: center; min-width: 0; }
+/* a Jira issue's model has a row of its own: as wide as the rows around it (a review's stays as wide as a name needs) */
+.iacts[data-issue-part="actions"] .iarow > select.modelpick { max-width: none; }
 .iacts .iwhere { display: flex; flex-direction: column; gap: 6px; }
 /* a long path: its end is what tells it apart – cut at its start */
 .iacts .iwpath { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }

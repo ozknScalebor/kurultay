@@ -13,7 +13,7 @@ import { hostName, mrApi, requestName, serverOf } from '../integrations/git-host
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
 import type { MrDiscussion } from '../integrations/gitlab-mr.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
@@ -808,6 +808,8 @@ export class DesktopService extends EventEmitter {
         return this.jiraList(p.refresh === true);
       case 'jira.run':
         return this.jiraRun(s('key') || undefined, this.agentArg(s('agent')), this.handOver(s('key'), p));
+      case 'jira.setModel':
+        return this.setIssueModel(named(s('key'), 'issue'), s('model').trim());
       case 'jira.place':
         return this.jiraPlace(s('key'));
       case 'jira.repos':
@@ -876,6 +878,9 @@ export class DesktopService extends EventEmitter {
         return this.queueEdit((q) => void (q.history = []));
       case 'jira.clean':
         return this.jiraClean(s('key'));
+      // the reviews that run now, of both kinds – the list of all work reads it often, so no server and no git is asked
+      case 'reviews.now':
+        return { merge: this.reviews.now(), local: this.local.now() };
       case 'reviews.list': {
         const before = this.reviews.lastRead()?.ok;
         const l = await this.reviews.list(p.refresh === true);
@@ -1338,7 +1343,7 @@ export class DesktopService extends EventEmitter {
       sessions: all
         .filter((x) => x.project === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}) })),
+        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) && x.status !== 'waiting' ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}) })),
     }));
   }
 
@@ -1599,6 +1604,8 @@ export class DesktopService extends EventEmitter {
   /** The model of a session: a model name, or '' for the best model (used from the next turn on). */
   private setModel(id: string, model: string) {
     const s = this.get(id);
+    // the conversation of a Jira issue: the issue's model from now on (its panel shows it, Auto goes on with it)
+    if (s.jira && (s.model ?? '') !== model) saveModel(s.jira.key, model || AUTO_MODEL);
     if (model) s.model = model;
     else delete s.model;
     this.save(s);
@@ -1710,7 +1717,7 @@ export class DesktopService extends EventEmitter {
     if (!this.jira) return undefined;
     // worked on with the person (manual): the conversation takes its model as any session – none is kept
     if (this.jira.key && readChoice(this.jira.key)?.mode === 'manual') return undefined;
-    return this.jira.model ?? this.bestModel();
+    return this.jira.model ?? this.issueModel(this.jira.key) ?? this.bestModel();
   }
 
   /**
@@ -3537,7 +3544,8 @@ export class DesktopService extends EventEmitter {
     const agent = this.runnable(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
     const host = await this.agentHost();
     const router = this.agentRouter();
-    const pick = jiraModel(router, this.jiraModelChoice(), host.held());
+    const chosen = this.issueModel(run.key);
+    const pick = jiraModel(router, chosen, host.held());
     // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
     if (!router.size) throw new ModelsDownError('no model could be reached');
     if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
@@ -3553,6 +3561,12 @@ export class DesktopService extends EventEmitter {
     // a Jira issue goes through every step: the skills tagged for one are given in full
     const guidance = this.guidance(root, stateDir, agent, { steps: WORK_STEPS });
     cur.skills(guidance.skills);
+    // the model chosen cannot do it (not answering, no native tool calls, a small window): said, not passed over
+    if (chosen && chosen !== pick.model && chosen !== pick.key) {
+      const what = `${chosen} (the model chosen) cannot be used now – it does not answer or cannot work with an agent; ${pick.model} works on it`;
+      run.log?.step('warn', what, [], { stage: 'agent' });
+      cur.log.step('warn', what, [], { stage: 'agent' });
+    }
     const runStart = cur.before;
     this.changed('issue', run.key);
     const moved = new Set<string>();
@@ -3724,6 +3738,14 @@ export class DesktopService extends EventEmitter {
     const key = run.key!;
     const { s: sess, first } = this.issueSession(run, root);
     run.log?.step('agent', first ? 'you work on it with the agent in the conversation – Create merge request hands it on' : 'the conversation goes on – Create merge request hands it on', [], { stage: 'agent' });
+    // the conversation works on the issue's model (chosen beside Run, else the one of the settings); one that has its
+    // own keeps it (chosen in it, it is the issue's too)
+    const model = sess.model ? undefined : this.issueModel(key);
+    if (model && this.isModel(model)) {
+      sess.model = short(model);
+      this.save(sess);
+      this.changed('session', sess.id);
+    }
     // Run with another agent (Run's menu): the conversation goes on with it
     if (!first && run.agent && isAgentId(run.agent) && sess.agent?.id !== run.agent && !this.running.has(sess.id)) this.setAgent(sess.id, run.agent);
     // the issue first (with its notes); later only what is new (a follow-up, a changed description) – and when
@@ -3787,6 +3809,35 @@ export class DesktopService extends EventEmitter {
       };
       this.changed('issue', key);
     });
+  }
+
+  /** the model an issue's work is to run on: chosen for it beside Run, else the one of the settings; none: Auto */
+  private issueModel(key: string | undefined): string | undefined {
+    return modelFor(key ? readModel(key) : undefined, this.jiraModelChoice());
+  }
+
+  /**
+   * The model of an issue, chosen beside its Run: '' – the one of the settings; AUTO_MODEL – Auto, whatever they say;
+   * else a model by its name. Kept for the issue: every later run (Auto, Manual, the queue) works on it.
+   */
+  private setIssueModel(key: string, model: string) {
+    if (model && model !== AUTO_MODEL && !this.isModel(model)) throw new Error(`no such model: ${model} – the models are in Settings › Models`);
+    saveModel(key, model || undefined);
+    // its conversation, when it has one, goes on with it (none: Run takes the one of the settings)
+    const s = this.issueSessionOf(key);
+    if (s) {
+      if (model && model !== AUTO_MODEL) s.model = short(model);
+      else delete s.model;
+      this.save(s);
+      this.changed('session', s.id);
+    }
+    this.changed('issue', key);
+    return { model };
+  }
+
+  /** a model of the configuration, by its name or key (name@endpoint) */
+  private isModel(model: string): boolean {
+    return this.userConfig().endpoints.some((e) => !e.disabled && !e.rolesOnly && (e.models ?? []).some((m) => m === model || `${m}@${e.name}` === model));
   }
 
   /** the model chosen for the Jira work (Settings › Agent › Jira model); none: the best one an agent can use */
@@ -4385,6 +4436,9 @@ export class DesktopService extends EventEmitter {
     const lacks = missingSettings(issue, mention);
     return {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
+      // the model chosen for it ('': none), and the one of the settings, which it runs on then
+      model: readModel(key) ?? '',
+      settingsModel: this.jiraModelChoice() ?? '',
       row: this.row(issue, st, mention, cfg),
       log,
       todos: live?.todos ?? saved?.todos ?? [],

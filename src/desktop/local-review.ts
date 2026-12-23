@@ -250,6 +250,11 @@ export class LocalReviews {
     return this.running.has(resolve(root));
   }
 
+  /** The local reviews that run now, for the list of all work: known here, git is not asked. */
+  now(): Array<{ root: string; name: string; scope: LocalScope; branch: string; startedAt: string }> {
+    return [...this.running.values()].map(({ state: s }) => ({ root: s.root, name: basename(s.root), scope: s.scope, branch: s.branch, startedAt: s.startedAt }));
+  }
+
   /** The projects open in the app, each with its branch and how many files git lists as changed. */
   async list(): Promise<LocalProject[]> {
     const roots = [...new Set(this.deps.projects().map((p) => resolve(p)))];

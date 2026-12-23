@@ -46,6 +46,8 @@ import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, tar
 
 /** What a run gets from the Jira worker. */
 export interface IssueRunContext {
+  /** the issue worked on */
+  key: string;
   signal: AbortSignal;
   /** changes of the issue while the run is going */
   inbox: Inbox;
@@ -148,6 +150,15 @@ export type IssueSource = { kind: 'git'; repo: string; target: string } | { kind
 /** How the person had it done: by itself to the merge request (auto), or with them in a conversation (manual). */
 export type IssueMode = 'auto' | 'manual';
 
+/** an issue's model chosen as Auto: also when the settings name one for the Jira work */
+export const AUTO_MODEL = 'auto';
+
+/** the model an issue's work is to run on: the one chosen for it, else the one of the settings; undefined: Auto */
+export function modelFor(chosen: string | undefined, setting: string | undefined): string | undefined {
+  if (chosen === AUTO_MODEL) return undefined;
+  return chosen || setting || undefined;
+}
+
 export interface IssueChoice {
   source: IssueSource;
   mode: IssueMode;
@@ -192,6 +203,26 @@ export function saveChoice(key: string, choice: IssueChoice | undefined, home = 
   st.choices = { ...(st.choices ?? {}) };
   if (choice) st.choices[key] = choice;
   else delete st.choices[key];
+  mkdirSync(home, { recursive: true });
+  writeFileAtomic(f, JSON.stringify(st, null, 2));
+}
+
+/** the model chosen for an issue – also before it was ever run (no place chosen yet); none: the one of the settings */
+export function readModel(key: string, home = kurultayHome()): string | undefined {
+  try {
+    const f = join(home, 'jira-state.json');
+    return existsSync(f) ? (JSON.parse(readFileSync(f, 'utf8')) as StateFile).models?.[key] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveModel(key: string, model: string | undefined, home = kurultayHome()): void {
+  const f = join(home, 'jira-state.json');
+  const st = readStateFile(f);
+  st.models = { ...(st.models ?? {}) };
+  if (model) st.models[key] = model;
+  else delete st.models[key];
   mkdirSync(home, { recursive: true });
   writeFileAtomic(f, JSON.stringify(st, null, 2));
 }
@@ -346,6 +377,8 @@ interface StateFile {
   issues: Record<string, IssueState>;
   /** how each issue was handed over (Run): where its work is done, and how */
   choices?: Record<string, IssueChoice>;
+  /** the model chosen for an issue: a name, or AUTO_MODEL; none: the one of the settings (agents.jiraModel) */
+  models?: Record<string, string>;
 }
 
 export interface JiraPassResult {
@@ -1216,6 +1249,7 @@ ${mine[0].excerpt.slice(-1500)}
     const ctx: IssueRunContext = {
       signal: ctl.signal,
       inbox,
+      key: issue.key,
       onCheckpoint: (snap) => {
         try {
           mkdirSync(dirname(progressFile), { recursive: true });
