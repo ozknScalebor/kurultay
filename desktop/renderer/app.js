@@ -567,7 +567,7 @@ function projectTree(r, p, opts = {}) {
       opts.link ? h('a', { class: 'pl', href: `#/projects/${encodeURIComponent(p.path)}` }, icon('folder'), h('span', { class: 'nm' }, p.name)) : [icon('folder'), h('span', { class: 'nm' }, p.name)],
       h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
       h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash')),
-      p.sessions.length ? h('button', { class: 'iconbtn pfold', type: 'button', title: shut ? `Show the sessions (${p.sessions.length})` : 'Hide the sessions', 'aria-label': `Sessions of ${p.name}`, 'aria-expanded': String(!shut), onclick: () => { SHUT.toggle(key); renderSide(); } }, icon('fold')) : null),
+      p.sessions.length ? h('button', { class: 'pfold', type: 'button', title: shut ? `Show the sessions (${p.sessions.length})` : 'Hide the sessions', 'aria-label': `Sessions of ${p.name}`, 'aria-expanded': String(!shut), onclick: () => { SHUT.toggle(key); renderSide(); } }, h('span', { class: 'foldmark', 'aria-hidden': 'true' }, icon('right'))) : null),
     shown.map((x) => h('div', { class: `sess${chosen(x) ? ' on' : ''}` },
       h('a', { href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title)),
       h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x) }, icon('trash')))),

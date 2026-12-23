@@ -3490,7 +3490,7 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
     await w.evaluate(() => window.kurultay.call('reviews.start', { id: '7!4' }));
     await w.evaluate((p) => window.kurultay.call('local.start', { root: p }), lp);
     // and a session that waits for an answer
-    await newSessionIn(project);
+    await newSessionIn(lp);
     await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js. ASK THE USER first.');
     await w.getByRole('button', { name: 'Send' }).click();
     await w.getByRole('group', { name: 'The agent asks' }).waitFor({ timeout: 60_000 });
@@ -3565,6 +3565,7 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
     endReview();
     endLocal();
     localHeld = Promise.resolve();
+    await w.evaluate(() => window.kurultay.call('jira.queue.remove', { key: 'ABC-9' })).catch(() => undefined);
     await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
     await w.evaluate(() => window.kurultay.call('reviews.discard', { id: '7!4' })).catch(() => undefined);
   }
