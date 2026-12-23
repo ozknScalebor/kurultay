@@ -664,7 +664,7 @@ function commandDir(input: unknown, root: string): string {
 }
 
 /** "45 s", "10 min" */
-function spanText(ms: number): string {
+export function spanText(ms: number): string {
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
-import { desktopAgentKit, say, type DesktopAgentKit } from '../desktop-agent.js';
+import { desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 
 /**
  * The turn names the model it works on; a request that goes to another one is said in the turn, with why: the model's
@@ -41,15 +41,19 @@ describe('a request on another model than the turn\'s: said, with why', () => {
     assert.equal((await kit.session(svc, other)).turns[0].model, 'small');
   });
 
-  it('the chosen model fails: the next one takes the request – said with what the first said', async () => {
+  it('the chosen model fails: the person is asked, with why; the one they pick takes the request – said too', async () => {
     kit.script = ({ req }) => (req.model === 'small' ? { status: 503, error: 'small is overloaded' } : say('OK from wide'));
     const root = kit.project({ 'x.txt': 'x\n' });
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Say OK.', model: 'small' })) as { id: string };
+    const stuck = async () => (await svc.call('sessions.get', { id }) as { stuck?: { text: string; others: Array<{ key: string }> } }).stuck;
+    const q = await until(stuck, 30_000, 'the question');
+    assert.match(q.text, /^small does not answer: Busy \(HTTP 503\) – the provider is overloaded right now$/);
+    await svc.call('models.answer', { run: id, model: q.others[0].key });
     await kit.ended(svc, id);
     const what = await steps(id, 0);
     const moved = what.filter((x) => /^works on wide – not on small:/.test(x));
     assert.equal(moved.length, 1, what.join(' | '));
-    assert.match(moved[0], /small is overloaded/);
+    assert.match(moved[0], /it did not answer, and you chose to go on with another model$/);
     assert.ok(what.includes('works on small (your choice)'), what.join(' | '));
   });
 });

@@ -114,12 +114,9 @@ describe('desktop service: models that stop answering', () => {
   });
 
   it('a model that stops answering during the work turns red without a test, and green again when it answers', async () => {
-    const svc = service({ quickAnswerMs: 2000 });
-    const saved = (await save(svc, ['good'])) as { view: { configPath: string } };
-    // a short wait for the first token, so the test does not wait the minutes of the default
-    const raw = JSON.parse(readFileSync(saved.view.configPath, 'utf8'));
-    raw.llm = { ...(raw.llm ?? {}), firstTokenTimeoutMs: 300, prefillMsPerToken: 0 };
-    writeFileSync(saved.view.configPath, JSON.stringify(raw));
+    // a short wait for an answer, so the test does not wait the minutes of the default
+    const svc = service({ quickAnswerMs: 2000, modelSlowMs: 300, modelRetryMs: 200 });
+    await save(svc, ['good']);
     const quick = (await svc.call('test.models', { kind: 'quick' })) as { rows: Row[] };
     assert.equal(quick.rows[0].reachable, true);
     assert.equal(((await svc.call('status.get')) as Status).models[0].ok, true);

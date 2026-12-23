@@ -85,6 +85,8 @@ export interface LocalReviewState {
   use?: AgentId;
   /** the model chosen for this review (a model name); none: the best one */
   useModel?: string;
+  /** the model the person went on with when the first did not answer: the next review of it starts with it */
+  movedTo?: string;
   /** the agent that reviewed (its name and version) */
   agent?: string;
   steps?: number;
@@ -477,6 +479,10 @@ export class LocalReviews {
       label: `local-review:${st.root}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
+      onModel: (m) => {
+        st.useModel = st.movedTo = m;
+        this.save(st);
+      },
       language: this.language(),
       onComment,
       onVerdict: (id, v) => {

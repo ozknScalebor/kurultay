@@ -410,6 +410,10 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .diff .dl.hunk { color: var(--blue); } .diff .dl.file { color: var(--muted); } .dl .dm { user-select: none; }
 .diff .dl.add .dm { color: var(--green); } .diff .dl.del .dm { color: var(--red); }
 .worklog .ln.code { color: var(--text2); } .worklog .ln.code .dm { color: var(--muted); } .worklog .ln.add.code .dm { color: var(--green); } .worklog .ln.del.code .dm { color: var(--red); }
+/* the question about a model that does not answer: what it does not need now is away */
+.stuck > [hidden] { display: none; }
+.result.stuck .txt { flex-basis: 100%; overflow-wrap: anywhere; }
+.stuck select { width: auto; min-width: 150px; }
 .result { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--rc); border: 1px solid; font-size: 13px; }
 .result span.txt { flex: 1; min-width: 220px; line-height: 1.5; }
 .result.ok { background: var(--green-bg); border-color: var(--green-line); }

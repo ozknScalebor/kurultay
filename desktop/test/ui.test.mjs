@@ -4881,3 +4881,80 @@ test('a long conversation keeps its place: read further up while the agent works
     await second.close();
   }
 });
+
+test('a model that does not answer: the question in the conversation and in a review – its countdown, tried again in its place, another model picked and kept', async () => {
+  const own = tmp('k-ui-stuck-home-');
+  const root = write(tmp('k-ui-stuck-'), { 'a.js': 'export const a = 1;\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  write(root, { 'a.js': 'export const a = 2;\n' });
+  /** what the first model does with the work's requests */
+  let first = { status: 500, error: 'the server is down' };
+  const does = (id, r) => {
+    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+    return id === 'one' ? first : { content: `Answered by ${id}.` };
+  };
+  const server = await startMockServer(['one', 'two', 'three'].map((id) => ({ id, quality: 'good', tools: true, ctx: 65_536, handler: (r) => does(id, r) })));
+  writeFileSync(join(own, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one', 'two', 'three'] }] }));
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const core = async (method, params) => {
+      const r = await w.evaluate(([m, p]) => window.kurultay.call(m, p), [method, params]);
+      assert.ok(r.ok, `${method}: ${r.error}`);
+      return r.value;
+    };
+    await core('projects.add', { path: root });
+    // (the models' first test, when the app opens, is over)
+    for (let i = 0; i < 300 && (await core('status.get')).testing; i++) await w.waitForTimeout(100);
+    const { id } = await core('sessions.start', { project: root, text: 'Say hello', model: 'one' });
+    await w.evaluate((x) => (location.hash = `#/s/${x}`), id);
+    const bar = w.locator('.stuck');
+    await bar.waitFor({ timeout: 60_000 });
+    assert.match(await bar.locator('.txt').textContent(), /^one does not answer: .*(500|server is down)/);
+    const again = bar.getByRole('button', { name: /^Try one again \(\d+\)$/ });
+    const left = async () => Number(/\((\d+)\)/.exec(await again.textContent())[1]);
+    const n = await left();
+    assert.ok(n <= 60 && n > 30, `a minute to choose: ${n}`);
+    // it counts down in its place: the same element, also when the screen is drawn again; an open choice stays
+    await bar.evaluate((e) => (e.dataset.mine = '1'));
+    await bar.getByLabel('Another model').selectOption({ label: 'three' });
+    await w.waitForFunction((was) => Number(/\((\d+)\)/.exec(document.querySelector('.stuck button').textContent)?.[1]) < was - 1, n);
+    assert.deepEqual(await bar.getByLabel('Another model').locator('option').allTextContents().then((x) => x.sort()), ['three', 'two']);
+    if (shots) await w.screenshot({ path: join(shots, 'stuck-1-asked.png') });
+    // tried again: said in the same place, with the time so far; another model can still be picked
+    first = { hangMs: 120_000 };
+    await again.click();
+    await w.waitForFunction(() => /Trying it again … 0:0[1-9]$/.test(document.querySelector('.stuck .txt')?.textContent ?? ''));
+    assert.equal(await w.locator('.stuck[data-mine="1"]').count(), 1);
+    assert.equal(await w.locator('.stuck').count(), 1, 'one question, not one more');
+    assert.equal(await bar.locator('button').first().isVisible(), false, 'nothing to press again while it is tried');
+    assert.equal(await bar.getByLabel('Another model').inputValue(), 'three@e', 'the choice stays');
+    if (shots) await w.screenshot({ path: join(shots, 'stuck-2-tried.png') });
+    await bar.getByRole('button', { name: 'Go on with it' }).click();
+    await w.locator('.answer', { hasText: 'Answered by three.' }).waitFor({ timeout: 30_000 });
+    await bar.waitFor({ state: 'detached' });
+    await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^three$/ }).waitFor();
+    // a review of the project's change: the same question on its screen
+    first = { status: 500, error: 'the server is down' };
+    await core('local.start', { root, scope: 'uncommitted', model: 'one' });
+    await w.evaluate((r) => (location.hash = `#/review/local/${encodeURIComponent(r)}`), root);
+    await bar.waitFor({ timeout: 60_000 });
+    assert.match(await bar.locator('.txt').textContent(), /^one does not answer: /);
+    if (shots) await w.screenshot({ path: join(shots, 'stuck-3-review.png') });
+    await bar.getByLabel('Another model').selectOption({ label: 'two' });
+    await bar.getByRole('button', { name: 'Go on with it' }).click();
+    await bar.waitFor({ state: 'detached', timeout: 30_000 });
+    await w.getByRole('button', { name: 'Review again' }).waitFor({ timeout: 60_000 });
+    // … and the next review starts with the model picked
+    await w.waitForFunction(() => document.querySelector('select[aria-label="Model for this review"]')?.value === 'two');
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    await server.close();
+  }
+});

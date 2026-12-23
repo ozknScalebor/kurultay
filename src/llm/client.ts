@@ -1,3 +1,6 @@
+import { Agent as HttpAgent, request as httpRequest, type IncomingMessage } from 'node:http';
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https';
+import { Readable } from 'node:stream';
 import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { errorMessage, withTimeout } from '../util/async.js';
@@ -14,12 +17,32 @@ export function clientFor(ep: EndpointConfig, override?: { apiKey?: string }): O
   return new OpenAICompatClient(override?.apiKey ? { ...ep, apiKey: override.apiKey } : ep);
 }
 
+// (a connection of its own for each request: one kept open that the server closes meanwhile would fail the next)
+const plainAgent = new HttpAgent({ keepAlive: false });
+const tlsAgent = new HttpsAgent({ keepAlive: false });
+
 export class OpenAICompatClient {
   constructor(readonly endpoint: EndpointConfig) {}
 
-  /** a raw POST to the endpoint (the LLM gateway passes agents' requests through as they are) */
-  post(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
-    return fetch(`${this.endpoint.baseUrl}${path}`, { method: 'POST', headers: this.headers(), body: JSON.stringify(body), signal });
+  /**
+   * A raw POST to the endpoint (the LLM gateway passes agents' requests through as they are). Only `signal` ends the
+   * wait: Node's fetch gives up by itself after five minutes without an answer, and the gateway may wait longer.
+   */
+  async post(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
+    const url = new URL(`${this.endpoint.baseUrl}${path}`);
+    const tls = url.protocol === 'https:';
+    const data = Buffer.from(JSON.stringify(body));
+    const res = await new Promise<IncomingMessage>((resolve, reject) => {
+      const o = { method: 'POST', headers: { ...this.headers(), 'content-length': String(data.length) }, signal };
+      const req = tls ? httpsRequest(url, { ...o, agent: tlsAgent }, resolve) : httpRequest(url, { ...o, agent: plainAgent }, resolve);
+      req.on('error', reject);
+      req.end(data);
+    });
+    const headers = new Headers();
+    for (const [k, v] of Object.entries(res.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+    const status = res.statusCode ?? 502;
+    if (status === 204 || status === 304) res.resume();
+    return new Response(status === 204 || status === 304 ? null : (Readable.toWeb(res) as unknown as ConstructorParameters<typeof Response>[0]), { status, headers });
   }
 
   private headers(): Record<string, string> {

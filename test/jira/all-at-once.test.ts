@@ -9,7 +9,7 @@ import { secondLook } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 import { tmpProject } from '../helpers.js';
 import { asked, ctl, fake, git, issue, lines, session, settled, svc, THIRD, SECOND, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
-import { conversationOf, finishInfo, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
+import { conversationOf, finishInfo, fromServer, say, turnsDone, write, goOnWith } from './jira-scenario-kit.js';
 
 /**
  * Everything at the same moment, as a developer's day has it: Jira issues worked on by themselves (Auto, one at a time,
@@ -304,7 +304,7 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     assert.equal(git(gl.gl!.bare, 'diff', '--name-only', `main...${fake.mrs.find((m) => m.source_branch.includes('STOP-2'))!.source_branch}`).split('\n').sort().join(','), [fileOf('STOP-2'), fileOf('STOP-2').replace('.js', '.more.js')].sort().join(','));
   });
 
-  it('a model goes down under two works (a conversation and a review, each told to use it) while an issue works on another: the two go on with another model, from where they were, to their end; the issue is not disturbed', async () => {
+  it('a model goes down under two works (a conversation and a review, each told to use it) while an issue works on another: the person is asked about each and picks another model; the two go on with it, from where they were, to their end; the issue is not disturbed', async () => {
     await useModels(['mock-coder-strong', SECOND, THIRD], (cfg) => (cfg.maxConcurrency = 8));
     const repo = pathToFileURL(gl.gl!.bare).href;
     const mine = myProject();
@@ -337,6 +337,8 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     down.add(SECOND);
     release();
     const tid = await conversationOf('DOWN-1');
+    await goOnWith(sid, () => session(sid), THIRD);
+    await goOnWith(`review:${gl.id(6)}`, () => svc.call('reviews.get', { id: gl.id(6) }), THIRD);
     const s1 = await turnsDone(sid, 1);
     assert.equal(s1.turns[0].result?.status, 'done', JSON.stringify(s1.turns[0].result));
     await turnsDone(tid, 1);

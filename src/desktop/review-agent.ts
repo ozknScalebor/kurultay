@@ -37,6 +37,8 @@ export interface ReviewRunRequest {
   agent?: AgentId;
   /** the model to review with (a model name); default: the best free one */
   model?: string;
+  /** the person went on with another model when the review's did not answer */
+  onModel?: (model: string) => void;
   /** the language of the comments and the closing word (Settings › Git › Review); default Turkish */
   language?: ReviewLanguage;
 }

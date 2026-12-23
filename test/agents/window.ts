@@ -76,6 +76,7 @@ export function agentWindow(id: AgentId): void {
       ]);
       router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('big', 'mock', { contextWindow: BIG, maxOutputTokens: 16_384, ...BEST }), caps('small', 'mock', { contextWindow: SMALL, maxOutputTokens: 16_384 })]);
       router.speedBand = 0;
+      router.get('big@mock')!.override.primary = true;
       host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test', permissions: () => 'auto' });
     });
     after(async () => {

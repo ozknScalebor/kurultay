@@ -5,7 +5,7 @@
 **Offline coding agents on your own LLMs – for closed networks.**
 
 Bundled, ready-made coding agents work on your projects, Jira issues and merge requests (GitLab or Azure DevOps Server),
-using every model you give them. When one model stops answering, the next one carries on.
+using every model you give them. When a model stops answering, you choose how to go on – and work nobody watches goes on with another one by itself.
 
 [![Release tests](https://github.com/ozknScalebor/kurultay/actions/workflows/ci.yml/badge.svg)](https://github.com/ozknScalebor/kurultay/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ozknScalebor/kurultay?include_prereleases)](https://github.com/ozknScalebor/kurultay/releases)
@@ -65,7 +65,8 @@ flowchart LR
 
 | Situation | What Kurultay does |
 |---|---|
-| A model stops answering (no first token in 180 s, 90 s of silence, 10 min in total) | It is quarantined for 2 min, growing to 16 min on repeats; the request moves to the next model whose context window fits. |
+| A model does not answer in a session, a review or a Manual Jira issue (10 min of silence, or an error at once) | You are asked, in the work itself: go on with another model – the work stays on it from then on – or try the same one again, which happens by itself after 60 s. |
+| The same in an Auto Jira issue, which nobody watches | The work goes on with the most available, fastest model, the primary one first, and carries its conversation along. |
 | The connection drops, or every model is down | Retries with backoff and keeps trying. A Jira issue is paused after `jira.maxWaitMinutes` and resumed later from where it stopped. |
 | `429` / `503` with `Retry-After` | Waits as long as asked; `requestsPerMinute` spaces requests for rate-limited providers. |
 | A truncated answer | Cut-off JSON or tool calls are asked again with a larger limit; plain text is continued. |

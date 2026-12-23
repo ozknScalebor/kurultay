@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { asked, bare, ctl, fake, git, issue, lines, localProject, repoUrl, SECOND, session, settled, svc, useJiraKit, useModels, view } from '../jira-modes-kit.js';
-import { allowWhenAsked, CONVENTIONAL, conversationOf, finishInfo, fromServer, nodeCmd, noKurultay, onServer, panel, runCmd, say, turnsDone, write } from './jira-scenario-kit.js';
+import { allowWhenAsked, CONVENTIONAL, conversationOf, finishInfo, fromServer, nodeCmd, noKurultay, onServer, panel, runCmd, say, turnsDone, write, goOnWith } from './jira-scenario-kit.js';
 
 /**
  * Manual, from start to merge request, as a developer does it: the issue is handed over in Run's window (Manual), the
@@ -58,7 +58,7 @@ describe('Jira Manual, start to merge request', () => {
     assert.ok(fake.comments.some((x) => x.key === 'ABC-70' && /merge_requests\/\d+/.test(x.body) && /docs\/ABC-70-clamp-range/.test(x.body)), 'the issue is told, with the branch');
   });
 
-  it('the model does not answer: the request goes to the next model and the work goes on – the developer sees nothing of it; Kurultay commits at Create merge request, the Conventional Commits way', async () => {
+  it('the model does not answer: the developer is asked and picks another one, and the work goes on with it; Kurultay commits at Create merge request, the Conventional Commits way', async () => {
     await useModels(['mock-coder-strong', SECOND]);
     fake.issues.push(issue('ABC-71', 'Add a limit', 'Write src/limit.js with LIMIT = 10.'));
     ctl.script = (user, step, _last, model) => {
@@ -70,6 +70,7 @@ describe('Jira Manual, start to merge request', () => {
     const mark = asked.length;
     await svc.call('jira.run', { key: 'ABC-71', source: fromServer(repoUrl(), 'main'), mode: 'manual' });
     const sid = await conversationOf('ABC-71');
+    await goOnWith(sid, () => session(sid), SECOND);
     const s1 = await turnsDone(sid, 1);
     const models = asked.slice(mark).filter((a) => /ABC-71/.test(a.user)).map((a) => a.model);
     assert.ok(models.includes('mock-coder-strong') && models.includes(SECOND), `the first model was asked, then the next: ${models.join(', ')}`);

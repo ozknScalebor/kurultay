@@ -27,7 +27,7 @@ const EDIT_FILE_SPEC: ToolSpec = {
 };
 
 export interface ProbeOptions {
-  /** full measurement: context ladder up to 256k, every benchmark task */
+  /** full measurement: context ladder up to 256k, concurrency up to 16, every benchmark task */
   deep?: boolean;
   /** connectivity + features only (no benchmark) */
   quick?: boolean;
@@ -485,37 +485,23 @@ export function busy(e: unknown): e is LlmError {
   return e.kind === 'rate_limit' || (e.kind === 'server' && [502, 503, 504, 529].includes(e.status ?? 0));
 }
 
-/**
- * How many requests at a time a server takes, without a full probe (the quick test): the same ramp with its fastest
- * model. A step that brought nothing is measured once more – one slow answer must not stand for the server. Undefined:
- * not measured (no answer, or stopped at its first step). Never less than two: with one, a long answer holds up every other
- * work of the server, which can queue them itself – and so short a measurement is not enough to say so.
- */
-export async function measureParallel(ep: EndpointConfig, cfg: KurultayConfig, model: string, bus?: EventBus, signal?: AbortSignal): Promise<number | undefined> {
-  const r = await probeConcurrency(clientFor(ep, cfg.models[`${model}@${ep.name}`] ?? cfg.models[model]), model, bus, signal, true);
-  // (cut short: the steps that were done stand, unless only the first was)
-  return !r.aggregateTps || (signal?.aborted && r.concurrency === 1) ? undefined : Math.max(2, r.concurrency);
-}
-
-/** Measure aggregate throughput as parallelism grows; returns best concurrency. `twice`: a step without a gain is measured again. */
+/** Measure aggregate throughput as parallelism grows; returns best concurrency. */
 async function probeConcurrency(
   client: OpenAICompatClient,
   model: string,
+  deep: boolean,
   bus?: EventBus,
   signal?: AbortSignal,
-  twice = false,
 ): Promise<{ concurrency: number; aggregateTps: number }> {
-  const levels = [1, 2, 4, 8, 16];
+  const levels = deep ? [1, 2, 4, 8, 16] : [1, 2, 4];
   let best = { concurrency: 1, aggregateTps: 0 };
-  let again = twice;
-  for (let i = 0; i < levels.length; i++) {
-    const n = levels[i];
+  for (const n of levels) {
     const started = Date.now();
     try {
       const results = await Promise.all(
-        Array.from({ length: n }, (_, k) =>
+        Array.from({ length: n }, (_, i) =>
           client.chat(model, {
-            messages: [{ role: 'user', content: `Write ${30 + k} short words about rivers, separated by spaces.` }],
+            messages: [{ role: 'user', content: `Write ${30 + i} short words about rivers, separated by spaces.` }],
             maxTokens: 96,
             temperature: 0.7,
             signal,
@@ -527,15 +513,14 @@ async function probeConcurrency(
       const tps = (tokens / Math.max(1, Date.now() - started)) * 1000;
       bus?.debug(`probe:${model}@${client.endpoint.name}`, `concurrency ${n}: ${tps.toFixed(1)} tok/s in total`);
       if (tps > best.aggregateTps * 1.15) best = { concurrency: n, aggregateTps: Math.round(tps * 10) / 10 };
-      else if (again) {
-        again = false;
-        i--;
-      } else break; // no meaningful gain → saturated
+      else break; // no meaningful gain → saturated
     } catch (e) {
       bus?.warn(`probe:${model}@${client.endpoint.name}`, `concurrency ${n} failed: ${errorMessage(e)}`);
       break;
     }
   }
+  // without --deep the ramp stops at 4: a server that still scales gets a bit more headroom
+  if (!deep && best.concurrency === 4) best = { ...best, concurrency: 6 };
   return best;
 }
 
@@ -615,7 +600,7 @@ async function probeEndpoint(ep: EndpointConfig, cfg: KurultayConfig, bus: Event
     const ov = cfg.models[fastest.key] ?? cfg.models[fastest.model];
     const conc = ep.maxConcurrency && ep.maxConcurrency > 0
       ? { concurrency: ep.maxConcurrency, aggregateTps: 0 }
-      : await probeConcurrency(clientFor(ep, ov), fastest.model, bus, opts.signal);
+      : await probeConcurrency(clientFor(ep, ov), fastest.model, !!opts.deep, bus, opts.signal);
     for (const c of out) {
       c.maxConcurrency = conc.concurrency;
       c.aggregateTokensPerSec = conc.aggregateTps;

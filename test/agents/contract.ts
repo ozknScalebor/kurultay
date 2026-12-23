@@ -113,7 +113,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       // the agent must not write into the user's home: give the whole test a fresh one and look at it afterwards
       process.env.HOME = userHome;
       process.env.USERPROFILE = userHome;
-      // agent → Kurultay's gateway → two scripted "models": m-strong (the router's pick) and m-quick (the fastest)
+      // agent → Kurultay's gateway → two scripted "models": m-strong (the primary one, Auto's pick) and m-quick (the fastest)
       mock = await startMockServer(SCRIPTED_MODELS);
       const cfg = config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'REAL-MOCK-KEY' }] });
       const router = routerFor(cfg, [
@@ -121,6 +121,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         caps('m-quick', 'mock', { contextWindow: 200_000, tokensPerSec: 200, roleScores: { planner: 0.5, coder: 0.5, summarizer: 0.5, reviewer: 0.5, judge: 0.5, fast: 0.5 } }),
       ]);
       router.speedBand = 0;
+      router.get('m-strong@mock')!.override.primary = true;
       gateway = new LlmGateway(router);
       await gateway.start();
       localKey = gateway.issueKey({ purpose: 'test', label: id });
@@ -154,7 +155,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const auths = new Set(mock.log.map((l) => l.auth));
       assert.deepEqual([...auths], ['Bearer REAL-MOCK-KEY'], 'the model server gets the real key from the gateway');
       const used = new Set(mock.log.filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
-      assert.deepEqual([...used], ['m-strong'], 'the router\'s pick');
+      assert.deepEqual([...used], ['m-strong'], 'Auto takes the primary one');
       // the agent still works in its folder: a lock file may be gone between the listing and the look at it
       const leaked = filesUnder(home).filter((p) => {
         try {
@@ -377,7 +378,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const s = await rt.newSession(work, mcpServers);
       const ended = await Promise.race([
         rt.prompt(s.sessionId, 'TOO_LONG a conversation the model cannot hold').then((stop) => `stop: ${stop}`, (e: unknown) => `error: ${e instanceof Error ? e.message : String(e)}`),
-        new Promise<string>((r) => setTimeout(() => r('still running'), 240_000)),
+        new Promise<string>((r) => setTimeout(() => r('still running'), 240_000).unref()),
       ]);
       assert.notEqual(ended, 'still running', 'the turn ended');
       assert.equal((await turn('ping after a conversation too long')).stop, 'end_turn', 'the agent still works');
@@ -387,7 +388,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const n = mock.log.length;
       const ended = await Promise.race([
         rt.prompt(sessionId, 'BAD_ARGS write something').then((stop) => `stop: ${stop}`, (e: unknown) => `error: ${e instanceof Error ? e.message : String(e)}`),
-        new Promise<string>((r) => setTimeout(() => r('still running'), 180_000)),
+        new Promise<string>((r) => setTimeout(() => r('still running'), 180_000).unref()),
       ]);
       assert.notEqual(ended, 'still running', 'the turn ended');
       assert.ok(mock.log.length > n + 1, `the agent went back to the model after the broken call (${ended})`);

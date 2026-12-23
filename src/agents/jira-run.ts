@@ -79,7 +79,7 @@ export function leastUsed<T>(ranked: readonly T[], key: (x: T) => string, used: 
  */
 export function jiraModel(router: Router, chosen?: string, used: ReadonlyMap<string, readonly unknown[]> = new Map()): { key: string; model: string } | undefined {
   const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
-  const ranked = router.rank('coder', { ignoreReserved: true }).filter(fit);
+  const ranked = router.rankForAgents().filter(fit);
   const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? leastUsed(ranked, (h) => h.caps.key, used);
   return pick ? { key: pick.caps.key, model: pick.caps.model } : undefined;
 }

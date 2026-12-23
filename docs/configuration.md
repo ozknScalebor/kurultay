@@ -44,7 +44,7 @@ One server, one key, a list of model names:
 }
 ```
 
-- The gateway picks the model by the probe's scores; the other models take over when it stops answering.
+- The gateway picks the model by the probe's scores when a work starts. When it stops answering, you are asked how to go on; an Auto Jira issue goes on with another model by itself (see [Resilience](../README.md#resilience)).
 - **`verify`** gives the agent the project's build and test commands (*Build and tests of this project* in its first message). Without them Kurultay takes them from the project's CI pipeline or build system when it can.
 - Examples: [`examples/kurultay.config.simple.json`](../examples/kurultay.config.simple.json), [`examples/kurultay.config.full.json`](../examples/kurultay.config.full.json).
 
@@ -78,7 +78,7 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 | `baseUrl` | *required* | OpenAI-compatible base URL, e.g. `http://10.0.0.11:8000/v1` (vLLM, llama.cpp, Ollama, LM Studio, TGI, LiteLLM, SGLang) |
 | `apiKey` | – | Sent as `Authorization: Bearer …`; local servers often accept any value |
 | `models` | discovered | Model ids to use; strings or `{ "id": …, "apiKey": … }` |
-| `maxConcurrency` | measured | Most requests at the same time for this server (shared by its models). The app's quick test measures it once per server, the full test again; two until then. Set it only when the server or the provider plan needs a cap |
+| `maxConcurrency` | no limit | Most requests at the same time for this server (shared by its models); the rest wait in line. Set it only when the server or the provider plan needs a cap |
 | `requestsPerMinute` | no limit | Requests are spaced to stay under a provider limit (NVIDIA NIM free tier: 40); servers with the same URL and key share it |
 | `timeoutMs`, `firstTokenTimeoutMs`, `idleTimeoutMs` | from `llm` | Watchdog times for this server |
 | `headers` | – | Extra HTTP headers |
@@ -102,9 +102,9 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 
 | Field | Default | Meaning |
 |---|---|---|
-| `firstTokenTimeoutMs` | `180000` | No first token (text, reasoning or tool call) within this time → the model counts as not answering (0 = off) |
+| `firstTokenTimeoutMs` | `180000` | No first token (text, reasoning or tool call) within this time → the model counts as not answering (0 = off). A bundled agent's request waits at least 10 min |
 | `prefillMsPerToken` | `2` | Extra first-token time per prompt token (long prompts need prefill time) |
-| `idleTimeoutMs` | `90000` | The stream is cut after this much silence (0 = off) |
+| `idleTimeoutMs` | `90000` | The stream is cut after this much silence (0 = off). A bundled agent's request waits at least 10 min |
 | `timeoutMs` | `600000` | Upper limit for one request |
 | `timeoutRetries` | `0` | Further tries on the same model after a timeout before failing over |
 | `timeoutCooldownMs` | `120000` | Quarantine of a model that timed out (doubles on repeats, at most ×8; 0 = off) |
