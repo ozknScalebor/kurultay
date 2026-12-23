@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Settings › Models: a model added or removed counts at once**: the list waited for *Save* and the table under it for the next test, so a removed model stayed on the screen. Now a removed model leaves the table and the sidebar's *Models* right away; an added one appears in both and gets its quick test by itself – only that model is asked, the others keep what was measured. Only the list of models is saved by this; while the address or key of the server is typed and not saved yet, the list waits for *Save* with it.
+- Settings say **Not saved yet** beside *Save* while something typed is not saved.
+- A quick test that was stopped while it asked only some of the models no longer forgets what was measured of the others.
 - **The agents may start sub-agents, and what one asks reaches you**: OpenCode keeps what a sub-agent asks and does to itself, so one that asked for a command waited for ever and the turn with it – they were switched off for that. Kurultay now hears them beside ACP, over the agent's own interface on this computer (127.0.0.1, with a password made for each run and written nowhere). A sub-agent's command is asked in the session like the agent's own, its steps are shown, and the same rules hold: a review changes nothing. When the interface cannot be reached, the agent runs without sub-agents rather than with one nobody hears.
 - **A sub-agent's question reaches you as a question**, with its options, and your answer goes back to it – with both agents (a run nobody watches and a review ask nobody). OpenCode itself asks this way now too.
 - What a sub-agent says is no longer mixed into the agent's answer.

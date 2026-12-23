@@ -6,7 +6,7 @@ import { desktopAgentKit, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 
 /**
- * Every call the desktop window makes to Kurultay (103 of them), with nothing given, with names of things that are
+ * Every call the desktop window makes to Kurultay (107 of them), with nothing given, with names of things that are
  * not there, and with every wrong kind of value: each one answers, or says in words what is missing or wrong – never
  * a programming error, never "[object Object]" or "undefined", never something done on the wrong thing (a review of
  * the folder the app runs in, a Jira run left behind by one that could not start).
@@ -20,6 +20,8 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['app.info', OK, OK],
   ['status.get', OK, OK],
   ['models.list', OK, OK],
+  ['models.rows', OK, OK],
+  ['models.save', /^which models\? – nothing was saved$/, /^which models\? – nothing was saved$/],
   ['settings.get', OK, OK],
   ['settings.save', OK, OK],
   ['test.jira', OK, OK],
@@ -32,6 +34,8 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['agents.core.reset', /^which agent\?$/, /^no such agent: nope$/],
   ['agents.core.launch', /^which agent\?$/, /^no such agent: nope$/],
   ['test.models', OK, SKIP],
+  ['test.added', OK, OK],
+  ['test.wait', OK, OK],
   ['test.stop', OK, OK],
   ['test.status', OK, OK],
   ['projects.list', OK, OK],

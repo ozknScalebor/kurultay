@@ -656,8 +656,15 @@ test('settings: models, save, quick test, full probe', async () => {
   const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   assert.deepEqual(cfg.models, ['mock-coder-strong', 'mock-coder-weak']);
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
+  // the models that came with Save are tested by themselves; Quick test asks every model again
+  const measured = () => w.waitForFunction(() => {
+    const rows = [...document.querySelectorAll('.modelgrid [data-model]')];
+    const quick = [...document.querySelectorAll('button')].find((b) => /^Quick test/.test(b.textContent));
+    return rows.length === 2 && rows.every((r) => /yes/.test(r.textContent)) && !quick.disabled;
+  }, undefined, { timeout: 60_000 });
+  await measured();
   await w.getByRole('button', { name: /Quick test/ }).click();
-  await w.locator('[data-model="mock-coder-strong"]').waitFor({ timeout: 60_000 });
+  await measured();
   assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
   assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /^mock-coder-weak\W*yes.*text/, 'no role beside a backup model – only primary is said');
   // the sidebar: the model's role, and how much of its measured speed it gives now
@@ -709,6 +716,37 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
   await shot('02-models');
   await designCheck('the models settings');
+});
+
+test('settings: a model added or removed counts at once – the table, the sidebar, its quick test – without Save', async () => {
+  const models = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models;
+  const side = w.locator('.side .status .model');
+  const rows = w.locator('.modelgrid [data-model]');
+  assert.equal(await side.count(), 2);
+  const note = w.locator('.savefoot .unsaved');
+  assert.equal(await note.textContent(), '');
+  // an address that is typed only: said as not saved
+  await w.getByPlaceholder('none').fill('typed-only');
+  assert.equal(await note.textContent(), 'Not saved yet');
+  await w.getByPlaceholder('none').fill('');
+  assert.equal(await note.textContent(), '');
+  // added: Enter takes the name; it is saved, listed and tested by itself
+  await w.getByRole('button', { name: '+ Add model' }).click();
+  const name = w.getByLabel('Model name').nth(2);
+  await name.fill('mock-coder-slow');
+  await name.press('Enter');
+  await w.locator('.modelgrid [data-model="mock-coder-slow"]').waitFor();
+  await w.waitForFunction(() => document.querySelectorAll('.side .status .model').length === 3);
+  assert.deepEqual(models(), ['mock-coder-strong', 'mock-coder-weak', 'mock-coder-slow']);
+  await w.locator('.modelgrid [data-model="mock-coder-slow"]').getByText(/^(✓ )?(yes|no)$|^✕ no$/).waitFor({ timeout: 60_000 });
+  await w.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Quick test/.test(b.textContent) && !b.disabled));
+  assert.equal(await note.textContent(), '');
+  await shot('02b-model-added');
+  // removed: gone from both at once
+  await w.getByRole('button', { name: 'Remove model' }).nth(2).click();
+  await w.waitForFunction(() => document.querySelectorAll('.side .status .model').length === 2 && document.querySelectorAll('.modelgrid [data-model]').length === 2);
+  assert.deepEqual(models(), ['mock-coder-strong', 'mock-coder-weak']);
+  assert.match(await rows.first().textContent(), /edit_file|whole file|search_replace/, 'the others keep what was measured');
 });
 
 test('settings: Jira and GitLab with their tests', async () => {

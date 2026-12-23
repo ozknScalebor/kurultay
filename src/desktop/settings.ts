@@ -356,29 +356,48 @@ function writeJson(file: string, value: unknown): void {
   replaceFile(tmp, file);
 }
 
+/** The names of the screen as config.json's list of models: one given as an object keeps its settings, its short name is the screen's. */
+function keepModels(old: unknown, names: string[], aliases?: Record<string, string>): unknown[] {
+  const byId = new Map((Array.isArray(old) ? old : []).filter((m) => obj(m).id).map((m) => [str(obj(m).id), m] as const));
+  return names.map((n) => n.trim()).filter(Boolean).map((n) => {
+    const kept = byId.get(n) ?? n;
+    if (!aliases) return kept;
+    // the alias set on the screen (none: taken away); a model with nothing but its id is written as its name
+    const entry: Record<string, unknown> = { ...(typeof kept === 'string' ? {} : obj(kept)), id: n };
+    const alias = aliases[n]?.trim();
+    if (alias) entry.alias = alias;
+    else delete entry.alias;
+    return Object.keys(entry).length > 1 ? entry : n;
+  });
+}
+
+/**
+ * Only the list of models (and their short names) into config.json: a model added or removed on the screen counts at
+ * once, and nothing else that is typed there and not saved yet goes with it. A config.json that cannot be read is
+ * not replaced.
+ */
+export function saveModels(names: string[], aliases: Record<string, string>): void {
+  const raw = readJson(userConfigPath());
+  const long = Array.isArray(raw.endpoints) && raw.endpoints.length > 0 && !raw.baseUrl;
+  const first = obj(long ? (raw.endpoints as unknown[])[0] : undefined);
+  if (!filled(str(long ? first.baseUrl : raw.baseUrl))) throw new ConfigError('the model server address is missing: enter it and save first');
+  const unique = [...new Set(names.map((n) => n.trim()))];
+  const next = long
+    ? { ...raw, endpoints: [{ ...first, models: keepModels(first.models, unique, aliases) }, ...(raw.endpoints as unknown[]).slice(1)] }
+    : { ...raw, models: keepModels(raw.models, unique, aliases) };
+  writeJson(userConfigPath(), next);
+}
+
 /**
  * The raw config.json with the screen's values. Empty sections are left out; models given as
  * objects ({"id", "apiKey"…}) keep their settings when their name stays.
  */
 export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record<string, unknown> {
   const out: Record<string, unknown> = { ...raw };
-  const keepModels = (old: unknown, names: string[], aliases = a.aliases) => {
-    const byId = new Map((Array.isArray(old) ? old : []).filter((m) => obj(m).id).map((m) => [str(obj(m).id), m] as const));
-    return names.map((n) => n.trim()).filter(Boolean).map((n) => {
-      const kept = byId.get(n) ?? n;
-      if (!aliases) return kept;
-      // the alias set on the screen (none: taken away); a model with nothing but its id is written as its name
-      const entry: Record<string, unknown> = { ...(typeof kept === 'string' ? {} : obj(kept)), id: n };
-      const alias = aliases[n]?.trim();
-      if (alias) entry.alias = alias;
-      else delete entry.alias;
-      return Object.keys(entry).length > 1 ? entry : n;
-    });
-  };
   if (Array.isArray(raw.endpoints) && raw.endpoints.length && !raw.baseUrl) {
     // the long form: the screen edits the first server
     const eps = [...(raw.endpoints as unknown[])];
-    const e0: Record<string, unknown> = { ...obj(eps[0]), baseUrl: a.baseUrl.trim(), models: keepModels(obj(eps[0]).models, a.models) };
+    const e0: Record<string, unknown> = { ...obj(eps[0]), baseUrl: a.baseUrl.trim(), models: keepModels(obj(eps[0]).models, a.models, a.aliases) };
     if (a.apiKey.trim()) e0.apiKey = a.apiKey.trim();
     else delete e0.apiKey;
     eps[0] = e0;
@@ -387,7 +406,7 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
     out.baseUrl = a.baseUrl.trim();
     if (a.apiKey.trim()) out.apiKey = a.apiKey.trim();
     else delete out.apiKey;
-    out.models = keepModels(raw.models, a.models);
+    out.models = keepModels(raw.models, a.models, a.aliases);
   }
   const section = (name: string, values: Record<string, string>, keep = obj(raw[name])) => {
     const s: Record<string, unknown> = { ...keep };
@@ -399,7 +418,7 @@ export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record
     if (meaningful.length) out[name] = s;
     else delete out[name];
   };
-  if (a.helper.baseUrl.trim()) out.helper = { ...obj(raw.helper), baseUrl: a.helper.baseUrl.trim(), models: keepModels(obj(raw.helper).models, a.helper.models, undefined) };
+  if (a.helper.baseUrl.trim()) out.helper = { ...obj(raw.helper), baseUrl: a.helper.baseUrl.trim(), models: keepModels(obj(raw.helper).models, a.helper.models) };
   else delete out.helper;
   section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
   if (!str(obj(out.jira).url)) delete out.jira;

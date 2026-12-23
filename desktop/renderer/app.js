@@ -4297,10 +4297,12 @@ function settingsScreen(tabArg) {
   const banner = h('div');
   const panes = {};
   const saveBtn = h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, () => save(true)) }, 'Save');
+  // what Save is for: said while something typed is not saved yet
+  const unsaved = h('span', { class: 'unsaved', role: 'status' });
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json'))),
     // Save under the settings, at the right – as on the Skills screen
-    banner, h('div', { class: 'panes' }), h('div', { class: 'savefoot' }, saveBtn)));
+    banner, h('div', { class: 'panes' }), h('div', { class: 'savefoot' }, unsaved, saveBtn)));
   const paneHost = el.querySelector('.panes');
 
   const f = (label, input, help) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, h('span', {}, label), help ? info(label, ACCESS_HELP[help]) : null), input);
@@ -4323,7 +4325,12 @@ function settingsScreen(tabArg) {
     const i = inp({ value: v, placeholder: 'model name as the server lists it', 'aria-label': 'Model name', class: 'inp mname' });
     // a short name the app shows for it (the sidebar, the model menus); the server is asked by the name on the left
     const a = inp({ value: alias, placeholder: 'short name (optional)', 'aria-label': 'Short name', class: 'inp malias', title: 'What Kurultay shows for this model – the server is always asked by its own name' });
-    const r = h('div', { class: 'r' }, i, a, h('button', { class: 'iconbtn', 'aria-label': 'Remove model', title: 'Remove', onclick: () => r.remove() }, icon('x')));
+    const r = h('div', { class: 'r' }, i, a, h('button', { class: 'iconbtn', 'aria-label': 'Remove model', title: 'Remove', onclick: () => {
+      r.remove();
+      void modelsChanged();
+    } }, icon('x')));
+    // a name or a short name is taken when its field is left (or Enter)
+    for (const x of [i, a]) x.addEventListener('change', () => void modelsChanged());
     names.append(r);
     return i;
   };
@@ -4333,7 +4340,9 @@ function settingsScreen(tabArg) {
   const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
   // a test that runs (the one of the start-up too) can be stopped
   const stopTest = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('test.stop')) }, 'Stop');
+  let testRuns = false;
   const testing = (on) => {
+    testRuns = on;
     quick.disabled = full.disabled = on;
     stopTest.style.display = on ? '' : 'none';
   };
@@ -4341,12 +4350,12 @@ function settingsScreen(tabArg) {
     if (!st.running) return;
     testing(true);
     progress.textContent = st.step || 'the test is running …';
-    // the result comes with the test that runs: wait for it like the button does
-    call('test.models', { kind: st.kind }).then((r) => (r.error ? toast(r.error, true) : showModels(r.rows, r.at))).catch((e) => toast(e.message, true)).finally(() => testing(false));
+    // what it measures is drawn as it comes (refresh); why it ended early is said here
+    call('test.wait').then((r) => r?.error && toast(r.error, true)).catch((e) => toast(e.message, true)).finally(testEnded);
   }).catch(() => undefined);
   panes.models = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
     h('div', { class: 'card grid-form' }, f('Server (OpenAI-compatible, ends in /v1)', baseUrl, 'baseUrl'), f('API key', apiKey, 'apiKey'), f('Helper server (summaries only, optional)', helperUrl, 'helperUrl'), f('Helper models', helperModels, 'helperModels')),
-    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports.')),
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports. Once the server is saved, a model added or removed here counts at once, and an added one gets its quick test.')),
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full, stopTest),
     grid,
     h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
@@ -4359,17 +4368,62 @@ function settingsScreen(tabArg) {
       rows.length ? rows.map((m) => h('div', { class: 'tr', 'data-model': m.name },
         h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.key }, m.name),
         h('span', { style: 'color:var(--text2)' }, roleWord(m.role)),
-        m.stopped ? cell('dash', 'not tested – stopped') : m.reachable ? cell('ok', 'yes') : cell('fail', 'no'),
+        m.testing ? cell('dash', 'testing …') : m.stopped ? cell('dash', 'not tested – stopped') : m.reachable === undefined ? cell('dash', 'not tested yet') : m.reachable ? cell('ok', 'yes') : cell('fail', 'no'),
         m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
         m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
         m.nativeTools === undefined ? cell('dash', '–') : m.nativeTools ? cell('ok', 'native') : cell('warn', 'text'),
         m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
         m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'),
         // why it could not be reached, under the row
-        m.error ? h('span', { class: 'c-fail', 'data-error': m.name, title: m.detail ?? '', style: 'grid-column:1/-1;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere' }, m.error) : null,
+        m.error && !m.testing ? h('span', { class: 'c-fail', 'data-error': m.name, title: m.detail ?? '', style: 'grid-column:1/-1;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere' }, m.error) : null,
       )) : h('div', { class: 'tr' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, 'Not measured yet – Quick test checks every model in about 30 seconds.')),
     );
-    if (at) progress.textContent = `measured ${relTime(at)}`;
+    if (at && !testRuns) progress.textContent = `measured ${relTime(at)}`;
+  }
+  /** the table as the app knows the models now: one added is in it, a removed one is gone */
+  let tableAsked = 0;
+  async function drawTable() {
+    const mine = ++tableAsked;
+    const t = await call('models.rows').catch(() => undefined);
+    // (an answer that a later one overtook is old)
+    if (t && mine === tableAsked) showModels(t.rows, t.at);
+  }
+  /** the last test ended, or another one goes on after it */
+  async function testEnded() {
+    const st = await call('test.status').catch(() => ({ running: false }));
+    testing(st.running);
+    if (!st.running && !/^measured/.test(progress.textContent)) progress.textContent = '';
+    await drawTable();
+  }
+  // the names of a list that another one does not have
+  const newIn = (list, before) => list.filter((m) => !before.includes(m));
+  /**
+   * A model was added, removed or given a short name: saved at once – only the list of models, nothing else typed on
+   * the screen – and the sidebar and the table follow; an added one gets its quick test. While the server itself is
+   * not saved (the first start, another address typed) the list waits for Save: its models belong to that server.
+   */
+  let saving = Promise.resolve();
+  const modelsChanged = () => (saving = saving.then(async () => {
+    paintUnsaved();
+    if (!view?.access.baseUrl || baseUrl.value.trim() !== view.access.baseUrl.trim() || apiKey.value.trim() !== view.access.apiKey.trim()) return;
+    const { models, aliases } = access();
+    const before = view.access;
+    const list = [...new Set(models)];
+    if (list.length < models.length) toast(`${models.find((m, i) => models.indexOf(m) !== i)} is in the list already.`, true);
+    if (JSON.stringify([list, aliases]) === JSON.stringify([before.models, before.aliases ?? {}])) return;
+    await call('models.save', { models: list, aliases });
+    view.access = { ...before, models: list, aliases };
+    saved = { ...saved, models, aliases };
+    paintUnsaved();
+    testNew(newIn(list, before.models));
+    await Promise.all([drawTable(), loadSide()]);
+  }).catch((e) => toast(e.message, true)));
+  /** the quick test of models just added; nothing waits for it */
+  function testNew(added) {
+    if (!added.length) return;
+    testing(true);
+    progress.textContent = `testing ${added.join(', ')} …`;
+    call('test.added', { models: added }).then((r) => r.error && toast(r.error, true)).catch((e) => toast(e.message, true)).finally(testEnded);
   }
   async function testModels(kind, btn) {
     await save(false);
@@ -4378,7 +4432,8 @@ function settingsScreen(tabArg) {
     try {
       const r = await call('test.models', { kind });
       // what was measured before a stop or a failure is still shown
-      if (r.rows?.length) showModels(r.rows, r.at);
+      await testEnded();
+      if (r.rows?.some((x) => x.stopped)) showModels(r.rows, r.at);
       if (r.error) throw new Error(r.error);
     } finally {
       testing(false);
@@ -4541,11 +4596,24 @@ function settingsScreen(tabArg) {
       azure: { url: aUrl.value, token: aToken.value },
     };
   }
+  // what the servers' fields held when they were last saved, to tell when something typed is not
+  let saved;
+  function paintUnsaved() {
+    const open = !!saved && (JSON.stringify(access()) !== JSON.stringify(saved) || controls.some((c) => c.changed()));
+    unsaved.textContent = open ? 'Not saved yet' : '';
+  }
+  el.addEventListener('input', paintUnsaved);
+  el.addEventListener('change', paintUnsaved);
   async function save(say) {
+    // a model just added or removed is saved first (its field was left by the click on Save)
+    await saving;
+    const before = view?.access.models ?? [];
+    const sent = access();
     // only what was changed on the screen: a value edited in the files meanwhile is not overwritten
     const values = Object.fromEntries(controls.filter((c) => c.changed()).map((c) => [c.d.path, c.get()]));
-    const r = await call('settings.save', { access: access(), values, theme });
+    const r = await call('settings.save', { access: sent, values, theme });
     view = r.view;
+    saved = sent;
     for (const c of controls) {
       const field = view.fields?.find((x) => x.path === c.d.path);
       if (!field) continue;
@@ -4557,8 +4625,13 @@ function settingsScreen(tabArg) {
     showBanner(r.problems);
     agentsCache = undefined;
     showAgents().catch(() => undefined);
-    if (say) toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
-    await loadSide();
+    paintUnsaved();
+    if (say) {
+      toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
+      // models that came with this Save get their quick test (Quick test itself asks every model)
+      if (view.access.baseUrl) testNew(newIn(view.access.models, before));
+    }
+    await Promise.all([drawTable(), loadSide()]);
   }
   let lastProblems = [];
   function showBanner(problems = lastProblems) {
@@ -4566,7 +4639,7 @@ function settingsScreen(tabArg) {
     const items = [];
     if (view?.error) items.push(h('div', { class: 'banner fail' }, view.error));
     // the welcome belongs to the Models tab, and only until the model server is entered
-    if (tab === 'models' && view && !view.access.baseUrl) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, save, then press Quick test.'));
+    if (tab === 'models' && view && !view.access.baseUrl) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, then save: the models get their quick test.'));
     if (view?.unfilled?.length) items.push(h('div', { class: 'banner warn' }, `Still to fill in: ${view.unfilled.join(', ')}`));
     // settings of Kurultay's own agent (an earlier version): said once, gone with the next save
     // (settings of an earlier version that nothing reads any more are not named: they go from settings.json at the next save)
@@ -4610,16 +4683,29 @@ function settingsScreen(tabArg) {
     if (S.info && v.sendKey) S.info.sendKey = v.sendKey;
     renderSend();
     renderSizes();
-    showModels(v.checks.models?.rows ?? v.profile, v.checks.models?.at);
+    void drawTable();
     jiraTest.show(v.checks.jira);
     gitTest.show(v.checks.gitlab);
     showBanner();
+    saved = access();
+    paintUnsaved();
   }
   function showTab() {
     titleEl.textContent = `Settings · ${TAB_NAMES[tab]}`;
     set(paneHost, panes[tab]);
     showBanner();
   }
+  /** a test's step (whoever started it), or its end */
+  function testStep(id) {
+    if (!id) return void testEnded();
+    const model = id.split(': ')[0];
+    if (!testRuns) testing(true);
+    progress.textContent = id;
+    // another model is asked now: the one before it shows what it measured
+    if (model !== stepOf) void drawTable();
+    stepOf = model;
+  }
+  let stepOf = '';
   showTab();
   call('settings.get').then(fill).catch((e) => toast(e.message, true));
   // the tabs are the links in the panel: switching one keeps what is typed but not saved yet
@@ -4627,7 +4713,7 @@ function settingsScreen(tabArg) {
     tab = TAB_NAMES[t] ? t : 'models';
     showTab();
   };
-  return { el, setTab, refresh: (topic, id) => (topic === 'update' ? showUpdate() : topic === 'test' && id ? (progress.textContent = id) : undefined) };
+  return { el, setTab, refresh: (topic, id) => (topic === 'update' ? showUpdate() : topic === 'test' ? testStep(id) : undefined) };
 }
 
 // ---------- skills ----------

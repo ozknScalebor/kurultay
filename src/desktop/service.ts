@@ -26,7 +26,7 @@ import { defaultCapabilities } from '../llm/models.js';
 import { plural, stripThinking } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
-import { accessFormOf, readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
+import { accessFormOf, readAgentCore, readSettingsView, saveModels, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { LocalReviews, type LocalScope } from './local-review.js';
@@ -560,6 +560,9 @@ export class DesktopService extends EventEmitter {
   private queuedReview?: string;
   /** tests that wait for the running one to end (a full probe asked during the start-up test): the work waits for them too */
   private testQueued = 0;
+  /** models just added, waiting for their quick test (router keys), and the run that tests them */
+  private readonly addedModels = new Set<string>();
+  private addedTest?: Promise<ModelTestResult>;
   /** the app is closing: nothing new starts */
   private closing = false;
   private best?: { at: number; ranked: Array<{ key: string; model: string }> };
@@ -593,7 +596,7 @@ export class DesktopService extends EventEmitter {
   private jiraReadOkAt = 0;
   private jiraError: string | undefined;
   /** the model test that runs: a second request for it waits for the same one */
-  private modelTest?: { kind: 'quick' | 'full'; ctl: AbortController; done: Promise<ModelTestResult>; step?: string; ended?: Map<string, { reachable: boolean; tps?: number; error?: string }> };
+  private modelTest?: { kind: 'quick' | 'full'; only?: ReadonlySet<string>; ctl: AbortController; done: Promise<ModelTestResult>; step?: string; ended?: Map<string, { reachable: boolean; tps?: number; error?: string }> };
   private disposed = false;
 
   constructor(private readonly opts: DesktopOptions = {}) {
@@ -688,6 +691,10 @@ export class DesktopService extends EventEmitter {
         return this.status();
       case 'models.list':
         return this.modelList();
+      case 'models.rows':
+        return this.modelTable();
+      case 'models.save':
+        return this.saveModelList(p);
       case 'settings.get':
         return { ...readSettingsView(), checks: this.checks(), profile: this.profileRows() };
       case 'settings.save':
@@ -723,7 +730,13 @@ export class DesktopService extends EventEmitter {
       }
       case 'test.models':
         return this.testModels(s('kind') === 'full' ? 'full' : 'quick');
+      case 'test.added':
+        return this.testAdded(Array.isArray(p.models) ? p.models.filter((m): m is string => typeof m === 'string') : []);
+      case 'test.wait':
+        // the result of the test that runs now (nothing: none runs)
+        return this.modelTest?.done;
       case 'test.stop':
+        this.addedModels.clear();
         this.modelTest?.ctl.abort(new Error('stopped'));
         return { ok: true };
       case 'test.status':
@@ -1158,9 +1171,11 @@ export class DesktopService extends EventEmitter {
       const live = this.live.get(short(key));
       const seen = live && live.at > (at ?? 0) ? live : undefined;
       const known = at !== undefined && r ? r : undefined;
-      // while a test runs: the models whose test ended show their result, the others are grey
+      // while a test runs: the models whose test ended show their result, the others it asks are grey (a test of
+      // only some models – one just added – leaves the marks of the rest)
       const ended = this.modelTest?.ended?.get(key);
-      const ok = ended ? ended.reachable : this.modelTest || this.testQueued ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
+      const waits = this.addedModels.has(key) || (this.modelTest ? !this.modelTest.only || this.modelTest.only.has(key) : this.testQueued > 0 && !this.addedTest);
+      const ok = ended ? ended.reachable : waits ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
       const error = ended ? ended.error : seen ? seen.error : known && !known.reachable ? known.error : undefined;
       const alias = cfg?.models[key]?.alias?.trim();
       return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: ended?.tps ? Math.round(ended.tps) : r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
@@ -1177,6 +1192,75 @@ export class DesktopService extends EventEmitter {
     this.changed('status');
     this.changed('settings');
     return r;
+  }
+
+  /** The models of the screen, saved at once (Settings › Models: one added, removed or given a short name). */
+  private saveModelList(p: Record<string, unknown>) {
+    const aliases = p.aliases === undefined ? {} : p.aliases;
+    const texts = (v: unknown[]) => v.every((x) => typeof x === 'string');
+    if (!Array.isArray(p.models) || !texts(p.models) || !aliases || typeof aliases !== 'object' || Array.isArray(aliases) || !texts(Object.values(aliases))) throw new Error('which models? – nothing was saved');
+    saveModels(p.models as string[], aliases as Record<string, string>);
+    this.best = undefined;
+    this.changed('status');
+    this.changed('settings');
+    return this.modelTable();
+  }
+
+  /**
+   * The table of Settings › Models: every model set up now with what is known of it – one just added is there without
+   * measurements, a removed one is gone. An endpoint that names no models shows the ones its server reported.
+   */
+  private modelTable(): { at?: string; rows: Array<Partial<ModelRow> & Pick<ModelRow, 'name' | 'key' | 'role'> & { testing?: boolean }> } {
+    let cfg: KurultayConfig;
+    try {
+      cfg = this.userConfig();
+    } catch {
+      return { rows: [] };
+    }
+    const profile = this.profileRows();
+    const quick = this.checks().models;
+    const t = this.modelTest;
+    const keys = cfg.endpoints.filter((e) => !e.disabled).flatMap((e) => (e.models?.length ? e.models.map((m) => `${m}@${e.name}`) : (quick?.rows ?? []).map((r) => r.key).filter((k) => k.endsWith(`@${e.name}`))));
+    const rows = [...new Set(keys)].map((key) => {
+      const testing = this.addedModels.has(key) || (!!t && !t.ended?.has(key) && (!t.only || t.only.has(key)));
+      return { ...currentRow(key, profile, quick), name: short(key), key, role: modelRole(cfg, key), ...(testing ? { testing } : {}) };
+    });
+    return { ...(quick?.at ? { at: quick.at } : {}), rows };
+  }
+
+  /**
+   * The quick test of models just added: only they are asked, the others keep what they have. A test that runs now is
+   * waited for, and what is added meanwhile is tested together after it. A name that is not set up is left out.
+   */
+  private testAdded(names: string[]): Promise<ModelTestResult> {
+    const none = (): ModelTestResult => ({ at: new Date().toISOString(), rows: [] });
+    const waiting = () => {
+      const cfg = this.userConfig();
+      return [...this.addedModels].filter((k) => setUp(cfg, k));
+    };
+    for (const e of this.userConfig().endpoints) for (const m of e.models ?? []) if (!e.disabled && names.includes(m)) this.addedModels.add(`${m}@${e.name}`);
+    if (!this.addedModels.size) return Promise.resolve(none());
+    return (this.addedTest ??= (async () => {
+      let last = none();
+      // no work starts between the test that runs and this one
+      this.testQueued++;
+      try {
+        await Promise.resolve();
+        while (this.addedModels.size && !this.disposed) {
+          while (this.modelTest) await this.modelTest.done;
+          const only = new Set(waiting());
+          this.addedModels.clear();
+          if (only.size) last = await this.testModels('quick', only);
+        }
+        return last;
+      } finally {
+        this.testQueued--;
+        this.addedTest = undefined;
+        this.changed('status');
+        this.emit('change', { topic: 'test', id: '' });
+        this.pumpQueue();
+      }
+    })());
   }
 
   private async runCheck(kind: 'jira' | 'gitlab' | 'azure'): Promise<CheckResult> {
@@ -1228,13 +1312,22 @@ export class DesktopService extends EventEmitter {
    * quickLimitMs (3 min) with a reason, and test.stop stops either. Each model's mark shows as soon as its own test
    * ends – a slow or silent model does not keep the others grey.
    */
+  /** a test of the models `has` (none: of every model) answers one who asks for `asked` */
+  private covers(has: ReadonlySet<string> | undefined, asked: ReadonlySet<string> | undefined): boolean {
+    if (!has) return true;
+    const cfg = this.userConfig();
+    const keys = asked ?? new Set(cfg.endpoints.filter((e) => !e.disabled).flatMap((e) => (e.models?.length ? e.models.map((m) => `${m}@${e.name}`) : [`*@${e.name}`])));
+    return [...keys].every((k) => has.has(k));
+  }
+
   /**
    * `only`: the models to test (router keys) – the others keep the result they have; none: every model.
    */
   private async testModels(kind: 'quick' | 'full', only?: ReadonlySet<string>): Promise<ModelTestResult> {
     for (let i = 0; i < 3 && this.modelTest; i++) {
       const cur = this.modelTest;
-      if (cur.kind === kind || cur.kind === 'full') return cur.done;
+      // (a test of only some models – one just added, say – answers only who asks for no more than them)
+      if (cur.kind === 'full' || (cur.kind === kind && this.covers(cur.only, only))) return cur.done;
       this.testQueued++;
       try {
         await cur.done;
@@ -1247,7 +1340,7 @@ export class DesktopService extends EventEmitter {
     const limit = kind === 'quick' ? (this.opts.quickLimitMs ?? 3 * 60_000) : 0;
     const timer = limit ? setTimeout(() => ctl.abort(new Error(`the quick test took more than ${limit >= 60_000 ? `${Math.round(limit / 6000) / 10} min` : `${Math.round(limit / 1000)} s`} and was stopped – a model or the server answers too slowly (see the rows that are measured)`)), limit) : undefined;
     timer?.unref?.();
-    const test = { kind, ctl, done: undefined as unknown as Promise<ModelTestResult>, step: undefined as string | undefined, ended: new Map<string, { reachable: boolean; tps?: number; error?: string }>() };
+    const test = { kind, only, ctl, done: undefined as unknown as Promise<ModelTestResult>, step: undefined as string | undefined, ended: new Map<string, { reachable: boolean; tps?: number; error?: string }>() };
     this.modelTest = test;
     // the marks turn grey and the boxes close for the time of the test
     this.changed('status');
@@ -1290,7 +1383,7 @@ export class DesktopService extends EventEmitter {
           if (done.length) {
             const before = this.checks().models?.rows ?? [];
             // (of the models that are still set up: a row of a removed model is not carried on)
-            this.saveCheck('models', { at: r.at, rows: [...before.filter((x) => !finished.has(x.key) && r.rows.some((y) => y.key === x.key)), ...done] });
+            this.saveCheck('models', { at: r.at, rows: [...before.filter((x) => !finished.has(x.key) && (r.rows.some((y) => y.key === x.key) || (only && setUp(all, x.key)))), ...done] });
           }
           const rows = r.rows.map((x) => (finished.has(x.key) ? x : { name: x.name, key: x.key, role: x.role, reachable: false, stopped: true, notes: [] }));
           return { ...r, rows, error: errorMessage(ctl.signal.reason) };
