@@ -72,11 +72,12 @@ describe('desktop service: how many requests at a time a server takes', () => {
     assert.equal(limit(), 6);
   });
 
-  it('a server that works on one after another gets one at a time', async () => {
+  it('a server that works on one after another keeps two: with one, a long answer would hold up every other work', async () => {
     lanes = 1;
     await quick();
     assert.equal(ramp, 1 + 2 + 2, 'a step without a gain is measured once more');
-    assert.equal(limit(), 1);
+    assert.equal(saved()?.n, 2);
+    assert.equal(limit(), 2);
   });
 
   it('one slow answer does not stand for the server', async () => {

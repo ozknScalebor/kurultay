@@ -11,7 +11,7 @@ import { join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AcpMcpServerStdio } from '../../src/agents/acp.js';
-import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAsk, type ToolStep } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import { AGENTS, type AgentId, type PermissionPolicy } from '../../src/agents/specs.js';
 import { LlmGateway } from '../../src/agents/gateway.js';
@@ -451,6 +451,29 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         assert.equal(asked.length, n, `nobody was asked (${JSON.stringify(asked.slice(n).map((a) => a.step.title))})`);
       } finally {
         await ro.close();
+      }
+    });
+
+    it('commands are asked: one that only looks at the project runs without a question where the agent takes such ones for itself, one that writes is asked', async () => {
+      for (const policy of ['ask-commands', 'ask-all'] as const) {
+        const r = make(policy);
+        const questions: PermissionAsk[] = [];
+        const steps: ToolStep[] = [];
+        r.opts.askPermission = async (a) => { questions.push(a); return 'allow'; };
+        r.on('event', (_s, e) => { if (e.type === 'tool') steps.push(e.step); });
+        try {
+          await r.start();
+          const sid = (await r.newSession(work)).sessionId;
+          assert.equal(await r.prompt(sid, 'RUN_SH ls'), 'end_turn');
+          assert.ok(steps.some((s) => s.kind === 'execute' && s.status === 'completed'), 'it ran');
+          assert.equal(questions.length, id === 'qwen' && policy === 'ask-commands' ? 0 : 1, `${policy}: ${questions.map((q) => q.step.title).join()}`);
+          const n = questions.length;
+          assert.equal(await r.prompt(sid, 'RUN_SH ls && echo looked > looked.txt'), 'end_turn');
+          assert.equal(questions.length, n + 1, 'a command that writes is asked');
+        } finally {
+          await r.close();
+          rmSync(join(work, 'looked.txt'), { force: true });
+        }
       }
     });
 

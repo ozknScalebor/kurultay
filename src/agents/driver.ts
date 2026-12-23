@@ -5,13 +5,14 @@
  */
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
+import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
 import { windowOf, type KurultayTool } from './gateway.js';
 import { newSideChannel, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
@@ -556,6 +557,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     if (policy === 'auto') return pick('allow_once');
     if (policy === 'ask-commands' && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
+    // Qwen Code asks about every command by rule (specs.ts: a project's own settings must not switch that off), also about
+    // the ones that only look, which it runs by itself otherwise: `git status` is not worth a question
+    if (policy === 'ask-commands' && this.opts.agent === 'qwen' && step.kind === 'execute') {
+      const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
+      const cmd = commandIn(step.input) ?? commandIn(known?.input);
+      const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);
+      if (cmd && resolve(dir) === resolve(cwd) && onlyReads(cmd, cwd)) return pick('allow_once');
+    }
     const ask = this.opts.askPermission;
     if (!ask) return pick('reject_once');
     const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });

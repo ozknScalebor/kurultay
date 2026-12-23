@@ -173,7 +173,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
   { path: 'agents.permissions', tab: 'agents', section: 'Which agent', label: 'Ask before', type: 'enum', default: 'ask-commands',
     help: 'What the agent of a project session asks you before it does it. The Jira work never asks (it works in its own copy of the repository), a review only reads.',
     options: [
-      { value: 'ask-commands', label: 'Commands', help: 'Edits in the project folder go ahead; every command and every edit elsewhere is asked.' },
+      { value: 'ask-commands', label: 'Commands', help: 'Edits in the project folder go ahead; commands and edits elsewhere are asked.' },
       { value: 'ask-all', label: 'Everything', help: 'Every edit and every command is asked.' },
       { value: 'auto', label: 'Nothing', help: 'The agent edits and runs commands without asking. Use it only for a project you can throw away.' },
     ] },

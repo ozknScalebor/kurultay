@@ -488,11 +488,12 @@ export function busy(e: unknown): e is LlmError {
 /**
  * How many requests at a time a server takes, without a full probe (the quick test): the same ramp with its fastest
  * model. A step that brought nothing is measured once more – one slow answer must not stand for the server. Undefined:
- * not measured (no answer, or stopped before it ended).
+ * not measured (no answer, or stopped before it ended). Never less than two: with one, a long answer holds up every other
+ * work of the server, which can queue them itself – and so short a measurement is not enough to say so.
  */
 export async function measureParallel(ep: EndpointConfig, cfg: KurultayConfig, model: string, bus?: EventBus, signal?: AbortSignal): Promise<number | undefined> {
   const r = await probeConcurrency(clientFor(ep, cfg.models[`${model}@${ep.name}`] ?? cfg.models[model]), model, false, bus, signal, true);
-  return signal?.aborted || !r.aggregateTps ? undefined : r.concurrency;
+  return signal?.aborted || !r.aggregateTps ? undefined : Math.max(2, r.concurrency);
 }
 
 /** Measure aggregate throughput as parallelism grows; returns best concurrency. `twice`: a step without a gain is measured again. */
