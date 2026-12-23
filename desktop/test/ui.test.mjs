@@ -53,6 +53,8 @@ let midAsked = false;
 let pendingHeld = Promise.resolve();
 const SLOW_UI = `${Array.from({ length: 24 }, (_, i) => `Part ${i + 1} of the slow answer.`).join(' ')} The end: \`clamp(v, lo, hi)\`.`;
 let reviewHeld;
+/** a local review's closing word waits for this */
+let localHeld = Promise.resolve();
 /** the GitLab of the test refuses its lists while this is set */
 let gitlabDown = false;
 /** set by remote(): open a merge request of a new branch, and put a commit on one that is open */
@@ -84,7 +86,7 @@ const reviewScript = (task, step) =>
 const localScript = (step) => [
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.' } } },
-  { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } } },
+  { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } }, after: localHeld },
 ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
 const DONE_CLAMP = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n';
@@ -3454,6 +3456,118 @@ test('review, Local: a project open here – what is not committed, its findings
   await side.getByRole('tab', { name: 'Git', exact: true }).click();
   await side.locator('.rvfilter').waitFor();
   await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), lp);
+  assert.deepEqual(errors, []);
+});
+
+test('the work list: what is in work stands under its kind – Jira issues, merge request reviews, local reviews, project sessions; each leaves it when it ends', async () => {
+  const side = w.locator('.side');
+  const work = side.locator('.wgroup[data-group="work"]');
+  await go('#/new');
+  // what is in work now, kind by kind: the line of each kind and its rows
+  const kinds = () => work.evaluateAll((els) => els.flatMap((g) => [...g.querySelectorAll('.wkind')].map((k) => [k.querySelector('.wkhead').textContent, ...[...k.querySelectorAll('.wk')].map((x) => `${x.querySelector('.wt').textContent} | ${x.querySelector('.wr').textContent}`)])));
+  // (an issue paused by an earlier test is in work too)
+  await side.locator('.wgroup').first().waitFor();
+  const before = await kinds();
+  assert.ok(before.every((k) => k[0].startsWith('Jira issues')), JSON.stringify(before));
+  const issues = (before[0]?.length ?? 1) - 1;
+
+  const lp = write(tmp('k-ui-kinds-'), { 'src/mathutil.js': TODO });
+  git(lp, 'init', '-q', '-b', 'dev');
+  git(lp, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '.');
+  git(lp, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  writeFileSync(join(lp, 'src/mathutil.js'), DONE_CLAMP);
+  const name = lp.split(/[\\/]/).pop();
+  await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), lp);
+  let endReview = () => {};
+  let endLocal = () => {};
+  reviewHeld = new Promise((r) => (endReview = r));
+  localHeld = new Promise((r) => (endLocal = r));
+  slowReview = 'hold';
+  try {
+    // a Jira issue in the queue (paused, so it stays there), a merge request and a project being reviewed – Review was not opened for it
+    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
+    await w.evaluate(() => window.kurultay.call('jira.queue.add', { key: 'ABC-9' }));
+    await w.evaluate(() => window.kurultay.call('reviews.start', { id: '7!4' }));
+    await w.evaluate((p) => window.kurultay.call('local.start', { root: p }), lp);
+    // and a session that waits for an answer
+    await newSessionIn(project);
+    await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js. ASK THE USER first.');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await w.getByRole('group', { name: 'The agent asks' }).waitFor({ timeout: 60_000 });
+    // its place is Projects; the work list is a click away
+    assert.equal(await side.getAttribute('data-place'), 'projects');
+    await go('#/new');
+    await work.locator('.wkind[data-work="session"] .wr', { hasText: 'your turn' }).waitFor({ timeout: 30_000 });
+    await work.locator('.wkind[data-work="local"] .ww', { hasText: 'dev · not committed' }).waitFor({ timeout: 30_000 });
+    const all = await kinds();
+    assert.deepEqual(all.map((k) => k[0]), [`Jira issues${issues + 1}`, 'Merge request reviews1', 'Local reviews1', 'Project sessions1']);
+    assert.ok(all[0].some((x) => /^ABC-9 .* \| queued #1$/.test(x)), JSON.stringify(all[0]));
+    assert.equal(all[1][1], 'app!4 Slow one | reviewing');
+    assert.equal(all[2][1], `${name} | reviewing`);
+    assert.match(all[3][1], /^Implement clamp.* \| your turn$/);
+    assert.equal(await work.locator('.whead .wcount').textContent(), String(issues + 4));
+    await shot('56-work-by-kind');
+    await designCheck('the work by kind');
+    // a click on a group's line folds it, its count stays; kept for the next start; a search looks in it too
+    const head = (key) => side.locator(`[data-fold="${key}"]`);
+    await head('home:work/review').click();
+    assert.equal(await head('home:work/review').getAttribute('aria-expanded'), 'false');
+    assert.deepEqual((await kinds())[1], ['Merge request reviews1']);
+    assert.equal((await kinds())[2].length, 2, 'only the one clicked');
+    await shot('57-work-folded');
+    await head('home:work').click();
+    assert.equal(await work.locator('.wkind').count(), 0);
+    assert.equal(await work.locator('.wcount').textContent(), String(issues + 4));
+    assert.deepEqual(await w.evaluate(() => JSON.parse(window.localStorage.getItem('kurultay.shut'))), ['home:work/review', 'home:work']);
+    await side.getByRole('button', { name: 'Search the work' }).click();
+    await side.getByRole('searchbox', { name: 'Search the work' }).fill('slow one');
+    await work.locator('.wt', { hasText: 'app!4 Slow one' }).waitFor();
+    await side.getByRole('searchbox', { name: 'Search the work' }).press('Escape');
+    await head('home:work').click();
+    await head('home:work/review').click();
+    assert.equal((await kinds())[1].length, 2, 'open again');
+    // each row opens in its own place, chosen in the list there – Review on the right one of Git and Local
+    for (const [kind, where, tab] of [['jira', 'jira'], ['session', 'projects'], ['local', 'review', 'Local'], ['review', 'review', 'Git']]) {
+      await go('#/new');
+      await work.locator(`.wkind[data-work="${kind}"] .wk > a`).first().click();
+      await w.locator(`.side[data-place="${where}"] .scroll :is(.item, .sess).on`).waitFor({ timeout: 30_000 });
+      if (tab) assert.equal(await side.getByRole('tab', { name: tab }).getAttribute('aria-selected'), 'true');
+    }
+    // the groups of Review and of Jira fold too
+    const rows = side.locator('a.item');
+    for (const [hash, group] of [['#/review', 'review:unreviewed'], ['#/jira', 'jira:work']]) {
+      await go(hash);
+      await head(group).waitFor();
+      const [n, had] = [Number(await head(group).locator('.badge').textContent()), await rows.count()];
+      await head(group).click();
+      assert.equal(await rows.count(), had - n, `${group}: its rows are folded`);
+      await head(group).click();
+      assert.equal(await rows.count(), had);
+    }
+    assert.match(await side.locator('a.item', { hasText: 'ABC-9' }).textContent(), /queued #1$/);
+    await shot('58-jira-groups');
+    await go('#/new');
+    // ended: gone from the list, and its kind's line with it
+    await w.evaluate((p) => window.kurultay.call('local.stop', { root: p }), lp);
+    await w.evaluate(() => window.kurultay.call('reviews.stop', { id: '7!4' }));
+    endReview();
+    endLocal();
+    await work.locator('.wkind[data-work="local"]').waitFor({ state: 'detached', timeout: 60_000 });
+    await work.locator('.wkind[data-work="review"]').waitFor({ state: 'detached', timeout: 60_000 });
+    assert.deepEqual((await kinds()).map((k) => k[0]), [`Jira issues${issues + 1}`, 'Project sessions1']);
+    await work.locator('.wkind[data-work="session"] .wk > a').click();
+    await w.getByRole('group', { name: 'The agent asks' }).getByRole('button', { name: 'Reject' }).click();
+    await w.evaluate(() => window.kurultay.call('jira.queue.remove', { key: 'ABC-9' }));
+    await go('#/new');
+    await work.locator('.wkind[data-work="session"]').waitFor({ state: 'detached', timeout: 60_000 });
+    await w.waitForFunction((n) => document.querySelectorAll('.side .wgroup[data-group="work"] .wk').length === n, issues, { timeout: 60_000 });
+  } finally {
+    endReview();
+    endLocal();
+    localHeld = Promise.resolve();
+    await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
+    await w.evaluate(() => window.kurultay.call('reviews.discard', { id: '7!4' })).catch(() => undefined);
+  }
   assert.deepEqual(errors, []);
 });
 

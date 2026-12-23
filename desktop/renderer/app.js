@@ -230,6 +230,8 @@ const ICON = {
   queue: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3.5"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h5"/><path d="M17.5 17.5 16 16.3V14"/><circle cx="16" cy="16" r="6"/></svg>',
   // a merge request: a branch that joins another
   review: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></svg>',
+  // a local review: the computer (Lucide, ISC)
+  laptop: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9"/><path d="M4 16h16l1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45Z"/></svg>',
   skills: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>',
   // a bug (Lucide, ISC): the bug report button beside Settings
   bug: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg>',
@@ -431,8 +433,8 @@ const side = h('nav', { class: 'side', 'aria-label': 'Kurultay' });
 /** The place a route belongs to: the icon that is on, and what the panel shows. */
 function place(r = route()) {
   if (r.name === 'new') return r.arg ? 'projects' : 'home';
-  if (r.name === 's') return 'home';
-  if (r.name === 'projects') return 'projects';
+  // a session is its project's: Projects shows it, as Jira shows an issue and Review a review
+  if (r.name === 's' || r.name === 'projects') return 'projects';
   return ['jira', 'queue', 'review', 'ask', 'skills', 'settings'].includes(r.name) ? r.name : 'home';
 }
 
@@ -459,7 +461,7 @@ async function loadSide(refreshJira = false) {
           renderSide();
         })
     : undefined;
-  const [status, projects, jira, queue, asks, skills, local] = await Promise.all([
+  const [status, projects, jira, queue, asks, skills, local, reviewing] = await Promise.all([
     call('status.get').catch(() => null),
     call('projects.list').catch(() => []),
     call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
@@ -467,8 +469,9 @@ async function loadSide(refreshJira = false) {
     p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
     p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
     p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
+    call('reviews.now').catch(() => null),
   ]);
-  Object.assign(S, { status, projects, jira, queue, asks, skills, local });
+  Object.assign(S, { status, projects, jira, queue, asks, skills, local, reviewing });
   renderSide();
   S.screen?.status?.();
   await reviews;
@@ -483,8 +486,31 @@ function panelHead(title, ...actions) {
   return h('div', { class: 'logo' }, h('div', { class: 'ptitle' }, title), h('span', { class: 'acts' }, ...actions));
 }
 
+/**
+ * The line over a group: a click folds the group or opens it again (its rows are drawn only while !SHUT.has(key)).
+ * `open` – shown open whatever was folded: a search shows all it finds.
+ */
+function foldHead(key, { cls, name, open = false, data = {} }, ...content) {
+  const shown = open || !SHUT.has(key);
+  return h('button', { type: 'button', class: `foldhead ${cls}`, 'data-fold': key, ...data, 'aria-expanded': String(shown), title: `${shown ? 'Hide' : 'Show'} ${name}`, disabled: open, onclick: () => {
+    SHUT.toggle(key);
+    renderSide();
+    // drawn again: the keyboard stays on it
+    [...side.querySelectorAll('[data-fold]')].find((b) => b.dataset.fold === key)?.focus({ preventScroll: true });
+  } }, ...content, h('span', { class: 'grow' }), open ? null : h('span', { class: 'foldmark', 'aria-hidden': 'true' }, icon('right')));
+}
+
+/** Where an issue stands in the lists: in work (also queued, paused, your turn), waiting to be started, or done. */
+function jiraGroup(i) {
+  if (['running', 'yours', 'paused'].includes(i.state) || (S.queue?.items ?? []).some((y) => !y.review && y.key === i.key)) return 'work';
+  // assigned to you but not handed over: waiting for you to hand it over
+  return i.state === 'waiting' || i.state === 'assigned' ? 'waiting' : 'done';
+}
+const JIRA_GROUPS = [['work', 'In work'], ['waiting', 'Waiting'], ['done', 'Done']];
+
 function jiraItems(r, list) {
-  return list.map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), i.comments ? h('span', { class: 'badge', 'data-comments': String(i.comments), title: `${plural(i.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(i.comments)) : null, h('span', { class: 'st', style: `color:${DOT[i.state]}` }, i.state === 'mr' ? 'MR' : i.state)));
+  const place = (i) => (i.state === 'running' ? undefined : (S.queue?.items ?? []).find((y) => !y.review && y.key === i.key)?.position);
+  return list.map((i) => h('a', { class: `item${r.name === 'jira' && r.arg === i.key ? ' on' : ''}`, href: `#/jira/${encodeURIComponent(i.key)}` }, mark(place(i) ? 'waiting' : jiraMark(i.state), i.key), h('span', { class: 'txt' }, h('span', { class: 'key' }, i.key), h('span', { class: 't' }, i.title)), i.comments ? h('span', { class: 'badge', 'data-comments': String(i.comments), title: `${plural(i.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(i.comments)) : null, h('span', { class: 'st', style: place(i) ? undefined : `color:${DOT[i.state]}` }, place(i) ? `queued #${place(i)}` : i.state === 'mr' ? 'MR' : i.state)));
 }
 
 function jiraSection(r, refreshBtn, all) {
@@ -497,7 +523,11 @@ function jiraSection(r, refreshBtn, all) {
           // not reached: when it was tried, why (in plain words), and the issues of the last look – not "no issue"
           h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'not read yet'}`),
           jira.error ? h('div', { class: 'note', style: 'color:var(--red)', title: jira.error }, jira.error.slice(0, 140)) : null,
-          jiraItems(r, all ? jira.issues : jira.issues.slice(0, 8)),
+          JIRA_GROUPS.map(([g, label]) => {
+            const its = (all ? jira.issues : jira.issues.slice(0, 8)).filter((i) => jiraGroup(i) === g);
+            const key = `jira:${g}`;
+            return its.length ? [foldHead(key, { cls: 'day', name: label, data: { 'data-group': g } }, `${label} `, h('span', { class: 'badge' }, String(its.length))), SHUT.has(key) ? null : jiraItems(r, its)] : null;
+          }),
           jira.issues.length || jira.error ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
         ]
       : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
@@ -533,6 +563,8 @@ const TAG_NAMES = { analysis: 'Analysis', planning: 'Planning', coding: 'Coding'
 
 /** where the sidebar's list was scrolled to before a new screen was shown (see show) */
 let sideTop;
+/** the list of another place was opened: the row of what is open is still to be brought in sight */
+let sideFind = false;
 
 /** the sidebar waits with its redraw while the user is in one of its lists or boxes (a redraw would close an open list) */
 let sideWaits = false;
@@ -556,7 +588,7 @@ const mrNumber = (url) => (/\/merge_requests\/(\d+)/.exec(url ?? '')?.[1] ? `!${
 
 /**
  * Everything Kurultay works on, in one list: the sessions of every project, the Jira issues and the
- * reviews – In work (running, queued, paused), Waiting (Jira issues not started) and Done – each with
+ * reviews – In work (running, queued, paused, waiting for an answer; by kind, see WORK_KINDS), Waiting (Jira issues not started) and Done – each with
  * its project and branch, its issue or merge request, and when it last moved.
  */
 /**
@@ -577,21 +609,37 @@ function workRows(r) {
   for (const p of S.projects ?? []) {
     for (const x of p.sessions) {
       const st = x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting';
-      rows.push({ kind: 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' ? 'work' : 'done', right: st === 'running' ? 'working' : ago(x.updatedAt), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
+      // the conversation of a Jira issue is that issue's work: its row says it, not a second one beside it
+      if (x.issue && (st === 'running' || x.status === 'waiting') && (S.jira?.issues ?? []).some((i) => i.key === x.issue && jiraGroup(i) === 'work')) continue;
+      rows.push({ kind: 'session', work: x.issue ? 'jira' : 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' || x.status === 'waiting' ? 'work' : 'done', right: st === 'running' ? 'working' : x.status === 'waiting' ? 'your turn' : ago(x.updatedAt), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
     }
   }
   for (const i of S.jira?.issues ?? []) {
     const q = queue.find((y) => !y.review && y.key === i.key);
-    // assigned to you but not handed over: waiting for you to hand it over
-    const group = i.state === 'running' || i.state === 'yours' || i.state === 'paused' || q ? 'work' : i.state === 'waiting' || i.state === 'assigned' ? 'waiting' : 'done';
+    const group = jiraGroup(i);
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
-  // merge requests: in the queue, or being reviewed now
-  const running = (S.reviews?.items ?? []).filter((m) => m.running);
-  for (const m of running) rows.push({ kind: 'review', key: m.id, title: `Review ${m.project.split('/').pop()}!${m.iid} ${m.title}`, href: `#/review/${encodeURIComponent(m.id)}`, where: `${m.project}${m.sourceBranch ? ` · ${m.sourceBranch}` : ''}`, tag: `!${m.iid}`, tagKind: 'mr', mark: 'running', group: 'work', right: 'review', at: new Date().toISOString(), on: r.name === 'review' && r.arg === m.id });
-  for (const q of queue.filter((y) => y.review && !running.some((m) => m.id === y.review))) rows.push({ kind: 'review', key: q.review, title: `Review ${q.title ?? q.key}`, href: `#/review/${encodeURIComponent(q.review)}`, where: q.key, tag: q.key.includes('!') ? `!${q.key.split('!').pop()}` : q.key, tagKind: 'mr', mark: 'waiting', group: 'work', right: `queued #${q.position}`, at: '', on: r.name === 'review' && r.arg === q.review });
+  // merge requests: being reviewed now, or in the queue; then the local reviews that run
+  const { merge = [], local = [] } = S.reviewing ?? {};
+  for (const m of merge) rows.push({ kind: 'review', key: m.id, title: `${m.project.split('/').pop()}!${m.iid} ${m.title}`, href: `#/review/${encodeURIComponent(m.id)}`, where: m.project, tag: `!${m.iid}`, tagKind: 'mr', mark: 'running', group: 'work', right: 'reviewing', at: m.startedAt, on: r.name === 'review' && r.arg === m.id });
+  for (const q of queue.filter((y) => y.review && !merge.some((m) => m.id === y.review))) rows.push({ kind: 'review', key: q.review, title: q.title ?? q.key, href: `#/review/${encodeURIComponent(q.review)}`, where: q.key, tag: q.key.includes('!') ? `!${q.key.split('!').pop()}` : q.key, tagKind: 'mr', mark: 'waiting', group: 'work', right: `queued #${q.position}`, at: '', on: r.name === 'review' && r.arg === q.review });
+  for (const l of local) rows.push({ kind: 'local', key: l.root, title: l.name, href: `#/review/local/${encodeURIComponent(l.root)}`, where: l.scope.kind === 'branch' ? `${l.branch || 'the branch'} → ${l.scope.target}` : `${l.branch ? `${l.branch} · ` : ''}not committed`, mark: 'running', group: 'work', right: 'reviewing', at: l.startedAt, on: r.name === 'review' && r.arg === `local/${l.root}` });
   return rows;
+}
+
+/** What is in work, by what it is – in this order, each under its own line (a kind with nothing in work has none). */
+const WORK_KINDS = [
+  ['jira', 'issues', () => 'Jira issues'],
+  ['review', 'review', () => (requestWord() === 'pull request' ? 'Pull request reviews' : 'Merge request reviews')],
+  ['local', 'laptop', () => 'Local reviews'],
+  ['session', 'folderbig', () => 'Project sessions'],
+];
+function workByKind(items, open) {
+  return WORK_KINDS.map(([kind, ico, name]) => {
+    const its = items.filter((x) => (x.work ?? x.kind) === kind);
+    return its.length ? h('div', { class: 'wkind', role: 'group', 'aria-label': name(), 'data-work': kind }, foldHead(`home:work/${kind}`, { cls: 'wkhead', name: name(), open }, icon(ico), name(), h('span', { class: 'wcount' }, String(its.length))), open || !SHUT.has(`home:work/${kind}`) ? its.map(workRow) : null) : null;
+  });
 }
 
 function workRow(x) {
@@ -768,9 +816,9 @@ function homePanel(r) {
       if (!its.length) return null;
       const cut = id === 'done' && !allDone && !ws.length ? 20 : Infinity;
       return h('section', { class: 'wgroup', 'data-group': id, 'aria-label': label },
-        h('div', { class: 'whead' }, h('span', { class: 'ring', style: `border-color:${color}` }), label, h('span', { class: 'wcount' }, String(its.length))),
-        its.slice(0, cut).map(workRow),
-        its.length > cut ? h('button', { class: 'fmore wmore', type: 'button', onclick: () => { allDone = true; renderSide(); } }, `${its.length - cut} more`) : null);
+        foldHead(`home:${id}`, { cls: 'whead', name: label, open: !!ws.length }, h('span', { class: 'ring', style: `border-color:${color}` }), label, h('span', { class: 'wcount' }, String(its.length))),
+        !ws.length && SHUT.has(`home:${id}`) ? null : [id === 'work' ? workByKind(its, !!ws.length) : its.slice(0, cut).map(workRow),
+        its.length > cut ? h('button', { class: 'fmore wmore', type: 'button', onclick: () => { allDone = true; renderSide(); } }, `${its.length - cut} more`) : null]);
     });
     return out.some(Boolean) ? out : h('div', { class: 'note' }, ws.length ? 'Nothing matches.' : 'No work yet – New session starts one; the folder icon opens a project.');
   };
@@ -958,7 +1006,8 @@ function renderSide() {
   }
   const status = S.status ?? { models: [] };
   // the list keeps its place when the same panel is drawn again (choosing an item draws it again)
-  const keep = side.dataset.place === p ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
+  const same = side.dataset.place === p;
+  const keep = same ? (sideTop ?? side.querySelector('.scroll')?.scrollTop) : 0;
   side.dataset.place = p;
   const before = side.querySelector(':scope > .status');
   setInPlace(side,
@@ -982,6 +1031,13 @@ function renderSide() {
   if (keep) {
     const list = side.querySelector('.scroll');
     if (list) list.scrollTop = keep;
+  }
+  // another place's list: what is open is in sight (once its list is read)
+  if (!same) sideFind = true;
+  const chosen = sideFind && side.querySelector('.scroll :is(.item, .sess, .wk, .q).on');
+  if (chosen) {
+    sideFind = false;
+    chosen.scrollIntoView({ block: 'nearest' });
   }
 }
 
@@ -3066,8 +3122,10 @@ function gitlabPanel(r) {
       REVIEW_GROUPS.map(([g, label]) => {
         const items = shown.filter((m) => m.group === g);
         if (!items.length) return null;
-        return [h('div', { class: 'day', 'data-group': g }, `${label} `, h('span', { class: 'badge' }, String(items.length))),
-          items.map((m) => h('a', { class: `item${r.name === 'review' && r.arg === m.id ? ' on' : ''}`, href: `#/review/${encodeURIComponent(m.id)}`, title: `${m.project}!${m.iid} · ${m.author.name} · ${m.sourceBranch} → ${m.targetBranch}` },
+        const key = `review:${g}`;
+        const open = !!reviewFilter.get().text.trim();
+        return [foldHead(key, { cls: 'day', name: label, open, data: { 'data-group': g } }, `${label} `, h('span', { class: 'badge' }, String(items.length))),
+          !open && SHUT.has(key) ? null : items.map((m) => h('a', { class: `item${r.name === 'review' && r.arg === m.id ? ' on' : ''}`, href: `#/review/${encodeURIComponent(m.id)}`, title: `${m.project}!${m.iid} · ${m.author.name} · ${m.sourceBranch} → ${m.targetBranch}` },
             mark(reviewMark(m), m.running ? 'being reviewed' : label),
             h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', {}, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
             m.jira?.comments ? h('span', { class: 'badge', 'data-comments': String(m.jira.comments), title: `${plural(m.jira.comments, 'comment')} not answered – Kurultay's work for ${m.jira.key}: Fix with AI hands ${m.jira.comments === 1 ? 'it' : 'them'} to it` }, String(m.jira.comments)) : null))];
@@ -3105,6 +3163,8 @@ function commentText(body) {
 
 /** Review: the open merge requests; one of them with what was said on it and Kurultay's review. */
 function reviewScreen(id) {
+  // the panel beside it is of its kind, wherever it was opened from (the work list, a link)
+  if (id) reviewFilter.set({ source: id.startsWith('local/') ? 'local' : 'gitlab' });
   if (id?.startsWith('local/')) return localReviewScreen(id.slice(6));
   if (!id && reviewFilter.get().source === 'local') {
     const el = h('main', { class: 'screen' },

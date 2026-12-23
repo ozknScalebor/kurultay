@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The work list says what each work is**: what is *In work* stands under its kind, with its count – *Jira issues*, *Merge request reviews* (*Pull request reviews* with Azure DevOps), *Local reviews*, *Project sessions*. A kind with nothing in work is not shown.
+- The work list shows the local reviews that run – they were missing – and the reviews of merge requests as they are now: they were shown as they were when Review was last open (one that had ended still "running", one started since not at all).
+- **Groups fold**: a click on the line over a group – *In work* and each kind in it, *Waiting*, *Done*, the groups of Jira and of Review – folds it or opens it again; its count stays, and what you folded is remembered. A search shows what it finds in folded groups too.
+- The Jira panel lists the issues in groups: *In work*, *Waiting*, *Done*.
+- **A row of the work list opens in its own place**: a session with Projects beside it, a merge request or a local review with Review (on the right one of *Git* and *Local*) – as an issue opens with Jira.
+- A session that waits for your answer says "your turn" – it said "working".
 - **The agents may start sub-agents, and what one asks reaches you**: OpenCode keeps what a sub-agent asks and does to itself, so one that asked for a command waited for ever and the turn with it – they were switched off for that. Kurultay now hears them beside ACP, over the agent's own interface on this computer (127.0.0.1, with a password made for each run and written nowhere). A sub-agent's command is asked in the session like the agent's own, its steps are shown, and the same rules hold: a review changes nothing. When the interface cannot be reached, the agent runs without sub-agents rather than with one nobody hears.
 - **A sub-agent's question reaches you as a question**, with its options, and your answer goes back to it – with both agents (a run nobody watches and a review ask nobody). OpenCode itself asks this way now too.
 - What a sub-agent says is no longer mixed into the agent's answer.

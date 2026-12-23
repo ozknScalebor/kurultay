@@ -109,7 +109,11 @@ describe('a local review, every path', () => {
       return step === 0 ? finish('fine') : undefined;
     };
     svc.call('local.start', { root: det, scope: 'branch', target: 'main' }).catch(() => undefined);
+    // the list of all work: it runs now, and is gone from there once it ended
+    const now = async () => ((await svc.call('reviews.now')) as { local: Array<{ root: string; scope: unknown }> }).local;
+    assert.deepEqual((await now()).map((l) => [l.root, l.scope]), [[det, { kind: 'branch', target: 'main' }]]);
     r = await ended(det);
+    assert.deepEqual(await now(), []);
     assert.equal(r.status, 'done', r.error);
     assert.match(brief, /the branch \(detached\) against main/);
   });
