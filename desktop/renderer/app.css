@@ -178,6 +178,14 @@ nav.side { position: relative; width: 300px; flex: none; height: 100vh; backgrou
 .side .sess:not(.wk) { display: flex; align-items: center; margin: 1px 8px; border-radius: 10px; }
 .side .sess:not(.wk) a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 32px; color: var(--text2); white-space: nowrap; overflow: hidden; text-decoration: none; }
 .side .sess:not(.wk) a span { overflow: hidden; text-overflow: ellipsis; }
+.side .proj .pfold { visibility: visible; border: 0; background: transparent; box-shadow: none; width: 22px; height: 22px; }
+.side .proj .pfold:hover { background: var(--hover); }
+/* open: the chevron points down; closed: to the right */
+.side .proj .pfold svg { transform: rotate(180deg); transition: transform .15s; }
+.side .proj .pfold[aria-expanded='false'] svg { transform: rotate(90deg); }
+.side .smore { all: unset; box-sizing: border-box; cursor: pointer; margin: 1px 8px; padding: 4px 10px 4px 32px; border-radius: 10px; font-size: 12px; color: var(--muted); }
+.side .smore:hover { color: var(--text); text-decoration: underline; }
+.side .smore:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .side .sess:not(.wk):hover, .side .sess:not(.wk).on { background: var(--sel); }
 .side .sess:not(.wk):hover a, .side .sess:not(.wk).on a { color: var(--text); text-decoration: none; }
 .side .sess:not(.wk) .del, .side .proj .del { visibility: hidden; }
