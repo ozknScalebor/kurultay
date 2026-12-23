@@ -143,11 +143,8 @@ export class Router {
         this.rpm.set(ep.name, same ? this.rpm.get(same.name)! : new RateLimiter(ep.requestsPerMinute));
       }
       if (!this.endpointSlots.has(ep.name)) {
-        const limit = ep.maxConcurrency && ep.maxConcurrency > 0 ? ep.maxConcurrency : Math.max(1, c.maxConcurrency || 2);
-        this.endpointSlots.set(ep.name, new Semaphore(limit));
-      } else if (!(ep.maxConcurrency && ep.maxConcurrency > 0) && c.maxConcurrency) {
-        const s = this.endpointSlots.get(ep.name)!;
-        s.setLimit(Math.max(s.limit, c.maxConcurrency));
+        // no limit but the one the settings name: a server queues what it cannot do at once, and knows better what that is
+        this.endpointSlots.set(ep.name, new Semaphore(ep.maxConcurrency && ep.maxConcurrency > 0 ? ep.maxConcurrency : Infinity));
       }
     }
   }
@@ -193,7 +190,7 @@ export class Router {
   slotsFor(endpoint: string): Semaphore {
     let s = this.endpointSlots.get(endpoint);
     if (!s) {
-      s = new Semaphore(2);
+      s = new Semaphore(Infinity);
       this.endpointSlots.set(endpoint, s);
     }
     return s;
@@ -308,6 +305,16 @@ export class Router {
     if (!this.speedBand) return ranked;
     const ref = this.bandRef(role);
     return [...ranked.filter((h) => this.within(h, ref)), ...ranked.filter((h) => !this.within(h, ref))];
+  }
+
+  /**
+   * The models for an agent's work, in the order Auto takes them of those as free as each other: the primary one, then
+   * the fastest (never measured: after the measured ones, in the order of rank()).
+   */
+  rankForAgents(): ModelHandle[] {
+    const ms = (h: ModelHandle): number => this.msPerToken(h) ?? Number.MAX_VALUE;
+    return this.rank('coder', { ignoreReserved: true }).map((h, i) => ({ h, i }))
+      .sort((a, b) => Number(this.isPrimary(b.h)) - Number(this.isPrimary(a.h)) || ms(a.h) - ms(b.h) || a.i - b.i).map((x) => x.h);
   }
 
   /** The role's best model by quality alone (not by its current load): the speed band's measure. */
@@ -460,7 +467,7 @@ export class Router {
     this.eased.set(endpoint, e);
     if (s.limit <= 1 || now - e.at < 5000) return;
     e.at = now;
-    s.setLimit(Math.max(1, Math.floor(s.limit / 2)));
+    s.setLimit(Math.max(1, Math.floor(Math.min(s.limit, s.inUse) / 2)));
     this.bus?.info('router', `${endpoint} answers "too many requests": ${s.limit} parallel request${s.limit === 1 ? '' : 's'} to it for now`);
   }
 

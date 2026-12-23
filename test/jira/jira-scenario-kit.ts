@@ -25,6 +25,12 @@ export const turnsDone = (sid: string, n: number) =>
     throw new Error(`${(e as Error).message}: running ${x.running}; ${x.turns.map((t) => `${t.text.slice(0, 60)} → ${t.result?.status}${t.result?.error ? ` (${t.result.error})` : ''}`).join(' | ')}`);
   });
 
+/** a work's model does not answer: the person picks another one in the question on its screen (`read`: the screen's data) */
+export async function goOnWith(run: string, read: () => Promise<unknown>, model: string): Promise<void> {
+  const q = await until(async () => ((await read()) as { stuck?: { others: Array<{ key: string; name: string }> } }).stuck, 30_000, `the question about the model of ${run}`);
+  await svc.call('models.answer', { run, model: q.others.find((o) => o.name === model)!.key });
+}
+
 /** the issue's conversation, once it is there */
 export const conversationOf = (key: string) => until(async () => (await view(key)).session, 60_000, `the conversation of ${key}`);
 

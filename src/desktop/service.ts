@@ -35,16 +35,16 @@ import { parseReviewId, Reviews, type ReviewState, type Severity } from './revie
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agents/ask.js';
-import { isKurultayTool, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
+import { isKurultayTool, spanText, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
-import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
+import { MIN_AGENT_WINDOW, type StuckAnswer } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
-import { AgentHost, agentAvailable, agentFor, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
+import { AgentHost, agentAvailable, agentFor, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, reviewTool, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
@@ -195,6 +195,17 @@ const newPart = (task: string) => {
   return at >= 0 ? task.slice(at + 2) : '';
 };
 
+/** a model that does not answer: what is asked about it, and the models that could take over */
+export interface StuckQuestion {
+  text: string;
+  model: string;
+  others: Array<{ key: string; name: string }>;
+  /** when the same model is tried again by itself */
+  retryAt: number;
+  /** it is tried again since then */
+  tryingSince?: number;
+}
+
 /** A turn that runs: its stop, its log and what it waits for. */
 interface LiveTurn {
   ctl: AbortController;
@@ -310,6 +321,9 @@ export interface DesktopOptions {
   agentCommandMs?: number;
   /** a working run idle this long lets another run use its model (default 30 s; tests set it short) */
   holdIdleMs?: number;
+  /** how long a model may say nothing before the person is asked (or, in the automatic Jira work, the next one takes over) (default 10 min), and their time to pick another one (default 1 min); tests set them short */
+  modelSlowMs?: number;
+  modelRetryMs?: number;
   /** a note while a Jira issue's agent works waits for its next step this long at most (tests make it short) */
   noteWaitMs?: number;
   /** an issue read from Jira for its screen is kept this long (ISSUE_READ_MS; tests) */
@@ -542,7 +556,7 @@ export class DesktopService extends EventEmitter {
    * newer than the last test, it is what the model's mark shows – a model that stops answering in
    * the middle of the work turns red there, not only after a test.
    */
-  private readonly live = new Map<string, { ok: boolean; at: number; error?: string }>();
+  private readonly live = new Map<string, { ok: boolean; at: number; error?: string; slow?: boolean }>();
   /**
    * The models a test of this run of the app finished, and when: only they have a mark. A result
    * of an earlier run says nothing about now – when the app opens, every mark is grey until the
@@ -776,6 +790,8 @@ export class DesktopService extends EventEmitter {
         return this.discard(s('id'), p.mode === 'keep' || p.mode === 'all' ? p.mode : 'ask');
       case 'sessions.answer':
         return this.answer(s('id'), p.yes !== false);
+      case 'models.answer':
+        return this.answerStuck(s('run'), s('model') || undefined);
       case 'sessions.reply':
         return this.reply(s('id'), Array.isArray(p.answers) ? (p.answers as unknown[]).map((a) => (Array.isArray(a) ? a.map(String).join(', ') : String(a ?? ''))) : []);
       case 'sessions.credentials':
@@ -917,7 +933,8 @@ export class DesktopService extends EventEmitter {
         // Kurultay's merge request of an issue: which comments wait (Apply, Apply all)
         // (the ones handed to its work already: answered when it is handed on)
         const round = (this.issueState().issues[k?.key ?? ''] as { mrRound?: Array<{ id: string }> } | undefined)?.mrRound?.map((a) => a.id) ?? [];
-        return k ? { ...d, jira: { key: k.key, waiting: k.discussions.map((x) => x.id), inWork: round } } : d;
+        const asked = this.stuckOf(`review:${s('id')}`);
+        return k ? { ...d, ...asked, jira: { key: k.key, waiting: k.discussions.map((x) => x.id), inWork: round } } : { ...d, ...asked };
       }
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
@@ -952,7 +969,7 @@ export class DesktopService extends EventEmitter {
       // a local review is named by its project folder: one that is there to read or review; the others (stop, apply,
       // remove…) by the folder of a review that may be gone from the disk since
       case 'local.get':
-        return { project: await this.local.project(this.gitRoot(s('root'))), review: this.local.state(this.gitRoot(s('root'))) ?? null };
+        return { project: await this.local.project(this.gitRoot(s('root'))), review: this.local.state(this.gitRoot(s('root'))) ?? null, ...this.stuckOf(`local-review:${this.gitRoot(s('root'))}`) };
       case 'local.start':
         return this.local.start(this.gitRoot(s('root')), localScope(p), this.agentArg(s('agent')), s('model') || undefined);
       case 'local.stop':
@@ -1306,10 +1323,10 @@ export class DesktopService extends EventEmitter {
   }
 
   /** What this run knows of a model and since when: the work's last word, or the last test that finished. */
-  private known(key: string): { ok: boolean; at: number } | undefined {
+  private known(key: string): { ok: boolean; at: number; slow?: boolean } | undefined {
     const at = this.tested.get(key);
     const live = this.live.get(short(key));
-    if (live && live.at > (at ?? 0)) return { ok: live.ok, at: live.at };
+    if (live && live.at > (at ?? 0)) return { ok: live.ok, at: live.at, ...(live.slow ? { slow: true } : {}) };
     if (at === undefined) return undefined;
     const ok = currentRow(key, this.profileRows(), this.checks().models)?.reachable;
     return ok === undefined ? undefined : { ok, at };
@@ -1578,7 +1595,7 @@ export class DesktopService extends EventEmitter {
     const pending = this.pendingOf(s.id);
     const unsent = this.unsent.get(s.id);
     const { turns: _turns, ...head } = s;
-    return { ...head, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}) };
+    return { ...head, running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...this.stuckOf(s.id) };
   }
 
   /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
@@ -1762,13 +1779,14 @@ export class DesktopService extends EventEmitter {
    * is not tried again) marks it as not answering. A rate limit is an answer: the model is there.
    */
   private noteLive(model: string, e: KEvent): void {
-    const d = (e.data ?? {}) as { kind?: string; retry?: boolean };
-    let next: { ok: boolean; at: number; error?: string } | undefined;
+    const d = (e.data ?? {}) as { kind?: string; retry?: boolean; via?: string };
+    let next: { ok: boolean; at: number; error?: string; slow?: boolean } | undefined;
     if (e.type === 'llm.response') next = { ok: true, at: Date.now() };
     else if (e.type === 'llm.error' && (['timeout', 'auth', 'not_found'].includes(d.kind ?? '') || (['network', 'server'].includes(d.kind ?? '') && d.retry === false))) {
       const text = e.message ?? d.kind ?? 'failed';
       const conn = connectionText(text);
-      next = { ok: false, at: Date.now(), error: conn === text ? httpText(text) : conn };
+      // (an agent's request that waited too long: the server may only be busy – the other works go on using it)
+      next = { ok: false, at: Date.now(), error: conn === text ? httpText(text) : conn, ...(d.kind === 'timeout' && d.via === 'gateway' ? { slow: true } : {}) };
     }
     if (!next) return;
     const was = this.live.get(model);
@@ -2316,7 +2334,7 @@ export class DesktopService extends EventEmitter {
       const host = await this.agentHost();
       // starting the agent's process takes a few seconds (more on Windows): said, so the screen is not silent
       if (!host.alive(agent, `session:${s.id}`)) log.step('run', `starting ${AGENTS[agent].title}`, [], { stage: 'agent' });
-      h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp() });
+      h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp(), ...this.stuckAsk(s.id, `${basename(s.project)} – ${s.title}`, log, { s, onModel: (m) => this.setModel(s.id, m) }) });
       host.pin(h, this.modelKey(router, s.model));
       host.active(h, true);
       const title = h.rt.spec.title;
@@ -2656,6 +2674,80 @@ export class DesktopService extends EventEmitter {
     });
   }
 
+  /** the questions about a model that does not answer, by the run's name (a session's id, a review's label) */
+  private readonly stuckRuns = new Map<string, StuckQuestion & { choose: (model: string | undefined) => void }>();
+
+  /**
+   * The model of a run does not answer: the person picks another one – the session's (the review's) from then on – or the
+   * same one is tried again, by itself when the time is up. One question on the screen however often it is tried: it
+   * stays while the model is tried again (another one can still be picked), and only its time starts anew.
+   */
+  private stuckAsk(run: string, name: string, log: { step: (kind: 'wait' | 'model', text: string) => void }, o: { s?: SessionData; onModel: (model: string) => void }): Pick<RunOptions, 'onStuck' | 'onAnswer'> {
+    const { s } = o;
+    this.stuckRuns.delete(run);
+    let told = '';
+    const show = (): void => {
+      if (s) this.changed('session', s.id);
+      else this.changed(run.startsWith('local-review:') ? 'local-review' : 'reviews', run.slice(run.indexOf(':') + 1));
+      this.changed('projects');
+    };
+    const drop = (): void => {
+      if (this.stuckRuns.delete(run)) show();
+    };
+    return {
+      onAnswer: drop,
+      onStuck: (m, signal) => new Promise<StuckAnswer>((resolve) => {
+        const model = short(m.model);
+        const conn = m.error ? connectionText(m.error) : '';
+        const text = m.error ? `${model} does not answer: ${(conn === m.error ? httpText(conn) : conn).replace(/; the next check tries again$/, '')}` : `${model} has not answered for ${spanText(m.waitedMs)}`;
+        const names = m.others.map(short);
+        // (two servers with a model of one name: by its key)
+        const others = m.others.map((key, i) => ({ key, name: names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : key }));
+        const q: StuckQuestion & { choose: (to: string | undefined) => void } = {
+          text, model, others, retryAt: m.retryAt,
+          choose: (to) => {
+            const next = others.find((x) => x.key === to);
+            if (!next) return resolve('retry');
+            o.onModel(next.name);
+            log.step('model', `you chose ${next.name}: it goes on with it from here`);
+            m.move(next.key);
+            resolve({ model: next.key });
+            drop();
+          },
+        };
+        this.stuckRuns.set(run, q);
+        if (told !== m.model) {
+          log.step('wait', `${text} – go on with another model, or it is tried again`);
+          this.emit('notify', { title: 'Kurultay: a model does not answer', body: `${name}: ${text}` });
+        }
+        told = m.model;
+        if (s?.status === 'running') s.status = 'waiting';
+        show();
+        signal.addEventListener('abort', () => {
+          if (s?.status === 'waiting') s.status = 'running';
+          if (this.stuckRuns.get(run) !== q) return;
+          if (signal.reason === 'again') q.tryingSince = Date.now();
+          else this.stuckRuns.delete(run);
+          show();
+        }, { once: true });
+      }),
+    };
+  }
+
+  /** the question about a run's model, for its screen (times as spans: the window's clock may be another one) */
+  private stuckOf(run: string) {
+    const q = this.stuckRuns.get(run);
+    return q ? { stuck: { run, text: q.text, model: q.model, others: q.others, leftMs: Math.max(0, q.retryAt - Date.now()), ...(q.tryingSince ? { tryingMs: Date.now() - q.tryingSince } : {}) } } : {};
+  }
+
+  private answerStuck(run: string, model: string | undefined) {
+    const q = this.stuckRuns.get(run);
+    if (!q) throw new Error('the model is not asked about any more');
+    if (model && !q.others.some((o) => o.key === model)) throw new Error(`no such model: ${model}`);
+    q.choose(model);
+    return { ok: true };
+  }
+
   private answer(id: string, yes: boolean) {
     const live = this.running.get(id);
     if (!live?.answer) throw new Error('nothing waits for an answer');
@@ -2828,7 +2920,7 @@ export class DesktopService extends EventEmitter {
     // its mark follows – a model that is back does not stay red until somebody tests it
     for (const h of router.list()) {
       const k = this.known(h.caps.key);
-      if (k && !k.ok) router.markSilent(h.caps.key, k.at);
+      if (k && !k.ok && !k.slow) router.markSilent(h.caps.key, k.at);
     }
   }
 
@@ -2838,7 +2930,7 @@ export class DesktopService extends EventEmitter {
    */
   private async waitForModel(router: Router, s: SessionData, log: WorkLog, _signal: AbortSignal): Promise<void> {
     const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
-    const ready = router.rank('coder').filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+    const ready = router.rankForAgents().filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
     // every model that fits is paused (one stopped answering a moment ago): the first back, and when
     const next = router.list().filter((h) => fits(h) && h.health.circuitOpenUntil > Date.now()).sort((a, b) => a.health.circuitOpenUntil - b.health.circuitOpenUntil)[0];
     // the other works on a model: Auto takes a free one first; a model chosen by name is shared with them
@@ -2852,7 +2944,7 @@ export class DesktopService extends EventEmitter {
     };
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
-    const unfit = chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
+    const unfit = s.model && !chosen ? 'it is not among the models of Settings › Models' : chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
     // the model, as each turn's foot names it too: said when it is not the one of the turn before – a model that cannot
     // work, none free or one shared with another work is said every time
     const plain = (what: string) => {
@@ -2950,7 +3042,7 @@ export class DesktopService extends EventEmitter {
         const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
         if (label) this.runEvents.get(label)?.(e);
       });
-      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions(), ...(this.opts.agentStuckMs !== undefined ? { stuckMs: this.opts.agentStuckMs } : {}), ...(this.opts.agentCommandMs !== undefined ? { commandMs: this.opts.agentCommandMs } : {}), ...(this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {}) });
+      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions(), ...(this.opts.agentStuckMs !== undefined ? { stuckMs: this.opts.agentStuckMs } : {}), ...(this.opts.agentCommandMs !== undefined ? { commandMs: this.opts.agentCommandMs } : {}), ...(this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {}), ...(this.opts.modelSlowMs !== undefined ? { slowMs: this.opts.modelSlowMs } : {}), ...(this.opts.modelRetryMs !== undefined ? { retryMs: this.opts.modelRetryMs } : {}) });
     }
     return this.host;
   }
@@ -3999,16 +4091,17 @@ export class DesktopService extends EventEmitter {
     r.signal.addEventListener('abort', cancel, { once: true });
     let steps = 0;
     const tools = [reviewTool((rc) => onComment(rc))];
+    const stuck = this.stuckAsk(r.label, this.workName(r.label), { step: (_kind, text) => r.onStep?.(text) }, { onModel: (m) => r.onModel?.(m) });
     /** the agent reads Kurultay's tools again for every conversation (one process of its own each), or keeps those of the first */
     let again = true;
     const open = async (): Promise<Talk> => {
       r.signal.throwIfAborted();
       // (an agent that ended meanwhile is started again)
-      const run = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools, mcpServers: this.userMcp() });
+      const run = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools, mcpServers: this.userMcp(), ...stuck });
       const first = run !== h;
       h = run;
       if (first) {
-        // the model chosen for this review goes first (the others stay as backups); none: the best one
+        // the model chosen for this review; none: the best one
         host.pin(run, r.model ? this.modelKey(this.agentRouter(), r.model) : undefined);
         host.active(run, true);
       }

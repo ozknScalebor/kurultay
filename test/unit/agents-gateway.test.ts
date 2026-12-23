@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
-import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner } from '../../src/agents/gateway.js';
+import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
@@ -42,6 +42,9 @@ async function chat(g: LlmGateway, key: string | undefined, body: Record<string,
   return { status: res.status, text: await res.text(), model: res.headers.get('x-kurultay-model'), headers: res.headers };
 }
 const msg = (text = 'hi') => [{ role: 'user', content: text }];
+
+/** the gateway's own record of a run's key */
+const keyOf = (g: LlmGateway, key: string): GatewayKey => (g as unknown as { keys: Map<string, GatewayKey> }).keys.get(key)!;
 
 describe('LLM gateway', () => {
   it('only serves its own keys; a revoked key is refused', async () => {
@@ -94,18 +97,22 @@ describe('LLM gateway', () => {
     assert.equal(JSON.parse(r.text).choices[0].message.content, 'answer from m1');
   });
 
-  it('a model that does not start answering in time is paused and the same request goes to the next one', async () => {
+  it('Auto: a model that does not start answering in time – the same request goes to the next one, and only this run leaves it for a while (a busy server is no reason for the others)', async () => {
     const { g, router, bus } = await setup({ a: [good('slow', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'slow@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } }, { firstByteMs: 300 });
     const fallbacks: string[] = [];
     g.on('fallback', (f) => fallbacks.push(f.from));
     const t0 = Date.now();
-    const r = await chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true });
+    const k = g.issueKey({ purpose: 'jira' });
+    const kh = keyOf(g, k);
+    const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true });
     assert.equal(r.status, 200);
     assert.equal(r.model, 'ok@b');
     assert.ok(Date.now() - t0 < 5000);
     assert.deepEqual(fallbacks, ['slow@a']);
-    assert.ok(router.get('slow@a')!.health.circuitOpenUntil > Date.now(), 'quarantined for every other request');
-    assert.ok(bus.ofType('model.quarantine').some((e) => e.source === 'slow@a'));
+    assert.equal(router.get('slow@a')!.health.circuitOpenUntil, 0, 'not paused for the other runs');
+    assert.equal(bus.ofType('model.quarantine').length, 0);
+    assert.equal(g.candidates('auto', kh, 10, false)[0].caps.key, 'ok@b', 'this run goes on without it');
+    assert.equal(g.candidates('auto', keyOf(g, g.issueKey({ purpose: 'session' })), 10, false)[0].caps.key, 'slow@a', 'another one still takes it');
     assert.equal(router.slotsFor('a').inUse, 0, 'its slot is free again');
   });
 
@@ -116,7 +123,7 @@ describe('LLM gateway', () => {
     setTimeout(() => ctl.abort(), 500);
     await assert.rejects(chat(g, k, { model: 'auto', messages: msg(), stream: true }, ctl.signal));
     await new Promise((r) => setTimeout(r, 100));
-    assert.ok(router.get('slow@a')!.health.circuitOpenUntil > Date.now(), 'quarantined: it did not answer');
+    assert.equal(router.get('slow@a')!.health.circuitOpenUntil, 0, 'the other runs keep it');
     assert.equal((await chat(g, k, { model: 'auto', messages: msg(), stream: true })).model, 'ok@b', 'the retry goes to the next model');
     // an agent that hangs up at once (Stop) says nothing about the model
     const { g: g2, router: r2 } = await setup({ a: [good('slow2', { handler: () => ({ hangMs: 20_000 }) })] }, {}, { firstByteMs: 60_000, gaveUpMs: 5_000 });
@@ -125,6 +132,149 @@ describe('LLM gateway', () => {
     await assert.rejects(chat(g2, g2.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true }, c2.signal));
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(r2.get('slow2@a')!.health.circuitOpenUntil <= Date.now(), true);
+  });
+
+  // the rules of a chosen model: it is left only when the person says so
+  const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+  const asker = (answer: (m: StuckModel, n: number) => StuckAnswer | undefined) => {
+    const asked: Array<StuckModel & { over: boolean }> = [];
+    const onStuck = (m: StuckModel, signal: AbortSignal): Promise<StuckAnswer> => new Promise((res) => {
+      const q = { ...m, over: false };
+      signal.addEventListener('abort', () => { q.over = true; });
+      const a = answer(m, asked.push(q));
+      if (a) res(a);
+    });
+    return { asked, onStuck };
+  };
+
+  it('a chosen model that does not answer: the person is asked, and the run goes on with the model they pick until its turn ends', async () => {
+    const { g, router } = await setup({ a: [good('mine', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'mine@a': best }, { firstByteMs: 300 });
+    const { asked, onStuck } = asker(() => ({ model: 'ok@b' }));
+    const k = g.issueKey({ purpose: 'session', onStuck });
+    g.pin(k, 'mine@a');
+    g.setActive(k, true);
+    const instead: unknown[] = [];
+    g.on('fallback', (f) => instead.push(f.from));
+    const [r, r2] = await Promise.all([1, 2].map(() => chat(g, k, { model: 'auto', messages: msg(), stream: true })));
+    assert.deepEqual([r.model, r2.model], ['ok@b', 'ok@b']);
+    assert.equal(asked.length, 1, 'two requests of the run that wait for it: one question');
+    assert.deepEqual([asked[0].model, asked[0].others, asked[0].error, asked[0].over], ['mine@a', ['ok@b'], undefined, true]);
+    assert.ok(asked[0].waitedMs >= 290, 'not before its time was up');
+    assert.equal(router.get('mine@a')!.health.circuitOpenUntil, 0);
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'ok@b', 'the rest of the turn');
+    g.setActive(k, false);
+    assert.equal(g.candidates('auto', keyOf(g, k), 10, false)[0].caps.key, 'mine@a', 'the next turn starts with the chosen one');
+  });
+
+  it('… nobody answers the question: the same model is tried again when the time is up, however often, never another one', async () => {
+    let n = 0;
+    const { g, sb } = await setup({ a: [good('mine', { handler: () => (++n < 3 ? { hangMs: 20_000 } : undefined) })], b: [good('ok')] }, {}, { firstByteMs: 150, retryMs: 200 });
+    const { asked, onStuck } = asker(() => undefined);
+    const k = g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' });
+    const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true });
+    assert.deepEqual([r.status, r.model, n, asked.length], [200, 'mine@a', 3, 2]);
+    assert.ok(asked[0].retryAt > 0 && asked.every((q) => q.over));
+    assert.equal(sb!.log.length, 0);
+  });
+
+  it('… it answers while the question stands: the question goes away, and the answer is used', async () => {
+    const { g, sa } = await setup({ a: [good('mine', { handler: () => ({ content: 'late', delayMs: 500 }) })], b: [good('ok')] }, {}, { firstByteMs: 150, retryMs: 5000 });
+    const { asked, onStuck } = asker(() => undefined);
+    const r = await chat(g, g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' }), { model: 'auto', messages: msg(), stream: true });
+    assert.equal(r.model, 'mine@a');
+    assert.deepEqual([asked.length, asked[0].over, sa.log.length], [1, true, 1]);
+  });
+
+  it('… it fails at once (server down, unknown model, a refused key, 5xx): asked at once, with the error', async () => {
+    for (const status of [404, 401, 500, 429]) {
+      const { g } = await setup({ a: [good('mine', { handler: () => ({ status, error: 'nope' }) })], b: [good('ok')] }, {}, { firstByteMs: 60_000 });
+      const { asked, onStuck } = asker(() => ({ model: 'ok@b' }));
+      const k = g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' });
+      assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'ok@b', String(status));
+      assert.equal(asked.length, 1);
+      assert.match(asked[0].error ?? '', /nope|429|rate/i);
+    }
+    // paused for everybody by the failures of others: the chosen one is still asked first
+    const { g, router, sa } = await setup({ a: [good('mine')], b: [good('ok')] });
+    router.get('mine@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+    const k = g.issueKey({ purpose: 'session', onStuck: asker(() => undefined).onStuck, pinned: 'mine@a' });
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'mine@a');
+    assert.equal(sa.log.length, 1);
+  });
+
+  it('… Stop while the question stands: it goes away, nothing is asked of a model again and nothing counts against it', async () => {
+    const { g, router, sa, sb } = await setup({ a: [good('mine', { handler: () => ({ status: 500, error: 'x' }) })], b: [good('ok')] }, {}, { retryMs: 400 });
+    const { asked, onStuck } = asker(() => undefined);
+    const c = new AbortController();
+    const p = assert.rejects(chat(g, g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' }), { model: 'auto', messages: msg(), stream: true }, c.signal));
+    while (!asked.length) await new Promise((r) => setTimeout(r, 20));
+    c.abort();
+    await p;
+    await new Promise((r) => setTimeout(r, 600));
+    assert.deepEqual([asked.length, asked[0].over, sa.log.length, sb!.log.length], [1, true, 1, 0]);
+    assert.equal(router.slotsFor('a').inUse, 0);
+  });
+
+  it('… the one picked has a smaller window than the conversation: the agent is told its window and shortens it', async () => {
+    const { g } = await setup({ a: [good('mine', { ctx: 200_000, handler: () => ({ status: 500, error: 'x' }) })], b: [good('small', { ctx: 20_000 }), good('big', { ctx: 200_000 })] });
+    const { onStuck } = asker(() => ({ model: 'small@b' }));
+    const k = g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' });
+    const r = await chat(g, k, { model: 'auto', messages: [...msg('word '.repeat(30_000)), { role: 'assistant', content: 'ok' }] });
+    assert.equal(r.status, 400);
+    assert.match(r.text, /context_length_exceeded/);
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg('short') })).model, 'small@b');
+  });
+
+  it('… it finds the conversation too long: the agent hears that and shortens it, no model with a larger window takes over', async () => {
+    const { g, sb } = await setup({ a: [good('mine', { handler: () => ({ status: 400, error: 'maximum context length is 1000 tokens' }) })], b: [good('big', { ctx: 400_000 })] });
+    const { asked, onStuck } = asker(() => undefined);
+    const r = await chat(g, g.issueKey({ purpose: 'session', onStuck, pinned: 'mine@a' }), { model: 'auto', messages: msg() });
+    assert.deepEqual([r.status, asked.length, sb!.log.length], [400, 0, 0]);
+    assert.match(r.text, /context_length_exceeded/);
+  });
+
+  it('… Auto the same: its model is taken when the turn begins, and only the person takes the run off it', async () => {
+    let fail = false;
+    const { g, router } = await setup({ a: [good('mine', { handler: () => (fail ? { status: 500, error: 'x' } : undefined) })], b: [good('ok')] }, { 'mine@a': best });
+    const { asked, onStuck } = asker(() => ({ model: 'ok@b' }));
+    const k = g.issueKey({ purpose: 'session', onStuck });
+    g.setActive(k, true);
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'mine@a');
+    router.get('mine@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'mine@a', 'another work\'s failure does not move it');
+    fail = true;
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'ok@b');
+    assert.equal(asked.length, 1);
+  });
+
+  it('Auto takes the primary model first, then the fastest – of those as free as each other', async () => {
+    const speed = (tps: number) => ({ tokensPerSec: tps, ttftMs: 10 });
+    const { g, router } = await setup({ a: [good('main')], b: [good('slow'), good('quick')] }, { 'slow@b': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
+    router.get('main@a')!.override.primary = true;
+    Object.assign(router.get('main@a')!.caps, speed(5));
+    Object.assign(router.get('slow@b')!.caps, speed(50));
+    Object.assign(router.get('quick@b')!.caps, speed(80));
+    const order = () => g.candidates('auto', keyOf(g, g.issueKey({ purpose: 'jira' })), 10, false).map((h) => h.caps.key);
+    assert.deepEqual(order(), ['main@a', 'quick@b', 'slow@b']);
+    const busy = g.issueKey({ purpose: 'session', pinned: 'main@a' });
+    g.setActive(busy, true);
+    assert.deepEqual(order(), ['quick@b', 'slow@b', 'main@a'], 'the primary one works for another run');
+  });
+
+  it('a working run goes to the model whose window the agent was told, also when another one is the faster by then', async () => {
+    const { g, router } = await setup({ a: [good('one'), good('two')] }, { 'one@a': { contextWindow: 65_536 }, 'two@a': { contextWindow: 131_072 } });
+    const speed = (model: string, tokensPerSec: number) => Object.assign(router.get(model)!.caps, { tokensPerSec, ttftMs: 10 });
+    speed('one@a', 80);
+    speed('two@a', 50);
+    const k = g.issueKey({ purpose: 'session' });
+    g.setActive(k, true);
+    assert.equal(g.windowFor(k), 65_536);
+    speed('two@a', 200);
+    assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'one@a');
+    assert.equal(g.windowFor(k), 65_536);
+    g.setActive(k, false);
+    g.setActive(k, true);
+    assert.equal(g.windowFor(k), 131_072, 'the next work takes the faster one');
   });
 
   it('429 and 5xx move on to the next model; a request the model rejects (400) goes back to the agent', async () => {
@@ -209,7 +359,8 @@ describe('LLM gateway', () => {
   });
 
   it('fast is the fastest model; a pinned model (by key, or pinned on the run) goes first', async () => {
-    const { g } = await setup({ a: [good('strong'), good('quick')] }, { 'strong@a': { tokensPerSec: 20, roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } }, 'quick@a': { tokensPerSec: 200 } });
+    const { g, router } = await setup({ a: [good('strong'), good('quick')] }, { 'strong@a': { tokensPerSec: 20, roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } }, 'quick@a': { tokensPerSec: 200 } });
+    router.get('strong@a')!.override.primary = true;
     const k = g.issueKey({ purpose: 'session' });
     assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).model, 'strong@a');
     assert.equal((await chat(g, k, { model: 'fast', messages: msg() })).model, 'quick@a');
@@ -219,9 +370,10 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'gpt-4o', messages: msg() })).model, 'quick@a', 'an unknown name is auto (with the pin)');
   });
 
-  it('Auto takes the model with the fewest works: a free one first; with every one in use the works are spread, the better model first – none waits', async () => {
+  it('Auto takes the model with the fewest works: a free one first; with every one in use the works are spread, the primary model first – none waits', async () => {
     const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
-    const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
+    const { g, router } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
+    router.get('strong@a')!.override.primary = true;
     const jira = g.issueKey({ purpose: 'jira', label: 'jira:ABC-1' });
     const s1 = g.issueKey({ purpose: 'session', label: 's1' });
     const rv = g.issueKey({ purpose: 'review', label: 'review:1!2' });
@@ -309,6 +461,21 @@ describe('LLM gateway', () => {
     assert.ok(took < 1000, `side by side (${took} ms), not one after another`);
   });
 
+  it('no limit of requests per server unless one is set: its own queue does the waiting', async () => {
+    for (const limit of [undefined, 2]) {
+      let open = 0;
+      const { g, router } = await setup({ a: [good('m', { handler: () => { open++; return { hangMs: 20_000 }; } })] });
+      if (limit) router.slotsFor('a').setLimit(limit);
+      const c = new AbortController();
+      const runs = Array.from({ length: 12 }, () => chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true }, c.signal).catch(() => undefined));
+      for (let i = 0; i < 100 && open < (limit ?? 12); i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
+      assert.equal(open, limit ?? 12);
+      c.abort();
+      await Promise.all(runs);
+    }
+  });
+
   it('a working run that asks its model for nothing a while (it waits for its person, or a long command runs) does not count on it: Auto may take it', async () => {
     const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
     const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best }, { holdIdleMs: 400 });
@@ -350,7 +517,7 @@ describe('LLM gateway', () => {
     h.health.circuitOpenUntil = Date.now() + 60_000;
     // the clock passes the end of the pause just after the models were looked at (CI hit it with a real clock)
     const backAt = g.backAt.bind(g);
-    g.backAt = (p: number, t: boolean) => { h.health.circuitOpenUntil = Date.now() - 1; return backAt(p, t); };
+    g.backAt = (...a: Parameters<typeof backAt>) => { h.health.circuitOpenUntil = Date.now() - 1; return backAt(...a); };
     const r = await chat(g, k, { model: 'auto', messages: msg() });
     assert.deepEqual([r.status, r.model], [200, 'only@a']);
   });
@@ -394,21 +561,95 @@ describe('LLM gateway', () => {
 
   it('a stream that stops halfway is cut for the agent and counted against the model', async () => {
     const { g, router } = await setup({ a: [good('stall', { handler: () => ({ stallAfter: ['Hel', 'lo'], stallMs: 5000 }) })] }, {}, { idleMs: 300 });
-    const r = await chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), stream: true }).catch((e: Error) => e);
+    const k = g.issueKey({ purpose: 'jira' });
+    const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true }).catch((e: Error) => e);
     assert.ok(r instanceof Error || !(r as { text: string }).text.includes('[DONE]'), 'the agent sees a broken answer');
-    assert.equal(router.get('stall@a')!.health.failures, 1);
+    assert.equal(router.get('stall@a')!.health.timeouts, 1);
+    assert.ok(g.backAt('auto', keyOf(g, k), 10, false) > Date.now(), 'the run leaves it for a while');
   });
 
-  it('models offered to agents: auto with the smallest usable window, fast, and each agent model; tiny and tool-less models are left out', async () => {
-    const { g } = await setup({ a: [good('tiny', { ctx: 8192 }), good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 }), good('plain', { ctx: 65_536, tools: false })] }, { 'big@a': { tokensPerSec: 100 } });
+  describe('the window an agent is told', () => {
+    const tools = [{ type: 'function', function: { name: 'x', parameters: { type: 'object' } } }];
+    const talk = (words: number) => [{ role: 'user', content: 'do it' }, { role: 'assistant', content: 'word '.repeat(words) }, { role: 'user', content: 'go on' }];
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const three = () => setup({ a: [good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 }), good('huge', { ctx: 262_144 })] }, { 'big@a': best }, { pauseWaitMs: 400 });
+
+    it('is that of the model that answers: the chosen one\'s, or the one Auto takes; paused, the next one\'s – and back', async () => {
+      const { g, router } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      assert.equal(g.windowFor(k), 131_072, 'Auto: not the smallest of all');
+      g.pin(k, 'huge@a');
+      assert.equal(g.windowFor(k), 262_144);
+      g.pin(k, 'mid@a');
+      assert.equal(g.windowFor(k), 32_768);
+      g.pin(k, 'big@a');
+      router.get('big@a')!.health.circuitOpenUntil = router.get('huge@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+      assert.equal(g.windowFor(k), 32_768, 'the model that steps in');
+      router.get('big@a')!.health.circuitOpenUntil = 0;
+      assert.equal(g.windowFor(k), 131_072, 'it is back');
+      for (const h of router.list()) h.health.circuitOpenUntil = Date.now() + 60_000;
+      assert.equal(g.windowFor(k), undefined, 'none answers: nothing is told');
+      g.revokeKey(k);
+      assert.equal(g.windowFor(k), undefined);
+    });
+
+    it('a long conversation is not told a smaller window while a model that holds it answers', async () => {
+      const { g } = await setup({ a: [good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 })] }, { 'mid@a': best });
+      const k = g.issueKey({ purpose: 'session' });
+      assert.equal(g.windowFor(k), 32_768, 'the better one is the smaller one');
+      assert.equal((await chat(g, k, { model: 'auto-32768', messages: talk(40_000), tools })).model, 'big@a');
+      assert.equal(g.windowFor(k), 131_072);
+      await chat(g, k, { model: 'auto-131072', messages: talk(10), tools });
+      assert.equal(g.windowFor(k), 32_768, 'shortened: the better one again');
+    });
+
+    it('the virtual model of a window is Auto: the chosen model holds, and Auto picks by itself', async () => {
+      const { g } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      assert.equal((await chat(g, k, { model: 'auto-32768', messages: msg(), tools })).model, 'big@a');
+      g.pin(k, 'huge@a');
+      assert.equal((await chat(g, k, { model: 'kurultay/auto-32768', messages: msg(), tools })).model, 'huge@a');
+    });
+
+    it('in the middle of a turn only a smaller model answers: a long conversation is told so (the agent shortens it), and goes on there', async () => {
+      const { g, router, bus } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      router.get('big@a')!.health.circuitOpenUntil = router.get('huge@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+      const r = await chat(g, k, { model: 'auto-131072', messages: talk(40_000), tools });
+      assert.equal(r.status, 400);
+      assert.match(r.text, /context_length_exceeded/);
+      assert.match(r.text, /the window of the model that answers now is 32768/);
+      assert.ok(bus.history.some((e) => /too long for mid@a, which answers now/.test(e.message ?? '')), 'said in the log');
+      assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(100), tools })).model, 'mid@a');
+      // one that cannot get it shorter is not told so for ever: it waits for the larger model, as before
+      for (let i = 0; i < 3; i++) assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(40_000), tools })).status, 400);
+      assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(40_000), tools })).status, 503);
+      // a first message has nothing to shorten: it waits
+      const k2 = g.issueKey({ purpose: 'session' });
+      assert.equal((await chat(g, k2, { model: 'auto-131072', messages: msg('word '.repeat(40_000)), tools })).status, 503);
+    });
+
+    it('an answer longer than the model has room for is asked shorter: a server refuses the whole request otherwise', async () => {
+      const { g, router, sa } = await three();
+      const k = g.issueKey({ purpose: 'session' });
+      await chat(g, k, { model: 'auto-131072', messages: talk(20_000), tools, max_tokens: 16_384 });
+      assert.equal(sa.log.at(-1)!.body.max_tokens, 16_384, 'there is room: as the agent asked');
+      router.get('big@a')!.health.circuitOpenUntil = router.get('huge@a')!.health.circuitOpenUntil = Date.now() + 60_000;
+      assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(16_000), tools, max_tokens: 16_384 })).model, 'mid@a');
+      const asked = sa.log.at(-1)!.body.max_tokens as number;
+      assert.ok(asked >= 1024 && asked < 16_384, String(asked));
+    });
+  });
+
+  it('models offered to agents: auto with the window of the model it takes now, fast, one per window, and each agent model; tiny and tool-less models are left out', async () => {
+    const { g } = await setup({ a: [good('tiny', { ctx: 8192 }), good('mid', { ctx: 32_768 }), good('big', { ctx: 131_072 }), good('plain', { ctx: 65_536, tools: false })] }, { 'big@a': { tokensPerSec: 100, roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } });
     const ms = g.models();
-    assert.deepEqual(ms.map((m) => m.id), ['auto', 'fast', 'mid@a', 'big@a']);
-    assert.equal(ms[0].context, 32_768);
+    assert.deepEqual(ms.map((m) => [m.id, m.context]), [['auto', 131_072], ['fast', 131_072], ['auto-131072', 131_072], ['auto-32768', 32_768], ['mid@a', 32_768], ['big@a', 131_072]]);
     assert.equal(ms[1].context, 131_072, 'fast = big (the only measured speed)');
     assert.ok(ms.every((m) => m.context >= MIN_AGENT_WINDOW && m.tools));
     const res = await fetch(`${g.baseUrl}/models`, { headers: { authorization: `Bearer ${g.issueKey({ purpose: 'test' })}` } });
     const body = (await res.json()) as { data: Array<{ id: string; context_length: number }> };
-    assert.deepEqual(body.data.map((m) => [m.id, m.context_length]), [['auto', 32_768], ['fast', 131_072], ['mid@a', 32_768], ['big@a', 131_072]]);
+    assert.deepEqual(body.data.map((m) => [m.id, m.context_length]), [['auto', 131_072], ['fast', 131_072], ['auto-131072', 131_072], ['auto-32768', 32_768], ['mid@a', 32_768], ['big@a', 131_072]]);
   });
 });
 

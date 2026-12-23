@@ -221,7 +221,8 @@ export const opencode: AgentSpec = {
       // step (a git store of the whole project) took seconds a step in a big project, for nothing Kurultay uses
       snapshot: false,
       enabled_providers: ['kurultay'],
-      provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey }, models } },
+      provider: { kurultay: { npm: '@ai-sdk/openai-compatible', name: 'Kurultay', // (its own five minutes without an answer: Kurultay's gateway decides when a model is late)
+        options: { baseURL: ctx.baseUrl, apiKey: ctx.apiKey, headerTimeout: false, chunkTimeout: false }, models } },
       model: `kurultay/${autoOf(ctx).id}`,
       small_model: `kurultay/${fastOf(ctx).id}`,
       // sub-agents (the task tool) only where Kurultay hears them: what one asks never comes over ACP, so it waited
@@ -263,6 +264,9 @@ export const opencode: AgentSpec = {
   },
 };
 
+/** Qwen Code's own time limits, off: Kurultay's gateway decides when a model is late (120 s for an answer to begin, 240 s between two pieces, 30 min in all) */
+const NO_LIMITS = { timeout: 0, streamIdleTimeoutMs: 0, streamMaxLifetimeMs: 0 };
+
 export const qwen: AgentSpec = {
   id: 'qwen',
   title: 'Qwen Code',
@@ -295,9 +299,12 @@ export const qwen: AgentSpec = {
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
-      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context } })) },
-      // MCP tools go to the model directly, not behind its tool_search (Kurultay's review_comment must be at hand)
-      tools: { approvalMode: approval, toolSearch: { enabled: false } },
+      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context, ...NO_LIMITS } })) },
+      // the tools the model seldom needs stand behind Qwen Code's tool_search, as when it runs alone: all of them in every
+      // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
+      // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
+      // a model that does not look for it writes its findings as text
+      tools: { approvalMode: approval, toolSearch: { enabled: ctx.permissions !== 'read-only' } },
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
       // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
@@ -331,10 +338,14 @@ export const qwen: AgentSpec = {
       OPENAI_BASE_URL: ctx.baseUrl,
       OPENAI_API_KEY: ctx.apiKey,
       OPENAI_MODEL: autoOf(ctx).id,
-      // no request timeout of its own: Kurultay's gateway decides when a model is late and moves the request to
+      // no request timeout of its own (a model of modelProviders has it in its generationConfig, NO_LIMITS: Qwen Code reads
+      // these variables for the others only, and gave up a request after 120 s): Kurultay's gateway decides when a model is late and moves the request to
       // the next model. Qwen Code's 120 s gave up first (the gateway waits longer for a long prompt), so the
       // request was lost and its retry waited for the same model (scenario F3)
       QWEN_CODE_API_TIMEOUT_MS: '0',
+      // (four minutes between two pieces of an answer, thirty for all of it)
+      QWEN_STREAM_IDLE_TIMEOUT_MS: '0',
+      QWEN_STREAM_MAX_LIFETIME_MS: '0',
     };
     if (ctx.unattended) {
       // what is asked is not the project's to change where nobody watches: its own .qwen/settings.json wins over the

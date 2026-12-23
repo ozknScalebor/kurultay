@@ -45,6 +45,8 @@ describe('bundled agents', () => {
     assert.equal(cfg.model, 'kurultay/auto');
     assert.equal(cfg.small_model, 'kurultay/fast');
     assert.deepEqual(cfg.provider.kurultay.models.fast.limit, { context: 16384, output: 2048 });
+    // (nor OpenCode's five minutes for an answer to begin, or between two pieces of one)
+    assert.deepEqual([cfg.provider.kurultay.options.headerTimeout, cfg.provider.kurultay.options.chunkTimeout], [false, false]);
     assert.equal(cfg.autoupdate, false, 'locked');
     assert.equal(cfg.share, 'disabled');
     // Kurultay records the changes: OpenCode's own record before every step is off (it took seconds a step in a big project)
@@ -90,17 +92,21 @@ describe('bundled agents', () => {
     const s = json(join(l.env.QWEN_HOME, 'settings.json'));
     assert.deepEqual(s.modelProviders.openai.map((m: { id: string }) => m.id), ['auto', 'fast']);
     assert.equal(s.modelProviders.openai[1].generationConfig.contextWindowSize, 16384);
-    // no client timeout of its own: the gateway moves a late request to the next model before the agent gives up
-    // (Qwen Code reads the variable only while no provider sets generationConfig.timeout)
+    // no time limits of its own: Kurultay's gateway decides when a model is late (asked, or the next model takes over)
+    // (in the configuration of each model: Qwen Code reads its variables only for a model that is not of modelProviders)
     assert.equal(l.env.QWEN_CODE_API_TIMEOUT_MS, '0');
-    assert.ok(s.modelProviders.openai.every((m: { generationConfig: Record<string, unknown> }) => !('timeout' in m.generationConfig)));
+    for (const m of s.modelProviders.openai) assert.deepEqual([m.generationConfig.timeout, m.generationConfig.streamIdleTimeoutMs, m.generationConfig.streamMaxLifetimeMs], [0, 0, 0], m.id);
     // every edit is asked and Kurultay answers: its own auto-edit also wrote outside the project without asking
     assert.equal(s.tools.approvalMode, 'default');
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default', 'nobody watches (Jira): asked, and Kurultay refuses what reaches outside – yolo asked nothing');
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default', 'watched: Kurultay allows it all, so that a question still comes');
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
-    assert.equal(s.tools.toolSearch.enabled, false, 'MCP tools go to the model directly');
+    // a session and the Jira work send the model the tools it seldom needs only when it looks for them (all of them made
+    // every request nearly twice as long); a review has every tool at hand: its findings come with Kurultay's own
+    const search = (o: Partial<LaunchContext>): unknown => json(join(AGENTS.qwen.prepare(ctx(o)).env.QWEN_HOME, 'settings.json')).tools.toolSearch;
+    for (const o of [{}, { permissions: 'ask-all' }, { permissions: 'auto' }, { permissions: 'auto', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: true }, JSON.stringify(o));
+    for (const o of [{ permissions: 'read-only' }, { permissions: 'read-only', unattended: true }] as Array<Partial<LaunchContext>>) assert.deepEqual(search(o), { enabled: false }, JSON.stringify(o));
     assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
     // a sub-agent's work ends within the turn, also with the person's own hooks and settings
     assert.equal(s.agents.defaultBackground, false);

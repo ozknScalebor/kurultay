@@ -13,7 +13,7 @@ import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswe
 import { NetworkFence, withoutProxies } from './fence.js';
 import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
-import { LlmGateway, type GatewayPurpose, type KurultayTool } from './gateway.js';
+import { LlmGateway, windowOf, type GatewayKey, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
 import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
@@ -34,6 +34,9 @@ export interface AgentHostOptions {
   commandMs?: number;
   /** a working run idle this long lets another run use its model (the gateway's holdIdleMs; tests set it short) */
   holdIdleMs?: number;
+  /** how long a model may say nothing, and the person's time to answer (the gateway's; tests set them short) */
+  slowMs?: number;
+  retryMs?: number;
 }
 
 export interface RunOptions {
@@ -45,6 +48,9 @@ export interface RunOptions {
   unattendedRoot?: string;
   askPermission?: (a: PermissionAsk) => Promise<PermissionAnswer>;
   permissions?: PermissionPolicy;
+  /** who is asked when the run's model does not answer (see GatewayKey); none: the next model takes over */
+  onStuck?: GatewayKey['onStuck'];
+  onAnswer?: GatewayKey['onAnswer'];
   /** tools of Kurultay's own MCP server for this run (a review's findings): never asked about */
   tools?: KurultayTool[];
   /** the user's own MCP servers (Settings › Agents), given to the agent next to Kurultay's */
@@ -197,7 +203,7 @@ export class AgentHost {
   async gw(): Promise<LlmGateway> {
     const r = this.opts.router();
     if (!this.gateway) {
-      const g = new LlmGateway(r, this.opts.bus, this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {});
+      const g = new LlmGateway(r, this.opts.bus, { ...(this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {}), ...(this.opts.slowMs !== undefined ? { firstByteMs: this.opts.slowMs, idleMs: this.opts.slowMs } : {}), ...(this.opts.retryMs !== undefined ? { retryMs: this.opts.retryMs } : {}) });
       this.gateway = g;
       const up = (async () => {
         await g.start();
@@ -233,6 +239,7 @@ export class AgentHost {
       if (h?.rt.alive) {
         // the same process serves the next turn: its questions go to whoever asks now
         h.rt.opts.askPermission = o.askPermission;
+        this.gateway?.setStuck(h.key, o.onStuck, o.onAnswer);
         return h;
       }
       if (h) this.opts.bus.info?.('agents', `${h.rt.spec.title} had stopped – starting it again`);
@@ -253,7 +260,7 @@ export class AgentHost {
   private async start(agent: AgentId, o: RunOptions): Promise<RunHandle> {
     const g = await this.gw();
     const spec = this.spec(agent);
-    const key = g.issueKey({ purpose: o.purpose, label: o.label, ...(o.tools?.length ? { tools: o.tools } : {}) });
+    const key = g.issueKey({ purpose: o.purpose, label: o.label, ...(o.tools?.length ? { tools: o.tools } : {}), ...(o.onStuck ? { onStuck: o.onStuck } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
     // somebody watches: a sub-agent's questions reach them too, with Kurultay's tool where the agent has none for it
     const asks = !!spec.askPersonTool && !!o.askPermission && !o.unattendedRoot && o.permissions !== 'read-only';
     const mcp = [...(o.tools?.length || asks ? [kurultayMcpServer(g.toolsUrl, key)] : []), ...(o.mcpServers ?? [])];
@@ -267,6 +274,7 @@ export class AgentHost {
       unattended: !!o.unattendedRoot || o.permissions === 'read-only',
       askPermission: o.askPermission,
       activity: () => g.activity(key),
+      window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
       ...(this.opts.commandMs !== undefined ? { commandMs: this.opts.commandMs } : {}),
       settings: this.opts.settings?.(agent),
@@ -299,7 +307,7 @@ export class AgentHost {
     const home = agentHomeFor(cwd, agent);
     try {
       const l = spec.prepare({
-        installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
+        installDir: join(agentsInstallRoot(PKG_ROOT), agent), home, baseUrl: g.baseUrl, apiKey: key, models: g.models().filter((m) => !windowOf(m.id)), fenceEnv: this.fence.env(),
         permissions: this.opts.permissions?.() ?? 'ask-commands', settings: this.opts.settings?.(agent), ...(mcpServers.length ? { mcpServers } : {}),
       });
       if (!existsSync(l.command)) throw new Error(missingAgentText(spec.title, l.command));

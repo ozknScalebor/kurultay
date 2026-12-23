@@ -79,6 +79,8 @@ export interface ReviewState {
   use?: AgentId;
   /** the model chosen for this review (a model name); none: the best one */
   useModel?: string;
+  /** the model the person went on with when the first did not answer: the next review of it starts with it */
+  movedTo?: string;
   steps?: number;
   languages: ChangeLanguage[];
   skills: Array<{ name: string; builtin: boolean; source: string }>;
@@ -726,6 +728,10 @@ export class Reviews {
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
+      onModel: (m) => {
+        st.useModel = st.movedTo = m;
+        this.save(st);
+      },
       language: this.language(),
       onComment,
       onVerdict: (fid, v) => {

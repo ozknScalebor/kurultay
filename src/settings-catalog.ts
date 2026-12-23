@@ -71,13 +71,13 @@ export const OBSOLETE_SETTINGS = ['orchestrator', 'tools', 'index', 'embeddings'
 export const SETTINGS_CATALOG: SettingDef[] = [
   // ---------------------------------------------------------------- models: requests
   { path: 'llm.firstTokenTimeoutMs', tab: 'models', section: 'Model requests', label: 'First token', type: 'number', default: 180_000, unit: 's', scale: s, min: 0,
-    help: 'How long a model may take to start answering (its first word, reasoning or tool call). A model that is silent longer counts as not answering: the request goes to another model and this one is left alone for a while.',
+    help: 'How long a model may take to start answering (its first word, reasoning or tool call). A model that is silent longer counts as not answering. In sessions, reviews and Jira works it is given at least 10 minutes; then you are asked how to go on, and an Auto Jira issue goes on with another model.',
     values: 'Seconds. 0 turns the check off. Long prompts get extra time on top (see "Extra time per prompt token"). Raise it for slow local servers that need long to read a big prompt.' },
   { path: 'llm.prefillMsPerToken', tab: 'models', section: 'Model requests', label: 'Extra time per prompt token', type: 'number', default: 2, unit: 'ms', min: 0,
     help: 'A long prompt takes the server time to read before the first token. This much time per prompt token is added to "First token".',
     values: 'Milliseconds per token, e.g. 2 adds 60 s for a 30 000-token prompt. 0: no extra time.' },
   { path: 'llm.idleTimeoutMs', tab: 'models', section: 'Model requests', label: 'Silence', type: 'number', default: 90_000, unit: 's', scale: s, min: 0,
-    help: 'Once a model has started answering, how long its answer may stop flowing before the request is cut and tried on another model.',
+    help: 'Once a model has started answering, how long its answer may stop flowing before the request is cut. In sessions, reviews and Jira works at least 10 minutes, as for "First token".',
     values: 'Seconds. 0 turns the check off.' },
   { path: 'llm.timeoutMs', tab: 'models', section: 'Model requests', label: 'Total time per request', type: 'number', default: 600_000, unit: 'min', scale: min, min: 0,
     help: 'Upper limit for one answer of a model, from sending the request to the last token.',
@@ -173,7 +173,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
   { path: 'agents.permissions', tab: 'agents', section: 'Which agent', label: 'Ask before', type: 'enum', default: 'ask-commands',
     help: 'What the agent of a project session asks you before it does it. The Jira work never asks (it works in its own copy of the repository), a review only reads.',
     options: [
-      { value: 'ask-commands', label: 'Commands', help: 'Edits in the project folder go ahead; every command and every edit elsewhere is asked.' },
+      { value: 'ask-commands', label: 'Commands', help: 'Edits in the project folder go ahead; commands and edits elsewhere are asked.' },
       { value: 'ask-all', label: 'Everything', help: 'Every edit and every command is asked.' },
       { value: 'auto', label: 'Nothing', help: 'The agent edits and runs commands without asking. Use it only for a project you can throw away.' },
     ] },

@@ -73,7 +73,7 @@ There are two ways to change or add to the request, both while Kurultay is worki
 
 ## When no model answers
 
-The gateway first moves the requests to another model (see [Resilience](../README.md#resilience)). When none answers, Kurultay does not give up: it keeps trying – after a few seconds at first, then at most every `retryMinutes` (5) – for `maxWaitMinutes` (120). Then it writes under the issue that the work is paused, goes on with the next issue, and takes this one again on the next look; in watch mode the assigned issues keep coming round this way.
+An Auto issue goes on with another model by itself – after an error, or 10 minutes without an answer; a Manual one asks you (see [Resilience](../README.md#resilience)). When none answers, Kurultay does not give up: it keeps trying – after a few seconds at first, then at most every `retryMinutes` (5) – for `maxWaitMinutes` (120). Then it writes under the issue that the work is paused, goes on with the next issue, and takes this one again on the next look; in watch mode the assigned issues keep coming round this way.
 
 Paused work goes on **from where it stopped**: the issue's work tree keeps what the agent did, and the next run starts on top of it. The same holds when Kurultay or the PC is stopped in the middle of an issue.
 

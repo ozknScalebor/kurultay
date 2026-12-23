@@ -2685,7 +2685,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const activityPart = partsOf();
   function activityRow() {
     const last = data.turns.at(-1)?.log?.stages.findLast((x) => x.lines.length)?.lines.at(-1);
-    const waits = data.ask || data.question || data.credentials;
+    const waits = data.ask || data.question || (data.stuck && data.stuck.tryingMs === undefined) || data.credentials;
     // one row while the turn works: only its words are written anew (Stop drawn anew under the pointer loses the click)
     const row = activityPart('row', '', () => h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
       icon('clock', 'spin'),
@@ -2754,7 +2754,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         v.part('text', t.text, () => markdownEl(t.text, 'bubble md')),
         q ? null : v.wl.el,
         reply,
-        live && data.question ? v.part('question', JSON.stringify(data.question), questionBar) : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
+        live && data.question ? v.part('question', JSON.stringify(data.question), questionBar) : null, live && data.stuck ? stuckBar(data.stuck) : null, live && data.credentials ? credentialsBar() : null, live && data.ask ? askBar() : null,
         live && q ? activityRow() : null,
         q || !t.result ? null : v.part('result', JSON.stringify([t.result, data.running, discardable(t)]), () => resultBar(t)),
         v.part('meta', `${t.model} ${label} ${t.at}`, () => h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: label !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, label) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at)))));
@@ -2991,6 +2991,12 @@ function worksOn(m) {
  * The model of one review: Auto (the best free one) or a model by name. A model that works for other
  * work now (the Jira work, a session, another review) says so – chosen, it is shared with them.
  */
+/** a review went on with another model (its own did not answer): the next one starts with it, unless one is chosen here since */
+function keepModel(state, review) {
+  if (!review?.movedTo || state.movedAt === review.startedAt) return;
+  state.movedAt = review.startedAt;
+  state.model = review.movedTo;
+}
 function modelPicker(state) {
   const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this review', title: 'The model of this one review – Auto takes the best free one; a model chosen here is shared with the works on it' }, h('option', { value: '' }, 'Auto model'));
   void call('models.list').then((d) => set(sel,
@@ -3389,6 +3395,51 @@ function reviewsInScope(scope = reviewFilter.get().scope) {
 /** A model as the app shows it: its short name when Settings › Models gives one, else its name. */
 const modelLabel = (name) => (S.status?.models ?? []).find((m) => m.name === name)?.alias || name;
 
+/**
+ * The model of a work does not answer: go on with another one, or the same one is tried again – by itself when the time
+ * is up. One element for a work: it stays in its place while the model is tried again, and only its time starts anew.
+ */
+const stuckBars = new Map();
+function stuckBar(q) {
+  let b = stuckBars.get(q.run);
+  if (!b) {
+    const txt = h('span', { class: 'txt' });
+    const again = h('button', { class: 'btn small' });
+    const sel = h('select', { class: 'inp', 'aria-label': 'Another model' });
+    const other = h('button', { class: 'btn small green', title: 'From now on this work is done with it' }, 'Go on with it');
+    const go = (btn, model) => act(btn, () => call('models.answer', { run: q.run, model }));
+    again.addEventListener('click', () => go(again, ''));
+    other.addEventListener('click', () => go(other, sel.value));
+    b = { el: h('div', { class: 'result wait question stuck', role: 'status' }, txt, again, sel, other) };
+    b.paint = () => {
+      const now = b.q;
+      const trying = now.tryingMs !== undefined;
+      const s = trying ? Math.floor((Date.now() - b.at + now.tryingMs) / 1000) : Math.max(0, Math.ceil((now.leftMs - (Date.now() - b.at)) / 1000));
+      const name = modelLabel(now.model);
+      txt.textContent = trying ? `${now.text}. Trying it again … ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : now.text;
+      again.hidden = trying;
+      again.textContent = `Try ${name} again (${s})`;
+      sel.hidden = other.hidden = !now.others.length;
+    };
+    b.fill = () => {
+      const sig = JSON.stringify(b.q.others);
+      if (b.sig === sig) return;
+      b.sig = sig;
+      set(sel, b.q.others.map((o) => h('option', { value: o.key }, modelLabel(o.name))));
+    };
+    stuckBars.set(q.run, b);
+  }
+  Object.assign(b, { q, at: Date.now() });
+  b.fill();
+  b.paint();
+  b.tick ??= window.setInterval(() => {
+    if (b.el.isConnected) return b.paint();
+    window.clearInterval(b.tick);
+    b.tick = undefined;
+  }, 1000);
+  return b.el;
+}
+
 /** The git server in use, by its name: GitLab or Azure DevOps (Settings › Git). */
 const gitName = () => (S.status?.gitKind === 'azure' ? 'Azure DevOps' : 'GitLab');
 /** what a request is called there */
@@ -3747,6 +3798,7 @@ function reviewScreen(id) {
     const showDraft = r && (data.running || r.status !== 'published' || r.findings.some((f) => f.state !== 'published'));
     setInPlace(body,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
+      data.running && data.stuck ? stuckBar(data.stuck) : null,
       data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
@@ -3765,6 +3817,7 @@ function reviewScreen(id) {
     loading = true;
     try {
       data = await call('reviews.get', { id, refresh: fresh });
+      keepModel(pick, data.review);
       // a text being edited is not thrown away by a refresh of the screen: a finding being edited,
       // a box being typed in (the summary is saved when it is left) – drawn once the focus moves on
       if (typing()) {
@@ -3975,7 +4028,7 @@ function localReviewScreen(root) {
     if (!data) return;
     header();
     const rv = data.review;
-    setInPlace(body, scopeCard(), data.project.running ? progress(rv ?? { phase: 'starting', findings: [] }) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
+    setInPlace(body, scopeCard(), data.project.running && data.stuck ? stuckBar(data.stuck) : null, data.project.running ? progress(rv ?? { phase: 'starting', findings: [] }) : null, rv ? results(rv) : h('div', { class: 'empty' }, 'Not reviewed yet. Choose what to look at and press Review.'));
   }
 
   // what the screen shows now, as it came: a refresh that brings nothing new leaves it as it is – a button is not
@@ -3986,6 +4039,7 @@ function localReviewScreen(root) {
     loading = true;
     try {
       const next = await call('local.get', { root });
+      keepModel(pick, next.review);
       const sig = JSON.stringify(next);
       data = next;
       if (sig !== shown) {

@@ -121,6 +121,7 @@ describe('Router – speed band', () => {
     const cfg = config({ endpoints: [{ name: 'a', baseUrl: 'http://127.0.0.1:1/v1' }, { name: 'b', baseUrl: 'http://127.0.0.1:2/v1' }] });
     const r = routerFor(cfg, [caps('fast', 'a', fastCaps), caps('slow', 'b', slowCaps)]);
     const slots = r.slotsFor('a');
+    slots.setLimit(2);
     while (slots.tryAcquire());
     assert.deepEqual(r.rank('summarizer').map((h) => h.caps.model), ['fast', 'slow']);
     assert.equal(r.inSpeedBand(r.get('slow@b')!, 'summarizer'), false);

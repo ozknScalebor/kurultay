@@ -11,7 +11,7 @@ import { join, relative } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AcpMcpServerStdio } from '../../src/agents/acp.js';
-import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, type AgentEvent, type PermissionAnswer, type PermissionAsk, type ToolStep } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import { AGENTS, type AgentId, type PermissionPolicy } from '../../src/agents/specs.js';
 import { LlmGateway } from '../../src/agents/gateway.js';
@@ -47,6 +47,8 @@ export interface ContractExpect {
   sideRequests?: RegExp;
   /** the agent asks the person with a tool of its own (true: its questions reach Kurultay and the answers the agent), or why not */
   questions?: true | string;
+  /** the tools the model seldom needs stand behind a search of the agent's own (Qwen Code's tool_search), but not in a review */
+  searchedTools?: true;
   /** hosts the agent tries to reach on its own (all refused by the fence) */
   fenceHosts: string[];
 }
@@ -111,7 +113,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       // the agent must not write into the user's home: give the whole test a fresh one and look at it afterwards
       process.env.HOME = userHome;
       process.env.USERPROFILE = userHome;
-      // agent → Kurultay's gateway → two scripted "models": m-strong (the router's pick) and m-quick (the fastest)
+      // agent → Kurultay's gateway → two scripted "models": m-strong (the primary one, Auto's pick) and m-quick (the fastest)
       mock = await startMockServer(SCRIPTED_MODELS);
       const cfg = config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'REAL-MOCK-KEY' }] });
       const router = routerFor(cfg, [
@@ -119,6 +121,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
         caps('m-quick', 'mock', { contextWindow: 200_000, tokensPerSec: 200, roleScores: { planner: 0.5, coder: 0.5, summarizer: 0.5, reviewer: 0.5, judge: 0.5, fast: 0.5 } }),
       ]);
       router.speedBand = 0;
+      router.get('m-strong@mock')!.override.primary = true;
       gateway = new LlmGateway(router);
       await gateway.start();
       localKey = gateway.issueKey({ purpose: 'test', label: id });
@@ -152,7 +155,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const auths = new Set(mock.log.map((l) => l.auth));
       assert.deepEqual([...auths], ['Bearer REAL-MOCK-KEY'], 'the model server gets the real key from the gateway');
       const used = new Set(mock.log.filter((l) => (l.body.tools as unknown[] | undefined)?.length).map((l) => l.model));
-      assert.deepEqual([...used], ['m-strong'], 'the router\'s pick');
+      assert.deepEqual([...used], ['m-strong'], 'Auto takes the primary one');
       // the agent still works in its folder: a lock file may be gone between the listing and the look at it
       const leaked = filesUnder(home).filter((p) => {
         try {
@@ -375,7 +378,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const s = await rt.newSession(work, mcpServers);
       const ended = await Promise.race([
         rt.prompt(s.sessionId, 'TOO_LONG a conversation the model cannot hold').then((stop) => `stop: ${stop}`, (e: unknown) => `error: ${e instanceof Error ? e.message : String(e)}`),
-        new Promise<string>((r) => setTimeout(() => r('still running'), 240_000)),
+        new Promise<string>((r) => setTimeout(() => r('still running'), 240_000).unref()),
       ]);
       assert.notEqual(ended, 'still running', 'the turn ended');
       assert.equal((await turn('ping after a conversation too long')).stop, 'end_turn', 'the agent still works');
@@ -385,7 +388,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       const n = mock.log.length;
       const ended = await Promise.race([
         rt.prompt(sessionId, 'BAD_ARGS write something').then((stop) => `stop: ${stop}`, (e: unknown) => `error: ${e instanceof Error ? e.message : String(e)}`),
-        new Promise<string>((r) => setTimeout(() => r('still running'), 180_000)),
+        new Promise<string>((r) => setTimeout(() => r('still running'), 180_000).unref()),
       ]);
       assert.notEqual(ended, 'still running', 'the turn ended');
       assert.ok(mock.log.length > n + 1, `the agent went back to the model after the broken call (${ended})`);
@@ -452,10 +455,33 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       }
     });
 
+    it('commands are asked: one that only looks at the project runs without a question where the agent takes such ones for itself, one that writes is asked', async () => {
+      for (const policy of ['ask-commands', 'ask-all'] as const) {
+        const r = make(policy);
+        const questions: PermissionAsk[] = [];
+        const steps: ToolStep[] = [];
+        r.opts.askPermission = async (a) => { questions.push(a); return 'allow'; };
+        r.on('event', (_s, e) => { if (e.type === 'tool') steps.push(e.step); });
+        try {
+          await r.start();
+          const sid = (await r.newSession(work)).sessionId;
+          assert.equal(await r.prompt(sid, 'RUN_SH ls'), 'end_turn');
+          assert.ok(steps.some((s) => s.kind === 'execute' && s.status === 'completed'), 'it ran');
+          assert.equal(questions.length, id === 'qwen' && policy === 'ask-commands' ? 0 : 1, `${policy}: ${questions.map((q) => q.step.title).join()}`);
+          const n = questions.length;
+          assert.equal(await r.prompt(sid, 'RUN_SH ls && echo looked > looked.txt'), 'end_turn');
+          assert.equal(questions.length, n + 1, 'a command that writes is asked');
+        } finally {
+          await r.close();
+          rmSync(join(work, 'looked.txt'), { force: true });
+        }
+      }
+    });
+
     it('a new agent (each review has its own): once its MCP server has given its tools (and a moment for them to arrive), the first request to the model has them', async () => {
       const listings = () => (existsSync(mcpListed) ? readFileSync(mcpListed, 'utf8').trim().split('\n').filter(Boolean).length : 0);
       const n = listings();
-      const fresh = make();
+      const fresh = make('read-only', true);
       fresh.on('event', (_sid, e) => events.push(e));
       try {
       await fresh.start();
@@ -473,6 +499,39 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.ok(names.some((x) => /review_comment/.test(x)), `the first request had the tool: ${names.join(', ')} (${events.slice(start).filter((e) => e.type === 'text').map((e) => (e as { text: string }).text).join('').slice(0, 200)})`);
       } finally {
         await fresh.close();
+      }
+    });
+
+    it('a session and the Jira work: the model gets the tools it seldom needs when it looks for them, the list it has stays the same, and the person reads which tool is asked', { skip: expect.searchedTools ? false : 'every tool goes to the model' }, async () => {
+      const names = (l: { body: Record<string, unknown> }) => ((l.body.tools ?? []) as Array<{ function?: { name?: string } }>).map((t) => t.function?.name ?? '');
+      const lines = () => (existsSync(mcpLog) ? readFileSync(mcpLog, 'utf8').trim().split('\n').length : 0);
+      for (const unattended of [false, true]) {
+        const r = make(unattended ? 'auto' : 'ask-commands', unattended);
+        if (unattended) r.opts.unattendedRoot = work;
+        const questions: PermissionAsk[] = [];
+        r.opts.askPermission = async (a) => { questions.push(a); return 'allow'; };
+        try {
+          await r.start();
+          // a server of the person's own (Settings › Agents), and Kurultay's
+          const sid = (await r.newSession(work, [mcpServers[0], { ...mcpServers[0], name: 'notes' }])).sessionId;
+          const n = mock.log.length;
+          const calls = lines();
+          // the first request goes out before the MCP servers have given their tools; they come while the turn runs
+          assert.equal(await r.prompt(sid, 'ping at once'), 'end_turn');
+          await new Promise((res) => setTimeout(res, 2000));
+          assert.equal(await r.prompt(sid, 'CALL_TOOL mcp__notes__review_comment {"file":"README.md","line":1,"body":"a note"}'), 'end_turn');
+          assert.equal(lines(), calls + 1, 'the tool of the person\'s server was called');
+          assert.deepEqual(questions.map((q) => q.step.title), unattended ? [] : ['review_comment (notes MCP Server): {"file":"README.md","line":1,"body":"a note"}'], 'asked by its name');
+          assert.equal(await r.prompt(sid, 'MCP_CALL record it'), 'end_turn');
+          assert.equal(lines(), calls + 2, 'Kurultay\'s own tool was called');
+          assert.equal(questions.length, unattended ? 0 : 1, 'and is never asked about');
+          const lists = mock.log.slice(n).map(names).filter((l) => l.length);
+          assert.ok(lists.length >= 6, `requests: ${lists.length}`);
+          assert.ok(lists[0].includes('tool_search') && !lists[0].includes('cron_create') && !lists[0].some((t) => t.startsWith('mcp__')), `short: ${lists[0].join(', ')}`);
+          for (const l of lists) assert.deepEqual(l, lists[0], 'the same tools in every request (a server\'s prompt cache holds)');
+        } finally {
+          await r.close();
+        }
       }
     });
 

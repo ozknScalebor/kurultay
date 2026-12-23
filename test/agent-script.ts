@@ -41,6 +41,24 @@ function writeCall(tools: Fn[], path: string): MockReply {
   return { toolCall: { name: fn.name, args } };
 }
 
+/**
+ * A tool the agent keeps behind a search (Qwen Code's tool_search and tool_call): the model looks at it first, then calls
+ * it through the bridge – as the agent tells it to. Undefined: the agent has no such bridge, or does not name the tool.
+ */
+function deferredCall(req: MockRequest, tools: Fn[], name: string, args: Record<string, unknown>): MockReply | undefined {
+  if (!tools.some((f) => f.name === 'tool_call') || !tools.some((f) => f.name === 'tool_search')) return undefined;
+  const msgs = req.messages;
+  if (msgs[msgs.length - 1]?.role === 'tool') return { toolCall: { name: 'tool_call', args: { name, arguments: args } } };
+  const named = msgs.some((m) => m.role !== 'assistant' && JSON.stringify(m.content ?? '').replaceAll('\\', '').includes(`- "${name}"`));
+  return named ? { toolCall: { name: 'tool_search', args: { query: `select:${name}` } } } : undefined;
+}
+
+/** did the model only look a tool up just now (its result is the last message)? */
+const lookedUp = (msgs: Msg[]): boolean => {
+  const n = msgs.length;
+  return msgs[n - 1]?.role === 'tool' && !!msgs[n - 2]?.tool_calls?.some((c) => c.function.name === 'tool_search');
+};
+
 function shellCall(tools: Fn[], cmd = 'echo ran > ran.txt'): MockReply {
   const fn = tools.find((f) => /^(bash|run_shell_command|shell|run_commands|developer__shell)$/i.test(f.name)) ?? tools.find((f) => /shell|bash|command/i.test(f.name));
   if (!fn) return { content: 'NO SHELL TOOL' };
@@ -55,10 +73,11 @@ function shellCall(tools: Fn[], cmd = 'echo ran > ran.txt'): MockReply {
 }
 
 /** the agent's own tool that starts a sub-agent (OpenCode's task, Qwen Code's agent) */
-function subAgentCall(tools: Fn[], prompt: string, background = false, fork = false): MockReply {
+function subAgentCall(req: MockRequest, tools: Fn[], prompt: string, background = false, fork = false): MockReply {
   const fn = tools.find((f) => /^(task|agent)$/i.test(f.name) && f.parameters?.properties?.prompt);
-  if (!fn) return { content: `NO SUB-AGENT TOOL: ${tools.map((f) => f.name).join(',')}` };
-  return { toolCall: { name: fn.name, args: { description: 'a part of it', prompt, subagent_type: fn.name === 'task' ? 'general' : fork ? 'fork' : 'general-purpose', ...(background ? { run_in_background: true } : {}) } } };
+  const args = { description: 'a part of it', prompt, subagent_type: fn?.name === 'task' ? 'general' : fork ? 'fork' : 'general-purpose', ...(background ? { run_in_background: true } : {}) };
+  if (!fn) return deferredCall(req, tools, 'agent', args) ?? { content: `NO SUB-AGENT TOOL: ${tools.map((f) => f.name).join(',')}` };
+  return { toolCall: { name: fn.name, args } };
 }
 
 /** a tool call whose arguments are cut off in the middle (not JSON), streamed or not */
@@ -77,8 +96,9 @@ export function agentScript(req: MockRequest): MockReply {
   if (msgs.some((m) => m.role === 'user' && /TOO_LONG/.test(text(m)))) return { status: 400, error: "This model's maximum context length is 32768 tokens. However, your messages resulted in 41250 tokens. Please reduce the length of the messages." };
   if (!tools.length) return { content: 'Contract test' };
   const last = msgs[msgs.length - 1];
-  if (last?.role === 'tool' && /SLOW_AFTER/.test(lastUser(msgs))) return { content: 'DONE', delayMs: 60_000 };
-  if (last?.role === 'tool') return { content: /ASK_QUESTION/.test(lastUser(msgs)) ? `GOT BACK: ${text(last)}` : 'DONE' };
+  const looked = lookedUp(msgs);
+  if (!looked && last?.role === 'tool' && /SLOW_AFTER/.test(lastUser(msgs))) return { content: 'DONE', delayMs: 60_000 };
+  if (!looked && last?.role === 'tool') return { content: /ASK_QUESTION/.test(lastUser(msgs)) ? `GOT BACK: ${text(last)}` : 'DONE' };
   if (/BAD_ARGS/.test(lastUser(msgs))) {
     const fn = writeCall(tools, '/x');
     const name = 'toolCall' in fn && fn.toolCall ? fn.toolCall.name : tools[0].name;
@@ -86,9 +106,12 @@ export function agentScript(req: MockRequest): MockReply {
   }
   const u = lastUser(msgs);
   const any = /SUB_AGENT/.test(u) ? null : u.match(/CALL_TOOL (\S+) (\{.*\})/);
-  if (any) return tools.some((f) => f.name === any[1]) ? { toolCall: { name: any[1], args: JSON.parse(any[2]) as Record<string, unknown> } } : { content: `NO TOOL ${any[1]}` };
+  if (any) {
+    const args = JSON.parse(any[2]) as Record<string, unknown>;
+    return tools.some((f) => f.name === any[1]) ? { toolCall: { name: any[1], args } } : deferredCall(req, tools, any[1], args) ?? { content: `NO TOOL ${any[1]}` };
+  }
   const sub = u.match(/SUB_AGENT(_BG|_FORK)? ([\s\S]+)/);
-  if (sub) return subAgentCall(tools, sub[2].trim(), sub[1] === '_BG', sub[1] === '_FORK');
+  if (sub) return subAgentCall(req, tools, sub[2].trim(), sub[1] === '_BG', sub[1] === '_FORK');
   const w = u.match(/WRITE_FILE (\S+)/);
   if (w) return writeCall(tools, w[1]);
   const sh = u.match(/RUN_SH (.+)/);
@@ -97,11 +120,13 @@ export function agentScript(req: MockRequest): MockReply {
   if (/RUN_CMD/.test(u)) return shellCall(tools);
   if (/MCP_CALL/.test(u)) {
     const fn = tools.find((f) => /review_comment/.test(f.name));
-    return fn ? { toolCall: { name: fn.name, args: { file: 'README.md', line: 1, body: 'contract finding' } } } : { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
+    const args = { file: 'README.md', line: 1, body: 'contract finding' };
+    return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, 'mcp__kurultay__review_comment', args) ?? { content: `NO MCP TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/ASK_QUESTION/.test(u)) {
     const fn = tools.find((f) => /^(ask_user_question|question|mcp__kurultay__ask_person)$/i.test(f.name));
-    return fn ? { toolCall: { name: fn.name, args: { questions: [{ question: 'Which colour should the button be?', header: 'Colour', options: [{ label: 'Blue', description: 'as the others' }, { label: 'Green', description: 'stands out' }], ...(fn.name === 'question' ? {} : { multiSelect: false }) }] } } } : { content: `NO QUESTION TOOL: ${tools.map((f) => f.name).join(',')}` };
+    const args = { questions: [{ question: 'Which colour should the button be?', header: 'Colour', options: [{ label: 'Blue', description: 'as the others' }, { label: 'Green', description: 'stands out' }], ...(fn?.name === 'question' ? {} : { multiSelect: false }) }] };
+    return fn ? { toolCall: { name: fn.name, args } } : deferredCall(req, tools, 'mcp__kurultay__ask_person', args) ?? { content: `NO QUESTION TOOL: ${tools.map((f) => f.name).join(',')}` };
   }
   if (/RECALL/.test(u)) return { content: msgs.some((m) => m.role === 'user' && /\bping\b/.test(text(m))) ? 'I REMEMBER ping' : 'NO MEMORY' };
   if (/SLOW/.test(u)) return { content: 'slow answer', delayMs: 60_000 };

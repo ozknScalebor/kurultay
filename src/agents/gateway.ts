@@ -29,6 +29,21 @@ export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
 /** models below this window cannot hold a ready-made agent's own prompt and tools: never given agent work */
 export const MIN_AGENT_WINDOW = 16_384;
 
+/**
+ * The virtual model of a window: `auto` for an agent that is told how large the window of the model it works on is. An
+ * agent shortens its conversation by the window it was told, and it learns another one only by another model name.
+ */
+export const windowModel = (window: number): string => `auto-${window}`;
+/** the window a virtual model says (undefined: another model) */
+export const windowOf = (id: string): number | undefined => {
+  const m = /^auto-(\d+)$/.exec(id);
+  return m ? Number(m[1]) : undefined;
+};
+
+/** what a request must leave free of a model's window for the answer */
+const answerRoom = (window: number): number => Math.max(1024, Math.min(4096, Math.floor(window / 8)));
+const fitsIn = (h: ModelHandle, promptTokens: number): boolean => h.caps.contextWindow >= promptTokens + answerRoom(h.caps.contextWindow);
+
 /** a tool of Kurultay's own MCP server for one run: it only records something in Kurultay (a review finding, …) */
 export interface KurultayTool {
   name: string;
@@ -37,11 +52,47 @@ export interface KurultayTool {
   call: (args: Record<string, unknown>) => { ok: boolean; text: string } | Promise<{ ok: boolean; text: string }>;
 }
 
+/** how long a model may say nothing: then the person is asked, or (nobody watches the run) the next one takes over */
+const SLOW_MS = 10 * 60_000;
+/** the person's time to pick another model before the same one is tried again */
+const RETRY_MS = 60_000;
+
+/** the model a run works on has not answered for `waitedMs`, or failed at once (`error`): the person decides */
+export interface StuckModel {
+  model: string;
+  waitedMs: number;
+  error?: string;
+  /** the models that could take over (router keys) */
+  others: string[];
+  /** when the same model is tried again by itself */
+  retryAt: number;
+  /** go on with another model, also later, while the same one is tried again */
+  move(model: string): void;
+}
+
+/** what the person decided: go on with that model until the turn ends, or try the same one again */
+export type StuckAnswer = { model: string } | 'retry';
+
+/** a run whose conversation does not get shorter is told so this often, then its request waits for the larger model */
+const TELL_SMALLER = 3;
+
 export interface GatewayKey {
   purpose: GatewayPurpose;
   label?: string;
   /** the model the user pinned for this run (a router key) */
   pinned?: string;
+  /** the model the person went on with instead of the run's own, until the turn ends */
+  switched?: string;
+  /** … and the model it took over from */
+  left?: string;
+  /**
+   * Somebody watches the run: its model – the chosen one, or the one Auto took when the turn began – is not left for
+   * another one by itself, the person is asked (`signal`: the question is over; its reason 'again': the same model
+   * is tried again). Without it (the automatic Jira work) the next model takes over.
+   */
+  onStuck?: (m: StuckModel, signal: AbortSignal) => Promise<StuckAnswer>;
+  /** a model answers the run (its first words are here) */
+  onAnswer?: () => void;
   /** the tools Kurultay's MCP server gives this run (served at /kurultay/tools) */
   tools?: KurultayTool[];
   /** the agent's MCP server has read them (the agent has them from then on) */
@@ -57,6 +108,8 @@ export interface GatewayOptions {
   firstByteMs?: number;
   /** longest gap between two chunks once an answer streams (default: the router's idle limit) */
   idleMs?: number;
+  /** how long the person has to pick another model before the same one is tried again (default 1 min) */
+  retryMs?: number;
   /** the agent hung up after waiting this long for a first byte: counted as the model's timeout (default 60 s) */
   gaveUpMs?: number;
   /** a request every fitting model of which is only paused waits this long at most for the first back (default 5 min) */
@@ -101,6 +154,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   /** when each working run came to the model it holds (a count, not a time) */
   private readonly cameTo = new WeakMap<GatewayKey, number>();
   private arrivals = 0;
+  /** how long the conversation of a run was at its last request (tokens, estimated) */
+  private readonly lastPrompt = new WeakMap<GatewayKey, number>();
+  /** how often in a row a run was told that its conversation is too long for the model that answers now */
+  private readonly toldSmaller = new WeakMap<GatewayKey, number>();
+  /** models that were too slow for a run: it does not use them for a while – the other runs do */
+  private readonly avoided = new WeakMap<GatewayKey, Map<string, { until: number; times: number }>>();
+  /** the open questions about a model: several requests of a run that wait for it ask once */
+  private readonly stuck = new Map<GatewayKey, Map<string, { ctl: AbortController; waiting: number; answer: Promise<StuckAnswer> }>>();
   /**
    * Runs whose next request waits: something must reach the agent (a note) and its turn is stopped between two steps
    * – the answer the model gives now is not thrown away, and the next request goes to no model. `onHeld` is told once,
@@ -191,7 +252,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const k = this.keys.get(key);
     if (!k) return;
     if (on) { if (!this.holds.has(k)) this.holds.set(k, undefined); }
-    else this.holds.delete(k);
+    else {
+      this.holds.delete(k);
+      this.avoided.delete(k);
+      k.switched = k.left = undefined;
+    }
   }
 
   /** the models working runs use now (router key → the labels of the runs on it), but not the given run's own */
@@ -230,10 +295,18 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (k) k.tools = tools;
   }
 
+  /** who is asked about a model that does not answer (a run's process serves many turns) */
+  setStuck(key: string, onStuck: GatewayKey['onStuck'], onAnswer: GatewayKey['onAnswer']): void {
+    const k = this.keys.get(key);
+    if (k) Object.assign(k, { onStuck, onAnswer });
+  }
+
   /** change the pinned model of a run (the Model button) */
   pin(key: string, model: string | undefined): void {
     const k = this.keys.get(key);
-    if (k) k.pinned = model;
+    if (!k) return;
+    if (k.pinned !== model) k.switched = k.left = undefined;
+    k.pinned = model;
   }
 
   /** models that may take agent work: they call tools natively and their window holds an agent's prompt */
@@ -242,21 +315,47 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /**
-   * The virtual models every agent is configured with. `auto` reports the smallest window of the
-   * models it may route to, so an agent compacts its history before any of them would overflow;
+   * The virtual models every agent is configured with. `auto` reports the window of the model it would route to now.
+   * A run that moves to a model with another window is told so before its next message (one virtual model per window,
+   * see windowFor); in the middle of a turn a request too long for the new model is answered so, and the agent
+   * shortens its conversation then – not beforehand, only because a smaller model could have to step in.
    * `fast` is the fastest model's; every agent model is also offered by its key (a pinned session).
    */
   models(): GatewayModel[] {
     const list = this.agentModels();
     const all = list.length ? list : this.router.list();
-    const minWindow = all.length ? Math.min(...all.map((h) => h.caps.contextWindow)) : 32_768;
+    const now = this.router.rankForAgents().find((h) => all.includes(h)) ?? all[0];
+    const autoWindow = now?.caps.contextWindow ?? 32_768;
+    const windows = [...new Set(list.map((h) => h.caps.contextWindow))].sort((a, b) => b - a);
+    const outOf = (w: number): number => Math.min(...list.filter((h) => h.caps.contextWindow === w).map((h) => out(h, w)));
     const fastest = this.fastOrder(all)[0];
     const out = (h: ModelHandle | undefined, ctx: number): number => Math.min(h?.caps.maxOutputTokens || 8192, Math.max(1024, Math.floor(ctx / 4)));
     return [
-      { id: 'auto', name: 'Kurultay (best available)', context: minWindow, output: out(all[0], minWindow), tools: true },
-      { id: 'fast', name: 'Kurultay (fastest)', context: fastest?.caps.contextWindow ?? minWindow, output: out(fastest, fastest?.caps.contextWindow ?? minWindow), tools: true },
+      { id: 'auto', name: 'Kurultay (best available)', context: autoWindow, output: out(now, autoWindow), tools: true },
+      { id: 'fast', name: 'Kurultay (fastest)', context: fastest?.caps.contextWindow ?? autoWindow, output: out(fastest, fastest?.caps.contextWindow ?? autoWindow), tools: true },
+      ...windows.map((w) => ({ id: windowModel(w), name: `Kurultay (best available, ${Math.round(w / 1024)}K window)`, context: w, output: outOf(w), tools: true })),
       ...list.map((h) => ({ id: h.caps.key, name: h.caps.key, context: h.caps.contextWindow, output: out(h, h.caps.contextWindow), tools: true })),
     ];
+  }
+
+  /**
+   * The window of the model the run's next request goes to (its chosen one, or the one Auto takes) – one that holds the
+   * conversation as it is, while such a one answers; else the one that answers; none: undefined. A working run goes to
+   * that one: which of two is faster can change before its request comes, and the agent would work by the other's window.
+   */
+  windowFor(key: string): number | undefined {
+    const k = this.keys.get(key);
+    if (!k) return undefined;
+    const h = this.candidates('auto', k, this.lastPrompt.get(k) ?? 0, true)[0] ?? this.candidates('auto', k, 0, true)[0];
+    if (h) this.hold(k, h.caps.key);
+    return h?.caps.contextWindow;
+  }
+
+  /** a working run holds the model it goes to (and lets go of the one before) */
+  private hold(key: GatewayKey, model: string): void {
+    if (!this.holds.has(key)) return;
+    if (this.holds.get(key) !== model) this.cameTo.set(key, ++this.arrivals);
+    this.holds.set(key, model);
   }
 
   private fastOrder(list: ModelHandle[]): ModelHandle[] {
@@ -268,12 +367,86 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * When the first model that would take a request – reachable, its window and tools enough – is back from a pause
    * (one stopped answering a moment ago); 0 when none is only paused.
    */
-  backAt(promptTokens: number, tools: boolean): number {
+  backAt(asked: string, key: GatewayKey, promptTokens: number, tools: boolean): number {
     const now = Date.now();
     const back = this.router.list()
-      .filter((h) => h.caps.reachable !== false && h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools) && h.health.circuitOpenUntil > now)
-      .map((h) => h.health.circuitOpenUntil);
+      .filter((h) => h.caps.reachable !== false && fitsIn(h, promptTokens) && (!tools || h.caps.nativeTools))
+      .map((h) => this.pausedUntil(h, asked, key))
+      .filter((t) => t > now);
     return back.length ? Math.min(...back) : 0;
+  }
+
+  /** is the person asked when a model does not answer this request (not for the agent's small ones: titles) */
+  private asks(asked: string, key: GatewayKey): boolean {
+    return !!key.onStuck && asked !== 'fast';
+  }
+
+  /** the model a request goes to, if that is settled: the one it names or the run's chosen one – where the person is asked, also the one they went on with, or Auto took for this turn */
+  private settled(asked: string, key: GatewayKey): string | undefined {
+    const own = this.router.get(asked) ? asked : key.pinned;
+    return this.asks(asked, key) ? key.switched ?? own ?? this.holds.get(key) : own;
+  }
+
+  /** until when a model is not used for a request: it is paused, or was too slow for this run; not when only the person takes the run off it */
+  private pausedUntil(h: ModelHandle, asked: string, key: GatewayKey): number {
+    if (this.asks(asked, key) && this.settled(asked, key) === h.caps.key) return 0;
+    return Math.max(h.health.circuitOpenUntil, this.avoided.get(key)?.get(h.caps.key)?.until ?? 0);
+  }
+
+  private avoid(key: GatewayKey, h: ModelHandle, ms: (times: number) => number): void {
+    const map = this.avoided.get(key) ?? new Map<string, { until: number; times: number }>();
+    const times = (map.get(h.caps.key)?.times ?? 0) + 1;
+    map.set(h.caps.key, { until: Date.now() + ms(times), times });
+    this.avoided.set(key, map);
+  }
+
+  /** the open requests of a run somebody watches: told when it goes on with another model */
+  private readonly moves = new WeakMap<GatewayKey, Set<() => void>>();
+
+  /** the person takes the run off a model: from now on it works on the other one, its open requests too */
+  private move(key: GatewayKey, from: string, model: string): void {
+    if (!this.router.get(model)) return;
+    Object.assign(key, { switched: model, left: key.left ?? from });
+    for (const f of [...(this.moves.get(key) ?? [])]) f();
+  }
+
+  /** ask about a model, once for all requests of a run that wait for it; `leave` when a request waits no more */
+  private ask(key: GatewayKey, h: ModelHandle, waitedMs: number, error?: string): { answer: Promise<StuckAnswer>; leave: () => void } {
+    const open = this.stuck.get(key) ?? new Map<string, { ctl: AbortController; waiting: number; answer: Promise<StuckAnswer> }>();
+    this.stuck.set(key, open);
+    let q = open.get(h.caps.key);
+    if (!q) {
+      const ctl = new AbortController();
+      const ms = this.opts.retryMs ?? RETRY_MS;
+      const now = Date.now();
+      const others = this.router.rankForAgents().filter((x) => x !== h && this.agentModels().includes(x)).map((x) => x.caps.key);
+      const answer = new Promise<StuckAnswer>((resolve) => {
+        const t = setTimeout(() => resolve('retry'), ms);
+        ctl.signal.addEventListener('abort', () => clearTimeout(t), { once: true });
+        key.onStuck!({ model: h.caps.key, waitedMs, ...(error ? { error } : {}), others, retryAt: now + ms, move: (to) => this.move(key, h.caps.key, to) }, ctl.signal).then(resolve, () => undefined);
+      });
+      const mine = { ctl, waiting: 0, answer };
+      q = mine;
+      open.set(h.caps.key, mine);
+      void answer.then((a) => {
+        if (open.get(h.caps.key) === mine) open.delete(h.caps.key);
+        ctl.abort(a === 'retry' ? 'again' : 'over');
+        if (a !== 'retry') this.move(key, h.caps.key, a.model);
+      });
+    }
+    const mine = q;
+    mine.waiting++;
+    let left = false;
+    return {
+      answer: mine.answer,
+      leave: () => {
+        if (left) return;
+        left = true;
+        if (--mine.waiting > 0) return;
+        if (open.get(h.caps.key) === mine) open.delete(h.caps.key);
+        mine.ctl.abort('over');
+      },
+    };
   }
 
   /**
@@ -283,17 +456,19 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   whyNot(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, first: ModelHandle): { model: string; why: string } | undefined {
     if (asked === 'fast') return undefined;
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
-    const all = this.router.rank('coder', { ignoreReserved: true });
+    const all = this.router.rankForAgents();
     const used = this.usedBy(key);
     const load = (h: ModelHandle): number => used.get(h.caps.key)?.length ?? 0;
+    const from = key.switched ? key.left : undefined;
+    if (from && first.caps.key === key.switched) return { model: from, why: 'it did not answer, and you chose to go on with another model' };
     const want = (pinnedKey ? this.router.get(pinnedKey) : undefined) ?? all.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || a.i - b.i)[0]?.h;
     if (!want || want === first) return undefined;
     const k = (n: number): string => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n));
-    const why = want.caps.contextWindow < promptTokens + 1024
+    const why = !fitsIn(want, promptTokens)
       ? `its window (${k(want.caps.contextWindow)} tokens) is too small for this request (about ${k(promptTokens)} tokens)`
       : tools && !want.caps.nativeTools
         ? 'it cannot call tools'
-        : want.health.circuitOpenUntil > Date.now()
+        : this.pausedUntil(want, asked, key) > Date.now()
           ? 'it stopped answering a moment ago (paused)'
           : '';
     return why ? { model: want.caps.key, why } : undefined;
@@ -301,8 +476,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   /** the models to try for a request, in order */
   candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean): ModelHandle[] {
-    const fits = (h: ModelHandle): boolean => h.caps.contextWindow >= promptTokens + 1024 && (!tools || h.caps.nativeTools);
-    const ranked = this.router.rank('coder', { ignoreReserved: true }).filter(fits);
+    const now = Date.now();
+    const fits = (h: ModelHandle): boolean => fitsIn(h, promptTokens) && (!tools || h.caps.nativeTools) && this.pausedUntil(h, asked, key) <= now;
+    const ranked = this.router.rankForAgents().filter(fits);
     const best = asked === 'fast' ? this.fastOrder(ranked) : ranked;
     // Auto takes the model with the fewest other works on it, the better one of those first: a free one while there is
     // one; when every model is in use, the works are spread – the best gets a second work, then the next one, and so
@@ -318,15 +494,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const own = (h: ModelHandle): number => (h.caps.key === mine ? 0 : 1);
     // a model whose last request failed a moment ago comes after the ones that answer, however free it looks: the
     // works that just left it make it the least used one – the others would follow them into the same failure
-    const now = Date.now();
     const sick = (h: ModelHandle): number => (this.router.failing(h, now) ? 1 : 0);
     const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => sick(a.h) - sick(b.h) || load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
-    const pinnedKey = this.router.get(asked) ? asked : key.pinned;
+    const pinnedKey = this.settled(asked, key);
     const pinned = pinnedKey ? this.router.get(pinnedKey) : undefined;
-    if (!pinned) return ordered;
-    // a pinned model goes first; the others stay as backups so the work does not stop when it does
-    const rest = ordered.filter((h) => h !== pinned);
-    return fits(pinned) && pinned.health.circuitOpenUntil <= Date.now() ? [pinned, ...rest] : rest;
+    const list = !pinned ? ordered : fits(pinned) ? [pinned, ...ordered.filter((h) => h !== pinned)] : ordered.filter((h) => h !== pinned);
+    // the others are the backups, so the work does not stop when the first does – where the person is asked, they say
+    // what takes over
+    return this.asks(asked, key) ? list.slice(0, 1) : list;
   }
 
   async start(): Promise<number> {
@@ -412,9 +587,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     for await (const c of req) raw += c;
     let body: ChatBody;
     try { body = JSON.parse(raw) as ChatBody; } catch { return json(400, { error: { message: 'The request body is not JSON' } }); }
-    const asked = String(body.model ?? 'auto').replace(/^kurultay\//, '');
+    const named = String(body.model ?? 'auto').replace(/^kurultay\//, '');
+    const asked = windowOf(named) ? 'auto' : named;
     const tools = Array.isArray(body.tools) && body.tools.length > 0;
     const promptTokens = estimateTokens(JSON.stringify(body.messages ?? []) + (tools ? JSON.stringify(body.tools) : ''));
+    if (tools) this.lastPrompt.set(key, promptTokens);
     const ctrl = new AbortController();
     // the agent hung up (Stop, or it gave up): stop the model too
     res.on('close', () => { if (!res.writableFinished) ctrl.abort(new Error('the agent closed the request')); });
@@ -440,10 +617,23 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     let list = this.candidates(asked, key, promptTokens, tools);
     // every model that would take it is only paused (the best one stopped answering a moment ago, and the others are
     // too small): the request waits for the first back – a 503 ends the agent's turn (OpenCode gives up on it)
+    // … but not when a smaller one answers and the conversation can be shortened: the agent is told that the window is
+    // smaller now, shortens it and goes on there. Not again and again: one that cannot get it shorter waits, as before
+    const smaller = (): string | undefined => {
+      const next = (key.switched ? this.router.get(key.switched) : undefined) ?? this.agentModels().filter((h) => this.pausedUntil(h, asked, key) <= Date.now()).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow)[0];
+      const long = !tools || (body.messages ?? []).some((m) => (m as { role?: string }).role === 'assistant');
+      const told = this.toldSmaller.get(key) ?? 0;
+      if (!next || fitsIn(next, promptTokens) || !long || told >= TELL_SMALLER) return undefined;
+      this.toldSmaller.set(key, told + 1);
+      this.bus?.info('gateway', `the conversation (about ${promptTokens} tokens) is too long for ${next.caps.key}, which answers now: the agent shortens it`);
+      return `about ${promptTokens} tokens, and the window of the model that answers now is ${next.caps.contextWindow}`;
+    };
+    const why = (key.switched && list[0]?.caps.key !== key.switched) || (!list.length && this.backAt(asked, key, promptTokens, tools)) ? smaller() : undefined;
+    if (why) return tooLong(why);
     const waitUntil = Date.now() + (this.opts.pauseWaitMs ?? 300_000);
     let said = false;
     while (!list.length && !ctrl.signal.aborted) {
-      const back = this.backAt(promptTokens, tools);
+      const back = this.backAt(asked, key, promptTokens, tools);
       // none is paused any more: the pause may have ended between the two looks at the clock – look again (a 503
       // here failed a request whose model had just come back)
       if (!back) { list = this.candidates(asked, key, promptTokens, tools); break; }
@@ -461,7 +651,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (ctrl.signal.aborted) return;
     if (!list.length) {
       const widest = Math.max(0, ...this.router.list().filter((h) => h.caps.reachable !== false && (!tools || h.caps.nativeTools)).map((h) => h.caps.contextWindow));
-      if (widest && promptTokens + 1024 > widest) return tooLong(`about ${promptTokens} tokens, and the largest window of the models is ${widest}`);
+      if (widest && promptTokens + answerRoom(widest) > widest) return tooLong(`about ${promptTokens} tokens, and the largest window of the models is ${widest}`);
       return json(503, { error: { message: `No model can take this request now (${promptTokens} tokens${tools ? ', with tools' : ''}): every model is paused or too small`, type: 'server_error' } }, { 'retry-after': '10' });
     }
     const errors: string[] = [];
@@ -469,18 +659,46 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     let tooLongAt = 0;
     // an empty answer (nothing to say – or a busy model): the next model is asked; when none says more, the agent gets it
     let empty: EmptyAnswer | undefined;
+    this.toldSmaller.delete(key);
     this.touch(key, 1);
     // not on the run's model: why (said in the turn); a model after one that failed: what it said
     let instead = this.whyNot(asked, key, promptTokens, tools, list[0]);
     try {
-      for (const h of list) {
+      let again = 0;
+      for (let i = 0; i < list.length; i++) {
+        const h = list[i];
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const r = await this.tryModel(h, body, key, asked, promptTokens, tools, ctrl, res, instead);
         if (r === 'done') return;
         if ('chunks' in r) {
           empty ??= r;
+          // no other model takes over by itself here, though one could: it is asked once more itself
+          if (this.asks(asked, key)) {
+            if (this.agentModels().length > 1 && !again++) i--;
+            continue;
+          }
           this.emit('fallback', { from: h.caps.key, reason: `${h.caps.key} sent an empty answer (no text and no tool call)`, key });
+          continue;
+        }
+        if (this.asks(asked, key) && r.kind !== 'bad_request' && r.kind !== 'context_length') {
+          // (silent: the person was asked while it was waited for)
+          if (!(r instanceof Decided)) {
+            const q = this.ask(key, h, 0, r.message.split('\n')[0].slice(0, 300));
+            const gone = (): void => q.leave();
+            ctrl.signal.addEventListener('abort', gone, { once: true });
+            await Promise.race([q.answer, new Promise<void>((done) => ctrl.signal.addEventListener('abort', () => done(), { once: true }))]);
+            ctrl.signal.removeEventListener('abort', gone);
+            if (ctrl.signal.aborted) return;
+          }
+          if (key.switched && key.switched !== h.caps.key) {
+            this.emit('fallback', { from: h.caps.key, reason: `${r.message} – you chose ${key.switched}`, key });
+            const smallerNow = this.candidates(asked, key, promptTokens, tools)[0]?.caps.key !== key.switched ? smaller() : undefined;
+            if (smallerNow) return tooLong(smallerNow);
+          }
+          list = this.candidates(asked, key, promptTokens, tools);
+          instead = this.whyNot(asked, key, promptTokens, tools, list[0]);
+          i = -1;
           continue;
         }
         errors.push(r.message);
@@ -505,33 +723,57 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
   private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
-    if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
-    // a working run holds the model it asks now (and lets go of the one before) – not for its small requests (fast)
-    if (this.holds.has(key) && asked !== 'fast') {
-      if (this.holds.get(key) !== h.caps.key) this.cameTo.set(key, ++this.arrivals);
-      this.holds.set(key, h.caps.key);
-    }
+    if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
+    // not for its small requests (fast)
+    if (asked !== 'fast') this.hold(key, h.caps.key);
     try { await slots.acquire(outer.signal); } catch { return 'done'; }
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);
     outer.signal.addEventListener('abort', onOuter, { once: true });
     const limits = this.router.timeoutsFor(h, promptTokens);
-    const firstMs = this.opts.firstByteMs ?? limits.firstTokenTimeoutMs ?? 120_000;
-    const idleMs = this.opts.idleMs ?? limits.idleTimeoutMs ?? 120_000;
+    // (the agent's small requests, a title, wait no longer than the router's own limits)
+    const least = asked === 'fast' ? 0 : SLOW_MS;
+    const firstMs = this.opts.firstByteMs ?? Math.max(least, limits.firstTokenTimeoutMs ?? 120_000);
+    const idleMs = this.opts.idleMs ?? Math.max(least, limits.idleTimeoutMs ?? 120_000);
     let timer: NodeJS.Timeout | undefined;
     let fired = '';
-    const arm = (ms: number, why: string): void => { clearTimeout(timer); timer = setTimeout(() => { fired = why; ctrl.abort(new Error(why)); }, ms); };
     const started = Date.now();
+    // a run somebody watches does not leave its model because it is slow: they are asked, and it may still answer meanwhile
+    const asks = this.asks(asked, key);
+    let question: { leave: () => void } | undefined;
+    let last = started;
+    const quiet = (): void => { clearTimeout(timer); question?.leave(); question = undefined; };
+    const fire = (why: string): void => { fired = why; ctrl.abort(new Error(why)); };
+    const arm = (ms: number, what: (ms: number) => string): void => {
+      quiet();
+      last = Date.now();
+      timer = setTimeout(() => (asks ? askPerson(what(ms)) : fire(what(ms))), ms);
+    };
+    const askPerson = (why: string): void => {
+      // another request of the run was asked about already
+      if (key.switched && key.switched !== h.caps.key) return fire(why);
+      const q = this.ask(key, h, Date.now() - last);
+      question = q;
+      void q.answer.then(() => { if (question === q) fire(why); });
+    };
+    const noFirst = (ms: number): string => `no first token within ${secs(ms)}`;
+    const silent = (ms: number): string => `stream silent for ${secs(ms)}`;
+    const moved = (): void => { if (key.switched !== h.caps.key) fire('you chose to go on with another model'); };
+    if (asks) this.moves.set(key, (this.moves.get(key) ?? new Set()).add(moved));
     const stream = body.stream === true;
     const upstream: ChatBody = { ...body, model: h.caps.model, ...(stream ? { stream_options: { ...(body.stream_options ?? {}), include_usage: true } } : {}), ...(h.override.extraBody ?? {}) };
+    // an answer as long as the agent allows it may not fit behind the prompt (it goes by the window of the model it was
+    // told, this one may be smaller): a server refuses the whole request then, and shortening it would not help
+    const room = Math.max(1024, Math.floor(h.caps.contextWindow - promptTokens * 1.1));
+    for (const k of ['max_tokens', 'max_completion_tokens']) if (typeof upstream[k] === 'number' && (upstream[k] as number) > room) upstream[k] = room;
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
     try {
-      arm(firstMs, `no first token within ${secs(firstMs)}`);
+      arm(firstMs, noFirst);
       const up = await h.client.post('/chat/completions', upstream, ctrl.signal);
       if (!up.ok) {
-        clearTimeout(timer);
+        quiet();
         const text = (await up.text().catch(() => '')).slice(0, 2000);
         const err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
         this.fail(h, err, key);
@@ -543,7 +785,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       // wait for the first chunk before answering the agent: until then another model can still take over
       let first = await reader.read();
       while (!first.done && !first.value?.length) first = await reader.read();
-      arm(idleMs, `stream silent for ${secs(idleMs)}`);
+      arm(idleMs, silent);
       // a stream is held until it carries something (text, reasoning, a tool call): one that ends with
       // nothing is an empty answer – a busy model sent them again and again, and an agent that takes an
       // empty answer for an error (Qwen Code: "Internal error") gave up the turn – so the next model is
@@ -557,15 +799,16 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       while (stream && !ended && !streamedPieces(heldText)) {
         const r = await reader.read();
         if (r.done) ended = true;
-        else if (r.value?.length) { arm(idleMs, `stream silent for ${secs(idleMs)}`); hold(r.value); }
+        else if (r.value?.length) { arm(idleMs, silent); hold(r.value); }
       }
       if (stream && !streamedPieces(heldText)) {
-        clearTimeout(timer);
+        quiet();
         this.router.noteSuccess(h, { durationMs: Date.now() - started, usage: { promptTokens, completionTokens: 0 } });
         return { chunks: held, ctype, model: h.caps.key };
       }
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
+      if (asks) key.onAnswer?.();
       const usage = new UsageScanner();
       // the speed the app shows (Models: tok/s of each model): a streamed piece with something in it is about one token
       const dec = new TextDecoder();
@@ -579,43 +822,63 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       while (!ended) {
         const r = await reader.read();
         if (r.done) break;
-        arm(idleMs, `stream silent for ${secs(idleMs)}`);
+        arm(idleMs, silent);
         if (r.value) pump(r.value);
       }
-      clearTimeout(timer);
+      quiet();
       res.end();
       const u = usage.result(stream);
       if (!stream) recordTokens(h.caps.key, u.completion ?? 0, Date.now(), Date.now() - started);
       const durationMs = Date.now() - started;
+      this.avoided.get(key)?.delete(h.caps.key);
       this.router.noteSuccess(h, { durationMs, usage: { promptTokens: u.prompt ?? promptTokens, completionTokens: u.completion ?? 0 } });
       this.bus?.emitEvent('llm.response', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, ms: durationMs, in: u.prompt ?? promptTokens, out: u.completion ?? 0, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
       return 'done';
     } catch (e) {
-      clearTimeout(timer);
+      quiet();
       if (outer.signal.aborted) {
         // the agent gave up waiting before the first byte (its own client timeout is often shorter than
         // ours): the model did not answer – it is counted so, or the agent's retry would wait on it again
         const waited = Date.now() - started;
-        if (!sent && waited >= (this.opts.gaveUpMs ?? 60_000)) this.fail(h, new LlmError(`timeout (${h.caps.key}): no first token in ${secs(waited)} – the agent stopped waiting`, 'timeout', undefined, h.caps.key), key);
+        // (a run somebody watches was stopped by the person)
+        if (!asks && !sent && waited >= (this.opts.gaveUpMs ?? 60_000)) this.fail(h, new LlmError(`timeout (${h.caps.key}): no first token in ${secs(waited)} – the agent stopped waiting`, 'timeout', undefined, h.caps.key), key);
         if (!res.writableEnded) res.end();
         return 'done';
       }
-      const err = fired ? new LlmError(`timeout (${h.caps.key}): ${fired}`, 'timeout', undefined, h.caps.key) : toLlmError(e, h.caps.key);
-      this.fail(h, err, key);
+      const err = fired ? new (asks ? Decided : LlmError)(`timeout (${h.caps.key}): ${fired}`, 'timeout', undefined, h.caps.key) : toLlmError(e, h.caps.key);
+      if (err instanceof Decided) this.told(h, err, key);
+      else this.fail(h, err, key);
       if (sent) { res.destroy(err); return 'done'; } // tokens already reached the agent: it sees a broken stream and retries
       return err;
     } finally {
-      clearTimeout(timer);
+      quiet();
+      this.moves.get(key)?.delete(moved);
       outer.signal.removeEventListener('abort', onOuter);
       slots.release();
     }
   }
 
   private fail(h: ModelHandle, err: LlmError, key: GatewayKey): void {
-    if (err.kind !== 'bad_request') this.router.noteFailure(h, err);
+    // too slow for this run: it goes on without the model for a while (longer each time) – the others keep it, a busy
+    // server is no reason to leave it for all of them
+    if (err.kind === 'timeout') {
+      const base = this.router.config.llm.timeoutCooldownMs;
+      h.health.timeouts++;
+      h.health.lastError = err.message;
+      // (not shorter than it waited for it: it would come back to it for as long again)
+      const pause = Math.max(base, this.opts.firstByteMs ?? SLOW_MS);
+      if (base > 0) this.avoid(key, h, (n) => pause * Math.min(8, 2 ** (n - 1)));
+    } else if (err.kind !== 'bad_request') this.router.noteFailure(h, err);
+    this.told(h, err, key);
+  }
+
+  private told(h: ModelHandle, err: LlmError, key: GatewayKey): void {
     this.bus?.emitEvent('llm.error', { source: h.caps.key, message: err.message, data: { kind: err.kind, purpose: `agent.${key.purpose}`, via: 'gateway', label: key.label } });
   }
 }
+
+/** the model of a run was silent, and the person has been asked what to do */
+class Decided extends LlmError {}
 
 /** a streamed answer with nothing in it, kept to give the agent when no other model says more */
 interface EmptyAnswer {

@@ -5,15 +5,16 @@
  */
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
+import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
-import type { KurultayTool } from './gateway.js';
+import { windowOf, type KurultayTool } from './gateway.js';
 import { newSideChannel, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
@@ -73,6 +74,8 @@ export interface RuntimeOptions extends LaunchContext {
   writeRoots?: string[];
   /** a folder an unattended run may write in: edits inside it are allowed, anything else is refused without asking */
   unattendedRoot?: string;
+  /** the window of the model the next request goes to: the agent is told when it is another one than before (see fitWindow) */
+  window?: () => number | undefined;
   /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
   activity?: () => { open: number; at: number };
   /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
@@ -158,6 +161,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private stopping = new Set<string>();
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
   readonly readOnly = new Set<string>();
+  /** the virtual model (one per window) each session was told */
+  private toldWindow = new Map<string, string>();
   /** the folder each session works in (permissions are judged against it) */
   private cwds = new Map<string, string>();
   /** per session: when the agent last told something, the steps it has running, the questions open */
@@ -292,6 +297,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** one turn; events arrive on 'event' while it runs */
   async prompt(sessionId: string, text: string): Promise<AcpStopReason> {
+    await this.fitWindow(sessionId);
     this.turnsRunning.add(sessionId);
     this.lastAt.set(sessionId, Date.now());
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
@@ -360,6 +366,24 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   cancel(sessionId: string): void {
     if (this.turnsRunning.has(sessionId)) this.stopping.add(sessionId);
     this.client?.cancel(sessionId);
+  }
+
+  /**
+   * The agent shortens its conversation by the window it was told: before a message it is told the one of the model that
+   * answers now – the chosen model's, or the one Auto takes –, and again when that changes. Of the windows it was
+   * started with the largest that is not larger; without one (the models changed since) it keeps what it has.
+   */
+  private async fitWindow(sessionId: string): Promise<void> {
+    const w = this.opts.window?.();
+    if (!w) return;
+    const id = this.opts.models.map((m) => m.id).filter((m) => (windowOf(m) ?? Infinity) <= w).sort((a, b) => windowOf(b)! - windowOf(a)!)[0];
+    if (!id || this.toldWindow.get(sessionId) === id) return;
+    try {
+      await this.setModel(sessionId, id);
+      this.toldWindow.set(sessionId, id);
+    } catch {
+      /* it goes on with the window it has: a request that is too long is answered so, and it shortens then */
+    }
   }
 
   /** pin the session to a gateway model (`auto`, `fast` or a model id) */
@@ -463,7 +487,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
-    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
+    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: mcpTitle(req) ?? req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
     const pick = (kind: string): AcpPermissionOutcome => {
       const o = req.options.find((x) => x.kind === kind) ?? (kind.startsWith('allow') ? req.options.find((x) => x.kind.startsWith('allow')) : req.options.find((x) => x.kind.startsWith('reject')));
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
@@ -499,7 +523,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
-    if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
+    if (isMcpTool(req, 'kurultay') || isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
     // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
@@ -533,6 +557,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     if (policy === 'auto') return pick('allow_once');
     if (policy === 'ask-commands' && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
+    // Qwen Code asks about every command by rule (specs.ts: a project's own settings must not switch that off), also about
+    // the ones that only look, which it runs by itself otherwise: `git status` is not worth a question
+    if (policy === 'ask-commands' && this.opts.agent === 'qwen' && step.kind === 'execute') {
+      const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
+      const cmd = commandIn(step.input) ?? commandIn(known?.input);
+      const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);
+      if (cmd && resolve(dir) === resolve(cwd) && onlyReads(cmd, cwd)) return pick('allow_once');
+    }
     const ask = this.opts.askPermission;
     if (!ask) return pick('reject_once');
     const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })) });
@@ -557,8 +589,20 @@ function bySubAgent(u: AcpUpdate): boolean {
 }
 
 /** Is this request about a tool of an MCP server (Qwen Code names it mcp__<server>__<tool>)? */
-function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
-  return /^mcp__/.test(String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? ''));
+function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>, server = ''): boolean {
+  return String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? '').startsWith(server ? `mcp__${server}__` : 'mcp__');
+}
+
+/**
+ * What the person reads when a tool of an MCP server is asked for: Qwen Code titles the request with the arguments only,
+ * and a tool the model reached through its tool_call bridge has no step yet that names it (the step says "ToolCall").
+ */
+export function mcpTitle(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? ''));
+  if (!m) return undefined;
+  const title = (req.toolCall.title ?? '').trim();
+  const name = `${m[2]} (${m[1]} MCP Server)`;
+  return title.startsWith(name) ? title : title ? `${name}: ${title}` : name;
 }
 
 /** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */
@@ -620,7 +664,7 @@ function commandDir(input: unknown, root: string): string {
 }
 
 /** "45 s", "10 min" */
-function spanText(ms: number): string {
+export function spanText(ms: number): string {
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`;
 }
 
