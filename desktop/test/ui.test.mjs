@@ -4583,3 +4583,96 @@ test('Projects: every project has its sessions under it before one is opened; a 
     await second.close();
   }
 });
+
+test('Search the work: a click elsewhere closes it and what is typed goes there; the list drawn again does not take the focus back; a click on what it found opens it', async () => {
+  // a start of its own: two finished sessions to look for
+  const own = tmp('k-ui-search-home-');
+  const project = tmp('k-ui-search-');
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const session = (id, title) => ({ [`sessions/${id}.json`]: JSON.stringify({ id, project, title, createdAt: at, updatedAt: at, status: 'done', turns: [] }) });
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: project, lastUsed: at }], history: [] }),
+    ...session('one', 'Fix the login page'),
+    ...session('two', 'Write the report'),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1440, height: 900 });
+    const side = w.locator('.side');
+    const button = side.getByRole('button', { name: 'Search the work' });
+    const box = side.getByRole('searchbox', { name: 'Search the work' });
+    const message = w.getByLabel('Message');
+    const row = (title) => side.locator('.wk > a', { hasText: title });
+    const focused = (el) => el.evaluate((x) => x === document.activeElement);
+    const closed = async () => {
+      await box.waitFor({ state: 'detached' });
+      await row('Write the report').waitFor();
+      assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    };
+    const open = async (text) => {
+      await button.click();
+      await w.waitForFunction(() => document.activeElement?.matches('.sfind'));
+      assert.equal(await box.inputValue(), '', 'what was looked for before is gone');
+      await box.fill(text);
+      await row('Write the report').waitFor({ state: 'detached' });
+    };
+    /** something changes in Kurultay, as while a work runs: the sidebar reads its lists again */
+    const change = () => w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), tmp('k-ui-search-more-'));
+    const home = () => w.evaluate(() => (location.hash = '#/new'));
+    await side.locator('.places').waitFor();
+    await home();
+    await row('Fix the login page').waitFor();
+
+    // the focus moved on by the keyboard: the search stays open, and drawn again it does not take the focus
+    await open('login');
+    await message.focus();
+    await side.locator('.scroll').evaluate((el) => (el.dataset.old = '1'));
+    await change();
+    await side.locator('.scroll[data-old]').waitFor({ state: 'detached' });
+    assert.equal(await box.inputValue(), 'login');
+    assert.ok(await focused(message), 'the focus stays in the message');
+
+    // a click elsewhere closes it; what is typed goes there
+    await message.click();
+    await closed();
+    await w.keyboard.type('hello');
+    assert.equal(await message.inputValue(), 'hello');
+    // also where nothing takes the focus
+    await open('login');
+    await side.locator('.scroll').click({ position: { x: 100, y: 400 } });
+    await closed();
+
+    // a click in it, and text selected in it with the mouse let go outside, leave it open
+    await open('login');
+    await box.click();
+    const b = await box.boundingBox();
+    await w.mouse.move(b.x + 40, b.y + b.height / 2);
+    await w.mouse.down();
+    await w.mouse.move(b.x + 40, b.y + 300, { steps: 4 });
+    await w.mouse.up();
+    await w.waitForTimeout(200);
+    assert.equal(await box.inputValue(), 'login');
+    // Escape and its button close it
+    await box.press('Escape');
+    await closed();
+    await open('login');
+    await button.click();
+    await closed();
+
+    // a click on what it found opens it – also when the list waits to be drawn again until the search is left
+    await open('login');
+    await change();
+    await w.waitForTimeout(1500);
+    const r = await row('Fix the login page').boundingBox();
+    await w.mouse.move(r.x + 60, r.y + r.height / 2);
+    await w.mouse.down();
+    await w.waitForTimeout(150);
+    await w.mouse.up();
+    await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor({ timeout: 10_000 });
+    await home();
+    await closed();
+  } finally {
+    await second.close();
+  }
+});
