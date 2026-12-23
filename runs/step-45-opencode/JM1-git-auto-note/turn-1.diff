@@ -1,0 +1,52 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SatirIndirimiTest.java b/test/siparis/SatirIndirimiTest.java
+new file mode 100644
+index 0000000..498c666
+--- /dev/null
++++ b/test/siparis/SatirIndirimiTest.java
+@@ -0,0 +1,34 @@
++package siparis;
++
++/** Plain tests (no framework): java -cp out siparis.SatirIndirimiTest */
++public final class SatirIndirimiTest {
++    private static int failed = 0;
++
++    private static void esit(double beklenen, double gercek, String ne) {
++        if (Math.abs(beklenen - gercek) > 0.001) {
++            System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
++            failed++;
++        } else {
++            System.out.println("ok   " + ne);
++        }
++    }
++
++    public static void main(String[] args) {
++        Urun kitap = new Urun("Kitap", 19.90);
++        Urun defter = new Urun("Defter", 30.00);
++
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "three books with 15% line discount");
++        esit(59.70, new Siparis().ekle(kitap, 3).toplam(), "same line without discount");
++        esit(22.50, new Kalem(defter, 1, 25).tutar(), "line amount with 25% discount");
++        esit(120.00, new Kalem(defter, 4, 0).tutar(), "line amount with 0% discount");
++        esit(0.00, new Kalem(defter, 2, 100).tutar(), "line amount with 100% discount");
++
++        if (failed > 0) {
++            System.out.println(failed + " test(s) failed");
++            System.exit(1);
++        }
++        System.out.println("all tests passed");
++    }
++
++    private SatirIndirimiTest() {}
++}
