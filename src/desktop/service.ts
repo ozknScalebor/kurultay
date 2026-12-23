@@ -1456,7 +1456,7 @@ export class DesktopService extends EventEmitter {
 
   /** is it not known yet how many requests at a time this server takes, and may the quick test find out */
   private toMeasure(ep: KurultayConfig['endpoints'][number]): boolean {
-    if (ep.disabled || ep.maxConcurrency || ep.requestsPerMinute || this.parallelOf(ep)) return false;
+    if (ep.disabled || ep.maxConcurrency || ep.requestsPerMinute || ![undefined, UNFINISHED].includes(this.parallelOf(ep))) return false;
     const before = this.checks().parallel?.[ep.name];
     return before?.url !== ep.baseUrl || Date.now() - Date.parse(before.at) >= 24 * 3600_000;
   }
@@ -1464,9 +1464,12 @@ export class DesktopService extends EventEmitter {
   /** the requests at a time measured for a server: by the full probe, else by the quick test (of this address); undefined: not measured */
   private parallelOf(ep: { name: string; baseUrl: string }): number | undefined {
     const full = (loadProfile()?.models ?? []).filter((m) => m.endpoint === ep.name && m.aggregateTokensPerSec > 0).map((m) => m.maxConcurrency);
-    if (full.length) return Math.max(...full);
     const quick = this.checks().parallel?.[ep.name];
-    return quick?.url === ep.baseUrl ? quick.n : undefined;
+    const n = quick?.url === ep.baseUrl ? quick.n : undefined;
+    // (never one: a long answer would hold up every other work) – six is a full probe of an earlier version, which
+    // stopped at four requests and guessed the rest: a quick test's number is better
+    if (full.length) return Math.max(...full) === UNFINISHED ? n ?? UNFINISHED : Math.max(2, ...full);
+    return n;
   }
 
   // ---------- projects and sessions ----------
@@ -4835,6 +4838,9 @@ function named(v: string, what: string): string {
   if (!v.trim()) throw new Error(`which ${what}?`);
   return v;
 }
+
+/** the requests at a time a full probe of v0.5.34 and earlier wrote for a server that took all it tried (four) */
+const UNFINISHED = 6;
 
 /** Create merge request with nothing done yet: said before anything is committed or pushed */
 export const NOTHING_TO_HAND_ON = 'nothing has changed in the work tree yet – there is nothing for a merge request. You do not commit yourself: Kurultay commits what changed. Work on it with the agent (or change the files) first.';

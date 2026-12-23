@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
+import { defaultCapabilities } from '../../src/llm/models.js';
 import type { Router } from '../../src/llm/router.js';
 import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
 import { tmpProject } from '../helpers.js';
@@ -18,7 +19,7 @@ process.env.KURULTAY_HOME = home;
 describe('desktop service: how many requests at a time a server takes', () => {
   let mock: MockServerHandle;
   let svc: DesktopService;
-  let lanes = 8;
+  let lanes = 40;
   let free: number[] = [];
   /** requests of the measurement */
   let ramp = 0;
@@ -26,6 +27,10 @@ describe('desktop service: how many requests at a time a server takes', () => {
   let silent = false;
   /** the nth request of the measurement takes this much longer, once */
   let slowOnce = 0;
+  /** from this request of the measurement on there is no answer in time */
+  let slowFrom = 0;
+  /** every step: 1, 2, 4, 8, 16 */
+  const ALL = 31;
   const DAY = 24 * 3600_000;
 
   const checks = () => JSON.parse(readFileSync(join(home, 'checks.json'), 'utf8')) as { parallel?: Record<string, { url: string; at: string; n?: number }> };
@@ -43,7 +48,7 @@ describe('desktop service: how many requests at a time a server takes', () => {
       handler: (req) => {
         if (!/rivers/.test(JSON.stringify(req.messages))) return undefined;
         ramp++;
-        if (silent) return { hangMs: 5000 };
+        if (silent || (slowFrom && ramp >= slowFrom)) return { hangMs: 5000 };
         const now = Date.now();
         while (free.length < lanes) free.push(0);
         const lane = free.indexOf(Math.min(...free));
@@ -55,9 +60,9 @@ describe('desktop service: how many requests at a time a server takes', () => {
   after(() => mock.close());
   beforeEach(async () => {
     for (const f of ['checks.json', 'config.json', 'capabilities.json']) rmSync(join(home, f), { force: true });
-    lanes = 8;
+    lanes = 40;
     free = [];
-    ramp = slowOnce = 0;
+    ramp = slowOnce = slowFrom = 0;
     silent = false;
     writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'srv', baseUrl: mock.url, apiKey: 'x', models: ['a', 'b'] }] }));
     svc = start();
@@ -67,9 +72,37 @@ describe('desktop service: how many requests at a time a server takes', () => {
   it('a server that takes many: more than two at a time after the quick test, for all of its models', async () => {
     assert.equal(limit(), 2, 'nothing measured yet');
     await quick();
-    assert.equal(ramp, 1 + 2 + 4);
-    assert.equal(saved()?.n, 6);
-    assert.equal(limit(), 6);
+    assert.equal(ramp, ALL);
+    assert.equal(saved()?.n, 16);
+    assert.equal(limit(), 16);
+  });
+
+  it('it stops where the server stops getting faster', async () => {
+    lanes = 8;
+    await quick();
+    assert.equal(ramp, ALL + 16, 'the step to 16 brought nothing, twice');
+    assert.equal(limit(), 8);
+  });
+
+  it('the time is over in the middle: the steps that were done stand', async () => {
+    slowFrom = 1 + 2 + 4 + 1;
+    await quick();
+    assert.equal(limit(), 4);
+  });
+
+  it('a full probe: its number counts – but not the six of an earlier version, which tried only four', async () => {
+    const full = (n: number) => writeFileSync(join(home, 'capabilities.json'), JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), models: ['a', 'b'].map((m) => ({ ...defaultCapabilities(m, 'srv'), maxConcurrency: n, aggregateTokensPerSec: 100 })) }));
+    for (const [n, before] of [[4, 4], [1, 2]]) {
+      full(n);
+      await quick();
+      assert.equal(ramp, 0);
+      assert.equal(limit(), before);
+    }
+    full(6);
+    assert.equal(limit(), 6, 'until it is measured');
+    await quick();
+    assert.equal(ramp, ALL);
+    assert.equal(limit(), 16);
   });
 
   it('a server that works on one after another keeps two: with one, a long answer would hold up every other work', async () => {
@@ -83,8 +116,8 @@ describe('desktop service: how many requests at a time a server takes', () => {
   it('one slow answer does not stand for the server', async () => {
     slowOnce = 2;
     await quick();
-    assert.equal(ramp, 1 + 2 + 2 + 4);
-    assert.equal(limit(), 6);
+    assert.equal(ramp, ALL + 2);
+    assert.equal(limit(), 16);
   });
 
   it('once per server: the next test does not measure again, another address does', async () => {
@@ -97,7 +130,7 @@ describe('desktop service: how many requests at a time a server takes', () => {
     writeFileSync(join(home, 'config.json'), JSON.stringify(c));
     assert.equal(limit(), 2, 'the number of the old address does not count');
     await quick();
-    assert.equal(ramp, 7);
+    assert.equal(ramp, ALL);
   });
 
   it('what the settings say wins, and a plan with a limit per minute is not spent on it', async () => {
@@ -123,7 +156,7 @@ describe('desktop service: how many requests at a time a server takes', () => {
     writeFileSync(join(home, 'checks.json'), JSON.stringify(c));
     silent = false;
     await quick();
-    assert.equal(limit(), 6);
+    assert.equal(limit(), 16);
   });
 
   it('when the app opens: a server never measured is, also when its models answered last time', async () => {
@@ -135,8 +168,8 @@ describe('desktop service: how many requests at a time a server takes', () => {
     await svc.dispose();
     svc = start();
     await svc.startupChecks();
-    assert.equal(ramp, 7);
-    assert.equal(limit(), 6);
+    assert.equal(ramp, ALL);
+    assert.equal(limit(), 16);
     ramp = 0;
     await svc.dispose();
     svc = start();
@@ -151,6 +184,6 @@ describe('desktop service: how many requests at a time a server takes', () => {
     assert.equal(ramp, 0);
     usage.delete('session');
     await quick();
-    assert.equal(ramp, 7);
+    assert.equal(ramp, ALL);
   });
 });
