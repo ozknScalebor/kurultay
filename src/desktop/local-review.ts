@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import type { ReviewComment } from '../review/comment.js';
@@ -306,7 +306,13 @@ export class LocalReviews {
     mkdirSync(join(tmp, '..'), { recursive: true });
     try {
       const real = (await git(key, ['rev-parse', '--path-format=absolute', '--git-path', 'index'], {}, signal)).stdout.trim();
-      if (real && existsSync(real)) copyFileSync(real, tmp);
+      if (real && existsSync(real)) {
+        const at = statSync(real);
+        copyFileSync(real, tmp);
+        // with the index's own time: git looks into a file that changed in the second the index was written – with the
+        // copy's later time it took an edit of the same size for no change, and the file was missing from the review
+        utimesSync(tmp, at.atime, at.mtime);
+      }
       const env = { GIT_INDEX_FILE: tmp };
       if (!existsSync(tmp)) await git(key, head ? ['read-tree', head] : ['read-tree', '--empty'], env, signal);
       const add = await git(key, ['add', '-A', '--', '.'], env, signal);
