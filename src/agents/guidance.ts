@@ -38,8 +38,8 @@ export interface GuidanceOptions {
   unixShell?: boolean;
   /** the steps the whole work goes through (a Jira issue: all of them): the skills tagged for one are given in full */
   steps?: SkillTag[];
-  /** the person may ask for a skill (a session of the app, which lets the agent write into Kurultay's skills): where it goes */
-  writesSkills?: boolean;
+  /** the person may ask for a skill (a session of the app, which lets the agent write into Kurultay's skills): it goes into this folder */
+  writesSkills?: string;
 }
 
 /** the steps of a whole piece of work – a Jira issue analyses, plans, codes, builds, tests, formats and delivers */
@@ -107,6 +107,31 @@ export function turnSkillsText(list: TurnSkill[]): string {
   return [`[Kurultay] Skills for this message – the user wrote them for this kind of work; follow them:`, ...list.map((x) => `## Skill: ${x.skill.name}\n${x.body}`)].join('\n\n');
 }
 
+/**
+ * The skills of a message for a conversation that has some already (`given`, by name; it takes the new ones): what the
+ * agent is told – a new one in full, one it has by its name – and what the log says: each skill with why.
+ */
+export function tellSkills(picked: TurnSkill[], given: string[]): { text: string; log: string } {
+  if (!picked.length) return { text: '', log: '' };
+  const fresh = picked.filter((x) => !given.includes(x.skill.name));
+  const again = picked.filter((x) => given.includes(x.skill.name));
+  given.push(...fresh.map((x) => x.skill.name));
+  const one = again.length === 1;
+  return {
+    text: [
+      turnSkillsText(fresh),
+      again.length ? `[Kurultay] Follow the skill${one ? '' : 's'} ${again.map((x) => x.skill.name).join(', ')} given earlier in this conversation – ${one ? 'it applies' : 'they apply'} to this message.` : '',
+    ].filter(Boolean).join('\n\n'),
+    // why each one: named with $, its words or its name in the message, or the step the message asks for
+    log: `skill${picked.length === 1 ? '' : 's'} for this message: ${picked.map((x) => `${x.skill.name} (${x.why === 'the step' ? x.skill.tag : x.why})`).join(', ')}`,
+  };
+}
+
+/** Every skill that is switched on for work in this folder, the ones only named with $ too (the + menu of an issue's note). */
+export function usableSkills(root: string, stateDir: string, opts: GuidanceOptions = {}): Skill[] {
+  return registry(root, stateDir, opts).skills;
+}
+
 function registry(root: string, stateDir: string, opts: GuidanceOptions): SkillRegistry {
   const globalSkills = join(kurultayHome(), 'skills');
   const extra = [...(existsSync(globalSkills) ? [globalSkills] : []), ...(opts.extraPaths ?? [])];
@@ -162,26 +187,33 @@ export function agentGuidance(root: string, stateDir: string, opts: GuidanceOpti
   const commands = (['build', 'test', 'lint'] as const).filter((k) => c[k]?.trim()).map((k) => `- ${k === 'build' ? 'Build' : k === 'test' ? 'Tests' : 'Lint'}: \`${c[k]!.trim()}\``);
   const parts: string[] = [GUIDANCE_HEAD];
   let used = parts[0].length;
-  const add = (s: string): void => {
-    if (used + s.length > MAX) return;
+  const add = (s: string): boolean => {
+    if (used + s.length > MAX) return false;
     parts.push(s);
     used += s.length;
+    return true;
   };
   add(platformNote(opts.platform ?? process.platform, opts.unixShell));
   add(LANGUAGE_NOTE);
   add(ENCODING_NOTE);
   add(HELPER_NOTE);
   add(COMPUTER_NOTE);
-  if (opts.writesSkills) add(skillsNote(ownSkills, globalSkills));
+  if (opts.writesSkills) add(skillsNote(opts.writesSkills, globalSkills));
   if (commands.length) add(`## Build and tests of this project\nUse these commands to build and test (run them from the project folder):\n${commands.join('\n')}`);
   for (const r of rules) add(`## Rule: ${r.name}\n${r.body.trim()}`);
   // given in full: the "always" ones, and the ones of the steps the whole work goes through (a Jira issue)
   const full = (x: Skill) => x.always || !!opts.steps?.includes(x.tag);
-  for (const s of skills.filter(full)) add(`## Skill: ${s.name}\n${body(s.path)}`);
+  const given: Skill[] = [];
+  const long: Skill[] = [];
+  for (const s of skills.filter(full)) (add(`## Skill: ${s.name}\n${body(s.path)}`) ? given : long).push(s);
+  // no skill is left out without a word: one there is no room for is named with its file, and is to be read
+  if (long.length) parts.push(`These skills apply to this work too, but are too long to be given here – read each file before you start:\n${long.map((s) => `- ${s.name}: ${s.description} (${s.path})`).join('\n')}`);
   const others = skills.filter((x) => !full(x));
   const when = (s: (typeof skills)[number]): string => [s.keywords.length ? `words: ${s.keywords.join(', ')}` : '', s.paths.length ? `files: ${s.paths.join(', ')}` : ''].filter(Boolean).join('; ');
-  if (others.length) add(`Other skills – read the file when one applies to the work:\n${others.map((s) => `- ${s.name}: ${s.description}${when(s) ? ` [${when(s)}]` : ''} (${s.path})`).join('\n')}`);
-  return { text: parts.join('\n\n'), skills: skills.filter(full).map((x) => x.name), readRoots: [...new Set([ownSkills, globalSkills, ...skills.map((s) => s.dir)])] };
+  const list = (line: (s: Skill) => string): string => `Other skills – read the file when one applies to the work:\n${others.map(line).join('\n')}`;
+  // (the same for the list: with little room left, the descriptions are cut short)
+  if (others.length && !add(list((s) => `- ${s.name}: ${s.description}${when(s) ? ` [${when(s)}]` : ''} (${s.path})`))) parts.push(list((s) => `- ${s.name}: ${s.description.length > 80 ? `${s.description.slice(0, 79)}…` : s.description} (${s.path})`));
+  return { text: parts.join('\n\n'), skills: given.map((x) => x.name), readRoots: [...new Set([ownSkills, globalSkills, ...skills.map((s) => s.dir)])] };
 }
 
 function body(file: string): string {

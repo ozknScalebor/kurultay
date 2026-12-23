@@ -2423,7 +2423,28 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
   await dlg.locator('[data-mode="manual"]').click();
   assert.match(await dlg.locator('.askbody').textContent(), /Manual: you work on the issue with the agent/);
-  await dlg.getByLabel('First note').fill('Keep it short');
+  // + under the note: a skill of the place chosen above (its project's, every project's), put in the note as $name; Esc
+  // closes the menu, not the window
+  const skillOf = (target, name) => w.evaluate(([t, n]) => window.kurultay.call('skills.save', { target: t, name: n, body: `---\nname: ${n}\ndescription: ${n}\n---\n# ${n}\n`, enabled: true, always: false, keywords: [], tag: 'general' }), [target, name]);
+  const places = (await w.evaluate(() => window.kurultay.call('skills.all'))).value.targets;
+  const serverPlace = places.find((t) => t.kind === 'jira' && /app/.test(t.id));
+  assert.ok(serverPlace, `the repository is a place of skills: ${JSON.stringify(places)}`);
+  for (const [t, n] of [[serverPlace.id, 'yy-of-app'], ['global', 'yy-of-all']]) assert.equal((await skillOf(t, n)).error, undefined);
+  await dlg.getByLabel('First note').fill('Keep it short, with ');
+  const skillMenu = w.getByRole('menu', { name: 'Skills' });
+  await dlg.getByRole('button', { name: 'Use a skill' }).click();
+  await skillMenu.waitFor();
+  await w.keyboard.press('Escape');
+  await skillMenu.waitFor({ state: 'detached' });
+  assert.equal(await dlg.isVisible(), true, 'the window stays');
+  await dlg.getByRole('button', { name: 'Use a skill' }).click();
+  await skillMenu.waitFor();
+  const general = skillMenu.getByRole('menuitem', { name: /^General/ });
+  if (await general.count()) await general.click();
+  await shot('13-note-skill');
+  await w.getByRole('menuitem', { name: /^\$yy-of-app/ }).click();
+  assert.equal(await w.locator('.popmenu').count(), 0);
+  assert.equal(await dlg.getByLabel('First note').inputValue(), 'Keep it short, with $yy-of-app ');
   await shot('13-jira-run-window');
   await designCheck('Run\'s window');
   await dlg.locator('[data-run]').click();
@@ -2694,7 +2715,15 @@ test('skills: written with a tag and where it applies; switched off, moved, dele
 
 test('notes on an issue, and a question with no project', async () => {
   await go('#/jira/ABC-9');
+  // + in front of the note: a skill, where the caret is
   await w.getByLabel('Add a note').fill('Also log the second issue');
+  await w.locator('.goalbox').getByRole('button', { name: 'Use a skill' }).click();
+  await w.getByRole('menu', { name: 'Skills' }).waitFor();
+  const generalSkills = w.getByRole('menu', { name: 'Skills' }).getByRole('menuitem', { name: /^General/ });
+  if (await generalSkills.count()) await generalSkills.click();
+  await shot('33-note-skill');
+  await w.getByRole('menuitem', { name: '$yy-of-all' }).click();
+  assert.equal(await w.getByLabel('Add a note').inputValue(), 'Also log the second issue $yy-of-all ');
   await w.getByRole('button', { name: 'Add note', exact: true }).click();
   await toast(/The note is added/);
   // the notes are on the Session tab (the issue has a conversation: Session and Git tabs)
@@ -2716,6 +2745,11 @@ test('notes on an issue, and a question with no project', async () => {
   assert.equal(await noteDlg.locator('b.mono').textContent(), 'ABC-9');
   assert.equal(await noteDlg.getByLabel('Issue').count(), 0, 'no issue to pick');
   await noteDlg.getByLabel('Note').fill('From the row');
+  await noteDlg.getByRole('button', { name: 'Use a skill' }).click();
+  await w.getByRole('menu', { name: 'Skills' }).waitFor();
+  await shot('33-note-dialog');
+  await w.keyboard.press('Escape');
+  assert.equal(await noteDlg.isVisible(), true, 'Esc closes the menu first');
   await noteDlg.getByRole('button', { name: 'Add note' }).click();
   await toast(/The note is added/);
   await go('#/jira/ABC-9');

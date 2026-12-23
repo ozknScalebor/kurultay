@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { stateOf, tmpProject } from '../helpers.js';
-import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE, skillsNote } from '../../src/agents/guidance.js';
+import { agentGuidance, tellSkills, turnSkills, turnSkillsText, WORK_STEPS, COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE, skillsNote } from '../../src/agents/guidance.js';
 import { kurultayHome } from '../../src/config.js';
 
 /** a skill folder with its SKILL.md */
@@ -106,6 +106,14 @@ describe('agents: what a new session is told about the project (skills, rules, c
     const text = turnSkillsText(turnSkills('analiz', root, state));
     assert.equal(text, '[Kurultay] Skills for this message – the user wrote them for this kind of work; follow them:\n\n## Skill: mimari-ozet\nANALYSIS-BODY');
     assert.equal(turnSkillsText([]), '');
+    // a conversation that has one already: only its name again; the log says why each one
+    const given: string[] = [];
+    assert.deepEqual(tellSkills([], given), { text: '', log: '' });
+    assert.deepEqual(tellSkills(turnSkills('analiz', root, state), given), { text, log: 'skill for this message: mimari-ozet (analysis)' });
+    const more = tellSkills(turnSkills('analiz, $secret', root, state), given);
+    assert.match(more.text, /## Skill: secret\nHIDDEN-BODY\n\n\[Kurultay\] Follow the skill mimari-ozet given earlier/);
+    assert.ok(!more.text.includes('ANALYSIS-BODY'));
+    assert.deepEqual(given, ['mimari-ozet', 'secret']);
     // a Jira issue goes through every step: the tagged skills in full, the general ones by name
     const jira = agentGuidance(root, state, { steps: WORK_STEPS });
     assert.match(jira.text, /## Skill: mimari-ozet\nANALYSIS-BODY/);
@@ -148,7 +156,7 @@ describe('agents: what a new session is told about the project (skills, rules, c
     made.push(root);
     const state = stateOf(root);
     const plain = agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text;
-    const t = agentGuidance(root, state, { includeUser: false, platform: 'linux', writesSkills: true }).text;
+    const t = agentGuidance(root, state, { includeUser: false, platform: 'linux', writesSkills: join(state, 'skills') }).text;
     assert.equal(t, `${plain}\n\n${skillsNote(join(state, 'skills'), join(kurultayHome(), 'skills'))}`);
     assert.ok(!plain.includes('## Skills you write'));
     assert.match(t, /## Skills you write\nWhen you are asked to write or change a skill, write it into Kurultay's skills – never into the project \(\.opencode, \.qwen/);
@@ -156,13 +164,23 @@ describe('agents: what a new session is told about the project (skills, rules, c
     assert.match(t, /its other files \(scripts\/, references\/, assets\/\) go beside SKILL\.md in that folder/);
   });
 
-  it('a long set is cut at its size: what does not fit is left out whole', () => {
+  it('a long set is cut at its size: a skill that does not fit is not given in part nor left out without a word – it is named with its file, and the others are still listed', () => {
     const root = tmpProject({ 'a.txt': 'x\n' });
     made.push(root);
     const state = stateOf(root);
     for (let i = 0; i < 4; i++) skill(join(state, 'skills'), `big-${i}`, { description: `Big ${i}`, always: true }, `BIG-${i} ${'x'.repeat(5000)}`);
-    const t = agentGuidance(root, state, { includeUser: false, platform: 'linux' }).text;
-    assert.ok(t.length <= 12_000, String(t.length));
-    assert.ok(t.includes('BIG-0') && t.includes('BIG-1') && !t.includes('BIG-3'));
+    for (let i = 0; i < 9; i++) skill(join(state, 'skills'), `other-${i}`, { description: `Other ${i} ${'y'.repeat(400)}` }, 'OTHER');
+    const g = agentGuidance(root, state, { includeUser: false, platform: 'linux' });
+    const t = g.text;
+    assert.ok(t.length <= 16_000, String(t.length));
+    assert.ok(g.skills.length > 0 && g.skills.length < 4, g.skills.join());
+    for (let i = 0; i < 4; i++) {
+      const inFull = g.skills.includes(`big-${i}`);
+      assert.equal(t.includes(`BIG-${i} x`), inFull, `big-${i} is said to be given only when it is`);
+      assert.equal(t.includes(`- big-${i}: Big ${i} (${join(state, 'skills', `big-${i}`, 'SKILL.md')})`), !inFull, `big-${i} by its file`);
+    }
+    assert.match(t, /too long to be given here – read each file before you start/);
+    // (no room for the whole list: the descriptions are cut short, no skill is missing)
+    for (let i = 0; i < 9; i++) assert.match(t, new RegExp(`- other-${i}: Other ${i} y{60,80}… \\(`));
   });
 });
