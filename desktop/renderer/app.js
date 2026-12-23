@@ -504,16 +504,44 @@ function jiraSection(r, refreshBtn, all) {
   ];
 }
 
-/** A project with its sessions (each can be deleted). */
+/** a project in the panel shows its newest sessions; all of them on a click (kept by its path) */
+const TREE_SESSIONS = 12;
+const allSessions = new Set();
+
+/** The groups the person closed in the panels (by a key such as `projects:<path>`): remembered for the next start. */
+const SHUT = (() => {
+  const KEY = 'kurultay.shut';
+  let shut = new Set();
+  try {
+    shut = new Set(JSON.parse(window.localStorage.getItem(KEY) ?? '[]'));
+  } catch { /* nothing kept: all open */ }
+  return {
+    has: (key) => shut.has(key),
+    toggle(key) {
+      if (!shut.delete(key)) shut.add(key);
+      try { window.localStorage.setItem(KEY, JSON.stringify([...shut])); } catch { /* per viewer only */ }
+    },
+  };
+})();
+
+/** A project with its sessions (each can be deleted); its chevron closes and opens them. */
 function projectTree(r, p, opts = {}) {
+  const key = `projects:${p.path}`;
+  const shut = SHUT.has(key);
+  const chosen = (x) => r.name === 's' && r.arg === x.id;
+  // (the session on the screen is in the list also when it is an older one)
+  const shown = shut ? [] : p.sessions.filter((x, i) => i < TREE_SESSIONS || allSessions.has(p.path) || chosen(x));
+  const more = shut ? 0 : p.sessions.length - shown.length;
   return h('div', {},
     h('div', { class: `proj${opts.on ? ' on' : ''}`, title: p.path },
       opts.link ? h('a', { class: 'pl', href: `#/projects/${encodeURIComponent(p.path)}` }, icon('folder'), h('span', { class: 'nm' }, p.name)) : [icon('folder'), h('span', { class: 'nm' }, p.name)],
       h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
-      h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash'))),
-    opts.sessions === false ? null : p.sessions.slice(0, 12).map((x) => h('div', { class: `sess${r.name === 's' && r.arg === x.id ? ' on' : ''}` },
+      h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash')),
+      p.sessions.length ? h('button', { class: 'iconbtn pfold', type: 'button', title: shut ? `Show the sessions (${p.sessions.length})` : 'Hide the sessions', 'aria-label': `Sessions of ${p.name}`, 'aria-expanded': String(!shut), onclick: () => { SHUT.toggle(key); renderSide(); } }, icon('fold')) : null),
+    shown.map((x) => h('div', { class: `sess${chosen(x) ? ' on' : ''}` },
       h('a', { href: `#/s/${encodeURIComponent(x.id)}`, title: x.title }, mark(sessionMark(x), x.title), h('span', {}, x.title)),
       h('button', { class: 'iconbtn del', title: 'Delete this session', 'aria-label': `Delete session ${x.title}`, onclick: (e) => removeSession(e.currentTarget, x) }, icon('trash')))),
+    more ? h('button', { class: 'smore', type: 'button', 'aria-label': `Show ${more} more of ${p.name}`, onclick: () => { allSessions.add(p.path); renderSide(); } }, `${more} more`) : null,
   );
 }
 
@@ -914,8 +942,9 @@ function renderSide() {
   } else if (p === 'projects') {
     const open = r.name === 'projects' || r.name === 'new' ? r.arg : projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
     head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('plus')));
+    // every project with its sessions under it – not only the open one: they are found without opening it first;
     // a new session starts in a project: its +
-    body = [h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open, sessions: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
+    body = [h('div', { class: 'scroll' }, projects.length ? projects.map((x) => projectTree(r, x, { link: true, on: x.path === open })) : h('div', { class: 'note' }, 'No project yet – + opens a folder.'))];
   } else if (p === 'jira') {
     head = panelHead('Jira', refreshBtn);
     body = h('div', { class: 'scroll' }, jiraSection(r, null, true).slice(1));

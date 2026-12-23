@@ -528,14 +528,14 @@ async function leftBehind(tree) {
 }
 
 /** how the app is started (the same home: a second start sees what the first left) */
-function launchOptions() {
+function launchOptions(at = home) {
   const packaged = process.env.KURULTAY_APP_EXE;
   return {
     executablePath: packaged ?? electronExe,
     // its own browser data: what an earlier run left in the window's storage (a filter, folded panels) must not decide this one
-    args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    args: [...(packaged ? [] : [appDir]), `--user-data-dir=${join(at, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
     // sessions run on the scripted stand-in of a bundled agent (it talks to the gateway like OpenCode does)
-    env: { ...process.env, KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token', KURULTAY_TEST_AGENT: join(repo, 'dist', 'test', 'scripted-acp-agent.js') },
+    env: { ...process.env, KURULTAY_HOME: at, KURULTAY_DESKTOP_TEST: '1', PORTABLE_EXECUTABLE_FILE: portableExe, CONFLUENCE_TOKEN: 'conf-token', KURULTAY_TEST_AGENT: join(repo, 'dist', 'test', 'scripted-acp-agent.js') },
   };
 }
 
@@ -4202,4 +4202,61 @@ test('an app left without its window (it did not end): a second start ends it an
   await Promise.race([exited, new Promise((_, no) => setTimeout(() => no(new Error(`the app did not end on a second start${existsSync(log) ? `:\n${readFileSync(log, 'utf8')}` : ''}`)), 30_000))]);
   assert.equal(existsSync(log) ? readFileSync(log, 'utf8') : '', '', 'an error of the main process');
   assert.deepEqual(await leftBehind(tree), [], 'processes of the app that did not end with it');
+});
+
+test('Projects: every project has its sessions under it before one is opened; a long list ends with how many more', async () => {
+  // a start of its own: two projects, one with more sessions than the panel shows at once
+  const own = tmp('k-ui-tree-home-');
+  const [few, many] = [tmp('k-ui-few-'), tmp('k-ui-many-')];
+  const at = (n) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+  const session = (project, id, title, n) => ({ [`sessions/${id}.json`]: JSON.stringify({ id, project, title, createdAt: at(n), updatedAt: at(n), status: 'done', turns: [] }) });
+  write(own, {
+    'console.json': JSON.stringify({ recent: [few, many].map((path) => ({ path, lastUsed: at(0) })), history: [] }),
+    ...session(few, 'few-1', 'Fix the login page', 1),
+    ...Object.assign({}, ...Array.from({ length: 14 }, (_, i) => session(many, `many-${i + 1}`, `Report ${i + 1}`, i + 1))),
+  });
+  // (the app of the other tests has ended by now; one that runs beside it is closed after the run)
+  const second = await _electron.launch(launchOptions(own));
+  try {
+  const w = await second.firstWindow();
+  await w.setViewportSize({ width: 1440, height: 900 });
+  await w.locator('.side .places').getByRole('link', { name: 'Projects', exact: true }).click();
+  const tree = (path) => w.locator('.side .scroll > div', { has: w.locator(`.proj[title="${path.replace(/\\/g, '\\\\')}"]`) });
+  const titles = (path) => tree(path).locator('.sess a').evaluateAll((els) => els.map((e) => e.title));
+  const newest = (n) => Array.from({ length: n }, (_, i) => `Report ${14 - i}`);
+  await tree(many).waitFor();
+  assert.equal(await w.evaluate(() => location.hash), '#/projects', 'no project is opened');
+  assert.deepEqual(await titles(few), ['Fix the login page']);
+  assert.deepEqual(await titles(many), newest(12), 'the newest first');
+  assert.equal(await tree(few).locator('.smore').count(), 0);
+  if (shots) await w.screenshot({ path: join(shots, '35b-projects-sessions.png') });
+  // opening one project leaves the sessions of the others where they are
+  await tree(few).locator('a.pl').click();
+  await tree(few).locator('.proj.on').waitFor();
+  assert.deepEqual(await titles(many), newest(12));
+  // the rest of a long list: said, and shown on a click
+  assert.equal(await tree(many).locator('.smore').textContent(), '2 more');
+  await tree(many).locator('.smore').click();
+  await tree(many).locator('.smore').waitFor({ state: 'detached' });
+  assert.deepEqual(await titles(many), newest(14));
+  // a project closed by its chevron: only its own sessions go, and it stays closed when the window is loaded again
+  const fold = (path) => tree(path).locator('.pfold');
+  assert.equal(await fold(many).getAttribute('aria-expanded'), 'true');
+  await fold(many).click();
+  await tree(many).locator('.pfold[aria-expanded="false"]').waitFor();
+  assert.deepEqual([await titles(many), await titles(few)], [[], ['Fix the login page']]);
+  assert.equal(await tree(many).locator('.smore').count(), 0);
+  if (shots) await w.screenshot({ path: join(shots, '35c-projects-closed.png') });
+  await w.reload();
+  await tree(many).locator('.pfold[aria-expanded="false"]').waitFor();
+  assert.deepEqual(await titles(many), []);
+  await fold(many).click();
+  await tree(many).locator('.pfold[aria-expanded="true"]').waitFor();
+  assert.deepEqual(await titles(many), newest(12));
+  // a session opens straight from the panel
+  await tree(few).locator('.sess a').click();
+  await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor();
+  } finally {
+    await second.close();
+  }
 });
