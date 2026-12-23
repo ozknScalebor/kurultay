@@ -39,6 +39,7 @@
 - **A Jira work uses every skill of its project, in Auto and in Manual**: Auto now gets the ones the issue or a note asks for (named with `$`, by their words or their name) in full, as a session does – before, only the ones of a step and the *always* ones; `$name` in a note did nothing. Manual now gets the skills of every step from its first message, as Auto does. `kurultay jira` does both too. The turns of an Auto work say which skills they were given (*Skills used*).
 - **A Jira work follows the skills as they are now**: one written or changed on the Skills screen while the work goes on counts from the next message or note; one deleted there no longer stays in the work tree. A skill you ask for in an issue's conversation is written into the project's skills – it was left in the work tree, and went with *Clean*.
 - **A skill that is too long to be given at once is named with its file, to be read first**: with many or long skills, the ones there was no room for were left out without a word, and *Skills used* named them all the same. This holds for sessions too.
+- **Search the work closes on a click elsewhere**: it closed only with Escape, and each time the sidebar was drawn again it took the focus back, so what was typed in another box went into the search. A click on what it found opens that also while the sidebar waits to be drawn again.
 
 ## v0.5.34
 
