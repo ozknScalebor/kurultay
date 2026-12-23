@@ -1833,6 +1833,21 @@ function sessionScreen(id, projectArg, opts = {}) {
   // nothing above the middle but the session's name: its actions are on the Session tab of the right bar
   const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'grow' }));
   const turns = h('div', { class: 'turns' });
+  // at its end the conversation follows what comes. Its room changes too (the window, the box under it while the agent
+  // asks): one that was at its end stays there – left a little above it, it would follow no more and the bar would creep up
+  const nearEnd = () => turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+  let following = true;
+  // (a scroll said late, once the room has changed already, is no scroll away from the end: the observer comes after it)
+  let room = '';
+  const roomNow = () => `${turns.clientWidth} ${turns.clientHeight}`;
+  const look = () => { if (roomNow() === room) following = nearEnd(); };
+  turns.addEventListener('scroll', look, { passive: true });
+  // (a step opened at the end makes the conversation longer with no scroll: read there, it is not at its end)
+  turns.addEventListener('click', () => window.requestAnimationFrame(look));
+  new window.ResizeObserver(() => {
+    room = roomNow();
+    if (following) turns.scrollTop = turns.scrollHeight;
+  }).observe(turns);
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
   const input = h('textarea', { rows: '2', placeholder: placeholder(), 'aria-label': 'Message' });
@@ -2685,7 +2700,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project in the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
-    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    const atEnd = nearEnd();
     const nodes = data.turns.map((t, i) => {
       const live = data.running && i === data.turns.length - 1;
       let v = views.get(t.id);
@@ -2749,7 +2764,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const slot = streamSlot(v, t);
     // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
     if (slot.parentElement !== v.el) return renderTurns();
-    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    const atEnd = nearEnd();
     streamInto(slot, text);
     if (atEnd) turns.scrollTop = turns.scrollHeight;
   });
