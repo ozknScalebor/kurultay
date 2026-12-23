@@ -1728,6 +1728,87 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await side.getByRole('tab', { name: 'Session' }).click();
 });
 
+test('the Git panel\'s sign-in: what is typed stays when the panel is drawn again; while it is sent it cannot be sent again', async () => {
+  const server = join(tmp('k-ui-cred-srv-'), 'srv.git');
+  git(dirname(server), 'init', '-q', '--bare', '-b', 'main', server);
+  const root = write(tmp('k-ui-cred-'), { 'README.md': '# app\n' });
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'config', 'user.name', 'Dev');
+  git(root, 'config', 'user.email', 'dev@example.com');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'feat: the app');
+  git(root, 'remote', 'add', 'origin', server);
+  git(root, 'push', '-q', '-u', 'origin', 'main');
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'feat: to push');
+  await pick(root);
+  await go('#/new');
+  await w.locator('.where').getByRole('button', { name: 'Open project folder' }).click();
+  await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, root);
+  await w.getByLabel('Message').fill('Look at the app');
+  await w.getByRole('button', { name: 'Send' }).click();
+  await w.locator('.turn .answer', { hasText: 'OK' }).waitFor({ timeout: 60_000 });
+  await sideTab('Git');
+  const gp = w.locator('aside.details [data-git]');
+  await gp.locator('.gbranchbtn[data-against="↑1 ↓0 origin/main"]').waitFor();
+  /** the next requests of this kind wait in the main process until release() */
+  const hold = (method) => app.evaluate((_electron, m) => {
+    const h = { count: 0 };
+    const gate = new Promise((r) => (h.release = r));
+    globalThis.__kurultayHeld = h;
+    globalThis.__kurultayHold = (x) => (x === m ? (h.count++, gate) : undefined);
+  }, method);
+  const held = async () => {
+    for (let i = 0; i < 200 && !(await app.evaluate(() => globalThis.__kurultayHeld.count)); i++) await w.waitForTimeout(50);
+    assert.ok(await app.evaluate(() => globalThis.__kurultayHeld.count), 'the request is held');
+  };
+  const release = () => app.evaluate(() => {
+    delete globalThis.__kurultayHold;
+    globalThis.__kurultayHeld?.release();
+  });
+  const { gitHttpServer } = await import(pathToFileURL(join(repo, 'dist', 'test', 'git-http-server.js')).href);
+  const srv = await gitHttpServer(dirname(server), 'dev', 's3cret');
+  try {
+    git(root, 'remote', 'set-url', 'origin', `${srv.url}/srv.git`);
+    const creds = gp.getByRole('group', { name: 'Git credentials' });
+    const user = creds.getByLabel('Git user name');
+    const pass = creds.getByLabel('Git password or token');
+    // the panel's own look is still on its way when the server asks for the sign-in: it ends while the person types
+    await hold('git.status');
+    await held();
+    await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
+    await creds.waitFor();
+    await user.fill('dev');
+    await pass.fill('wrong');
+    writeFileSync(join(root, 'one.txt'), '1\n');
+    await release();
+    await gp.locator('.gfile[data-path="one.txt"]').waitFor();
+    assert.deepEqual([await user.inputValue(), await pass.inputValue()], ['dev', 'wrong'], 'what was typed is still there');
+    assert.equal(await w.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Git password or token', 'and typed on in');
+    assert.equal(await pass.evaluate((e) => e.outerHTML.includes('wrong')), false, 'the password is not written in the page');
+    // drawn again while the server is asked: still being sent – not a box to type in that the answer then empties
+    await hold('git.push');
+    await creds.getByRole('button', { name: 'Push' }).click();
+    await held();
+    writeFileSync(join(root, 'two.txt'), '2\n');
+    await gp.getByRole('button', { name: 'Refresh' }).click();
+    await gp.locator('.gfile[data-path="two.txt"]').waitFor();
+    assert.deepEqual([await user.isDisabled(), await pass.isDisabled(), await creds.getByRole('button', { name: 'Push' }).isDisabled()], [true, true, true], 'nothing to type or press while it is sent');
+    await release();
+    // refused: asked again – the name stays, the wrong password goes
+    await w.waitForFunction(() => document.querySelector('[data-git] .gcreds input[type="password"]')?.disabled === false);
+    assert.deepEqual([await user.inputValue(), await pass.inputValue()], ['dev', '']);
+    await pass.fill('s3cret');
+    await pass.press('Enter');
+    await gp.getByRole('status').filter({ hasText: 'pushed main to origin/main' }).waitFor();
+    assert.equal(await creds.count(), 0);
+  } finally {
+    await release();
+    await srv.close();
+  }
+  assert.equal(git(server, 'log', '-1', '--format=%s', 'main').trim(), 'feat: to push');
+  await sideTab('Session');
+});
+
 test('one flow: an edit is shown where it happened, a question of the agent is at the bottom; View diff while it works shows what changed so far', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   await w.waitForFunction((p) => document.querySelector('select[aria-label="Project"]')?.value === p, project);
