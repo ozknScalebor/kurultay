@@ -4909,8 +4909,11 @@ test('a model that does not answer: the question in the conversation and in a re
       return r.value;
     };
     await core('projects.add', { path: root });
-    // (the models' first test, when the app opens, is over)
-    for (let i = 0; i < 300 && (await core('status.get')).testing; i++) await w.waitForTimeout(100);
+    // the models' first test, when the app opens, is over: it begins a moment after the window is there, so its end is
+    // known by what it measured, not by "no test runs"
+    const tested = async () => { const st = await core('status.get'); return !st.testing && st.models.length === 3 && st.models.every((m) => m.ok); };
+    for (let i = 0; i < 300 && !(await tested()); i++) await w.waitForTimeout(100);
+    assert.ok(await tested(), 'the models were tested');
     const { id } = await core('sessions.start', { project: root, text: 'Say hello', model: 'one' });
     await w.evaluate((x) => (location.hash = `#/s/${x}`), id);
     const bar = w.locator('.stuck');
