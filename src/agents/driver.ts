@@ -463,7 +463,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private async onPermission(req: AcpPermissionRequest): Promise<AcpPermissionReply> {
     // the step the request is about, as the agent reported it (Qwen Code titles the request with the arguments only)
     const known = req.toolCall.toolCallId ? this.steps.get(req.toolCall.toolCallId) : undefined;
-    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
+    const step: ToolStep = { id: req.toolCall.toolCallId ?? 'perm', title: mcpTitle(req) ?? req.toolCall.title ?? known?.title ?? 'tool', kind: req.toolCall.kind || !known ? toolKind(req.toolCall) : known.kind, status: 'pending', paths: [...new Set([...stepPaths(req.toolCall), ...(known?.paths ?? [])])], input: req.toolCall.rawInput ?? known?.input };
     const pick = (kind: string): AcpPermissionOutcome => {
       const o = req.options.find((x) => x.kind === kind) ?? (kind.startsWith('allow') ? req.options.find((x) => x.kind.startsWith('allow')) : req.options.find((x) => x.kind.startsWith('reject')));
       return o ? { outcome: 'selected', optionId: o.optionId } : { outcome: 'cancelled' };
@@ -499,7 +499,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
     // Kurultay's own MCP tools (review findings, Jira) only record things in Kurultay: never asked
-    if (isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
+    if (isMcpTool(req, 'kurultay') || isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
     // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
@@ -557,8 +557,20 @@ function bySubAgent(u: AcpUpdate): boolean {
 }
 
 /** Is this request about a tool of an MCP server (Qwen Code names it mcp__<server>__<tool>)? */
-function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
-  return /^mcp__/.test(String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? ''));
+function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>, server = ''): boolean {
+  return String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? '').startsWith(server ? `mcp__${server}__` : 'mcp__');
+}
+
+/**
+ * What the person reads when a tool of an MCP server is asked for: Qwen Code titles the request with the arguments only,
+ * and a tool the model reached through its tool_call bridge has no step yet that names it (the step says "ToolCall").
+ */
+export function mcpTitle(req: Pick<AcpPermissionRequest, 'toolCall'>): string | undefined {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? ''));
+  if (!m) return undefined;
+  const title = (req.toolCall.title ?? '').trim();
+  const name = `${m[2]} (${m[1]} MCP Server)`;
+  return title.startsWith(name) ? title : title ? `${name}: ${title}` : name;
 }
 
 /** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */

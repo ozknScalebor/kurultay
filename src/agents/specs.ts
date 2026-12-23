@@ -296,8 +296,11 @@ export const qwen: AgentSpec = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
       modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context } })) },
-      // MCP tools go to the model directly, not behind its tool_search (Kurultay's review_comment must be at hand)
-      tools: { approvalMode: approval, toolSearch: { enabled: false } },
+      // the tools the model seldom needs stand behind Qwen Code's tool_search, as when it runs alone: all of them in every
+      // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
+      // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
+      // a model that does not look for it writes its findings as text
+      tools: { approvalMode: approval, toolSearch: { enabled: ctx.permissions !== 'read-only' } },
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
       // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
