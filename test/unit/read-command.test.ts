@@ -21,7 +21,7 @@ describe('commands that only read', () => {
     for (const c of [
       'git status', 'git status --short', 'git diff', 'git diff --stat HEAD~2 -- src/a.ts', 'git log --oneline -20', 'git log main..HEAD', 'git show HEAD:src/a.ts',
       'git blame -L 1,20 a.txt', 'git branch', 'git branch --show-current', 'git rev-parse --show-toplevel', 'ls', 'ls -la src', 'cat a.txt | head -3', 'tail -n 20 a.txt',
-      'grep -rn "function main" src', "grep -rnE 'a|b.*(c)$' src | wc -l", 'git status; git log -3', 'git status && ls', 'pwd', `cat "${root}/a.txt"`,
+      'grep -rn "function main" src', "grep -rnE 'a|b.*(c)$' src | wc -l", 'git status; git log -3', 'git status && ls', 'pwd', ...(process.platform === 'win32' ? [] : [`cat "${root}/a.txt"`]),
     ]) assert.equal(onlyReads(c, root, false), true, c);
   });
 
@@ -38,8 +38,8 @@ describe('commands that only read', () => {
 
   it('Windows: its own looking commands; nothing cmd.exe or PowerShell reads in another way', () => {
     const w = 'C:\\work\\app';
-    for (const c of ['dir', 'dir /b src', 'type src\\a.txt', 'findstr /s /n "main" src\\a.txt', 'type C:\\work\\app\\a.txt', 'cat src/a.txt']) assert.equal(onlyReads(c, w, true), true, c);
-    for (const c of ["type 'a & del b'", 'type "a\\" & del b"', 'type %USERPROFILE%\\x', 'type a.txt ^& del b', 'type $env:X', 'type C:\\Windows\\x', 'type D:x', 'type \\\\host\\share\\x', 'type ..\\x', 'dir & del b', 'type "%X%"', 'del b'])
+    for (const c of ['dir', 'dir /b src', 'type src\\a.txt', 'findstr /s /n "main" src\\a.txt', 'type C:\\work\\app\\a.txt', 'cat src/a.txt', 'type "C:\\work\\app\\my file.txt"', 'type "src\\my file.txt"']) assert.equal(onlyReads(c, w, true), true, c);
+    for (const c of ["type 'a & del b'", 'type "a\\" & del b"', 'type %USERPROFILE%\\x', 'type a.txt ^& del b', 'type $env:X', 'type C:\\Windows\\x', 'type D:x', 'type \\\\host\\share\\x', 'type ..\\x', 'type "..\\x"', 'type "C:\\Windows\\x"', 'dir & del b', 'type "%X%"', 'del b'])
       assert.equal(onlyReads(c, w, true), false, c);
     assert.equal(onlyReads('dir', root, false), false, 'not a command there');
   });

@@ -27,7 +27,7 @@ function wordsOf(cmd: string, win: boolean): string[][] | undefined {
       const e = cmd.indexOf(c, i + 1);
       if (e < 0) return undefined;
       const text = cmd.slice(i + 1, e);
-      if (/[\r\n]/.test(text) || (c === '"' && (win ? /[$`%^!\\]/ : /[$`\\!]/).test(text))) return undefined;
+      if (/[\r\n]/.test(text) || (c === '"' && (win ? /[$`%^!]|\\$/ : /[$`\\!]/).test(text))) return undefined;
       word = (word ?? '') + text;
       i = e;
     } else if (c === ' ' || c === '\t') end();
