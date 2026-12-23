@@ -68,7 +68,11 @@ describe('a merge request review around its draft', () => {
     asked.length = 0;
     const id = gl.id(1);
     await svc.call('reviews.start', { id, agent: 'opencode', model: 'other' });
+    // the list of all work: it runs now, and is gone from there once it ended
+    const now = async () => ((await svc.call('reviews.now')) as { merge: Array<{ id: string; iid: number }>; local: unknown[] });
+    assert.deepEqual([(await now()).merge.map((m) => [m.id, m.iid]), (await now()).local], [[[id, 1]], []]);
     let d = await ended(id);
+    assert.deepEqual((await now()).merge, []);
     assert.equal(d.review!.status, 'draft', d.review!.error);
     assert.deepEqual([d.review!.use, d.review!.useModel], ['opencode', 'other']);
     assert.ok(asked.length && asked.every((m) => m === 'other'), `asked: ${asked.join(', ')}`);

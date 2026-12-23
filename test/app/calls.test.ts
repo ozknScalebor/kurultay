@@ -68,6 +68,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['sessions.remove', /^which session\?$/, /^no such session: nope$/],
   ['jira.list', OK, OK],
   ['jira.run', /^no "jira" section in the configuration \(url, username \+ password or token\)$/, /^no "jira" section in the configuration \(url, username \+ password or token\)$/],
+  ['jira.setModel', /^which issue\?$/, OK],
   ['jira.place', /^which issue\?$/, OK],
   ['bugs.where', OK, OK],
   // a page of the real server is not written to from here: covered with a stand-in Confluence (bugs.test.ts)
@@ -95,6 +96,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['jira.queue.pause', OK, OK],
   ['jira.queue.clearHistory', OK, OK],
   ['jira.clean', /^which issue\?$/, /^no repository is known for NOPE-1$/],
+  ['reviews.now', OK, OK],
   ['reviews.list', OK, OK],
   ['reviews.get', /^which merge request\?$/, /^not a merge request: nope$/],
   ['reviews.start', /^which merge request\?$/, /^not a merge request: nope$/],

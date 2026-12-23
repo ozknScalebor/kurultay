@@ -306,6 +306,11 @@ export class Reviews {
     return this.running.has(id);
   }
 
+  /** The reviews that run now, for the list of all work: known here, the git server is not asked. */
+  now(): Array<{ id: string; project: string; iid: number; title: string; startedAt: string }> {
+    return [...this.running.values()].map(({ state: s }) => ({ id: s.id, project: s.project, iid: s.iid, title: s.title, startedAt: s.startedAt }));
+  }
+
   anyRunning(): boolean {
     return this.running.size > 0;
   }
