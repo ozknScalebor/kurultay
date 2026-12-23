@@ -1,0 +1,52 @@
+diff --git a/src/siparis/Kalem.java b/src/siparis/Kalem.java
+index 69250fc..28f98be 100644
+--- a/src/siparis/Kalem.java
++++ b/src/siparis/Kalem.java
+@@ -23,6 +23,6 @@ public final class Kalem {
+     /** The amount of the line after its discount, in lira. */
+     public double tutar() {
+         double brut = urun.birimFiyat() * adet;
+-        return brut * (1 - indirimYuzde / 100);
++        return brut * (1 - indirimYuzde / 100.0);
+     }
+ }
+diff --git a/test/siparis/SatirIndirimiTest.java b/test/siparis/SatirIndirimiTest.java
+new file mode 100644
+index 0000000..02bde07
+--- /dev/null
++++ b/test/siparis/SatirIndirimiTest.java
+@@ -0,0 +1,34 @@
++package siparis;
++
++/** Plain tests (no framework): java -cp out siparis.SatirIndirimiTest */
++public final class SatirIndirimiTest {
++    private static int failed = 0;
++
++    private static void esit(double beklenen, double gercek, String ne) {
++        if (Math.abs(beklenen - gercek) > 0.001) {
++            System.out.println("FAIL " + ne + ": expected " + beklenen + ", got " + gercek);
++            failed++;
++        } else {
++            System.out.println("ok   " + ne);
++        }
++    }
++
++    public static void main(String[] args) {
++        Urun kitap = new Urun("Kitap", 19.90);
++        Urun defter = new Urun("Defter", 30.00);
++        // Reported case: 3 x 19.90 TL with a 15% line discount -> 50.75 TL
++        esit(50.75, new Siparis().ekle(kitap, 3, 15).toplam(), "3 books with 15% discount");
++        // Orders without a discount stay correct
++        esit(59.70, new Siparis().ekle(kitap, 3, 0).toplam(), "3 books without discount");
++        // Full and half discounts
++        esit(0.00, new Siparis().ekle(kitap, 3, 100).toplam(), "3 books with 100% discount");
++        esit(29.85, new Siparis().ekle(kitap, 3, 50).toplam(), "3 books with 50% discount");
++        // Discount applies per line in a mixed order: 60.00 at 10% = 54.00, plus 19.90
++        esit(73.90, new Siparis().ekle(defter, 2, 10).ekle(kitap, 1, 0).toplam(), "mixed order with one discounted line");
++        if (failed > 0) {
++            System.out.println(failed + " test(s) failed");
++            System.exit(1);
++        }
++        System.out.println("all tests passed");
++    }
++}
