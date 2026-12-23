@@ -81,7 +81,11 @@ export function subAgentHook(input: { tool_name?: string; permission_mode?: stri
   if (input.tool_name && input.tool_name !== 'agent') return /^(yolo|auto)$/.test(input.permission_mode ?? '') ? say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' }) : {};
   if (/^(claude-code|codex)$/i.test(String(t.subagent_type ?? ''))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'This would start another program, outside of Kurultay. Use another subagent_type (general-purpose).' });
   if (String(t.subagent_type ?? '').toLowerCase() === 'fork') return say({ permissionDecision: 'deny', permissionDecisionReason: 'A fork is not available here. Start a sub-agent with another subagent_type (general-purpose) and write what it needs to know into its prompt.' });
-  return t.run_in_background === true ? say({ updatedInput: { ...t, run_in_background: false } }) : {};
+  // … and it works in the folder of the work: a work tree of its own would be made in the person's repository, and
+  // Kurultay would judge its commands from the wrong folder
+  if (t.run_in_background !== true && t.isolation === undefined && t.working_dir === undefined) return {};
+  const { isolation: _isolation, working_dir: _dir, ...kept } = t;
+  return say({ updatedInput: { ...kept, ...(t.run_in_background === true ? { run_in_background: false } : {}) } });
 }
 
 export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fallback: [{ from: string; reason: string; key: GatewayKey }] }> {

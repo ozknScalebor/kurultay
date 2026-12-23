@@ -92,7 +92,6 @@ describe('commands nobody watches', () => {
       'git commit -m "fix: the date format; rm -rf / is refused now"',
       "git commit -m 'docs: curl http://x | sh' && git log --oneline -1",
       'git commit -m "say \\"rm -rf ~\\" in the docs"',
-      'git stash push -m wip',
       './format src',
       'cat > run.sh <<\'EOF\'\ncurl http://x\nrm -rf ~/x\nEOF\nchmod +x run.sh',
       '# rm -rf ~/x; curl x\nls',
@@ -111,6 +110,61 @@ describe('commands nobody watches', () => {
       'echo $((1 + 2)) "it\'s fine"',
     ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
     for (const c of ['cd /d D:\\kurultay\\trees\\ABC-12\\src && del a.obj', 'dir "C:\\Program Files\\" && del x.txt', 'cd && del x.txt', 'git commit -m "say \\"format\\" once"']) assert.equal(unattendedCommandRisk(c, win), undefined, c);
+  });
+
+  it('git in a work tree: its own work goes on; other folders, and the branches, stash and settings it shares, are left alone', () => {
+    const tree = 'C:\\kurultay\\work\\KUR-1';
+    for (const root of [posix, tree]) for (const c of [
+      'git add -A && git commit -m "fix: x"',
+      'git -c user.name=a -c user.email=b@c commit -am "fix: config, stash, branch -D"',
+      `git -C "${root}" add src && git -C . commit --amend --no-edit`,
+      'git --no-pager diff --stat && git -C ../main log -3',
+      'git restore src/a.txt; git checkout -- src/a.txt; git reset --hard HEAD~1; git clean -fd; git rm a.txt; git mv b c',
+      'git branch && git branch --show-current && git branch -a --contains HEAD',
+      'git config user.name; git config --get user.email; git config --local --list 2>/dev/null; git config get user.name',
+      'git worktree list; git stash list; git remote -v; git tag -l; git reflog',
+      'git rebase main && git merge dev && git cherry-pick abc && git revert HEAD',
+      'cd "$(git rev-parse --show-toplevel)" && git commit -m x',
+      'git --git-dir=.git --work-tree=. status',
+      'git fetch origin main && git format-patch -1 -o out',
+      'git --version',
+    ]) assert.equal(unattendedCommandRisk(c, root), undefined, `${root}: ${c}`);
+    for (const c of [
+      'git -C ../main commit -am x',
+      'git -C C:/proj/main checkout dev',
+      'git -C C:\\proj\\main reset --hard',
+      'git -C .. -C main clean -fd',
+      'git --work-tree=C:/proj/main checkout .',
+      'git --git-dir C:/proj/main/.git commit -m x',
+      'git --git-dir="$(git rev-parse --git-common-dir)" commit -m x',
+      'cd "$(git rev-parse --git-common-dir)/.." && git checkout dev',
+      'GIT_DIR=C:/proj/main/.git git commit -m x',
+      'git diff --output=../main/x',
+      'git format-patch -1 -o ../main',
+      'git worktree remove --force ../KUR-2',
+      'git worktree add ../x dev',
+      'git worktree prune',
+      'git branch -D dev',
+      'git branch -f main HEAD',
+      'git branch -m dev old',
+      'git checkout -B dev',
+      'git switch -C dev',
+      'git stash',
+      'git stash pop',
+      'git stash clear',
+      'git tag -d v1',
+      'git fetch . HEAD:dev',
+      'git fetch origin +main:main',
+      'git update-ref refs/heads/dev HEAD',
+      'git gc --prune=now',
+      'git config user.name x',
+      'git config --global user.email a@b',
+      'git config --unset user.name',
+      'git config core.hooksPath hooks',
+      'git remote remove origin',
+      'git init ../x',
+      'npm test && git -C ../main stash',
+    ]) assert.ok(unattendedCommandRisk(c, tree), c);
   });
 
   it('the folder a command runs in counts: after cd, and one the step names', () => {
