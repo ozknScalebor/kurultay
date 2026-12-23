@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A Jira issue's model can be chosen**: Run's window has a *Model* list, for Auto and Manual alike – as in the settings (*Model of the Jira work*), Auto (the best free one) or a model by name. It is kept for the issue: Resume, Retry, the queue and a later round of the merge request go on with it, and so does `kurultay jira`. A model that cannot be used is said in the log. A new Manual conversation now starts on *Model of the Jira work* too (before, only Auto did); *Model* under its box still changes it.
 - **The agents may start sub-agents, and what one asks reaches you**: OpenCode keeps what a sub-agent asks and does to itself, so one that asked for a command waited for ever and the turn with it – they were switched off for that. Kurultay now hears them beside ACP, over the agent's own interface on this computer (127.0.0.1, with a password made for each run and written nowhere). A sub-agent's command is asked in the session like the agent's own, its steps are shown, and the same rules hold: a review changes nothing. When the interface cannot be reached, the agent runs without sub-agents rather than with one nobody hears.
 - **A sub-agent's question reaches you as a question**, with its options, and your answer goes back to it – with both agents (a run nobody watches and a review ask nobody). OpenCode itself asks this way now too.
 - What a sub-agent says is no longer mixed into the agent's answer.

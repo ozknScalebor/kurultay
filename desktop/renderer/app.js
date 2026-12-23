@@ -2694,7 +2694,7 @@ const MODE_TIP = {
  * to) – and how: Auto or Manual. A first note for the agent goes with it. Resolves true when it ran.
  */
 async function runDialog(row, agent, opts = {}) {
-  const place = await call('jira.place', { key: row.key });
+  const [place, known] = await Promise.all([call('jira.place', { key: row.key }), call('models.list').catch(() => ({ models: [] }))]);
   const start = place.choice ?? (place.fromIssue ? { source: { kind: 'git', repo: place.fromIssue.repo, target: place.fromIssue.target }, mode: 'auto' } : place.sibling ? { source: place.sibling.source, mode: place.sibling.mode } : undefined);
   let where = start?.source.kind ?? (place.server.ready ? 'git' : 'local');
   // the queue does issues by itself: Auto only
@@ -2788,6 +2788,20 @@ async function runDialog(row, agent, opts = {}) {
   branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
+  // the model of this issue, Auto and Manual alike: the one of the settings unless another is chosen (kept for the issue)
+  const setting = place.settingsModel;
+  const was = place.choice?.model ?? '';
+  const autoText = `Auto – the best free model${known.best ? ` (now ${modelLabel(known.best)})` : ''}`;
+  const modelSel = h('select', { class: 'inp', 'aria-label': 'Model', style: 'flex:1;min-width:0', title: 'The model that works on this issue, Auto or Manual. It is kept for the issue: Resume, Retry and the queue go on with it. In a Manual conversation it can be changed at any time (Model under the message box).' },
+    h('option', { value: '' }, setting ? `As in Settings – ${modelLabel(setting)}` : autoText),
+    setting ? h('option', { value: 'auto' }, autoText) : null,
+    known.models.map((m) => {
+      const by = worksOn(m).filter((w) => w !== `Jira ${row.key}`);
+      const says = [m.nativeTools === false ? 'no native tool calls: an agent cannot work on it' : '', by.length ? `also works for ${by.join(', ')}` : ''].filter(Boolean).join(' · ');
+      return h('option', { value: m.name }, `${modelLabel(m.name)}${says ? ` – ${says}` : ''}`);
+    }));
+  // chosen before – unless it is gone from the settings since
+  if ([...modelSel.options].some((o) => o.value === was)) modelSel.value = was;
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   const paneHost = h('div');
   function paint() {
@@ -2806,6 +2820,7 @@ async function runDialog(row, agent, opts = {}) {
     paneHost,
     modeSeg,
     modeInfo,
+    h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'Model'), modelSel),
     note,
     err);
   return new Promise((resolve) => {
@@ -2823,7 +2838,7 @@ async function runDialog(row, agent, opts = {}) {
       const source = where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
       try {
         if (note.value.trim() && opts.queue) await call('goals.add', { key: row.key, text: note.value });
-        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
+        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source, model: modelSel.value }) : call('jira.run', { key: row.key, source, mode, model: modelSel.value, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
       } catch (e) {
         err.textContent = e.message;
         err.style.display = '';
@@ -3561,7 +3576,7 @@ function jiraScreen() {
   const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
-  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – and how: Auto (by itself, to the merge request) or Manual (with you, in a conversation). Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
+  const note = h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.6' }, 'Every issue assigned to you that is not done. Run hands one to Kurultay and asks where the work is done – an open project (Local) or a repository of the git server and its branch (Git) – how: Auto (by itself, to the merge request) or Manual (with you, in a conversation) – and on which model. Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on, one at a time; a changed description or new comments are taken when you Run it again. A paused one (no model answered) goes on from where it stopped when you Run it again. Click an issue to see every stage.');
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips)),
     // the buttons on the row of the filters, at its right (they go under them, still at the right, when the window is narrow)

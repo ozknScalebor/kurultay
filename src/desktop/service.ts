@@ -13,7 +13,7 @@ import { hostName, mrApi, requestName, serverOf } from '../integrations/git-host
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
+import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, remoteOf, saveChoice, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
 import type { MrDiscussion } from '../integrations/gitlab-mr.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
@@ -523,6 +523,14 @@ function conversationFile(s: SessionData): string {
 /** delete a folder of Kurultay's without holding the app (see removeSoon) */
 export const removeTree = (target: string): Promise<void> => removeSoon(target, kurultayHome());
 
+/** what Run's window said of an issue */
+interface Handed {
+  choice?: IssueChoice;
+  note?: string;
+  /** the model was said too (not only kept from before) */
+  newModel?: boolean;
+}
+
 export class DesktopService extends EventEmitter {
   private readonly running = new Map<string, LiveTurn>();
   /** the sessions whose agent waits for its next turn: ended when none comes in time (session id → its timer) */
@@ -531,7 +539,7 @@ export class DesktopService extends EventEmitter {
   private readonly autoSaid = new Map<string, AnswerText>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean }) => Promise<void> } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; /** Run's window said the model: a Manual conversation that goes on takes it */ newModel?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean }) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -853,7 +861,7 @@ export class DesktopService extends EventEmitter {
         return this.queueView();
       case 'jira.queue.add': {
         // with a place chosen in Run's window (Queue): kept for the issue, done by itself
-        const hand = p.source ? this.handOver(s('key'), { source: p.source, mode: 'auto' }) : undefined;
+        const hand = p.source ? this.handOver(s('key'), { source: p.source, mode: 'auto', model: p.model }) : undefined;
         if (hand?.choice) {
           if (readChoice(s('key'))?.mode === 'manual' && this.manualRuns.has(s('key'))) throw new Error(`${s('key')} is being worked on with you – stop it first to queue it`);
           saveChoice(s('key'), hand.choice);
@@ -1597,6 +1605,11 @@ export class DesktopService extends EventEmitter {
   /** The model of a session: a model name, or '' for the best model (used from the next turn on). */
   private setModel(id: string, model: string) {
     const s = this.get(id);
+    // the conversation of a Jira issue: the issue's model from now on (Run's window starts from it, Auto goes on with it)
+    if (s.jira && (s.model ?? '') !== model) {
+      const choice = readChoice(s.jira.key);
+      if (choice) saveChoice(s.jira.key, { ...choice, model: model || AUTO_MODEL });
+    }
     if (model) s.model = model;
     else delete s.model;
     this.save(s);
@@ -1708,7 +1721,7 @@ export class DesktopService extends EventEmitter {
     if (!this.jira) return undefined;
     // worked on with the person (manual): the conversation takes its model as any session – none is kept
     if (this.jira.key && readChoice(this.jira.key)?.mode === 'manual') return undefined;
-    return this.jira.model ?? this.bestModel();
+    return this.jira.model ?? this.issueModel(this.jira.key) ?? this.bestModel();
   }
 
   /**
@@ -3062,13 +3075,16 @@ export class DesktopService extends EventEmitter {
    * server and its target branch, or an open project folder), how (auto or manual), and a first note.
    * Nothing said: the place chosen before, else what the issue says.
    */
-  private handOver(key: string, p: Record<string, unknown>): { choice?: IssueChoice; note?: string } | undefined {
+  private handOver(key: string, p: Record<string, unknown>): Handed | undefined {
     const src = p.source as Record<string, unknown> | undefined;
     const note = typeof p.note === 'string' && p.note.trim() ? p.note.trim() : undefined;
-    if (!src && !note && p.mode === undefined) return undefined;
+    if (!src && !note && p.mode === undefined && p.model === undefined) return undefined;
     if (!key) throw new Error('which issue?');
     const mode = p.mode === 'manual' ? 'manual' : p.mode === undefined || p.mode === 'auto' ? 'auto' : undefined;
     if (!mode) throw new Error(`no such mode: ${String(p.mode)} – auto or manual`);
+    // '' – the one of the settings; AUTO_MODEL – Auto, whatever they say; else a model by its name
+    const model = typeof p.model === 'string' ? p.model.trim() : undefined;
+    if (model && model !== AUTO_MODEL && !this.isModel(model)) throw new Error(`no such model: ${model} – the models are in Settings › Models`);
     let source: IssueSource | undefined;
     if (src?.kind === 'git') {
       const repo = typeof src.repo === 'string' ? src.repo.trim() : '';
@@ -3086,8 +3102,11 @@ export class DesktopService extends EventEmitter {
     // no place chosen now: the one chosen before (the mode may change)
     source ??= prev?.source;
     if (!source && mode === 'manual') throw new Error('choose where the work is done (Local or Git) – manual work needs a place');
+    if (!source && model) throw new Error('choose where the work is done (Local or Git) – the model is kept with it');
+    // nothing said of the model: the one chosen before
+    const use = model ?? prev?.model;
     const same = !!prev && !!source && JSON.stringify(prev.source) === JSON.stringify(source);
-    return { ...(source ? { choice: { source, mode, at: new Date().toISOString(), ...(same && prev?.session ? { session: prev.session } : {}) } } : {}), ...(note ? { note } : {}) };
+    return { ...(source ? { choice: { source, mode, ...(use ? { model: use } : {}), at: new Date().toISOString(), ...(same && prev?.session ? { session: prev.session } : {}) } } : {}), ...(note ? { note } : {}), ...(model !== undefined ? { newModel: true } : {}) };
   }
 
   /** What Run's window starts from: the place chosen before, what the issue says, the open projects, the git server. */
@@ -3110,6 +3129,8 @@ export class DesktopService extends EventEmitter {
       sibling,
       fromIssue: fromIssue ? { repo: fromIssue, target: issue ? targetBranchFor(issue, mention) : undefined } : undefined,
       projects,
+      // the model of the Jira work in the settings: what an issue runs on unless one is chosen for it
+      ...(this.jiraModelChoice() ? { settingsModel: this.jiraModelChoice() } : {}),
       server: { kind, name: hostName(kind), ready: !!(git.token && serverOf(kind, git)) },
     };
   }
@@ -3420,7 +3441,7 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Work on one issue, or on every waiting one (one after another). */
-  private jiraRun(key?: string, agent?: string, hand?: { choice?: IssueChoice; note?: string }) {
+  private jiraRun(key?: string, agent?: string, hand?: Handed) {
     // an issue worked on with the person (Manual) runs beside the others: several at once, each in its own work tree
     const manual = !!key && (hand?.choice?.mode ?? readChoice(key)?.mode) === 'manual';
     if (key && this.mergeCleaning.has(key)) throw new Error(`${key}: its merge request was merged – its work tree is being removed; a moment`);
@@ -3435,7 +3456,7 @@ export class DesktopService extends EventEmitter {
     if (key && hand?.choice) saveChoice(key, hand.choice);
     if (key && hand?.note) this.addGoal(key, hand.note);
     const ctl = new AbortController();
-    const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}) };
+    const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}), ...(hand?.newModel ? { newModel: true } : {}) };
     const finishLog = (st: 'done' | 'failed' | 'waiting') => {
       if (!run.log || !run.key) return;
       if (run.log.stages.some((x) => x.st === 'running')) run.log.finish(st);
@@ -3535,7 +3556,8 @@ export class DesktopService extends EventEmitter {
     const agent = this.runnable(agentFor(run.agent ?? this.agentChoice('jira'))).agent;
     const host = await this.agentHost();
     const router = this.agentRouter();
-    const pick = jiraModel(router, this.jiraModelChoice(), host.held());
+    const chosen = this.issueModel(run.key);
+    const pick = jiraModel(router, chosen, host.held());
     // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
     if (!router.size) throw new ModelsDownError('no model could be reached');
     if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
@@ -3545,6 +3567,12 @@ export class DesktopService extends EventEmitter {
     // the work as a conversation, as in a project: the issue (or what is new) and the agent's steps and answer
     const { s, first } = this.issueSession(run, root);
     let cur = await this.autoTurn(s, first ? task : newPart(task) || task, root);
+    // the model chosen cannot do it (not answering, no native tool calls, a small window): said, not passed over
+    if (chosen && chosen !== pick.model && chosen !== pick.key) {
+      const what = `${chosen} (the model chosen) cannot be used now – it does not answer or cannot work with an agent; ${pick.model} works on it`;
+      run.log?.step('warn', what, [], { stage: 'agent' });
+      cur.log.step('warn', what, [], { stage: 'agent' });
+    }
     const runStart = cur.before;
     this.changed('issue', run.key);
     const moved = new Set<string>();
@@ -3702,6 +3730,15 @@ export class DesktopService extends EventEmitter {
     const key = run.key!;
     const { s: sess, first } = this.issueSession(run, root);
     run.log?.step('agent', first ? 'you work on it with the agent in the conversation – Create merge request hands it on' : 'the conversation goes on – Create merge request hands it on', [], { stage: 'agent' });
+    // a new conversation starts on the issue's model (Run's window, else the settings); one that goes on keeps its
+    // own unless Run's window said one
+    if (first || run.newModel) {
+      const model = this.issueModel(key);
+      if (model && this.isModel(model)) sess.model = short(model);
+      else delete sess.model;
+      this.save(sess);
+      this.changed('session', sess.id);
+    }
     // Run with another agent (Run's menu): the conversation goes on with it
     if (!first && run.agent && isAgentId(run.agent) && sess.agent?.id !== run.agent && !this.running.has(sess.id)) this.setAgent(sess.id, run.agent);
     // the issue first (with its notes); later only what is new (a follow-up, a changed description) – and when
@@ -3765,6 +3802,16 @@ export class DesktopService extends EventEmitter {
       };
       this.changed('issue', key);
     });
+  }
+
+  /** the model an issue's work is to run on: chosen for it in Run's window, else the one of the settings; none: Auto */
+  private issueModel(key: string | undefined): string | undefined {
+    return modelFor(key ? readChoice(key) : undefined, this.jiraModelChoice());
+  }
+
+  /** a model of the configuration, by its name or key (name@endpoint) */
+  private isModel(model: string): boolean {
+    return this.userConfig().endpoints.some((e) => !e.disabled && !e.rolesOnly && (e.models ?? []).some((m) => m === model || `${m}@${e.name}` === model));
   }
 
   /** the model chosen for the Jira work (Settings › Agent › Jira model); none: the best one an agent can use */

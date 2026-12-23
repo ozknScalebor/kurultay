@@ -2423,6 +2423,11 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
   await dlg.locator('[data-mode="manual"]').click();
   assert.match(await dlg.locator('.askbody').textContent(), /Manual: you work on the issue with the agent/);
+  // the model of this issue: Auto unless one is chosen – for Manual as well
+  const runModel = dlg.getByLabel('Model', { exact: true });
+  assert.equal(await runModel.inputValue(), '');
+  assert.match((await runModel.locator('option').allTextContents())[0], /^Auto – the best free model/);
+  await runModel.selectOption('mock-coder-strong');
   await dlg.getByLabel('First note').fill('Keep it short');
   await shot('13-jira-run-window');
   await designCheck('Run\'s window');
@@ -2435,6 +2440,8 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.locator('main aside.details [data-issue-part="mode"] [data-mode-chip="manual"]').waitFor();
   assert.equal(await w.locator('.issuehead [data-mode-chip], .issuehead [data-finish], .issuehead .pill').count(), 0);
   assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
+  // it works on the model chosen in Run's window
+  await w.locator('.issuemid .modelbtn').filter({ hasText: /^mock-coder-strong$/ }).waitFor();
   assert.equal(await w.locator('.goalbox').isVisible(), false);
   // the box to write in (named "Your answer" once the agent asks – on a slow machine that may come first)
   await w.locator('.issuemid .conv textarea[aria-label="Message"], .issuemid .conv textarea[aria-label="Your answer"]').first().waitFor();
