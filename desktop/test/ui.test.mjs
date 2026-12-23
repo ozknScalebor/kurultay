@@ -724,6 +724,9 @@ test('settings: models, save, quick test, full probe', async () => {
   await w.getByRole('button', { name: /Full probe/ }).click();
   await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
+  // how many requests at once is measured, and a busy machine measures two: the tests after this hold three works at
+  // their model, so the number is given (as a person does it for a server with a known limit)
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')), maxConcurrency: 6 }, null, 2));
   await shot('02-models');
   await designCheck('the models settings');
 });
