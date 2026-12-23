@@ -1,0 +1,38 @@
+# temporary: finds where the Qwen Code tests hang now and then on Windows
+name: tmp-hang
+on:
+  push:
+    branches: [claude/project-thread-qxlzr1]
+permissions:
+  contents: read
+jobs:
+  qwen:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    name: hang ${{ matrix.n }}
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/fetch-agents.mjs qwen
+      - shell: bash
+        run: |
+          for i in 1 2 3; do
+            node --test --test-reporter=spec --test-timeout=600000 dist/test/agents/qwen.test.js > run-$i.log 2>&1 &
+            p=$!
+            for s in $(seq 60); do sleep 10; kill -0 $p 2>/dev/null || break; done
+            if kill -0 $p 2>/dev/null; then
+              echo "HUNG in round $i"; cat run-$i.log
+              powershell -Command "Get-CimInstance Win32_Process | Where-Object { \$_.Name -match 'node|cmd|sh|git|taskkill' } | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | Format-List" | cut -c1-600
+              powershell -Command "Get-Process node | Stop-Process -Force" || true
+              exit 1
+            fi
+            wait $p || { echo "FAILED in round $i"; grep -A60 "failing tests" run-$i.log; exit 1; }
+            tail -9 run-$i.log
+          done
