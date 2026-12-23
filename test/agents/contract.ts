@@ -476,6 +476,36 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       }
     });
 
+    it('several conversations of one agent (a review in parts): two answer at the same time, each has the tool in its first request, one knows nothing of the other', { skip: expect.mcp === true ? false : expect.mcp }, async () => {
+      const ro = make('read-only', true);
+      const calls = () => (existsSync(mcpLog) ? readFileSync(mcpLog, 'utf8').trim().split('\n').length : 0);
+      const said = new Map<string, string>();
+      ro.on('event', (sid, e) => { if (e.type === 'text') said.set(sid, (said.get(sid) ?? '') + e.text); });
+      try {
+        await ro.start();
+        const ids: string[] = [];
+        for (let i = 0; i < 3; i++) {
+          ids.push((await ro.newSession(work, mcpServers)).sessionId);
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+        assert.equal(new Set(ids).size, 3);
+        const before = calls();
+        const n = mock.log.length;
+        assert.deepEqual(await Promise.all(ids.slice(0, 2).map((id, i) => ro.prompt(id, `MCP_CALL conversation-${i}`))), ['end_turn', 'end_turn']);
+        assert.equal(await ro.prompt(ids[2]!, 'ping conversation-2'), 'end_turn');
+        assert.equal(calls(), before + 2, `each recorded its finding: ${JSON.stringify([...said])}`);
+        for (const i of [0, 1, 2]) {
+          const mine = mock.log.slice(n).filter((l) => (l.body.tools as unknown[] | undefined)?.length && JSON.stringify(l.body.messages).includes(`conversation-${i}`));
+          assert.ok(mine.length, `conversation ${i} asked its model`);
+          assert.ok(((mine[0]!.body.tools ?? []) as Array<{ function?: { name?: string } }>).some((t) => /review_comment/.test(t.function?.name ?? '')), `conversation ${i} had the tool from its first request`);
+          for (const other of [0, 1, 2].filter((x) => x !== i)) assert.ok(!mine.some((l) => JSON.stringify(l.body.messages).includes(`conversation-${other}`)), `conversation ${i} has nothing of ${other}`);
+        }
+        assert.match(said.get(ids[2]!) ?? '', /PONG/);
+      } finally {
+        await ro.close();
+      }
+    });
+
     it('its own question to the person comes as questions (their words and options), and the answer reaches it', { skip: expect.questions === true ? false : expect.questions ?? 'it has no question tool of its own' }, async () => {
       const n = asked.length;
       answers.push({ optionId: 'proceed_once', answers: ['Green'] });

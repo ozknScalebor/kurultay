@@ -837,6 +837,12 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .rvact div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rvsummary { display: flex; flex-direction: column; gap: 6px; }
 .rvsummary small, .rvsug small { color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.rvunsure { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.rvunsure h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.rvunsure small { color: var(--muted); font-size: 12px; }
+.rvgaps { color: var(--muted); font-size: 12px; }
+.rvgaps summary { cursor: pointer; font-weight: 600; }
+.rvgaps ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
 .rvf, .rvd { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--rc); border: 1px solid var(--line); border-left: 3px solid var(--line); background: var(--panel); }
 .rvf.sev-blocker { border-left-color: var(--red); } .rvf.sev-major { border-left-color: var(--orange); } .rvf.sev-minor { border-left-color: var(--yellow); } .rvf.sev-nit { border-left-color: var(--input-line); }
 .rvf.failed { border-color: var(--red-line); }

@@ -24,7 +24,7 @@ Read the change as the person who will maintain it and as the user who will hit 
 
 ## What to look for, most important first
 1. **Correctness** – does the code do what the merge request says? Follow each changed function with real values: the empty input, the single element, the last element, the value that is exactly at a limit, the null or missing one. Off-by-one, inverted conditions, a wrong operator, a copy-pasted line that was not adapted.
-2. **Callers and callees** – a changed signature, a changed return value or a new precondition: open the places that call it (find_references, search) and check that each still holds. A change that is right in its own file and wrong for a caller is the most common thing a diff alone hides.
+2. **Callers and callees** – a changed signature, a changed return value or a new precondition: look at the places that call it and check that each still holds. A change that is right in its own file and wrong for a caller is the most common thing a diff alone hides.
 3. **Error handling** – every call that can fail: is the failure seen, and is the state still sound after it? Swallowed errors, a resource that is not released on the error path, a partial update that is not rolled back.
 4. **Concurrency** – shared state touched from more than one thread or callback: the lock that guards it, the order locks are taken in, a check and an act that are not atomic, work done while a lock is held.
 5. **Resources and lifetime** – what is opened, allocated or registered is closed, freed or unregistered on every path; nothing is used after it is gone.
@@ -141,7 +141,7 @@ The project builds with a standard older than C++11: do not suggest \`auto\`, la
 - Work on the UI thread that blocks it (Swing/SWT/JavaFX) and UI access from a background thread.
 
 ## Design
-- A public API that changed: every implementer and caller in the project (find_references), and for OSGi bundles the exported packages and their versions.
+- A public API that changed: every implementer and caller in the project, and for OSGi bundles the exported packages and their versions.
 - Mutable static state; a constructor that calls an overridable method or lets \`this\` escape.
 - Visibility wider than needed; a class that should be final or a field that should be \`final\`.
 - Logging: string concatenation in a log call that is usually off, a secret or personal data in a message, an error logged and thrown again.`,

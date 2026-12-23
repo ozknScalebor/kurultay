@@ -114,6 +114,18 @@ export async function desktopAgentKit(prefix: string, given: Array<string | { id
 }
 
 /**
+ * What the test agent says when a review asks it to look again (the places that use a change, its own findings): every
+ * place is fine, every finding is right – a test that needs another answer gives it before this is asked.
+ */
+export function secondLook(brief: string): MockReply | undefined {
+  const ids = (after: RegExp) => (after.exec(brief)?.[1] ?? '').match(/[UF]\d+/g) ?? [];
+  const json = (v: unknown): MockReply => ({ content: `\`\`\`json\n${JSON.stringify(v)}\n\`\`\`` });
+  if (brief.startsWith('You check the findings of a code review')) return json({ findings: ids(/Answer for every finding \(([^)]*)\)/).map((id) => ({ id, verdict: 'right' })) });
+  if (brief.startsWith('You check the places in a project')) return json({ places: ids(/Answer for every place \(([^)]*)\)/).map((id) => ({ id, answer: 'fine' })) });
+  return undefined;
+}
+
+/**
  * A review by the test agent: the scripts of the review tests speak the reviewer's words –
  * review_comment {…} for a finding, finish {summary} for the closing word – and this turns them
  * into what the test agent does: the review_comment tool of Kurultay's MCP server (the agent names
@@ -124,6 +136,8 @@ export function reviewerTurn(r: MockRequest, marker: RegExp, script: (step: numb
   if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
   const at = r.messages.map((m) => m.role).lastIndexOf('user');
   const brief = String(r.messages[at]?.content ?? '');
+  const looked = secondLook(brief);
+  if (looked) return looked;
   // a later message of the same review (Kurultay asks again): the script sees it in the request
   if (!marker.test(brief) && !r.messages.some((m) => m.role === 'user' && marker.test(String(m.content ?? '')))) return undefined;
   const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;

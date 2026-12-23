@@ -1,6 +1,6 @@
 /**
  * A review by a bundled agent: what the merge request review and the local review hand over, and
- * how the agent's findings come back. The agent reads the project read-only (no edits, no
+ * how the agent's findings come back (how a review goes: review-flow.ts). The agent reads the project read-only (no edits, no
  * commands, nothing asked) and gives each finding with the `review_comment` tool of Kurultay's own
  * MCP server; an agent that has no such tool writes them as JSON at the end of its last message,
  * which is read the same way. Its last message is the closing word.
@@ -9,17 +9,26 @@ import type { ReviewComment } from '../review/comment.js';
 import type { AgentId } from '../agents/specs.js';
 import type { KurultayTool } from '../agents/gateway.js';
 import type { KEvent } from '../util/events.js';
+import type { FileDiff } from '../review/diff.js';
+import type { Verdict } from './review-flow.js';
 
 export interface ReviewRunRequest {
   /** the folder the agent reads (the merge request's work tree, the project) */
   root: string;
-  /** how to review, then what to review */
+  /** how to review, then what the change is (its title, languages, what was said before) – its lines are taken from `files` */
   role: string;
-  task: string;
+  intro: string;
+  files: FileDiff[];
+  /** the text of a file before the change */
+  before: (path: string) => Promise<string | undefined>;
   /** names the run in the gateway's events and the agent pool, e.g. review:<id> */
   label: string;
-  onComment: (rc: ReviewComment) => { ok: boolean; message: string };
+  onComment: (rc: ReviewComment) => { ok: boolean; message: string; id?: string };
+  /** what the second look says of a finding, by the id onComment gave it */
+  onVerdict: (id: string, v: Verdict) => void;
   signal: AbortSignal;
+  /** the step the review is at */
+  onPhase?: (text: string) => void;
   /** what the agent does now (a step that reads or searches) */
   onStep?: (text: string) => void;
   /** the gateway's events of the run (the usage bars) */
@@ -42,6 +51,10 @@ export function reviewLanguage(v: unknown): ReviewLanguage {
   return /^(english|ingilizce|en)\b/.test(t) ? 'English' : 'Turkish';
 }
 
+/** how a review writes: in its language, the terms of the trade as developers say them */
+export const writeIn = (language: ReviewLanguage, what = 'every comment and the closing word'): string =>
+  `Write ${what} in ${language}. Code, identifiers, file names and technical terms stay as they are${language === 'English' ? '.' : ': do not translate established software terms – null check, race condition, memory leak, overflow, deadlock, thread, callback, exception, buffer, cache, commit, merge, refactoring, severity names … – write them in English inside the sentence.'}`;
+
 /** the closing word of a review whose agent found nothing and said nothing more */
 export const NO_FINDINGS: Record<ReviewLanguage, string> = {
   Turkish: 'Bulgu yok: değişiklik sağlam görünüyor.',
@@ -54,6 +67,8 @@ export interface ReviewRunResult {
   model?: string;
   error?: string;
   steps: number;
+  /** what was not looked at, and why */
+  gaps?: string[];
   /** the agent that reviewed, as it names itself */
   agent?: string;
 }
@@ -76,7 +91,7 @@ export function toComment(a: Record<string, unknown>): ReviewComment | string {
 }
 
 /** the review_comment tool of Kurultay's MCP server for one review */
-export function reviewTool(onComment: ReviewRunRequest['onComment'], counted: { n: number }): KurultayTool {
+export function reviewTool(onComment: ReviewRunRequest['onComment'], counted?: { n: number }): KurultayTool {
   return {
     name: 'review_comment',
     description: 'Record one review finding on a changed line of the change under review. Call it once per real problem, as soon as you are sure of it.',
@@ -95,18 +110,11 @@ export function reviewTool(onComment: ReviewRunRequest['onComment'], counted: { 
       const c = toComment(args);
       if (typeof c === 'string') return { ok: false, text: c };
       const r = onComment(c);
-      if (r.ok) counted.n++;
+      if (r.ok && counted) counted.n++;
       return { ok: r.ok, text: r.message };
     },
   };
 }
-
-/** how the agent gives its findings: the tool, or JSON when it has no such tool */
-export const REVIEW_PROTOCOL = `How to give the findings:
-- Record each finding with the review_comment tool of the "kurultay" MCP server (its name may read kurultay_review_comment or similar): path, line, severity (blocker, major, minor, nit), comment, and a suggestion only when the fix is short and certain.
-- If you have no such tool, end your last message with the findings as a JSON array in a \`\`\`json block: [{"path": "...", "line": 12, "severity": "major", "comment": "...", "suggestion": "..."}] – an empty array when there are none.
-- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, whether you found it sound, the most important problems (not all of them again), and what you could not check.
-- You only read here: do not try to change files or run commands – they are refused.`;
 
 /**
  * The closing word of an agent: what it wrote after the last step it started. An update of a step
@@ -129,7 +137,7 @@ export class ClosingWord {
 export const REVIEW_NUDGE = '[Kurultay] Your turn ended without a review: no finding and no closing word. Give your findings now as told above (the review_comment tool, or the JSON block), and end with your closing word – if you found nothing to comment on, say so in one or two sentences and give an empty JSON array.';
 
 /** the nudge in the review's language: the comments and the closing word it asks for are written in it */
-export const reviewNudge = (language: ReviewLanguage = 'Turkish'): string => `${REVIEW_NUDGE} Write every comment and the closing word in ${language}.`;
+export const reviewNudge = (language: ReviewLanguage = 'Turkish'): string => `${REVIEW_NUDGE} ${writeIn(language)}`;
 
 /** the findings an agent wrote as JSON at the end of its message, and the message without them; `listed`: it gave a list (an empty one says: nothing found) */
 export function findingsInText(text: string): { findings: Array<Record<string, unknown>>; rest: string; listed: boolean } {

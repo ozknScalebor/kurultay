@@ -177,7 +177,7 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     assert.deepEqual([pub.status, pub.error, pub.findings.map((f) => [f.state, f.general === true])], ['published', undefined, [['published', false], ['published', true]]]);
     const sent = az.posts.slice(before).map((p) => p.body as { status: number; threadContext?: { filePath: string; rightFileStart: { line: number } }; comments: Array<{ content: string }> });
     assert.deepEqual(sent.map((t) => [t.threadContext?.filePath, t.threadContext?.rightFileStart.line, t.status]), [['/src/calc.js', 6, 1], [undefined, undefined, 4], [undefined, undefined, 4]]);
-    assert.match(sent[0]!.comments[0]!.content, /^\*\*Önemli:\*\* `sub` toplıyor: `a - b` olmalı\.\n\n```suggestion\n {2}return a - b;\n```\n\n<sub>— Kurultay<\/sub>$/);
+    assert.match(sent[0]!.comments[0]!.content, /^\*\*Major:\*\* `sub` toplıyor: `a - b` olmalı\.\n\n```suggestion\n {2}return a - b;\n```\n\n<sub>— Kurultay<\/sub>$/);
     assert.match(sent[1]!.comments[0]!.content, /^`src\/calc\.js:5` – \*\*[^*]+:\*\* JSDoc yok\./);
     assert.match(sent[2]!.comments[0]!.content, /sub yanlış hesaplıyor\./);
     // in the conversation now, marked as Kurultay's
