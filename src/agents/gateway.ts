@@ -89,6 +89,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * uses a model: works share models (the Jira work, sessions and reviews may all run on one model at once)
    */
   private readonly holds = new Map<GatewayKey, string | undefined>();
+  /** when each working run came to the model it holds (a count, not a time) */
+  private readonly cameTo = new WeakMap<GatewayKey, number>();
+  private arrivals = 0;
   /**
    * Runs whose next request waits: something must reach the agent (a note) and its turn is stopped between two steps
    * – the answer the model gives now is not thrown away, and the next request goes to no model. `onHeld` is told once,
@@ -183,15 +186,15 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   /**
    * The models working runs use now, but not `me`'s own: the one a run asked last, or – before it asks – the one
-   * chosen for it (a Jira issue starts on its model).
+   * chosen for it (a Jira issue starts on its model). `cameBefore`: only those that came to their model before that.
    */
-  private usedBy(me?: GatewayKey): Map<string, string[]> {
+  private usedBy(me?: GatewayKey, cameBefore = Infinity): Map<string, string[]> {
     const out = new Map<string, string[]>();
     const now = Date.now();
     const idle = this.opts.holdIdleMs ?? 30_000;
     for (const [k, asked] of this.holds) {
       const m = asked ?? k.pinned;
-      if (!m || k === me) continue;
+      if (!m || k === me || (this.cameTo.get(k) ?? 0) > cameBefore) continue;
       // a run that asks its model for nothing now and has not for a while (it waits for the person, or a long command
       // runs) is not shown on it
       const b = this.busy.get(k);
@@ -290,10 +293,13 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // one; when every model is in use, the works are spread – the best gets a second work, then the next one, and so
     // on (none waits). A model chosen by name is used even when other works use it.
     const used = this.usedBy(key);
-    const load = (h: ModelHandle): number => used.get(h.caps.key)?.length ?? 0;
+    // on its own model only the works that were there before it count: one that joins it later (its own model failed)
+    // does not push it off
+    const mine = asked === 'fast' ? undefined : this.holds.get(key);
+    const before = mine ? this.usedBy(key, this.cameTo.get(key)).get(mine)?.length ?? 0 : 0;
+    const load = (h: ModelHandle): number => (h.caps.key === mine ? before : used.get(h.caps.key)?.length ?? 0);
     // of two as free, the one the run works on already: it stays there when a better one frees up (the conversation is
     // in that server's cache – moving makes it read the whole of it again; on a local model, seconds)
-    const mine = asked === 'fast' ? undefined : this.holds.get(key);
     const own = (h: ModelHandle): number => (h.caps.key === mine ? 0 : 1);
     // a model whose last request failed a moment ago comes after the ones that answer, however free it looks: the
     // works that just left it make it the least used one – the others would follow them into the same failure
@@ -486,7 +492,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const slots = this.router.slotsFor(h.caps.endpoint);
     if (h.health.circuitOpenUntil > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
     // a working run holds the model it asks now (and lets go of the one before) – not for its small requests (fast)
-    if (this.holds.has(key) && asked !== 'fast') this.holds.set(key, h.caps.key);
+    if (this.holds.has(key) && asked !== 'fast') {
+      if (this.holds.get(key) !== h.caps.key) this.cameTo.set(key, ++this.arrivals);
+      this.holds.set(key, h.caps.key);
+    }
     try { await slots.acquire(outer.signal); } catch { return 'done'; }
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);

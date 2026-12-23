@@ -253,6 +253,20 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, s2, { model: 'auto', messages: msg() })).model, 'strong@a');
   });
 
+  it('a work stays on its model when another one lands on it later, also with a model free; the one that came later goes to the free one', async () => {
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
+    const first = g.issueKey({ purpose: 'jira', label: 'jira:ABC-1' });
+    const later = g.issueKey({ purpose: 'review', label: 'review:1!2' });
+    g.setActive(first, true);
+    assert.equal((await chat(g, first, { model: 'auto', messages: msg() })).model, 'strong@a');
+    g.setActive(later, true);
+    assert.equal((await chat(g, later, { model: 'strong@a', messages: msg() })).model, 'strong@a', 'the later one lands on it');
+    assert.equal((await chat(g, first, { model: 'auto', messages: msg() })).model, 'strong@a', 'the first is not pushed off');
+    assert.equal((await chat(g, later, { model: 'auto', messages: msg() })).model, 'other@a', 'the later one takes the free one');
+    assert.equal((await chat(g, first, { model: 'auto', messages: msg() })).model, 'strong@a');
+  });
+
   it('a model chosen by name is used even when another work runs on it – pinned or asked by name', async () => {
     const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
     const { g } = await setup({ a: [good('strong'), good('other')] }, { 'strong@a': best });
@@ -453,6 +467,16 @@ describe("Kurultay's MCP server", () => {
     const wrong = await fetch(`${g.toolsUrl}/call`, { method: 'POST', headers: { authorization: `Bearer ${other}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'review_comment', arguments: { line: 3 } }) });
     assert.equal(wrong.status, 404);
     assert.equal(calls.length, 2, 'the run without the tool could not call it');
+  });
+
+  it('the hook of a sub-agent\'s start answers over HTTP, only a run\'s key; what is not JSON is a 400', async () => {
+    const { g } = await setup({ a: [good('m')] });
+    const post = (key: string, body: string): Promise<Response> => fetch(g.toolsUrl.replace(/\/tools$/, '/sub-agent'), { method: 'POST', headers: { authorization: `Bearer ${key}` }, body });
+    const key = g.issueKey({ purpose: 'session' });
+    const r = await post(key, JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'agent', tool_input: { prompt: 'x', run_in_background: true } }));
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /"run_in_background":false/);
+    assert.deepEqual([(await post(key, '{')).status, (await post('nope', '{}')).status], [400, 401]);
   });
 
   it('a run waits until its agent has the tools (its MCP server read them) – at most the time given; a run without tools, or one whose key is gone, does not wait', async () => {
