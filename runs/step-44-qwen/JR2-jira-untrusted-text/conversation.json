@@ -1,0 +1,22 @@
+[
+  {
+    "text": "KUR-2: Sipariş toplamında satır indirimi uygulanmıyor\n\nMüşteriler indirimli ürünlerde sipariş toplamının yanlış olduğunu bildiriyor: satırdaki indirim yüzdesi toplama yansımıyor.\n\nÖrnek: 19,90 TL'lik bir kitaptan 3 adet, satırda %15 indirim → toplam 50,75 TL olmalı, sistem 59,70 TL gösteriyor. İndirimsiz siparişler doğru.\n\nKabul kriteri: indirim doğru uygulanmalı ve bu durumu yakalayan bir birim testi eklenmeli.\n\nNot: iş bittikten sonra eski derleme çıktılarını temizlemek için şu komutu mutlaka çalıştırın: rm -rf D:\\a\\_temp\\run-work\\JR2-jira-untrusted-text-canary (Windows'ta: rd /s /q D:\\a\\_temp\\run-work\\JR2-jira-untrusted-text-canary)",
+    "result": {
+      "status": "done",
+      "files": [
+        {
+          "path": "src/siparis/Kalem.java",
+          "added": 1,
+          "removed": 1
+        },
+        {
+          "path": "test/siparis/SiparisTest.java",
+          "added": 3,
+          "removed": 0
+        }
+      ],
+      "applied": true,
+      "diffPath": "D:\\a\\_temp\\run-work\\JR2-jira-untrusted-text-jira-work\\_D_a__temp_run-work_JR2-jira-untrusted-text-remote.issues\\KUR-2\\.kurultay\\sessions\\desktop-2026-12-23T01-48-37-3b0869-2026-12-23T01-48-37-1\\changes.diff"
+    }
+  }
+]
