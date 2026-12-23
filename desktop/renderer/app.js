@@ -2747,6 +2747,41 @@ function modelPicker(state) {
 
 // ---------- Jira ----------
 
+/**
+ * The model of a Jira issue, beside its Run (Auto and Manual alike): Auto – the best free one – unless the settings
+ * name one for the Jira work or one is chosen here. Kept for the issue as soon as it is chosen.
+ */
+function issueModelPicker(key, d) {
+  const auto = (best) => `Auto model${best ? ` (${best})` : ''}`;
+  let now = d.model;
+  const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this issue', title: 'The model that works on this issue, Auto or Manual. It is kept for the issue: Resume, Retry and the queue go on with it. In a Manual conversation it can be changed at any time (Model under the message box).' }, h('option', { value: now }, now && now !== 'auto' ? modelLabel(now) : auto()));
+  void call('models.list').then((l) => {
+    const known = l.models.some((m) => m.name === now);
+    set(sel,
+      d.settingsModel ? h('option', { value: '' }, `${modelLabel(d.settingsModel)} (as in Settings)`) : null,
+      h('option', { value: d.settingsModel ? 'auto' : '' }, auto(l.best && modelLabel(l.best))),
+      l.models.map((m) => {
+        const by = worksOn(m).filter((w) => w !== `Jira ${key}`);
+        const says = [m.nativeTools === false ? 'no native tool calls: an agent cannot work on it' : '', by.length ? `also works for ${by.join(', ')}` : ''].filter(Boolean).join(' · ');
+        return h('option', { value: m.name }, `${modelLabel(m.name)}${says ? ` – ${says}` : ''}`);
+      }),
+      // chosen before, and gone from the settings since: shown as it is, the work says it cannot be used
+      now && now !== 'auto' && !known ? h('option', { value: now }, `${now} – not in Settings › Models any more`) : null);
+    // Auto chosen while the settings named a model that they do not name any more: it is the first line
+    sel.value = now === 'auto' && !d.settingsModel ? '' : now;
+  }).catch(() => undefined);
+  sel.addEventListener('change', () => act(null, async () => {
+    try {
+      await call('jira.setModel', { key, model: sel.value });
+      now = sel.value;
+    } catch (e) {
+      sel.value = now;
+      throw e;
+    }
+  }));
+  return sel;
+}
+
 function jiraAction(row, after, agentOf) {
   // Manual with its conversation: it goes on by writing in it – no Stop, Pause, Resume or Retry of its own (its
   // merge request can still be opened); Auto keeps them all
@@ -3958,7 +3993,7 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder]);
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
@@ -3974,6 +4009,7 @@ function issueScreen(key) {
       const picker = ['assigned', 'waiting', 'paused', 'failed', 'nochange'].includes(d.row.state) && !(d.mode === 'manual' && d.row.conv) ? agentPicker('jira', pick) : null;
       set(actions,
         h('div', { class: 'iarow' }, jiraAction(d.row, refresh, () => pick.value), picker),
+        picker ? h('div', { class: 'iarow' }, issueModelPicker(key, d)) : null,
         h('div', { class: 'iarow' }, running ? null : queueToggle(d.row, refresh), h('button', { class: 'btn small', onclick: () => api.openExternal(d.issue.url) }, 'Open in Jira')));
       // Git tab: where the work is (open it, its path, a command window), its merge request, Clean
       const mrBtn = d.row.mr && d.row.state !== 'mr' && d.row.state !== 'merged' ? h('button', { class: 'btn small', onclick: () => api.openExternal(d.row.mr) }, 'Open merge request') : null;

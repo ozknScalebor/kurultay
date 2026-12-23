@@ -115,7 +115,7 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 | Field | Default | Meaning |
 |---|---|---|
 | `agents.session`, `agents.jira`, `agents.review` | `opencode` | The agent of a desktop session, of the Jira work and of reviews: `opencode`, `qwen` |
-| `agents.jiraModel` | the best one an agent can use | The model kept for the Jira work while it runs |
+| `agents.jiraModel` | the best one an agent can use | The model of the Jira work, Auto and Manual, unless one is chosen for the issue beside its Run |
 | `agents.permissions` | `ask-commands` | What the agent of a session asks before: `ask-commands`, `ask-all`, `auto` |
 | `agentCore.<agent>` | – | The agent's own settings (*Settings › Agents › Agent Core*); the ones Kurultay decides (the gateway, telemetry, updates, permissions, MCP) are refused |
 | `verify.build`, `verify.test`, `verify.lint` | from the CI pipeline / build system | The project's commands, told to every new agent session |
