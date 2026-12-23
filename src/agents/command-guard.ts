@@ -12,7 +12,7 @@ const ANY_ARG = /^(rm|rmdir|del|erase|rd|unlink|shred|rimraf|remove-item|ri|mv|m
 /** verbs that write to their last argument (reading from elsewhere is fine) */
 const LAST_ARG = /^(cp|copy|copy-item|xcopy|ln|mklink)$/i;
 /** what may run in a folder outside the work tree (after a cd): commands that only look */
-const LOOKS = /^(ls|dir|ll|cat|type|head|tail|less|more|grep|egrep|rg|findstr|wc|sort|uniq|cut|tree|stat|file|du|pwd|echo|printf|test|\[|\[\[|true|false|which|where|exit|fi|done|get-childitem|gci|get-content|gc|get-location|select-string|sls|write-output|write-host|git\s+(log|show|diff|status|blame|grep|rev-parse|ls-files|describe))(\s|$)/i;
+const LOOKS = /^(ls|dir|ll|cat|type|head|tail|less|more|grep|egrep|rg|findstr|wc|sort|uniq|cut|tree|stat|file|du|pwd|echo|printf|test|\[|\[\[|true|false|which|where|exit|fi|done|get-childitem|gci|get-content|gc|get-location|select-string|sls|write-output|write-host)(\s|$)/i;
 /** Windows commands whose options start with "/" */
 const WIN_VERB = /^(del|erase|rd|rmdir|copy|xcopy|robocopy|move|attrib|icacls|takeown|mklink)$/i;
 /** commands that change the computer itself or reach other machines – whatever their arguments (judged from their own name on) */
@@ -24,7 +24,6 @@ const NEVER: Array<[RegExp, string]> = [
   [/^(net\s+(user|localgroup)|useradd|userdel|usermod|passwd|sc\s+(create|delete|config)|schtasks|crontab)\b/i, 'changes users, services or scheduled tasks'],
   [/^(ssh|scp|sftp|rsync|ftp|telnet|nc|ncat|netcat)(\s|$)/i, 'reaches another machine'],
   [/^(curl|wget|invoke-webrequest|invoke-restmethod|iwr|irm)(\s|$)/i, 'reaches the network'],
-  [/^git\s+(-[cC]\s+\S+\s+|-\S+\s+)*(push|remote\s+(add|set-url))\b/i, 'pushes or changes where the repository goes'],
   [/^dd\s.*\bof=/i, 'writes raw data over a file or disk'],
 ];
 /** words before a command that are not the command: the shell's own, and commands that run the one after them */
@@ -147,6 +146,8 @@ const slash = (p: string): string => p.replace(/\\/g, '/');
 
 /** the place a word names, from the folder the command runs in; a place of the user's or the system's own starts with ~ */
 function placeOf(word: string, cwd: string): string {
+  // what a work tree shares with the folder it was made from is that folder's
+  if (/--git-common-dir/.test(word)) return '~';
   const w = slash(word).replace(/^(\$PWD|\$\{PWD\}|\$\(pwd\)|`pwd`)/, '.');
   if (HOME.test(w)) return `~/${w}`;
   return posix.normalize(/^([a-zA-Z]:)?\//.test(w) ? w : `${cwd}/${w}`);
@@ -160,6 +161,54 @@ function outside(word: string, root: string, cwd: string): boolean {
   const base = posix.normalize(slash(root)).replace(/\/+$/, '').toLowerCase();
   const target = placeOf(w, cwd).replace(/\/+$/, '').toLowerCase();
   return target !== base && !target.startsWith(`${base}/`);
+}
+
+/** git commands that only look, also at another repository */
+const GIT_LOOKS = /^(log|show|diff|status|blame|grep|rev-parse|rev-list|ls-files|ls-tree|cat-file|describe|shortlog|merge-base|show-ref|for-each-ref|check-ignore|help|version|--version)$/;
+
+/**
+ * Why a git command may not run unattended. The work is mostly in a work tree: its files are its own, but its
+ * branches, stash and settings are those of the folder it was made from – the person's, or the clone every issue
+ * shares. The agent's own work (add, commit, restore, reset, a checkout in its tree) is not touched by this.
+ */
+function gitRisk(words: string[], root: string, cwd: string): string | undefined {
+  let at = cwd;
+  const places: string[] = [];
+  let i = 0;
+  // git's own options, before its command: where it works
+  for (; i < words.length && words[i].startsWith('-'); i++) {
+    const [, name, value] = /^(--?[A-Za-z][\w-]*)(?:=(.*))?$/s.exec(words[i]) ?? [];
+    if (words[i] === '--version') break;
+    if (name === '-C') at = placeOf(words[++i] ?? '.', at);
+    else if (name === '--git-dir' || name === '--work-tree') places.push(value ?? words[++i] ?? '.');
+    else if (name === '-c' || name === '--namespace' || name === '--config-env') { if (value === undefined) i++; }
+  }
+  const cmd = words[i] ?? '';
+  const rest = words.slice(i + 1);
+  const args = rest.filter((a) => !a.startsWith('-'));
+  const has = (re: RegExp): boolean => rest.some((a) => re.test(a));
+  const into = rest.flatMap((a, n) => (/^(-o|--output|--output-directory)$/.test(a) ? [rest[n + 1] ?? ''] : /^--output(-directory)?=/.test(a) ? [a.slice(a.indexOf('=') + 1)] : []));
+  if (into.some((f) => outside(f, root, at))) return 'writes a file outside the work folder';
+  if (cmd === 'push' || (cmd === 'remote' && /^(add|set-url|remove|rm|rename|set-head|set-branches|prune|update)$/.test(args[0] ?? ''))) return 'pushes or changes where the repository goes';
+  const looks = GIT_LOOKS.test(cmd) || !cmd
+    || (cmd === 'branch' && (!args.length || has(/^(-l|--list|--show-current|--contains|--merged|--no-merged|--points-at)$/)) && !has(/^(-[dDmMcCfu]|--(delete|move|copy|force|unset-upstream|edit-description|set-upstream-to.*))$/))
+    || (cmd === 'worktree' && args[0] === 'list') || (cmd === 'stash' && /^(list|show)$/.test(args[0] ?? ''))
+    || (cmd === 'remote' && (!args.length || /^(show|get-url)$/.test(args[0])))
+    || (cmd === 'tag' && (!args.length || has(/^(-l|--list|--contains|--merged|--points-at)$/)) && !has(/^(-[dfasm]|--(delete|force|annotate|sign))$/))
+    || (cmd === 'reflog' && !/^(expire|delete)$/.test(args[0] ?? ''))
+    || (cmd === 'config' && !has(/^(-e|--(add|unset|unset-all|replace-all|rename-section|remove-section|edit))$/) && (/^(get|list)$/.test(args[0] ?? '') || has(/^(-l|--(list|get|get-all|get-regexp|get-urlmatch))$/) || (args.length < 2 && !/^(set|unset|edit|rename-section|remove-section)$/.test(args[0] ?? ''))));
+  if (looks) return undefined;
+  if ([at, ...places.map((p) => placeOf(p, at))].some((p) => outside(p, root, root)) || places.some((p) => /[$`]/.test(p.replace(/^\$(PWD|\{PWD\}|\(pwd\))/, '')))) return 'changes a repository or files outside the work folder';
+  if (cmd === 'config') return 'changes the settings of git, which are the person\'s too (who commits is named in the command itself: git -c user.name=… -c user.email=… commit)';
+  if (cmd === 'worktree') return 'changes the work trees, which are not only this work\'s';
+  if (cmd === 'stash') return 'uses the stash, which is not only this work\'s (a commit on this branch keeps changes too)';
+  if (cmd === 'branch' && has(/^(-[dDmMfC]\w*|--(delete|move|force))$/)) return 'deletes or moves a branch, which is not only this work\'s';
+  if ((cmd === 'checkout' && has(/^-B/)) || (cmd === 'switch' && has(/^(-C|--force-create)/))) return 'moves a branch, which is not only this work\'s';
+  if (cmd === 'tag' && has(/^(-[df]|--(delete|force))$/)) return 'deletes or moves a tag, which is not only this work\'s';
+  if (/^(fetch|pull)$/.test(cmd) && args.some((a) => /^\+?[^:/\\]*(\/[^:]*)?:(?!\/\/)./.test(a) && !/^[a-zA-Z]:[\\/]/.test(a))) return 'moves a branch, which is not only this work\'s';
+  if (/^(update-ref|symbolic-ref|gc|prune|reflog|filter-branch|filter-repo|replace)$/.test(cmd)) return 'changes the repository itself, which is not only this work\'s';
+  if (/^(init|clone)$/.test(cmd) && args.length && outside(args[args.length - 1], root, at) && (cmd === 'init' || args.length > 1)) return `git ${cmd} into a place outside the work folder`;
+  return undefined;
 }
 
 /**
@@ -185,6 +234,12 @@ export function unattendedCommandRisk(command: string, root: string, cwd = root)
     const verb = (w[0].split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat|ps1)$/i, '');
     // a script of the project (./format) is not the system's command of that name
     if (!/^\.{1,2}[\\/]/.test(w[0])) for (const [re, why] of NEVER) if (re.test([verb, ...w.slice(1)].join(' '))) return why;
+    if (/^git$/i.test(verb)) {
+      const other = part.words.find((x) => /^GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)=/.test(x) && outside(x.slice(x.indexOf('=') + 1), root, at));
+      const why = other ? 'changes a repository or files outside the work folder' : gitRisk(w.slice(1), root, at);
+      if (why) return why;
+      continue;
+    }
     // the places it names: no options ("-r", and "/s" of a Windows command)
     const args = w.slice(1).filter((a) => !/^-/.test(a) && !(WIN_VERB.test(verb) && /^\/[A-Za-z?]{1,4}(:\S*)?$/.test(a)));
     if (/^(cd|chdir|pushd|set-location|sl)$/i.test(verb)) {

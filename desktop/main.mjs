@@ -174,6 +174,8 @@ async function start() {
 
   ipcMain.handle('call', async (_e, method, params) => {
     try {
+      // the UI tests hold a request back here (a slow git) until they let it go
+      if (test) await globalThis.__kurultayHold?.(String(method));
       return { ok: true, value: await service.call(String(method), params && typeof params === 'object' ? params : {}) };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
