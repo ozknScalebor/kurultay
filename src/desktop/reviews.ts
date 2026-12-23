@@ -7,14 +7,15 @@ import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type Kurultay
 import { GitRepo, repoSlug } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
-import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
+import { anchor, changedRanges, excerpt, hunkExcerpt, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
 import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
-import { reviewLanguage, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
+import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
+import { judge, rulesBudget, textBefore } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -41,6 +42,8 @@ export interface Finding {
   severity: Severity;
   body: string;
   suggestion?: string;
+  /** a second look could not tell whether it is a problem: published as a question */
+  unsure?: true;
   /** the lines of the change around it */
   code: Array<{ line: number; kind: 'add' | 'context'; text: string }>;
   state: 'draft' | 'published' | 'failed';
@@ -85,6 +88,8 @@ export interface ReviewState {
   removed: number;
   findings: Finding[];
   summary?: string;
+  /** what was not looked at, and why */
+  gaps?: string[];
   summaryPublished?: boolean;
   error?: string;
 }
@@ -112,20 +117,21 @@ export interface ReviewsDeps {
   removeTree?: (dir: string) => Promise<void>;
 }
 
-const SEVERITY_WORDS: Record<string, Record<Severity, string>> = {
-  turkish: { blocker: 'Engelleyici', major: 'Önemli', minor: 'Küçük', nit: 'Öneri' },
-  english: { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' },
-};
-const WORDS: Record<string, { title: string; none: string; comments: (n: number) => string; commit: string; languages: string; skills: string; since: string; notOnLine: string }> = {
+/** the same in every language: established terms are not translated */
+const SEVERITY_WORDS: Record<Severity, string> = { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' };
+const WORDS: Record<string, { title: string; none: string; comments: (n: number) => string; commit: string; languages: string; skills: string; since: string; notOnLine: string; question: string; questions: (n: number) => string; gaps: string }> = {
   turkish: {
-    title: 'Kurultay incelemesi',
+    title: 'Kurultay review',
     none: 'Satır yorumu yok.',
     comments: (n) => `${n} satır yorumu`,
-    commit: 'İncelenen commit',
+    commit: 'Review edilen commit',
     languages: 'Diller',
     skills: 'Kurallar',
-    since: 'Önceki incelemeden sonra değişenlere bakıldı',
+    since: 'Önceki review\'dan sonra değişenlere bakıldı',
     notOnLine: 'satıra eklenemedi',
+    question: 'Soru',
+    questions: (n) => `${n} soru (emin olunamayanlar)`,
+    gaps: 'Review edilemeyenler',
   },
   english: {
     title: 'Kurultay review',
@@ -136,6 +142,9 @@ const WORDS: Record<string, { title: string; none: string; comments: (n: number)
     skills: 'Rules',
     since: 'Looked at what changed since the review before',
     notOnLine: 'could not be put on the line',
+    question: 'Question',
+    questions: (n) => `${n} question${n === 1 ? '' : 's'} (not certain)`,
+    gaps: 'Not reviewed',
   },
 };
 /** the mark at the end of every comment Kurultay writes: how its comments are told from people's */
@@ -163,53 +172,52 @@ export function reviewsDir(): string {
 }
 
 /** A finding as the comment that goes to the server: severity, text, the suggestion as the server's own block (one click applies it), the mark. */
-export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion'>, language: string, where?: string, kind: GitKind = 'gitlab'): string {
-  const sev = SEVERITY_WORDS[langKey(language)]![f.severity];
+export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion' | 'unsure'>, language: string, where?: string, kind: GitKind = 'gitlab'): string {
+  const sev = SEVERITY_WORDS[f.severity];
   const fence = f.suggestion?.includes('```') ? '~~~' : '```';
   // the server's own suggestion block (one click applies it): GitLab names the lines it replaces, Azure DevOps takes the commented line
   const block = kind === 'azure' ? 'suggestion' : 'suggestion:-0+0';
   const sug = f.suggestion ? (where ? `\n\n${fence}\n${f.suggestion}\n${fence}` : `\n\n${fence}${block}\n${f.suggestion}\n${fence}`) : '';
+  // not certain: asked, not claimed – and nothing to apply with one click
+  if (f.unsure) return `${where ? `\`${where}\` – ` : ''}**${WORDS[langKey(language)]!.question}:** ${f.body.trim()}\n\n<sub>${REVIEW_MARK}</sub>`;
   return `${where ? `\`${where}\` – ` : ''}**${sev}:** ${f.body.trim()}${sug}\n\n<sub>${REVIEW_MARK}</sub>`;
 }
 
 /** The note that closes a review on the merge request. */
-export function summaryBody(st: Pick<ReviewState, 'summary' | 'findings' | 'languages' | 'skills' | 'sha' | 'since' | 'model'>, language: string): string {
+export function summaryBody(st: Pick<ReviewState, 'summary' | 'findings' | 'languages' | 'skills' | 'sha' | 'since' | 'model' | 'gaps'>, language: string): string {
   const k = langKey(language);
   const w = WORDS[k]!;
-  const sev = SEVERITY_WORDS[k]!;
-  const placed = st.findings.filter((f) => f.state !== 'failed');
+  const sev = SEVERITY_WORDS;
+  const placed = st.findings.filter((f) => f.state !== 'failed' && !f.unsure);
+  const asked = st.findings.filter((f) => f.state !== 'failed' && f.unsure).length;
   const counts = (['blocker', 'major', 'minor', 'nit'] as Severity[]).map((s) => [s, placed.filter((f) => f.severity === s).length] as const).filter(([, n]) => n);
   // the closing word when there is one (none: no paragraph – "No line comments." was said above one comment)
   const said = (st.summary ?? '').trim();
   const lines = [`## ${w.title}`, '', ...(said ? [said, ''] : [])];
   lines.push(placed.length ? `**${w.comments(placed.length)}:** ${counts.map(([s, n]) => `${n} ${sev[s].toLowerCase()}`).join(', ')}` : `**${w.none}**`);
+  if (asked) lines.push(`**${w.questions(asked)}**`);
   if (st.languages.length) lines.push(`${w.languages}: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version}` : ''}`).join(', ')}`);
   if (st.skills.length) lines.push(`${w.skills}: ${st.skills.map((s) => s.name).join(', ')}`);
+  if (st.gaps?.length) lines.push('', `${w.gaps}:`, ...st.gaps.slice(0, 30).map((g) => `- ${g}`), ...(st.gaps.length > 30 ? [`- … (+${st.gaps.length - 30})`] : []), '');
   lines.push(`${w.commit}: ${st.sha.slice(0, 10)}${st.since ? ` (${w.since}: ${st.since.slice(0, 10)})` : ''}`);
   lines.push('', `<sub>${REVIEW_MARK}${st.model ? ` · ${st.model.split('@')[0]}` : ''}</sub>`);
   return lines.join('\n');
 }
 
-const REVIEW_ROLE = (language: string) => `You review a merge request; you do not change it. You cannot change files, and you do not build or run the project here: you read.
+const REVIEW_ROLE = (language: ReviewLanguage) => `You review a merge request; you do not change it. You cannot change files, and you do not build or run the project here: you read.
 
 How to work:
-1. Read the whole change below. When it was cut, the rest is in the file named there.
-2. For every changed function, type or configuration: open the file around it, then what calls it and what it calls, until you know whether the change is right. A diff alone hides most real problems – the caller that passes something the new code does not expect, the second place that needed the same change.
+1. Read the whole change below.
+2. Read the changed methods whole, not only their changed lines. They are given with the change, with the outline of their class and the places that use them; what else you need to know, open – only the lines that answer your question. A diff alone hides most real problems – the caller that passes something the new code does not expect, the second place that needed the same change.
 3. Give each real problem as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the new file).
 
 Rules:
 - Comment only on what this merge request changes, and only on what you have checked in the code. If you are not sure, read on until you are – or leave it out. A wrong comment costs the author more than a missed nit.
+- Removed lines count too: a check, a call or a case that is gone and was needed.
 - No comments on formatting or on taste, none that only describe the code, no praise.
 - Do not repeat what was already said on the merge request (listed below, when there is any).
 - A change with nothing wrong gets no line comments; say so in the closing word.
-- Write every comment and the closing word in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
-
-/** The lowest context window among the models that may do the work, as a budget of characters for the change. */
-function diffBudget(app: App): number {
-  const ctx = app.router.list().filter((h) => h.caps.reachable).map((h) => h.caps.contextWindow || 0).filter((n) => n > 0);
-  const min = ctx.length ? Math.min(...ctx) : 32_000;
-  return Math.max(8000, Math.min(240_000, Math.floor(min * 0.35 * 3.2)));
-}
+- ${writeIn(language)}`;
 
 /** A merge request's id as the app gives it – `${project}!${iid}`: GitLab's project number, or an Azure DevOps repository's id (a GUID) – or an error. */
 export function parseReviewId(id: string): { projectId: number | string; iid: number } {
@@ -659,46 +667,29 @@ export class Reviews {
     st.skills = choice.skills.map((s) => ({ name: s.name, builtin: s.builtin, source: s.source }));
     st.skippedSkills = choice.skipped;
 
-    // the whole change with line numbers, in a file of the work tree too: a long one is cut in the task
-    const budget = diffBudget(app);
-    const rendered = focus.map((f) => numbered(f));
-    const whole = rendered.join('\n\n');
-    mkdirSync(join(dir, '.kurultay', 'review'), { recursive: true });
-    writeFileSync(join(dir, '.kurultay', 'review', 'change.diff'), whole);
-    let shown = '';
-    let cut = 0;
-    for (const r of rendered) {
-      if (shown.length + r.length > budget) {
-        cut++;
-        continue;
-      }
-      shown += `${shown ? '\n\n' : ''}${r}`;
-    }
     const said = discussions
       .filter((d) => d.notes.length)
       .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}`)
       .slice(0, 60);
     const overview = this.overview(project.path || mr.project);
-    const task = [
+    const intro = [
       `Review this merge request.`,
       `Title: ${mr.title}`,
       `Author: ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch} · ${mr.project}`,
       mr.description.trim() ? `Description:\n${mr.description.trim().slice(0, 4000)}` : 'Description: (none)',
       st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ' (standard not found in the build files – do not assume a new one)'}`).join('; ')}` : '',
       since ? `This merge request was reviewed before, at commit ${before!.sha.slice(0, 10)}. Review what changed since then: ${focus.length} of its ${files.length} files, shown below.` : '',
-      `Changed files (${focus.length}, +${focus.reduce((n, f) => n + f.added, 0)} −${focus.reduce((n, f) => n + f.removed, 0)}):\n${focus.map((f) => `- ${f.path} (+${f.added} −${f.removed}${f.status === 'modified' ? '' : `, ${f.status}${f.status === 'renamed' ? ` from ${f.oldPath}` : ''}`})`).join('\n')}`,
       said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}` : '',
       overview ? `Project overview (from an analysis of this repository):\n${overview}` : '',
-      `The change – every line has the new file's line number in front ("+" new, "-" removed, " " unchanged):\n\n${shown}`,
-      cut ? `(${cut} file(s) did not fit here: the whole change is in .kurultay/review/change.diff – read it in parts.)` : '',
     ]
       .filter(Boolean)
       .join('\n\n');
-    const role = [REVIEW_ROLE(this.language()), skillsSection(choice.skills, Math.max(6000, Math.floor(budget * 0.4)))].filter(Boolean).join('\n\n');
+    const role = [REVIEW_ROLE(this.language()), skillsSection(choice.skills, rulesBudget(app))].filter(Boolean).join('\n\n');
 
     const byPath = new Map(files.map((f) => [f.path, f]));
     const earlier = (before?.findings ?? []).filter((f) => f.state === 'published');
-    const onComment = (rc: ReviewComment): { ok: boolean; message: string } => {
+    let ids = 0;
+    const onComment = (rc: ReviewComment): { ok: boolean; message: string; id?: string } => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
       if (!f) return { ok: false, message: `${rc.path} is not a file of this merge request. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
@@ -707,8 +698,9 @@ export class Reviews {
       const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       if (st.findings.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'You already gave this comment on this line.' };
       if (earlier.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
+      const fid = `f${++ids}`;
       st.findings.push({
-        id: `f${st.findings.length + 1}`,
+        id: fid,
         path: f.path,
         oldPath: f.oldPath,
         line: at.line,
@@ -721,19 +713,26 @@ export class Reviews {
         state: 'draft',
       });
       this.save(st);
-      return { ok: true, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
+      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
     };
 
     show('reviewing');
     const r = await this.deps.review({
       root: dir,
       role,
-      task,
+      intro,
+      files: focus,
+      before: textBefore(dir, base),
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
       language: this.language(),
       onComment,
+      onVerdict: (fid, v) => {
+        judge(st, fid, v);
+        this.save(st);
+      },
+      onPhase: show,
       signal,
       onEvent: track,
       onStep: (text) => {
@@ -746,6 +745,7 @@ export class Reviews {
     st.model = r.model;
     if (r.agent) st.agent = r.agent;
     st.summary = r.summary;
+    if (r.gaps?.length) st.gaps = r.gaps;
     if (r.status === 'done') st.status = 'draft';
     else if (st.findings.length) {
       // it did not come to its end, but what it found is real

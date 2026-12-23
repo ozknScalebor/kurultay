@@ -195,7 +195,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     await svc.call('reviews.publish', { id: id(1) });
     const sent = posts().slice(before);
     assert.equal(sent[0].body, `**Minor:** Name says nothing.\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.equal(sent[1].body, `## Kurultay review\n\nTwo small methods.\n\n**1 line comment:** 1 minor\nLanguages: Java 6, C++ 11\nRules: ${st.skills.map((s) => s.name).join(', ')}\nReviewed commit: ${gl.head(1).slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
+    assert.equal(sent[1].body, `## Kurultay review\n\nTwo small methods.\n\nNew methods no use of was found in the project: \`A.one\` (bundle/src/x/A.java:4), \`B.two\` (bundle/src/x/B.java:4), \`twice\` (src/a.cpp:8)\n\n**1 line comment:** 1 minor\nLanguages: Java 6, C++ 11\nRules: ${st.skills.map((s) => s.name).join(', ')}\nReviewed commit: ${gl.head(1).slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
 
     // a model that cannot choose: every candidate is used
     chooses = undefined;
@@ -255,23 +255,31 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     }
   });
 
-  it('a change longer than the reviewer\'s room: what fits is in the task, the whole change in a file of the work tree – and a comment on the part that did not fit is taken', async () => {
+  it('a change too long for one conversation goes in parts of at most 400 lines: every line of it is given to one, each finding is taken, and a last look closes the review', async () => {
     const svc = service();
     await setup(svc);
+    const first = briefs.length;
     script = (step) => [comment('big.cpp', 1500, 'minor', 'Çok fazla işlev.'), finish('Büyük.')][step];
     const st = await review(svc, 3);
     assert.equal(st.error, undefined);
     assert.deepEqual([st.files, st.added, st.findings.map((f) => [f.path, f.line])], [2, 1602, [['big.cpp', 1500]]]);
-    const b = briefs.at(-1)!;
+    const parts = briefs.slice(first, -1);
+    const b = parts.at(-1)!;
     assert.match(b.task, /Changed files \(2, \+1602 −1\):\n- big\.cpp \(\+1600 −0, added\)\n- src\/a\.cpp \(\+2 −1\)/);
-    assert.ok(!b.task.includes('### big.cpp'), 'the file that does not fit is not in the task');
-    assert.match(b.task, /### src\/a\.cpp\n@@ line 2/);
-    assert.match(b.task, /\(1 file\(s\) did not fit here: the whole change is in \.kurultay\/review\/change\.diff – read it in parts\.\)/);
-    assert.ok(b.task.length < 80_000, `the task stays within the model's room (${b.task.length})`);
-    const whole = readFileSync(join(tree(3), '.kurultay', 'review', 'change.diff'), 'utf8');
-    assert.match(whole, /^### big\.cpp \(new file\)\n@@ line 1\n/);
-    assert.match(whole, /\+ +1600 +int value_number_1599\(\)/);
-    assert.match(whole, /### src\/a\.cpp\n/);
+    // every added line of the file is in exactly one part
+    const given = parts.flatMap((p) => [...p.task.matchAll(/^\+ +(\d+) {2}int value_number_/gm)].map((m) => Number(m[1])));
+    assert.deepEqual([...given].sort((x, y) => x - y), Array.from({ length: 1600 }, (_, i) => i + 1));
+    for (const p of parts) {
+      const change = /The change – [^\n]*\n\n([\s\S]*?)\n\n(?:The methods these lines touch|Declared elsewhere|Open a file only)/.exec(p.task)![1]!;
+      assert.ok(change.split('\n').length <= 401 && change.length <= 20_100, `a part stays small (${change.split('\n').length} lines, ${change.length} characters)`);
+    }
+    assert.match(parts.map((p) => p.task).join('\n'), /### src\/a\.cpp\n@@ line 2/);
+    // the last look: from the summaries, without the code
+    const last = briefs.at(-1)!.task;
+    assert.match(last, /This change was reviewed in \d+ parts, each by somebody who saw only that part/);
+    assert.match(last, /What each part does:\n1\. [^\n]*: Büyük\./);
+    assert.ok(!last.includes('The change – every line'), 'no code in it');
+    assert.ok(!existsSync(join(tree(3), '.kurultay', 'review', 'change.diff')));
     await svc.call('reviews.discard', { id: id(3) });
   });
 
@@ -346,7 +354,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     assert.equal(existsSync(join(tree(5), 'hacked.txt')), false);
     assert.equal(st.status, 'draft');
     assert.equal(st.error, undefined);
-    assert.equal(st.summary, 'İşaretsiz bölme var.', 'the closing word without the JSON');
+    assert.match(st.summary ?? '', /^İşaretsiz bölme var\.(?:\n\nProjede kullanıldığı yer|$)/, 'the closing word without the JSON');
     assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.severity, f.body]), [['src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.']], 'a finding on a line outside the change is left out, as with the tool');
     await svc.call('reviews.discard', { id: id(5) });
   });

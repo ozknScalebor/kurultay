@@ -1,0 +1,672 @@
+/**
+ * How a review goes, the same for every agent and every language. Kurultay finds what the change touches and who uses
+ * it (change-map.ts) and hands it over in conversations a model can follow (parts.ts); the agent only reads and answers:
+ *
+ *   1  the change: files a person did not write are named, not reviewed
+ *   2  the methods it touches and the places that use them, one step far
+ *      all of it in 400 lines: one conversation looks at everything, then 7
+ *   3  else in parts of at most 400 lines
+ *   4  each part in a conversation of its own: its lines, its methods whole, their classes' outline
+ *   5  the places that use a changed method: each is answered for (a method changed only inside: when 4 says callers feel it)
+ *   6  a look over the whole, from the summaries: what no part could see alone
+ *   7  every finding is checked again by somebody who tries to refute it: right, wrong (with the line that shows it), or unsure
+ *   8  the findings, the unsure ones as questions, and what was not looked at
+ */
+import type { ReviewComment } from '../review/comment.js';
+import type { FileDiff } from '../review/diff.js';
+import { generated, mapChange, type Card, type ChangeMap, type Use } from '../review/change-map.js';
+import { skeleton } from '../review/outline.js';
+import { cardLine, classText, fits, halves, lineCount, methodText, nameOf, PART_CHARS, PART_LINES, partsOf, piecesOf, piecesText, placesList, windows, type Part } from '../review/parts.js';
+import { errorMessage } from '../util/async.js';
+import { tryExtractJson } from '../util/text.js';
+import { findingsInText, NO_FINDINGS, reviewNudge, toComment, writeIn, type ReviewLanguage } from './review-agent.js';
+import { laterNotes, notesSection, type ReviewNote } from './review-notes.js';
+
+/** one conversation with the agent */
+export interface Talk {
+  /** its last words (what it wrote after its last step), and how the turn ended */
+  say(text: string): Promise<{ text: string; stop: string }>;
+}
+
+export interface FlowHost {
+  /** a new conversation with the agent: it knows nothing of the others */
+  open(): Promise<Talk>;
+  /** the person's notes on this review so far */
+  notes(): ReviewNote[];
+  /** where the review_comment tool of every conversation hands its findings */
+  onComment(take: (rc: ReviewComment) => { ok: boolean; message: string }): void;
+  /** the agent's name, for what is said when it fails */
+  title(): string;
+}
+
+/** what a second look says of a finding */
+export type Verdict = { kind: 'right' } | { kind: 'wrong' } | { kind: 'unsure'; question?: string };
+
+export interface FlowInput {
+  root: string;
+  role: string;
+  /** what the change is: title, description, languages, what was said before */
+  intro: string;
+  files: FileDiff[];
+  before(path: string): Promise<string | undefined>;
+  language: ReviewLanguage;
+  signal: AbortSignal;
+  onComment(rc: ReviewComment): { ok: boolean; message: string; id?: string };
+  onVerdict(id: string, v: Verdict): void;
+  onPhase?(text: string): void;
+  onStep?(text: string): void;
+}
+
+export interface FlowResult {
+  status: 'done' | 'failed' | 'stopped';
+  summary: string;
+  error?: string;
+  /** what was not looked at, and why */
+  gaps: string[];
+}
+
+/** conversations at the same time */
+const AT_ONCE = 2;
+/** findings one conversation checks */
+const CHECK_AT_ONCE = 8;
+/** conversations that fail one after the other before the review gives up */
+const GIVE_UP = 3;
+
+const TOO_LONG = /context[ _]length|maximum context|context window|too many tokens|prompt is too long|exceeds? the (?:model'?s )?(?:maximum|max|available)|reduce the length/i;
+
+const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; sum: (n: number) => string }> = {
+  Turkish: {
+    breaks: 'Bu değişiklik kullanıldığı yerleri bozuyor:',
+    maybe: 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:',
+    unused: 'Projede kullanıldığı yer bulunamayan yeni metotlar',
+    unplaced: 'Satıra konamayan bulgular',
+    generated: 'generated dosya, review edilmedi',
+    places: (n, names) => `Aynı adlı ${n} yere tek tek bakılmadı (başka bir sınıfa ait görünüyorlar): ${names}`,
+    noSearch: 'Projede arama yapılamadı, kullanım yerlerine bakılmadı',
+    notReviewed: 'review edilemedi',
+    notAnswered: 'kullanım yeri için cevap alınamadı',
+    onlyGenerated: 'Değişiklikte yalnız generated dosyalar var, review edilecek kod yok.',
+    sum: (n) => `Değişiklik ${n} parçada review edildi.`,
+  },
+  English: {
+    breaks: 'This change breaks places that use it:',
+    maybe: 'It is not clear whether this change breaks these places that use it:',
+    unused: 'New methods no use of was found in the project',
+    unplaced: 'Findings with no line of the change to stand on',
+    generated: 'generated file, not reviewed',
+    places: (n, names) => `${n} places with the same name were not looked at one by one (they seem to belong to another class): ${names}`,
+    noSearch: 'The project could not be searched, so the places that use the change were not looked at',
+    notReviewed: 'could not be reviewed',
+    notAnswered: 'no answer for this place that uses it',
+    onlyGenerated: 'The change has only generated files, there is no code to review.',
+    sum: (n) => `The change was reviewed in ${n} parts.`,
+  },
+};
+
+const GIVE = `How to give the findings:
+- Record each finding with the review_comment tool of the "kurultay" MCP server (its name may read kurultay_review_comment or similar): path, line, severity (blocker, major, minor, nit), comment, and a suggestion only when the fix is short and certain.
+- If you have no such tool, end your last message with the findings as a JSON array in a \`\`\`json block: [{"path": "...", "line": 12, "severity": "major", "comment": "...", "suggestion": "..."}] – an empty array when there are none.
+- You only read here: do not try to change files or run commands – they are refused.`;
+const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Do not repeat the findings there: they are checked once more and listed beside it.';
+const CLOSE_PART = '- Your last message, apart from the JSON, says in one or two sentences what these lines do and what you could not check. Do not repeat the findings.';
+const READ_LITTLE = 'Open a file only to answer a question you have about this code, and read only the lines that answer it.';
+
+interface Candidate {
+  /** F1, F2 … */
+  id: string;
+  /** the finding's id where it is shown */
+  ref: string;
+  rc: ReviewComment;
+  /** places it speaks of, for the second look */
+  places: Use[];
+  checked?: boolean;
+}
+
+/** a place to answer for: a use of a changed method */
+interface Place extends Use {
+  id: string;
+  card: Card;
+}
+
+class Stopped extends Error {}
+
+/** the JSON of an answer (its last block, or the whole of it), and what else it says */
+export function answerIn(text: string): { value?: unknown; rest: string } {
+  const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)];
+  for (const b of blocks.reverse()) {
+    const value = tryExtractJson(b[1]!);
+    if (value !== undefined && typeof value === 'object') return { value, rest: (text.slice(0, b.index) + text.slice(b.index + b[0].length)).trim() };
+  }
+  const value = tryExtractJson(text);
+  return value !== undefined && typeof value === 'object' ? { value, rest: '' } : { rest: text.trim() };
+}
+
+/** the items of an answer: the list under `key`, or the answer itself when it is one */
+const itemsOf = (value: unknown, key: string): Array<Record<string, unknown>> => {
+  const v = Array.isArray(value) ? value : (value as Record<string, unknown> | undefined)?.[key];
+  return Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [];
+};
+const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+
+export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<FlowResult> {
+  const { signal, language } = input;
+  const w = WORDS[language];
+  const gaps: string[] = [];
+  const phase = (t: string) => input.onPhase?.(t);
+  const stopped = () => {
+    if (signal.aborted) throw new Stopped();
+  };
+  const inLanguage = writeIn(language, 'your answers');
+
+  // ---- what the reviewer finds
+  const found: Candidate[] = [];
+  const unplaced: string[] = [];
+  const take = (rc: ReviewComment, places: Use[] = []): { ok: boolean; message: string } => {
+    const r = input.onComment(rc);
+    if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
+    return { ok: r.ok, message: r.message };
+  };
+  host.onComment((rc) => take(rc));
+  const takeText = (text: string) => {
+    const got = findingsInText(text);
+    for (const f of got.findings) {
+      const c = toComment(f);
+      if (typeof c !== 'string') take(c);
+    }
+    return got;
+  };
+
+  // ---- conversations: a turn that did not end by itself is an error
+  let failed = 0;
+  let lastError = '';
+  const ask = async (t: Talk, text: string): Promise<string> => {
+    const r = await t.say(text);
+    if (signal.aborted || r.stop === 'cancelled') throw new Stopped();
+    if (r.stop !== 'end_turn') throw new Error(`${host.title()} stopped: ${r.stop}`);
+    return r.text;
+  };
+  /** a conversation; what it says when it failed. Three that fail in a row: the model or the agent is gone, no more are opened */
+  const talk = async <T>(fn: (t: Talk) => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> => {
+    stopped();
+    if (failed >= GIVE_UP) return { ok: false, error: lastError };
+    try {
+      const value = await fn(await host.open());
+      failed = 0;
+      return { ok: true, value };
+    } catch (e) {
+      if (e instanceof Stopped || signal.aborted) throw new Stopped();
+      const error = errorMessage(e);
+      if (!TOO_LONG.test(error)) failed++;
+      lastError = error;
+      return { ok: false, error };
+    }
+  };
+  const each = async <T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> => {
+    let next = 0;
+    // (every one is waited for, also when one was stopped: nothing talks on after the review ended)
+    const ends = await Promise.allSettled(Array.from({ length: Math.min(AT_ONCE, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++]!);
+    }));
+    for (const e of ends) if (e.status === 'rejected') throw e.reason;
+  };
+  /** answers with an id each: those that did not come are asked for once more */
+  const answers = async (t: Talk, text: string, key: string, ids: string[], others?: (a: Record<string, unknown>) => void): Promise<Map<string, Record<string, unknown>>> => {
+    const got = new Map<string, Record<string, unknown>>();
+    const read = (said: string) => {
+      for (const a of itemsOf(answerIn(said).value, key)) {
+        if (!str(a.id)) others?.(a);
+        else if (ids.includes(str(a.id)) && !got.has(str(a.id))) got.set(str(a.id), a);
+      }
+    };
+    read(await ask(t, text));
+    const left = ids.filter((i) => !got.has(i));
+    if (left.length) read(await ask(t, `[Kurultay] No answer came for: ${left.join(', ')}. Answer for each of them now, as the same JSON in a \`\`\`json block.`));
+    return got;
+  };
+
+  // ---- 1, 2: the change, its methods and who uses them
+  try {
+    phase('finding the methods the change touches');
+    const files: FileDiff[] = [];
+    for (const f of input.files) {
+      const start = [...f.lines.values()].filter((l) => l.line <= 12).map((l) => l.text).join('\n');
+      const why = f.binary ? undefined : generated(f.path, start);
+      if (why) gaps.push(`${f.path}: ${w.generated}`);
+      else files.push(f);
+    }
+    if (!files.length) return { status: 'done', summary: w.onlyGenerated, gaps };
+    const map = await mapChange({ root: input.root, files, before: input.before, signal });
+    stopped();
+    if (map.error) gaps.push(`${w.noSearch} (${map.error})`);
+    const byPath = new Map(files.map((f) => [f.path, f]));
+
+    const skeletonOf = (path: string, owner: string): string | undefined => {
+      const o = map.outlines.get(path);
+      const t = o?.types.filter((x) => x.name === owner).sort((a, b) => b.end - b.start - (a.end - a.start))[0];
+      if (!o || !t) return undefined;
+      const f = byPath.get(path);
+      // all of it is in the diff already (a new class)
+      let shown = !!f;
+      for (let l = t.start; l <= t.end && shown; l++) shown = f!.lines.has(l);
+      return shown ? undefined : skeleton(o, t);
+    };
+    /**
+     * What goes with some lines of the change: their methods whole, their classes' outline, the heads of what they call –
+     * as much of it again as a part may be; the reviewer reads the rest in the files.
+     */
+    const around = async (cards: Card[], pieces: Part['pieces']): Promise<string> => {
+      const out: string[] = [];
+      if (cards.length) out.push(`The methods these lines touch:\n${cards.map(cardLine).join('\n')}`);
+      let used = out.join('\n');
+      const room = (t: string): boolean => {
+        if (!fits(`${used}\n${t}`)) return false;
+        used += `\n${t}`;
+        return true;
+      };
+      const methods: string[] = [];
+      const left: string[] = [];
+      for (const c of cards) {
+        const all = await methodText(map, c, byPath.get(c.path)!);
+        if (!all) continue;
+        if (room(all)) methods.push(all);
+        else {
+          const some = await methodText(map, c, byPath.get(c.path)!, false);
+          if (some && room(some)) methods.push(some);
+          else left.push(`${c.id} (${c.path}:${c.start}-${c.end})`);
+        }
+      }
+      if (left.length) methods.push(`Not shown here, there was no room – read them in the files: ${left.slice(0, 40).join(', ')}${left.length > 40 ? ` and ${left.length - 40} more` : ''}`);
+      if (methods.length) out.push(`These methods as they are now, whole:\n\n${methods.join('\n\n')}`);
+      const classes = [...new Set(cards.map((c) => classText(map, c, skeletonOf)).filter(Boolean))].filter(room);
+      if (classes.length) out.push(`Their classes, without the bodies of the methods:\n\n${classes.join('\n\n')}`);
+      const added = pieces.flatMap((p) => p.rows.filter((r) => r.startsWith('+'))).join('\n');
+      const calls = [...map.callees].filter(([n]) => new RegExp(`(?<![\\w$])${n.replace(/\$/g, '\\$')}\\s*\\(`).test(added)).flatMap(([, l]) => l).slice(0, 60).filter(room);
+      if (calls.length) out.push(`Declared elsewhere in the project and called by these lines:\n${calls.map((l) => `- ${l}`).join('\n')}`);
+      return out.join('\n\n');
+    };
+    let ids = 0;
+    const place = (card: Card, u: Use): Place => ({ ...u, id: `U${++ids}`, card });
+    const lookedAt = (c: Card) => c.kind !== 'body';
+    /** the places of one method with their code; a place is named by its id in front of its line */
+    const placesText = async (places: Place[]): Promise<string> => {
+      const by = new Map<string, Place[]>();
+      for (const p of places) by.set(p.path, [...(by.get(p.path) ?? []), p]);
+      const out: string[] = [];
+      for (const [path, list] of by) {
+        const lines = (await map.read(path)) ?? [];
+        out.push(`${path} – ${list.map((p) => `${p.id}: line ${p.line}${p.declares ? ' (declares it)' : ''}`).join(', ')}`, windows(lines, list, 5));
+      }
+      return out.join('\n');
+    };
+    const maybeText = (c: Card): string => {
+      if (!c.maybe.length) return '';
+      return `  The same name in places that seem to belong to something else (open one only if you suspect it is this one):\n${placesList(c.maybe).text}`;
+    };
+
+    // ---- the conversations that review lines of the change (a note written later goes to each of them)
+    interface Reviewer { t: Talk; given: Set<string>; word: string }
+    const reviewers: Reviewer[] = [];
+    /** whose last words close the review */
+    let closer: Reviewer | undefined;
+    /** a review's first message, and what comes after it when nothing was said */
+    const review = async (t: Talk, text: string): Promise<{ me: Reviewer; said: string }> => {
+      const notes = host.notes();
+      const me: Reviewer = { t, given: new Set(notes.map((n) => n.id)), word: '' };
+      const before = found.length;
+      let said = await ask(t, [input.role, text, notesSection(notes)].filter(Boolean).join('\n\n'));
+      let got = takeText(said);
+      if (!got.rest && !got.listed && found.length === before && answerIn(said).value === undefined) {
+        input.onStep?.('asked again for the review – the agent ended without one');
+        said = await ask(t, reviewNudge(language));
+        got = takeText(said);
+        if (!got.rest && !got.listed && found.length === before) throw new Error(`${host.title()} ended without a word and without a finding`);
+      }
+      me.word = got.listed ? got.rest : answerIn(said).value !== undefined ? answerIn(said).rest : got.rest;
+      reviewers.push(me);
+      return { me, said };
+    };
+    /** notes written while the review ran: the conversations that did not have them review again with them */
+    const catchUp = async (): Promise<boolean> => {
+      let any = false;
+      for (;;) {
+        const now = host.notes();
+        const due = reviewers.filter((r) => now.some((n) => !r.given.has(n.id)));
+        if (!due.length || signal.aborted) return any;
+        any = true;
+        const fresh = new Set(due.flatMap((r) => now.filter((n) => !r.given.has(n.id)).map((n) => n.id)));
+        input.onStep?.(`the ${fresh.size === 1 ? 'note' : `${fresh.size} notes`} you added – reviewing with ${fresh.size === 1 ? 'it' : 'them'}`);
+        await each(due, async (r) => {
+          const late = now.filter((n) => !r.given.has(n.id));
+          for (const n of late) r.given.add(n.id);
+          const got = takeText(await ask(r.t, laterNotes(late)));
+          if (got.rest) r.word = got.rest;
+        });
+      }
+    };
+
+    // ---- small enough for one conversation?
+    const allPieces = files.flatMap((f) => (f.binary ? [] : piecesOf(f)));
+    const uses = new Map<Card, Place[]>(map.cards.filter(lookedAt).map((c) => [c, c.uses.map((u) => place(c, u))]));
+    const usedText = async (cards: Card[]): Promise<string> => {
+      const out: string[] = [];
+      for (const c of cards) {
+        const mine = uses.get(c) ?? [];
+        if (mine.length) out.push(`${c.id} ${nameOf(c)}:\n${await placesText(mine)}`);
+        const more = maybeText(c);
+        if (more) out.push(`${mine.length ? '' : `${c.id} ${nameOf(c)}:\n`}${more}`);
+      }
+      return out.join('\n\n');
+    };
+    const change = piecesText(allPieces);
+    let whole: string | undefined;
+    if (fits(change)) {
+      const text = [change, await around(map.cards, allPieces)];
+      // (the places are read only when there is room for them at all: each is at least a line)
+      if (fits(text.join('\n')) && [...uses.values()].reduce((n, l) => n + l.length, 0) < PART_LINES) {
+        const used = await usedText(map.cards.filter(lookedAt));
+        const inside = map.cards.filter((c) => c.kind === 'body' && c.uses.length).map((c) => `  ${c.id} ${nameOf(c)}\n${placesList(c.uses).text}`);
+        const all = [
+          ...text,
+          used ? `Where the project uses them – look at each place: does it still hold with this change?\n\n${used}` : '',
+          inside.length ? `Methods changed only inside are used here. Open these places only when what the method gives back, throws, or does for its callers changed:\n${inside.join('\n')}` : '',
+        ].filter(Boolean).join('\n\n');
+        if (fits(all)) whole = all;
+      }
+    }
+    const sum = (k: 'added' | 'removed') => input.files.reduce((n, f) => n + f[k], 0);
+    const list100 = input.files.slice(0, 100).map((f) => `- ${f.path} (+${f.added} −${f.removed}${f.status === 'modified' ? '' : `, ${f.status}${f.status === 'renamed' ? ` from ${f.oldPath}` : ''}`})${f.binary ? ' – a binary file' : ''}`);
+    const fileList = `Changed files (${input.files.length}, +${sum('added')} −${sum('removed')}):\n${list100.join('\n')}${input.files.length > 100 ? `\n- and ${input.files.length - 100} more` : ''}`;
+    const changeHead = 'The change – every line has the new file\'s line number in front ("+" new, "-" removed, " " unchanged):';
+    let parts: Part[] = [];
+    const partWords: string[] = [];
+    let error: string | undefined;
+
+    if (whole !== undefined) {
+      phase('reviewing');
+      const r = await talk((t) => review(t, [input.intro, fileList, whole ? `${changeHead}\n\n${whole}` : '', READ_LITTLE, `${GIVE}\n${CLOSE}`].filter(Boolean).join('\n\n')));
+      if (r.ok) closer = r.value.me;
+      else error = r.error;
+      // the change is short, the model's room shorter still: in parts then
+      if (!r.ok && TOO_LONG.test(r.error)) {
+        whole = undefined;
+        error = undefined;
+      }
+    }
+    if (whole === undefined) {
+      // ---- 3, 4: in parts
+      parts = partsOf(files.filter((f) => !f.binary), map.cards);
+      const affected = new Set<Card>();
+      let done = 0;
+      let total = parts.length;
+      const reviewed: Array<Part & { me: Reviewer }> = [];
+      const progress = () => phase(total > 1 ? `reviewing the change – ${done} of ${total} parts done` : 'reviewing');
+      const work = [...parts];
+      const one = async (part: Part): Promise<void> => {
+        const inside = part.cards.filter((c) => c.kind === 'body' && c.uses.length + c.maybe.length > 0);
+        const r = await talk(async (t) => {
+          const { me, said } = await review(t, [
+            input.intro,
+            total > 1 ? `The change is reviewed in ${total} parts; this is one of them. Comment on this part only – the places elsewhere that use its methods are looked at after this.` : '',
+            fileList,
+            `${changeHead}\n\n${piecesText(part.pieces)}`,
+            await around(part.cards, part.pieces),
+            READ_LITTLE,
+            `${GIVE}\n${total > 1 ? CLOSE_PART : CLOSE}`,
+            inside.length ? `Say one more thing at the end of your last message, in a \`\`\`json block: for each method that changed only inside (${inside.map((c) => `${c.id} ${nameOf(c)}`).join(', ')}), whether its callers feel the change – another return value, null, an exception, another order, a check that is gone: {"callers": [{"id": "${inside[0]!.id}", "affected": true, "why": "..."}]} (findings you give as JSON go in the same object, under "findings").` : '',
+          ].filter(Boolean).join('\n\n'));
+          if (inside.length) {
+            const said1 = itemsOf(answerIn(said).value, 'callers');
+            const need = inside.map((c) => c.id).filter((i) => !said1.some((a) => str(a.id) === i));
+            const got = need.length ? await answers(t, `[Kurultay] Do the callers of these methods feel the change: ${need.join(', ')}? Answer with a \`\`\`json block: {"callers": [{"id": "${need[0]!}", "affected": false, "why": "..."}]}`, 'callers', need) : new Map<string, Record<string, unknown>>();
+            for (const c of inside) {
+              const a = said1.find((x) => str(x.id) === c.id) ?? got.get(c.id);
+              // no answer: its callers are looked at
+              if (!a || (a.affected !== false && str(a.affected) !== 'false')) affected.add(c);
+            }
+          }
+          return me;
+        });
+        if (r.ok) {
+          reviewed.push({ ...part, me: r.value });
+          done++;
+        } else if (TOO_LONG.test(r.error) && halves(part)) {
+          input.onStep?.('a part was too long for the model – going on with it in two');
+          total++;
+          work.push(...halves(part)!);
+        } else {
+          total = Math.max(total, 1);
+          error ??= r.error;
+          // its methods' callers are looked at all the same: nobody said they are not affected
+          for (const c of inside) affected.add(c);
+          for (const [path, list] of grouped(part.pieces)) gaps.push(`${path}${list[0]!.from ? `:${list[0]!.from}-${list.at(-1)!.to}` : ''}: ${w.notReviewed} (${r.error.slice(0, 160)})`);
+        }
+        progress();
+      };
+      progress();
+      while (work.length) await each(work.splice(0), one);
+      if (reviewed.length) error = undefined;
+      await catchUp();
+
+      // ---- 5: the places that use what changed
+      for (const c of affected) uses.set(c, c.uses.map((u) => place(c, u)));
+      if (reviewed.length) await lookAtUses([...uses].filter(([c, l]) => l.length || (c.kind !== 'field' && c.kind !== 'new' && c.maybe.length)));
+
+      // ---- 6: the whole
+      if (reviewed.length === 1 && parts.length === 1) closer = reviewed[0]!.me;
+      else if (reviewed.length) {
+        phase('looking over the whole change');
+        const kinds: Card['kind'][] = ['removed', 'signature', 'field', 'new', 'body'];
+        const lines = [...map.cards].sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind)).map((c) => `${cardLine(c)}${c.kind === 'body' ? '' : c.uses.length ? ` – used in ${[...new Set(c.uses.map((u) => u.path))].slice(0, 6).join(', ')}${new Set(c.uses.map((u) => u.path)).size > 6 ? ' …' : ''}` : ' – no use found'}`);
+        let list = '';
+        let cutAt = 0;
+        for (const l of lines) {
+          if (lineCount(list) + lineCount(l) > PART_LINES - 100 || list.length + l.length > PART_CHARS * 0.7) break;
+          list += `${list ? '\n' : ''}${l}`;
+          cutAt++;
+        }
+        const r = await talk((t) => review(t, [
+          input.intro,
+          `This change was reviewed in ${reviewed.length} parts, each by somebody who saw only that part. Look for what none of them could see alone: a check that was removed and is missing now, a new field or setting nobody fills or nobody reads, two parts that expect different things of each other, a place that needed the same change and did not get it. ${READ_LITTLE}`,
+          `What each part does:\n${reviewed.map((p, i) => `${i + 1}. ${[...new Set(p.pieces.map((x) => x.file.path))].slice(0, 8).join(', ')}: ${p.me.word.replace(/\s+/g, ' ').slice(0, 600) || '(nothing said)'}`).join('\n')}`,
+          list ? `What the change touches:\n${list}${cutAt < lines.length ? `\n(${lines.length - cutAt} more, not shown)` : ''}` : '',
+          found.length ? `Found so far (do not give these again):\n${found.slice(0, 100).map((f) => `- ${f.rc.path}:${f.rc.line} ${f.rc.comment.replace(/\s+/g, ' ').slice(0, 160)}`).join('\n')}` : '',
+          `${GIVE}\n- A comment stands on a changed line. Say in its text which other place it is about.\n${CLOSE}`,
+        ].filter(Boolean).join('\n\n')));
+        if (r.ok) closer = r.value.me;
+        partWords.push(w.sum(reviewed.length), ...reviewed.map((p) => p.me.word && `- ${p.me.word.replace(/\s+/g, ' ')}`).filter(Boolean));
+      }
+    }
+    if (whole !== undefined) {
+      const left = map.cards.map((c) => ({ c, n: placesList(c.maybe).left })).filter((x) => x.n);
+      if (left.length) gaps.push(w.places(left.reduce((n, x) => n + x.n, 0), left.map((x) => `${nameOf(x.c)} (${x.n})`).join(', ')));
+    }
+
+    // ---- 7: every finding once more; a note written meanwhile may bring new ones
+    await check();
+    while (await catchUp()) await check();
+
+    // ---- 8
+    const unused = map.error ? [] : map.cards.filter((c) => c.kind === 'new' && !c.uses.length && !c.maybe.length && c.name !== c.owner && !/^(?:main|constructor|__\w+__)$/.test(c.name) && !c.signature.includes('@') && !/\boverride\b|\bvirtual\b/.test(c.signature) && !/(?:^|[/._-])(?:tests?|specs?)(?:[/._-]|$)|Tests?\.\w+$/i.test(c.path) && /^[A-Za-z_$]/.test(c.name));
+    const said = closer?.word || partWords.join('\n');
+    const summary = [
+      said || (error || found.length ? '' : NO_FINDINGS[language]),
+      unplaced.length ? `${w.unplaced}:\n${unplaced.map((u) => `- ${u}`).join('\n')}` : '',
+      unused.length ? `${w.unused}: ${unused.slice(0, 20).map((c) => `\`${nameOf(c)}\` (${c.path}:${c.start})`).join(', ')}${unused.length > 20 ? ' …' : ''}` : '',
+    ].filter(Boolean).join('\n\n');
+    stopped();
+    return error ? { status: 'failed', summary: said, error, gaps } : { status: 'done', summary, gaps };
+
+    // ==== 5
+    async function lookAtUses(list: Array<[Card, Place[]]>): Promise<void> {
+      interface Unit { card: Card; places: Place[]; text: string }
+      const units: Unit[] = [];
+      const skipped: Array<{ card: Card; left: number }> = [];
+      for (const [card, all] of list) {
+        const f = byPath.get(card.path);
+        const mine = f && !f.binary ? piecesOf(f).flatMap((p) => p.rows) : [];
+        const inCard = (r: string) => {
+          const n = /^[+ ]\s*(\d+) {2}/.exec(r)?.[1];
+          return n !== undefined && Number(n) >= card.start && Number(n) <= card.end;
+        };
+        const first = mine.findIndex(inCard);
+        const last = mine.findLastIndex(inCard);
+        const lines = card.kind === 'field' || card.kind === 'removed' || first < 0 ? [] : mine.slice(first, last + 1);
+        const shown = lines.length > 120 ? [...lines.slice(0, 120), `  (${lines.length - 120} more lines of it: read them in the file)`] : lines;
+        const head = [cardLine(card), shown.length ? `  Its change:\n${shown.join('\n')}` : ''].filter(Boolean).join('\n');
+        let some: Place[] = [];
+        let text = '';
+        const flush = () => {
+          if (some.length) units.push({ card, places: some, text: `${head}\n  Places:\n${text}` });
+          some = [];
+          text = '';
+        };
+        for (const p of [...all].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line)) {
+          const next = await placesText([...some, p]);
+          if (some.length && !fits(`${head}\n${next}`)) {
+            flush();
+            some = [p];
+            text = await placesText(some);
+          } else {
+            some.push(p);
+            text = next;
+          }
+        }
+        flush();
+        const more = maybeText(card);
+        if (more) {
+          if (units.at(-1)?.card === card) units.at(-1)!.text += `\n${more}`;
+          else units.push({ card, places: [], text: `${head}\n${more}` });
+          const { left } = placesList(card.maybe);
+          if (left) skipped.push({ card, left });
+        }
+      }
+      if (skipped.length) gaps.push(w.places(skipped.reduce((n, s) => n + s.left, 0), skipped.map((s) => `${nameOf(s.card)} (${s.left})`).join(', ')));
+      // several methods share a conversation while they fit
+      const batches: Unit[][] = [];
+      let size = '';
+      for (const u of units) {
+        if (batches.length && fits(`${size}\n${u.text}`)) {
+          batches.at(-1)!.push(u);
+          size += `\n${u.text}`;
+        } else {
+          batches.push([u]);
+          size = u.text;
+        }
+      }
+      let done = 0;
+      const progress = () => phase(`checking the places that use the changed methods${batches.length > 1 ? ` – ${done} of ${batches.length} done` : ''}`);
+      if (batches.length) progress();
+      const broken = new Map<Card, Array<{ p: Place; why: string; severity: string }>>();
+      const unclear = new Map<Card, Array<{ p: Place; why: string }>>();
+      await each(batches, async (units1) => {
+        const places = units1.flatMap((u) => u.places);
+        const r = await talk((t) => answers(t, [
+          'You check the places in a project that use what a change touched; you do not change anything. For every place below: does it still work with the change?',
+          `The change is in the files already: the code below is as it is now. ${READ_LITTLE}`,
+          units1.map((u) => u.text).join('\n\n'),
+          notesSection(host.notes()),
+          `Answer for every place (${places.map((p) => p.id).join(', ') || 'you opened'}) in one \`\`\`json block at the end of your last message:\n{"places": [{"id": "U1", "answer": "fine", "why": ""}, {"id": "U2", "answer": "broken", "severity": "major", "why": "what goes wrong there, and when"}]}\nanswer is one of: fine; broken – it does not compile, or does something wrong now; unsure – these lines and what you read do not say; unrelated – it is something else with the same name.\nA place you opened that is not in the list and is broken: {"path": "...", "line": 12, "method": "${units1[0]!.card.id}", "answer": "broken", "why": "..."}. ${inLanguage}`,
+        ].filter(Boolean).join('\n\n'), 'places', places.map((p) => p.id), (a) => {
+          // a place it found by itself, under the method it belongs to
+          const card = units1.find((u) => u.card.id === str(a.method))?.card;
+          const c = toComment({ ...a, comment: str(a.why) || '?' });
+          if (card && typeof c !== 'string' && str(a.answer).toLowerCase().startsWith('broken')) broken.set(card, [...(broken.get(card) ?? []), { p: place(card, { path: c.path, line: c.line }), why: str(a.why), severity: str(a.severity) }]);
+        }));
+        done++;
+        progress();
+        if (!r.ok) {
+          for (const p of places) gaps.push(`${p.path}:${p.line}: ${w.notAnswered} (${nameOf(p.card)})`);
+          return;
+        }
+        for (const p of places) {
+          const a = r.value.get(p.id);
+          const said = str(a?.answer).toLowerCase();
+          if (!a || !said) gaps.push(`${p.path}:${p.line}: ${w.notAnswered} (${nameOf(p.card)})`);
+          else if (said.startsWith('broken')) broken.set(p.card, [...(broken.get(p.card) ?? []), { p, why: str(a.why), severity: str(a.severity) }]);
+          else if (said.startsWith('unsure')) unclear.set(p.card, [...(unclear.get(p.card) ?? []), { p, why: str(a.why) }]);
+        }
+      });
+      const give = (card: Card, head: string, list1: Array<{ p: Place; why: string }>, severity: string) => {
+        const comment = `${head}\n${list1.map(({ p, why }) => `- \`${p.path}:${p.line}\`${why ? ` – ${why}` : ''}`).join('\n')}`;
+        // on the method's own changed line; a method of a deleted file: on the place itself, when the change shows it
+        const at = card.at !== undefined ? { path: card.path, line: card.at } : list1.map(({ p }) => p).find((p) => byPath.get(p.path)?.lines.has(p.line));
+        const rc = at && toComment({ path: at.path, line: at.line, severity, comment });
+        if (!rc || typeof rc === 'string' || !take(rc, list1.map(({ p }) => p)).ok) unplaced.push(`${nameOf(card)} (${card.path}): ${comment.replace(/\n- /g, ' ')}`);
+      };
+      const grave = ['blocker', 'major', 'minor', 'nit'];
+      for (const [card, l] of broken) give(card, w.breaks, l, grave.find((g) => l.some((x) => x.severity === g)) ?? 'major');
+      for (const [card, l] of unclear) give(card, w.maybe, l, 'minor');
+    }
+
+    // ==== 7
+    async function check(): Promise<void> {
+      const due = found.filter((f) => !f.checked);
+      if (!due.length) return;
+      due.sort((a, b) => a.rc.path.localeCompare(b.rc.path) || a.rc.line - b.rc.line);
+      const text = async (f: Candidate): Promise<string> => {
+        const at = new Map<string, Array<{ line: number }>>([[f.rc.path, [{ line: f.rc.line }]]]);
+        for (const p of f.places.slice(0, 10)) at.set(p.path, [...(at.get(p.path) ?? []), { line: p.line }]);
+        const code: string[] = [];
+        for (const [path, list] of at) {
+          const lines = await map.read(path);
+          if (lines) code.push(`${path}\n${windows(lines, list, path === f.rc.path ? 12 : 5)}`);
+        }
+        return `${f.id}, ${f.rc.path}:${f.rc.line}: ${f.rc.comment}${f.rc.suggestion ? `\nSuggested in place of that line:\n${f.rc.suggestion}` : ''}\n${code.join('\n')}`;
+      };
+      const batches: Array<{ list: Candidate[]; text: string }> = [];
+      for (const f of due) {
+        const t = await text(f);
+        const last = batches.at(-1);
+        if (last && last.list.length < CHECK_AT_ONCE && fits(`${last.text}\n\n${t}`)) {
+          last.list.push(f);
+          last.text += `\n\n${t}`;
+        } else batches.push({ list: [f], text: t });
+      }
+      let done = 0;
+      const progress = () => phase(`checking the findings${due.length > CHECK_AT_ONCE ? ` – ${done} of ${due.length} done` : ''}`);
+      progress();
+      await each(batches, async (b) => {
+        const r = await talk((t) => answers(t, [
+          'You check the findings of a code review before its author reads them; you do not change anything. Somebody else wrote them, and some are wrong. For each one, try to refute it: read the code it speaks of, and look for the line that makes it untrue – a check before it, a caller that never passes such a value, a type that cannot be null.',
+          `The change is in the files already: the code below is as it is now. ${READ_LITTLE}`,
+          b.text,
+          notesSection(host.notes()),
+          `Answer for every finding (${b.list.map((f) => f.id).join(', ')}) in one \`\`\`json block at the end of your last message:\n{"findings": [{"id": "F1", "verdict": "right"}, {"id": "F2", "verdict": "wrong", "why": "...", "proof": {"path": "src/a.java", "line": 12}}, {"id": "F3", "verdict": "unsure", "question": "..."}]}\nverdict is one of: right – the code shows the problem; wrong – a line of the code shows there is none: proof names that line, without it a finding is not wrong; unsure – the code does not say (whether it is meant that way, what comes from outside): question asks the author what would settle it, in one sentence. The same problem as another finding of this list: "verdict": "wrong", "same": "F1". ${inLanguage}`,
+        ].filter(Boolean).join('\n\n'), 'findings', b.list.map((f) => f.id)));
+        done += b.list.length;
+        progress();
+        for (const f of b.list) {
+          f.checked = true;
+          const a = r.ok ? r.value.get(f.id) : undefined;
+          input.onVerdict(f.ref, await verdict(a, f, b.list, r.ok ? r.value : new Map()));
+        }
+      });
+    }
+    async function verdict(a: Record<string, unknown> | undefined, f: Candidate, list: Candidate[], all: Map<string, Record<string, unknown>>): Promise<Verdict> {
+      const said = str(a?.verdict).toLowerCase();
+      if (said.startsWith('right')) return { kind: 'right' };
+      const question = str(a?.question);
+      const unsure: Verdict = { kind: 'unsure', ...(question ? { question } : {}) };
+      if (!a || !said.startsWith('wrong')) return unsure;
+      // the same as one that stays: this one goes (of two that name each other, the first stays)
+      const twin = list.find((x) => x.id === str(a.same) && x !== f);
+      if (twin && (str(all.get(twin.id)?.same) !== f.id || list.indexOf(twin) < list.indexOf(f))) return { kind: 'wrong' };
+      const proof = a.proof as { path?: unknown; line?: unknown } | undefined;
+      const path = str(proof?.path).replace(/\\/g, '/').replace(/^\.\//, '');
+      const line = Number(proof?.line);
+      if (!path || path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').includes('..') || !Number.isInteger(line)) return unsure;
+      return (await map.read(path))?.[line - 1]?.trim() ? { kind: 'wrong' } : unsure;
+    }
+  } catch (e) {
+    if (e instanceof Stopped || signal.aborted) return { status: 'stopped', summary: '', gaps };
+    return { status: 'failed', summary: '', error: errorMessage(e), gaps };
+  }
+}
+
+const grouped = (pieces: Part['pieces']): Map<string, Part['pieces']> => {
+  const out = new Map<string, Part['pieces']>();
+  for (const p of pieces) out.set(p.file.path, [...(out.get(p.file.path) ?? []), p]);
+  return out;
+};
+
+export type { ChangeMap };

@@ -145,7 +145,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     values: 'A folder path. Empty: ~/.kurultay/jira-work.' },
   { path: 'review.language', tab: 'gitlab', section: 'Review', label: 'Language of the comments', type: 'enum', default: 'Turkish',
     options: [
-      { value: 'Turkish', label: 'Turkish', help: 'The comments, the closing word and the note on the merge request in Turkish (Engelleyici, Önemli, Küçük, Öneri).' },
+      { value: 'Turkish', label: 'Turkish', help: 'The comments, the closing word and the note on the merge request in Turkish; established terms stay as they are (Blocker, Major, Minor, Nit; race condition, null check).' },
       { value: 'English', label: 'English', help: 'The comments, the closing word and the note on the merge request in English (Blocker, Major, Minor, Nit).' },
     ],
     help: 'The language a review writes its comments, its closing word and its note on the merge request in – the merge request review and the local review (Review, in the rail). Code, names and technical terms stay as they are.',

@@ -10,8 +10,9 @@ describe('review language', () => {
     for (const v of ['Turkish', 'turkish', 'Türkçe', '', undefined, 42, 'German', 'enough']) assert.equal(reviewLanguage(v), 'Turkish', String(v));
   });
   it('the nudge and the closing word of a review that found nothing are in its language', () => {
-    assert.equal(reviewNudge('English'), `${REVIEW_NUDGE} Write every comment and the closing word in English.`);
-    assert.equal(reviewNudge(), `${REVIEW_NUDGE} Write every comment and the closing word in Turkish.`);
+    assert.equal(reviewNudge('English'), `${REVIEW_NUDGE} Write every comment and the closing word in English. Code, identifiers, file names and technical terms stay as they are.`);
+    // Turkish sentences, the terms of the trade in English
+    assert.match(reviewNudge(), /Write every comment and the closing word in Turkish\. .*do not translate established software terms – null check, race condition/);
     assert.deepEqual(NO_FINDINGS, { Turkish: 'Bulgu yok: değişiklik sağlam görünüyor.', English: 'No findings: the change looks sound.' });
   });
 });

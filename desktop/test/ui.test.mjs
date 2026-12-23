@@ -86,6 +86,7 @@ const reviewScript = (task, step) =>
 const localScript = (step) => [
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.' } } },
+  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'major', comment: 'Bu sabit başka yerde de tanımlı olabilir.' } } },
   { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } }, after: localHeld },
 ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
@@ -98,6 +99,13 @@ function agentScript(r) {
   const step = msgs.slice(at + 1).filter((m) => m.role === 'tool').length;
   const call = (name, args) => ({ content: '', toolCall: { name, args } });
   const say = (content) => ({ content });
+  // the second look of a review: every finding is right, but for the ones the code says nothing about
+  const second = /Answer for every (finding|place) \(([^)]*)\)/.exec(user);
+  if (second) {
+    const unsure = (id) => new RegExp(`^${id}, .*(?:başka yerde de tanımlı|Bu not eksik)`, 'm').test(user);
+    const answers = (second[2].match(/[UF]\d+/g) ?? []).map((id) => (second[1] === 'place' ? { id, answer: 'fine' } : unsure(id) ? { id, verdict: 'unsure', question: 'Bilerek mi böyle?' } : { id, verdict: 'right' }));
+    return say(`\`\`\`json\n${JSON.stringify({ [`${second[1]}s`]: answers })}\n\`\`\``);
+  }
   if (/ABC-15: Mid-step note/.test(user)) {
     midAsked = true;
     return [{ ...call('write_file', { path: 'mid.txt', content: 'one\n' }), after: noteHeld }][step] ?? say('mid.txt is written.');
@@ -716,6 +724,9 @@ test('settings: models, save, quick test, full probe', async () => {
   await w.getByRole('button', { name: /Full probe/ }).click();
   await w.locator('[data-model="mock-coder-strong"]').getByText(/edit_file|whole file|search_replace/).waitFor({ timeout: 120_000 });
   assert.ok(existsSync(join(home, 'capabilities.json')), 'the full probe saves the profile');
+  // how many requests at once is measured, and a busy machine measures two: the tests after this hold three works at
+  // their model, so the number is given (as a person does it for a server with a known limit)
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')), maxConcurrency: 6 }, null, 2));
   await shot('02-models');
   await designCheck('the models settings');
 });
@@ -3390,8 +3401,8 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await toast(/The review is on the merge request/);
   await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor();
   assert.deepEqual(mrPosts.map((p) => [p.iid, p.kind, p.position?.new_path, p.position?.new_line, p.position?.head_sha]), [[1, 'line', 'src/mathutil.js', 3, MRS[1].sha], [1, 'note', undefined, undefined, undefined]]);
-  assert.match(mrPosts[0].body, /^\*\*Engelleyici:\*\* Üst sınır yerine `min` kullanılmış\.\n\n```suggestion:-0\+0\n {2}return Math\.min\(Math\.max\(value, min\), max\);\n```\n\n<sub>— Kurultay<\/sub>$/);
-  assert.match(mrPosts[1].body, /^## Kurultay incelemesi\n\nclamp eklendi; üst sınır yanlış\./);
+  assert.match(mrPosts[0].body, /^\*\*Blocker:\*\* Üst sınır yerine `min` kullanılmış\.\n\n```suggestion:-0\+0\n {2}return Math\.min\(Math\.max\(value, min\), max\);\n```\n\n<sub>— Kurultay<\/sub>$/);
+  assert.match(mrPosts[1].body, /^## Kurultay review\n\nclamp eklendi; üst sınır yanlış\./);
   // what was published is in the conversation now, marked as Kurultay's; the draft is gone
   await w.locator('.rvd .chip', { hasText: 'Kurultay' }).first().waitFor();
   assert.deepEqual(await w.locator('.rvd .rvloc').allTextContents(), ['src/mathutil.js:3', 'General']);
@@ -3404,7 +3415,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.match(await clip(), /## src\/mathutil\.js:3 – Blocker\n\nÜst sınır yerine `min` kullanılmış\./);
   await w.locator('.rvd').getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
   await toast(/The finding is on the clipboard/);
-  assert.match(await clip(), /^## src\/mathutil\.js:3\n\n\*\*Engelleyici:\*\* Üst sınır yerine `min` kullanılmış\./);
+  assert.match(await clip(), /^## src\/mathutil\.js:3\n\n\*\*Blocker:\*\* Üst sınır yerine `min` kullanılmış\./);
   assert.doesNotMatch(await clip(), /<sub>/, 'without the mark Kurultay puts under its comments');
   await shot('50-review-published');
 
@@ -3610,11 +3621,22 @@ test('review, Local: a project open here – what is not committed, its findings
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
+  // one the second look could not settle: apart under the files, with its question and its lines, not under the change
+  const f3 = w.locator('.lrf[data-finding="f3"]');
+  assert.equal(await w.locator('.lrdiff .lrf[data-finding="f3"]').count(), 0);
+  assert.equal(await w.locator('.rvunsure h3').textContent(), 'Not certain');
+  assert.equal(await w.locator('.rvunsure ~ .lrf[data-finding="f3"]').count(), 1);
+  assert.match(await f3.locator('.rvbody').innerText(), /^Bilerek mi böyle\?\s+Bu sabit başka yerde de tanımlı olabilir\.$/);
+  assert.equal(await f3.locator('.chip.sev').count(), 0, 'a question has no severity');
+  assert.equal(await f3.locator('.rvcode .dl.at').count(), 1);
+  await f3.scrollIntoViewIfNeeded();
+  await shot('49b-local-review-not-certain');
+  await f1.scrollIntoViewIfNeeded();
   // copied as Markdown: every finding (one without a fix too), or one
   const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
   await w.getByRole('button', { name: 'Copy review' }).click();
   await toast(/The review is on the clipboard/);
-  assert.match(await clip(), /^# Review: [^\n]+ – what is not committed\n[\s\S]*\n## src\/mathutil\.js:3 – Major\n[\s\S]*Suggested:\n\n```[\s\S]*\n## src\/extra\.js:\d+ – \w+\n/);
+  assert.match(await clip(), /^# Review: [^\n]+ – what is not committed\n[\s\S]*\n## src\/mathutil\.js:3 – Major\n[\s\S]*Suggested:\n\n```[\s\S]*\n## src\/extra\.js:\d+ – \w+\n[\s\S]*\n## src\/extra\.js:1 – Not certain\n\nBilerek mi böyle\?/);
   await f1.getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
   await toast(/The finding is on the clipboard/);
   assert.match(await clip(), /^## src\/mathutil\.js:3 – Major\n\n/);

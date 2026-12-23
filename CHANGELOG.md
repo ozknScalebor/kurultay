@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A review looks at what the change touches, not only at its lines**: Kurultay finds the methods a change adds, changes or removes and the places in the project that use them – by the text alone, so in every language – and gives them to the reviewer with the change: the methods whole, their classes' outline, the heads of what they call. A long change is reviewed in parts of at most 400 lines, each in a conversation of its own (two at a time), then the places that use the changed methods are answered for one by one, and a last look goes over the whole. A small change still takes one conversation. The same for both agents, for a merge request and for a local review.
+- **Every finding is checked before you see it**: a second look tries to refute it. A finding goes only when a line of the code shows that it is wrong; one the code does not settle stands apart under *Not certain*, with a question, and is published as a question. *Apply all* leaves those alone.
+- A review says what it did not look at (*Not reviewed*): generated files, a part whose model failed, a place that got no answer. New methods no use of was found are named in its summary.
+- **A review in Turkish keeps the established terms**: Blocker, Major, Minor and Nit, and terms such as race condition or null check, are written as they are.
 - **Settings › Models: a model added or removed counts at once**: the list waited for *Save* and the table under it for the next test, so a removed model stayed on the screen. Now a removed model leaves the table and the sidebar's *Models* right away; an added one appears in both and gets its quick test by itself – only that model is asked, the others keep what was measured. Only the list of models is saved by this; while the address or key of the server is typed and not saved yet, the list waits for *Save* with it.
 - Settings say **Not saved yet** beside *Save* while something typed is not saved.
 - A quick test that was stopped while it asked only some of the models no longer forgets what was measured of the others.

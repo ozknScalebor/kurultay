@@ -5,7 +5,7 @@ import { NO_INDEX_WRITES } from '../util/git-env.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
-import { anchor, changedRanges, excerpt, numbered, parseDiff, type FileDiff } from '../review/diff.js';
+import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
 import { decodeLines, decodeText, encodeText, type TextEncodingName } from '../util/encoding.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
@@ -13,7 +13,8 @@ import { SkillRegistry } from '../skills/skills.js';
 import { errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
-import { reviewLanguage, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
+import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
+import { judge, rulesBudget, textBefore } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -40,6 +41,8 @@ export interface LocalFinding {
   body: string;
   suggestion?: string;
   code: Array<{ line: number; kind: 'add' | 'context'; text: string }>;
+  /** a second look could not tell whether it is a problem: shown apart, not applied with the others */
+  unsure?: true;
   /** open; applied (its fix is in the file); sent (to the agent of a session) */
   state: 'open' | 'applied' | 'sent';
   session?: string;
@@ -93,6 +96,8 @@ export interface LocalReviewState {
   removed: number;
   findings: LocalFinding[];
   summary?: string;
+  /** what was not looked at, and why */
+  gaps?: string[];
   error?: string;
   /** what the applied fixes changed, file by file: the content before the first fix and after the last (and the file's encoding) */
   applied?: Record<string, { before: string; after: string; encoding?: TextEncodingName }>;
@@ -194,18 +199,19 @@ export function replaceLine(content: string, line: number, expect: string, fix: 
 
 const fixLines = (fix: string) => fix === '' ? 0 : fix.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
 
-const ROLE = (language: string, what: string) => `You review a change in a project on the user's computer (${what}); you do not change it. You cannot change files, and you do not build or run the project here: you read.
+const ROLE = (language: ReviewLanguage, what: string) => `You review a change in a project on the user's computer (${what}); you do not change it. You cannot change files, and you do not build or run the project here: you read.
 
 How to work:
 1. Read the whole change below.
-2. For every changed function, type or configuration: open the file around it, then what calls it and what it calls, until you know whether the change is right.
+2. Read the changed methods whole, not only their changed lines. They are given with the change, with the outline of their class and the places that use them; what else you need to know, open – only the lines that answer your question.
 3. Give each real problem as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the file as it is now). Give a suggestion – the corrected text of that one line, or the lines that replace it – only when the fix is short and certain: the user can apply it with one click.
 
 Rules:
 - Comment only on what this change changes, and only on what you have checked in the code. If you are not sure, read on until you are – or leave it out.
+- Removed lines count too: a check, a call or a case that is gone and was needed.
 - No comments on formatting or on taste, none that only describe the code, no praise.
 - A change with nothing wrong gets no comments; say so in the closing word.
-- Write every comment and the closing word in ${language}. Code, identifiers, file names and technical terms stay as they are.`;
+- ${writeIn(language)}`;
 
 const inside = (root: string, p: string) => {
   const r = relative(root, p);
@@ -427,26 +433,17 @@ export class LocalReviews {
     const choice = await chooseSkills(app.router, applicable(reviewSkills(reg), st.languages), { title: `Local change: ${what}`, description: '', languages: st.languages, files: code.map((f) => f.path) }, signal);
     st.skills = choice.skills.map((s) => ({ name: s.name, builtin: s.builtin, source: s.source }));
 
-    const budget = Math.max(8000, Math.min(240_000, Math.floor(Math.min(...app.router.list().filter((h) => h.caps.reachable).map((h) => h.caps.contextWindow || 32_000).concat([32_000 * 8])) * 0.35 * 3.2)));
-    let shown = '';
-    const left: string[] = [];
-    for (const f of files) {
-      const r = numbered(f);
-      if (shown.length + r.length > budget) left.push(`- ${f.path}: lines ${changedRanges(f) || '(none)'}`);
-      else shown += `${shown ? '\n\n' : ''}${r}`;
-    }
-    const task = [
+    const budget = rulesBudget(app);
+    const intro = [
       `Review this change of the project: ${what}.`,
       st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ''}`).join('; ')}` : '',
-      `Changed files (${files.length}, +${st.added} −${st.removed}):\n${files.map((f) => `- ${f.path} (+${f.added} −${f.removed}${f.status === 'modified' ? '' : `, ${f.status}`})`).join('\n')}`,
-      `The change – every line has the file's line number in front ("+" new, "-" removed, " " unchanged):\n\n${shown}`,
-      left.length ? `These files did not fit here – read the lines of their change in the files:\n${left.join('\n')}` : '',
     ]
       .filter(Boolean)
-      .join('\n\n');
-    const role = [ROLE(this.language(), what), skillsSection(choice.skills, Math.max(6000, Math.floor(budget * 0.4)))].filter(Boolean).join('\n\n');
+      .join('\n');
+    const role = [ROLE(this.language(), what), skillsSection(choice.skills, budget)].filter(Boolean).join('\n\n');
     const byPath = new Map(files.map((f) => [f.path, f]));
-    const onComment = (rc: ReviewComment): { ok: boolean; message: string } => {
+    let ids = 0;
+    const onComment = (rc: ReviewComment): { ok: boolean; message: string; id?: string } => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
       if (!f) return { ok: false, message: `${rc.path} is not a file of this change. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this change'}: there is no line to comment on. Say it in the summary.` };
@@ -454,8 +451,9 @@ export class LocalReviews {
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines of the change in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem, or say it in the summary.` };
       const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       if (st.findings.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'You already gave this comment on this line.' };
+      const id = `f${++ids}`;
       st.findings.push({
-        id: `f${st.findings.length + 1}`,
+        id,
         path: f.path,
         line: at.line,
         reviewedLine: at.line,
@@ -467,18 +465,25 @@ export class LocalReviews {
         state: 'open',
       });
       this.save(st);
-      return { ok: true, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
+      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
     };
     show('reviewing');
     const r = await this.deps.review({
       root: st.root,
       role,
-      task,
+      intro,
+      files,
+      before: textBefore(st.root, ch.base),
       label: `local-review:${st.root}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
       language: this.language(),
       onComment,
+      onVerdict: (id, v) => {
+        judge(st, id, v);
+        this.save(st);
+      },
+      onPhase: show,
       signal,
       onEvent: track,
       onStep: (text) => {
@@ -491,6 +496,7 @@ export class LocalReviews {
     st.model = r.model;
     if (r.agent) st.agent = r.agent;
     st.summary = r.summary;
+    if (r.gaps?.length) st.gaps = r.gaps;
     if (r.status === 'done' || st.findings.length) {
       st.status = 'done';
       if (r.status !== 'done') st.error = `the reviewer did not finish (${r.error || r.status}) – the findings so far are kept`;
@@ -519,11 +525,11 @@ export class LocalReviews {
     return st;
   }
 
-  /** Every open finding with a fix, in its file. The ones whose line changed since the review are named. */
+  /** Every open finding with a fix, in its file – not the unsure ones: those are applied one by one. The ones whose line changed since the review are named. */
   applyAll(root: string): LocalReviewState & { done: number; skipped: Array<{ id: string; why: string }> } {
     const st = this.editable(root);
     if (this.deps.busy(st.root)) throw new Error('a session works in this folder now – apply when it is done');
-    const todo = st.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined);
+    const todo = st.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined && !f.unsure);
     if (!todo.length) throw new Error('no open finding has a fix to apply');
     // from the bottom of each file up: a fix never moves the line of the next one
     todo.sort((a, b) => a.path.localeCompare(b.path) || b.line - a.line);

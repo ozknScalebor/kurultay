@@ -70,11 +70,23 @@ each finding is a comment on its line (the suggestion as GitLab's own block: one
 
 : *Review the changes* looks only at the files that changed since the reviewed commit and does not say again what it said before.
 
+### How a review goes
+
+The same steps for every agent and every language; Kurultay prepares them, the agent reads and answers.
+
+1. Files nobody wrote (lock files, generated or minified ones) are named, not reviewed.
+2. Kurultay finds the methods the change adds, changes or removes, its new fields, and the places in the project that use them – one step far, by the text of the files. A place with the same name that seems to belong to another class is only listed.
+3. When the change with its methods and those places fits in 400 lines (20,000 characters), one conversation looks at all of it. Else it goes in parts of at most that size, each in a conversation of its own, two at a time, with the methods it touches and their classes' outline beside it.
+4. After the parts, every place that uses a method with another signature, a removed one or a new field is answered for: fine, broken, unsure or unrelated. The callers of a method changed only inside are looked at when its reviewer says they feel the change.
+5. With several parts, one more conversation looks over the whole for what no part could see alone.
+6. Every finding is checked by a conversation that tries to refute it. It is taken out only when a line of the code proves it wrong. One the code does not settle stands under **Not certain** with a question; it is published as a question, and *Apply all* leaves it alone.
+7. What was not looked at stands under **Not reviewed**, with the reason; new methods no use of was found are named in the summary.
+
 ## Review, Local
 
 *GitLab | Local* on top of the Review panel. *Local* reviews a project open in the app, on this computer – nothing goes to GitLab, and it needs no GitLab settings. The panel lists the open projects with their branch and how many files are changed (no filters). A project's review looks at **what is not committed** (the default – new files too) or at **this branch against** another one (its commits and what is not committed). The reviewer reads the project in its folder and cannot change it; nothing of the review is written into the project, and git's staging is left as it is. Its findings stand under the lines of the change, file by file. A finding with a fix has **Apply** (the fix goes into the file while the line still reads as it did at the review; findings below it move with the line count), **Apply all** applies every open fix, and **Discard** puts the files the fixes changed back as they were – a file you changed since is left alone and named. A finding without a fix has **Fix with the agent**: it goes as a message to a session of the project (the same session for the next one). No fix is applied or put back while a session works in the folder.
 
-The comments, the closing word and the note on the merge request are written in Turkish or English (*Settings › GitLab › Review › Language of the comments*, `review.language`; Turkish by default) – the local review too; code and names stay as they are.
+The comments, the closing word and the note on the merge request are written in Turkish or English (*Settings › GitLab › Review › Language of the comments*, `review.language`; Turkish by default) – the local review too; code, names and established terms (Blocker, Major, Minor, Nit, race condition) stay as they are.
 
 ## Work log
 
