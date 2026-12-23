@@ -3199,6 +3199,16 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await shot('49-review-draft');
   await designCheck('a review draft');
 
+  // copied as Markdown: the whole draft with its summary, or one finding
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await draft.getByRole('button', { name: 'Copy review' }).click();
+  await toast(/The review is on the clipboard/);
+  assert.match(await clip(), /^# Review: team\/app!1 – [^\n]+\n\nclamp eklendi; üst sınır yanlış\.\n\n## src\/mathutil\.js:3 – \w+\n\n[\s\S]+\n\nSuggested:\n\n```\w+\n {2}return Math\.min\(Math\.max\(value, min\), max\);\n```\n$/);
+  await f.getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
+  await toast(/The finding is on the clipboard/);
+  assert.match(await clip(), /^## src\/mathutil\.js:3 – \w+\n\n[\s\S]+```$/);
+  assert.equal(mrPosts.length, 0, 'copying sends nothing');
+
   // edit the finding, then publish
   await f.getByRole('button', { name: 'Edit' }).click();
   await f.getByRole('textbox', { name: 'Comment' }).fill('Üst sınır yerine `min` kullanılmış.');
@@ -3218,6 +3228,14 @@ test('review: the open merge requests in their groups, what was said on one, a r
   assert.equal(await w.locator('.rvf').count(), 0);
   await w.getByText(/Reviewed by Kurultay .* at commit/).waitFor();
   assert.deepEqual(await groups(), ['Unreviewed 1', 'Reviewed 2']);
+  // published: the whole review is copied from its line on top, one comment from the conversation
+  await w.getByRole('button', { name: 'Copy review' }).click();
+  await toast(/The review is on the clipboard/);
+  assert.match(await clip(), /## src\/mathutil\.js:3 – Blocker\n\nÜst sınır yerine `min` kullanılmış\./);
+  await w.locator('.rvd').getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
+  await toast(/The finding is on the clipboard/);
+  assert.match(await clip(), /^## src\/mathutil\.js:3\n\n\*\*Engelleyici:\*\* Üst sınır yerine `min` kullanılmış\./);
+  assert.doesNotMatch(await clip(), /<sub>/, 'without the mark Kurultay puts under its comments');
   await shot('50-review-published');
 
   // through the queue: reviewed when its turn comes, and published at once
@@ -3422,6 +3440,15 @@ test('review, Local: a project open here – what is not committed, its findings
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
+  // copied as Markdown: every finding (one without a fix too), or one
+  const clip = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await w.getByRole('button', { name: 'Copy review' }).click();
+  await toast(/The review is on the clipboard/);
+  assert.match(await clip(), /^# Review: [^\n]+ – what is not committed\n[\s\S]*\n## src\/mathutil\.js:3 – Major\n[\s\S]*Suggested:\n\n```[\s\S]*\n## src\/extra\.js:\d+ – \w+\n/);
+  await f1.getByRole('button', { name: 'Copy the finding on src/mathutil.js:3' }).click();
+  await toast(/The finding is on the clipboard/);
+  assert.match(await clip(), /^## src\/mathutil\.js:3 – Major\n\n/);
+  assert.doesNotMatch(await clip(), /extra\.js/);
   await shot('49-local-review');
   // Apply: the fix in the file; Discard puts it back (asked first)
   await f1.getByRole('button', { name: 'Apply', exact: true }).click();
