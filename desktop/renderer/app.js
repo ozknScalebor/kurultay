@@ -654,8 +654,31 @@ let sideFind = false;
 /** the sidebar waits with its redraw while the user is in one of its lists or boxes (a redraw would close an open list) */
 let sideWaits = false;
 
-/** The search of the sessions list: open, and what it looks for. */
-const SEARCH = { open: false, text: '' };
+/** The search of the sessions list: open, what it looks for, and whether it was opened just now (only then it takes the focus). */
+const SEARCH = { open: false, text: '', opened: false };
+function closeSearch() {
+  SEARCH.open = false;
+  SEARCH.text = '';
+  side.querySelector('.sfind')?.blur();
+  renderSide();
+}
+
+/** the mouse button is down: a redraw now would take the pressed row away and its click would be lost */
+let pressed = false;
+/** the press began in the search: text selected from there to outside it is no click elsewhere */
+let pressedInSearch = false;
+window.addEventListener('pointerdown', (e) => {
+  pressed = true;
+  pressedInSearch = !!e.target.closest?.('.sfindrow');
+}, true);
+for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (pressed = false), true);
+// a click elsewhere closes the search, once the click has done its own work (its button opens and closes it itself)
+window.addEventListener('click', (e) => {
+  const inside = pressedInSearch || e.target.closest?.('.sfindrow, [data-search]');
+  pressedInSearch = false;
+  if (SEARCH.open && !inside) setTimeout(() => SEARCH.open && closeSearch(), 0);
+}, true);
+
 /** the Done group shows its newest; all of them on a click */
 let allDone = false;
 
@@ -884,13 +907,11 @@ function homePanel(r) {
       set(list, fill());
     });
     find.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      SEARCH.open = false;
-      SEARCH.text = '';
-      find.blur();
-      renderSide();
+      if (e.key === 'Escape') closeSearch();
     });
-    window.queueMicrotask(() => find.isConnected && document.activeElement !== find && !find.dataset.seen && ((find.dataset.seen = '1'), find.focus()));
+    // only when it was opened: drawn again (work goes on), it leaves the focus where the user is
+    if (SEARCH.opened) window.queueMicrotask(() => find.focus());
+    SEARCH.opened = false;
   }
   const list = h('div', { class: 'scroll', 'aria-label': 'Work' });
   const fill = () => {
@@ -997,8 +1018,15 @@ function renderSide() {
       sideWaits = true;
       at.addEventListener('blur', () => {
         sideWaits = false;
-        // drawn once the focus has moved on (the click that took it may itself redraw)
-        setTimeout(() => renderSide(), 0);
+        // drawn once the focus has moved on (the click that took it may itself redraw), and the click is done
+        const draw = () => setTimeout(() => renderSide(), 0);
+        if (!pressed) return draw();
+        const ends = ['pointerup', 'pointercancel'];
+        const done = () => {
+          for (const end of ends) window.removeEventListener(end, done, true);
+          draw();
+        };
+        for (const end of ends) window.addEventListener(end, done, true);
       }, { once: true });
     }
     return;
@@ -1029,8 +1057,9 @@ function renderSide() {
   const places = h('div', { class: 'places', role: 'navigation', 'aria-label': 'Places' },
     PLACES.map(([id, href, name, label]) => ri(id, href, name, label)),
     h('span', { class: 'grow' }),
-    h('button', { class: `iconbtn ghost${SEARCH.open && p === 'home' ? ' on' : ''}`, type: 'button', title: 'Search the work', 'aria-label': 'Search the work', 'aria-pressed': String(SEARCH.open && p === 'home'), onclick: () => {
+    h('button', { class: `iconbtn ghost${SEARCH.open && p === 'home' ? ' on' : ''}`, type: 'button', title: 'Search the work', 'aria-label': 'Search the work', 'data-search': '', 'aria-pressed': String(SEARCH.open && p === 'home'), onclick: () => {
       SEARCH.open = !(SEARCH.open && p === 'home');
+      SEARCH.opened = SEARCH.open;
       if (!SEARCH.open) SEARCH.text = '';
       if (p !== 'home') location.hash = '#/new';
       else renderSide();
@@ -1679,7 +1708,7 @@ function flowLog(opts = {}) {
     const lang = langOfPath(f);
     const MAX = 12;
     return h('div', { class: 'ccard', 'data-file': f },
-      h('div', { class: 'diff mono ccbody' }, diff.slice(0, MAX).map((g) => diffLine(g, lang))),
+      h('div', { class: 'diff mono ccbody' }, h('div', { class: 'dlines' }, diff.slice(0, MAX).map((g) => diffLine(g, lang)))),
       diff.length > MAX ? h('button', { class: 'linkbtn ccmore', type: 'button', onclick: () => opts.viewDiff?.() }, `${diff.length - MAX} more lines – View diff`) : null);
   }
   function update(s) {
@@ -1833,6 +1862,21 @@ function sessionScreen(id, projectArg, opts = {}) {
   // nothing above the middle but the session's name: its actions are on the Session tab of the right bar
   const head = h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'grow' }));
   const turns = h('div', { class: 'turns' });
+  // at its end the conversation follows what comes. Its room changes too (the window, the box under it while the agent
+  // asks): one that was at its end stays there – left a little above it, it would follow no more and the bar would creep up
+  const nearEnd = () => turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+  let following = true;
+  // (a scroll said late, once the room has changed already, is no scroll away from the end: the observer comes after it)
+  let room = '';
+  const roomNow = () => `${turns.clientWidth} ${turns.clientHeight}`;
+  const look = () => { if (roomNow() === room) following = nearEnd(); };
+  turns.addEventListener('scroll', look, { passive: true });
+  // (a step opened at the end makes the conversation longer with no scroll: read there, it is not at its end)
+  turns.addEventListener('click', () => window.requestAnimationFrame(look));
+  new window.ResizeObserver(() => {
+    room = roomNow();
+    if (following) turns.scrollTop = turns.scrollHeight;
+  }).observe(turns);
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
   const input = h('textarea', { rows: '2', placeholder: placeholder(), 'aria-label': 'Message' });
@@ -2285,12 +2329,13 @@ function sessionScreen(id, projectArg, opts = {}) {
         const del = f.lines.filter((l) => l.kind === 'del').length;
         return h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
       }));
-      const top = body.scrollTop;
-      set(body, sofar ? h('div', { class: 'banner dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
+      const { scrollTop: top, scrollLeft: left } = body;
+      set(body, h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
         files.length ? files.map((f) => h('div', { class: 'dvfile', 'data-file': f.path },
           h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.lines.filter((l) => l.kind === 'add').length}`), ' ', h('span', { class: 'minus' }, `−${f.lines.filter((l) => l.kind === 'del').length}`))),
-          f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.'));
+          f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.')));
       body.scrollTop = top;
+      body.scrollLeft = left;
       const files1 = new Set(comments.map((c) => c.path)).size;
       if (given) return void set(foot, h('span', { class: 'muted' }, given.note ?? ''));
       set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : still ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
@@ -2685,7 +2730,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project in the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
-    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    const atEnd = nearEnd();
     const nodes = data.turns.map((t, i) => {
       const live = data.running && i === data.turns.length - 1;
       let v = views.get(t.id);
@@ -2749,7 +2794,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const slot = streamSlot(v, t);
     // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
     if (slot.parentElement !== v.el) return renderTurns();
-    const atEnd = turns.scrollHeight - turns.scrollTop - turns.clientHeight < 40;
+    const atEnd = nearEnd();
     streamInto(slot, text);
     if (atEnd) turns.scrollTop = turns.scrollHeight;
   });
@@ -3456,14 +3501,36 @@ const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 /** A few lines of a change, as a diff: the commented line is the last "+" or the marked one. */
 function codeLines(code, path, at) {
   const lang = langOfPath(path);
-  return h('div', { class: 'diff rvcode' }, code.map((c) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : 'ctx'}${c.line === at ? ' at' : ''}` }, h('span', { class: 'ln' }, String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : ' '), tokensEl(highlight(c.text, lang)))));
+  return h('div', { class: 'diff rvcode' }, h('div', { class: 'dlines' }, code.map((c) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : 'ctx'}${c.line === at ? ' at' : ''}` }, h('span', { class: 'ln' }, String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : ' '), tokensEl(highlight(c.text, lang))))));
 }
 
 /** Lines of a change with the line numbers of both sides (old, new), the last one being the commented line. */
 function hunkLines(code, path) {
   const lang = langOfPath(path);
-  return h('div', { class: 'diff rvcode rvhunk', 'aria-label': 'The commented lines' }, code.map((c, i) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : c.kind === 'del' ? 'del' : 'ctx'}${i === code.length - 1 ? ' at' : ''}` },
-    h('span', { class: 'ln' }, c.old === undefined ? '' : String(c.old)), h('span', { class: 'ln' }, c.line === undefined ? '' : String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : c.kind === 'del' ? '-' : ' '), tokensEl(highlight(c.text, lang)))));
+  return h('div', { class: 'diff rvcode rvhunk', 'aria-label': 'The commented lines' }, h('div', { class: 'dlines' }, code.map((c, i) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : c.kind === 'del' ? 'del' : 'ctx'}${i === code.length - 1 ? ' at' : ''}` },
+    h('span', { class: 'ln' }, c.old === undefined ? '' : String(c.old)), h('span', { class: 'ln' }, c.line === undefined ? '' : String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : c.kind === 'del' ? '-' : ' '), tokensEl(highlight(c.text, lang))))));
+}
+
+/**
+ * A long diff that scrolls sideways, with its scrollbar at the lower edge of the screen: the diff's own one would
+ * be under its last line, out of sight. Hidden when every line fits.
+ */
+function wideDiff(cls, rows) {
+  const lines = h('div', { class: 'dlines' }, rows);
+  const box = h('div', { class: `diff ${cls}` }, lines);
+  const wide = h('div');
+  const bar = h('div', { class: 'dscroll', hidden: true }, wide);
+  // the same value set again sends no scroll event: the two do not answer each other
+  box.addEventListener('scroll', () => { bar.scrollLeft = box.scrollLeft; });
+  bar.addEventListener('scroll', () => { box.scrollLeft = bar.scrollLeft; });
+  const size = new window.ResizeObserver(() => {
+    wide.style.width = `${box.scrollWidth}px`;
+    bar.hidden = box.scrollWidth <= box.clientWidth;
+    bar.scrollLeft = box.scrollLeft;
+  });
+  size.observe(box);
+  size.observe(lines);
+  return [box, bar];
 }
 
 /** A comment's text as it is shown: GitLab's suggestion block as a code block, Kurultay's mark as a badge (not as text). */
@@ -3870,7 +3937,7 @@ function localReviewScreen(root) {
     const head = h('summary', { class: 'lrfile' }, h('span', { class: 'mono' }, file.path), file.status === 'modified' ? null : h('small', {}, ` · ${file.status}`), h('span', { class: 'grow' }), mine.length ? h('span', { class: 'badge' }, String(mine.length)) : null, h('small', { class: 'lrstat' }, h('span', { class: 'plus' }, `+${file.added}`), ' ', h('span', { class: 'minus' }, `−${file.removed}`)));
     return h('details', { class: 'lrfilebox', 'data-file': file.path, open: mine.length > 0 || rv.files.length <= 3 },
       head,
-      file.binary ? h('div', { class: 'note' }, 'A binary file.') : h('div', { class: 'diff rvcode rvhunk lrdiff' }, rows),
+      file.binary ? h('div', { class: 'note' }, 'A binary file.') : wideDiff('rvcode rvhunk lrdiff', rows),
       file.cut ? h('div', { class: 'note' }, `${file.cut} more lines of this file are not shown.`) : null,
       rest.length ? h('div', { class: 'lrnotes' }, rest.map((f) => findingEl(f, rv, busy))) : null);
   }

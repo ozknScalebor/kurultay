@@ -70,6 +70,8 @@ describe('folder snapshot', () => {
     files['bin/run.sh'] = '#!/bin/sh\necho hi\n';
     files['ü ş/ğ.txt'] = 'türkçe\n';
     files['empty.txt'] = '';
+    // larger than git's input takes at once: the writer has to wait for it, however fast git reads
+    files['big.txt'] = 'a line of a big file\n'.repeat(100_000);
     const root = tmpProject(files, { prefix: 'k-snap-bulk-' });
     if (process.platform !== 'win32') {
       chmodSync(join(root, 'bin/run.sh'), 0o755);
@@ -98,6 +100,19 @@ describe('folder snapshot', () => {
     assert.equal(d2.files.length, 300);
     assert.ok(loose(store) - was < 20, `${loose(store) - was} object files for 300 new files`);
     assert.equal(await snap.take(), tree(root, `${store}-plain2`));
+  });
+
+  it('a first record with files larger than git takes at once: the reading waits for git, and every byte is in the record', async () => {
+    const big = Buffer.alloc(3 * 1024 * 1024, 'a line of a big file\n');
+    const root = tmpProject(Object.fromEntries(Array.from({ length: 220 }, (_, i) => [`src/f${i}.txt`, `file ${i}\n`])), { prefix: 'k-snap-big-' });
+    // in the middle of the others: what comes after it must not run into it
+    writeFileSync(join(root, 'src', 'f100-big.txt'), big);
+    const store = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const snap = new FolderSnapshot(root, store);
+    const rec = await snap.take();
+    assert.equal(loose(store) < 20, true, 'the contents went in as one pack, not a file each');
+    assert.ok((await snap.raw(rec, 'src/f100-big.txt'))?.equals(big), 'the big file, byte for byte');
+    for (const n of [0, 99, 101, 219]) assert.equal(String(await snap.raw(rec, `src/f${n}.txt`)), `file ${n}\n`);
   });
 
   it('finds added, changed and deleted files; .gitignore applies; the project\'s own git is not touched', async () => {

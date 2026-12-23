@@ -1430,6 +1430,20 @@ test('a plan when asked for one: nothing changed; no buttons on it – what shou
   await dv.getByRole('button', { name: 'Add comment' }).click();
   await dv.locator('.dvc', { hasText: 'Keep a NaN check' }).waitFor();
   assert.equal(await dv.locator('.dvl.hascomment').count(), 1);
+  // a line longer than the window: scrolled to its end, the comment and the file's name are still in view
+  const wide = await dv.locator('.dvfiles').evaluate((e) => {
+    const code = e.querySelector('.dvl.add .code');
+    const text = code.textContent;
+    code.textContent = 'x'.repeat(600);
+    e.scrollLeft = e.scrollWidth;
+    const box = e.getBoundingClientRect();
+    const inView = (q) => { const r = e.querySelector(q).getBoundingClientRect(); return r.left >= box.left - 1 && r.right <= box.right + 1; };
+    const out = { scrolled: e.scrollLeft > 1000, comment: inView('.dvc'), name: inView('.dvfh') };
+    code.textContent = text;
+    e.scrollLeft = 0;
+    return out;
+  });
+  assert.deepEqual(wide, { scrolled: true, comment: true, name: true });
   await dv.getByRole('button', { name: 'Comment on removed line 3 of src/mathutil.js' }).click();
   await dv.getByLabel('Comment on removed line 3', { exact: true }).fill('Why did the throw go?');
   await dv.getByLabel('Comment on removed line 3', { exact: true }).press('Control+Enter');
@@ -4237,9 +4251,9 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.turns .turn').last().locator('[data-streaming]', { hasText: 'Now the rest of the project.' }).waitFor({ timeout: 60_000 });
   assert.ok(await w.evaluate(() => window.__kept.every((e) => e.isConnected)), 'the turn before stays as it was drawn');
+  // the running turn is read by itself (its words come by their own way and may be on the screen before its steps are read)
+  await w.waitForFunction((n) => (window.kurultayCalls['sessions.live'] ?? 0) > n, readsBefore['sessions.live'] ?? 0, { timeout: 30_000 });
   narrated();
-  const reads = await w.evaluate(() => ({ ...window.kurultayCalls }));
-  assert.ok((reads['sessions.live'] ?? 0) > (readsBefore['sessions.live'] ?? 0), 'the running turn is read by itself');
   await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
   // (each its own paragraph)
   assert.deepEqual(await w.locator('.turns .turn').last().locator('.answer').last().locator('p').allTextContents(), ['First I read the README.', 'Now the rest of the project.', 'The answer: the project has a README.']);
@@ -4601,6 +4615,268 @@ test('Projects: every project has its sessions under it before one is opened; a 
   // a session opens straight from the panel
   await tree(few).locator('.sess a').click();
   await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor();
+  } finally {
+    await second.close();
+  }
+});
+
+test('Search the work: a click elsewhere closes it and what is typed goes there; the list drawn again does not take the focus back; a click on what it found opens it', async () => {
+  // a start of its own: two finished sessions to look for
+  const own = tmp('k-ui-search-home-');
+  const project = tmp('k-ui-search-');
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const session = (id, title) => ({ [`sessions/${id}.json`]: JSON.stringify({ id, project, title, createdAt: at, updatedAt: at, status: 'done', turns: [] }) });
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: project, lastUsed: at }], history: [] }),
+    ...session('one', 'Fix the login page'),
+    ...session('two', 'Write the report'),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1440, height: 900 });
+    const side = w.locator('.side');
+    const button = side.getByRole('button', { name: 'Search the work' });
+    const box = side.getByRole('searchbox', { name: 'Search the work' });
+    const message = w.getByLabel('Message');
+    const row = (title) => side.locator('.wk > a', { hasText: title });
+    const focused = (el) => el.evaluate((x) => x === document.activeElement);
+    const closed = async () => {
+      await box.waitFor({ state: 'detached' });
+      await row('Write the report').waitFor();
+      assert.equal(await button.getAttribute('aria-pressed'), 'false');
+    };
+    const open = async (text) => {
+      await button.click();
+      await w.waitForFunction(() => document.activeElement?.matches('.sfind'));
+      assert.equal(await box.inputValue(), '', 'what was looked for before is gone');
+      await box.fill(text);
+      await row('Write the report').waitFor({ state: 'detached' });
+    };
+    /** something changes in Kurultay, as while a work runs: the sidebar reads its lists again */
+    const change = () => w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), tmp('k-ui-search-more-'));
+    const home = () => w.evaluate(() => (location.hash = '#/new'));
+    await side.locator('.places').waitFor();
+    await home();
+    await row('Fix the login page').waitFor();
+
+    // the focus moved on by the keyboard: the search stays open, and drawn again it does not take the focus
+    await open('login');
+    await message.focus();
+    await side.locator('.scroll').evaluate((el) => (el.dataset.old = '1'));
+    await change();
+    await side.locator('.scroll[data-old]').waitFor({ state: 'detached' });
+    assert.equal(await box.inputValue(), 'login');
+    assert.ok(await focused(message), 'the focus stays in the message');
+
+    // a click elsewhere closes it; what is typed goes there
+    await message.click();
+    await closed();
+    await w.keyboard.type('hello');
+    assert.equal(await message.inputValue(), 'hello');
+    // also where nothing takes the focus
+    await open('login');
+    await side.locator('.scroll').click({ position: { x: 100, y: 400 } });
+    await closed();
+
+    // a click in it, and text selected in it with the mouse let go outside, leave it open
+    await open('login');
+    await box.click();
+    const b = await box.boundingBox();
+    await w.mouse.move(b.x + 40, b.y + b.height / 2);
+    await w.mouse.down();
+    await w.mouse.move(b.x + 40, b.y + 300, { steps: 4 });
+    await w.mouse.up();
+    await w.waitForTimeout(200);
+    assert.equal(await box.inputValue(), 'login');
+    // Escape and its button close it
+    await box.press('Escape');
+    await closed();
+    await open('login');
+    await button.click();
+    await closed();
+
+    // a click on what it found opens it – also when the list waits to be drawn again until the search is left
+    await open('login');
+    await change();
+    await w.waitForTimeout(1500);
+    const r = await row('Fix the login page').boundingBox();
+    await w.mouse.move(r.x + 60, r.y + r.height / 2);
+    await w.mouse.down();
+    await w.waitForTimeout(150);
+    await w.mouse.up();
+    await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor({ timeout: 10_000 });
+    await home();
+    await closed();
+  } finally {
+    await second.close();
+  }
+});
+
+test('a diff with lines longer than its window scrolls sideways to their end: the Changes window and a local review', async () => {
+  // a start of its own: a project with a long line in a changed file, and a review of it that is done
+  const own = tmp('k-ui-wide-home-');
+  const long = `export const LONG = '${'abcdefghi '.repeat(60)}END';`;
+  const many = Array.from({ length: 120 }, (_, i) => `export const v${i} = ${i};`);
+  const proj = write(tmp('k-ui-wide-'), { 'src/wide.js': 'export const a = 1;\n' });
+  git(proj, 'init', '-q', '-b', 'main');
+  git(proj, 'config', 'user.name', 'Dev');
+  git(proj, 'config', 'user.email', 'dev@example.com');
+  git(proj, 'add', '-A');
+  git(proj, 'commit', '-qm', 'feat: the app');
+  write(proj, { 'src/wide.js': `${['export const a = 1;', long, ...many].join('\n')}\n` });
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  write(own, {
+    'console.json': JSON.stringify({ recent: [{ path: proj, lastUsed: at }], history: [] }),
+    'sessions/wide-1.json': JSON.stringify({ id: 'wide-1', project: proj, title: 'Long lines', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+  });
+  process.env.KURULTAY_HOME = own;
+  const state = projectStateDir(proj);
+  process.env.KURULTAY_HOME = home;
+  assert.ok(state.startsWith(own), 'the review is put in the home of this test');
+  const finding = { id: 'f1', path: 'src/wide.js', line: 2, reviewedLine: 2, text: long, severity: 'major', body: 'The line is long.', code: [], state: 'open' };
+  write(state, {
+    'local-review.json': JSON.stringify({
+      root: proj, scope: { kind: 'uncommitted' }, branch: 'main', head: 'x', base: 'x', status: 'done', startedAt: at, endedAt: at, languages: [], skills: [], added: 121, removed: 0, summary: '', findings: [finding],
+      files: [{ path: 'src/wide.js', oldPath: 'src/wide.js', status: 'modified', binary: false, added: 121, removed: 0, rows: [{ kind: 'hunk', text: '@@ -1 +1,122 @@' }, { kind: 'ctx', old: 1, line: 1, text: 'export const a = 1;' }, ...[long, ...many].map((text, i) => ({ kind: 'add', line: i + 2, text }))] }],
+    }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1440, height: 900 });
+    await w.locator('.side').waitFor();
+    // the Changes window
+    await w.evaluate(() => { location.hash = '#/s/wide-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    await w.locator('.gfile[data-path="src/wide.js"] button.p').click();
+    const files = w.getByRole('dialog', { name: /^Changes/ }).locator('.dvfiles');
+    const line = files.locator('.dvl.add', { hasText: 'LONG' });
+    await line.waitFor();
+    /** the right end of a line's text against the right end of what is seen of the box */
+    const past = (row, box) => row.evaluate((e, b) => { const r = document.createRange(); r.selectNodeContents(e); return Math.round(r.getBoundingClientRect().right - document.querySelector(b).getBoundingClientRect().right); }, box);
+    assert.ok((await past(line.locator('.code'), '.dvfiles')) > 500, 'the line is longer than the window');
+    await line.hover();
+    await w.mouse.wheel(5000, 0);
+    await w.waitForFunction(() => { const e = document.querySelector('.dvfiles'); return e.scrollLeft > 0 && e.scrollLeft + e.clientWidth >= e.scrollWidth - 1; });
+    assert.ok((await past(line.locator('.code'), '.dvfiles')) <= 0, 'its end is seen');
+    const name = await files.evaluate((e) => { const [r, b] = [e.querySelector('.dvfh').getBoundingClientRect(), e.getBoundingClientRect()]; return [r.left - b.left, r.right - b.left - e.clientWidth].map((x) => Math.abs(x) <= 1); });
+    assert.deepEqual(name, [true, true], "the file's name stays in view, beside the scrollbar");
+    // the tint of a short line goes on as far as the long one's
+    const rights = await files.locator('.dvl.add').evaluateAll((els) => [...new Set(els.map((e) => Math.round(e.getBoundingClientRect().right)))]);
+    assert.equal(rights.length, 1);
+    if (shots) await w.screenshot({ path: join(shots, '36-diff-scrolled.png') });
+    await w.keyboard.press('Escape');
+    // the local review: its scrollbar is in view though the end of the file is not, and moves the diff
+    await w.evaluate((p) => { location.hash = `#/review/local/${encodeURIComponent(p)}`; }, proj);
+    const box = w.locator('details.lrfilebox[data-file="src/wide.js"]');
+    const bar = box.locator('.dscroll');
+    await bar.waitFor();
+    const seen = await bar.evaluate((e) => { const r = e.getBoundingClientRect(); const page = e.closest('.rvpage').getBoundingClientRect(); return [Math.abs(page.bottom - r.bottom) <= 1, e.parentElement.getBoundingClientRect().bottom > page.bottom]; });
+    assert.deepEqual(seen, [true, true], 'the bar is in view, the end of the file is not');
+    await bar.evaluate((e) => { e.scrollLeft = e.scrollWidth; });
+    await w.waitForFunction(() => { const e = document.querySelector('.lrdiff'); return e.scrollLeft > 0 && e.scrollLeft + e.clientWidth >= e.scrollWidth - 1; });
+    assert.ok((await past(box.locator('.dl.add', { hasText: 'LONG' }), '.lrdiff')) <= 0, 'the end of the line is seen');
+    const note = await box.locator('.lrnotes').evaluate((e) => { const [a, b] = [e.getBoundingClientRect(), e.closest('.lrdiff').getBoundingClientRect()]; return [a.left - b.left, a.right - b.right].map((x) => Math.abs(x) <= 1); });
+    assert.deepEqual(note, [true, true], 'the finding stays in view');
+    if (shots) await w.screenshot({ path: join(shots, '36b-local-review-scrolled.png') });
+    // the diff moved by the wheel moves the bar
+    await box.locator('.dl.add', { hasText: 'LONG' }).hover();
+    await w.mouse.wheel(-9000, 0);
+    await w.waitForFunction(() => document.querySelector('.dscroll').scrollLeft === 0);
+  } finally {
+    await second.close();
+  }
+});
+
+test('a long conversation keeps its place: read further up while the agent works, scrolled through, and at its end when its room changes', async () => {
+  const own = tmp('k-ui-long-home-');
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    // the core's answers for one session, made here: 30 turns of very different heights, the last one at work
+    await second.evaluate(({ ipcMain, BrowserWindow }) => {
+      const at = new Date(Date.now() - 60_000).toISOString();
+      const text = (n) => Array.from({ length: n }, (_, i) => `Paragraph ${i} of an answer, with \`code\` and enough words to wrap over more than one line of the conversation on this screen, however wide it is.`).join('\n\n');
+      const log = (n, st) => ({ kind: 'task', startedAt: at, stages: [{ id: 'work', name: 'Work', st, summary: `${n} steps`, time: '3s', lines: Array.from({ length: n }, (_, i) => ({ t: '10:00:00', k: 'edit', what: `edit src/f${i}.js`, logs: ['+const a = 1;', '+const b = 2;', '+const c = 3;'] })) }] });
+      const turn = (id, more) => ({ id, text: `Message ${id}`, at, mode: 'task', ...more });
+      const s = { id: 'long', title: 'Long one', name: 'p', project: '/p', running: true, turns: [
+        ...Array.from({ length: 30 }, (_, i) => turn(`t${i}`, { log: log(1 + (i % 5), 'done'), answer: text(1 + ((i * 7) % 23)), result: { status: 'answered', applied: false, files: [] } })),
+        turn('live', { log: log(1, 'running') }),
+      ] };
+      let rev = 1;
+      const live = () => {
+        const { turns, ...head } = s;
+        const { log: l, ...t } = turns.at(-1);
+        const steps = l.stages[0].lines.map((x, i) => [i, x]);
+        return { ...head, count: turns.length, turn: t, log: { kind: l.kind, startedAt: l.startedAt, uid: 'live', rev, steps, stages: l.stages.map(({ lines, ...st }) => ({ ...st, ids: lines.map((_, i) => i) })) } };
+      };
+      const mine = { 'sessions.get': () => s, 'sessions.live': live, 'sessions.stream': () => ({ turn: 'live', text: s.streaming ?? '' }) };
+      const core = ipcMain._invokeHandlers.get('call');
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', (e, method, params) => (params?.id === 'long' && mine[method] ? { ok: true, value: mine[method]() } : core(e, method, params)));
+      const send = (c) => BrowserWindow.getAllWindows()[0].webContents.send('change', { id: 'long', ...c });
+      globalThis.__long = {
+        step: (n) => {
+          s.turns.at(-1).log = log(n, 'running');
+          s.streaming = text(n);
+          rev++;
+          send({ topic: 'session', live: true });
+          send({ topic: 'stream' });
+        },
+        whole: () => send({ topic: 'session' }),
+      };
+    });
+    await w.evaluate(() => (location.hash = '#/s/long'));
+    await w.locator('.turn[data-turn="live"]').waitFor({ state: 'attached' });
+    const at = () => w.evaluate(() => {
+      const e = document.querySelector('.turns');
+      return { top: Math.round(e.scrollTop), height: e.scrollHeight, end: Math.round(e.scrollHeight - e.scrollTop - e.clientHeight) };
+    });
+    /** the agent goes on: `from`…`to` steps, its answer longer with each; every one is on the screen before the next */
+    const work = async (from, to) => {
+      for (let n = from; n <= to; n++) {
+        await second.evaluate((_, x) => globalThis.__long.step(x), n);
+        await w.waitForFunction((x) => {
+          const t = document.querySelector('.turn[data-turn="live"]');
+          return t.querySelector('.sth .sum').textContent === `${x} steps` && t.querySelectorAll('[data-streaming] p').length === x;
+        }, n);
+      }
+    };
+    const settled = () => w.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => r()))));
+    // at its end it follows what comes – also when its room got smaller between two steps
+    await w.waitForFunction(() => { const e = document.querySelector('.turns'); return e.scrollTop > 0 && e.scrollHeight - e.scrollTop - e.clientHeight < 2; });
+    await work(2, 6);
+    assert.ok((await at()).end < 2, 'it follows its end');
+    await w.setViewportSize({ width: 1280, height: 640 });
+    await settled();
+    assert.ok((await at()).end < 2, 'at its end in a smaller window too');
+    await work(7, 10);
+    assert.ok((await at()).end < 2, 'and it goes on following');
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await settled();
+    // scrolled through: the bar moves by what was scrolled, and what is above is as long as the bar said
+    const from = await at();
+    for (let i = 1; i <= 40; i++) {
+      await w.evaluate(() => { document.querySelector('.turns').scrollTop -= 400; });
+      await settled();
+      const now = await at();
+      assert.equal(now.height, from.height, `the length of the conversation stays (step ${i})`);
+      assert.equal(now.top, from.top - i * 400, `the place is where it was scrolled to (step ${i})`);
+    }
+    // read there while the agent works: nothing moves, whatever is drawn at the end
+    const read = await at();
+    await work(11, 20);
+    for (let i = 0; i < 5; i++) {
+      await second.evaluate(() => globalThis.__long.whole());
+      await w.waitForTimeout(60);
+    }
+    await w.setViewportSize({ width: 1280, height: 860 });
+    await settled();
+    const later = await at();
+    assert.ok(later.height > read.height, 'the agent went on');
+    assert.equal(later.top, read.top, 'the place that is read stays');
   } finally {
     await second.close();
   }

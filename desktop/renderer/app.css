@@ -363,9 +363,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .turns { flex: 1; min-height: 0; overflow-y: auto; padding: 8px max(28px, calc((100% - var(--col)) / 2)) 24px; display: flex; flex-direction: column; gap: 26px; }
 .bubble { align-self: flex-end; max-width: 80%; min-width: 0; background: var(--user-bubble); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; font-size: calc(14px * var(--cs)); line-height: 1.5; overflow-wrap: anywhere; }
 .turn { display: flex; flex-direction: column; gap: 14px; }
-/* the turns out of sight are not laid out or painted: a long conversation scrolls like a short one while the agent works.
-   The last one always is (it grows, and the conversation follows its end) */
-.turns > .turn:not(:last-child) { content-visibility: auto; contain-intrinsic-size: auto 600px; }
+/* (no content-visibility on the turns: their heights are guessed until they are seen, and the scroll bar jumps while a
+   long conversation is read. What keeps the window quick is that a drawn turn is not drawn again) */
 /* written while the agent works: waits under the turn, as sent, until the next turn takes it */
 .pending { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .pending > .bubble { align-self: flex-end; opacity: .62; }
@@ -406,6 +405,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .tk-t { color: var(--cyan); } .tk-f { color: var(--yellow); } .tk-add { color: var(--green); } .tk-del { color: var(--red); } .tk-hunk { color: var(--blue); }
 /* diffs: the line tinted by its change, the code in it coloured */
 .diff .dl { white-space: pre; padding: 0 6px; } .diff .dl.add { background: var(--green-bg); } .diff .dl.del { background: var(--red-bg); }
+/* the lines are as wide as the longest of them: the tint of each goes on when the diff is scrolled sideways */
+.diff > .dlines { width: max-content; min-width: 100%; }
 .diff .dl.hunk { color: var(--blue); } .diff .dl.file { color: var(--muted); } .dl .dm { user-select: none; }
 .diff .dl.add .dm { color: var(--green); } .diff .dl.del .dm { color: var(--red); }
 .worklog .ln.code { color: var(--text2); } .worklog .ln.code .dm { color: var(--muted); } .worklog .ln.add.code .dm { color: var(--green); } .worklog .ln.del.code .dm { color: var(--red); }
@@ -886,9 +887,15 @@ select.lrtarget:disabled { opacity: 0.55; }
 .lrfile small { color: var(--muted); }
 .lrstat .plus { color: var(--green); } .lrstat .minus { color: var(--red); }
 .lrdiff { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; }
+/* a file's diff can be higher than the screen: its scrollbar stays at the lower edge of what is seen of it
+   (in the padding of the page, 28 px) */
+.lrdiff { container-type: inline-size; scrollbar-width: none; }
+.dscroll { position: sticky; bottom: -28px; z-index: 1; overflow-x: auto; overflow-y: hidden; background: var(--panel); }
+.dscroll[hidden] { display: none; }
+.dscroll > div { height: 1px; }
 .lrdiff .dl.hunk { color: var(--dim); background: var(--panel2); }
-.lrnotes { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; white-space: normal; font-family: Inter, 'Segoe UI', system-ui, sans-serif; line-height: 1.45; font-size: calc(13px * var(--ts, 1)); position: sticky; left: 0; box-sizing: border-box; width: 100%; }
-.lrfilebox > .lrnotes { position: static; }
+.lrnotes { display: flex; flex-direction: column; gap: 8px; padding: 8px 10px; white-space: normal; font-family: Inter, 'Segoe UI', system-ui, sans-serif; line-height: 1.45; font-size: calc(13px * var(--ts, 1)); position: sticky; left: 0; box-sizing: border-box; width: 100cqw; }
+.lrfilebox > .lrnotes { position: static; width: 100%; }
 .chip.sev { font-weight: 600; } .chip.sev-blocker { color: var(--red); } .chip.sev-major { color: var(--orange); } .chip.sev-minor { color: var(--yellow); }
 
 /* ---------- the session: its work as cards, what it does now, menus ---------- */
@@ -959,28 +966,32 @@ select.lrtarget:disabled { opacity: 0.55; }
 .diffview nav button { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: var(--r); font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
 .diffview nav button:hover, .diffview nav button:focus-visible { background: var(--chip); color: var(--text); }
 .diffview nav .ncount { color: var(--yellow); flex: none; }
-.diffview .dvfiles { flex: 1; overflow: auto; min-width: 0; }
+.diffview .dvfiles { flex: 1; overflow: auto; min-width: 0; container-type: inline-size; scrollbar-gutter: stable; }
+/* every file as wide as the longest line of them all; what is not code (a file's name, a comment) stays in view */
+.diffview .dvlines { width: max-content; min-width: 100%; }
 .diffview .dvfile + .dvfile { border-top: 1px solid var(--line); }
-.diffview .dvfh { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; padding: 8px 14px; background: var(--panel2); border-bottom: 1px solid var(--line2); font-family: 'JetBrains Mono', monospace; font-size: calc(var(--dvfs, 13px) - 1px); color: var(--text2); }
-.diffview .dvl { display: grid; grid-template-columns: 26px calc(var(--dvfs, 13px) * 3.5) calc(var(--dvfs, 13px) * 3.5) minmax(0, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-size: var(--dvfs, 13px); line-height: 1.7; white-space: pre; }
+.diffview .dvfh { position: sticky; top: 0; left: 0; z-index: 1; width: 100cqw; display: flex; justify-content: space-between; padding: 8px 14px; background: var(--panel2); border-bottom: 1px solid var(--line2); font-family: 'JetBrains Mono', monospace; font-size: calc(var(--dvfs, 13px) - 1px); color: var(--text2); }
+.diffview .dvl { display: grid; grid-template-columns: 26px calc(var(--dvfs, 13px) * 3.5) calc(var(--dvfs, 13px) * 3.5) minmax(max-content, 1fr); align-items: center; font-family: 'JetBrains Mono', monospace; font-size: var(--dvfs, 13px); line-height: 1.7; white-space: pre; }
 .diffview .dvl .n { color: var(--faint); text-align: right; padding-right: 10px; user-select: none; }
 .diffview .dvl.add { background: var(--add-bg); }
 .diffview .dvl.del { background: var(--del-bg); }
 .diffview .dvl.hunk { color: var(--cyan); }
 .diffview .dvl.note { color: var(--dim); }
 .diffview .dvl.hascomment { box-shadow: inset 3px 0 0 var(--yellow); }
-.diffview .dvl .code { overflow: hidden; text-overflow: ellipsis; }
+.diffview .dvl .code { padding-right: 14px; }
 .diffview .dvl .lc { all: unset; cursor: pointer; width: 18px; height: 18px; margin: 0 auto; border-radius: 5px; text-align: center; line-height: 18px; font-family: Inter, sans-serif; font-size: 14px; color: var(--on-primary); background: var(--primary); opacity: 0; }
 .diffview .dvl:hover .lc, .diffview .dvl .lc:focus-visible { opacity: 1; }
-.diffview .dvc { margin: 6px 14px 10px 118px; padding: 9px 12px; border-radius: var(--rc); background: var(--yellow-bg); border: 1px solid var(--yellow-line); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.diffview .dvc { position: sticky; left: 118px; width: calc(100cqw - 132px); margin: 6px 14px 10px 118px; padding: 9px 12px; border-radius: var(--rc); background: var(--yellow-bg); border: 1px solid var(--yellow-line); display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
 .diffview .dvc b { color: var(--yellow); font-size: 12px; flex: none; }
-.diffview .dvc .txt { flex: 1; white-space: pre-wrap; }
+.diffview .dvc .txt { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .diffview .dvc.edit { flex-direction: column; align-items: stretch; background: var(--panel2); }
 .diffview .dvc.edit textarea { min-height: 48px; resize: vertical; font: inherit; font-size: 14px; }
 .diffview .dvc .pcbtns { display: flex; justify-content: flex-end; gap: 8px; }
 .diffview footer { justify-content: space-between; align-items: center; flex-wrap: wrap; }
 .diffview footer .muted { font-size: 13px; }
 .diffview .dvgone { margin: 10px 14px; }
+.diffview .dvnote { position: sticky; left: 0; width: 100cqw; }
+.diffview .dvnote.dvgone { left: 14px; width: calc(100cqw - 28px); }
 
 /* ---------- the Git panel ---------- */
 aside.details .stabs { display: flex; border-bottom: 1px solid var(--line2); margin: -16px -16px 0; }
