@@ -889,6 +889,9 @@ export class DesktopService extends EventEmitter {
         return this.queueEdit((q) => void (q.history = []));
       case 'jira.clean':
         return this.jiraClean(s('key'));
+      // the reviews that run now, of both kinds – the list of all work reads it often, so no server and no git is asked
+      case 'reviews.now':
+        return { merge: this.reviews.now(), local: this.local.now() };
       case 'reviews.list': {
         const before = this.reviews.lastRead()?.ok;
         const l = await this.reviews.list(p.refresh === true);
@@ -1429,7 +1432,7 @@ export class DesktopService extends EventEmitter {
       sessions: all
         .filter((x) => x.project === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}) })),
+        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) && x.status !== 'waiting' ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}) })),
     }));
   }
 

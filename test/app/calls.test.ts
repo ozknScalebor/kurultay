@@ -99,6 +99,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['jira.queue.pause', OK, OK],
   ['jira.queue.clearHistory', OK, OK],
   ['jira.clean', /^which issue\?$/, /^no repository is known for NOPE-1$/],
+  ['reviews.now', OK, OK],
   ['reviews.list', OK, OK],
   ['reviews.get', /^which merge request\?$/, /^not a merge request: nope$/],
   ['reviews.start', /^which merge request\?$/, /^not a merge request: nope$/],

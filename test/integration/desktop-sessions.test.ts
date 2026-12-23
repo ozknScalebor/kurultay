@@ -232,6 +232,8 @@ describe('desktop sessions with a bundled agent', () => {
     const asked = await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
     assert.match(asked.questions[0].question, /Should clamp swap min and max\?/);
     assert.equal((await kit.session(svc, id)).status, 'waiting');
+    // the lists of the sidebar say so too – not that it works
+    assert.deepEqual(((await svc.call('projects.list')) as Array<{ sessions: Array<{ id: string; status: string }> }>).flatMap((p) => p.sessions).filter((x) => x.id === id).map((x) => x.status), ['waiting']);
     await svc.call('sessions.reply', { id, answers: ['Allow'] });
     assert.match((await ended(id)).turns[0].answer ?? '', /answer: the user said yes/);
     await svc.call('sessions.send', { id, text: 'Change clamp once more' });
