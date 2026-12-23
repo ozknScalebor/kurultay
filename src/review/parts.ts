@@ -1,0 +1,221 @@
+import { numbered, type FileDiff } from './diff.js';
+import type { Card, ChangeMap, Use } from './change-map.js';
+
+/**
+ * How a change is given to a reviewer: whole when it is small – with the changed methods and the places that use them
+ * –, else in parts a model can follow. A part is at most 400 lines and 20,000 characters of the change; the limits are
+ * of what one conversation is given, never of how much of the change is looked at.
+ */
+
+export const PART_LINES = 400;
+export const PART_CHARS = 20_000;
+/** a longer line is shown cut (a minified file, data in one line) */
+const LINE_CHARS = 1000;
+
+/** some lines of one file's change */
+export interface Piece {
+  file: FileDiff;
+  rows: string[];
+  /** the new file's lines it shows */
+  from: number;
+  to: number;
+}
+
+export interface Part {
+  pieces: Piece[];
+  cards: Card[];
+}
+
+export const lineCount = (s: string) => (s ? s.split('\n').length : 0);
+export const fits = (text: string) => lineCount(text) <= PART_LINES && text.length <= PART_CHARS;
+
+const cut = (l: string) => (l.length > LINE_CHARS ? `${l.slice(0, LINE_CHARS)} … (${l.length} characters)` : l);
+const lineOf = (row: string): number | undefined => {
+  const m = /^[+ ]\s*(\d+) {2}/.exec(row);
+  return m ? Number(m[1]) : undefined;
+};
+
+/** a file's numbered diff in pieces of at most `lines` lines: at the hunks, a long hunk at an empty line near the limit */
+export function piecesOf(f: FileDiff, lines = PART_LINES, chars = PART_CHARS): Piece[] {
+  const [, ...rows] = numbered(f).split('\n');
+  const hunks: string[][] = [];
+  for (const r of rows) {
+    if (r.startsWith('@@ ') || !hunks.length) hunks.push([]);
+    hunks.at(-1)!.push(cut(r));
+  }
+  const small: string[][] = [];
+  for (const h of hunks) {
+    let at = 0;
+    while (at < h.length) {
+      let end = at;
+      let size = 0;
+      while (end < h.length && end - at < lines - 1 && (end === at || size + h[end]!.length + 1 <= chars - 100)) size += h[end++]!.length + 1;
+      if (end < h.length) {
+        // not in the middle of a block, when an empty line is near
+        for (let k = end; k > at + (end - at) * 0.6; k--) {
+          if (/^[+\- ]\s*\d*\s*$/.test(h[k - 1]!)) {
+            end = k;
+            break;
+          }
+        }
+      }
+      const some = h.slice(at, end);
+      if (at > 0) some.unshift('@@ (the same place goes on)');
+      small.push(some);
+      at = end;
+    }
+  }
+  return small.map((r) => {
+    const nums = r.map(lineOf).filter((n): n is number => n !== undefined);
+    return { file: f, rows: r, from: nums[0] ?? 0, to: nums.at(-1) ?? 0 };
+  });
+}
+
+export const headOf = (f: FileDiff) => `### ${f.status === 'renamed' ? `${f.path} (renamed from ${f.oldPath})` : f.status === 'added' ? `${f.path} (new file)` : f.status === 'deleted' ? `${f.path} (deleted)` : f.path}`;
+
+/** the pieces as the reviewer reads them, each file's name once */
+export function piecesText(pieces: Piece[]): string {
+  const out: string[] = [];
+  let last: FileDiff | undefined;
+  for (const p of pieces) {
+    if (p.file !== last) out.push(`${out.length ? '\n' : ''}${headOf(p.file)}`);
+    last = p.file;
+    out.push(...p.rows);
+  }
+  return out.join('\n');
+}
+
+/** The files in the order they are read: a file that declares what another one uses comes before it. */
+export function ordered(files: FileDiff[], cards: Card[]): FileDiff[] {
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const needs = new Map<string, Set<string>>();
+  for (const c of cards) for (const u of c.uses) if (u.path !== c.path && byPath.has(u.path) && byPath.has(c.path)) (needs.get(u.path) ?? needs.set(u.path, new Set()).get(u.path)!).add(c.path);
+  const out: FileDiff[] = [];
+  const seen = new Set<string>();
+  const visit = (path: string): void => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    for (const n of needs.get(path) ?? []) visit(n);
+    out.push(byPath.get(path)!);
+  };
+  for (const f of files) visit(f.path);
+  return out;
+}
+
+/** The change in parts, each with the methods its lines touch. */
+export function partsOf(files: FileDiff[], cards: Card[]): Part[] {
+  const parts: Part[] = [];
+  let lines = 0;
+  let chars = 0;
+  for (const f of ordered(files, cards)) {
+    for (const p of piecesOf(f)) {
+      const size = p.rows.reduce((n, r) => n + r.length + 1, 0) + f.path.length + 10;
+      const last = parts.at(-1);
+      if (!last || lines + p.rows.length + 2 > PART_LINES || chars + size > PART_CHARS) {
+        parts.push({ pieces: [p], cards: [] });
+        lines = p.rows.length + 2;
+        chars = size;
+      } else {
+        last.pieces.push(p);
+        lines += p.rows.length + 2;
+        chars += size;
+      }
+    }
+  }
+  return withCards(parts, cards);
+}
+
+/** a part in two (its model found it too long); undefined: it is as small as it gets */
+export function halves(part: Part): [Part, Part] | undefined {
+  const rows = part.pieces.reduce((n, p) => n + p.rows.length, 0);
+  if (rows < 20) return undefined;
+  const smaller = part.pieces.flatMap((p) => {
+    if (p.rows.length <= rows / 2) return [p];
+    const at = Math.ceil(p.rows.length / 2);
+    return [p.rows.slice(0, at), ['@@ (the same place goes on)', ...p.rows.slice(at)]].map((r) => {
+      const nums = r.map(lineOf).filter((n): n is number => n !== undefined);
+      return { file: p.file, rows: r, from: nums[0] ?? 0, to: nums.at(-1) ?? 0 };
+    });
+  });
+  let n = 0;
+  let k = 0;
+  while (k < smaller.length - 1 && (k === 0 || n + smaller[k]!.rows.length <= rows / 2)) n += smaller[k++]!.rows.length;
+  const [a, b] = withCards([{ pieces: smaller.slice(0, k), cards: [] }, { pieces: smaller.slice(k), cards: [] }], part.cards);
+  return [a!, b!];
+}
+
+/** each method goes with the part that shows its first changed line */
+function withCards(parts: Part[], cards: Card[]): Part[] {
+  for (const c of cards) {
+    const line = c.at ?? c.start;
+    const mine = parts.filter((p) => p.pieces.some((x) => x.file.path === c.path));
+    const at = mine.find((p) => p.pieces.some((x) => x.file.path === c.path && x.from <= line && line <= x.to)) ?? mine[0];
+    at?.cards.push(c);
+  }
+  return parts;
+}
+
+const row = (n: number, text: string) => ` ${String(n).padStart(5)}  ${cut(text)}`;
+
+/** lines of a file as they are now, in windows around the lines given; windows that meet are one */
+export function windows(lines: string[], at: Array<{ line: number; mark?: string }>, around: number): string {
+  const out: string[] = [];
+  let last = 0;
+  for (const { line, mark } of [...at].sort((a, b) => a.line - b.line)) {
+    const from = Math.max(last + 1, line - around);
+    const to = Math.min(lines.length, line + around);
+    if (last && from > last + 1) out.push('  …');
+    for (let l = from; l <= to; l++) out.push(row(l, lines[l - 1]!));
+    last = Math.max(last, to);
+    if (mark) {
+      const i = out.findIndex((r) => r.startsWith(row(line, '').trimEnd()) || r.startsWith(` ${String(line).padStart(5)}  `));
+      if (i >= 0) out[i] = `${mark}${out[i]}`;
+    }
+  }
+  return out.join('\n');
+}
+
+const KIND: Record<Card['kind'], string> = { new: 'new', signature: 'signature changed', removed: 'removed', body: 'changed inside', field: 'new field or constant' };
+export const nameOf = (c: Pick<Card, 'name' | 'owner'>) => (c.owner && c.owner !== c.name ? `${c.owner}.${c.name}` : c.name);
+
+/** A method of the change in a line or two. */
+export function cardLine(c: Card): string {
+  const where = `${c.path}${c.kind === 'removed' ? '' : `:${c.start}`}`;
+  const sig = c.kind === 'signature' ? `\n    was: ${c.oldSignature!.slice(0, 300)}\n    now: ${c.signature.slice(0, 300)}` : ` – ${(c.kind === 'removed' ? c.oldSignature! : c.signature).slice(0, 300)}`;
+  return `- ${c.id} ${nameOf(c)} (${KIND[c.kind]}), ${where}${sig}`;
+}
+
+/** The whole of a changed method, when the diff does not show all of it. A very long one: the parts around its changed lines. */
+export async function methodText(map: ChangeMap, c: Card, f: FileDiff, whole = true): Promise<string> {
+  if (c.kind === 'new' || c.kind === 'field' || c.kind === 'removed') {
+    let shown = true;
+    for (let l = c.start; l <= c.end; l++) shown &&= f.lines.has(l);
+    if (shown || c.kind !== 'new') return '';
+  }
+  const lines = await map.read(c.path);
+  if (!lines) return '';
+  let shown = true;
+  for (let l = c.start; l <= c.end; l++) shown &&= f.lines.has(l);
+  if (shown) return '';
+  const head = `${c.id} ${nameOf(c)}, ${c.path}:${c.start}-${c.end}`;
+  if (whole && c.end - c.start < 300) return `${head}\n${Array.from({ length: c.end - c.start + 1 }, (_, i) => row(c.start + i, lines[c.start + i - 1] ?? '')).join('\n')}`;
+  const at = [{ line: c.start }, ...[...f.lines.values()].filter((l) => l.kind === 'add' && l.line >= c.start && l.line <= c.end).map((l) => ({ line: l.line }))];
+  return `${head} (long: the lines around its changes)\n${windows(lines, at, whole ? 15 : 6)}`;
+}
+
+/** The class a method is in, without the bodies of its methods, when it is not all in the diff. */
+export function classText(map: ChangeMap, c: Card, skeletonOf: (path: string, owner: string) => string | undefined): string {
+  if (!c.owner) return '';
+  const here = skeletonOf(c.path, c.owner);
+  if (here) return `${c.owner}, ${c.path}\n${here}`;
+  const away = map.classes.get(c.owner);
+  return away ? `${c.owner}, ${away.path}\n${away.text}` : '';
+}
+
+/** the places as lists: path: 12, 40, 51 */
+export function placesList(uses: Use[], max = 40): { text: string; left: number } {
+  const by = new Map<string, number[]>();
+  for (const u of uses) (by.get(u.path) ?? by.set(u.path, []).get(u.path)!).push(u.line);
+  const files = [...by];
+  return { text: files.slice(0, max).map(([p, l]) => `    ${p}: ${l.slice(0, 20).join(', ')}${l.length > 20 ? ` and ${l.length - 20} more` : ''}`).join('\n'), left: files.slice(max).reduce((n, [, l]) => n + l.length, 0) + files.slice(0, max).reduce((n, [, l]) => n + Math.max(0, l.length - 20), 0) };
+}

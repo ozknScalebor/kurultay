@@ -43,11 +43,12 @@ import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type G
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
-import { laterNotes, notesSection, reviewKey, ReviewNotes } from './review-notes.js';
+import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
-import { ClosingWord, findingsInText, NO_FINDINGS, reviewNudge, REVIEW_PROTOCOL, reviewTool, toComment, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { ClosingWord, reviewTool, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { reviewFlow, type Talk } from './review-flow.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
 import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
@@ -3978,8 +3979,8 @@ export class DesktopService extends EventEmitter {
   /**
    * A review by the bundled agent (Settings › Agents › Review, or the one chosen for this run): it
    * reads the folder and changes nothing – no edits, no commands, nothing asked – and gives its
-   * findings with Kurultay's review_comment tool (or as JSON at the end). Models are the gateway's
-   * choice; a model kept for the Jira work is not used.
+   * findings with Kurultay's review_comment tool (or as JSON at the end). The review goes in several
+   * conversations of one agent process (review-flow.ts). Models are the gateway's choice; a model kept for the Jira work is not used.
    */
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
     await this.agentsReady();
@@ -3990,82 +3991,81 @@ export class DesktopService extends EventEmitter {
       r.onEvent?.(e);
       if (e.type === 'llm.request' && e.source) model = short(e.source);
     });
-    const counted = { n: 0 };
     let h: RunHandle | undefined;
-    let sid: string | undefined;
-    let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
-    const cancel = () => { if (h && sid) h.rt.cancel(sid); };
+    /** the conversations open in the agent, and what takes their events */
+    const talking = new Set<{ rt: RunHandle['rt']; sid: string; onEvent: (id: string, e: AgentEvent) => void }>();
+    let onComment: ReviewRunRequest['onComment'] = r.onComment;
+    const cancel = () => { for (const t of talking) t.rt.cancel(t.sid); };
     r.signal.addEventListener('abort', cancel, { once: true });
     let steps = 0;
-    try {
-      h = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools: [reviewTool(r.onComment, counted)], mcpServers: this.userMcp() });
-      // the model chosen for this review goes first (the others stay as backups); none: the best one
-      host.pin(h, r.model ? this.modelKey(this.agentRouter(), r.model) : undefined);
-      host.active(h, true);
+    const tools = [reviewTool((rc) => onComment(rc))];
+    /** the agent reads Kurultay's tools again for every conversation (one process of its own each), or keeps those of the first */
+    let again = true;
+    const open = async (): Promise<Talk> => {
       r.signal.throwIfAborted();
-      sid = (await h.rt.newSession(r.root, h.mcp)).sessionId;
+      // (an agent that ended meanwhile is started again)
+      const run = await host.run(agent, r.label, { cwd: r.root, purpose: 'review', label: r.label, permissions: 'read-only', tools, mcpServers: this.userMcp() });
+      const first = run !== h;
+      h = run;
+      if (first) {
+        // the model chosen for this review goes first (the others stay as backups); none: the best one
+        host.pin(run, r.model ? this.modelKey(this.agentRouter(), r.model) : undefined);
+        host.active(run, true);
+      }
+      r.signal.throwIfAborted();
+      if (!first && again) host.toolsAgain(run);
+      const sid = (await run.rt.newSession(r.root, run.mcp)).sessionId;
       // its review_comment at hand from its first request: an agent that connects its MCP servers in the background
       // (Qwen Code) sent the first one without it – a model that answered at once had to write its findings as text
-      if (!(await Promise.race([host.toolsReady(h), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]))) {
-        r.onStep?.('the agent did not get Kurultay\'s review tool in time – its findings are taken from its answer');
-      }
+      const ready = await Promise.race([host.toolsReady(run, first ? undefined : 2000), new Promise<boolean>((res) => r.signal.addEventListener('abort', () => res(true), { once: true }))]);
+      if (!ready && first) r.onStep?.('the agent did not get Kurultay\'s review tool in time – its findings are taken from its answer');
+      if (!ready && !first) again = false;
       r.signal.throwIfAborted();
       // the closing word: what the agent wrote after the last step it started
       let word = new ClosingWord();
-      const mine = sid;
-      onEvent = (id, e) => {
-        if (id !== mine) return;
+      const onEvent = (id: string, e: AgentEvent) => {
+        if (id !== sid) return;
         if (!word.on(e) || e.type !== 'tool' || isKurultayTool(e.step.title) || /review_comment/.test(e.step.title)) return;
         steps++;
         r.onStep?.(e.step.title.slice(0, 160));
       };
-      h.rt.on('event', onEvent);
-      // the person's notes on this review: those written so far in the task, a later one when a turn ends
-      const notesNow = () => this.reviewNotes.list(r.label);
-      let given = new Set(notesNow().map((n) => n.id));
-      let stop = await h.rt.prompt(sid, [r.role, r.task, notesSection(notesNow()), REVIEW_PROTOCOL].filter(Boolean).join('\n\n'));
-      const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
-      if (stop === 'cancelled' || r.signal.aborted) return { summary: word.text.trim(), status: 'stopped', model, steps, agent: title };
-      // an agent without the tool wrote them at the end (and one with it may have too: the same finding is not taken twice)
-      const take = (text: string) => {
-        const got = findingsInText(text);
-        for (const f of got.findings) {
-          const c = toComment(f);
-          if (typeof c !== 'string' && r.onComment(c).ok) counted.n++;
-        }
-        return got;
+      run.rt.on('event', onEvent);
+      talking.add({ rt: run.rt, sid, onEvent });
+      return {
+        say: async (text) => {
+          word = new ClosingWord();
+          const stop = await run.rt.prompt(sid, text);
+          return { text: word.text.trim(), stop };
+        },
       };
-      let got = take(word.text);
-      // a note written while it worked: given now, and it reviews again with it (its closing word is the new one)
-      for (let fresh = notesNow().filter((n) => !given.has(n.id)); fresh.length && stop === 'end_turn' && !r.signal.aborted; fresh = notesNow().filter((n) => !given.has(n.id))) {
-        given = new Set([...given, ...fresh.map((n) => n.id)]);
-        r.onStep?.(`the ${fresh.length === 1 ? 'note' : `${fresh.length} notes`} you added – reviewing with ${fresh.length === 1 ? 'it' : 'them'}`);
-        const was = got;
-        word = new ClosingWord();
-        stop = await h.rt.prompt(sid, laterNotes(fresh));
-        if (stop === 'cancelled' || r.signal.aborted) return { summary: (word.text.trim() || was.rest), status: 'stopped', model, steps, agent: title };
-        got = take(word.text);
-        if (!got.rest) got = { ...got, rest: was.rest };
-      }
-      // not a word, not a finding, not even an empty list: asked once to give its review
-      if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) {
-        r.onStep?.('asked again for the review – the agent ended without one');
-        word = new ClosingWord();
-        stop = await h.rt.prompt(sid, reviewNudge(r.language));
-        if (stop === 'cancelled' || r.signal.aborted) return { summary: word.text.trim(), status: 'stopped', model, steps, agent: title };
-        got = take(word.text);
-      }
-      if (stop === 'end_turn' && !got.rest && !got.listed && !counted.n) return { summary: '', status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} ended without a word and without a finding` };
-      const summary = got.rest || (counted.n ? '' : NO_FINDINGS[r.language ?? 'Turkish']);
-      return stop === 'end_turn'
-        ? { summary, status: 'done', model, steps, agent: title }
-        : { summary, status: 'failed', model, steps, agent: title, error: `${h.rt.spec.title} stopped: ${stop}` };
+    };
+    try {
+      // one conversation at a time is opened: which of two got the tools could not be told
+      let opening: Promise<unknown> = Promise.resolve();
+      const result = await reviewFlow(
+        {
+          root: r.root, role: r.role, intro: r.intro, files: r.files, before: r.before, language: r.language ?? 'Turkish', signal: r.signal,
+          onComment: r.onComment, onVerdict: r.onVerdict, onPhase: r.onPhase, onStep: r.onStep,
+        },
+        {
+          open: () => {
+            const t = opening.then(open, open);
+            opening = t.catch(() => undefined);
+            return t;
+          },
+          notes: () => this.reviewNotes.list(r.label),
+          onComment: (take) => { onComment = take; },
+          title: () => h?.rt.spec.title ?? agent,
+        },
+      );
+      const title = h && `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
+      return { ...result, model, steps, ...(title ? { agent: title } : {}) };
     } catch (e) {
       if (r.signal.aborted) return { summary: '', status: 'stopped', model, steps };
       return { summary: '', status: 'failed', model, steps, error: errorMessage(e) };
     } finally {
       r.signal.removeEventListener('abort', cancel);
-      if (h && onEvent) h.rt.off('event', onEvent);
+      for (const t of talking) t.rt.off('event', t.onEvent);
       if (h) host.active(h, false);
       this.runEvents.delete(r.label);
       // one process per review: it ends with it – waited for: on Windows its work tree cannot be taken away while the

@@ -406,12 +406,12 @@ describe('review: the skills of a change', () => {
 
 describe('review: what goes to GitLab', () => {
   it('a finding as a comment: severity in the language, GitLab\'s suggestion block, the mark', () => {
-    assert.equal(commentBody({ severity: 'major', body: ' Boş listede taşar. ', suggestion: '  if (v.empty()) return 0;' }, 'Turkish'), `**Önemli:** Boş listede taşar.\n\n\`\`\`suggestion:-0+0\n  if (v.empty()) return 0;\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.equal(commentBody({ severity: 'blocker', body: 'x' }, 'Türkçe'), `**Engelleyici:** x\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(commentBody({ severity: 'major', body: ' Boş listede taşar. ', suggestion: '  if (v.empty()) return 0;' }, 'Turkish'), `**Major:** Boş listede taşar.\n\n\`\`\`suggestion:-0+0\n  if (v.empty()) return 0;\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(commentBody({ severity: 'blocker', body: 'x' }, 'Türkçe'), `**Blocker:** x\n\n<sub>${REVIEW_MARK}</sub>`);
     assert.equal(commentBody({ severity: 'nit', body: 'x' }, 'English'), `**Nit:** x\n\n<sub>${REVIEW_MARK}</sub>`);
     assert.match(commentBody({ severity: 'minor', body: 'x' }, 'German'), /^\*\*Minor:\*\* x/, 'another language: English words');
     // not on its line: the place in front, the suggestion as plain code (it cannot be applied by a click there)
-    assert.equal(commentBody({ severity: 'minor', body: 'x', suggestion: 'y' }, 'Turkish', 'src/a.cpp:12'), `\`src/a.cpp:12\` – **Küçük:** x\n\n\`\`\`\ny\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(commentBody({ severity: 'minor', body: 'x', suggestion: 'y' }, 'Turkish', 'src/a.cpp:12'), `\`src/a.cpp:12\` – **Minor:** x\n\n\`\`\`\ny\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
     // a suggestion that has a code fence of its own
     assert.match(commentBody({ severity: 'minor', body: 'x', suggestion: '```\ncode\n```' }, 'Turkish'), /~~~suggestion:-0\+0\n```\ncode\n```\n~~~/);
   });
@@ -422,7 +422,7 @@ describe('review: what goes to GitLab', () => {
       { summary: 'Değişiklik doğru görünüyor.', findings: [f('major'), f('major'), f('nit'), f('blocker', 'failed')], languages: [{ lang: 'cpp', label: 'C++', files: 2, version: '17' }, { lang: 'cmake', label: 'CMake', files: 1 }], skills: [{ name: 'review-general', builtin: true, source: 'built-in' }, { name: 'team-cpp', builtin: false, source: '.kurultay/skills' }], sha: 'abcdef0123456789', model: 'qwen@main' },
       'Turkish',
     );
-    assert.equal(body, `## Kurultay incelemesi\n\nDeğişiklik doğru görünüyor.\n\n**3 satır yorumu:** 2 önemli, 1 öneri\nDiller: C++ 17, CMake\nKurallar: review-general, team-cpp\nİncelenen commit: abcdef0123\n\n<sub>${REVIEW_MARK} · qwen</sub>`);
+    assert.equal(body, `## Kurultay review\n\nDeğişiklik doğru görünüyor.\n\n**3 satır yorumu:** 2 major, 1 nit\nDiller: C++ 17, CMake\nKurallar: review-general, team-cpp\nReview edilen commit: abcdef0123\n\n<sub>${REVIEW_MARK} · qwen</sub>`);
     const none = summaryBody({ summary: '', findings: [], languages: [], skills: [], sha: 'abcdef0123456789', since: '1234567890abcdef' }, 'English');
     assert.equal(none, `## Kurultay review\n\n**No line comments.**\nReviewed commit: abcdef0123 (Looked at what changed since the review before: 1234567890)\n\n<sub>${REVIEW_MARK}</sub>`);
   });
@@ -662,7 +662,7 @@ describe('review: the less common build files and paths', () => {
 
   it('comments and the closing note in English when the setting says so; a finding without a place', () => {
     assert.equal(commentBody({ severity: 'blocker', body: ' Division by zero. ' }, 'English'), `**Blocker:** Division by zero.\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.equal(commentBody({ severity: 'nit', body: 'x' }, 'türkçe'), `**Öneri:** x\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(commentBody({ severity: 'nit', body: 'x' }, 'türkçe'), `**Nit:** x\n\n<sub>${REVIEW_MARK}</sub>`);
     // a language Kurultay has no words for: the fixed words are English, the reviewer writes the rest
     assert.match(commentBody({ severity: 'minor', body: 'x' }, 'Deutsch'), /^\*\*Minor:\*\* x/);
     // not on its line: the place in front, the suggestion as plain code (GitLab applies a suggestion only on a line)

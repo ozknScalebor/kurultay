@@ -145,7 +145,7 @@ describe('desktop service: a local review', () => {
     const r = await ended();
     assert.equal(r.status, 'done', r.error);
     assert.match(r.agent ?? '', /^Test agent \(OpenCode\) /, 'the agent of the settings');
-    assert.equal(r.summary, 'clamp has the wrong upper bound; twice is wrong.');
+    assert.equal(r.summary, 'clamp has the wrong upper bound; twice is wrong.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `twice` (src/new.js:1)');
     assert.deepEqual(r.scope, { kind: 'uncommitted' });
     assert.equal(r.branch, 'feature/avg');
     assert.equal(r.base, g(proj, 'rev-parse', 'HEAD').trim(), 'what is not committed: against HEAD');
@@ -271,7 +271,7 @@ describe('desktop service: a local review', () => {
     const r = await ended();
     assert.equal(later.length, 1);
     assert.match(later[0], /- Check new\.js too/);
-    assert.deepEqual([r.findings.map((f) => f.path), r.summary], [['src/math.js', 'src/new.js'], 'With the note: two problems.']);
+    assert.deepEqual([r.findings.map((f) => f.path), r.summary], [['src/math.js', 'src/new.js'], 'With the note: two problems.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `twice` (src/new.js:1)']);
     await svc.call('local.discard', { root: proj }).catch(() => undefined);
     for (const n of (await svc.call('reviews.notes', { root: proj })) as Array<{ id: string }>) await svc.call('reviews.removeNote', { root: proj, note: n.id });
     assert.deepEqual(await svc.call('reviews.notes', { root: proj }), []);

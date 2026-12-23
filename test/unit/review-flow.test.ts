@@ -1,0 +1,326 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { describe, it } from 'node:test';
+import { reviewFlow, type FlowResult, type Verdict } from '../../src/desktop/review-flow.js';
+import type { ReviewNote } from '../../src/desktop/review-notes.js';
+import type { ReviewComment } from '../../src/review/comment.js';
+import { anchor, parseDiff } from '../../src/review/diff.js';
+import { tmpProject } from '../helpers.js';
+
+/** The steps of a review, with a reviewer that answers from a script: what it is asked, and what becomes of its answers. */
+
+const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', maxBuffer: 1e8 });
+const json = (v: unknown) => `\`\`\`json\n${JSON.stringify(v)}\n\`\`\``;
+const isCheck = (t: string) => t.startsWith('You check the findings');
+const isPlaces = (t: string) => t.startsWith('You check the places');
+const idsOf = (t: string, kind: 'finding' | 'place') => (new RegExp(`Answer for every ${kind} \\(([^)]*)\\)`).exec(t)?.[1] ?? '').match(/[UF]\d+/g) ?? [];
+
+interface Setup {
+  base: Record<string, string>;
+  change: Record<string, string | null>;
+  /** the reviewer's answer; `find` is its review_comment tool */
+  say(text: string, talk: { n: number; turn: number; find: (rc: Partial<ReviewComment> & { path: string; line: number }) => { ok: boolean; message: string } }): string | Promise<string>;
+  language?: 'Turkish' | 'English';
+  notes?: () => ReviewNote[];
+  signal?: AbortSignal;
+}
+interface Run { r: FlowResult; asked: Array<{ n: number; text: string }>; findings: Map<string, ReviewComment>; verdicts: Map<string, Verdict>; phases: string[]; most: number }
+
+async function flow(s: Setup): Promise<Run> {
+  const root = tmpProject(s.base, { git: true, prefix: 'k-flow-' });
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'base');
+  for (const [p, text] of Object.entries(s.change)) {
+    if (text === null) git(root, 'rm', '-q', p);
+    else {
+      mkdirSync(dirname(join(root, p)), { recursive: true });
+      writeFileSync(join(root, p), text);
+    }
+  }
+  git(root, 'add', '-A');
+  const files = parseDiff(git(root, 'diff', '--cached', '-M', '--unified=3', 'HEAD'));
+  const asked: Run['asked'] = [];
+  const findings = new Map<string, ReviewComment>();
+  const verdicts = new Map<string, Verdict>();
+  const phases: string[] = [];
+  let take!: (rc: ReviewComment) => { ok: boolean; message: string };
+  let talks = 0;
+  let now = 0;
+  let most = 0;
+  const r = await reviewFlow(
+    {
+      root, role: 'ROLE', intro: 'INTRO', files, language: s.language ?? 'English', signal: s.signal ?? new AbortController().signal,
+      before: async (p) => { try { return git(root, 'show', `HEAD:${p}`); } catch { return undefined; } },
+      onComment: (rc) => {
+        const f = files.find((x) => x.path === rc.path);
+        if (!f || !anchor(f, rc.line)) return { ok: false, message: `line ${rc.line} is not of the change` };
+        const id = `id${findings.size + 1}`;
+        findings.set(id, rc);
+        return { ok: true, id, message: 'Taken' };
+      },
+      onVerdict: (id, v) => { verdicts.set(id, v); },
+      onPhase: (t) => { phases.push(t); },
+    },
+    {
+      open: async () => {
+        const n = ++talks;
+        let turn = 0;
+        return {
+          say: async (text) => {
+            asked.push({ n, text });
+            most = Math.max(most, ++now);
+            try {
+              await new Promise((res) => setTimeout(res, 2));
+              const said = await s.say(text, { n, turn: turn++, find: (rc) => take({ severity: 'major', comment: 'it is wrong', ...rc }) });
+              return { text: said, stop: s.signal?.aborted ? 'cancelled' : 'end_turn' };
+            } finally { now--; }
+          },
+        };
+      },
+      notes: s.notes ?? (() => []),
+      onComment: (t) => { take = t; },
+      title: () => 'Agent',
+    },
+  );
+  return { r, asked, findings, verdicts, phases, most };
+}
+/** the answers of a reviewer that finds nothing wrong with places and findings */
+const calm = (text: string): string | undefined => (isCheck(text) ? json({ findings: idsOf(text, 'finding').map((id) => ({ id, verdict: 'right' })) }) : isPlaces(text) ? json({ places: idsOf(text, 'place').map((id) => ({ id, answer: 'fine' })) }) : undefined);
+
+const CALC = 'export function rate(a: number): number {\n  return a * 2;\n}\n';
+const USE = 'import { rate } from "./calc";\n\nexport const tax = rate(3);\n';
+const small = { base: { 'src/calc.ts': CALC, 'src/use.ts': USE }, change: { 'src/calc.ts': CALC.replace('a: number)', 'a: number, b: number)').replace('a * 2', 'a * b') } };
+/** a change of many parts: `n` files of 150 new lines */
+const long = (n: number, body = (i: number) => `export function f${i}(a: number) {\n${Array.from({ length: 147 }, (_, k) => `  a += ${k};`).join('\n')}\n  return a;\n}\n`) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`src/m${i}.ts`, body(i)]));
+
+describe('a review, step by step: a small change', () => {
+  it('goes in one conversation with its methods and the places that use them; each finding is checked in another one', async () => {
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (calm(t)) return calm(t)!;
+      assert.equal(find({ path: 'src/calc.ts', line: 1, comment: 'the caller gives one argument' }).ok, true);
+      return 'It multiplies by b.';
+    } });
+    assert.equal(x.r.status, 'done');
+    assert.equal(x.r.summary, 'It multiplies by b.');
+    assert.deepEqual(x.asked.map((a) => a.n), [1, 2]);
+    const first = x.asked[0]!.text;
+    assert.match(first, /^ROLE\n\nINTRO/);
+    assert.match(first, /M1 rate \(signature changed\), src\/calc\.ts:1/);
+    assert.match(first, /was: .*rate\(a: number\)[\s\S]*now: .*rate\(a: number, b: number\)/);
+    assert.match(first, /U1: line 3[\s\S]*export const tax = rate\(3\);/);
+    // the second look has the code and does not know who found it
+    assert.match(x.asked[1]!.text, /F1, src\/calc\.ts:1: the caller gives one argument\nsrc\/calc\.ts\n/);
+    assert.deepEqual([...x.verdicts], [['id1', { kind: 'right' }]]);
+    assert.deepEqual(x.r.gaps, []);
+  });
+
+  it('a finding is wrong only with a line of the code as proof; without one, or without an answer, it is not certain', async () => {
+    const x = await flow({ ...small, say: (t, { find, turn }) => {
+      if (!isCheck(t) && !/No answer came/.test(t)) {
+        for (let i = 1; i <= 6; i++) find({ path: 'src/calc.ts', line: 1, comment: `c${i}` });
+        return 'done';
+      }
+      if (turn) {
+        assert.match(t, /No answer came for: F6\./);
+        return 'I do not know';
+      }
+      return json({ findings: [
+        { id: 'F1', verdict: 'wrong', why: 'no', proof: { path: 'src/use.ts', line: 3 } },
+        { id: 'F2', verdict: 'wrong', why: 'no' },
+        { id: 'F3', verdict: 'wrong', proof: { path: 'src/use.ts', line: 300 } },
+        { id: 'F4', verdict: 'unsure', question: 'Can b be zero?' },
+        { id: 'F5', verdict: 'wrong', same: 'F4' },
+      ] });
+    } });
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong' }, { kind: 'unsure' }, { kind: 'unsure' }, { kind: 'unsure', question: 'Can b be zero?' }, { kind: 'wrong' }, { kind: 'unsure' }]);
+  });
+
+  it('a proof outside the project, or on an empty line, proves nothing', async () => {
+    const proofs = [{ path: '../../etc/passwd', line: 1 }, { path: '/etc/passwd', line: 1 }, { path: 'src/use.ts', line: 2 }];
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (isCheck(t)) return json({ findings: proofs.map((proof, i) => ({ id: `F${i + 1}`, verdict: 'wrong', proof })) });
+      for (const [i] of proofs.entries()) find({ path: 'src/calc.ts', line: 1, comment: `c${i}` });
+      return 'done';
+    } });
+    assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['unsure', 'unsure', 'unsure']);
+  });
+
+  it('two findings that name each other as the same: one of them stays', async () => {
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (isCheck(t)) return json({ findings: [{ id: 'F1', verdict: 'wrong', same: 'F2' }, { id: 'F2', verdict: 'wrong', same: 'F1' }] });
+      find({ path: 'src/calc.ts', line: 1, comment: 'a' });
+      find({ path: 'src/calc.ts', line: 1, comment: 'b' });
+      return 'done';
+    } });
+    assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['unsure', 'wrong']);
+  });
+
+  it('more than eight findings are checked in several conversations, two at a time', async () => {
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (calm(t)) return calm(t)!;
+      for (let i = 0; i < 20; i++) find({ path: 'src/calc.ts', line: 1, comment: `c${i}` });
+      return 'done';
+    } });
+    assert.deepEqual(x.asked.slice(1).map((a) => idsOf(a.text, 'finding').length), [8, 8, 4]);
+    assert.equal(x.verdicts.size, 20);
+    assert.equal(x.most, 2);
+  });
+
+  it('generated files are named, not reviewed; a change of nothing else opens no conversation', async () => {
+    const lock = (n: number) => `{\n${`  "a": ${n},\n`.repeat(30)}}\n`;
+    const one = await flow({ base: { ...small.base, 'package-lock.json': lock(1) }, change: { ...small.change, 'package-lock.json': lock(2) }, say: (t) => calm(t) ?? 'fine' });
+    assert.deepEqual(one.r.gaps, ['package-lock.json: generated file, not reviewed']);
+    assert.ok(!one.asked[0]!.text.includes('### package-lock.json'));
+    const only = await flow({ base: { 'package-lock.json': lock(1) }, change: { 'package-lock.json': lock(2) }, say: () => 'x' });
+    assert.equal(only.asked.length, 0);
+    assert.equal(only.r.summary, 'The change has only generated files, there is no code to review.');
+  });
+
+  it('a new method nobody uses is named in the summary; one that is used is not', async () => {
+    const x = await flow({ base: small.base, language: 'Turkish', change: { 'src/new.ts': 'export function lonely(a: number) {\n  return a;\n}\nexport function known() {\n  return 1;\n}\n', 'src/use.ts': `${USE}known();\n` }, say: (t) => calm(t) ?? 'Tamam.' });
+    assert.equal(x.r.summary, 'Tamam.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `lonely` (src/new.ts:1)');
+  });
+
+  it('says nothing at first: asked again; nothing again: the review failed with the reason', async () => {
+    const twice = await flow({ ...small, say: (t, { turn }) => (turn ? 'Now I looked.' : '') });
+    assert.equal(twice.r.summary, 'Now I looked.');
+    const never = await flow({ ...small, say: () => '' });
+    assert.equal(never.r.status, 'failed');
+    assert.match(never.r.error!, /ended without a word/);
+  });
+});
+
+describe('a review, step by step: a change of several parts', () => {
+  it('every line goes to one part of at most 400 lines, two at a time, then a look over the whole that knows what was found', async () => {
+    const x = await flow({ base: small.base, change: long(6), say: (t, { find }) => {
+      if (calm(t)) return calm(t)!;
+      if (/was reviewed in 3 parts/.test(t)) return 'All six add numbers.';
+      const f = /### (src\/m\d)\.ts/.exec(t)![1]!;
+      find({ path: `${f}.ts`, line: 5, comment: `in ${f}` });
+      return `Adds ${f}.`;
+    } });
+    assert.equal(x.r.status, 'done');
+    const parts = x.asked.filter((a) => /this is one of them/.test(a.text));
+    assert.equal(parts.length, 3);
+    const lines = parts.flatMap((p) => p.text.split('\n').filter((l) => /^\+ +\d+ {2}/.test(l)));
+    assert.equal(lines.length, 6 * 150);
+    for (const p of parts) assert.ok(p.text.split('\n').filter((l) => /^\+ +\d+ {2}/.test(l)).length <= 400);
+    assert.equal(x.most, 2);
+    const whole = x.asked.find((a) => /was reviewed in 3 parts/.test(a.text))!.text;
+    assert.match(whole, /Adds src\/m0\./);
+    assert.match(whole, /Found so far \(do not give these again\):\n- src\/m0\.ts:5 in src\/m0/);
+    assert.match(x.r.summary, /^All six add numbers\./);
+    assert.equal(x.verdicts.size, 3);
+  });
+
+  it('what goes with a part has a limit of its own: long methods are shown around their lines, the rest is named', async () => {
+    const body = (i: number, v: number) => `export function f${i}(a: number) {\n${Array.from({ length: 200 }, (_, k) => (k === 100 ? `  a = ${v};` : `  a += ${k}; // ${'x'.repeat(60)}`)).join('\n')}\n  return a;\n}\n`;
+    const all = (v: number) => Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`src/m${i}.ts`, body(i, v)]));
+    const x = await flow({ base: all(1), change: all(2), say: (t) => calm(t) ?? `ok ${json({ callers: [...t.matchAll(/(M\d+) f\d+/g)].map((m) => ({ id: m[1], affected: false })) })}` });
+    assert.equal(x.r.status, 'done');
+    for (const a of x.asked) assert.ok(a.text.length < 50_000, `${a.text.length} characters: ${a.text.slice(0, 80)}`);
+    assert.ok(x.asked.some((a) => /no room – read them in the files: M\d+ \(src\/m\d+\.ts:1-203\)/.test(a.text)));
+  });
+
+  const callers = { ...small.base, 'src/more.ts': 'import { rate } from "./calc";\nexport function more() {\n  return rate(4);\n}\n' };
+  const inside = { ...long(4), 'src/calc.ts': CALC.replace('a * 2', 'a * 3') };
+
+  it('a method changed only inside: its callers are looked at when the reviewer says they feel it, not when it says they do not', async () => {
+    const run = (affected: boolean) => flow({ base: callers, change: inside, say: (t) => calm(t) ?? `ok\n${/"callers"/.test(t) ? json({ callers: [{ id: /(M\d+) rate/.exec(t)![1], affected }] }) : ''}` });
+    const no = await run(false);
+    assert.ok(!no.asked.some((a) => isPlaces(a.text) && /rate/.test(a.text)));
+    const yes = await run(true);
+    const places = yes.asked.filter((a) => isPlaces(a.text));
+    assert.equal(places.length, 1);
+    assert.match(places[0]!.text, /src\/more\.ts – U\d+: line 3/);
+    assert.match(places[0]!.text, /src\/use\.ts – U\d+: line 3/);
+  });
+
+  it('it does not say whether callers feel it, asked again too: they are looked at', async () => {
+    const x = await flow({ base: callers, change: inside, say: (t) => calm(t) ?? 'ok' });
+    assert.ok(x.asked.some((a) => /^\[Kurultay\] Do the callers of these methods feel the change: M\d+\?/.test(a.text)));
+    assert.ok(x.asked.some((a) => isPlaces(a.text) && /src\/more\.ts/.test(a.text)));
+  });
+
+  it('broken places are one finding on the method\'s own line, unsure ones another; one that got no answer is named', async () => {
+    const x = await flow({ base: { ...callers, 'src/third.ts': 'import { rate } from "./calc";\nrate(9);\n' }, change: { ...long(4), 'src/calc.ts': small.change['src/calc.ts']! }, language: 'Turkish', say: (t) => {
+      if (isPlaces(t)) {
+        const id = (p: string) => new RegExp(`${p} – (U\\d+)`).exec(t)![1];
+        return json({ places: [{ id: id('src/use\\.ts'), answer: 'broken', severity: 'blocker', why: 'b eksik' }, { id: id('src/more\\.ts'), answer: 'unsure', why: 'belli değil' }] });
+      }
+      return calm(t) ?? 'ok';
+    } });
+    const got = [...x.findings.values()].filter((f) => f.path === 'src/calc.ts');
+    assert.deepEqual(got.map((f) => [f.line, f.severity, f.comment]), [
+      [1, 'blocker', 'Bu değişiklik kullanıldığı yerleri bozuyor:\n- `src/use.ts:3` – b eksik'],
+      [1, 'minor', 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:\n- `src/more.ts:3` – belli değil'],
+    ]);
+    assert.ok(x.asked.some((a) => /^\[Kurultay\] No answer came for: U\d+\./.test(a.text)));
+    assert.deepEqual(x.r.gaps, ['src/third.ts:2: kullanım yeri için cevap alınamadı (rate)']);
+    // the place it speaks of is before the one who checks it
+    assert.match(x.asked.find((a) => isCheck(a.text))!.text, /src\/use\.ts\n[\s\S]*rate\(3\)/);
+  });
+
+  it('a part too long for the model goes on in two; nothing of it is lost', async () => {
+    const x = await flow({ base: small.base, change: long(4), say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (/### /.test(t) && t.split('\n').filter((l) => /^\+ +\d+ {2}/.test(l)).length > 160) throw new Error('This model\'s maximum context length is 8192 tokens');
+      return 'ok';
+    } });
+    assert.equal(x.r.status, 'done');
+    assert.deepEqual(x.r.gaps, []);
+    const seen = new Set<string>();
+    for (const a of x.asked) {
+      const rows = a.text.split('\n').filter((l) => /^(?:\+ +\d+ {2}|### )/.test(l));
+      if (rows.filter((r) => r.startsWith('+')).length > 160) continue;
+      let f = '';
+      for (const r of rows) if (r.startsWith('### ')) f = r; else seen.add(f + /\d+/.exec(r)![0]);
+    }
+    assert.equal(seen.size, 4 * 150);
+  });
+
+  it('a part that fails is named and the others are kept; a model that is gone is not asked for every part', async () => {
+    const one = await flow({ base: small.base, change: long(6), say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (/### src\/m0/.test(t)) throw new Error('500 broken');
+      return 'ok';
+    } });
+    assert.equal(one.r.status, 'done');
+    assert.ok(one.r.gaps.some((g) => /^src\/m0\.ts:1-\d+: could not be reviewed \(500 broken\)/.test(g)), one.r.gaps.join('\n'));
+    let n = 0;
+    const gone = await flow({ base: small.base, change: long(20), say: () => { n++; throw new Error('connection refused'); } });
+    assert.equal(gone.r.status, 'failed');
+    assert.equal(gone.r.error, 'connection refused');
+    assert.ok(n <= 4, `${n} conversations`);
+    assert.equal(gone.r.gaps.length, 20);
+  });
+});
+
+describe('a review, step by step: the person meanwhile', () => {
+  it('a note given at the start is in the first message; one written while it works reaches the reviewer, and what it brings is checked too', async () => {
+    const notes = [{ id: 'n1', text: 'look at b', at: 1 }] as unknown as ReviewNote[];
+    const x = await flow({ ...small, notes: () => [...notes], say: (t, { turn, find }) => {
+      if (calm(t)) return calm(t)!;
+      if (turn === 0) {
+        notes.push({ id: 'n2', text: 'and at zero', at: 2 } as unknown as ReviewNote);
+        return 'First word.';
+      }
+      assert.match(t, /and at zero/);
+      assert.ok(!/look at b/.test(t), 'a note is given once');
+      find({ path: 'src/calc.ts', line: 2, comment: 'zero' });
+      return 'Second word.';
+    } });
+    assert.match(x.asked[0]!.text, /look at b/);
+    assert.equal(x.r.summary, 'Second word.');
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'right' }]);
+  });
+
+  it('stopped: nothing more is asked, and it ends as stopped', async () => {
+    const c = new AbortController();
+    const x = await flow({ base: small.base, change: long(20), signal: c.signal, say: () => { c.abort(); return 'ok'; } });
+    assert.equal(x.r.status, 'stopped');
+    assert.ok(x.asked.length <= 2);
+  });
+});

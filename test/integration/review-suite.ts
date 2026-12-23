@@ -226,7 +226,8 @@ export function reviewSuite(kind: HostKind): void {
     const st = d.review!;
     assert.equal(st.error, undefined);
     assert.equal(st.status, 'draft');
-    assert.equal(st.summary, 'Değişiklik ortalamayı eleman sayısına bölüyor; boş vektör durumu eksik.');
+    // (count is new and nobody calls it: said beside the closing word)
+    assert.equal(st.summary, 'Değişiklik ortalamayı eleman sayısına bölüyor; boş vektör durumu eksik.\n\nProjede kullanıldığı yer bulunamayan yeni metotlar: `count` (src/total.cpp:41)');
     assert.deepEqual(st.languages, [{ lang: 'cpp', label: 'C++', files: 1, version: '17', from: 'CMakeLists.txt' }]);
     assert.deepEqual(st.skills.map((s) => [s.name, s.builtin]), [['review-general', true], ['review-cpp', true], ['review-cpp-modern', true]]);
     assert.deepEqual([st.files, st.added, st.removed, st.model, st.sha], [1, 2, 1, 'reviewer', gl.head(1)]);
@@ -265,10 +266,9 @@ export function reviewSuite(kind: HostKind): void {
     assert.equal(posts().length, before);
     const item = entry(await list(svc), 1);
     assert.deepEqual([item.group, item.review?.status, item.review?.findings, item.review?.drafts, item.userNotes], ['draft', 'draft', 3, 3, 0]);
-    // the work tree is the merge request's branch, with the change as the reviewer could read it
+    // the work tree is the merge request's branch
     const tree = join(home, 'reviews', 'trees', `${gl.dir}-1`);
     assert.match(readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), /return total\(v\) \/ v\.size\(\);/);
-    assert.match(readFileSync(join(tree, '.kurultay', 'review', 'change.diff'), 'utf8'), /^### src\/total\.cpp\n@@ line 9/);
     assert.ok(readFileSync(join(home, 'reviews', 'repos', gl.dir, '.git', 'info', 'exclude'), 'utf8').includes('.kurultay'));
     // asked with the settings the tree was checked out with (line endings differ by machine)
     assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim(), '', 'Kurultay\'s own folder is not a change of the tree');
@@ -295,8 +295,8 @@ export function reviewSuite(kind: HostKind): void {
     ]);
     // GitLab takes the commits the comment was made on
     if (kind === 'gitlab') for (const p of sent.slice(0, 2)) assert.deepEqual([p.base, p.head], [gl.base(1), gl.head(1)]);
-    assert.equal(sent[0].body, `**Önemli:** Boş vektörde \`v.size()\` sıfırdır: sıfıra bölme olur.\n\n${gl.suggestion}\n  return v.empty() ? 0 : total(v) / static_cast<int>(v.size());\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.equal(sent[2].body, `## Kurultay incelemesi\n\nBoş vektör durumu düzeltilmeli.\n\n**2 satır yorumu:** 2 önemli\nDiller: C++ 17\nKurallar: review-general, review-cpp, review-cpp-modern\nİncelenen commit: ${gl.head(1).slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
+    assert.equal(sent[0].body, `**Major:** Boş vektörde \`v.size()\` sıfırdır: sıfıra bölme olur.\n\n${gl.suggestion}\n  return v.empty() ? 0 : total(v) / static_cast<int>(v.size());\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.equal(sent[2].body, `## Kurultay review\n\nBoş vektör durumu düzeltilmeli.\n\n**2 satır yorumu:** 2 major\nDiller: C++ 17\nKurallar: review-general, review-cpp, review-cpp-modern\nReview edilen commit: ${gl.head(1).slice(0, 10)}\n\n<sub>${REVIEW_MARK} · reviewer</sub>`);
     // the merge request is reviewed now; what Kurultay wrote is marked as its own
     const l = entry(await list(svc), 1);
     assert.deepEqual([l.group, l.userNotes, l.review?.status], ['reviewed', 3, 'published']);
@@ -339,7 +339,7 @@ export function reviewSuite(kind: HostKind): void {
     assert.match(b.task, /This merge request was reviewed before, at commit [0-9a-f]{10}\. Review what changed since then: 1 of its 2 files, shown below\./);
     assert.match(b.task, /Changed files \(1, \+1 −0\):\n- src\/total\.h \(\+1 −0\)/);
     assert.ok(!b.task.includes('### src/total.cpp'), 'the file the new commit did not touch is not shown again');
-    assert.match(b.task, /Already said on this merge request \(do not repeat it\):\n- src\/total\.cpp:12 – Ozkan: \*\*Önemli:\*\* Boş vektörde/);
+    assert.match(b.task, /Already said on this merge request \(do not repeat it\):\n- src\/total\.cpp:12 – Ozkan: \*\*Major:\*\* Boş vektörde/);
     // the draft of the second review is thrown away: what is on the merge request stays known
     assert.equal(entry(await list(svc), 1).group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
@@ -370,8 +370,8 @@ export function reviewSuite(kind: HostKind): void {
     assert.deepEqual([st.status, st.findings.map((f) => [f.state, f.general ?? false])], ['published', [['published', false], ['published', true]]]);
     const sent = posts().slice(before);
     assert.deepEqual(sent.map((p) => p.kind), ['line', 'note', 'note']);
-    assert.equal(sent[1].body, `\`src/total.cpp:41\` – **Küçük:** Bildirim yok.\n\n<sub>${REVIEW_MARK}</sub>`);
-    assert.match(sent[0].body, /^\*\*Engelleyici:\*\* Sıfıra bölme\./);
+    assert.equal(sent[1].body, `\`src/total.cpp:41\` – **Minor:** Bildirim yok.\n\n<sub>${REVIEW_MARK}</sub>`);
+    assert.match(sent[0].body, /^\*\*Blocker:\*\* Sıfıra bölme\./);
   });
 
   it('a review of the queue is published as soon as it is done, and the queue goes on', async () => {
@@ -399,7 +399,7 @@ export function reviewSuite(kind: HostKind): void {
     assert.deepEqual(done.history.map((h) => [h.key, h.status, h.review, h.mr, h.error]), [['team/app!3', 'reviewed – 1 comment', id(3), gl.webUrl(3), undefined]]);
     const sent = posts().slice(before);
     assert.deepEqual(sent.map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']]);
-    assert.match(sent[1].body, /^## Kurultay incelemesi\n\nKüçük bir not\.\n\n\*\*1 satır yorumu:\*\* 1 küçük\nDiller: C\+\+ 17/);
+    assert.match(sent[1].body, /^## Kurultay review\n\nKüçük bir not\.\n\n(?:Projede kullanıldığı yer bulunamayan yeni metotlar: `count` \(src\/total\.h:5\)\n\n)?\*\*1 satır yorumu:\*\* 1 minor\nDiller: C\+\+ 17/);
     const st = (await get(svc, id(3))).review!;
     assert.deepEqual([st.status, st.mode, st.findings.map((f) => f.state)], ['published', 'queue', ['published']]);
     assert.equal(entry(await list(svc), 3).group, 'reviewed');
@@ -418,7 +418,7 @@ export function reviewSuite(kind: HostKind): void {
     assert.equal(entry(await list(svc), 2).group, 'draft');
     const before = posts().length;
     await svc.call('reviews.publish', { id: id(2) });
-    assert.deepEqual(posts().slice(before).map((p) => [p.kind, p.body.split('\n').slice(0, 5).join('|')]), [['note', '## Kurultay incelemesi||Değişiklik doğru; sorun bulunamadı.||**Satır yorumu yok.**']]);
+    assert.deepEqual(posts().slice(before).map((p) => [p.kind, p.body.split('\n').slice(0, 5).join('|')]), [['note', '## Kurultay review||Değişiklik doğru; sorun bulunamadı.||**Satır yorumu yok.**']]);
   });
 
   it('notes on a review: given when it starts; one added while it works reaches the agent when its turn ends – it reviews again, its new closing word is the summary', async () => {

@@ -95,7 +95,7 @@ describe('a merge request review around its draft', () => {
     assert.match(line.body, /total subtracts – it should add/);
     const note = posts.find((p) => p.kind === 'note')!;
     // a review in Turkish (the setting's default): one comment counted, no "Satır yorumu yok." above it when the closing word is empty
-    assert.match(note.body, /^## Kurultay incelemesi\n\n\*\*1 satır yorumu:\*\* 1 önemli\n/);
+    assert.match(note.body, /^## Kurultay review\n\n\*\*1 satır yorumu:\*\* 1 major\n/);
     assert.doesNotMatch(note.body, /Satır yorumu yok/);
     // published: left alone
     await assert.rejects(() => svc.call('reviews.edit', { id, finding: f.id, body: 'later' }), /this comment is already on the merge request – change it there/);
