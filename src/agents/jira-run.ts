@@ -10,7 +10,7 @@ import { AnswerText } from './answer.js';
 import { execFile } from 'node:child_process';
 import type { AgentEvent } from './driver.js';
 import { MIN_AGENT_WINDOW } from './gateway.js';
-import type { Guidance } from './guidance.js';
+import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
 import type { AgentId } from './specs.js';
 import type { Router } from '../llm/router.js';
@@ -106,6 +106,10 @@ export interface JiraAgentRunOptions {
   inbox?: Inbox;
   /** a note was handed to the agent; `cut`: its turn was stopped for it (else the turn had ended). Waited for before the agent gets it */
   onNote?(texts: string[], cut: boolean): void | Promise<void>;
+  /** the skills a text asks for (the issue, a note): named with $, by their words or their name – given in full with it */
+  skillsFor?(text: string): TurnSkill[];
+  /** skills were given with the issue or a note (after onNote): their names, and the line of the log */
+  onSkills?(names: string[], log: string): void;
 }
 
 export interface JiraAgentResult {
@@ -180,9 +184,17 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         o.host.releaseHeld(h!);
       }
     };
+    // the skills the issue or a note asks for – beside the ones the instructions have in full
+    const given: string[] = [];
+    const skillsOf = (text: string): string => {
+      const picked = (o.skillsFor?.(text) ?? []).filter((x) => !o.guidance.skills?.includes(x.skill.name));
+      const told = tellSkills(picked, given);
+      if (picked.length) o.onSkills?.(picked.map((x) => x.skill.name), told.log);
+      return told.text;
+    };
     let stop: string;
     try {
-      stop = await turn([o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+      stop = await turn([o.guidance.text, skillsOf(o.task), o.task, UNATTENDED].filter(Boolean).join('\n\n'));
       for (;;) {
         // nobody can allow it: the agent is told so and goes on without it – twice at most for the same thing (it keeps
         // trying it), and not without end
@@ -201,7 +213,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
         o.inbox!.clear();
         await o.onNote?.(notes, stop === 'cancelled');
-        stop = await turn(noteMessage(notes));
+        stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'));
       }
     } finally {
       clearInterval(look);

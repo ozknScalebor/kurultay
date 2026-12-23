@@ -13,7 +13,7 @@ import { hostName, mrApi, requestName, serverOf } from '../integrations/git-host
 import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, MR_REVIEW_NOTE, mrRefOf, mrVerdicts } from '../integrations/jira-worker.js';
 import type { MrDiscussion } from '../integrations/gitlab-mr.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
@@ -39,7 +39,7 @@ import { isKurultayTool, type AgentEvent, type PermissionAnswer, type Permission
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
-import { agentGuidance, turnSkills, turnSkillsText, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
+import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedIn, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
@@ -972,6 +972,8 @@ export class DesktopService extends EventEmitter {
         return this.skills(s('scope') === 'global' ? 'global' : 'project', s('project'));
       case 'skills.all':
         return this.allSkills();
+      case 'skills.issue':
+        return this.issueSkills(s('key'), p.source as Record<string, unknown> | undefined);
       case 'skills.save':
         return this.saveSkill(p);
       case 'skills.new':
@@ -2326,10 +2328,15 @@ export class DesktopService extends EventEmitter {
       let earlier = '';
       const told: string[] = [];
       // the skills and rules written in Kurultay: told to a new agent session, readable without asking
-      const guide = this.guidance(root, stateDir, agent);
+      // (a Jira issue's: the project's, as they are now – written, changed or deleted since the last turn – and all of
+      // its steps', as in Auto; one written here goes to the project, not into the work tree, which Clean removes)
+      const shared = s.jira ? this.issueSkillsPlace(s.jira.key)?.state : undefined;
+      if (shared && existsSync(shared)) copySharedState(shared, stateDir, ['rules', 'skills']);
+      const ownSkills = join(shared ?? stateDir, 'skills');
+      const guide = this.guidance(root, stateDir, agent, { writesSkills: ownSkills, ...(s.jira ? { steps: WORK_STEPS } : {}) });
       h.rt.opts.readRoots = guide.readRoots;
       // a skill the person asks for is written into Kurultay's skills (of this project, or of every project)
-      h.rt.opts.writeRoots = [join(stateDir, 'skills'), globalSkillsDir()];
+      h.rt.opts.writeRoots = [ownSkills, globalSkillsDir()];
       if (!sid) {
         sid = (await h.rt.newSession(root, h.mcp)).sessionId;
         s.agent.sessionId = sid;
@@ -2355,14 +2362,9 @@ export class DesktopService extends EventEmitter {
       // the skills this message asks for (named with $, their words or name, its step): given in full, not left to the agent
       const picked = turnSkills(t.text, root, stateDir, this.guidanceOptions(root, agent)).filter((x) => !guide.skills.includes(x.skill.name));
       if (picked.length) {
-        const given = s.agent.skills ?? [];
-        const fresh = picked.filter((x) => !given.includes(x.skill.name));
-        const again = picked.filter((x) => given.includes(x.skill.name));
-        if (fresh.length) told.push(turnSkillsText(fresh));
-        if (again.length) told.push(`[Kurultay] Follow the skill${again.length === 1 ? '' : 's'} ${again.map((x) => x.skill.name).join(', ')} given earlier in this conversation – ${again.length === 1 ? 'it applies' : 'they apply'} to this message.`);
-        s.agent.skills = [...given, ...fresh.map((x) => x.skill.name)];
-        // why each one: named with $, its words or its name in the message, or the step the message asks for
-        log.step('info', `skill${picked.length === 1 ? '' : 's'} for this message: ${picked.map((x) => `${x.skill.name} (${x.why === 'the step' ? x.skill.tag : x.why})`).join(', ')}`, [], { stage: 'agent' });
+        const say = tellSkills(picked, (s.agent.skills ??= []));
+        told.push(say.text);
+        log.step('info', say.log, [], { stage: 'agent' });
       }
       this.save(s);
       // the skills in the agents' own places before the turn (one the agent writes there is moved after it)
@@ -2454,7 +2456,7 @@ export class DesktopService extends EventEmitter {
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
       await fixing;
-      this.adoptSkills(root, stateDir, skillsBefore, log);
+      this.adoptSkills(s, root, stateDir, skillsBefore, log);
       const files = before ? await this.turnChanges(snap, before, t, log) : [];
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
@@ -2483,7 +2485,7 @@ export class DesktopService extends EventEmitter {
       log.finish('failed');
       t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: why };
       // what the agent had changed by then is in the folder: shown, and Discard puts it back
-      this.adoptSkills(root, stateDirFor(root), skillsBefore, log);
+      this.adoptSkills(s, root, stateDirFor(root), skillsBefore, log);
       if (snap && before && t.work && !t.result.files.length) {
         const files = await this.turnChanges(snap, before, t, log).catch(() => [] as FileChange[]);
         if (files.length) {
@@ -2912,11 +2914,11 @@ export class DesktopService extends EventEmitter {
    * the turn: moved whole into Kurultay's skills of the project, and said. Nothing of them stays in
    * the project; the turn's changes no longer show them.
    */
-  private adoptSkills(root: string, stateDir: string, before: ReturnType<typeof agentSkillsBefore> | undefined, log: WorkLog): void {
+  private adoptSkills(s: SessionData, root: string, stateDir: string, before: ReturnType<typeof agentSkillsBefore> | undefined, log: WorkLog): void {
     if (!before) return;
     try {
       const tracked = (p: string) => spawnSync('git', ['ls-files', '--error-unmatch', '--', p], { cwd: root, stdio: 'ignore', windowsHide: true }).status === 0;
-      const moved = adoptAgentSkills(root, join(stateDir, 'skills'), before, tracked);
+      const moved = adoptAgentSkills(root, join((s.jira && this.issueSkillsPlace(s.jira.key)?.state) || stateDir, 'skills'), before, tracked);
       if (!moved.length) return;
       log.step('change', `${plural(moved.length, 'skill')} the agent wrote into the project ${moved.length === 1 ? 'is' : 'are'} in Kurultay's skills of this project now (Skills › Project) – moved whole, with ${moved.length === 1 ? 'its' : 'their'} files`, moved.map((m) => `${m.from} → ${m.name}`), { stage: 'agent' });
       this.changed('skills');
@@ -3067,8 +3069,8 @@ export class DesktopService extends EventEmitter {
   }
 
   /** what a new agent session is told about the project: the build commands, rules and skills set in Kurultay */
-  private guidance(root: string, stateDir: string, agent?: AgentId, steps?: SkillTag[]): Guidance {
-    return agentGuidance(root, stateDir, { ...this.guidanceOptions(root, agent), ...(steps ? { steps } : { writesSkills: true }) });
+  private guidance(root: string, stateDir: string, agent: AgentId | undefined, o: { steps?: SkillTag[]; writesSkills?: string }): Guidance {
+    return agentGuidance(root, stateDir, { ...this.guidanceOptions(root, agent), ...o });
   }
 
   private guidanceOptions(root: string, agent?: AgentId): GuidanceOptions {
@@ -3678,6 +3680,12 @@ export class DesktopService extends EventEmitter {
     // the work as a conversation, as in a project: the issue (or what is new) and the agent's steps and answer
     const { s, first } = this.issueSession(run, root);
     let cur = await this.autoTurn(s, first ? task : newPart(task) || task, root);
+    // the turn the agent works in now: a note's own turn begins while it goes on
+    let turnNow: Promise<unknown> = Promise.resolve();
+    const stateDir = stateDirFor(root);
+    // a Jira issue goes through every step: the skills tagged for one are given in full
+    const guidance = this.guidance(root, stateDir, agent, { steps: WORK_STEPS });
+    cur.skills(guidance.skills);
     // the model chosen cannot do it (not answering, no native tool calls, a small window): said, not passed over
     if (chosen && chosen !== pick.model && chosen !== pick.key) {
       const what = `${chosen} (the model chosen) cannot be used now – it does not answer or cannot work with an agent; ${pick.model} works on it`;
@@ -3705,8 +3713,19 @@ export class DesktopService extends EventEmitter {
     try {
       const r = await jiraAgentRun({
         host, agent, root, task, label, model: pick, signal: ctx.signal, mcpServers: this.userMcp(), ...(this.opts.noteWaitMs !== undefined ? { noteWaitMs: this.opts.noteWaitMs } : {}),
-        // a Jira issue goes through every step: the skills tagged for one are given in full
-        guidance: this.guidance(root, stateDirFor(root), agent, WORK_STEPS),
+        guidance,
+        // the ones the issue or a note asks for (+ puts them in a note as $name); one written since the work began too
+        skillsFor: (text) => {
+          if (ctx.project) copySharedState(ctx.project.dir, stateDir, ['rules', 'skills']);
+          return turnSkills(text, root, stateDir, this.guidanceOptions(root, agent));
+        },
+        onSkills: (names, line) => {
+          run.log?.step('info', line, [], { stage: 'agent' });
+          void turnNow.then(() => {
+            cur.skills(names);
+            cur.log.step('info', line, [], { stage: 'agent' });
+          });
+        },
         onStart: (title, version) => {
           run.log?.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' });
           cur.log.step('model', `${title} ${version} works on it, on ${pick.model} (kept for this issue)`, [], { stage: 'agent' });
@@ -3724,7 +3743,7 @@ export class DesktopService extends EventEmitter {
           // goes on (later, the next turn's edits were counted as its own)
           const ended = cur.end(cut ? 'handed' : 'done');
           // (the next turn's own start is not waited for: the agent goes on at once)
-          void this.autoTurn(s, texts.join('\n\n---\n\n'), root, runStart).then((next) => (cur = next));
+          turnNow = this.autoTurn(s, texts.join('\n\n---\n\n'), root, runStart).then((next) => (cur = next));
           return ended;
         },
       });
@@ -3794,8 +3813,11 @@ export class DesktopService extends EventEmitter {
     this.changed('session', s.id);
     if (!since) await before;
     let ended: Promise<void> | undefined;
+    const skills: string[] = [];
     return {
       log,
+      /** skills given in full with this turn (the Session tab's Skills used) */
+      skills: (names: string[]) => void skills.push(...names.filter((n) => !skills.includes(n))),
       turn: t,
       before,
       event: (e: AgentEvent, title: string) => {
@@ -3824,7 +3846,7 @@ export class DesktopService extends EventEmitter {
           const look = (this.snapLooks.get(s.id) ?? Promise.resolve()).then(() => (b ? this.turnChanges(snap, b, t) : ([] as FileChange[])));
           this.snapLooks.set(s.id, look.then(() => undefined, () => undefined));
           const files = await look.catch(() => [] as FileChange[]);
-          t.result = { status: files.length || !t.answer || status === 'handed' ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}) };
+          t.result = { status: files.length || !t.answer || status === 'handed' ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}), ...(skills.length ? { skills } : {}) };
           this.save(s);
           this.changed('session', s.id);
         })()),
@@ -4632,6 +4654,31 @@ export class DesktopService extends EventEmitter {
       ...projects.flatMap((p) => listSkills('project', p).map((k) => ({ ...k, target: p.path, targetName: p.name }))),
     ];
     return { targets, skills };
+  }
+
+  /**
+   * Where an issue's skills are: the project its work is done in – `source` (what Run's window shows now), else the
+   * place chosen for it, else the repository its description names – and a folder to read the repository's own from.
+   */
+  private issueSkillsPlace(key: string, source?: Record<string, unknown>): { root: string; state: string; name: string } | undefined {
+    const src = source ?? (readChoice(key)?.source as Record<string, unknown> | undefined);
+    if (src?.kind === 'local') return typeof src.dir === 'string' && src.dir ? { root: resolve(src.dir), state: stateDirFor(resolve(src.dir)), name: basename(resolve(src.dir)) } : undefined;
+    const cfg = this.userConfig();
+    const issue = this.jiraIssues.find((i) => i.key === key);
+    const repo = src?.kind === 'git' ? (typeof src.repo === 'string' ? src.repo.trim() : '') : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
+    if (!repo) return undefined;
+    const state = projectFolder(repo);
+    return { root: issueWorkPaths(repo, key, activeGit(cfg).cfg).clone, state, name: basename(state) };
+  }
+
+  /** The skills a note of an issue can name (+ beside the note): the ones its agent has – its project's and every project's. */
+  private issueSkills(key: string, source?: Record<string, unknown>) {
+    const at = this.issueSkillsPlace(key, source);
+    // no place known yet: the skills of every project
+    const root = at?.root ?? kurultayHome();
+    // (as the + of a session: not the ones of the user's own folders, ~/.claude/skills …)
+    const list = usableSkills(root, at?.state ?? kurultayHome(), { ...this.guidanceOptions(root), includeUser: false });
+    return { skills: list.map((k) => ({ name: k.name, tag: k.tag, description: k.description, ...(at && k.scope === 'project' ? { target: at.state, targetName: at.name } : { target: 'global', targetName: 'every project' }) })) };
   }
 
   private dirOf(scope: string, project: string): string {

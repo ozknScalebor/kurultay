@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cliAgent, cliRun } from './agents/cli.js';
-import { agentGuidance } from './agents/guidance.js';
+import { agentGuidance, turnSkills, WORK_STEPS } from './agents/guidance.js';
 import { AgentHost, agentFor, agentInstalled, userMcpServers } from './agents/host.js';
 import { AGENT_IDS, AGENTS } from './agents/specs.js';
 import { jiraAgentRun, jiraModel } from './agents/jira-run.js';
@@ -311,10 +311,14 @@ async function cmdJira(args: Args) {
       if (!app.router.size) throw new jw.ModelsDownError('no model could be reached');
       if (!model) throw new Error('no model can work with an agent (a model needs native tool calls and a window of 16K tokens)');
       const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
+      const skills = { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false };
       try {
         return await jiraAgentRun({
           host, agent, root, task, label: 'jira', model, signal: rctx.signal, mcpServers: userMcpServers(cfg.mcp?.servers as never),
-          guidance: agentGuidance(root, app.stateDir, { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false, commands: cfg.verify }),
+          // a Jira issue goes through every step: the skills tagged for one are given in full, and the ones the issue asks for
+          guidance: agentGuidance(root, app.stateDir, { ...skills, commands: cfg.verify, steps: WORK_STEPS }),
+          skillsFor: (text) => turnSkills(text, root, app.stateDir, skills),
+          onSkills: (_names, log) => out(color.dim(`  · ${log}`)),
           onStart: (title, version) => out(color.dim(`  ${title} ${version} works on it, on ${model.model}`)),
           onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); },
           // a change of the issue while it works: the agent gets it at once

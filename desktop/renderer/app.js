@@ -1303,7 +1303,8 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel',
       resolve(v);
     };
     const key = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      // (a menu open over the window takes Esc first)
+      if (e.key === 'Escape' && !document.querySelector('.popmenu')) { e.preventDefault(); done(false); }
     };
     const yes = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, ok);
     const no = h('button', { class: 'btn', onclick: () => done(false) }, cancel);
@@ -1317,6 +1318,134 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel',
     (focus ?? (small ? no : yes)).focus();
   });
 }
+
+/**
+ * A small menu under a button; Esc, a click outside or a choice closes it. An item is [text, fn, cls] – or a group,
+ * { text, count, items }, that opens its own menu at its right (pointer, click, →; ← or Esc closes it again).
+ */
+function popMenu(btn, label, items) {
+  document.querySelector('.popmenu')?.remove();
+  for (const x of document.querySelectorAll('.popmenu.sub')) x.remove();
+  let sub;
+  const closeSub = () => {
+    sub?.el.remove();
+    sub?.from.classList.remove('open');
+    sub?.from.setAttribute('aria-expanded', 'false');
+    sub = undefined;
+  };
+  const close = () => {
+    closeSub();
+    menu.remove();
+    document.removeEventListener('mousedown', outside, true);
+    document.removeEventListener('keydown', esc, true);
+  };
+  const outside = (e) => !menu.contains(e.target) && !sub?.el.contains(e.target) && e.target !== btn && close();
+  const esc = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    if (sub) {
+      const from = sub.from;
+      closeSub();
+      from.focus();
+      return;
+    }
+    close();
+    btn.focus();
+  };
+  // ↑ ↓ go through the items of a menu
+  const arrows = (list) => list.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const all = [...list.querySelectorAll(':scope > button')];
+    const i = all.indexOf(document.activeElement);
+    all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+    e.preventDefault();
+  });
+  const leaf = ([text, fn, cls]) => h('button', { class: `mi${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } }, text);
+  const openSub = (row, g, focus) => {
+    if (sub?.from === row) {
+      if (focus) sub.el.querySelector('button')?.focus();
+      return;
+    }
+    closeSub();
+    const el = h('div', { class: 'popmenu sub', role: 'menu', 'aria-label': g.text }, g.items.map(leaf));
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      closeSub();
+      row.focus();
+    });
+    arrows(el);
+    document.body.append(el);
+    sub = { el, from: row };
+    row.classList.add('open');
+    row.setAttribute('aria-expanded', 'true');
+    // at the right of its row, its first item level with it; at the left when there is no room
+    const at = row.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const hgt = el.offsetHeight;
+    el.style.left = `${box.right + 4 + w <= window.innerWidth - 8 ? box.right + 4 : Math.max(8, box.left - w - 4)}px`;
+    el.style.top = `${Math.max(8, Math.min(at.top - 5, window.innerHeight - hgt - 8))}px`;
+    if (focus) el.querySelector('button')?.focus();
+  };
+  const group = (g) => {
+    const row = h('button', { class: 'mi grp', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      h('span', { class: 'gname' }, g.text), h('span', { class: 'gcount' }, String(g.count ?? g.items.length)), h('span', { class: 'gchev', html: ICON.right }));
+    row.addEventListener('mouseenter', () => openSub(row, g, false));
+    row.addEventListener('click', () => openSub(row, g, true));
+    row.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      openSub(row, g, true);
+    });
+    return row;
+  };
+  const menu = h('div', { class: 'popmenu', role: 'menu', 'aria-label': label },
+    items.length ? items.map((x) => (Array.isArray(x) ? leaf(x) : group(x))) : h('div', { class: 'mi none' }, 'Nothing here'));
+  // the pointer on a plain item of the menu: an open group's menu closes
+  menu.addEventListener('mouseover', (e) => {
+    const b = e.target.closest?.('button.mi');
+    if (b && !b.classList.contains('grp')) closeSub();
+  });
+  arrows(menu);
+  const at = btn.getBoundingClientRect();
+  document.body.append(menu);
+  const w = menu.offsetWidth;
+  const hgt = menu.offsetHeight;
+  menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - w - 8))}px`;
+  menu.style.top = `${Math.max(8, at.bottom + 6 + hgt > window.innerHeight ? at.top - hgt - 6 : at.bottom + 6)}px`;
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', esc, true);
+  menu.querySelector('button')?.focus();
+}
+
+/**
+ * + beside a box one writes in: a skill put in its text as $name, where the caret is. `read` gives the skills that
+ * apply there. In groups by the step they are for – only the groups that have skills, each opening its skills at its
+ * right – when they are of more than one step; else the skills themselves.
+ */
+function skillButton(input, read) {
+  const put = (k) => [`$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`, () => {
+    const at = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, at);
+    const add = `${before && !/\s$/.test(before) ? ' ' : ''}$${k.name} `;
+    input.value = `${before}${add}${input.value.slice(at)}`;
+    input.focus();
+    input.selectionStart = input.selectionEnd = at + add.length;
+  }];
+  const open = async (btn) => {
+    const all = await read().catch(() => []);
+    const byTag = Object.keys(TAG_NAMES).map((t) => [t, all.filter((k) => (TAG_NAMES[k.tag] ? k.tag : 'general') === t)]).filter(([, ks]) => ks.length);
+    popMenu(btn, 'Skills', byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put));
+  };
+  return h('button', { class: 'iconbtn ghost', type: 'button', title: 'Use a skill', 'aria-label': 'Use a skill', 'aria-haspopup': 'menu', onclick: (e) => void open(e.currentTarget) }, icon('attach'));
+}
+
+/** The skills of an issue's work: its project's and every project's (`source`: the place Run's window shows now). */
+const issueSkills = async (key, source) => (await call('skills.issue', { key, ...(source ? { source } : {}) })).skills;
+
+/** A note's box in a window: the text, with + (a skill) under it. */
+const noteBox = (text, read) => h('div', { class: 'notebox' }, text, h('div', { class: 'row' }, skillButton(text, read)));
 
 function workLog(maxHeight) {
   const follow = h('input', { type: 'checkbox', checked: true, style: 'width:14px;height:14px' });
@@ -1747,7 +1876,12 @@ function sessionScreen(id, projectArg, opts = {}) {
     agentChosen = next;
   }));
   // + : a skill of the project or every project, put in the message as $name
-  const attachBtn = h('button', { class: 'iconbtn ghost', type: 'button', title: 'Use a skill', 'aria-label': 'Use a skill', 'aria-haspopup': 'menu', onclick: (e) => skillMenu(e.currentTarget) }, icon('attach'));
+  // (an issue's conversation: the skills of its project – its work tree is no project of the Skills screen)
+  const attachBtn = skillButton(input, async () => {
+    if (data?.jira?.key) return issueSkills(data.jira.key);
+    const root = rootOf();
+    return (await call('skills.all')).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
+  });
   // where the session works: the project and its branch (a new session picks the project here)
   const projChip = h('span', { class: 'projchip mono' });
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
@@ -1784,125 +1918,6 @@ function sessionScreen(id, projectArg, opts = {}) {
     titleEl.title = fixedProject.path;
     projChip.textContent = `${fixedProject.name}${fixedProject.branch ? ` · ${fixedProject.branch}` : ''}`;
     projChip.title = fixedProject.path;
-  }
-
-  /**
-   * A small menu under a button; Esc, a click outside or a choice closes it. An item is [text, fn, cls] – or a group,
-   * { text, count, items }, that opens its own menu at its right (pointer, click, →; ← or Esc closes it again).
-   */
-  function popMenu(btn, label, items) {
-    document.querySelector('.popmenu')?.remove();
-    for (const x of document.querySelectorAll('.popmenu.sub')) x.remove();
-    let sub;
-    const closeSub = () => {
-      sub?.el.remove();
-      sub?.from.classList.remove('open');
-      sub?.from.setAttribute('aria-expanded', 'false');
-      sub = undefined;
-    };
-    const close = () => {
-      closeSub();
-      menu.remove();
-      document.removeEventListener('mousedown', outside, true);
-      document.removeEventListener('keydown', esc, true);
-    };
-    const outside = (e) => !menu.contains(e.target) && !sub?.el.contains(e.target) && e.target !== btn && close();
-    const esc = (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      if (sub) {
-        const from = sub.from;
-        closeSub();
-        from.focus();
-        return;
-      }
-      close();
-      btn.focus();
-    };
-    // ↑ ↓ go through the items of a menu
-    const arrows = (list) => list.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      const all = [...list.querySelectorAll(':scope > button')];
-      const i = all.indexOf(document.activeElement);
-      all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
-      e.preventDefault();
-    });
-    const leaf = ([text, fn, cls]) => h('button', { class: `mi${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } }, text);
-    const openSub = (row, g, focus) => {
-      if (sub?.from === row) {
-        if (focus) sub.el.querySelector('button')?.focus();
-        return;
-      }
-      closeSub();
-      const el = h('div', { class: 'popmenu sub', role: 'menu', 'aria-label': g.text }, g.items.map(leaf));
-      el.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowLeft') return;
-        e.preventDefault();
-        closeSub();
-        row.focus();
-      });
-      arrows(el);
-      document.body.append(el);
-      sub = { el, from: row };
-      row.classList.add('open');
-      row.setAttribute('aria-expanded', 'true');
-      // at the right of its row, its first item level with it; at the left when there is no room
-      const at = row.getBoundingClientRect();
-      const box = menu.getBoundingClientRect();
-      const w = el.offsetWidth;
-      const hgt = el.offsetHeight;
-      el.style.left = `${box.right + 4 + w <= window.innerWidth - 8 ? box.right + 4 : Math.max(8, box.left - w - 4)}px`;
-      el.style.top = `${Math.max(8, Math.min(at.top - 5, window.innerHeight - hgt - 8))}px`;
-      if (focus) el.querySelector('button')?.focus();
-    };
-    const group = (g) => {
-      const row = h('button', { class: 'mi grp', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-        h('span', { class: 'gname' }, g.text), h('span', { class: 'gcount' }, String(g.count ?? g.items.length)), h('span', { class: 'gchev', html: ICON.right }));
-      row.addEventListener('mouseenter', () => openSub(row, g, false));
-      row.addEventListener('click', () => openSub(row, g, true));
-      row.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        openSub(row, g, true);
-      });
-      return row;
-    };
-    const menu = h('div', { class: 'popmenu', role: 'menu', 'aria-label': label },
-      items.length ? items.map((x) => (Array.isArray(x) ? leaf(x) : group(x))) : h('div', { class: 'mi none' }, 'Nothing here'));
-    // the pointer on a plain item of the menu: an open group's menu closes
-    menu.addEventListener('mouseover', (e) => {
-      const b = e.target.closest?.('button.mi');
-      if (b && !b.classList.contains('grp')) closeSub();
-    });
-    arrows(menu);
-    const at = btn.getBoundingClientRect();
-    document.body.append(menu);
-    const w = menu.offsetWidth;
-    const hgt = menu.offsetHeight;
-    menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - w - 8))}px`;
-    menu.style.top = `${at.bottom + 6 + hgt > window.innerHeight ? at.top - hgt - 6 : at.bottom + 6}px`;
-    document.addEventListener('mousedown', outside, true);
-    document.addEventListener('keydown', esc, true);
-    menu.querySelector('button')?.focus();
-  }
-
-  /**
-   * + : the skills that can be put in the message. In groups by the step they are for – only the groups that have
-   * skills, each opening its skills at its right – when they are of more than one step; else the skills themselves.
-   */
-  async function skillMenu(btn) {
-    const root = rootOf();
-    const all = (await call('skills.all').catch(() => ({ skills: [] }))).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
-    const put = (k) => [`$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`, () => {
-      const at = input.selectionStart ?? input.value.length;
-      const before = input.value.slice(0, at);
-      const add = `${before && !/\s$/.test(before) ? ' ' : ''}$${k.name} `;
-      input.value = `${before}${add}${input.value.slice(at)}`;
-      input.focus();
-      input.selectionStart = input.selectionEnd = at + add.length;
-    }];
-    const byTag = Object.keys(TAG_NAMES).map((t) => [t, all.filter((k) => (TAG_NAMES[k.tag] ? k.tag : 'general') === t)]).filter(([, ks]) => ks.length);
-    popMenu(btn, 'Skills', byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put));
   }
 
   async function pickModel() {
@@ -3106,6 +3121,8 @@ async function runDialog(row, agent, opts = {}) {
   branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
+  /** where the work is done, as the window shows it now */
+  const sourceNow = () => (where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value });
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   const paneHost = h('div');
   function paint() {
@@ -3124,7 +3141,7 @@ async function runDialog(row, agent, opts = {}) {
     paneHost,
     modeSeg,
     modeInfo,
-    note,
+    noteBox(note, () => issueSkills(row.key, sourceNow())),
     err);
   return new Promise((resolve) => {
     const prev = document.activeElement;
@@ -3135,10 +3152,11 @@ async function runDialog(row, agent, opts = {}) {
       resolve(v);
     };
     const key = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); close(false); }
+      // (a menu open over the window takes Esc first)
+      if (e.key === 'Escape' && !document.querySelector('.popmenu')) { e.preventDefault(); close(false); }
     };
     const run = h('button', { class: 'btn primary', 'data-run': '', onclick: () => act(run, async () => {
-      const source = where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value };
+      const source = sourceNow();
       try {
         if (note.value.trim() && opts.queue) await call('goals.add', { key: row.key, text: note.value });
         await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
@@ -4121,7 +4139,7 @@ function issueScreen(key) {
   // a goal on top of the description: the running agent reads it at its next step
   const goalIn = h('input', { class: 'goalin', placeholder: 'Add a note for the agent – a clarification or an extra goal; it takes it at its next step …', 'aria-label': 'Add a note' });
   const goalBtn = h('button', { class: 'btn small primary', onclick: () => addGoal() }, 'Add note');
-  const goalBox = h('div', { class: 'goalbox' }, goalIn, goalBtn);
+  const goalBox = h('div', { class: 'goalbox withskill' }, skillButton(goalIn, () => issueSkills(key)), goalIn, goalBtn);
   goalIn.addEventListener('keydown', (e) => e.key === 'Enter' && void addGoal());
   async function addGoal() {
     if (!goalIn.value.trim()) return goalIn.focus();
@@ -4297,7 +4315,7 @@ async function addGoalDialog(key) {
   const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Note', placeholder: 'A clarification, or what should be done too …' });
   const ok = await ask('Add a note', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     h('p', { class: 'muted', style: 'margin:0' }, 'A clarification or an extra goal on top of the description. The agent takes it at its next step when the issue is running; otherwise when it runs.'),
-    h('b', { class: 'mono' }, key), text), { ok: 'Add note', focus: text });
+    h('b', { class: 'mono' }, key), noteBox(text, () => issueSkills(key))), { ok: 'Add note', focus: text });
   if (!ok) return false;
   await call('goals.add', { key, text: text.value });
   toast('The note is added.');

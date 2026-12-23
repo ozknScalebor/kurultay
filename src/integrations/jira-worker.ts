@@ -1539,13 +1539,14 @@ export function installStartup(opts: { remove?: boolean; node?: string; nodeArgs
 const SHARED_STATE = ['rules', 'skills', 'review_rules.md', 'PROJECT_NOTES.md', 'submodules.json'];
 
 /** Copy the shared state folders/files from one state dir to another (missing ones are skipped). */
-export function copySharedState(src: string, dst: string): number {
+export function copySharedState(src: string, dst: string, items: readonly string[] = SHARED_STATE): number {
   // the same folder (In project: the folder's own state): nothing to copy
   if (resolve(src) === resolve(dst)) return 0;
   let n = 0;
-  for (const item of SHARED_STATE) {
-    if (!existsSync(join(src, item))) continue;
+  for (const item of items) {
     try {
+      if (item === 'skills') dropGoneSkills(join(src, item), join(dst, item));
+      if (!existsSync(join(src, item))) continue;
       copyTree(join(src, item), join(dst, item));
       n++;
     } catch {
@@ -1553,6 +1554,29 @@ export function copySharedState(src: string, dst: string): number {
     }
   }
   return n;
+}
+
+/** the skills copied from the project folder, by their folder or file name (kept beside the copies) */
+const COPIED = '.copied.json';
+
+/**
+ * A skill deleted or renamed in the project goes from the copy as well (the agent went on following it). Only what was
+ * copied from there: a skill that is only in the work tree's own state stays.
+ */
+function dropGoneSkills(src: string, dst: string): void {
+  const list = join(dst, COPIED);
+  const now = existsSync(src) ? readdirSync(src) : [];
+  let before: string[] = [];
+  try {
+    const v: unknown = JSON.parse(readFileSync(list, 'utf8'));
+    if (Array.isArray(v)) before = v.filter((n): n is string => typeof n === 'string' && !!n && basename(n) === n && n !== '..' && n !== '.');
+  } catch {
+    /* none copied yet */
+  }
+  for (const n of before) if (!now.includes(n)) rmSync(join(dst, n), { recursive: true, force: true });
+  if (!now.length && !before.length) return;
+  mkdirSync(dst, { recursive: true });
+  writeFileSync(list, JSON.stringify(now));
 }
 
 /** a comment's text without the mention */

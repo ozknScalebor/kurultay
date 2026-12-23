@@ -125,6 +125,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['reviews.queue', /^which merge request\?$/, /^not a merge request: nope$/],
   ['skills.list', OK, OK],
   ['skills.all', OK, OK],
+  ['skills.issue', OK, OK],
   ['skills.save', /^which project\?$/, /^no such project: \/nope$/],
   ['skills.new', OK, OK],
   ['skills.delete', /^which project\?$/, /^no such project: nope$/],
