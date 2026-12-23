@@ -2353,6 +2353,21 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   const row = w.locator('.table .tr', { hasText: 'ABC-11' });
   await row.waitFor({ timeout: 30_000 });
   assert.match(await row.textContent(), /assigned to you – Run hands it to Kurultay and asks where the work is done/);
+  // its model, beside its Run and under the agent: Auto by default; what is chosen is kept – Run from the list takes it
+  await go('#/jira/ABC-11');
+  const issueModel = w.getByLabel('Model for this issue', { exact: true });
+  await issueModel.locator('option').nth(2).waitFor({ state: 'attached' });
+  assert.equal(await issueModel.inputValue(), '');
+  assert.match((await issueModel.locator('option').allTextContents())[0], /^Auto model \(/);
+  await issueModel.selectOption('mock-coder-strong');
+  await w.waitForFunction(async () => (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value.model === 'mock-coder-strong');
+  await go('#/jira');
+  await go('#/jira/ABC-11');
+  await issueModel.locator('option').nth(2).waitFor({ state: 'attached' });
+  assert.equal(await issueModel.inputValue(), 'mock-coder-strong');
+  await shot('13-jira-issue-model');
+  await designCheck('an issue with its model');
+  await go('#/jira');
   await row.getByRole('button', { name: 'Run' }).click();
   const dlg = w.getByRole('dialog', { name: 'Run ABC-11' });
   await dlg.waitFor();
@@ -2437,6 +2452,8 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await w.locator('main aside.details [data-issue-part="mode"] [data-mode-chip="manual"]').waitFor();
   assert.equal(await w.locator('.issuehead [data-mode-chip], .issuehead [data-finish], .issuehead .pill').count(), 0);
   assert.equal(await w.locator('.issuemid').getByRole('tab').count(), 0, 'no tabs: the conversation only');
+  // it works on the model chosen beside the issue's Run
+  await w.locator('.issuemid .modelbtn').filter({ hasText: /^mock-coder-strong$/ }).waitFor();
   assert.equal(await w.locator('.goalbox').isVisible(), false);
   // the box to write in (named "Your answer" once the agent asks – on a slow machine that may come first)
   await w.locator('.issuemid .conv textarea[aria-label="Message"], .issuemid .conv textarea[aria-label="Your answer"]').first().waitFor();
