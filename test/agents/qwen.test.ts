@@ -1,5 +1,6 @@
 import { agentContract } from './contract.js';
 import { agentIdleResume } from './idle-resume.js';
+import { agentJiraGuard } from './jira-guard.js';
 
 agentContract('qwen', {
   // Kurultay turns its tool_search off: MCP tools go to the model directly
@@ -13,3 +14,4 @@ agentContract('qwen', {
 });
 
 agentIdleResume('qwen');
+agentJiraGuard('qwen');

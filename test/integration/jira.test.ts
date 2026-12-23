@@ -623,7 +623,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.doesNotMatch(git(bare, 'ls-tree', '-r', '--name-only', branch), /\.kurultay|\.opencode/, 'no state folder is committed');
   });
 
-  it('a step Kurultay refuses, at which the agent ends its turn without a word: the agent is told nobody can allow it and goes on (twice at most)', async () => {
+  it('a step Kurultay refuses, at which the agent ends its turn without a word: the agent is told nobody can allow it and goes on (twice at most for the same step)', async () => {
     const { startMockServer } = await import('../../src/mock/server.js');
     const { AgentHost, agentFor } = await import('../../src/agents/host.js');
     const { jiraAgentRun, jiraModel } = await import('../../src/agents/jira-run.js');
@@ -638,6 +638,9 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const outside = join(tmpProject({}), 'Probe.java');
     // stubborn: how many times the agent writes outside its folder again after it was told
     let stubborn = 0;
+    // … each time to another file
+    let other = false;
+    let tries = 0;
     const mock = await startMockServer([{ id: 'mock-coder-strong', quality: 'good', tools: true, ctx: 65536, handler: (r) => {
       if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
       const at = r.messages.map((x) => x.role).lastIndexOf('user');
@@ -645,7 +648,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       const first = !r.messages.slice(at + 1).some((x) => x.role === 'tool');
       if (!first) return { content: '' };
       const told = user.startsWith('[Kurultay] `write ');
-      if (!told || stubborn-- > 0) return { content: '', toolCall: { name: 'write_file', args: { path: outside, content: 'class Probe {}\n', stopOnReject: true } } };
+      if (!told || stubborn-- > 0) return { content: '', toolCall: { name: 'write_file', args: { path: other ? `${outside}${++tries}` : outside, content: 'class Probe {}\n', stopOnReject: true } } };
       return { content: '', toolCall: { name: 'write_file', args: { path: 'src/fix.txt', content: 'fixed\n' } } };
     } }]);
     closers.push(() => void mock.close());
@@ -680,6 +683,15 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.deepEqual(b.r.changedFiles, []);
     assert.equal(b.events.length, 3, 'the first try and two more after being told – no more');
     assert.ok(b.r.noChange);
+    // one that meets another refusal each time goes on – its work is not cut off at the third
+    stubborn = 5;
+    other = true;
+    const c = await go();
+    assert.equal(c.events.length, 6);
+    assert.deepEqual(c.r.changedFiles, ['src/fix.txt']);
+    // … not without end
+    stubborn = 50;
+    assert.equal((await go()).events.length, 11);
   });
 
   it('a note while it works stops the turn between two steps: the answer in the making is used, the next request reaches no model; a long command is waited for a while only', async () => {

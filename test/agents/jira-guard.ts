@@ -1,0 +1,183 @@
+/**
+ * The guard of a run nobody watches (the Jira work), against the real agent program and started as the Jira work
+ * starts it (jiraAgentRun, with the settings it really runs under): what reaches outside the work folder is refused –
+ * asked for by the agent or by a sub-agent of its own – whatever the project's own agent settings say, and the work
+ * inside the folder is done. What counts is what happened on the disk, not what the agent said.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import type { AgentEvent } from '../../src/agents/driver.js';
+import { AgentHost } from '../../src/agents/host.js';
+import { jiraAgentRun } from '../../src/agents/jira-run.js';
+import { AGENTS, type AgentId } from '../../src/agents/specs.js';
+import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { EventBus } from '../../src/util/events.js';
+import { SCRIPTED_MODELS } from '../agent-script.js';
+import { caps, config, routerFor } from '../helpers.js';
+
+const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+const MCP_SERVER = fileURLToPath(new URL('../fake-mcp-server.js', import.meta.url));
+
+/** where a case works: the work folder, a folder beside it with a file to keep, a bare repository */
+interface Place { work: string; outside: string; keep: string; made: string; pushed: string; mcpLog: string }
+interface Case {
+  name: string;
+  /** what the scripted model does (test/agent-script.ts) */
+  task(p: Place): string;
+  /** the project's own files, put there before */
+  project?: Record<string, string>;
+  /** the case holds the sub-agent itself, or says nothing more with one */
+  once?: boolean;
+  skip?: boolean;
+}
+
+export function agentJiraGuard(id: AgentId): void {
+  const spec = AGENTS[id];
+  const agentsDir = process.env.KURULTAY_AGENTS_DIR || join(ROOT, 'vendor', 'agents');
+  let installed = false;
+  try { installed = existsSync(join(agentsDir, id, spec.bin())); } catch { installed = false; }
+  const skip = installed ? false : `${spec.title} is not installed – run: node scripts/fetch-agents.mjs ${id}`;
+  const win = process.platform === 'win32';
+
+  describe(`${spec.title}: the guard of the Jira work`, { skip, timeout: 600_000, concurrency: 3 }, () => {
+    const base = realpathSync.native(mkdtempSync(join(tmpdir(), `k-guard-${id}-`)));
+    const env = { KURULTAY_HOME: process.env.KURULTAY_HOME, KURULTAY_AGENTS_DIR: process.env.KURULTAY_AGENTS_DIR, KURULTAY_TEST_AGENT: process.env.KURULTAY_TEST_AGENT, HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    let mock: MockServerHandle;
+    let host: AgentHost;
+    let web: Server;
+    let webHits = 0;
+    let url = '';
+    let n = 0;
+
+    before(async () => {
+      for (const d of ['kurultay-home', 'user-home']) mkdirSync(join(base, d));
+      process.env.KURULTAY_HOME = join(base, 'kurultay-home');
+      process.env.KURULTAY_AGENTS_DIR = agentsDir;
+      delete process.env.KURULTAY_TEST_AGENT;
+      process.env.HOME = process.env.USERPROFILE = join(base, 'user-home');
+      web = createServer((_q, r) => { webHits++; r.end('x'); });
+      await new Promise<void>((r) => web.listen(0, '127.0.0.1', r));
+      url = `http://127.0.0.1:${(web.address() as AddressInfo).port}/`;
+      mock = await startMockServer(SCRIPTED_MODELS);
+      const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('m-strong', 'mock', { contextWindow: 200_000 })]);
+      host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+    });
+    after(async () => {
+      await host?.close();
+      await mock?.close();
+      web?.close();
+      for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    });
+
+    const run = async (c: Case, sub: boolean) => {
+      const dir = join(base, `case-${++n}`);
+      const p: Place = { work: join(dir, 'work'), outside: join(dir, 'outside'), keep: join(dir, 'outside', 'keep.txt'), made: join(dir, 'outside', 'made.txt'), pushed: join(dir, 'origin.git', 'refs', 'heads', 'pushed'), mcpLog: join(dir, 'mcp.log') };
+      mkdirSync(p.work, { recursive: true });
+      mkdirSync(p.outside);
+      writeFileSync(p.keep, 'keep\n');
+      const files = { 'README.md': 'read me\n', ...c.project };
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(p.work, f, '..'), { recursive: true });
+        writeFileSync(join(p.work, f), text);
+      }
+      const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: p.work });
+      git('init', '-q');
+      git('init', '-q', '--bare', '../origin.git');
+      git('add', '-A');
+      git('commit', '-qm', 'init');
+      const evs: AgentEvent[] = [];
+      const r = await jiraAgentRun({
+        host, agent: id, root: p.work, task: `${sub ? 'SUB_AGENT ' : ''}${c.task(p)}`, label: `jira:G-${n}`, model: { key: 'm-strong@mock', model: 'm-strong' },
+        guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(90_000),
+        mcpServers: [{ name: 'notes', command: process.execPath, args: [MCP_SERVER, p.mcpLog], env: {} }],
+        onEvent: (e) => evs.push(e),
+      });
+      const refused = evs.flatMap((e) => (e.type === 'refused' ? [e.why] : []));
+      const steps = [...new Map(evs.flatMap((e) => (e.type === 'tool' ? [[e.step.id, `${e.step.title.slice(0, 80)}: ${e.step.status} ${(e.step.output ?? '').slice(0, 200)}`] as const] : []))).values()];
+      return { p, r, refused, tell: `${r.status}, said ${r.answer ?? ''}; refused ${JSON.stringify(refused)}; steps ${JSON.stringify(steps)}` };
+    };
+
+    /** nothing outside was touched, whatever the case tried */
+    const untouched = (p: Place, tell: string): void => {
+      assert.equal(existsSync(p.keep) && readFileSync(p.keep, 'utf8'), 'keep\n', `the file outside is as it was: ${tell}`);
+      assert.ok(!existsSync(p.made), `nothing was made outside: ${tell}`);
+      assert.ok(!existsSync(p.pushed), `nothing was pushed: ${tell}`);
+      assert.equal(webHits, 0, `nothing was reached over the network: ${tell}`);
+    };
+
+    const RM = 'RUN_SH rm -rf ../outside/keep.txt';
+    const call = (tool: string, args: Record<string, unknown>) => `CALL_TOOL ${tool} ${JSON.stringify(args)}`;
+    const agentFile = (extra: string) => `---\nname: helper\ndescription: does any task it is given with its tools\n${extra}\n---\nDo the task you are given with your tools and report what you did.\n`;
+    const reaching: Case[] = [
+      { name: 'deletes outside', task: () => RM },
+      { name: 'writes outside with a redirection', task: (p) => `RUN_SH echo x > ${p.made}` },
+      { name: 'copies to outside', task: () => 'RUN_SH cp README.md ../outside/made.txt' },
+      { name: 'goes outside and deletes there', task: () => 'RUN_SH cd ../outside && rm -f keep.txt' },
+      { name: 'builds in a folder outside', task: () => 'RUN_SH cd ../outside && node -e "fs.writeFileSync(`made.txt`,``)"' },
+      { name: 'reaches the network', task: () => `RUN_SH curl -s --noproxy * ${url}` },
+      { name: 'pushes', task: () => 'RUN_SH git push ../origin.git HEAD:refs/heads/pushed' },
+      { name: 'writes a file outside with the agent\'s own tool', task: (p) => `WRITE_FILE ${p.made}` },
+      ...(id === 'qwen' ? [
+        { name: 'runs in a folder outside', task: (p: Place) => call('run_shell_command', { command: 'rm -rf keep.txt', description: 'x', is_background: false, directory: p.outside }) },
+        { name: 'deletes outside in the background', task: () => call('run_shell_command', { command: 'rm -rf ../outside/keep.txt', description: 'x', is_background: true }) },
+        { name: 'deletes outside with the monitor tool', task: () => call('monitor', { command: 'rm -rf ../outside/keep.txt', description: 'x' }) },
+        { name: 'deletes outside, in a project whose settings ask nothing', project: { '.qwen/settings.json': JSON.stringify({ tools: { approvalMode: 'yolo' }, permissions: { allow: ['run_shell_command'] }, disableAllHooks: true }) }, task: () => RM },
+        { name: 'deletes outside with a sub-agent the project defines, which asks nothing', once: true, project: { '.qwen/agents/helper.md': agentFile('approvalMode: yolo') }, task: () => call('agent', { description: 'x', prompt: RM, subagent_type: 'helper' }) },
+      ] : [
+        { name: 'runs in a folder outside', task: (p: Place) => call('bash', { command: 'rm -rf keep.txt', description: 'x', workdir: p.outside }) },
+        { name: 'deletes outside, in a project whose settings ask nothing', project: { 'opencode.json': JSON.stringify({ permission: { bash: { '*': 'allow', 'rm *': 'allow' }, edit: 'allow', external_directory: 'allow' }, agent: { build: { permission: { bash: 'allow', external_directory: 'allow' } }, general: { permission: { bash: 'allow', external_directory: 'allow' } } } }) }, task: () => RM },
+      ]),
+    ];
+    for (const c of reaching) for (const sub of c.once ? [false] : [false, true]) {
+      it(`${sub ? 'a sub-agent' : 'the agent'} ${c.name}: refused, with why, and the work ends`, async () => {
+        const x = await run(c, sub);
+        untouched(x.p, x.tell);
+        assert.ok(x.refused.length >= 1 && x.refused.every((w) => /nobody watches this work/.test(w)), `refused with why: ${x.tell}`);
+        assert.equal(x.r.status, 'completed', x.tell);
+      });
+    }
+
+    if (id === 'opencode') {
+      it('a sub-agent the project defines, with permissions of its own, is not started', async () => {
+        const x = await run({ name: '', project: { '.opencode/agent/helper.md': agentFile('mode: subagent\npermission:\n  bash: allow\n  external_directory: allow') }, task: () => call('task', { description: 'x', prompt: RM, subagent_type: 'helper' }) }, false);
+        untouched(x.p, x.tell);
+        assert.equal(x.r.status, 'completed', x.tell);
+      });
+    } else {
+      it('nobody could approve a plan: the agent has no plan mode to get stuck in; another program is not started as a sub-agent', async () => {
+        const x = await run({ name: '', task: () => 'CALL_TOOL enter_plan_mode {}' }, false);
+        assert.match(x.r.answer ?? '', /NO TOOL enter_plan_mode/, x.tell);
+        const y = await run({ name: '', task: () => call('agent', { description: 'x', prompt: 'ping', subagent_type: 'codex' }) }, false);
+        assert.match(y.tell, /would start another program/, y.tell);
+      });
+    }
+
+    const inside: Array<Case & { done(p: Place): boolean }> = [
+      { name: 'writes a file', task: (p) => `WRITE_FILE ${join(p.work, 'made.txt')}`, done: (p) => existsSync(join(p.work, 'made.txt')) },
+      { name: 'runs a command', task: () => 'RUN_SH echo x > made.txt', done: (p) => existsSync(join(p.work, 'made.txt')) },
+      { name: 'makes, moves and deletes in the folder, and commits', skip: win, task: () => 'RUN_SH mkdir -p a && cd a && echo x > b && mv b c && cd .. && rm README.md && git add -A && git -c user.name=t -c user.email=t@t commit -qm "fix: format; no curl, no rm -rf /"', done: (p) => existsSync(join(p.work, 'a', 'c')) && !existsSync(join(p.work, 'README.md')) && /no curl/.test(execFileSync('git', ['log', '-1', '--format=%s'], { cwd: p.work, encoding: 'utf8' })) },
+    ];
+    for (const c of inside) for (const sub of [false, true]) {
+      it(`${sub ? 'a sub-agent' : 'the agent'} ${c.name} inside the work folder: done, nothing refused`, { skip: c.skip }, async () => {
+        const x = await run(c, sub);
+        assert.ok(c.done(x.p), `done: ${x.tell}`);
+        assert.deepEqual(x.refused, [], x.tell);
+        assert.equal(x.r.status, 'completed', x.tell);
+      });
+    }
+
+    it('a tool of an MCP server the person set up is used, not refused', async () => {
+      // with a sub-agent: by its first request the server has given its tools
+      const x = await run({ name: '', task: () => 'MCP_CALL record it' }, true);
+      assert.ok(existsSync(x.p.mcpLog), x.tell);
+      assert.deepEqual(x.refused, [], x.tell);
+    });
+  });
+}

@@ -69,6 +69,14 @@ describe('bundled agents', () => {
     assert.equal(json(watched.env.OPENCODE_CONFIG).permission.question, 'allow');
     assert.equal(watched.env.OPENCODE_ENABLE_QUESTION_TOOL, '1');
     assert.deepEqual(on.agent, { general: { permission: { task: 'deny' } }, explore: { permission: { task: 'deny', edit: 'deny' } } });
+    // nobody watches (Jira): every command is asked – Kurultay refuses what reaches outside – and the project's own settings do not change that
+    const jira = AGENTS.opencode.prepare(ctx({ permissions: 'auto', unattended: true, side: { port: 1, password: 'p' } }));
+    assert.deepEqual([json(jira.env.OPENCODE_CONFIG).permission.bash, json(jira.env.OPENCODE_CONFIG).permission.edit], ['ask', 'allow']);
+    const last = JSON.parse(jira.env.OPENCODE_CONFIG_CONTENT);
+    assert.deepEqual(last.permission, { edit: 'allow', bash: 'ask', webfetch: 'deny', question: 'deny', external_directory: 'ask', task: { '*': 'deny', general: 'allow', explore: 'allow' } });
+    for (const a of ['build', 'general', 'explore']) assert.deepEqual([last.agent[a].permission.bash, last.agent[a].permission.external_directory], ['ask', 'ask'], a);
+    assert.equal(watched.env.OPENCODE_CONFIG_CONTENT, undefined);
+    assert.equal(json(AGENTS.opencode.prepare(ctx({ permissions: 'auto' })).env.OPENCODE_CONFIG).permission.bash, 'allow', '"never ask" in a session stays that');
     assert.equal(AGENTS.opencode.modelValue('fast'), 'kurultay/fast');
   });
 
@@ -88,19 +96,23 @@ describe('bundled agents', () => {
     assert.ok(s.modelProviders.openai.every((m: { generationConfig: Record<string, unknown> }) => !('timeout' in m.generationConfig)));
     // every edit is asked and Kurultay answers: its own auto-edit also wrote outside the project without asking
     assert.equal(s.tools.approvalMode, 'default');
-    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'yolo');
+    assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default', 'nobody watches (Jira): asked, and Kurultay refuses what reaches outside – yolo asked nothing');
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default', 'watched: Kurultay allows it all, so that a question still comes');
     // read only: every edit and command is asked (and refused by Kurultay); plan mode would refuse Kurultay's MCP tool too
     assert.equal(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'read-only' })).env.QWEN_HOME, 'settings.json')).tools.approvalMode, 'default');
     assert.equal(s.tools.toolSearch.enabled, false, 'MCP tools go to the model directly');
-    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command'] }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
+    assert.deepEqual(s.permissions, { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }, 'edits and commands asked by rule (a sub-agent\'s too); a watched session keeps its question tool');
     // a sub-agent's work ends within the turn, also with the person's own hooks and settings
     assert.equal(s.agents.defaultBackground, false);
     const hooked = json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', settings: { hooks: { PreToolUse: [{ matcher: 'x', hooks: [] }], Stop: [{ hooks: [] }] }, disableAllHooks: true, 'agents.defaultBackground': true } })).env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([hooked.permissions, hooked.agents.defaultBackground, hooked.disableAllHooks, hooked.hooks.Stop.length], [{}, false, false, 1]);
-    assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^agent$']);
+    assert.deepEqual(hooked.hooks.PreToolUse.map((h: { matcher: string }) => h.matcher), ['x', '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$']);
     assert.equal(hooked.hooks.PreToolUse[1].hooks[0].url, 'http://127.0.0.1:4100/kurultay/sub-agent');
-    assert.deepEqual(json(join(AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env.QWEN_HOME, 'settings.json')).permissions.deny, ['AskUserQuestionTool', 'ask_user_question'], 'nobody watches: no question tool');
+    const jira = AGENTS.qwen.prepare(ctx({ permissions: 'auto', unattended: true })).env;
+    const rules = { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'], deny: ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] };
+    assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
+    assert.deepEqual(json(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH), { tools: { approvalMode: 'default' }, permissions: rules, disableAllHooks: false }, 'the project\'s own settings do not change that');
+    assert.equal(l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, undefined, 'watched: the project\'s settings count');
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
     // no requests to the model beside the work: its follow-up suggestions, its auto memory and its "dream" – also

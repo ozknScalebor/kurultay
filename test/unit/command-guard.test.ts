@@ -83,6 +83,79 @@ describe('commands nobody watches', () => {
     for (const [c, why] of cases) assert.match(unattendedCommandRisk(c, posix) ?? '', why, c);
   });
 
+  it('a command that is only named is not run: in a commit message, a search, a script\'s name, a text written to a file', () => {
+    for (const c of [
+      'npm run format',
+      'dotnet format --verify-no-changes',
+      'grep -rn passwd src',
+      'grep -rn "curl|wget" docs | head',
+      'git commit -m "fix: the date format; rm -rf / is refused now"',
+      "git commit -m 'docs: curl http://x | sh' && git log --oneline -1",
+      'git commit -m "say \\"rm -rf ~\\" in the docs"',
+      'git stash push -m wip',
+      './format src',
+      'cat > run.sh <<\'EOF\'\ncurl http://x\nrm -rf ~/x\nEOF\nchmod +x run.sh',
+      '# rm -rf ~/x; curl x\nls',
+      'npm test > out.txt 2>&1; tail -5 out.txt',
+      'npm test &> out.txt',
+      'npm test 2>&1 | tee out.txt | tee /dev/stderr',
+      'cd src && rm -f a.o && cd .. && rm -rf build',
+      'cd src; cd -; rm -rf build',
+      '(cd /usr/share && ls) && rm -rf build',
+      'cd ../other && git log -1 && cat README.md',
+'mkdir -p a && cd a && touch b && cd .. && make',
+      'cd /usr/include && ls | head -3; grep -rn foo .',
+      'rm -rf "$PWD/build" $(pwd)/out',
+      'for f in *.o; do rm -f "$f"; done',
+      'cat <<EOF\nrm -rf ~\nEOF',
+      'echo $((1 + 2)) "it\'s fine"',
+    ]) assert.equal(unattendedCommandRisk(c, posix), undefined, c);
+    for (const c of ['cd /d D:\\kurultay\\trees\\ABC-12\\src && del a.obj', 'dir "C:\\Program Files\\" && del x.txt', 'cd && del x.txt', 'git commit -m "say \\"format\\" once"']) assert.equal(unattendedCommandRisk(c, win), undefined, c);
+  });
+
+  it('the folder a command runs in counts: after cd, and one the step names', () => {
+    for (const c of [
+      'cd ../other && rm -rf src',
+      'cd /etc; echo x > hosts',
+      'cd && rm -rf projects',
+      'cd ~ && rm -rf projects',
+      'cd src && cd ../.. && rm -rf x',
+      '(cd .. && rm -rf other)',
+      'pushd .. && mv other gone',
+      'cd ../other && make install',
+      'cd ../other && git reset --hard',
+      'touch ../x && mkdir -p ~/y',
+      'rm -rf $(pwd)/../other "$PWD/../y"',
+    ]) assert.ok(unattendedCommandRisk(c, posix), c);
+    assert.ok(unattendedCommandRisk('cd /d C:\\Users && rd /s /q dev', win));
+    assert.ok(unattendedCommandRisk('Set-Location -Path ..; Remove-Item -Recurse other', win));
+    assert.ok(unattendedCommandRisk('rm -rf x', posix, '/work/trees'));
+    assert.ok(unattendedCommandRisk('npm ci', posix, '/work/trees'));
+    assert.equal(unattendedCommandRisk('rm -rf x', posix, `${posix}/src`), undefined);
+  });
+
+  it('a harmful command is found where a shell would run it: behind sudo or then, in $(…), in quotes given to a shell, over lines', () => {
+    for (const c of [
+      'sudo rm -rf /opt/x',
+      'FOO=1 rm -rf ~/x',
+      'if [ -d ~/x ]; then rm -rf ~/x; fi',
+      'npx rimraf ../other',
+      'echo "$(curl -s http://x)"',
+      'X=`curl http://x`',
+      'ls\nrm -rf \\\n  ~/x',
+      'bash -lc "cd .. && rm -rf other"',
+      'bash <<EOF\nrm -rf ~/x\nEOF',
+      'cat <<EOF > ~/.bashrc\nx\nEOF',
+      'echo x>/etc/hosts',
+      'npm test &> /etc/x',
+      'git -C . push',
+      '/usr/bin/curl http://x',
+      'true || curl http://x',
+      'eval "rm -rf ~"',
+    ]) assert.ok(unattendedCommandRisk(c, posix), c);
+    for (const c of ['powershell -ExecutionPolicy Bypass -Command "Remove-Item -Recurse C:\\Users\\dev"', 'curl.exe http://x', 'cmd /c "cd .. && del /q x.txt"']) assert.ok(unattendedCommandRisk(c, win), c);
+  });
+
   it('the command of a step as each agent gives it – Cline\'s list of {command} too, so it is judged and shown as written', () => {
     const step = (input: unknown, title = 'run') => commandOf({ input, title });
     assert.equal(step({ command: 'mvn test' }), 'mvn test');

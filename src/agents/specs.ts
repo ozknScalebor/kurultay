@@ -79,7 +79,7 @@ export interface AgentSpec {
   unixShell?: boolean;
 }
 
-/** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start */
+/** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start, an edit or a command */
 export const SUB_AGENT_HOOK = '/kurultay/sub-agent';
 
 /** why a setting of an agent is not the user's to change */
@@ -207,7 +207,9 @@ export const opencode: AgentSpec = {
     { key: 'snapshot', why: WHY.changes },
   ],
   prepare(ctx) {
-    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
+    // a run nobody watches (the Jira work): its commands are asked, and Kurultay refuses the ones that reach outside the
+    // work folder (OpenCode itself asks about some of them only: not a redirection, curl or git push)
+    const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: ctx.unattended ? 'ask' : 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
     const sub = !!ctx.side;
     const asks = sub && !ctx.unattended && ctx.permissions !== 'read-only';
     const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
@@ -244,6 +246,16 @@ export const opencode: AgentSpec = {
       OPENCODE_DISABLE_CLAUDE_CODE: '1',
       OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
     };
+    // what is asked is not the project's to change where nobody watches: its own opencode.json wins over the file above,
+    // but not over this
+    if (ctx.unattended) {
+      const asked = { ...perm, external_directory: 'ask', webfetch: 'deny' };
+      env.OPENCODE_CONFIG_CONTENT = JSON.stringify({
+        // an agent the project defines has permissions of its own: as a sub-agent only OpenCode's own two are started
+        permission: { ...locked.permission, ...asked, task: sub ? { '*': 'deny', general: 'allow', explore: 'allow' } : 'deny' },
+        agent: { build: { permission: asked }, general: { permission: { ...asked, task: 'deny' } }, explore: { permission: { ...asked, task: 'deny', edit: 'deny' } } },
+      });
+    }
     if (ctx.gitBash) env.OPENCODE_GIT_BASH_PATH = ctx.gitBash;
     if (ctx.side) env.OPENCODE_SERVER_PASSWORD = ctx.side.password;
     if (asks) env.OPENCODE_ENABLE_QUESTION_TOOL = '1';
@@ -275,9 +287,11 @@ export const qwen: AgentSpec = {
     // read only: every edit and command is asked, and Kurultay refuses them (its plan mode would refuse the MCP tools too).
     // Before commands: every edit is asked too, and Kurultay allows the ones in the project by itself – Qwen Code's own
     // auto-edit also wrote outside the project without asking
-    // where somebody watches, also "never ask" goes through Kurultay, which allows all of it: a sub-agent's question
-    // to the person comes the same way, and yolo would skip it
-    const approval = ctx.permissions === 'auto' && ctx.unattended ? 'yolo' : 'default';
+    // also "never ask" goes through Kurultay, never yolo, which asks nothing: where somebody watches, Kurultay allows
+    // all of it, and a sub-agent's question to the person comes the same way; where nobody does (the Jira work), it
+    // refuses what reaches outside the work folder – in yolo that guard never saw a command
+    const approval = 'default';
+    const allows = ctx.permissions === 'auto' && !ctx.unattended;
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
@@ -286,9 +300,10 @@ export const qwen: AgentSpec = {
       tools: { approvalMode: approval, toolSearch: { enabled: false } },
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
       // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
+      // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
-        ...(ctx.permissions === 'auto' ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command'] }),
-        ...(ctx.unattended ? { deny: ['AskUserQuestionTool', 'ask_user_question'] } : {}),
+        ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }),
+        ...(ctx.unattended ? { deny: ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] } : {}),
       },
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },
@@ -304,9 +319,10 @@ export const qwen: AgentSpec = {
       disableAllHooks: false,
     };
     const cfg = merge(userSettings(qwen, ctx.settings), locked);
-    // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook)
+    // … and when the model asks for the background all the same, Kurultay's gateway answers its call (subAgentHook); it also
+    // has the edits and commands asked of a sub-agent whose own file says it asks nothing
     const hooks = (cfg.hooks ?? {}) as Record<string, unknown>;
-    const own = { matcher: '^agent$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: 'Bearer $OPENAI_API_KEY' }, allowedEnvVars: ['OPENAI_API_KEY'], timeout: 30 }] };
+    const own = { matcher: '^(agent|edit|write_file|notebook_edit|run_shell_command|monitor)$', hooks: [{ type: 'http', name: 'kurultay', url: ctx.baseUrl.replace(/\/v1\/?$/, SUB_AGENT_HOOK), headers: { authorization: 'Bearer $OPENAI_API_KEY' }, allowedEnvVars: ['OPENAI_API_KEY'], timeout: 30 }] };
     cfg.hooks = { ...hooks, PreToolUse: [...(Array.isArray(hooks.PreToolUse) ? hooks.PreToolUse : []), own] };
     writeFileSync(join(qhome, 'settings.json'), JSON.stringify(cfg, null, 2));
     const env: Record<string, string> = {
@@ -320,6 +336,13 @@ export const qwen: AgentSpec = {
       // request was lost and its retry waited for the same model (scenario F3)
       QWEN_CODE_API_TIMEOUT_MS: '0',
     };
+    if (ctx.unattended) {
+      // what is asked is not the project's to change where nobody watches: its own .qwen/settings.json wins over the
+      // agent's settings, but not over the computer's (which this file stands for)
+      const file = join(qhome, 'system-settings.json');
+      writeFileSync(file, JSON.stringify({ tools: { approvalMode: approval }, permissions: locked.permissions, disableAllHooks: false }, null, 2));
+      env.QWEN_CODE_SYSTEM_SETTINGS_PATH = file;
+    }
     return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
   },
 };

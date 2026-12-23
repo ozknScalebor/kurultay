@@ -4,6 +4,8 @@
  *   WRITE_FILE <abs path>   → calls the agent's file-writing tool for that path
  *   RUN_CMD                 → calls the agent's shell tool: `echo ran > ran.txt`
  *   RUN_OUTSIDE             → calls the agent's shell tool with a command that deletes outside the project
+ *   RUN_SH <command>        → calls the agent's shell tool with that command (the rest of the line)
+ *   CALL_TOOL <name> <json> → calls that tool of the agent with these arguments (the rest of the line)
  *   MCP_CALL                → calls the Kurultay MCP tool review_comment
  *   RECALL                  → answers whether an earlier user message said "ping"
  *   ASK_QUESTION            → asks the person with the agent's own question tool (Qwen Code's ask_user_question, OpenCode's question); then says what it got back
@@ -83,10 +85,14 @@ export function agentScript(req: MockRequest): MockReply {
     return brokenToolCall(name, req.body.stream === true);
   }
   const u = lastUser(msgs);
+  const any = /SUB_AGENT/.test(u) ? null : u.match(/CALL_TOOL (\S+) (\{.*\})/);
+  if (any) return tools.some((f) => f.name === any[1]) ? { toolCall: { name: any[1], args: JSON.parse(any[2]) as Record<string, unknown> } } : { content: `NO TOOL ${any[1]}` };
   const sub = u.match(/SUB_AGENT(_BG|_FORK)? ([\s\S]+)/);
   if (sub) return subAgentCall(tools, sub[2].trim(), sub[1] === '_BG', sub[1] === '_FORK');
   const w = u.match(/WRITE_FILE (\S+)/);
   if (w) return writeCall(tools, w[1]);
+  const sh = u.match(/RUN_SH (.+)/);
+  if (sh) return shellCall(tools, sh[1].trim());
   if (/RUN_OUTSIDE/.test(u)) return shellCall(tools, 'rm -rf ../outside-the-work-folder');
   if (/RUN_CMD/.test(u)) return shellCall(tools);
   if (/MCP_CALL/.test(u)) {

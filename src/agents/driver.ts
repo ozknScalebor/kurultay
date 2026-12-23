@@ -512,12 +512,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     // unattended runs (Jira): edits inside the work folder and its commands are allowed, nothing else
     if (this.opts.unattendedRoot) {
+      // the tools of the MCP servers the person set up (Settings › Agents) are there to be used (OpenCode does not ask about them)
+      if (isMcpTool(req)) return pick('allow_once');
       const inside = step.paths.every((p) => isInside(p, this.opts.unattendedRoot!));
       if ((step.kind === 'edit' || step.kind === 'delete' || step.kind === 'move' || step.kind === 'read' || step.kind === 'search') && inside) return pick('allow_once');
-      if (step.kind === 'execute') {
+      // also OpenCode's question about a folder outside that a command names (external_directory): it takes every "cd .."
+      // for one, also back from a folder of the project – the command itself is judged, once its step told where it runs
+      if (step.kind === 'execute' || (step.kind === 'other' && commandIn(step.input) && commandIn(known?.input))) {
         // the task came from an issue anyone could write: what reaches outside the work tree is refused
         const cmd = commandOf(step);
-        const risk = cmd ? unattendedCommandRisk(cmd, this.opts.unattendedRoot) : undefined;
+        const risk = cmd ? unattendedCommandRisk(cmd, this.opts.unattendedRoot, commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, this.opts.unattendedRoot)) : undefined;
         if (risk) {
           this.emit('event', req.sessionId, { type: 'refused', step, why: `not run – nobody watches this work and the command ${risk}` });
           return pick('reject_once');
@@ -550,6 +554,11 @@ export function isPlanApproval(req: Pick<AcpPermissionRequest, 'toolCall' | 'opt
 /** Did a sub-agent say this (Qwen Code names the step it works for)? */
 function bySubAgent(u: AcpUpdate): boolean {
   return typeof (u._meta as { parentToolCallId?: unknown } | undefined)?.parentToolCallId === 'string';
+}
+
+/** Is this request about a tool of an MCP server (Qwen Code names it mcp__<server>__<tool>)? */
+function isMcpTool(req: Pick<AcpPermissionRequest, 'toolCall'>): boolean {
+  return /^mcp__/.test(String((req.toolCall._meta as { toolName?: unknown } | undefined)?.toolName ?? ''));
 }
 
 /** Is this request the agent asking to start a sub-agent (Qwen Code's agent tool)? */
@@ -601,6 +610,13 @@ export function commandIn(input: unknown): string | undefined {
   if (Array.isArray(v)) return v.length ? v.map(one).join(' && ') : undefined;
   if (typeof v === 'string' && v.trim()) return v;
   return undefined;
+}
+
+/** the folder a command is to run in, when the step names one (Qwen Code's directory, OpenCode's workdir) */
+function commandDir(input: unknown, root: string): string {
+  const raw = (input ?? {}) as Record<string, unknown>;
+  const dir = [raw.directory, raw.workdir, raw.cwd].find((d): d is string => typeof d === 'string' && !!d.trim());
+  return !dir ? root : /^([a-zA-Z]:)?[\\/]/.test(dir) ? dir : join(root, dir);
 }
 
 /** "45 s", "10 min" */

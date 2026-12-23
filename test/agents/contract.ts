@@ -323,11 +323,10 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
 
       it('a run nobody watches (Jira): its command in the work folder runs, one that reaches outside is refused', async () => {
         rmSync(ran, { force: true });
-        // (Jira works run under 'auto'; the folder rule is Kurultay's own, asked under the other policies)
         const x = await run('auto', 'RUN_CMD now', { unattended: true });
         assert.equal(x.stop, 'end_turn', tell(x));
         assert.ok(existsSync(ran), `it ran: ${tell(x)}`);
-        const y = await run('ask-commands', 'RUN_OUTSIDE now', { unattended: true });
+        const y = await run('auto', 'RUN_OUTSIDE now', { unattended: true });
         assert.equal(y.stop, 'end_turn', tell(y));
         assert.ok(y.evs.some((e) => e.type === 'refused'), `refused with why: ${tell(y)}`);
         assert.deepEqual([...x.questions, ...y.questions], []);

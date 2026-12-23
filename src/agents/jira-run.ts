@@ -27,6 +27,9 @@ export const refusedNote = (what: string, why: string): string => `[Kurultay] \`
  */
 export const noteMessage = (texts: string[]): string => `[Kurultay] The person who handed this issue over added this while you work – take it into account from now on and go on with the task (what you did so far is in the folder; do not start over):\n\n${texts.join('\n\n---\n\n')}`;
 
+/** an agent whose turn ends at a refused step is told to go on without it this often at most in a row */
+const REFUSALS_TOLD = 10;
+
 /** how often a running agent's inbox is looked at */
 const NOTE_LOOK_MS = 250;
 /**
@@ -180,9 +183,14 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     try {
       stop = await turn([o.guidance.text, o.task, UNATTENDED].filter(Boolean).join('\n\n'));
       for (;;) {
-        // nobody can allow it: the agent is told so and goes on without it (twice at most)
-        for (let i = 0; i < 2 && stop === 'end_turn' && refused && !said.text.slice(refused.at).trim() && !o.signal.aborted && !o.inbox?.unread().length; i++) {
+        // nobody can allow it: the agent is told so and goes on without it – twice at most for the same thing (it keeps
+        // trying it), and not without end
+        const told = new Map<string, number>();
+        for (let i = 0; i < REFUSALS_TOLD && stop === 'end_turn' && refused && !said.text.slice(refused.at).trim() && !o.signal.aborted && !o.inbox?.unread().length; i++) {
           const r = refused;
+          const times = told.get(r.what) ?? 0;
+          if (times === 2) break;
+          told.set(r.what, times + 1);
           refused = undefined;
           stop = await turn(refusedNote(r.what, r.why));
         }

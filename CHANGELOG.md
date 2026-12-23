@@ -7,6 +7,9 @@
 - What a sub-agent says is no longer mixed into the agent's answer.
 - **A sub-agent no longer writes without being asked**: with the other bundled agent, a sub-agent worked under a permission mode of its own and could write files outside the project with nobody asked. Its edits and commands now come to Kurultay like the agent's own.
 - **A sub-agent's work belongs to the turn that started it**: the same agent ran them in the background, and the turn ended before they did – what they found or asked came when nobody waited for it. The turn now waits for them. Starting one is no longer a question of its own (Jira works and reviews refused it); what it does is asked.
+- **The guard of the Jira work now holds, with both agents**: an Auto issue is worked on with nobody watching, and a command that deletes or writes outside the work folder, changes the computer or reaches other machines is to be refused. With one agent it never was – Kurultay did not see its commands or edits at all, also those outside the folder; with the other, a redirection into a file outside, `curl` and `git push` ran. Both now ask Kurultay before every command, a sub-agent's too, and the project's own agent settings cannot turn that off. A sub-agent that is another program on the computer is not started (in sessions too): Kurultay would not see what it does.
+- The guard reads a command as a shell does: it follows `cd` (also the folder a step names), and finds what stands behind `sudo` or `then`, in `$(…)` or in a script given to a shell; a build or a script in a folder outside is refused, looking there is not. What is only named is no longer taken for a command – a commit message, a search, `npm run format`, a script being written to a file.
+- An Auto issue whose agent meets several refusals goes on after each: before, the work ended at the third, whatever it was. The same step tried again and again still ends it.
 
 ## v0.5.34
 

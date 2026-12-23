@@ -71,10 +71,15 @@ interface ChatBody { model?: string; messages?: unknown[]; tools?: unknown[]; st
  * The answer to an agent's hook before it starts a sub-agent (Qwen Code's PreToolUse): the sub-agent runs in the turn
  * that starts it. In the background the turn ended before the sub-agent did – the work looked done, and what came
  * later reached nobody. A copy of the conversation ("fork") only runs in the background here: refused, with what to do.
+ * So is one that is another program on this computer: Kurultay would neither hear it nor keep it off the network.
+ * Also asked before an edit or a command: what no rule of Kurultay would see is asked.
  */
-export function subAgentHook(input: { tool_input?: Record<string, unknown> }): Record<string, unknown> {
+export function subAgentHook(input: { tool_name?: string; permission_mode?: string; tool_input?: Record<string, unknown> }): Record<string, unknown> {
   const t = input.tool_input ?? {};
   const say = (o: Record<string, unknown>): Record<string, unknown> => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...o } });
+  // an edit or a command: asked by rule (specs.ts) – but a sub-agent the project defines may name a mode that asks nothing
+  if (input.tool_name && input.tool_name !== 'agent') return /^(yolo|auto)$/.test(input.permission_mode ?? '') ? say({ permissionDecision: 'ask', permissionDecisionReason: 'Kurultay decides about edits and commands.' }) : {};
+  if (/^(claude-code|codex)$/i.test(String(t.subagent_type ?? ''))) return say({ permissionDecision: 'deny', permissionDecisionReason: 'This would start another program, outside of Kurultay. Use another subagent_type (general-purpose).' });
   if (String(t.subagent_type ?? '').toLowerCase() === 'fork') return say({ permissionDecision: 'deny', permissionDecisionReason: 'A fork is not available here. Start a sub-agent with another subagent_type (general-purpose) and write what it needs to know into its prompt.' });
   return t.run_in_background === true ? say({ updatedInput: { ...t, run_in_background: false } }) : {};
 }
