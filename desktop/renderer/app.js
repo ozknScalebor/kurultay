@@ -654,8 +654,31 @@ let sideFind = false;
 /** the sidebar waits with its redraw while the user is in one of its lists or boxes (a redraw would close an open list) */
 let sideWaits = false;
 
-/** The search of the sessions list: open, and what it looks for. */
-const SEARCH = { open: false, text: '' };
+/** The search of the sessions list: open, what it looks for, and whether it was opened just now (only then it takes the focus). */
+const SEARCH = { open: false, text: '', opened: false };
+function closeSearch() {
+  SEARCH.open = false;
+  SEARCH.text = '';
+  side.querySelector('.sfind')?.blur();
+  renderSide();
+}
+
+/** the mouse button is down: a redraw now would take the pressed row away and its click would be lost */
+let pressed = false;
+/** the press began in the search: text selected from there to outside it is no click elsewhere */
+let pressedInSearch = false;
+window.addEventListener('pointerdown', (e) => {
+  pressed = true;
+  pressedInSearch = !!e.target.closest?.('.sfindrow');
+}, true);
+for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (pressed = false), true);
+// a click elsewhere closes the search, once the click has done its own work (its button opens and closes it itself)
+window.addEventListener('click', (e) => {
+  const inside = pressedInSearch || e.target.closest?.('.sfindrow, [data-search]');
+  pressedInSearch = false;
+  if (SEARCH.open && !inside) setTimeout(() => SEARCH.open && closeSearch(), 0);
+}, true);
+
 /** the Done group shows its newest; all of them on a click */
 let allDone = false;
 
@@ -884,13 +907,11 @@ function homePanel(r) {
       set(list, fill());
     });
     find.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      SEARCH.open = false;
-      SEARCH.text = '';
-      find.blur();
-      renderSide();
+      if (e.key === 'Escape') closeSearch();
     });
-    window.queueMicrotask(() => find.isConnected && document.activeElement !== find && !find.dataset.seen && ((find.dataset.seen = '1'), find.focus()));
+    // only when it was opened: drawn again (work goes on), it leaves the focus where the user is
+    if (SEARCH.opened) window.queueMicrotask(() => find.focus());
+    SEARCH.opened = false;
   }
   const list = h('div', { class: 'scroll', 'aria-label': 'Work' });
   const fill = () => {
@@ -997,8 +1018,15 @@ function renderSide() {
       sideWaits = true;
       at.addEventListener('blur', () => {
         sideWaits = false;
-        // drawn once the focus has moved on (the click that took it may itself redraw)
-        setTimeout(() => renderSide(), 0);
+        // drawn once the focus has moved on (the click that took it may itself redraw), and the click is done
+        const draw = () => setTimeout(() => renderSide(), 0);
+        if (!pressed) return draw();
+        const ends = ['pointerup', 'pointercancel'];
+        const done = () => {
+          for (const end of ends) window.removeEventListener(end, done, true);
+          draw();
+        };
+        for (const end of ends) window.addEventListener(end, done, true);
       }, { once: true });
     }
     return;
@@ -1029,8 +1057,9 @@ function renderSide() {
   const places = h('div', { class: 'places', role: 'navigation', 'aria-label': 'Places' },
     PLACES.map(([id, href, name, label]) => ri(id, href, name, label)),
     h('span', { class: 'grow' }),
-    h('button', { class: `iconbtn ghost${SEARCH.open && p === 'home' ? ' on' : ''}`, type: 'button', title: 'Search the work', 'aria-label': 'Search the work', 'aria-pressed': String(SEARCH.open && p === 'home'), onclick: () => {
+    h('button', { class: `iconbtn ghost${SEARCH.open && p === 'home' ? ' on' : ''}`, type: 'button', title: 'Search the work', 'aria-label': 'Search the work', 'data-search': '', 'aria-pressed': String(SEARCH.open && p === 'home'), onclick: () => {
       SEARCH.open = !(SEARCH.open && p === 'home');
+      SEARCH.opened = SEARCH.open;
       if (!SEARCH.open) SEARCH.text = '';
       if (p !== 'home') location.hash = '#/new';
       else renderSide();
