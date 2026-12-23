@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { runShell } from '../../src/util/shell.js';
 import { tmpProject } from '../helpers.js';
@@ -20,6 +21,12 @@ describe('runShell: time limit and stop', () => {
     const r = await runShell(slow, tmpProject({}), 60_000, ctl.signal);
     assert.equal(r.timedOut, false);
     assert.notEqual(r.code, 0);
+  });
+
+  it('a command whose folder is gone says that it could not start', async () => {
+    const r = await runShell(slow, join(tmpProject({}), 'gone'), 10_000);
+    assert.equal(r.code, -1);
+    assert.match(r.output, /could not start the command/);
   });
 
   it('the environment given is the one the command sees', async () => {

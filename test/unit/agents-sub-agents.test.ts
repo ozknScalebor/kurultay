@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { afterEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { AcpUpdate } from '../../src/agents/acp.js';
-import { isSubAgentStart } from '../../src/agents/driver.js';
+import { AgentRuntime, isSubAgentStart, type PermissionAsk } from '../../src/agents/driver.js';
 import { subAgentHook } from '../../src/agents/gateway.js';
+import type { AgentSpec, LaunchContext } from '../../src/agents/specs.js';
 import { permissionCall, stepUpdate, SubAgents, type SubAgentReply } from '../../src/agents/sub-agents.js';
 
 /** OpenCode's own interface, as far as Kurultay uses it */
@@ -17,12 +20,14 @@ class FakeInterface {
   sessions: Record<string, unknown> = {};
   /** answers to refuse (HTTP 500) before one is taken */
   failReplies = 0;
+  /** answers whose connection is cut before one is taken */
+  dropReplies = 0;
   private server!: Server;
   port = 0;
 
-  async start(): Promise<this> {
+  async start(port = 0): Promise<this> {
     this.server = createServer((req, res) => void this.handle(req, res));
-    await new Promise<void>((r) => this.server.listen(0, '127.0.0.1', r));
+    await new Promise<void>((r) => this.server.listen(port, '127.0.0.1', r));
     this.port = (this.server.address() as AddressInfo).port;
     return this;
   }
@@ -42,6 +47,7 @@ class FakeInterface {
     if (url.startsWith('/session/')) return json(this.sessions[url.slice(9)] ?? {});
     let raw = '';
     for await (const c of req) raw += c;
+    if (this.dropReplies > 0) { this.dropReplies--; req.socket.destroy(); return; }
     if (this.failReplies-- > 0) { res.writeHead(500).end(); return; }
     this.replies.push({ url, body: JSON.parse(raw) });
     json(true);
@@ -73,7 +79,10 @@ describe('sub-agents heard beside ACP', () => {
       isOwn: (id) => id === 'main',
       onUpdate: (own, u) => updates.push([own, u]),
       onPermission: async (own, c) => { asked.push([own, c]); return answer(c); },
-      onQuestion: async (_own, _c, qs) => (qs[0].question === 'Which?' ? ['Green'] : undefined),
+      onQuestion: async (_own, _c, qs) => {
+        if (qs[0].question === 'Broken?') throw new Error('the window is gone');
+        return qs[0].question === 'Which?' ? ['Green'] : undefined;
+      },
     });
     open.push(sub, api);
     await sub.start();
@@ -132,6 +141,11 @@ describe('sub-agents heard beside ACP', () => {
     api.send('question.asked', { id: 'q2', sessionID: 'main', questions: [{ question: 'Other?' }] });
     await until('the declined one', () => api.replies.length === 3);
     assert.equal(api.replies[2].url, '/question/q2/reject');
+    // asking the person failed: declined, never left open; and an answer whose connection broke is sent again
+    api.dropReplies = 1;
+    api.send('question.asked', { id: 'q3', sessionID: 'c1', questions: [{ question: 'Broken?' }] });
+    await until('the failed one', () => api.replies.length === 4);
+    assert.deepEqual([api.replies[3].url, api.dropReplies], ['/question/q3/reject', 0]);
   });
 
   it('its steps are the session\'s steps; its text and other sessions\' steps are not', async () => {
@@ -154,6 +168,29 @@ describe('sub-agents heard beside ACP', () => {
     const sub = new SubAgents({ port: api.port, password: 'pw' }, { isOwn: () => true, onUpdate: () => undefined, onPermission: async () => 'once', onQuestion: async () => undefined });
     await assert.rejects(sub.start(300), /did not answer/);
     sub.close();
+  });
+
+  it('an interface that refuses the password is no start; a line that is no event is passed over; a deleted session is not the turn\'s any more', async () => {
+    const no = createServer((_q, res) => { res.writeHead(401).end('no'); });
+    await new Promise<void>((r) => no.listen(0, '127.0.0.1', r));
+    open.push({ close: () => void no.close() });
+    const hooks = { isOwn: () => true, onUpdate: () => {}, onPermission: async (): Promise<SubAgentReply> => 'once', onQuestion: async () => undefined };
+    const sub = new SubAgents({ port: (no.address() as AddressInfo).port, password: 'x' }, hooks);
+    open.push(sub);
+    await assert.rejects(sub.start(300), /did not answer/);
+
+    const { api, updates } = await start();
+    const step = { part: { type: 'tool', tool: 'bash', callID: 'x', sessionID: 'c1', state: { status: 'running', input: { command: 'npm test' } } } };
+    api.send('session.created', child('c1', 'main'));
+    api.streams.at(-1)!.write('data: {half\n\n');
+    api.send('message.part.updated', step);
+    await until('its step', () => updates.length === 1);
+    api.send('session.deleted', { info: { id: 'c1' } });
+    api.send('message.part.updated', step);
+    api.send('session.created', child('c2', 'main'));
+    api.send('message.part.updated', { part: { ...step.part, sessionID: 'c2' } });
+    await until('the next one\'s step', () => updates.length >= 2);
+    assert.deepEqual(updates.map((u) => u[1].toolCallId), ['c1:x', 'c2:x']);
   });
 
   it('a request always names its files: the folder outside the project, each file of a patch', () => {
@@ -181,5 +218,78 @@ describe('sub-agents of an agent that reports them over ACP', () => {
     // a command of a sub-agent whose own file says that it asks nothing is asked all the same
     assert.equal(decides({ tool_name: 'run_shell_command', permission_mode: 'yolo', tool_input: { command: 'x' } }), 'ask');
     assert.equal(decides({ tool_name: 'run_shell_command', permission_mode: 'default', tool_input: { command: 'x' } }), undefined, 'asked by rule already');
+  });
+});
+
+describe('an agent whose sub-agents are heard: the runtime', () => {
+  const FAKE = fileURLToPath(new URL('../fake-acp-agent.js', import.meta.url));
+  const launches: LaunchContext[] = [];
+  const open: Array<{ close(): unknown }> = [];
+  afterEach(async () => { launches.length = 0; for (const c of open.splice(0)) await c.close(); });
+  const QUESTIONS = [{ question: 'Which?', header: 'Pick', options: [{ label: 'Green', description: 'g' }] }];
+
+  const runtime = (prepare: (ctx: LaunchContext) => string[], ask?: (a: PermissionAsk) => ReturnType<NonNullable<ConstructorParameters<typeof AgentRuntime>[0]['askPermission']>>): AgentRuntime => {
+    const spec: AgentSpec = {
+      id: 'opencode', title: 'Fake', version: '1.0', acpMcp: true, sideChannel: true, bin: () => FAKE, modelValue: (m) => m,
+      prepare: (ctx) => { launches.push(ctx); return { command: process.execPath, args: prepare(ctx), env: {} }; },
+    };
+    const rt = new AgentRuntime({ agent: 'opencode', spec, cwd: tmpdir(), clientVersion: 'test', installDir: '', home: tmpdir(), baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', models: [], fenceEnv: {}, permissions: 'ask-commands', ...(ask ? { askPermission: ask } : {}) });
+    open.push(rt);
+    return rt;
+  };
+
+  it('a sub-agent\'s command and question are asked in the session that works, its step is one of the session; nothing is allowed after the turn', async () => {
+    const api = new FakeInterface();
+    const asked: PermissionAsk[] = [];
+    const rt = runtime((ctx) => { void api.start(ctx.side!.port); return [FAKE]; }, async (a) => { asked.push(a); return a.questions ? { optionId: 'once', answers: ['Green'] } : 'always'; });
+    const steps: string[] = [];
+    rt.on('event', (sid, e) => { if (e.type === 'tool') steps.push(`${sid} ${e.step.title} ${e.step.status}`); });
+    await rt.start();
+    open.push(api);
+    const { sessionId } = await rt.newSession(tmpdir());
+    const turn = rt.prompt(sessionId, 'slow');
+    api.send('session.created', { info: { id: 'c1', parentID: sessionId } });
+    api.send('message.part.updated', { part: { type: 'tool', tool: 'bash', callID: 'x', sessionID: 'c1', state: { status: 'running', input: { command: 'npm test' } } } });
+    api.send('permission.asked', { id: 'p1', sessionID: 'c1', permission: 'bash', metadata: { command: 'npm test' }, tool: { callID: 'x' } });
+    api.send('question.asked', { id: 'q1', sessionID: 'c1', questions: QUESTIONS });
+    await until('both answers', () => api.replies.length === 2);
+    assert.deepEqual(asked.map((a) => [a.sessionId, a.questions?.[0].question ?? a.step.title]).sort(), [[sessionId, 'Which?'], [sessionId, 'npm test']]);
+    assert.deepEqual(api.replies.map((r) => r.body).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))), [{ answers: [['Green']] }, { reply: 'always' }]);
+    assert.deepEqual(steps, [`${sessionId} npm test in_progress`]);
+    rt.cancel(sessionId);
+    assert.equal(await turn, 'cancelled');
+    api.send('permission.asked', { id: 'p2', sessionID: 'c1', permission: 'bash', metadata: { command: 'late' } });
+    await until('the late one refused', () => api.replies.length === 3);
+    assert.deepEqual([api.replies[2].body, asked.length], [{ reply: 'reject' }, 2]);
+  });
+
+  it('an agent that does not come up with its own interface is started again without it – and that is no end of the agent', async () => {
+    const exits: unknown[] = [];
+    const rt = runtime((ctx) => (ctx.side ? ['-e', 'process.exit(1)'] : [FAKE]));
+    rt.on('exit', (c) => exits.push(c));
+    await rt.start();
+    assert.deepEqual(launches.map((c) => !!c.side), [true, false]);
+    const { sessionId } = await rt.newSession(tmpdir());
+    assert.equal(await rt.prompt(sessionId, 'hello'), 'end_turn');
+    assert.deepEqual(exits, []);
+  });
+
+  it('a question asked with Kurultay\'s tool: the person is asked before the call, the call gets the answer; declined, it is told to go on', async () => {
+    const answers = [{ optionId: 'once', answers: ['Green'] }, 'reject' as const];
+    const rt = runtime(() => [FAKE], async () => answers.shift()!);
+    rt.spec.sideChannel = false;
+    const said: string[] = [];
+    rt.on('event', (_s, e) => { if (e.type === 'text') said.push(e.text); });
+    await rt.start();
+    const { sessionId } = await rt.newSession(tmpdir());
+    const tool = rt.askPersonTool();
+    for (const want of [/^Which\?\nGreen$/, /gave no answer/]) {
+      await rt.prompt(sessionId, `ask-person ${JSON.stringify(QUESTIONS)}`);
+      const r = await tool.call({ questions: QUESTIONS });
+      assert.equal(r.ok, true);
+      assert.match(r.text, want);
+    }
+    assert.deepEqual(said, ['chose:proceed_once', 'chose:proceed_once'], 'what the sub-agent says is not part of the answer');
+    assert.equal((await tool.call({ questions: 'x' })).ok, false);
   });
 });

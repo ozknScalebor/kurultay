@@ -96,9 +96,4 @@ export class LlmError extends Error {
   get retryable(): boolean {
     return this.kind === 'network' || this.kind === 'timeout' || this.kind === 'rate_limit' || this.kind === 'server';
   }
-
-  /** Should the router move on to a different model? */
-  get fallbackable(): boolean {
-    return this.kind !== 'aborted';
-  }
 }

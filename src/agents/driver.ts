@@ -10,7 +10,7 @@ import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
-import { AGENTS, type AgentId, type AgentSpec, type LaunchContext, type PermissionPolicy } from './specs.js';
+import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import type { AskQuestion } from './ask.js';
 import type { KurultayTool } from './gateway.js';
@@ -177,10 +177,6 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return !!this.client?.alive;
   }
 
-  get policy(): PermissionPolicy {
-    return this.opts.permissions;
-  }
-
   /** start the agent process and run the ACP handshake */
   async start(): Promise<AcpInitResult> {
     if (this.spec.sideChannel) {
@@ -212,9 +208,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     c.onPermission = (req) => this.asked(req);
     c.on('update', (sid, u) => this.onUpdate(sid, u));
     c.on('stderr', (d) => this.emit('stderr', d));
+    // until the first of two starts has worked, its end is not this runtime's: it is started again without sub-agents
+    // (an end told here took the run's key back, and the second start had none)
+    let trying = !!side;
     c.on('exit', (code) => {
-      // one that was given up for a start without sub-agents is not this runtime's end
-      if (this.client !== c) return;
+      if (trying || this.client !== c) return;
       this.subAgents?.close();
       this.emit('exit', code);
     });
@@ -238,6 +236,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       });
       this.subAgents = sub;
       await sub.start().catch((e: unknown) => { throw new SideChannelError(e instanceof Error ? e.message : String(e)); });
+      if (!c.alive) throw new SideChannelError(`${this.spec.title} ended while it started`);
+      trying = false;
     }
     return this.init;
   }

@@ -94,11 +94,6 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
     return !!this.proc && !this.exited;
   }
 
-  /** the last few KB the agent wrote to stderr (for error messages) */
-  get stderr(): string {
-    return this.stderrTail;
-  }
-
   start(): void {
     if (this.proc) throw new Error('ACP client already started');
     const p = spawn(this.launch.command, this.launch.args, { cwd: this.launch.cwd, env: this.launch.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
