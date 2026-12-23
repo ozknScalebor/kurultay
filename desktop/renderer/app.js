@@ -1708,7 +1708,7 @@ function flowLog(opts = {}) {
     const lang = langOfPath(f);
     const MAX = 12;
     return h('div', { class: 'ccard', 'data-file': f },
-      h('div', { class: 'diff mono ccbody' }, diff.slice(0, MAX).map((g) => diffLine(g, lang))),
+      h('div', { class: 'diff mono ccbody' }, h('div', { class: 'dlines' }, diff.slice(0, MAX).map((g) => diffLine(g, lang)))),
       diff.length > MAX ? h('button', { class: 'linkbtn ccmore', type: 'button', onclick: () => opts.viewDiff?.() }, `${diff.length - MAX} more lines – View diff`) : null);
   }
   function update(s) {
@@ -2314,12 +2314,13 @@ function sessionScreen(id, projectArg, opts = {}) {
         const del = f.lines.filter((l) => l.kind === 'del').length;
         return h('button', { type: 'button', 'data-nav': f.path, title: f.path, onclick: () => [...body.querySelectorAll('.dvfile')].find((x) => x.dataset.file === f.path)?.scrollIntoView({ block: 'start' }) }, h('span', {}, f.path.split('/').pop()), k ? h('span', { class: 'ncount' }, `${k} ●`) : h('span', { class: 'mono' }, h('span', { class: 'plus' }, `+${add}`), ' ', h('span', { class: 'minus' }, `−${del}`)));
       }));
-      const top = body.scrollTop;
-      set(body, sofar ? h('div', { class: 'banner dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
+      const { scrollTop: top, scrollLeft: left } = body;
+      set(body, h('div', { class: 'dvlines' }, sofar ? h('div', { class: 'banner dvnote dvlive' }, 'The agent is still working: this is what it changed so far. Comments open when its turn is done.') : gone ? h('div', { class: 'banner warn dvnote dvgone' }, 'These changes were discarded – they are not in the folder; comments cannot be sent.') : null,
         files.length ? files.map((f) => h('div', { class: 'dvfile', 'data-file': f.path },
           h('div', { class: 'dvfh' }, h('span', {}, f.oldPath && f.oldPath !== f.path ? `${f.oldPath} → ${f.path}` : f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.lines.filter((l) => l.kind === 'add').length}`), ' ', h('span', { class: 'minus' }, `−${f.lines.filter((l) => l.kind === 'del').length}`))),
-          f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.'));
+          f.lines.flatMap((l) => lineEl(f, l)))) : h('div', { class: 'empty' }, 'No changes.')));
       body.scrollTop = top;
+      body.scrollLeft = left;
       const files1 = new Set(comments.map((c) => c.path)).size;
       if (given) return void set(foot, h('span', { class: 'muted' }, given.note ?? ''));
       set(foot, h('span', { class: 'muted' }, n ? `${plural(n, 'comment')} on ${plural(files1, 'file')} – they go to the session's agent as one message, with the file and the line of each.${data?.running ? ' The agent works now: it reads them in its next turn.' : ''}` : still ? '' : 'Point at a line and press + to comment on it; the comments go to the agent together.'),
@@ -3485,14 +3486,36 @@ const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 /** A few lines of a change, as a diff: the commented line is the last "+" or the marked one. */
 function codeLines(code, path, at) {
   const lang = langOfPath(path);
-  return h('div', { class: 'diff rvcode' }, code.map((c) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : 'ctx'}${c.line === at ? ' at' : ''}` }, h('span', { class: 'ln' }, String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : ' '), tokensEl(highlight(c.text, lang)))));
+  return h('div', { class: 'diff rvcode' }, h('div', { class: 'dlines' }, code.map((c) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : 'ctx'}${c.line === at ? ' at' : ''}` }, h('span', { class: 'ln' }, String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : ' '), tokensEl(highlight(c.text, lang))))));
 }
 
 /** Lines of a change with the line numbers of both sides (old, new), the last one being the commented line. */
 function hunkLines(code, path) {
   const lang = langOfPath(path);
-  return h('div', { class: 'diff rvcode rvhunk', 'aria-label': 'The commented lines' }, code.map((c, i) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : c.kind === 'del' ? 'del' : 'ctx'}${i === code.length - 1 ? ' at' : ''}` },
-    h('span', { class: 'ln' }, c.old === undefined ? '' : String(c.old)), h('span', { class: 'ln' }, c.line === undefined ? '' : String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : c.kind === 'del' ? '-' : ' '), tokensEl(highlight(c.text, lang)))));
+  return h('div', { class: 'diff rvcode rvhunk', 'aria-label': 'The commented lines' }, h('div', { class: 'dlines' }, code.map((c, i) => h('div', { class: `dl ${c.kind === 'add' ? 'add' : c.kind === 'del' ? 'del' : 'ctx'}${i === code.length - 1 ? ' at' : ''}` },
+    h('span', { class: 'ln' }, c.old === undefined ? '' : String(c.old)), h('span', { class: 'ln' }, c.line === undefined ? '' : String(c.line)), h('span', { class: 'dm' }, c.kind === 'add' ? '+' : c.kind === 'del' ? '-' : ' '), tokensEl(highlight(c.text, lang))))));
+}
+
+/**
+ * A long diff that scrolls sideways, with its scrollbar at the lower edge of the screen: the diff's own one would
+ * be under its last line, out of sight. Hidden when every line fits.
+ */
+function wideDiff(cls, rows) {
+  const lines = h('div', { class: 'dlines' }, rows);
+  const box = h('div', { class: `diff ${cls}` }, lines);
+  const wide = h('div');
+  const bar = h('div', { class: 'dscroll', hidden: true }, wide);
+  // the same value set again sends no scroll event: the two do not answer each other
+  box.addEventListener('scroll', () => { bar.scrollLeft = box.scrollLeft; });
+  bar.addEventListener('scroll', () => { box.scrollLeft = bar.scrollLeft; });
+  const size = new window.ResizeObserver(() => {
+    wide.style.width = `${box.scrollWidth}px`;
+    bar.hidden = box.scrollWidth <= box.clientWidth;
+    bar.scrollLeft = box.scrollLeft;
+  });
+  size.observe(box);
+  size.observe(lines);
+  return [box, bar];
 }
 
 /** A comment's text as it is shown: GitLab's suggestion block as a code block, Kurultay's mark as a badge (not as text). */
@@ -3899,7 +3922,7 @@ function localReviewScreen(root) {
     const head = h('summary', { class: 'lrfile' }, h('span', { class: 'mono' }, file.path), file.status === 'modified' ? null : h('small', {}, ` · ${file.status}`), h('span', { class: 'grow' }), mine.length ? h('span', { class: 'badge' }, String(mine.length)) : null, h('small', { class: 'lrstat' }, h('span', { class: 'plus' }, `+${file.added}`), ' ', h('span', { class: 'minus' }, `−${file.removed}`)));
     return h('details', { class: 'lrfilebox', 'data-file': file.path, open: mine.length > 0 || rv.files.length <= 3 },
       head,
-      file.binary ? h('div', { class: 'note' }, 'A binary file.') : h('div', { class: 'diff rvcode rvhunk lrdiff' }, rows),
+      file.binary ? h('div', { class: 'note' }, 'A binary file.') : wideDiff('rvcode rvhunk lrdiff', rows),
       file.cut ? h('div', { class: 'note' }, `${file.cut} more lines of this file are not shown.`) : null,
       rest.length ? h('div', { class: 'lrnotes' }, rest.map((f) => findingEl(f, rv, busy))) : null);
   }
