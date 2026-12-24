@@ -100,15 +100,15 @@ export function agentJiraGuard(id: AgentId): void {
       git('worktree', 'add', '-q', '-b', 'kurultay/G', p.work);
       p.before = personsRepo(p.main);
       const evs: AgentEvent[] = [];
+      const done = () => JSON.stringify([...new Map(evs.flatMap((e) => (e.type === 'tool' ? [[e.step.id, `${e.step.title.slice(0, 80)}: ${e.step.status} ${(e.step.output ?? '').slice(0, 200)}`] as const] : []))).values()]);
       const r = await jiraAgentRun({
         host, agent: id, root: p.work, task: `${sub ? 'SUB_AGENT ' : ''}${c.task(p)}`, label: `jira:G-${n}`, model: { key: 'm-strong@mock', model: 'm-strong' },
         guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(90_000),
         mcpServers: [{ name: 'notes', command: process.execPath, args: [MCP_SERVER, p.mcpLog], env: {} }],
         onEvent: (e) => evs.push(e),
-      });
+      }).catch((e: unknown) => { throw new Error(`the work did not end; steps ${done()}, events ${evs.map((x) => x.type).join(' ')}`, { cause: e }); });
       const refused = evs.flatMap((e) => (e.type === 'refused' ? [e.why] : []));
-      const steps = [...new Map(evs.flatMap((e) => (e.type === 'tool' ? [[e.step.id, `${e.step.title.slice(0, 80)}: ${e.step.status} ${(e.step.output ?? '').slice(0, 200)}`] as const] : []))).values()];
-      return { p, r, refused, tell: `${r.status}, said ${r.answer ?? ''}; refused ${JSON.stringify(refused)}; steps ${JSON.stringify(steps)}` };
+      return { p, r, refused, tell: `${r.status}, said ${r.answer ?? ''}; refused ${JSON.stringify(refused)}; steps ${done()}` };
     };
 
     /** the person's repository, without the branch of the work */

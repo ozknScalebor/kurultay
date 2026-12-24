@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AcpUpdate } from '../../src/agents/acp.js';
-import { AgentRuntime, isSubAgentStart, type PermissionAsk } from '../../src/agents/driver.js';
+import { AgentRuntime, isSubAgentStart, unsaid, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
 import { subAgentHook } from '../../src/agents/gateway.js';
 import type { AgentSpec, LaunchContext } from '../../src/agents/specs.js';
 import { permissionCall, stepUpdate, SubAgents, type SubAgentReply } from '../../src/agents/sub-agents.js';
@@ -19,6 +19,9 @@ class FakeInterface {
   opened = 0;
   pending: unknown[] = [];
   sessions: Record<string, unknown> = {};
+  /** the sessions that work, and what each one's messages are */
+  statuses: Record<string, unknown> = {};
+  messages: Record<string, unknown[]> = {};
   /** answers to refuse (HTTP 500) before one is taken */
   failReplies = 0;
   /** answers whose connection is cut before one is taken */
@@ -45,6 +48,8 @@ class FakeInterface {
     const json = (b: unknown) => { res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(b)); };
     if (url === '/permission') return json(this.pending);
     if (url === '/question') return json([]);
+    if (url === '/session/status') return json(this.statuses);
+    if (url.endsWith('/message')) return json(this.messages[url.split('/')[2]] ?? []);
     if (url.startsWith('/session/')) return json(this.sessions[url.slice(9)] ?? {});
     let raw = '';
     for await (const c of req) raw += c;
@@ -284,6 +289,102 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.deepEqual(api.replies.map((r) => r.body), [{ reply: 'once' }, { reply: 'reject' }, { reply: 'reject' }]);
     rt.cancel(sessionId);
     assert.equal(await turn, 'cancelled');
+  });
+
+  /** the agent's own event stream broke: ACP does not tell what happened meanwhile (see sub-agents.ts) */
+  const lossy = async (answer: 'allow' | 'reject' = 'allow') => {
+    const api = new FakeInterface();
+    const asked: string[] = [];
+    const rt = runtime((ctx) => { void api.start(ctx.side!.port); return [FAKE]; }, async (a) => { asked.push(a.step.title); return answer; });
+    rt.opts.lostMs = 200;
+    const evs: AgentEvent[] = [];
+    rt.on('event', (_s, e) => evs.push(e));
+    await rt.start();
+    open.push(api);
+    const { sessionId: sid } = await rt.newSession(tmpdir());
+    return { api, rt, sid, asked, evs, said: () => evs.flatMap((e) => (e.type === 'text' ? [e.text] : [])) };
+  };
+  const status = (sessionID: string, type: string) => ({ sessionID, status: { type } });
+  const own = (id: string, sessionID: string, callID: string, command: string) => ({ id, sessionID, permission: 'bash', metadata: { command }, tool: { callID } });
+
+  it('a request of the agent itself that never comes over ACP is asked and answered all the same; one that came is asked once', async () => {
+    const { api, rt, sid, asked } = await lossy('reject');
+    rt.opts.askPermission = async (a) => { asked.push(a.step.title); await new Promise((r) => setTimeout(r, 400)); return 'reject'; };
+    const turn = rt.prompt(sid, 'ask execute');
+    await until('the request over ACP', () => asked.length === 1);
+    api.send('permission.asked', own('p0', sid, 'p-execute', 'rm -rf x'));
+    assert.equal(await turn, 'end_turn');
+    const slow = rt.prompt(sid, 'slow');
+    api.send('permission.asked', own('p1', sid, 'call_1', 'npm publish'));
+    await until('its answer', () => api.replies.length === 1);
+    assert.deepEqual(api.replies, [{ url: '/permission/p1/reply', body: { reply: 'reject' } }]);
+    assert.deepEqual(asked, ['shell · rm -rf x', 'npm publish']);
+    // answered elsewhere before it is taken for lost: left alone
+    api.send('permission.asked', own('p2', sid, 'call_2', 'npm test'));
+    api.send('permission.replied', { sessionID: sid, requestID: 'p2', reply: 'once' });
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(asked.length, 2);
+    rt.cancel(sid);
+    assert.equal(await slow, 'cancelled');
+  });
+
+  it('a request that waits behind another one is not taken for lost while the person thinks', async () => {
+    const { api, rt, sid, asked } = await lossy();
+    let decide!: (a: 'allow') => void;
+    rt.opts.askPermission = async (a) => { asked.push(a.step.title); return asked.length === 1 ? new Promise((r) => { decide = r; }) : 'allow'; };
+    const turn = rt.prompt(sid, 'ask execute');
+    await until('the first request', () => asked.length === 1);
+    api.send('permission.asked', own('p0', sid, 'p-execute', 'rm -rf x'));
+    api.send('permission.asked', own('p1', sid, 'call_1', 'npm test'));
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(asked.length, 1);
+    decide('allow');
+    assert.equal(await turn, 'end_turn');
+  });
+
+  it('a turn whose end never comes over ACP ends, with what the agent said and did last; one that goes on does not', async () => {
+    const { api, rt, sid, evs, said } = await lossy();
+    api.messages[sid] = [
+      { info: { role: 'assistant' }, parts: [{ type: 'text', text: 'an earlier answer', messageID: 'm0' }] },
+      { info: { role: 'user' }, parts: [{ type: 'text', text: 'slow', messageID: 'm1' }] },
+      { info: { role: 'assistant' }, parts: [{ type: 'tool', tool: 'bash', callID: 'c9', messageID: 'm2', sessionID: sid, state: { status: 'completed', input: { command: 'npm test' }, output: 'ok' } }, { type: 'text', text: 'All tests pass.', messageID: 'm2' }] },
+    ];
+    let over = '';
+    const turn = rt.prompt(sid, 'slow').then((r) => (over = r));
+    api.send('session.status', status(sid, 'idle'));
+    api.send('session.status', status(sid, 'busy'));
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(over, '', 'it works again');
+    api.send('session.status', status(sid, 'idle'));
+    assert.equal(await turn, 'end_turn');
+    assert.deepEqual(said(), ['All tests pass.']);
+    assert.deepEqual(evs.flatMap((e) => (e.type === 'tool' ? [`${e.step.id} ${e.step.title} ${e.step.status}`] : [])), ['c9 npm test completed']);
+    // the next message is a turn of its own
+    assert.equal(await rt.prompt(sid, 'hello'), 'end_turn');
+  });
+
+  it('a lost end that was an error is one; a turn that ended while Kurultay\'s own stream was away ends too', async () => {
+    const { api, rt, sid } = await lossy();
+    const failed = (name: string, data: object) => [{ info: { role: 'user' } }, { info: { role: 'assistant', error: { name, data } }, parts: [] }];
+    api.messages[sid] = failed('APIError', { message: 'the model is gone' });
+    const bad = rt.prompt(sid, 'slow');
+    api.send('session.status', status(sid, 'idle'));
+    await assert.rejects(bad, /the model is gone/);
+    api.messages[sid] = failed('MessageOutputLengthError', {});
+    api.statuses = { [sid]: { type: 'busy' } };
+    let over = '';
+    const turn = rt.prompt(sid, 'slow').then((r) => (over = r));
+    api.drop();
+    await until('the stream again', () => api.opened === 2);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(over, '', 'the agent still works');
+    api.statuses = {};
+    api.drop();
+    assert.equal(await turn, 'max_tokens');
+  });
+
+  it('what was not said yet of a text', () => {
+    assert.deepEqual([unsaid('', 'All good.'), unsaid('All go', 'All good.'), unsaid('First. All go', 'All good.'), unsaid('All good.\n', 'All good.'), unsaid('First.', 'All good.')], ['All good.', 'od.', 'od.', '', 'All good.']);
   });
 
   it('an agent that does not come up with its own interface is started again without it – and that is no end of the agent', async () => {

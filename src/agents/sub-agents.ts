@@ -4,6 +4,11 @@
  * neither passed on nor refused –, so the sub-agent waited for ever and the turn with it (OpenCode 1.19.6).
  * The same process also serves OpenCode's own HTTP interface on 127.0.0.1. Kurultay reads its event stream beside
  * ACP, knows a sub-agent by its parent session, and hands what it asks and does to the session the person sees.
+ *
+ * The agent's own requests and the end of its turns come over ACP – but OpenCode takes them from that same event stream,
+ * over a connection to itself: it takes the stream for open before it is, and opens a broken one again only after
+ * 3 s, without a word. What happened meanwhile is lost: a request nobody hears of, or a turn that never ends
+ * (seen on Windows, about 1 in 1000 turns). What does not come over ACP in time is taken from here.
  */
 import { randomBytes } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
@@ -39,7 +44,23 @@ export interface SubAgentHooks {
   onPermission(own: string, toolCall: AcpUpdate): Promise<SubAgentReply>;
   /** the agent or a sub-agent asks the person: an answer per question, or none (nobody to ask, declined) */
   onQuestion(own: string, toolCall: AcpUpdate, questions: Json[]): Promise<string[] | undefined>;
+  /** the agent itself: what ACP should tell, and whether it did */
+  acp?: AcpWatch;
 }
+
+export interface AcpWatch {
+  /** a request for this step came over ACP – each one is told once */
+  asked(own: string, callId: string): boolean;
+  /** a request of this session is open with Kurultay: OpenCode asks one after the other, the next one waits for it */
+  asking(own: string): boolean;
+  /** the agent works on the session's message, or is done with it */
+  onStatus(own: string, idle: boolean): void;
+  /** the sessions whose turn runs, with their folders */
+  running(): Array<[own: string, directory: string]>;
+}
+
+/** what the agent said and did for its last message, and the error it ended with */
+export interface LastTurn { parts: Json[]; error?: { name: string; message: string } }
 
 const KIND: Record<string, string> = { bash: 'execute', shell: 'execute', webfetch: 'fetch', edit: 'edit', write: 'edit', patch: 'edit', apply_patch: 'edit', read: 'read', grep: 'search', glob: 'search', list: 'search', task: 'think' };
 const kindOf = (tool: string): string => KIND[tool.toLowerCase()] ?? 'other';
@@ -98,6 +119,8 @@ export function stepUpdate(part: Json, stepId: (session: string, call: string) =
 }
 
 const RETRY_MS = 500;
+/** what ACP has not told by then is lost (normally it takes milliseconds) */
+export const LOST_MS = 5000;
 
 export class SubAgents {
   /** sub-agent session → the session it was started from (another sub-agent's, or one of Kurultay's) */
@@ -106,7 +129,11 @@ export class SubAgents {
   private readonly answering = new Set<string>();
   private readonly ctl = new AbortController();
 
-  constructor(private readonly side: SideChannel, private readonly hooks: SubAgentHooks) {}
+  /** the agent's own requests that are open, and the ones ACP told about */
+  private readonly ownOpen = new Set<string>();
+  private readonly told = new Set<string>();
+
+  constructor(private readonly side: SideChannel, private readonly hooks: SubAgentHooks, private readonly lostMs = LOST_MS) {}
 
   /** Reads the events from now on; resolves when they come, throws when they do not within `ms`. */
   async start(ms = 15_000): Promise<void> {
@@ -198,6 +225,24 @@ export class SubAgents {
       for (const p of await open('/permission')) void this.asked(p, directory);
       for (const q of await open('/question')) void this.question(q, directory);
     }
+    // a turn that ended meanwhile: OpenCode names only the sessions that work
+    for (const [own, directory] of this.hooks.acp?.running() ?? []) {
+      const all = await this.request('/session/status', { directory }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as unknown;
+      if (all && !(own in obj(all))) this.hooks.acp?.onStatus(own, true);
+    }
+  }
+
+  /** what the agent said and did since the person's last message in one of Kurultay's sessions */
+  async lastTurn(session: string, directory?: string): Promise<LastTurn> {
+    const list = await this.request(`/session/${encodeURIComponent(session)}/message?limit=100`, { directory }).then((r) => (r.ok ? r.json() : []), () => []) as unknown;
+    const all = (Array.isArray(list) ? list : []).map(obj);
+    const mine = all.slice(all.findLastIndex((m) => obj(m.info).role === 'user') + 1);
+    const error = obj(obj(mine.at(-1)?.info).error);
+    const name = str(error.name);
+    return {
+      parts: mine.flatMap((m) => (Array.isArray(m.parts) ? m.parts.map(obj) : [])),
+      ...(name ? { error: { name, message: str(obj(error.data).message) ?? name } } : {}),
+    };
   }
 
   /** the session of Kurultay's a sub-agent works for (undefined: not a sub-agent, or not known) */
@@ -243,6 +288,11 @@ export class SubAgents {
       if (own && u) this.hooks.onUpdate(own, u);
     } else if (e.type === 'permission.asked') {
       void this.asked(p, directory);
+    } else if (e.type === 'permission.replied') {
+      this.ownOpen.delete(str(p.requestID) ?? '');
+    } else if (e.type === 'session.status') {
+      const session = str(p.sessionID);
+      if (session && this.hooks.isOwn(session)) this.hooks.acp?.onStatus(session, obj(p.status).type === 'idle');
     } else if (e.type === 'question.asked') {
       void this.question(p, directory);
     }
@@ -251,16 +301,42 @@ export class SubAgents {
   private async asked(p: Json, directory?: string): Promise<void> {
     const id = str(p.id);
     const session = str(p.sessionID);
-    // the agent's own requests come over ACP
-    if (!id || !session || this.hooks.isOwn(session) || this.answering.has(id)) return;
+    if (!id || !session || this.answering.has(id)) return;
     this.answering.add(id);
     try {
+      // the agent's own requests come over ACP
+      if (this.hooks.isOwn(session)) {
+        if (!(await this.lost(id, session, str(obj(p.tool).callID) ?? id))) return;
+        const reply = await this.hooks.onPermission(session, permissionCall(p, (_s, call) => call)).catch((): SubAgentReply => 'reject');
+        return await this.answer(`/permission/${encodeURIComponent(id)}/reply`, { reply }, directory);
+      }
       const own = await this.ownOf(session, directory);
       // nobody to ask for it: refused, never left open
       const reply = own ? await this.hooks.onPermission(own, permissionCall(p, this.stepId)).catch((): SubAgentReply => 'reject') : 'reject';
       await this.answer(`/permission/${encodeURIComponent(id)}/reply`, { reply }, directory);
     } finally {
       this.answering.delete(id);
+    }
+  }
+
+  /** a request of the agent itself: ACP did not tell about it, and it is still open */
+  private async lost(id: string, own: string, call: string): Promise<boolean> {
+    const acp = this.hooks.acp;
+    if (!acp || this.told.has(id)) return false;
+    this.ownOpen.add(id);
+    const look = Math.min(100, this.lostMs / 5);
+    try {
+      for (let quiet = 0; quiet < this.lostMs; quiet = acp.asking(own) ? 0 : quiet + look) {
+        if (acp.asked(own, call)) {
+          this.told.add(id);
+          return false;
+        }
+        if (!this.ownOpen.has(id) || this.ctl.signal.aborted) return false;
+        await this.pause(look);
+      }
+      return true;
+    } finally {
+      this.ownOpen.delete(id);
     }
   }
 
