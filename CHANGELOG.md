@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.36
 
 - **Commands that only look are not asked about, with either of the bundled agents** (*Ask before: Commands*): `git status`, `git diff`, `ls`, `grep` in the project run at once – v0.5.35 did this for one of them only. What writes, starts something or reaches outside the project is asked as before.
 
