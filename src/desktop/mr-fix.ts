@@ -13,8 +13,9 @@ import { parseReviewId, REVIEW_MARK } from './reviews.js';
 
 /**
  * Fix with AI on a merge request that is not of a Jira issue – anybody's, of any project. Its comments go to a session
- * of the project: in the folder that is open in Kurultay (on the merge request's branch), in a work tree beside it, or
- * – when the project is not open here – in a clone made for it. The agent weighs the comments with the person first,
+ * of the project: in the folder that is open in Kurultay when it is on the merge request's branch with nothing changed,
+ * else in a work tree beside it (the folder is left alone, nothing is asked); when the project is not open here, in a
+ * clone made for it. The agent weighs the comments with the person first,
  * as in a Jira issue's work; Update merge request then commits what they chose, pushes it to the merge request's own
  * branch (never by force) and answers each comment as they decided. What is done lives in the session (SessionData.mr).
  */
@@ -46,8 +47,6 @@ export interface MrWork {
   url: string;
   /** the branch on the server as last seen: what comes after it is not there yet */
   start: string;
-  /** files that had changes of the person's before the work began: not checked for the commit */
-  before: string[];
   round: FixComment[];
   /** the first turn of this round: what the agent says of the comments is read from there on */
   fromTurn: number;
@@ -68,8 +67,8 @@ export interface MrFixDeps {
   /** the projects open in Kurultay, the last used first */
   projects(): string[];
   sessions(): FixSession[];
-  /** why the folder cannot be taken now (another work in it), or nothing */
-  busy(dir: string): string | undefined;
+  /** is another work in the folder now */
+  busy(dir: string): boolean;
   addProject(dir: string): void;
   /** the comments go into a session (none: a new one); its id */
   tell(o: { session?: string; dir: string; title: string; text: string; mr: MrWork }): string;
@@ -85,13 +84,9 @@ export interface MrFixDeps {
 
 interface Place {
   path: string;
-  name: string;
-  branch?: string;
-  /** files with changes not committed */
-  changes: number;
   /** its remote that is the repository of the branch (none: a fork's branch – only a work tree can have it) */
   remote?: string;
-  /** on the branch and clean: nothing to ask */
+  /** on the branch, nothing changed, no other work in it: the work is done in the folder itself */
   ready: boolean;
 }
 
@@ -228,27 +223,14 @@ export class MrFixes {
       const at = (p: { path: string; httpUrl: string; sshUrl: string; url: string }) => remotes.find((x) => sameRepo(r.kind, x.url, { path: p.path, urls: [p.url, p.httpUrl, p.sshUrl] }))?.name;
       const remote = at(r.source);
       if (!remote && !at(r.target)) continue;
-      const branch = this.deps.branch(path);
-      const changes = (await this.deps.files(path)).length;
-      out.push({ path, name: basename(path), ...(branch ? { branch } : {}), changes, ...(remote ? { remote } : {}), ready: !!remote && branch === r.mr.sourceBranch && !changes });
+      const ready = !!remote && this.deps.branch(path) === r.mr.sourceBranch && !this.deps.busy(path) && !(await this.deps.files(path)).length;
+      out.push({ path, ...(remote ? { remote } : {}), ready });
     }
     return out;
   }
 
-  /** Where the comments can be worked on: the window asks only when there is something to choose. */
-  async place(id: string) {
-    const r = await this.read(id);
-    if (!r.ds.length) throw new Error(r.held ? 'the comments are with their session already – answer them there, then Update ' + this.word() : `no comment waits on the ${this.word()}`);
-    const projects = await this.places(r);
-    // its earlier work tree goes on; a folder on the branch with nothing changed needs no question; none open: a clone
-    const tree = this.of(id).find((s) => s.mr!.place === 'tree' && existsSync(join(s.project, '.git')));
-    const ready = projects.find((p) => p.ready);
-    const ask = !tree && !ready && projects.length > 0;
-    return { comments: r.ds.length, branch: r.mr.sourceBranch, author: r.mr.author.name || r.mr.author.username, repo: r.target.path, projects, ask };
-  }
-
-  /** Every waiting comment goes to a session, in the place chosen (none: the one that needs no question). */
-  async start(id: string, chosen?: { dir: string; place: 'project' | 'tree' }): Promise<{ session: string; comments: number; place: 'project' | 'tree'; cloned: boolean }> {
+  /** Every waiting comment goes to a session: the one that has the work already, else a new one, where it disturbs nothing of the person's. */
+  async start(id: string): Promise<{ session: string; comments: number; place: 'project' | 'tree'; cloned: boolean }> {
     if (this.starting.has(id)) throw new Error(`the comments of this ${this.word()} are on their way to a session already`);
     const phase = (text: string) => {
       this.starting.set(id, text);
@@ -260,29 +242,38 @@ export class MrFixes {
       if (!r.ds.length) throw new Error(r.held ? `the comments are with their session already – answer them there, then Update ${this.word()}` : `no comment waits on the ${this.word()}`);
       const projects = await this.places(r);
       const earlier = this.of(id);
+      // work begun goes on where it is: its work tree, or the folder still on the branch with comments not answered yet
+      const begun = earlier.find((s) => existsSync(join(s.project, '.git')) && existsSync(s.mr!.home) && (s.mr!.place === 'tree' || (s.mr!.round.length > 0 && this.deps.branch(s.project) === r.mr.sourceBranch)));
+      if (begun?.running) throw new Error('the agent is working in the session of these comments – wait for it to finish, or stop it, then Fix with AI');
+      const ready = projects.find((p) => p.ready);
       let home: string;
-      let place: 'project' | 'tree' = chosen?.place ?? 'project';
       let cloned = false;
-      if (chosen) {
-        const p = projects.find((x) => resolve(x.path) === resolve(chosen.dir));
-        if (!p) throw new Error(`${chosen.dir} is not a project of ${r.target.path} that is open here`);
-        home = p.path;
+      let at: { dir: string; sha: string } | undefined;
+      let place: 'project' | 'tree' = 'project';
+      const fetching = () => phase(`Fetching ${r.mr.sourceBranch}`);
+      if (begun?.mr!.place === 'project') {
+        home = begun.mr!.home;
+        fetching();
+        // (as it is: somebody's new commits are taken in when it is handed on)
+        at = { dir: begun.project, sha: await this.fetchBranch(begun.project, r.mr, r.source.url, projects.find((p) => p.path === home)?.remote) };
+      } else if (!begun && !projects.length) {
+        phase(`Downloading ${r.target.path}`);
+        home = await this.clone(r);
+        cloned = true;
+        fetching();
+        at = await this.inClone(r, home);
       } else {
-        const tree = earlier.find((s) => s.mr!.place === 'tree' && existsSync(join(s.project, '.git')) && existsSync(s.mr!.home));
-        const ready = projects.find((p) => p.ready);
-        if (tree) [home, place] = [tree.mr!.home, 'tree'];
-        else if (ready) home = ready.path;
-        else if (projects.length) throw new Error(`choose where the work is done: ${projects.map((p) => p.name).join(', ')} is not on ${r.mr.sourceBranch}, or has changes not committed`);
-        else {
-          phase(`Downloading ${r.target.path}`);
-          home = await this.clone(r);
-          cloned = true;
+        home = begun?.mr!.home ?? (ready ?? projects.find((p) => p.remote) ?? projects[0]!).path;
+        const remote = projects.find((p) => p.path === home)?.remote;
+        fetching();
+        if (!begun && ready) at = await this.inFolder(r, home, ready.remote!);
+        if (!at) {
+          at = await this.tree(r, home, remote);
+          place = 'tree';
         }
       }
-      phase(`Fetching ${r.mr.sourceBranch}`);
-      const remote = cloned ? (r.source.url === r.target.url ? 'origin' : undefined) : projects.find((p) => p.path === home)?.remote;
-      const { dir, sha } = place === 'tree' ? await this.tree(r, home, remote) : await this.inProject(r, home, remote, cloned);
-      const going = earlier.find((s) => resolve(s.project) === resolve(dir));
+      const { dir, sha } = at;
+      const going = begun ?? earlier.find((s) => resolve(s.project) === resolve(dir));
       if (going?.running) throw new Error('the agent is working in the session of these comments – wait for it to finish, or stop it, then Fix with AI');
       const old = going?.mr;
       const round = [...(old?.round ?? [])];
@@ -296,8 +287,6 @@ export class MrFixes {
       const work: MrWork = {
         id, iid: r.mr.iid, project: r.mr.project, title: r.mr.title, webUrl: r.mr.webUrl, author: r.mr.author.name || r.mr.author.username, branch: r.mr.sourceBranch, target: r.mr.targetBranch,
         home, place, url: r.source.url, start: sha,
-        // (a round that goes on: what the work itself changed meanwhile is not the person's)
-        before: going && old && old.place === place ? old.before : place === 'project' ? (await this.deps.files(dir)).map((f) => f.path) : [],
         round,
         fromTurn: old?.round.length ? old.fromTurn : (going?.answers.length ?? 0),
       };
@@ -348,32 +337,27 @@ export class MrFixes {
     return (await repo.git(['merge-base', '--is-ancestor', a, b], { allowFail: true })).code === 0;
   }
 
-  /** The project's folder on the merge request's branch, with what the server has. Changes of the person's go along; git refuses when one would be lost. */
-  private async inProject(r: Awaited<ReturnType<MrFixes['read']>>, dir: string, remote: string | undefined, cloned: boolean): Promise<{ dir: string; sha: string }> {
-    const name = basename(dir);
-    if (!remote && !cloned) throw new Error(`${r.mr.sourceBranch} is in ${r.source.path}, a fork ${name} has no remote for – choose Work tree`);
-    const busy = this.deps.busy(dir);
-    if (busy) throw new Error(busy);
+  /** The person's folder – on the branch, nothing changed – brought up to the server's. Undefined: it has gone apart from it; the folder stays as it is. */
+  private async inFolder(r: Awaited<ReturnType<MrFixes['read']>>, dir: string, remote: string): Promise<{ dir: string; sha: string } | undefined> {
+    const repo = new GitRepo(dir);
+    const sha = await this.fetchBranch(dir, r.mr, r.source.url, remote);
+    if (!(await this.inside(repo, sha, 'HEAD'))) {
+      const up = (await this.inside(repo, 'HEAD', sha)) ? await repo.git(['merge', '--quiet', '--ff-only', sha], { allowFail: true }) : undefined;
+      if (!up || up.code) return undefined;
+    }
+    await this.track(repo, remote, r.mr.sourceBranch, sha);
+    return { dir, sha };
+  }
+
+  /** A clone just made, on the merge request's branch. */
+  private async inClone(r: Awaited<ReturnType<MrFixes['read']>>, dir: string): Promise<{ dir: string; sha: string }> {
     const repo = new GitRepo(dir);
     const branch = r.mr.sourceBranch;
+    const remote = r.source.url === r.target.url ? 'origin' : undefined;
     const sha = await this.fetchBranch(dir, r.mr, r.source.url, remote);
-    const on = this.deps.branch(dir);
-    const tip = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`], { allowFail: true })).stdout.trim();
-    const behind = !!tip && tip !== sha && (await this.inside(repo, tip, sha));
-    if (tip && tip !== sha && !behind && !(await this.inside(repo, sha, tip))) throw new Error(`${branch} in ${name} and on the server have gone apart (each has commits the other does not) – bring them together first, or choose Work tree`);
-    const lost = (x: { stdout: string; stderr: string }) => (/would be overwritten/.test(x.stderr) ? ' – commit or put aside your changes there first, or choose Work tree' : /already (checked out|used by worktree)/.test(x.stderr) ? ` – ${branch} is checked out in another work tree of it: choose Work tree` : '');
-    if (on !== branch) {
-      const go = await repo.git(tip ? ['checkout', '--quiet', branch, '--'] : ['checkout', '--quiet', '--no-track', '-b', branch, sha], { allowFail: true });
-      if (go.code) throw new Error(`${name} could not be switched to ${branch}: ${firstLine(go)}${lost(go)}`);
-    }
-    if (behind) {
-      const up = await repo.git(['merge', '--quiet', '--ff-only', sha], { allowFail: true });
-      if (up.code) {
-        if (on && on !== branch) await repo.git(['checkout', '--quiet', on, '--'], { allowFail: true });
-        throw new Error(`${branch} in ${name} could not be brought up to the server's: ${firstLine(up)}${lost(up)}`);
-      }
-    }
-    if (remote) await this.track(repo, remote, branch, sha, !tip);
+    const go = await repo.git(['checkout', '--quiet', '--no-track', '-B', branch, sha], { allowFail: true });
+    if (go.code) throw new Error(`${basename(dir)} could not be switched to ${branch}: ${firstLine(go)}`);
+    if (remote) await this.track(repo, remote, branch, sha, true);
     return { dir, sha };
   }
 
@@ -418,8 +402,7 @@ export class MrFixes {
     const { mr } = s;
     const repo = new GitRepo(s.project);
     const ahead = Number((await repo.git(['rev-list', '--count', `${mr.start}..HEAD`], { allowFail: true })).stdout.trim()) || 0;
-    const before = new Set(mr.before);
-    const files = (await this.deps.files(s.project)).map((f) => ({ ...f, ...(before.has(f.path) ? { yours: true } : {}) }));
+    const files = await this.deps.files(s.project);
     const said = mrVerdicts(s.answers.slice(mr.fromTurn).join('\n'));
     const on = this.deps.branch(s.project);
     return {
@@ -440,7 +423,7 @@ export class MrFixes {
       if (s.running) throw new Error(`the agent is working – wait for it to finish, or stop it, then Update ${this.word()}`);
       const mr = { ...s.mr };
       const info = await this.info(session);
-      const files = o.files ?? info.files.filter((f) => !f.yours).map((f) => f.path);
+      const files = o.files ?? info.files.map((f) => f.path);
       const known = new Set(info.files.map((f) => f.path));
       const odd = files.filter((f) => !known.has(f));
       if (odd.length) throw new Error(`not among the changed files: ${odd.slice(0, 5).join(', ')}`);
@@ -494,7 +477,6 @@ export class MrFixes {
       const left = mr.round.length - says.length;
       mr.round = mr.round.filter((r) => keep.has(r.id));
       if (!mr.round.length) mr.fromTurn = s.answers.length;
-      mr.before = mr.before.filter((f) => !files.includes(f));
       this.deps.update(session, mr, change ? `[Kurultay] What was done so far is committed and pushed to ${mr.branch} (${head}).` : undefined);
       this.deps.changed(mr.id);
       return { ...(change ? { sha: mr.start } : {}), pushed: change, answered: says.length - failed.length, left, failed };

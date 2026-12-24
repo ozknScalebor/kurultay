@@ -105,7 +105,6 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['reviews.now', OK, OK],
   ['reviews.list', OK, OK],
   ['reviews.get', /^which merge request\?$/, /^not a merge request: nope$/],
-  ['reviews.fixPlace', /^which merge request\?$/, /^not a merge request: nope$/],
   ['reviews.fix', /^which merge request\?$/, /^not a merge request: nope$/],
   ['sessions.mrInfo', /^which session\?$/, /^this session does not work for a merge request$/],
   ['sessions.mrUpdate', /^which session\?$/, /^this session does not work for a merge request$/],

@@ -973,14 +973,9 @@ export class DesktopService extends EventEmitter {
         const open = !d.mr.state || d.mr.state === 'opened';
         return { ...d, ...asked, ...(open && !this.issueOfMr(d.mr.webUrl) ? { fix: this.mrFixes.view(s('id'), d.discussions) } : {}) };
       }
-      case 'reviews.fixPlace':
-        return this.mrFixes.place(named(s('id'), 'merge request'));
-      case 'reviews.fix': {
-        const at = p.at as { dir?: unknown; place?: unknown } | undefined;
-        if (at && (typeof at.dir !== 'string' || (at.place !== 'project' && at.place !== 'tree'))) throw new Error('where should the work be done? In project or Work tree');
+      case 'reviews.fix':
         this.notTesting('press Fix with AI');
-        return this.mrFixes.start(named(s('id'), 'merge request'), at ? { dir: at.dir as string, place: at.place as 'project' | 'tree' } : undefined);
-      }
+        return this.mrFixes.start(named(s('id'), 'merge request'));
       case 'sessions.mrInfo':
         return this.mrFixes.info(named(s('id'), 'session'));
       case 'sessions.mrUpdate':
@@ -3683,16 +3678,14 @@ export class DesktopService extends EventEmitter {
     return url ? Object.entries(this.issueState().issues).find(([, st]) => st.mr && clean(st.mr) === clean(url))?.[0] : undefined;
   }
 
-  /** why a project's folder cannot be taken for a merge request now: another work is in it */
-  private folderBusy(path: string): string | undefined {
+  /** is another work in a project's folder now (a merge request's is not begun there then) */
+  private folderBusy(path: string): boolean {
     const dir = resolve(path);
     const issue = [this.jira?.key, ...this.manualRuns.keys()].find((k) => {
       const o = k ? readChoice(k)?.source : undefined;
       return o?.kind === 'local' && o.inPlace === true && resolve(o.dir) === dir;
     });
-    if (issue) return `${issue} is worked on in ${basename(dir)} itself (In project) now – wait for it, or choose Work tree`;
-    const works = [...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === dir);
-    return works ? `a session works in ${basename(dir)} now – wait until it is done, or choose Work tree` : undefined;
+    return !!issue || [...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === dir);
   }
 
   /** The comments of a merge request into a session (a new one, or the one that has its work): weighed first, nothing changes in that turn. */

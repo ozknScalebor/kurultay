@@ -5045,7 +5045,7 @@ test('a model that does not answer: the question in the conversation and in a re
   }
 });
 
-test('a merge request of no Jira issue: Fix with AI asks where when the folder is on another branch; a session of the project weighs the comments; Update merge request – the word on each, the files, pushed to its branch and answered', async () => {
+test('a merge request of no Jira issue: Fix with AI, the folder on another branch: a work tree, nothing asked; a session of the project weighs the comments; Update merge request – the word on each, the files, pushed to its branch and answered', async () => {
   const own = tmp('k-ui-mrfix-home-');
   const root = join(tmp('k-ui-mrfix-'), 'app');
   git(dirname(root), 'clone', '-q', bare, root);
@@ -5076,23 +5076,10 @@ test('a merge request of no Jira issue: Fix with AI asks where when the folder i
     assert.equal(await talk.locator('[data-discussion] [data-waiting]').count(), 2);
     assert.equal(await talk.locator('[data-jira-of]').count(), 0);
     await snap('mrfix-1-review');
-    // the folder is on main, with a change of the person's: asked, Work tree first
+    // the folder is on main, with a change of the person's: a work tree at once, no window
     await btn.click();
-    const where = w.getByRole('alertdialog', { name: 'Fix with AI – where?' });
-    await where.waitFor();
-    assert.equal(await where.locator('[data-place="tree"]').getAttribute('aria-pressed'), 'true');
-    assert.match(await where.locator('[data-place-info]').textContent(), /a copy of its own \(git worktree\) on feat\/limit\. app, its branch and your 1 file with changes not committed stay as they are\./);
-    await snap('mrfix-2-where');
-    await where.locator('[data-place="project"]').click();
-    assert.match(await where.locator('[data-place-info]').textContent(), /app is switched from main to feat\/limit[\s\S]*go along and are not checked for the commit/);
-    await snap('mrfix-2b-where-project');
-    // Cancel: nothing happens
-    await where.getByRole('button', { name: 'Cancel' }).click();
-    await where.waitFor({ state: 'detached' });
-    assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
-    await btn.click();
-    await where.waitFor();
-    await where.getByRole('button', { name: 'Start' }).click();
+    await w.locator('.toast', { hasText: '2 comments sent to a session of the project in a work tree – your folder stays as it is.' }).waitFor({ timeout: 30_000 });
+    assert.equal(await w.getByRole('alertdialog').count(), 0);
     // the session of the project: the comments, weighed
     await w.waitForFunction(() => location.hash.startsWith('#/s/'), undefined, { timeout: 30_000 });
     await w.getByText('Comment 2: not better – this project has no test framework.').waitFor({ timeout: 30_000 });

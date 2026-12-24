@@ -1,3 +1,3 @@
 import { mrFixSuite } from './mr-fix-suite.js';
 
-mrFixSuite('azure');
+mrFixSuite('azure', 2);

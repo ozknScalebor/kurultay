@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 /**
  * An Azure DevOps Server for the tests: the REST API Kurultay uses (api-version 7.0) – projects,
@@ -309,7 +309,9 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     }
     // git over HTTP: {collection}/{project}/_git/{repo}/... → the bare repository
     const gm = new RegExp(`^/Coll/${project}/_git/${repo}(/.*)$`, 'i').exec(path);
-    if (gm) return gitBackend(req, res, gm[1]);
+    if (gm) return gitBackend(req, res, `${repo}.git${gm[1]}`);
+    const fm = az.fork && new RegExp(`^/Coll/${project}/_git/${repo}-ali(/.*)$`, 'i').exec(path);
+    if (fm) return gitBackend(req, res, `${basename(az.fork!.bare)}${fm[1]}`);
     if (!/^\/Coll\//.test(path)) return send(404, { message: 'no such collection' });
     const p = path.slice('/Coll'.length).replace(/pullrequests/gi, 'pullRequests');
     // as the server: connectionData is a preview resource – a released version is refused for it, as a preview one for the rest
@@ -324,7 +326,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: az.prs.filter((x) => x.status === 'active').map(view) });
     if (p === '/_apis/git/repositories') return send(200, { count: 1, value: [repository()] });
     if (p === `/_apis/git/repositories/${az.repoId}` || p.toLowerCase() === `/${project}/_apis/git/repositories/${repo}`.toLowerCase()) return send(200, repository());
-    if (az.fork && p === `/_apis/git/repositories/${az.fork.id}`) return send(200, { ...repository(), id: az.fork.id, name: 'app-ali', remoteUrl: az.fork.bare, sshUrl: az.fork.bare });
+    if (az.fork && p === `/_apis/git/repositories/${az.fork.id}`) return send(200, { ...repository(), id: az.fork.id, name: `${repo}-ali`, remoteUrl: `${az.repoUrl}-ali`, sshUrl: `ssh://127.0.0.1:22/Coll/${project}/_git/${repo}-ali` });
     if (p === `/_apis/git/repositories/${az.repoId}/refs`) {
       const name = `refs/${q.get('filter')}`;
       const has = git(['for-each-ref', '--format=%(refname)', name], bare);
@@ -426,7 +428,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
   const gitBackend = (req: IncomingMessage, res: ServerResponse, rest: string) => {
     const u = new URL(req.url ?? '/', 'http://x');
     const cgi = spawn('git', ['http-backend'], {
-      env: { ...env, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: '1', REQUEST_METHOD: req.method ?? 'GET', PATH_INFO: `/${repo}.git${rest}`, QUERY_STRING: u.search.slice(1), CONTENT_TYPE: String(req.headers['content-type'] ?? ''), REMOTE_USER: 'kurultay', REMOTE_ADDR: '127.0.0.1', ...(req.headers['content-encoding'] ? { HTTP_CONTENT_ENCODING: String(req.headers['content-encoding']) } : {}) },
+      env: { ...env, GIT_PROJECT_ROOT: root, GIT_HTTP_EXPORT_ALL: '1', REQUEST_METHOD: req.method ?? 'GET', PATH_INFO: `/${rest}`, QUERY_STRING: u.search.slice(1), CONTENT_TYPE: String(req.headers['content-type'] ?? ''), REMOTE_USER: 'kurultay', REMOTE_ADDR: '127.0.0.1', ...(req.headers['content-encoding'] ? { HTTP_CONTENT_ENCODING: String(req.headers['content-encoding']) } : {}) },
     });
     req.pipe(cgi.stdin);
     const chunks: Buffer[] = [];

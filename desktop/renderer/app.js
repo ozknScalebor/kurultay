@@ -3799,16 +3799,13 @@ function reviewScreen(id) {
   }
 
   /**
-   * Fix with AI on a merge request of no Jira issue: its comments go to a session of the project – the folder open here,
-   * a work tree beside it, or a clone when it is not open. Asked only when the folder is on another branch or changed.
+   * Fix with AI on a merge request of no Jira issue: its comments go to a session of the project – the folder open here
+   * when it is on the branch and clean, else a work tree beside it, or a clone when it is not open. Nothing is asked.
    */
   async function fixInProject(btn) {
     await act(btn, async () => {
-      const p = await call('reviews.fixPlace', { id });
-      const at = p.ask ? await fixPlaceDialog(p) : undefined;
-      if (at === null) return;
-      const r = await call('reviews.fix', { id, ...(at ? { at } : {}) });
-      toast(`${plural(r.comments, 'comment')} sent to a session of the project – the agent weighs them with you first`);
+      const r = await call('reviews.fix', { id });
+      toast(`${plural(r.comments, 'comment')} sent to a session of the project${r.place === 'tree' ? ' in a work tree – your folder stays as it is' : ''}. The agent weighs them with you first.`);
       void loadSide();
       // (a download takes a while: who went on to another screen stays there)
       if (el.isConnected) location.hash = `#/s/${encodeURIComponent(r.session)}`;
@@ -3908,31 +3905,6 @@ function reviewScreen(id) {
   return { el, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : (topic === 'reviews' && (!cid || cid === id)) || topic === 'queue' ? refresh() : undefined), status: () => data && header() };
 }
 
-/** Where the comments of a merge request are worked on: Work tree (first) or In project, as in Run's window. null: cancelled. */
-async function fixPlaceDialog(p) {
-  const sel = h('select', { class: 'inp', 'aria-label': 'Project', style: 'width:100%' }, p.projects.map((x) => h('option', { value: x.path, title: x.path }, `${x.name} · ${x.branch ?? 'no branch'}`)));
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Work tree or in the project' });
-  const info = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5', 'data-place-info': '' });
-  let place = 'tree';
-  const paint = () => {
-    const x = p.projects.find((y) => y.path === sel.value) ?? p.projects[0];
-    if (!x.remote) place = 'tree';
-    set(seg, [['tree', 'Work tree'], ['project', 'In project']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(place === k), 'data-place': k, disabled: k === 'project' && !x.remote ? true : undefined, title: k === 'project' && !x.remote ? `${p.branch} is in a fork this folder has no remote for` : undefined, onclick: () => { place = k; paint(); } }, label)));
-    const changes = x.changes ? `${plural(x.changes, 'file')} with changes not committed` : '';
-    set(info, place === 'tree'
-      ? `The work is done in a copy of its own (git worktree) on ${p.branch}. ${x.name}, its branch${changes ? ` and your ${changes}` : ''} stay as they are.`
-      : `${x.branch === p.branch ? `The work is done in ${x.name} itself, on ${p.branch}.` : `${x.name} is switched from ${x.branch ?? 'its commit'} to ${p.branch}, and the work is done in it.`}${changes ? ` Your ${changes} go along and are not checked for the commit; if git cannot take them along, nothing is switched.` : ''}`);
-  };
-  sel.addEventListener('change', paint);
-  paint();
-  const body = h('div', { class: 'runbody', style: 'display:flex;flex-direction:column;gap:10px' },
-    h('div', {}, `${plural(p.comments, 'comment')} on ${p.repo}, branch `, h('b', { class: 'mono' }, p.branch)),
-    h('div', { class: 'runpane' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), sel, seg, info));
-  const go = ask('Fix with AI – where?', body, { ok: 'Start' });
-  document.querySelector('.modal.ask')?.classList.add('rundlg');
-  return (await go) ? { dir: sel.value, place } : null;
-}
-
 /**
  * Update merge request (a session that works on a merge request's comments): the word on each comment, the files and
  * the commit message; then it is committed, pushed to the merge request's branch and each comment is answered.
@@ -3953,7 +3925,7 @@ async function updateMrDialog(session) {
     return true;
   };
   if (none) return send({ files: [] });
-  const boxes = info.files.map((f) => h('input', { type: 'checkbox', checked: !f.yours, 'data-file': f.path, 'aria-label': f.path }));
+  const boxes = info.files.map((f) => h('input', { type: 'checkbox', checked: true, 'data-file': f.path, 'aria-label': f.path }));
   const msg = h('textarea', { class: 'inp mono', 'aria-label': 'Commit message', rows: '2', spellcheck: 'false' });
   msg.value = info.message;
   const err = h('div', { class: 'note', style: 'color:var(--red);min-height:18px', role: 'alert' });
@@ -3961,7 +3933,7 @@ async function updateMrDialog(session) {
     h('p', { 'data-lead': '' }, info.files.length ? 'The checked files are committed with this message and pushed to ' : 'What is committed is pushed to ', h('b', { class: 'mono' }, info.branch), ` – the branch of ${info.author}'s ${word}. Its comments are answered then.`),
     info.elsewhere ? h('div', { class: 'banner warn' }, `The folder is on ${info.elsewhere} now – switch it back to ${info.branch} first.`) : null,
     info.ahead ? h('p', { class: 'muted', 'data-ahead': '' }, `${plural(info.ahead, 'commit')} of this folder ${info.ahead === 1 ? 'is' : 'are'} not on the server yet: ${info.ahead === 1 ? 'it goes' : 'they go'} along.`) : null,
-    info.files.length ? h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, info.files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path), f.yours ? h('span', { class: 'muted' }, '– changed before this work') : null))) : null,
+    info.files.length ? h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, info.files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path)))) : null,
     info.files.length ? h('label', { class: 'field' }, h('span', {}, 'Commit message'), msg) : null,
     err,
   ];
