@@ -384,6 +384,30 @@ export function mrFixSuite(kind: HostKind): void {
       assert.deepEqual((await detail()).fix, { waiting: [d2], inWork: [], session: r.session });
     });
 
+    it('In project, the folder on another branch meanwhile: the Git tab still shows the merge request\'s branch, and a message switches the folder back first and tells the agent', async () => {
+      const dir = await mine(branch);
+      const r = await fix();
+      git(dir, 'checkout', '-q', 'main');
+      writeFileSync(join(dir, 'other.md'), 'other work\n');
+      type St = { branch: string; files: unknown[]; away?: { on: string } };
+      const st = await call<St>('git.status', { project: dir, session: r.session });
+      assert.deepEqual([st.branch, st.away, st.files], [branch, { on: 'main' }, []]);
+      assert.equal((await call<St>('git.status', { project: dir })).branch, 'main', 'the project itself: as it is');
+      await tell(r.session);
+      assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), branch);
+      assert.match(JSON.stringify(kit.turns.at(-1)!.messages), new RegExp(`Meanwhile this folder was on the branch main[^]*on ${branch} again, where !${iid} is worked on`));
+      assert.equal(readFileSync(join(dir, 'src/math.js'), 'utf8'), FIXED);
+      assert.equal(readFileSync(join(dir, 'other.md'), 'utf8'), 'other work\n');
+      // a change the switch would lose: the turn ends with what git says, nothing is moved
+      git(dir, 'stash', '-q');
+      git(dir, 'checkout', '-q', 'main');
+      writeFileSync(join(dir, 'src/math.js'), 'mine\n');
+      const s = await tell(r.session, 'Go on');
+      assert.equal(s.status, 'failed');
+      assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
+      assert.equal(readFileSync(join(dir, 'src/math.js'), 'utf8'), 'mine\n');
+    });
+
     it('the folder is on another branch at Update: refused, nothing is committed', async () => {
       const dir = await mine(branch);
       const r = await fix();
