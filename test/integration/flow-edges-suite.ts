@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe } from 'node:test';
-import { bare, fake, git, restartApp, svc, useJiraKit } from '../jira-modes-kit.js';
-import { asEarlier, begin, branch, mrOf, onServer, othersCommit, PLACES, spread, stop, stopAndRun, subjects, tip, toAuto } from './flow-kit.js';
+import { bare, fake, git, restartApp, session, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { asEarlier, begin, branch, mrOf, onServer, othersCommit, PLACES, sourceOf, spread, state, stop, stopAndRun, subjects, tip, toAuto } from './flow-kit.js';
 
 /**
  * The one flow (flow-kit.ts) when something was done beside its buttons: a branch made in the branch menu or in a
@@ -247,6 +247,9 @@ export function flowEdgesSuite(part: number): void {
         const w = await begin(place, (dir) => git(dir, 'branch', '-f', 'main', 'origin/main'));
         // (it stays on the branch it started from: that is not said of this one)
         assert.equal((await w.commit('src/one.js', 'feat: one', { stay: true })).status.flow.stay, w.home);
+        // (a work tree stands on the commit, not on that branch: it would be left behind)
+        if (w.own) await assert.rejects(() => w.call('git.checkout', { branch: 'main' }), /1 commit here is on no branch and would be lost/);
+        assert.equal((await w.call('git.push')).ok, true);
         const r = await w.call('git.checkout', { branch: 'main' });
         assert.deepEqual([r.status.branch, r.status.flow.branch, r.status.flow.stay, r.status.flow.asks], ['main', undefined, undefined, true]);
         const was = tip('HEAD', w.root);
@@ -344,6 +347,65 @@ export function flowEdgesSuite(part: number): void {
       assert.deepEqual(git(bare, 'log', '--format=%s', '--no-merges', `${w.home}..mine/held`).split('\n').sort(), ['feat: in my folder', 'feat: one', 'feat: two']);
       assert.equal(git(mine, 'rev-parse', '--abbrev-ref', 'HEAD'), 'mine/held', 'their folder stays on it');
       assert.ok(existsSync(join(mine, 'theirs.js')) && !existsSync(join(mine, 'two.js')), 'and is not changed');
+    });
+
+    it('its last commit written again in the person\'s own folder, nothing committed in the work tree: Commit and Run go on from the new one, not from both', async () => {
+      let mine = '';
+      const w = await begin('work tree', (dir) => void (mine = dir));
+      await w.commit('src/one.js', 'feat: one', { name: 'mine/anew' });
+      assert.equal((await w.call('git.request')).ok, true);
+      const anew = (message: string) => {
+        git(w.root, 'switch', '-q', '--detach');
+        git(mine, 'switch', '-q', 'mine/anew');
+        git(mine, 'commit', '-q', '--amend', '-m', message);
+        git(mine, 'switch', '-q', w.home);
+      };
+      const have = () => [git(w.root, 'rev-parse', '--abbrev-ref', 'HEAD'), ...subjects(`${w.home}..HEAD`, w.root)];
+      anew('feat: one, anew');
+      assert.equal((await w.commit('two.js', 'feat: two')).ok, true);
+      assert.deepEqual(have(), ['mine/anew', 'feat: two', 'feat: one, anew']);
+      await stopAndRun(w, () => anew('feat: two, anew'));
+      assert.deepEqual(have(), ['mine/anew', 'feat: two, anew', 'feat: one, anew']);
+    });
+
+    it('committed there while the person had its branch in their own folder, then taken up again: nothing is left behind; what does not go together is said', async () => {
+      let mine = '';
+      const w = await begin('work tree', (dir) => void (mine = dir));
+      await w.commit('src/one.js', 'feat: one', { name: 'mine/again' });
+      assert.equal((await w.call('git.request')).ok, true);
+      /** the work tree lets go of the branch, the person has it: a commit here, and one there */
+      const meanwhile = async (here: string, there?: string) => {
+        git(w.root, 'switch', '-q', '--detach');
+        git(mine, 'switch', '-q', 'mine/again');
+        assert.equal((await w.commit(here, `feat: ${here}`)).ok, true);
+        if (!there) return;
+        writeFileSync(join(mine, there), '// theirs\n');
+        git(mine, 'add', there);
+        git(mine, 'commit', '-qm', `feat: their ${there}`);
+      };
+      const back = () => git(mine, 'switch', '-q', w.home);
+      const have = () => [git(w.root, 'rev-parse', '--abbrev-ref', 'HEAD'), ...subjects(`${w.home}..mine/again`, w.root).filter((s) => !s.startsWith('Merge ')).sort()];
+      await meanwhile('two.js');
+      await stopAndRun(w, back);
+      assert.deepEqual(have(), ['mine/again', 'feat: one', 'feat: two.js']);
+      await meanwhile('three.js', 'theirs.js');
+      await stopAndRun(w, back);
+      const all = ['mine/again', 'feat: one', 'feat: their theirs.js', 'feat: three.js', 'feat: two.js'];
+      assert.deepEqual(have(), all);
+      // the same file in both places: it does not start, and the work tree stands as it was
+      await meanwhile('four.js', 'four.js');
+      const source = await sourceOf(w);
+      await stop(w);
+      back();
+      const run = () => svc.call('jira.run', { key: w.key, source, mode: 'manual' });
+      await run();
+      await until(async () => ((await state(w.key!)) === 'failed' ? true : undefined), 30_000, 'the conflict said');
+      assert.match((await view(w.key!)).row.detail, /^what was committed in .* while your folder had mine\/again does not go together with it \(CONFLICT .*four\.js\): run "git merge mine\/again" there, then run ABC-\d+ again/);
+      assert.deepEqual([git(w.root, 'log', '-1', '--format=%s'), git(w.root, 'status', '--porcelain')], ['feat: four.js', '']);
+      git(w.root, 'merge', '-q', '-X', 'ours', '-m', 'Merge theirs', 'mine/again');
+      await run();
+      await until(async () => ((await state(w.key!)) === 'yours' && !(await session(w.session)).running ? true : undefined), 60_000, 'taken up again');
+      assert.deepEqual(have(), [...all, 'feat: four.js', 'feat: their four.js'].sort((a, b) => Number(b === 'mine/again') - Number(a === 'mine/again') || (a < b ? -1 : 1)));
     });
   });
 }

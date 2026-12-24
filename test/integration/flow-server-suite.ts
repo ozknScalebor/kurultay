@@ -151,6 +151,21 @@ export function flowServerSuite(part: number): void {
       await assert.rejects(() => w.call('git.request'), /no remote/);
     });
 
+    it('a project on no branch (an older commit checked out): Commit says so, and nothing is left behind by switching to one', async () => {
+      const w = await begin('project session', (dir) => git(dir, 'switch', '-q', '--detach'));
+      const off = (push: string, note: string) => ({ push: [false, push], create: [false, 'Create merge request'], note: `No branch is checked out: ${note}` });
+      assert.deepEqual(buttons((await w.status()).flow), off('Push', 'switch to one, or make one, in the branch menu.'));
+      const c = await w.commit('src/one.js', 'feat: one');
+      assert.match(c.text!, /^Committed [0-9a-f]+ – not on a branch yet, and not on the server\.$/);
+      assert.deepEqual(buttons(c.status.flow), off('Push 1', 'make one in the branch menu – the commits here go along.'));
+      await assert.rejects(() => w.call('git.checkout', { branch: w.home }), /1 commit here is on no branch and would be lost/);
+      const name = `kept/${w.n}`;
+      const b = await w.call('git.branch', { name });
+      assert.deepEqual(buttons(b.status.flow), { push: [true, 'Push 1'], create: [true, 'Create merge request'], note: '' });
+      await w.call('git.checkout', { branch: w.home });
+      assert.equal(git(w.root, 'log', '--format=%s', `${w.home}..${name}`), 'feat: one');
+    });
+
     for (const place of PLACES.slice(1, 3)) {
       it(`${place}, a repository with no remote: the commits get a branch there, and Finish closes the work with it`, async () => {
         const w = await begin(place, (dir) => git(dir, 'remote', 'remove', 'origin'));

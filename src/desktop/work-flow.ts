@@ -95,7 +95,7 @@ export function flowOf(f: WorkFacts): WorkFlow {
     return { ...base, asks: false, change: false, push: push(on, on && !f.unsent ? `Write the answers on the ${f.word}` : `${where}.`, text), note: on ? '' : `Commit first. ${where}.` };
   }
   if (f.opening) return off(`The ${f.word} is being opened …`);
-  if (f.nowhere) return off('No branch is checked out: switch to one, or make one, in the branch menu.');
+  if (f.nowhere) return off(f.commits ? 'No branch is checked out: make one in the branch menu – the commits here go along.' : 'No branch is checked out: switch to one, or make one, in the branch menu.');
   if (!f.remote) {
     const note = 'This repository has no remote: there is nowhere to push to.';
     return { ...off(note), push: push(false, note, 'Push') };

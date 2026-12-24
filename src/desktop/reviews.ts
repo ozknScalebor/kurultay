@@ -366,11 +366,10 @@ export class Reviews {
     }
     const stale = !this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000);
     // a list being read now (Refresh): a look meanwhile waits for it – it drew the list before it, and an answer that
-    // came after the fresh one put the old list back on the screen
-    if (refresh || stale || this.listing) {
-      this.listing ??= this.load(signal).finally(() => (this.listing = undefined));
-      await this.listing;
-    }
+    // came after the fresh one put the old list back on the screen. A refresh meanwhile reads it once more after that:
+    // the answer on its way may be from before what the refresh is for (a merge request just opened, or merged)
+    if (refresh) await this.listing;
+    if (refresh || stale || this.listing) await (this.listing ??= this.load(signal).finally(() => (this.listing = undefined)));
     const c = this.cache!;
     const items = c.items.map((mr) => {
       const st = this.state(mr.id);

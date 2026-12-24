@@ -2567,7 +2567,8 @@ export class DesktopService extends EventEmitter {
       return gitCommit(root, issue ? withIssue(message, issue) : message);
     }, who);
     const status = await this.gitView(project, who);
-    return { ok: true, sha, ...afterCommit(status, sha, w.stay ? `straight to ${w.stay}` : `to ${w.branch}`), status };
+    // (a folder on no branch: neither)
+    return { ok: true, sha, ...afterCommit(status, sha, w.stay ? `straight to ${w.stay}` : w.branch && `to ${w.branch}`), status };
   }
 
   /** Push: the commits of the work go to its branch; an open merge request is updated by it. Nothing is asked once the branch is known. */

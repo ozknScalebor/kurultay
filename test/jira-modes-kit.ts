@@ -180,7 +180,12 @@ async function fakeServers(bare: string) {
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close: () => server.close() };
+  // (a Manual work looks at its issue every second, until the process ends: its connections must not keep that from ending)
+  const close = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */

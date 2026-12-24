@@ -155,4 +155,32 @@ describe('a merge request review around its draft', () => {
     assert.ok(b.items.some((m) => m.id === gl.id(5)), 'the look waited for the list being read');
     (svc as unknown as { reviews: { deps: { listTtlMs?: number } } }).reviews.deps.listTtlMs = 0;
   });
+
+  it('Refresh while the list is being read: read once more after that – the answer on its way does not know what came since', async () => {
+    type L = { items: Array<{ id: string }> };
+    const refresh = () => svc.call('reviews.list', { refresh: true }) as Promise<L>;
+    // (whose list it is: asked once)
+    await refresh();
+    // the server's answers from here on; the first one is on its way until it may arrive
+    let answers = 0;
+    let arrive = (): void => {};
+    const late = new Promise<void>((r) => (arrive = r));
+    const { deps } = (svc as unknown as { reviews: { deps: { doFetch?: typeof fetch } } }).reviews;
+    deps.doFetch = async (...a) => {
+      const r = await fetch(...a);
+      answers++;
+      await late;
+      return r;
+    };
+    const first = refresh();
+    await until(() => answers, 10_000, 'the answer of the first look');
+    gl.commit('fix/since', { 'src/total.c': CODE.replace('a - b', 'a % b') }, 'Rest');
+    gl.open({ iid: 6, title: 'Rest', author: 'ali', branch: 'fix/since' });
+    const two = [refresh(), refresh()];
+    arrive();
+    await first;
+    for (const l of await Promise.all(two)) assert.ok(l.items.some((m) => m.id === gl.id(6)));
+    assert.equal(answers, 2, 'both had the same second reading');
+    delete deps.doFetch;
+  });
 });

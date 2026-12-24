@@ -1076,9 +1076,22 @@ ${mine[0].excerpt.slice(-1500)}
       const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : manual ? ['worktree', 'add', '--quiet', '--detach', dir, target] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
       if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/already (checked out|used by worktree)/.test(r.stderr) ? ` – ${branch} is checked out in your folder: switch it to another branch, then run the issue again` : ''}`);
     } else if (exists && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
-      // the tree let go of its branch when the work ended (so the person could check it out): it takes it again
-      const r = await tree.git(['checkout', '--quiet', branch], { allowFail: true });
-      if (r.code !== 0) throw new Error(`${branch} is checked out in your folder – switch it to another branch, then run ${basename(dir)} again (${(r.stderr || r.stdout).trim().split('\n')[0]})`);
+      // the tree let go of its branch when the work ended (so the person could check it out): it takes it again …
+      const said = (r: { stdout: string; stderr: string }) => /^CONFLICT.*$/m.exec(r.stdout)?.[0] ?? (r.stderr || r.stdout).trim().split('\n')[0];
+      let r: { code: number; stdout: string; stderr: string } | undefined;
+      // … with what was committed here meanwhile: the branch never stood on that (on its own commits it did, also when
+      // they were written again since – amended, rebased)
+      const at = (await tree.git(['rev-parse', 'HEAD'])).stdout.trim();
+      if (!(await tree.git(['rev-list', '-g', `refs/heads/${branch}`], { allowFail: true })).stdout.split('\n').includes(at)) {
+        const m = await tree.git(['merge', '--quiet', '-m', `Merge branch '${branch}'`, `refs/heads/${branch}`], { allowFail: true });
+        if (m.code !== 0) {
+          await tree.git(['merge', '--abort'], { allowFail: true });
+          throw new Error(`what was committed in ${dir} while your folder had ${branch} does not go together with it (${said(m)}): run "git merge ${branch}" there, then run ${basename(dir)} again`);
+        }
+        r = await tree.git(['branch', '--quiet', '-f', branch, 'HEAD'], { allowFail: true });
+      }
+      if (!r?.code) r = await tree.git(['checkout', '--quiet', branch], { allowFail: true });
+      if (r.code !== 0) throw new Error(`${branch} is checked out in your folder – switch it to another branch, then run ${basename(dir)} again (${said(r)})`);
     }
     if (exists) await tree.upTo(branch);
     write({ localTarget: target });

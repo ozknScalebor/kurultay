@@ -79,6 +79,11 @@ export function flowBranchSuite(part: number): void {
       assert.deepEqual([m.ok, m.ask?.for, m.ask?.onlyNew], [false, 'create', 'a merge request needs a branch of its own']);
       assert.equal(tip(w.home), from, 'nothing was sent before the answer');
       await assert.rejects(() => w.call('git.request', { stay: true }), /needs a branch of its own/);
+      // (a work tree is on no branch yet: gone to another one, the commit would be left behind)
+      if (w.own) {
+        git(w.root, 'branch', `aside-${w.n}`, 'HEAD~1');
+        await assert.rejects(() => w.call('git.checkout', { branch: `aside-${w.n}` }), /^Error: 1 commit here is on no branch and would be lost – make a branch for it \(New branch\) or push it first$/);
+      }
       const name = branch(w, `hand-${w.n}`);
       const done = await w.call('git.request', { name });
       assert.equal(done.ok, true, done.error);

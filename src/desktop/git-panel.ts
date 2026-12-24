@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { mainRemote } from '../util/git-remote.js';
+import { plural } from '../util/text.js';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
 
 /**
@@ -363,8 +364,11 @@ export async function gitCreateBranch(root: string, name: string): Promise<{ bra
 /** Switch to another local branch (git refuses when a change of the work tree would be lost). */
 export async function gitCheckout(root: string, branch: string): Promise<void> {
   if (!branch.trim()) throw new Error('which branch?');
-  const { branches } = await gitBranches(root);
+  const { branches, current } = await gitBranches(root);
   if (!branches.includes(branch)) throw new Error(`no local branch ${branch}`);
+  // (commits made on no branch would be left behind, with nothing that leads back to them)
+  const loose = current ? 0 : Number((await git(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).stdout.trim()) || 0;
+  if (loose) throw new Error(`${plural(loose, 'commit')} here ${loose === 1 ? 'is' : 'are'} on no branch and would be lost – make a branch for ${loose === 1 ? 'it' : 'them'} (New branch) or push ${loose === 1 ? 'it' : 'them'} first`);
   await must(root, ['switch', '--quiet', branch], `could not switch to ${branch}`);
 }
 
@@ -552,7 +556,9 @@ export async function takeBranch(root: string, branch: string): Promise<boolean>
   const [at, had] = [head.stdout.trim(), tip.stdout.trim()];
   if (!had) return (await git(root, ['switch', '--quiet', '--no-track', '-c', branch])).code === 0;
   const inside = async (a: string, b: string): Promise<boolean> => (await git(root, ['merge-base', '--is-ancestor', a, b])).code === 0;
-  if (at !== had && !(await inside(at, had))) {
+  // (the branch stood on this commit once: it was written again elsewhere since, and nothing was committed here)
+  const stood = async (): Promise<boolean> => (await git(root, ['rev-list', '-g', `refs/heads/${branch}`])).stdout.split('\n').includes(at);
+  if (at !== had && !(await inside(at, had)) && !(await stood())) {
     // commits made here meanwhile: the branch comes along (git refuses while another folder has it)
     if (!(await inside(had, at)) || (await git(root, ['branch', '--quiet', '-f', branch, at])).code) return false;
   }
