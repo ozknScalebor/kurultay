@@ -1,4 +1,4 @@
-# temporary: the output of commands without the pseudo terminal
+# temporary: the real agent's tests on Windows, again and again
 name: tmp-hang
 on:
   push:
@@ -6,16 +6,24 @@ on:
 permissions:
   contents: read
 jobs:
-  enc:
+  qwen:
     strategy:
+      fail-fast: false
       matrix:
-        cp: ['437', '857']
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    name: again ${{ matrix.n }}
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
       - run: node scripts/fetch-agents.mjs qwen
-      - shell: cmd
+      - shell: bash
         run: |
-          chcp ${{ matrix.cp }}
-          node scripts/tmp/enc.mjs
+          for i in 1 2 3; do
+            node --test --test-reporter=spec --test-timeout=600000 dist/test/agents/qwen.test.js > run-$i.log 2>&1 || { echo "FAILED in round $i"; grep -A60 "failing tests" run-$i.log; exit 1; }
+            grep -E "pseudo terminal|^. (pass|fail)" run-$i.log
+          done
