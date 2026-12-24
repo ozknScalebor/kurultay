@@ -1,4 +1,4 @@
-# temporary: does taskkill /T end processes that are not of the tree?
+# temporary: the output of commands without the pseudo terminal
 name: tmp-hang
 on:
   push:
@@ -6,16 +6,16 @@ on:
 permissions:
   contents: read
 jobs:
-  pid:
+  enc:
     strategy:
-      fail-fast: false
       matrix:
-        mode: [pty, child]
-        n: [1, 2, 3]
-    name: ${{ matrix.mode }} ${{ matrix.n }}
+        cp: ['437', '857']
     runs-on: windows-latest
-    timeout-minutes: 12
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
       - run: node scripts/fetch-agents.mjs qwen
-      - run: node scripts/tmp/pid.mjs ${{ matrix.mode }}
+      - shell: cmd
+        run: |
+          chcp ${{ matrix.cp }}
+          node scripts/tmp/enc.mjs
