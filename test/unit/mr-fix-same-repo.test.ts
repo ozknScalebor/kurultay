@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { sameRepo } from '../../src/desktop/mr-fix.js';
+
+/** Is a folder's remote the merge request's repository? A "no" downloads a second copy of a project that is open. */
+describe('the remote of a folder and the repository of a merge request', () => {
+  const same = (remote: string, url: string, path = 'team/app') => sameRepo('gitlab', remote, { path, urls: [url] });
+
+  it('a repository on the disk: its address and its folder, on Windows too, with a space or a ~ in it', () => {
+    assert.equal(same('/tmp/x/app.git', 'file:///tmp/x/app.git'), true);
+    assert.equal(same('D:/a/_temp/app.git', 'file:///D:/a/_temp/app.git'), true);
+    assert.equal(same('D:\\a\\_temp\\app.git', 'file:///D:/a/_temp/app.git'), true);
+    assert.equal(same('C:\\Users\\RUNNER~1\\app.git', 'file:///C:/Users/RUNNER%7E1/app.git'), true);
+    assert.equal(same('/tmp/my work/app.git', 'file:///tmp/my%20work/app.git'), true);
+    assert.equal(same('E:/a/_temp/app.git', 'file:///D:/a/_temp/app.git'), false, 'another drive');
+    assert.equal(same('/tmp/100%/app.git', 'file:///tmp/100%/app.git'), true, 'a % that is no code');
+  });
+
+  it('a server: with and without credentials, .git, by SSH; not another project, not the same path on another server', () => {
+    const url = 'https://git.corp/team/app.git';
+    assert.equal(same('https://ali:secret@git.corp/team/app', url), true);
+    assert.equal(same('https://ali:p%40ss%2Fw@git.corp/team/app.git', url), true);
+    assert.equal(same('git@git.corp:team/app.git', url), true);
+    assert.equal(same('ssh://git@git.corp:2222/team/app.git', url), true);
+    assert.equal(same('https://git.corp/team/app2.git', url), false);
+    assert.equal(same('https://mirror.corp/team/app.git', url), false);
+  });
+});

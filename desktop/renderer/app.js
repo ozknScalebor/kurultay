@@ -1227,9 +1227,10 @@ function rightBar(aside) {
 }
 
 async function removeSession(btn, x) {
-  if (!(await ask('Delete the session?', h('div', {}, h('b', {}, x.title), h('p', {}, 'The session, its log and the work it kept are deleted from the disk. The changes it made in the project stay – and can no longer be discarded.')), { ok: 'Delete', danger: true }))) return;
+  if (!(await ask('Delete the session?', h('div', {}, h('b', {}, x.title), h('p', {}, 'The session, its log and the work it kept are deleted from the disk. The changes it made in the project stay – and can no longer be discarded.'), x.tree ? h('p', {}, 'Its work tree goes too, unless it has work that is not on the server.') : null), { ok: 'Delete', danger: true }))) return;
   await act(btn, async () => {
-    await call('sessions.remove', { id: x.id });
+    const r = await call('sessions.remove', { id: x.id });
+    if (r.kept) toast(`The work tree is kept – it has work that is not on the server: ${r.kept}`);
     if (route().name === 's' && route().arg === x.id) location.hash = '#/new';
     await loadSide();
   });
@@ -2029,6 +2030,13 @@ function sessionScreen(id, projectArg, opts = {}) {
   });
   // embedded: the card goes into the issue's side, as a part of it
   const aside = opts.embed ? h('div', { class: 'embedcard', 'aria-label': 'Session details' }) : h('aside', { class: 'details', 'aria-label': 'Session details' });
+  /** a session that works on a merge request's comments: which one, and Update merge request – on both tabs */
+  const mrPart = () => (data?.mr ? h('section', { 'data-mr-work': '' },
+    h('h2', { class: 'cap' }, requestWord().toUpperCase()),
+    h('a', { class: 'mrlink', href: `#/review/${encodeURIComponent(data.mr.id)}`, title: `${data.mr.project}!${data.mr.iid} in Review` }, h('span', { class: 'mono' }, `!${data.mr.iid}`), ` ${data.mr.title}`),
+    h('div', { class: 'mono sval' }, data.mr.branch),
+    h('div', { class: 'muted', style: 'font-size:12px' }, `${data.mr.author} · ${data.mr.place === 'tree' ? 'Work tree' : 'In project'}${data.mr.round.length ? ` · ${plural(data.mr.round.length, 'comment')} to answer` : ''}`),
+    h('button', { class: 'btn primary', type: 'button', 'data-mr-update': '', style: 'width:100%;justify-content:center', disabled: !!data.running, title: data.running ? 'The agent is working – wait for it to finish, or stop it' : `Commit what was done, push it to ${data.mr.branch} and answer the comments`, onclick: (e) => act(e.currentTarget, async () => { if (await updateMrDialog(id)) { G.status = null; await refresh(); } }) }, `Update ${requestWord()}`)) : null);
   let extra;
   // what the Git tab shows on top (a Jira issue's: Create merge request, Kurultay's own steps)
   let gitExtra;
@@ -2488,8 +2496,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
     const canDiscard = !!changed && !data.running && changed.applied && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
     const tabs = id ? sideTabs() : null;
-    if (id && sideTab === 'git') return set(aside, h('div', { class: 'scard' }, tabs, ...(gitExtra?.() ?? []), gitPanel()));
-    set(aside, h('div', { class: 'scard' }, tabs,
+    if (id && sideTab === 'git') return set(aside, h('div', { class: 'scard' }, tabs, mrPart(), ...(gitExtra?.() ?? []), gitPanel()));
+    set(aside, h('div', { class: 'scard' }, tabs, mrPart(),
       // what the screen around it shows first (a Jira issue: its description, notes, details)
       ...(extra?.() ?? []),
       h('section', { class: 'ctx' }, id ? null : h('b', { class: 'stitle' }, 'Session'),
@@ -2528,8 +2536,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     } }, label);
     return barTop(h('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Session details' }, tab('session', 'Session'), tab('git', 'Git')));
   }
-  /** the repository as it stands – beside a Jira issue: the issue's branch, also when the folder is on another one now */
-  const gitLook = () => call('git.status', { project: data.project, ...(data.jira?.key ? { issue: data.jira.key } : {}) });
+  /** the repository as it stands – beside a Jira issue or a merge request: its branch, also when the folder is on another one now */
+  const gitLook = () => call('git.status', { project: data.project, ...(data.jira?.key ? { issue: data.jira.key } : data.mr ? { session: data.id } : {}) });
   async function loadGit(quiet = false) {
     if (!data?.project) return;
     G.loading = true;
@@ -2577,7 +2585,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       try {
         const r = await call(method, { project: data.project, ...(data.jira?.key ? { issue: data.jira.key } : {}), ...args });
         out = r;
-        if (r.status) G.status = data.jira?.key ? await gitLook() : r.status;
+        if (r.status) G.status = data.jira?.key || data.mr ? await gitLook() : r.status;
         if (r.confirm) {
           // the server asks first (a commit on a shared branch): the caller asks the user
           G.error = '';
@@ -2746,7 +2754,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     return h('div', { class: 'gitp', 'data-git': '', 'data-away': st.away.on },
       h('section', {},
         h('div', { class: 'gbranch' }, h('span', { class: 'mono gbname', 'data-issue-branch': '', title: st.away.lost ? st.branch : `${st.branch} · ${against}` }, st.branch)),
-        h('div', { class: 'gwarn' }, st.away.lost ? `This branch of the issue is not in your folder any more; the folder is on ${st.away.on}.` : `Your folder is on ${st.away.on} now. What is not committed in it is shown beside its project, not here.`),
+        h('div', { class: 'gwarn' }, st.away.lost ? `This branch of the ${data.mr ? 'merge request' : 'issue'} is not in your folder any more; the folder is on ${st.away.on}.` : `Your folder is on ${st.away.on} now. What is not committed in it is shown beside its project, not here.`),
         G.error ? h('div', { class: 'gerr', role: 'alert' }, G.error) : null,
         st.away.lost ? null : h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', disabled: busy ? true : undefined, title: `Check out ${st.branch} in your folder (git refuses when a change of yours would be lost)`, onclick: (e) => gitAct(e.currentTarget, 'git.checkout', { branch: st.branch }) }, 'Switch the folder to it'))),
       commitList(st));
@@ -2965,9 +2973,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (!live) whole = true;
     await read();
   }
-  /** the branch the session is on: its project's – a Jira issue's own (its screen says it: setExtras) */
+  /** the branch the session is on: its project's – a Jira issue's own (its screen says it: setExtras), a merge request's */
   function branchHere(p) {
-    return data?.jira?.key ? workBranch : p?.branch;
+    return data?.jira?.key ? workBranch : (data?.mr?.branch ?? p?.branch);
   }
   function paintChip(p) {
     projChip.textContent = `${data.name}${branchHere(p) ? ` · ${branchHere(p)}` : ''}`;
@@ -3845,16 +3853,35 @@ function reviewScreen(id) {
     });
   }
 
+  /**
+   * Fix with AI on a merge request of no Jira issue: its comments go to a session of the project – the folder open here
+   * when it is on the branch and clean, else a work tree beside it, or a clone when it is not open. Nothing is asked.
+   */
+  async function fixInProject(btn) {
+    await act(btn, async () => {
+      const r = await call('reviews.fix', { id });
+      toast(`${plural(r.comments, 'comment')} sent to a session of the project${r.place === 'tree' ? ' in a work tree – your folder stays as it is' : ''}. The agent weighs them with you first.`);
+      void loadSide();
+      // (a download takes a while: who went on to another screen stays there)
+      if (el.isConnected) location.hash = `#/s/${encodeURIComponent(r.session)}`;
+    });
+  }
+
   function conversation() {
     const ds = data.discussions;
     if (!ds.length) return null;
-    const inWork = new Set(data.jira?.inWork ?? []);
-    const waiting = new Set((data.jira?.waiting ?? []).filter((x) => !inWork.has(x)));
+    const fix = data.jira ? undefined : data.fix;
+    const inWork = new Set((data.jira ?? fix)?.inWork ?? []);
+    const waiting = new Set(((data.jira ?? fix)?.waiting ?? []).filter((x) => !inWork.has(x)));
+    const work = data.jira ? `${data.jira.key}'s work` : 'its session';
     return h('section', { class: 'rvsection', 'aria-label': 'Comments on the merge request' },
       h('div', { class: 'toolbar' }, h('h2', {}, 'On the merge request'), h('small', { style: 'color:var(--muted)' }, `${plural(ds.length, 'discussion')} · ${plural(ds.reduce((n, d) => n + d.notes.length, 0), 'comment')}`),
         h('span', { class: 'grow' }),
-        inWork.size ? h('a', { class: 'btn small', 'data-in-work': '', href: `#/jira/${encodeURIComponent(data.jira.key)}`, title: `${plural(inWork.size, 'comment')} with ${data.jira.key}'s work now – answered when you Create merge request there` }, `With ${data.jira.key}'s work (${inWork.size})`) : null,
-        waiting.size ? h('button', { class: 'btn small primary', 'data-fix-ai': '', title: `Every comment waiting goes to ${data.jira.key}'s conversation with the code it is on: the agent weighs each with you – is it a better solution? – and does what you decide. Create merge request updates this ${requestWord()} and answers them.`, onclick: (e) => fixWithAi(e.currentTarget) }, icon('send'), `Fix with AI (${waiting.size})`) : null),
+        inWork.size && fix ? h('a', { class: 'btn small', 'data-in-work': '', href: `#/s/${encodeURIComponent(fix.session)}`, title: `${plural(inWork.size, 'comment')} with a session of the project now – answered when you Update ${requestWord()} there` }, `With its session (${inWork.size})`) : null,
+        inWork.size && data.jira ? h('a', { class: 'btn small', 'data-in-work': '', href: `#/jira/${encodeURIComponent(data.jira.key)}`, title: `${plural(inWork.size, 'comment')} with ${data.jira.key}'s work now – answered when you Create merge request there` }, `With ${data.jira.key}'s work (${inWork.size})`) : null,
+        fix?.phase ? h('span', { class: 'chip', role: 'status', 'data-fix-phase': '' }, `${fix.phase} …`)
+          : waiting.size && fix ? h('button', { class: 'btn small primary', 'data-fix-ai': '', title: `Every comment waiting goes to a session of the project with the code it is on: the agent weighs each with you – is it a better solution? – and does what you decide. Update ${requestWord()} then pushes it to ${data.mr.sourceBranch} and answers them.`, onclick: (e) => fixInProject(e.currentTarget) }, icon('send'), `Fix with AI (${waiting.size})`) : null,
+        waiting.size && data.jira ? h('button', { class: 'btn small primary', 'data-fix-ai': '', title: `Every comment waiting goes to ${data.jira.key}'s conversation with the code it is on: the agent weighs each with you – is it a better solution? – and does what you decide. Create merge request updates this ${requestWord()} and answers them.`, onclick: (e) => fixWithAi(e.currentTarget) }, icon('send'), `Fix with AI (${waiting.size})`) : null),
       data.jira ? h('div', { class: 'note', style: 'padding:0 0 8px', 'data-jira-of': data.jira.key }, `Kurultay's work for `, h('a', { href: `#/jira/${encodeURIComponent(data.jira.key)}` }, data.jira.key), waiting.size || inWork.size ? ` – ${plural(waiting.size + inWork.size, 'comment')} not answered yet${inWork.size ? ` (${inWork.size} with its work now)` : ''}.` : ' – every comment is answered.') : null,
       ds.map((d) => h('article', { class: `rvd${d.resolved ? ' resolved' : ''}${waiting.has(d.id) ? ' waiting' : ''}`, 'data-discussion': d.id },
         h('div', { class: 'rvfhead' },
@@ -3867,7 +3894,7 @@ function reviewScreen(id) {
           d.outdated ? h('span', { class: 'chip', title: 'made on an earlier commit of the merge request' }, 'earlier commit') : null,
           d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null,
           waiting.has(d.id) ? h('span', { class: 'chip', 'data-waiting': '', title: 'not answered by Kurultay yet' }, 'Not answered') : null,
-          inWork.has(d.id) ? h('span', { class: 'chip', 'data-in-work': '', title: `with ${data.jira.key}'s work – answered when it is handed on` }, 'With the work') : null,
+          inWork.has(d.id) ? h('span', { class: 'chip', 'data-in-work': '', title: `with ${work} – answered when it is handed on` }, fix ? 'With its session' : 'With the work') : null,
           d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body).trim()}`) : null,
           (waiting.has(d.id) || inWork.has(d.id)) && d.url ? h('button', { class: 'btn small', title: `Open this comment in ${gitName()}`, onclick: () => api.openExternal(d.url) }, `Open in ${gitName()}`) : null),
         // the lines of the change the comment stands on, as on the merge request's page: the commented line last
@@ -3890,7 +3917,7 @@ function reviewScreen(id) {
       data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
-      part('conversation', JSON.stringify([data.discussions, data.jira]), conversation),
+      part('conversation', JSON.stringify([data.discussions, data.jira, data.fix]), conversation),
       !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
   }
 
@@ -3931,6 +3958,51 @@ function reviewScreen(id) {
   }
   void refresh(true);
   return { el, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : (topic === 'reviews' && (!cid || cid === id)) || topic === 'queue' ? refresh() : undefined), status: () => data && header() };
+}
+
+/**
+ * Update merge request (a session that works on a merge request's comments): the word on each comment, the files and
+ * the commit message; then it is committed, pushed to the merge request's branch and each comment is answered.
+ */
+async function updateMrDialog(session) {
+  const info = await call('sessions.mrInfo', { id: session });
+  const word = requestWord();
+  const none = !info.files.length && !info.ahead;
+  if (none && !info.comments.length) {
+    await ask('Nothing to send', h('p', { 'data-nothing': '' }, `Nothing has changed since the last update of !${info.iid}, and no comment waits for an answer here.`), { ok: 'OK', cancel: 'Close' });
+    return false;
+  }
+  const answers = await commentsStep(`!${info.iid}`, { comments: info.comments, changes: none ? 0 : 1 });
+  if (answers === null) return false;
+  const send = async (more) => {
+    const r = await call('sessions.mrUpdate', { id: session, answers, ...more });
+    toast(r.failed.length ? `${r.pushed ? `Pushed to ${info.branch}, but ` : ''}${plural(r.failed.length, 'comment')} could not be answered: ${r.failed[0]} – Update ${word} tries again` : `${r.pushed ? `Pushed to ${info.branch}` : `!${info.iid}`}${r.answered ? `${r.pushed ? ', ' : ': '}${plural(r.answered, 'comment')} answered` : ''}.`, r.failed.length > 0);
+    return true;
+  };
+  if (none) return send({ files: [] });
+  const boxes = info.files.map((f) => h('input', { type: 'checkbox', checked: true, 'data-file': f.path, 'aria-label': f.path }));
+  const msg = h('textarea', { class: 'inp mono', 'aria-label': 'Commit message', rows: '2', spellcheck: 'false' });
+  msg.value = info.message;
+  const err = h('div', { class: 'note', style: 'color:var(--red);min-height:18px', role: 'alert' });
+  const body = [
+    h('p', { 'data-lead': '' }, info.files.length ? 'The checked files are committed with this message and pushed to ' : 'What is committed is pushed to ', h('b', { class: 'mono' }, info.branch), ` – the branch of ${info.author}'s ${word}. Its comments are answered then.`),
+    info.elsewhere ? h('div', { class: 'banner warn' }, `The folder is on ${info.elsewhere} now – switch it back to ${info.branch} first.`) : null,
+    info.ahead ? h('p', { class: 'muted', 'data-ahead': '' }, `${plural(info.ahead, 'commit')} of this folder ${info.ahead === 1 ? 'is' : 'are'} not on the server yet: ${info.ahead === 1 ? 'it goes' : 'they go'} along.`) : null,
+    info.files.length ? h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, info.files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path)))) : null,
+    info.files.length ? h('label', { class: 'field' }, h('span', {}, 'Commit message'), msg) : null,
+    err,
+  ];
+  for (;;) {
+    const go = ask(`Update ${info.project}!${info.iid}`, body, { ok: `Update ${word}` });
+    document.querySelector('.modal.ask')?.classList.add('finish');
+    if (!(await go)) return false;
+    try {
+      return await send({ files: boxes.filter((b) => b.checked).map((b) => b.dataset.file), ...(info.files.length ? { message: msg.value } : {}) });
+    } catch (e) {
+      // said under the form, and asked again
+      err.textContent = e.message;
+    }
+  }
 }
 
 /**

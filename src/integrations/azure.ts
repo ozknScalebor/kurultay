@@ -117,6 +117,7 @@ interface RawPr {
   targetRefName?: string;
   lastMergeSourceCommit?: { commitId?: string };
   lastMergeTargetCommit?: { commitId?: string };
+  forkSource?: { repository?: { id?: string } };
   isDraft?: boolean;
   status?: string;
   reviewers?: RawIdentity[];
@@ -237,6 +238,7 @@ export class AzureDevOps {
       assignees: [],
       labels: (p.labels ?? []).map((l) => l.name ?? '').filter(Boolean),
       ...(p.status ? { state: STATES[p.status] ?? p.status } : {}),
+      ...(p.forkSource?.repository?.id && p.forkSource.repository.id !== repoId ? { sourceProjectId: p.forkSource.repository.id } : {}),
     };
   }
 

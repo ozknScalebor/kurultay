@@ -23,6 +23,8 @@ export interface FakeMr {
   reviewers?: string[];
   assignees?: string[];
   draft?: boolean;
+  /** its branch is in the fork (FakeGitLab.fork) */
+  fork?: boolean;
 }
 
 export interface FakeNote {
@@ -31,6 +33,7 @@ export interface FakeNote {
   author: string;
   at: string;
   system?: boolean;
+  resolved?: boolean;
   position?: Record<string, unknown>;
 }
 
@@ -46,6 +49,10 @@ export interface FakeGitLab {
   discussions: Map<number, Array<{ id: string; notes: FakeNote[] }>>;
   /** every POST the server took: line comments and notes */
   posts: Array<{ iid: number; kind: 'line' | 'note'; body: string; position?: Record<string, unknown> }>;
+  /** the answers in threads */
+  replies: Array<{ iid: number; discussion: string; body: string }>;
+  /** a fork of the project: its number and its bare repository */
+  fork?: { id: number; bare: string };
   /** requests by path, for "was the server asked" */
   hits: string[];
   /** the token the server takes (anything else: 401) */
@@ -123,6 +130,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     discussions: new Map(),
     versions: new Map(),
     posts: [],
+    replies: [],
     hits: [],
     token: opts.token ?? 'glpat-test',
     refuseLines: new Set(),
@@ -185,6 +193,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
   const view = (m: FakeMr) => ({
     iid: m.iid,
     project_id: g.projectId,
+    source_project_id: m.fork ? g.fork!.id : g.projectId,
     title: m.title,
     description: m.description ?? null,
     author: user(m.author),
@@ -218,6 +227,17 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       if (p === '/user') return send(200, { id: 5, ...user(opts.me ?? 'ozkan') });
       if (p === '/merge_requests') return send(200, g.mrs.map(view), { 'x-next-page': '' });
       if (p === `/projects/${g.projectId}`) return send(200, { path_with_namespace: project, http_url_to_repo: bare, ssh_url_to_repo: bare });
+      if (g.fork && p === `/projects/${g.fork.id}`) return send(200, { path_with_namespace: 'ali/app', http_url_to_repo: g.fork.bare, ssh_url_to_repo: g.fork.bare });
+      const an = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)/discussions/([^/]+)/notes$`).exec(p);
+      if (an && req.method === 'POST') {
+        const d = (g.discussions.get(Number(an[1])) ?? []).find((x) => x.id === an[2]);
+        if (!d) return send(404, { message: '404 Not found' });
+        const said = (JSON.parse((await body(req)) || '{}') as { body?: string }).body ?? '';
+        if (g.failPosts) return send(g.failPosts, { message: `${g.failPosts} refused` });
+        g.replies.push({ iid: Number(an[1]), discussion: d.id, body: said });
+        d.notes.push({ id: noteId++, body: said, author: opts.me ?? 'ozkan', at: new Date().toISOString() });
+        return send(201, { id: noteId - 1 });
+      }
       const dm = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)/(diffs|changes|versions)(?:/(\\d+))?$`).exec(p);
       if (dm) {
         const of = g.mrs.find((x) => x.iid === Number(dm[1]));
@@ -235,7 +255,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       if (!m[2]) return send(200, view(mr));
       if (req.method === 'GET') {
         const list = g.discussions.get(mr.iid) ?? [];
-        return send(200, list.map((d) => ({ id: d.id, individual_note: d.notes.length === 1 && !d.notes[0]!.position, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: user(n.author), created_at: n.at, system: n.system === true, resolvable: !!n.position, resolved: false, ...(n.position ? { position: n.position } : {}) })) })), { 'x-next-page': '' });
+        return send(200, list.map((d) => ({ id: d.id, individual_note: d.notes.length === 1 && !d.notes[0]!.position, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: user(n.author), created_at: n.at, system: n.system === true, resolvable: !!n.position, resolved: n.resolved === true, ...(n.position ? { position: n.position } : {}) })) })), { 'x-next-page': '' });
       }
       const data = JSON.parse((await body(req)) || '{}') as { body?: string; position?: Record<string, unknown> };
       if (g.failPosts) return send(g.failPosts, { message: `${g.failPosts} refused` });
