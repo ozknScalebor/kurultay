@@ -46,7 +46,7 @@ export type PanelStatus = { branch?: string; files: Array<{ path: string; staged
 export const panel = (root: string) => svc.call('git.status', { project: root }) as Promise<PanelStatus>;
 
 /** Create merge request's question: the branch, the changed files, the message, how much there is to hand on */
-export type FinishInfo = { branch: string; pushed: boolean; target?: string; direct: { can: boolean; why?: string }; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string };
+export type FinishInfo = { branch: string; on?: string; pushed: boolean; mr: boolean; inPlace: boolean; target?: string; direct: { can: boolean; why?: string }; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string };
 export const finishInfo = (key: string) => svc.call('jira.finishInfo', { key }) as Promise<FinishInfo>;
 
 /** a Conventional Commits header */

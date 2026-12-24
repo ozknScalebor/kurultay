@@ -167,7 +167,7 @@ describe('Jira Manual, Create merge request: where the work goes', () => {
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev-h');
   });
 
-  it('straight to the target is not offered where it cannot be: In project, and work that has its merge request already', async () => {
+  it('straight to the target: not offered In project; offered to work that has its merge request already, which stays as it is', async () => {
     // In project: the folder's own branch – pushed from there
     fake.issues.push(issue('ABC-94', 'Work of ABC-94', 'Write src/e.js.'));
     const local = localProject(bare);
@@ -193,11 +193,16 @@ describe('Jira Manual, Create merge request: where the work goes', () => {
     await until(async () => ((await view('ABC-95')).row.state === 'yours' ? true : undefined), 60_000, 'ABC-95 with the developer again');
     writeFileSync(join(t95, 'src', 'f.js'), 'export const F = 7;\n');
     const again = await finishInfo('ABC-95');
-    assert.equal(again.direct.can, false);
-    assert.match(again.direct.why ?? '', /has its merge request already/);
+    assert.deepEqual([again.direct, again.mr, again.on], [{ can: true }, true, 'kurultay/ABC-95']);
     const before = tip(target);
-    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-95', direct: true, files: ['src/f.js'] }), /has its merge request already/);
-    assert.equal(tip(target), before);
+    const mrTip = tip('kurultay/ABC-95');
+    const mrs = fake.posts.length;
+    await svc.call('jira.finish', { key: 'ABC-95', direct: true, files: ['src/f.js'], message: 'fix: F is 7' });
+    await settled('ABC-95');
+    assert.match((await view('ABC-95')).row.detail, new RegExp(`pushed to ${target} – no merge request`));
+    assert.deepEqual(newOn(target, before), ['fix: F is 7', 'feat: add F']);
+    assert.equal(tip('kurultay/ABC-95'), mrTip, 'its branch is not pushed');
+    assert.equal(fake.posts.length, mrs, 'no merge request asked for');
     assert.ok(serverHas('kurultay/ABC-95'));
   });
 });

@@ -262,8 +262,8 @@ a.btn:hover { text-decoration: none; }
 .filters button { height: 32px; padding: 0 13px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--text2); font-size: 13px; font-weight: 500; }
 .filters button[aria-selected='true'] { border-color: var(--chip); background: var(--chip); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--input-line); }
 label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); min-width: 0; }
-.field input, .field select, input.inp, select.inp { height: 38px; border-radius: var(--r); border: 1px solid var(--input-line); background: var(--input); color: var(--text); padding: 0 12px; font-size: 13px; min-width: 0; }
-.field input:focus, .field select:focus, input.inp:focus, select.inp:focus, textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px var(--glow); }
+.field input:where(:not([type='checkbox'], [type='radio'])), .field select, input.inp, select.inp { height: 38px; border-radius: var(--r); border: 1px solid var(--input-line); background: var(--input); color: var(--text); padding: 0 12px; font-size: 13px; min-width: 0; }
+.field input:where(:not([type='checkbox'], [type='radio'])):focus, .field select:focus, input.inp:focus, select.inp:focus, textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px var(--glow); }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
 .empty { padding: 30px; border: 1px dashed var(--input-line); border-radius: var(--rc); color: var(--muted); line-height: 1.6; text-align: center; }
 /* a toast is only told: a click goes through it to what is under it (it stood over a window's corner and buttons) */
@@ -292,9 +292,23 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .modal .finrow { display: flex; align-items: center; gap: 8px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; min-width: 0; }
 .modal .finrow:hover { background: var(--hover, rgba(127,127,127,.08)); }
 .modal .finrow .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal .finrow input, .modal .finall input, .modal .pick input { flex: none; margin: 0; }
+/* one of two ways: the round button beside the first line of its text, which runs on as text does – a long branch name
+   breaks where it must and squeezes nothing */
+.modal .pickway { display: flex; flex-direction: column; gap: 2px; margin: 10px 0; font-size: 13px; }
+.modal .pickway > span { margin-bottom: 2px; font-size: 12px; color: var(--muted); }
+.modal.finish .askbody { padding-bottom: 14px; }
+.hasmr { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.modal .pick { display: flex; align-items: flex-start; gap: 9px; padding: 6px 10px; border-radius: 8px; line-height: 20px; cursor: pointer; }
+.modal .pick:hover { background: var(--hover); }
+.modal .pick input { width: 14px; height: 14px; margin-top: 3px; }
+.modal .pick > span { min-width: 0; overflow-wrap: anywhere; }
+.modal .pick .mono { font-size: 12.5px; }
+.modal .pick:has(input:disabled) { cursor: default; color: var(--muted); }
 .modal .finst { width: 14px; text-align: center; font: 600 11px var(--mono, monospace); color: var(--muted); flex: none; }
 .modal .finst.st-new, .modal .finst.st-A { color: var(--green); } .modal .finst.st-D { color: var(--red); } .modal .finst.st-M { color: var(--blue); }
 .modal .field textarea.inp { resize: vertical; min-height: 60px; }
+.modal.finish footer .btn.primary { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
 .modal pre { margin: 0; padding: 14px 18px; overflow: auto; font-size: 13px; line-height: 1.6; }
 
@@ -1092,15 +1106,15 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--primary); }
 .iconbtn.ghost.on { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge), var(--lift); }
 
 /* fields: text, number, select, text areas – the same height, corner and light */
-.field input, .field select, input.inp, select.inp, select.projpick, select.rvsev, select.lrtarget, .side .sfind, .side .rvfilter select, .side .rvfilter input,
+.field input:where(:not([type='checkbox'], [type='radio'])), .field select, input.inp, select.inp, select.projpick, select.rvsev, select.lrtarget, .side .sfind, .side .rvfilter select, .side .rvfilter input,
 textarea.inp.area, textarea.md, .setrow .ctl .inp {
   height: 32px; border: 0; border-radius: var(--r); background-color: var(--field); color: var(--text); font-size: 13px;
   box-shadow: inset 0 0 0 1px var(--edge), var(--sink); }
-.field input, input.inp, .side .sfind, .side .rvfilter input { padding: 0 10px; }
+.field input:where(:not([type='checkbox'], [type='radio'])), input.inp, .side .sfind, .side .rvfilter input { padding: 0 10px; }
 textarea.inp.area, textarea.md { height: auto; padding: 8px 10px; }
-.field input:hover:not(:focus):not(:disabled), input.inp:hover:not(:focus):not(:disabled), textarea.inp.area:hover:not(:focus):not(:disabled),
+.field input:where(:not([type='checkbox'], [type='radio'])):hover:not(:focus):not(:disabled), input.inp:hover:not(:focus):not(:disabled), textarea.inp.area:hover:not(:focus):not(:disabled),
 select:hover:not(:focus):not(:disabled) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent), var(--sink); }
-.field input:focus, .field select:focus, input.inp:focus, select.inp:focus, textarea:focus, select:focus, .side .sfind:focus, .side .rvfilter select:focus, .side .rvfilter input:focus {
+.field input:where(:not([type='checkbox'], [type='radio'])):focus, .field select:focus, input.inp:focus, select.inp:focus, textarea:focus, select:focus, .side .sfind:focus, .side .rvfilter select:focus, .side .rvfilter input:focus {
   outline: none; border-color: transparent; box-shadow: inset 0 0 0 1px var(--primary), 0 0 0 3px var(--ring); }
 input::placeholder, textarea::placeholder { color: var(--dim); opacity: 0.8; }
 /* a select: the app's own chevron in place of the system's arrow */
@@ -1208,7 +1222,7 @@ nav.side { border-right: 1px solid var(--edge-soft); }
 :where(textarea) { padding: 8px 10px; line-height: 1.5; }
 :where(select) { min-height: 32px; padding-left: 10px; }
 /* in focus: the frame lightens, no coloured glow */
-.field input:focus, .field select:focus, input.inp:focus, select.inp:focus, textarea:focus, select:focus, input:focus:not([type='checkbox'], [type='radio'], .switch),
+.field input:where(:not([type='checkbox'], [type='radio'])):focus, .field select:focus, input.inp:focus, select.inp:focus, textarea:focus, select:focus, input:focus:not([type='checkbox'], [type='radio'], .switch),
 .side .sfind:focus, .side .rvfilter select:focus, .side .rvfilter input:focus {
   outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 38%, transparent), 0 0 0 3px color-mix(in srgb, var(--text) 9%, transparent); }
 select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 38%, transparent), 0 0 0 3px color-mix(in srgb, var(--text) 9%, transparent); }

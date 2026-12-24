@@ -283,6 +283,8 @@ interface IssueState {
   localTarget?: string;
   /** the branch the work goes to (the merge request's target; Manual can push straight to it) */
   target?: string;
+  /** the commit the work in the work tree began at; none once it is handed on */
+  workStart?: string;
   /** the work was pushed straight to the target branch, with no merge request (Manual: the person's choice) */
   pushed?: { target: string; sha: string };
   /** the "no model answers" comment was written for this pause */
@@ -741,7 +743,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (letGo && s.status === 'merge-request') letGo();
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (s.status !== 'failed') this.opts.goals?.done(issue.key);
-      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined }) });
+      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined, workStart: undefined }) });
       return s;
     };
     // the merge request comments this run was for: each answered as the person decided at Create merge request (else as
@@ -849,8 +851,16 @@ ${mine[0].excerpt.slice(-1500)}
       }
       const { tree, target, continued, submodules } = opened;
       if (cur.target !== target) write({ target });
-      // Auto taking over a Manual work tree that has no branch yet: the branch is made now, on what was done so far
-      if (!manual && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
+      // the work tree as it was left: on a branch the person made in it (the Git panel) – that is the work's branch now
+      const left = inPlace ? undefined : (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      if (left && left !== 'HEAD' && left !== branch && left !== target) {
+        this.log(`branch\t${left} – the one made in the work tree is the work's branch (${branch} was planned)`, 'info');
+        branch = left;
+        write({ branch });
+      }
+      // Auto taking over a Manual work tree that has no branch yet (or stands on its target): the branch is made now, on
+      // what was done so far
+      if (!manual && (left === 'HEAD' || (left !== undefined && left === target && target !== branch))) {
         const has = (await tree.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
         const r = await inRepo(repoKey, () => tree.git(has ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true }));
         if (r.code) throw new Error(`the branch ${branch} could not be made in the work tree: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
@@ -905,7 +915,12 @@ ${mine[0].excerpt.slice(-1500)}
       // In project: the person's own changes, there before the work began – theirs, not committed with it (unless the work
       // changed such a file further)
       const before = inPlace ? await changedContents(tree.dir) : new Map<string, string>();
-      const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+      // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
+      // taken up again (a work tree only: in the person's own folder other commits come in between)
+      const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+      const began = inPlace ? undefined : cur.workStart;
+      const startHead = began && (await tree.git(['merge-base', '--is-ancestor', began, 'HEAD'], { allowFail: true })).code === 0 ? began : headNow;
+      write({ workStart: inPlace ? undefined : startHead });
       const startOn = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
       // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
@@ -924,7 +939,7 @@ ${mine[0].excerpt.slice(-1500)}
       const direct = manual && !!report.direct;
       if (direct && inPlace) throw new Error('In project the work is on your folder\'s own branch: push it from there – straight to the target is for a work tree');
       if (direct && !url) throw new Error('the repository has no remote to push to – straight to the target needs one');
-      if (!direct && manual && (onBranch === 'HEAD' || (inPlace && onBranch !== branch && onBranch === startOn))) {
+      if (!direct && manual && (onBranch === 'HEAD' || (onBranch !== branch && onBranch === (inPlace ? startOn : target)))) {
         const name = report.branch ?? branch;
         await inRepo(repoKey, async () => {
           const r = await tree.git(['checkout', '-b', name], { allowFail: true });
@@ -933,6 +948,12 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`branch\t${name} made${name !== branch ? ' (the name you gave it)' : ''}`, 'info');
         branch = name;
         onBranch = name;
+        write({ branch });
+      }
+      // Manual: a branch the person made in the Git panel (or a terminal), whatever its name, is the work's branch
+      else if (!direct && manual && onBranch && onBranch !== branch) {
+        this.log(`branch\t${onBranch} – the one you made is the work's branch (${branch} was planned)`, 'info');
+        branch = onBranch;
         write({ branch });
       }
       // the name the person gave it at Create merge request (Manual): the branch is renamed before it is pushed

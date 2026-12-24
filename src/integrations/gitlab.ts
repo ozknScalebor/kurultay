@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GitLabConfig } from '../config.js';
+import { kurultayHome, type GitLabConfig } from '../config.js';
+import { overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
  * Git and GitLab for the Jira work: a clone per repository, a branch per issue, a commit,
@@ -14,6 +15,21 @@ export interface GitResult {
   code: number;
   stdout: string;
   stderr: string;
+  /** SSH refused the sign-in, and the token of Settings › Git was no way round it: the address the person's passphrase is for */
+  sshRefused?: string;
+}
+
+/** the git commands that reach a server */
+const NETWORK = new Set(['clone', 'fetch', 'pull', 'push', 'ls-remote', 'submodule']);
+/** servers that refused SSH and took the token over HTTPS: asked over HTTPS at once from then on (until Kurultay closes) */
+const webHosts = new Set<string>();
+/** what the person typed for SSH, by user@host – in memory only, until Kurultay closes */
+const sshPasses = new Map<string, string>();
+const sshName = (url: string) => `${remoteUser(url) ?? ''}@${remoteHost(url)}`;
+
+/** The passphrase of the person's SSH key (or the password of the SSH user): every git command to that server has it from now on. */
+export function useSshPass(url: string, pass: string): void {
+  sshPasses.set(sshName(url), pass);
 }
 
 export class GitError extends Error {}
@@ -93,21 +109,67 @@ export class GitRepo {
     const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
-    const run = (all: string[]) =>
+    const once = (all: string[], runEnv: NodeJS.ProcessEnv) =>
       new Promise<GitResult>((resolve, reject) => {
-        execFile('git', all, { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
+        execFile('git', all, { cwd: opts.cwd ?? this.dir, env: runEnv, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
           if (this.signal?.aborted) return reject(this.signal.reason ?? err);
           const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
-          resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), env) });
+          resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), runEnv) });
         });
       });
-    const all = [...tls, ...longPaths(), ...pre, ...args];
-    let r = await run(all);
-    // the server's certificate refused by git's own list: once more with the Windows store
-    const again = r.code ? schannelRetry(all, r.stderr) : undefined;
-    if (again) r = await run(again);
+    const run = async (more: string[] = [], runEnv = env) => {
+      const all = [...tls, ...longPaths(), ...pre, ...more, ...args];
+      const r = await once(all, runEnv);
+      // the server's certificate refused by git's own list: once more with the Windows store
+      const again = r.code ? schannelRetry(all, r.stderr) : undefined;
+      return again ? once(again, runEnv) : r;
+    };
+    const ssh = NETWORK.has(args[0]) ? await this.sshRemote(args, opts.cwd) : undefined;
+    const r = ssh ? await this.overSsh(ssh, run, env) : await run();
     if (r.code && !opts.allowFail) throw new GitError(`git ${args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
     return r;
+  }
+
+  /** the SSH address a command goes to: the one it names (clone, ls-remote), else origin's; none: not SSH */
+  private async sshRemote(args: string[], cwd = this.dir): Promise<{ url: string; raw: string } | undefined> {
+    const named = args[0] === 'clone' || args[0] === 'ls-remote' ? args.slice(1).find((a) => remoteKind(a) !== 'local') : undefined;
+    if (named) return remoteKind(named) === 'ssh' ? { url: named, raw: named } : undefined;
+    if (args[0] === 'clone') return undefined;
+    const read = (a: string[]) => new Promise<string>((resolve) => execFile('git', a, { cwd, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim())));
+    const url = await read(['remote', 'get-url', 'origin']);
+    return remoteKind(url) === 'ssh' ? { url, raw: (await read(['config', '--get', 'remote.origin.url'])) || url } : undefined;
+  }
+
+  /**
+   * A command to a server by SSH. The person's own SSH set-up first; refused, the same repository over HTTPS with the
+   * token of Settings › Git; refused there too, `sshRefused` says so and the caller asks the person for the passphrase.
+   */
+  private async overSsh(ssh: { url: string; raw: string }, run: (more?: string[], env?: NodeJS.ProcessEnv) => Promise<GitResult>, env: NodeJS.ProcessEnv): Promise<GitResult> {
+    const host = remoteHost(ssh.url);
+    const web = overHttps(ssh.url, this.cfg, ssh.raw);
+    if (web && webHosts.has(host)) {
+      const r = await run(web.args);
+      if (!r.code || !webRefused(r.stderr)) return r;
+      webHosts.delete(host);
+    }
+    const pass = sshPasses.get(sshName(ssh.url));
+    let sshEnv = env;
+    if (pass !== undefined) {
+      const own = await new Promise<string>((resolve) => execFile('git', ['config', '--get', 'core.sshCommand'], { cwd: existsSync(this.dir) ? this.dir : undefined, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim())));
+      sshEnv = { ...env, ...sshPassEnv(env.GIT_SSH_COMMAND || own || 'ssh', pass, join(kurultayHome(), 'bin')) };
+    }
+    const r = await run([], sshEnv);
+    if (!r.code || !sshRefused(r.stderr)) return r;
+    // (a wrong one is not tried again)
+    if (pass !== undefined && sshPasses.get(sshName(ssh.url)) === pass) sshPasses.delete(sshName(ssh.url));
+    if (!web) return { ...r, sshRefused: ssh.url };
+    const w = await run(web.args);
+    if (!w.code || !webRefused(w.stderr)) {
+      webHosts.add(host);
+      return w;
+    }
+    const why = w.stderr.trim().split('\n').filter(Boolean).at(-1) ?? '';
+    return { ...r, stderr: `${r.stderr.trim().split('\n')[0]} – and over HTTPS with the token of Settings › Git: ${why}\n${r.stderr}`, sshRefused: ssh.url };
   }
 
   /** Clone once, then fetch; afterwards the work tree is the issue's branch as on the server, or the target branch for a new one. */
@@ -251,9 +313,15 @@ export class GitRepo {
 
   /**
    * The commits after `base` with the messages `reword` gives (undefined: kept as it is): the same
-   * trees and authors, the work tree and index untouched. Returns how many were renamed.
+   * trees and authors, the work tree and index untouched. Returns how many were renamed. Commits the
+   * server has already are left as they are (the branch would no longer follow the server's), and so
+   * is a history with merges in it (it cannot be written again as one line).
    */
-  async reword(base: string, reword: (message: string) => string | undefined): Promise<number> {
+  async reword(from: string, reword: (message: string) => string | undefined): Promise<number> {
+    if ((await this.git(['rev-list', '--merges', '-n', '1', `${from}..HEAD`])).stdout.trim()) return 0;
+    const first = (await this.git(['rev-list', '--reverse', `${from}..HEAD`, '--not', '--remotes'])).stdout.split('\n')[0]?.trim();
+    if (!first) return 0;
+    const base = (await this.git(['rev-parse', `${first}^`])).stdout.trim();
     const list = (await this.git(['rev-list', '--reverse', `${base}..HEAD`])).stdout.split('\n').filter(Boolean);
     const plan = await Promise.all(list.map(async (c) => ({ c, msg: (await this.git(['log', '-1', '--format=%B', c])).stdout.replace(/\s+$/, '') })));
     const renamed = plan.map((p) => reword(p.msg));
@@ -375,7 +443,7 @@ export function addressOf(url: string): string {
 
 function redact(text: string, env: NodeJS.ProcessEnv): string {
   let out = text;
-  for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC]) if (v && v.length > 3) out = out.split(v).join('***');
+  for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC, env.KURULTAY_SSH_PASS]) if (v && v.length > 3) out = out.split(v).join('***');
   return out;
 }
 

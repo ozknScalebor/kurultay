@@ -279,6 +279,16 @@ interface NetOpts {
   signal?: AbortSignal;
   /** push: replace the server's branch (--force-with-lease) */
   force?: boolean;
+  /** push: onto this branch of the server, whatever is checked out (a detached HEAD too); nothing is tracked by it */
+  onto?: string;
+  /** SSH refused: the same repository over HTTPS (overHttps), signed in to with `secret` */
+  web?: { args: string[]; url: string };
+}
+
+/** what a command to the server runs with – over HTTPS in place of SSH when that is asked for */
+async function reach(root: string, url: string, o: NetOpts): ReturnType<typeof netEnv> {
+  const n = await netEnv(root, o.web?.url ?? url, o);
+  return o.web ? { env: n.env, pre: [...n.pre, ...o.web.args] } : n;
 }
 
 async function remoteOf(root: string): Promise<{ remote: string; url: string; upstream?: string; branch?: string; other?: string; gone?: boolean }> {
@@ -307,9 +317,9 @@ export async function gitPull(root: string, o: NetOpts): Promise<NetResult & { u
   const r = await remoteOf(root);
   if (!r.upstream) return { ok: false, error: `the branch ${r.branch} has no upstream branch – push it first`, url: r.url };
   if (r.gone) return { ok: false, error: `${r.upstream} is not on the server any more – push ${r.branch} to put it there again`, url: r.url };
-  const { env, pre } = await netEnv(root, r.url, o);
+  const { env, pre } = await reach(root, r.url, o);
   const f = await git(root, [...pre, 'fetch', '--quiet', '--no-tags', r.remote], env, 120_000, o.signal);
-  if (f.code) return { ...netFailure(f.stderr, r.url, o.secret), url: r.url };
+  if (f.code) return { ...netFailure(f.stderr, o.web?.url ?? r.url, o.secret), url: r.url };
   const ab = /^(\d+)\s+(\d+)/.exec((await git(root, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'])).stdout.trim());
   const [ahead, behind] = ab ? [Number(ab[1]), Number(ab[2])] : [0, 0];
   if (!behind) return { ok: true, text: `${r.branch} is up to date with ${r.upstream}`, url: r.url };
@@ -325,8 +335,9 @@ export async function gitPull(root: string, o: NetOpts): Promise<NetResult & { u
  * it should) – needs `git push -u <remote> <branch>`: that is what is run, and it becomes the upstream.
  */
 export async function gitPush(root: string, o: NetOpts): Promise<NetResult & { url?: string; command?: string }> {
+  if (o.onto) return pushOnto(root, o.onto, o);
   const r = await remoteOf(root);
-  const { env, pre } = await netEnv(root, r.url, o);
+  const { env, pre } = await reach(root, r.url, o);
   const fresh = !r.upstream || r.gone || !!r.other;
   // force: the server's branch is replaced by this one – only while it is what was last fetched (--force-with-lease),
   // so commits someone else pushed meanwhile are not lost
@@ -337,10 +348,22 @@ export async function gitPush(root: string, o: NetOpts): Promise<NetResult & { u
   if (p.code) {
     if (o.force && /stale info|\[rejected\]/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server's branch changed since it was last fetched – Update project first, then force push again`, url: r.url, command };
     if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server has commits your branch does not have – pull first (or force push to replace them)`, url: r.url, command };
-    return { ...netFailure(p.stderr || p.stdout, r.url, o.secret), url: r.url, command };
+    return { ...netFailure(p.stderr || p.stdout, o.web?.url ?? r.url, o.secret), url: r.url, command };
   }
   const why = !r.upstream ? 'it was not on the server' : r.gone ? `${r.upstream} was gone from the server` : `it tracked ${r.upstream}, another branch`;
   return { ok: true, text: fresh ? `pushed ${r.branch} to ${r.remote}/${r.branch} with ${command} (${why}) – its upstream from now on` : `${o.force ? 'force pushed' : 'pushed'} ${r.branch} to ${r.upstream}`, url: r.url, command };
+}
+
+/** Push the commits here onto a branch of the server – only when that adds commits to it. */
+async function pushOnto(root: string, branch: string, o: NetOpts): Promise<NetResult & { url?: string; command?: string }> {
+  const url = (await git(root, ['remote', 'get-url', 'origin'])).stdout.trim();
+  if (!url) throw new Error('the repository has no remote to push to');
+  const { env, pre } = await reach(root, url, o);
+  const command = `git push origin HEAD:${branch}`;
+  const p = await git(root, [...pre, 'push', '--quiet', '--porcelain', 'origin', `HEAD:refs/heads/${branch}`], env, 180_000, o.signal);
+  if (!p.code) return { ok: true, text: `pushed to ${branch} – no merge request`, url, command };
+  if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, error: `${branch} on the server has commits the work does not have – nothing was pushed; push to a branch of its own, or take them into the work tree first`, url, command };
+  return { ...netFailure(p.stderr || p.stdout, o.web?.url ?? url, o.secret), url, command };
 }
 
 /** Branches a commit on which is most likely a slip: the shared ones (main, master, dev, develop) and the merge requests' target. */

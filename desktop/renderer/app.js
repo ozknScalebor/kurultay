@@ -2036,6 +2036,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
   // embedded (a Jira issue worked on with the person): the conversation only – the issue's screen has the head and the side
+  // a Jira issue worked on with the person: its Git panel is about the work (Push asks where it goes)
+  const issueWork = !!opts.issue && !opts.readOnly;
   const el = opts.embed ? conv : h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   let wasTesting = testingNow();
@@ -2433,6 +2435,38 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (sure) await gitAct(btn, 'git.push', { force: true });
   }
 
+  /**
+   * Push. In the work tree of a Jira issue the person is asked where the commits go: the work's branch (a new one, with
+   * a name, while it has none) or straight to the branch the work tree was made from. Elsewhere the branch goes as it is.
+   */
+  async function pushAsk(btn) {
+    if (!issueWork) return gitAct(btn, 'git.push');
+    // (the work was handed on meanwhile: a branch like any other)
+    const info = await call('jira.finishInfo', { key: opts.issue }).catch(() => null);
+    if (!info || info.inPlace || (info.on && !info.direct.can)) return gitAct(btn, 'git.push');
+    if (!info.on && !info.ahead) return toast('Nothing is committed yet – commit first, Push sends the commits.', true);
+    const lead = h('p', { 'data-lead': '' });
+    const name = h('input', { class: 'inp mono', 'aria-label': 'Branch', value: info.branch, spellcheck: 'false' });
+    const nameField = info.on ? null : h('label', { class: 'field' }, h('span', {}, 'Name of the new branch'), name);
+    // done with it: only where nothing is left to create – straight there, or on the branch of its merge request
+    const done = h('input', { type: 'checkbox', 'aria-label': 'The work is done' });
+    const doneRow = h('label', { class: 'pick' }, done, h('span', {}, 'The work is done', h('span', { class: 'muted' }, ' – it is closed here, with a comment on the issue')));
+    const canEnd = () => info.ahead > 0 && (where.direct() || info.mr);
+    const label = () => (where.direct() ? `Push to ${info.target}` : 'Push');
+    const where = whereChoice(info, info.on ? ['The branch of the work, ', info.on, info.mr ? ' – its merge request is updated' : ' – no merge request yet'] : ['A new branch', null, ' – no merge request yet'], () => {
+      if (nameField) nameField.style.display = where.direct() ? 'none' : '';
+      doneRow.style.display = canEnd() ? '' : 'none';
+      const left = info.files.length;
+      lead.textContent = `Only what is committed is pushed${left ? ` – ${plural(left, 'file')} not committed ${left === 1 ? 'stays' : 'stay'} in the work tree` : ''}.${canEnd() ? '' : ' The work goes on, and nothing is written on the issue: Create merge request hands it on.'}`;
+      okText(label());
+    });
+    where.sync();
+    const go = ask(`Push the work of ${opts.issue}`, [lead, where.el, nameField, doneRow], { ok: label() });
+    document.querySelector('.modal.ask')?.classList.add('finish');
+    name.onkeydown = okOnEnter;
+    if (await go) await gitAct(btn, 'jira.push', { key: opts.issue, ...(where.direct() ? { direct: true } : { branch: name.value.trim() }), ...(canEnd() && done.checked ? { finish: true } : {}) });
+  }
+
   /** The Session card on the right: the context, the project, the todo list, the changes, the skills, the log. */
   function renderAside() {
     const turnsOf = data?.turns ?? [];
@@ -2544,7 +2578,8 @@ function sessionScreen(id, projectArg, opts = {}) {
           // the server asks first (a commit on a shared branch): the caller asks the user
           G.error = '';
         } else if (r.ok === false && r.auth) {
-          G.creds = { op: method, kind: r.auth, host: r.host, user: r.user ?? '' };
+          // (asked again with what it was asked with: where a push goes, a force push)
+          G.creds = { op: method, args: { ...args, user: undefined, pass: undefined }, kind: r.auth, host: r.host, user: r.user ?? '' };
           G.error = r.error;
           G.errorOf = 'act';
         } else if (r.ok === false) {
@@ -2610,7 +2645,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const go = async () => {
         c.sending = true;
         renderAside();
-        await gitAct(null, c.op, { user: user ? (c.user ?? '').trim() : '', pass: c.pass ?? '' });
+        await gitAct(null, c.op, { ...c.args, user: user ? (c.user ?? '').trim() : '', pass: c.pass ?? '' });
         // (no answer came – the request itself failed: the same box again, to send once more)
         if (G.creds !== c) return;
         c.sending = false;
@@ -2618,7 +2653,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       };
       pass.addEventListener('keydown', (e) => e.key === 'Enter' && void go());
       return h('div', { class: 'gcreds', role: 'group', 'aria-label': 'Git credentials' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${G.creds.host || 'The server'} asks for ${G.creds.kind === 'ssh' ? 'the passphrase of your SSH key' : 'a user name and password or token'} – kept in memory only.`), user, pass,
-        h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.creds = null; G.error = ''; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', disabled: off, onclick: () => void go() }, G.creds.op === 'git.push' ? 'Push' : 'Pull')));
+        h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => { G.creds = null; G.error = ''; renderAside(); } }, 'Cancel'), h('button', { class: 'btn small primary', type: 'button', disabled: off, onclick: () => void go() }, G.creds.op === 'git.pull' ? 'Pull' : 'Push')));
     })() : null;
     const msg = h('textarea', { class: 'inp', 'aria-label': 'Commit text', placeholder: 'fix: what changed', disabled: busy ? true : undefined });
     msg.value = G.message;
@@ -2666,7 +2701,7 @@ function sessionScreen(id, projectArg, opts = {}) {
           h('button', { class: 'btn small', type: 'button', disabled: busy || !staged.length ? true : undefined, title: 'A model writes the message from what is staged', onclick: (e) => act(e.currentTarget, async () => { const r = await call('git.message', { project: data.project }); G.message = r.message; renderAside(); }) }, 'Write it with the agent'),
           h('button', { class: 'btn small primary', type: 'button', disabled: busy || !staged.length ? true : undefined, title: st.branch && ['main', 'master', 'dev', 'develop', 'development'].includes(st.branch) ? `${st.branch} is a shared branch – you are asked before the commit` : 'Commit what is staged (Push shares it)', onclick: (e) => gitCommitAsk(e.currentTarget) }, staged.length ? `Commit ${plural(staged.length, 'file')}` : 'Commit')),
         h('div', { class: 'sbtns gpush' },
-          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: st.upstream ? `Push ${st.branch} to ${st.upstream}` : 'Push the branch to the server (its upstream from then on)', onclick: (e) => gitAct(e.currentTarget, 'git.push') }, st.ahead ? `Push ${st.ahead}` : 'Push'),
+          h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || (!st.branch && !issueWork) ? true : undefined, title: issueWork ? 'Push the commits – you are asked where: a branch of the work, or the branch it was made from' : st.upstream ? `Push ${st.branch} to ${st.upstream}` : 'Push the branch to the server (its upstream from then on)', onclick: (e) => pushAsk(e.currentTarget) }, st.ahead ? `Push ${st.ahead}` : 'Push'),
           h('button', { class: 'btn small danger', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: 'Replace the server\'s branch with this one (git push --force-with-lease) – only when it is as last fetched', onclick: (e) => forcePush(e.currentTarget, st) }, 'Force push'))),
       h('section', { class: 'gcommits' },
         h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'RECENT COMMITS'), h('span', { class: 'grow' }), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh')),
@@ -4156,6 +4191,52 @@ async function commentsStep(key, info) {
   return rows.map((r) => ({ id: r.c.id, done: r.done.checked, ...(!r.done.checked && r.why.value.trim() ? { why: r.why.value.trim() } : {}) }));
 }
 
+/** the main button of the question that is open: its text, and Enter in a box pressing it */
+function okText(text) {
+  const ok = document.querySelector('.modal.ask footer .btn.primary');
+  if (ok) ok.textContent = text;
+}
+function okOnEnter(e) {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  document.querySelector('.modal.ask footer .btn.primary')?.click();
+}
+
+/**
+ * Where the work goes: its branch (`first`: the text before its name, the name, the text after it), or straight to the
+ * branch the work tree was made from. `changed`: called when another one is chosen (and by sync).
+ */
+function whereChoice(info, [before, branch, after], changed) {
+  const toBranch = h('input', { type: 'radio', name: 'finto', value: 'branch', checked: true, 'data-to': 'branch' });
+  const toTarget = h('input', { type: 'radio', name: 'finto', value: 'target', 'data-to': 'target', disabled: !info.direct?.can });
+  toBranch.onchange = changed;
+  toTarget.onchange = changed;
+  const el = h('div', { class: 'pickway', role: 'radiogroup', 'aria-label': 'Where the work goes' },
+    h('span', {}, 'Where it goes'),
+    h('label', { class: 'pick' }, toBranch, h('span', {}, before, branch ? h('b', { class: 'mono' }, branch) : null, after ? h('span', { class: 'muted' }, after) : null)),
+    info.target ? h('label', { class: 'pick', title: info.direct?.can ? '' : info.direct?.why ?? '' }, toTarget, h('span', {}, 'Straight to ', h('b', { class: 'mono' }, info.target), h('span', { class: 'muted' }, info.direct?.can ? ' – push there, no merge request' : ` – ${info.direct?.why ?? 'not possible here'}`))) : null);
+  return { el, direct: () => toTarget.checked, sync: changed };
+}
+
+/** SSH refused the sign-in: the box the passphrase is typed in, in the window that hands the work on */
+function sshBox() {
+  const pass = h('input', { class: 'inp', type: 'password', 'aria-label': 'SSH key passphrase', autocomplete: 'off' });
+  const said = h('span', {});
+  const el = h('label', { class: 'field', style: 'display:none', 'data-ssh': '' }, said, pass);
+  pass.onkeydown = okOnEnter;
+  return {
+    el,
+    pass,
+    /** what goes with the call: what was typed */
+    given: () => (pass.value ? { pass: pass.value } : {}),
+    asked: (r) => {
+      said.textContent = `${r.host || 'The server'} asks for the passphrase of your SSH key (or the password of its SSH user) – kept in memory only.`;
+      pass.value = '';
+      el.style.display = '';
+    },
+  };
+}
+
 async function finishDialog(key) {
   const info = await call('jira.finishInfo', { key });
   // the comments of the merge request this run was for: the person's word on each first
@@ -4171,10 +4252,11 @@ async function finishDialog(key) {
     ], { ok: 'OK', cancel: 'Close' });
     return false;
   }
-  // the person committed themselves: their commits are the work – nothing is asked of the files or the message;
-  // on the server already, the merge request goes on at once
+  const target = info.target ?? 'the target';
+  // the person committed themselves: their commits are the work – nothing is asked of the files or the message, only the
+  // branch; the comments of its merge request answered: that branch, nothing to ask
   const committed = info.ahead > 0;
-  if (committed && info.pushed) return handOn(key, { branch: info.branch, files: [], ...said });
+  if (committed && info.mr) return handOn(key, { branch: info.branch, files: [], ...said });
   const input = h('input', { class: 'inp mono', 'aria-label': 'Branch', value: info.branch, spellcheck: 'false', disabled: info.pushed });
   const msg = h('textarea', { class: 'inp mono', 'aria-label': 'Commit message', rows: '3', spellcheck: 'false' });
   msg.value = info.message ?? '';
@@ -4195,61 +4277,43 @@ async function finishDialog(key) {
   };
   for (const b of boxes) b.onchange = recount;
   recount();
-  // where the work goes: a branch of its own with a merge request (the default), or straight to the branch the work tree
-  // was made from – no branch, no merge request (a work tree with a remote, while the work has no merge request yet)
-  const target = info.target;
-  const showDirect = !info.pushed && !!target;
-  const toBranch = h('input', { type: 'radio', name: 'finto', value: 'branch', checked: true, 'data-to': 'branch' });
-  const toTarget = h('input', { type: 'radio', name: 'finto', value: 'target', 'data-to': 'target', disabled: !info.direct?.can });
   const lead = h('p', { 'data-lead': '' });
   const branchField = h('label', { class: 'field' }, h('span', {}, 'Branch'), input);
-  const branchNote = h('p', { class: 'muted', style: 'font-size:12px' }, info.pushed ? `${info.branch} is on the server already – its merge request goes on, its name stays.` : `Your commits and the checked files go on this branch, and its merge request goes into ${target ?? 'the target'}. Not on the server yet: push goes to the name you write here (Settings › Git › Branch of a Jira issue gives the first one).`);
-  const okLabel = () => (toTarget.checked ? `Push to ${target}` : 'Create merge request');
-  const shown = () => {
-    const direct = toTarget.checked;
-    branchField.style.display = direct ? 'none' : '';
-    branchNote.style.display = direct ? 'none' : '';
-    lead.textContent = direct
-      ? `${committed ? 'Your commits' : 'The checked files, committed with this message,'} are pushed straight to ${target} – no branch of its own and no merge request (a comment on the issue says so). If ${target} on the server has commits the work does not have, nothing is pushed.`
-      : 'The checked files are committed with this message, pushed on the branch and a merge request is opened (with a comment on the issue). You do not need to commit yourself; what you leave out stays in the work tree.';
-    const ok = document.querySelector('.modal.ask footer .btn.primary');
-    if (ok) ok.textContent = okLabel();
-  };
-  toBranch.onchange = shown;
-  toTarget.onchange = shown;
-  const where = showDirect ? h('div', { class: 'field', role: 'radiogroup', 'aria-label': 'Where the work goes' },
-    h('span', {}, 'Where it goes'),
-    h('label', { class: 'finrow' }, toBranch, h('span', {}, 'A new branch – merge request into '), h('b', { class: 'mono' }, target)),
-    h('label', { class: 'finrow', title: info.direct?.can ? '' : info.direct?.why ?? '' }, toTarget, h('span', {}, 'Straight to '), h('b', { class: 'mono' }, target), h('span', { class: 'muted' }, info.direct?.can ? ' – push there, no merge request' : ` – ${info.direct?.why ?? 'not possible here'}`))) : null;
-  shown();
+  const branchNote = h('p', { class: 'muted', style: 'font-size:12px' }, info.mr ? `${info.branch} has its merge request – it is updated, its name stays.` : info.pushed ? `${info.branch} is on the server already – its name stays. Its merge request goes into ${target}.` : `${info.on ? 'The branch of the work' : 'The name Kurultay chose (Settings › Git › Branch of a Jira issue)'} – change it if you like. Its merge request goes into ${target}.`);
+  const okLabel = info.mr ? 'Update merge request' : 'Create merge request';
+  lead.textContent = `${committed ? `Your ${info.ahead === 1 ? 'commit is' : `${info.ahead} commits are`}` : 'The checked files are committed with this message,'} pushed on the branch and ${info.mr ? 'its merge request is updated' : 'a merge request is opened'} (with a comment on the issue).${committed ? (info.files?.length ? ` ${plural(info.files.length, 'file')} not committed ${info.files.length === 1 ? 'stays' : 'stay'} in the work tree.` : '') : ' You do not need to commit yourself; what you leave out stays in the work tree.'}`;
+  const ssh = sshBox();
   const body = [
     lead,
     files.length ? h('div', { class: 'field finfiles' },
       h('label', { class: 'finall' }, all, h('b', {}, 'All'), count),
-      h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path))))) : h('p', { 'data-committed': '' }, `You committed: your ${info.ahead === 1 ? 'commit goes' : `${info.ahead} commits go`} where you choose below as ${info.ahead === 1 ? 'it is' : 'they are'}${info.files?.length ? ` – the ${info.files.length === 1 ? 'file' : `${info.files.length} files`} not committed stay in the work tree` : ''}.`),
+      h('div', { class: 'finlist', role: 'group', 'aria-label': 'Files to commit' }, files.map((f, i) => h('label', { class: 'finrow', title: f.path }, boxes[i], h('span', { class: `finst st-${f.status === '?' ? 'new' : f.status}` }, f.status === '?' ? 'A' : f.status), h('span', { class: 'mono' }, f.path))))) : null,
     files.length ? h('label', { class: 'field' }, h('span', {}, 'Commit message'), msg) : null,
-    where,
     branchField,
     branchNote,
+    ssh.el,
     err,
   ];
+  let asked = false;
   for (;;) {
-    const go = ask(`Hand on the work of ${key}`, body, { ok: okLabel(), focus: files.length ? msg : info.pushed ? undefined : input });
+    const go = ask(`Hand on the work of ${key}`, body, { ok: okLabel, focus: files.length ? msg : info.pushed ? undefined : input });
     document.querySelector('.modal.ask')?.classList.add('finish');
-    shown();
-    input.onkeydown = (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      document.querySelector('.modal.ask footer .btn.primary')?.click();
-    };
+    input.onkeydown = okOnEnter;
+    if (asked) ssh.pass.focus();
     if (!(await go)) return false;
     try {
       const chosen = boxes.filter((b) => b.checked).map((b) => b.dataset.file);
-      const direct = toTarget.checked;
-      await call('jira.finish', { key, ...(direct ? { direct: true } : { branch: input.value.trim() }), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}), ...said });
-      toast(direct ? `The work is being pushed to ${target}.` : 'The merge request is being opened.');
+      const r = await call('jira.finish', { key, branch: input.value.trim(), ...(committed ? { files: [] } : files.length ? { files: chosen, message: msg.value } : {}), ...said, ...ssh.given() });
+      asked = r.auth === 'ssh';
+      if (asked) {
+        ssh.asked(r);
+        err.textContent = r.error;
+        continue;
+      }
+      toast(info.mr ? 'The merge request is being updated.' : 'The merge request is being opened.');
       return true;
     } catch (e) {
+      asked = false;
       // said under the form, and asked again
       err.textContent = e.message;
     }
@@ -4258,7 +4322,13 @@ async function finishDialog(key) {
 
 /** Create merge request without a question (the person's commits, on the server already) */
 async function handOn(key, params) {
-  await call('jira.finish', { key, ...params });
+  const ssh = sshBox();
+  for (;;) {
+    const r = await call('jira.finish', { key, ...params, ...ssh.given() });
+    if (r.auth !== 'ssh') break;
+    ssh.asked(r);
+    if (!(await ask(`Hand on the work of ${key}`, [h('p', { style: 'color:var(--red)', role: 'alert' }, r.error), ssh.el], { ok: 'Go on', focus: ssh.pass }))) return false;
+  }
   toast('The merge request is being opened.');
   return true;
 }
@@ -4310,7 +4380,7 @@ function issueScreen(key) {
    */
   function showConversation(sid, manual) {
     if (conv?.id !== sid || conv.manual !== manual) {
-      const v = sessionScreen(sid, undefined, { embed: true, readOnly: !manual });
+      const v = sessionScreen(sid, undefined, { embed: true, readOnly: !manual, issue: key });
       conv = { id: sid, manual, v };
     }
     goalBox.style.display = manual ? 'none' : '';
@@ -4355,11 +4425,15 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
+    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel, d.hasMr, d.mrComments]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // manual, while it is worked on with you: what was done goes on as a merge request
-    const finish = d.manual ? h('button', { class: 'btn primary', 'data-finish': '', style: 'width:100%;justify-content:center', disabled: d.busy, title: d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, 'Create merge request') : null;
+    // its merge request is open: nothing to create – Push updates it. (Its comments handed to this run are answered by the
+    // button: then it stays)
+    const hasMr = d.hasMr && !d.mrComments;
+    const finishBtn = d.manual ? h('button', { class: 'btn primary', 'data-finish': '', style: 'width:100%;justify-content:center', disabled: d.busy || hasMr, title: hasMr ? 'Its merge request is open already – Push (under Commit) updates it' : d.busy ? 'The agent is working – Create merge request when it has finished (or Stop it)' : 'Commit what was done in the conversation, push it and open the merge request (with a comment on the issue)', onclick: (e) => act(e.currentTarget, async () => { if (await finishDialog(key)) await refresh(); }) }, d.hasMr && d.mrComments ? 'Update merge request' : 'Create merge request') : null;
+    const finish = finishBtn && hasMr ? h('div', { class: 'hasmr' }, finishBtn, h('span', { class: 'muted', 'data-has-mr': '' }, 'Already has a merge request – Push updates it.')) : finishBtn;
     // where the work is: open it (an IDE opens it from there), its path, a command window in it
     const where = d.folder ? h('div', { class: 'iwhere' }, h('span', { class: 'mono iwpath', title: d.folder.path }, h('bdi', {}, d.folder.path)), h('span', { class: 'btngroup', 'data-folder': d.folder.path },
       h('button', { class: 'btn small', title: `${d.folder.kind === 'project' ? 'Your folder – the work is done in it (In project)' : 'The work tree of this issue – a full copy of the project: open it in your IDE to build and try the work while it is done'}\n${d.folder.path}`, onclick: (e) => act(e.currentTarget, async () => { const r = await api.openFolder(d.folder.path); if (!r.ok) throw new Error(r.error); }) }, d.folder.kind === 'project' ? 'Folder' : 'Work tree'),
