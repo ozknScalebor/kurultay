@@ -1,4 +1,4 @@
-# temporary: the real agent's tests on Windows, again and again
+# temporary: what a test machine looks like before it is lost
 name: tmp-hang
 on:
   push:
@@ -11,9 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    name: again ${{ matrix.n }}
+    name: look ${{ matrix.n }}
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -21,9 +21,101 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node scripts/fetch-agents.mjs qwen
+      - shell: powershell
+        run: Start-Process node -ArgumentList 'scripts/tmp/watch.mjs' -WindowStyle Hidden
       - shell: bash
-        run: |
-          for i in 1 2 3; do
-            node --test --test-reporter=spec --test-timeout=600000 dist/test/agents/qwen.test.js > run-$i.log 2>&1 || { echo "FAILED in round $i"; grep -A60 "failing tests" run-$i.log; exit 1; }
-            grep -E "pseudo terminal|^. (pass|fail)" run-$i.log
-          done
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: for s in $(seq 9); do sleep 5; grep -q "ALL DONE" state/rounds.txt 2>/dev/null && break; done; tail -2 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: 'look-${{ matrix.n }}', path: state, overwrite: true }
