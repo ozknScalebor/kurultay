@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **The todo list of an OpenCode session is shown** in the Session tab. OpenCode writes its list with a step of its own, not as the plan Kurultay read: the card said "The agent writes its list here." while the agent kept a list.
+- **The Session tab counts the turn at work**: its model requests and tokens as they come. It said "no requests yet" while the agent had made several, and later turns were one turn behind – in a Jira issue's conversation it counted nothing at all.
+- **The Git tab no longer goes blank when a turn ends**: it keeps the files and commits it showed while it reads the folder again (it showed "Reading the repository …" until then).
+- **A review's second look that gives no answer leaves the finding as it is.** A finding becomes a question (*Not certain*) only when the second look says it is not sure – a model that answered with no JSON, asked twice, turned every finding into a question.
+- A Jira issue's conversation shows your note as **Your note:**, not the words Kurultay puts before it for the agent.
+- After *Discard* the Session tab says which files a turn before it still left in your folder.
+- The agent's question is a step that says what it asked, not the name of its tool ("AskUserQuestion").
+- Code and diffs are shown without ligatures: `=>` and `===` look as typed.
+- Ask: *New question* stands in line with the questions under it. Settings: the sidebar ends a model test together with the table.
+
 ## v0.5.37
 
 - **Commit, Push and Create merge request are one flow**, the same beside a project session and a Jira issue – in a work tree, *In project* and in a clone. A work has one branch, asked once, at its first **Commit** (at the first Push or Create merge request when the agent or you made the commits in a terminal): a new branch, its name ready in the box, or stay on the one the work started from – then there is no merge request, and Push sends the commits straight there. After that **Push** and **Create merge request** ask nothing. *Change*, under the branch, changes it until the first push. Before, each place had windows of its own.

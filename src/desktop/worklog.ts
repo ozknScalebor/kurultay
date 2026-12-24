@@ -554,12 +554,20 @@ export class WorkLog {
       return a.startsWith(`${r}/`) ? a.slice(r.length + 1) : a;
     };
     const input = (st.input && typeof st.input === 'object' ? st.input : {}) as Record<string, unknown>;
+    // an agent with no ACP plan (OpenCode) writes its todo list with a tool: the list is its input, once the tool took it
+    const list = todosIn(input);
+    if (list && st.status === 'completed') {
+      this.todos = list;
+      this.todoOwner = agent;
+    }
     const cmd = commandIn(input);
     const files = [...new Set(st.paths.map(rel))];
     const created = st.diffs?.length ? st.diffs.some((d) => d.oldText === null || d.oldText === undefined) : /^(write|create)/i.test(st.title);
     const k = st.kind === 'edit' ? (created ? 'write' : 'edit') : st.kind === 'execute' ? 'run' : st.kind === 'read' ? 'read' : st.kind === 'search' ? 'search' : st.kind === 'think' ? 'info' : 'tool';
     const title = clip(st.title.split('\n')[0]);
-    const what = k === 'write' && files.length ? `writing ${files.join(', ')}`
+    // the agent's own question tool (Qwen Code's AskUserQuestion): what it asked, not the tool's name
+    const asked = questionIn(input);
+    const what = asked ? `asked you: ${clip(asked)}` : k === 'write' && files.length ? `writing ${files.join(', ')}`
       : k === 'edit' && files.length ? `editing ${files.join(', ')}`
         : k === 'run' ? `running \`${clip(cmd ?? title).replace(/`/g, "'")}\``
           : k === 'read' && files.length ? `reading ${files.join(', ')}`
@@ -633,6 +641,20 @@ export class WorkLog {
     }
     return out.join('\n').trimEnd() + '\n';
   }
+}
+
+/** the first question of a question tool's input ({questions: [{question}]}), or none */
+function questionIn(input: Record<string, unknown>): string | undefined {
+  const q = Array.isArray(input.questions) ? (input.questions[0] as Record<string, unknown> | undefined) : undefined;
+  const text = q && typeof q === 'object' && typeof q.question === 'string' ? q.question.trim() : '';
+  return text ? text.split('\n')[0] : undefined;
+}
+
+/** a todo list given as a tool's input ({todos: [{content, status}]}), or none */
+function todosIn(input: Record<string, unknown>): Array<{ content: string; status: string }> | undefined {
+  const t = input.todos;
+  if (!Array.isArray(t) || !t.length || !t.every((x) => x && typeof x === 'object' && typeof (x as Record<string, unknown>).content === 'string')) return undefined;
+  return (t as Array<Record<string, unknown>>).map((x) => ({ content: String(x.content), status: typeof x.status === 'string' ? x.status : 'pending' }));
 }
 
 /** a small unified diff of a file change an agent reported (its lines: ---/+++, @@, -old, +new) */
