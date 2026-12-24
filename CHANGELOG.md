@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.37
 
 - **Commit, Push and Create merge request are one flow**, the same beside a project session and a Jira issue – in a work tree, *In project* and in a clone. A work has one branch, asked once, at its first **Commit** (at the first Push or Create merge request when the agent or you made the commits in a terminal): a new branch, its name ready in the box, or stay on the one the work started from – then there is no merge request, and Push sends the commits straight there. After that **Push** and **Create merge request** ask nothing. *Change*, under the branch, changes it until the first push. Before, each place had windows of its own.
 - **Create merge request beside a project session too** (a pull request on Azure DevOps): it pushes the commits and opens it. Everywhere the button is off while nothing is committed and while a merge request is open, and says why; Push updates the open one. Only commits go – the changed files of a Jira work are no longer listed in a window and committed by it.
