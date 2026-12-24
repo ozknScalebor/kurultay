@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AcpUpdate } from '../../src/agents/acp.js';
@@ -262,6 +263,27 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     api.send('permission.asked', { id: 'p2', sessionID: 'c1', permission: 'bash', metadata: { command: 'late' } });
     await until('the late one refused', () => api.replies.length === 3);
     assert.deepEqual([api.replies[2].body, asked.length], [{ reply: 'reject' }, 2]);
+  });
+
+  it('a command that only looks at the project is not asked about; one that writes, or looks from a folder outside, is', async () => {
+    const api = new FakeInterface();
+    const asked: string[] = [];
+    const rt = runtime((ctx) => { void api.start(ctx.side!.port); return [FAKE]; }, async (a) => { asked.push(a.step.title); return 'reject'; });
+    await rt.start();
+    open.push(api);
+    const { sessionId } = await rt.newSession(tmpdir());
+    const turn = rt.prompt(sessionId, 'slow');
+    api.send('session.created', { info: { id: 'c1', parentID: sessionId } });
+    const inputs = [{ command: 'git log --oneline' }, { command: 'git log --oneline > log.txt' }, { command: 'ls', workdir: join(tmpdir(), '..') }];
+    for (const [i, input] of inputs.entries()) {
+      api.send('message.part.updated', { part: { type: 'tool', tool: 'bash', callID: `x${i}`, sessionID: 'c1', state: { status: 'running', input } } });
+      api.send('permission.asked', { id: `p${i}`, sessionID: 'c1', permission: 'bash', metadata: { command: input.command }, tool: { callID: `x${i}` } });
+      await until('the answer', () => api.replies.length === i + 1);
+    }
+    assert.deepEqual(asked, ['git log --oneline > log.txt', 'ls']);
+    assert.deepEqual(api.replies.map((r) => r.body), [{ reply: 'once' }, { reply: 'reject' }, { reply: 'reject' }]);
+    rt.cancel(sessionId);
+    assert.equal(await turn, 'cancelled');
   });
 
   it('an agent that does not come up with its own interface is started again without it – and that is no end of the agent', async () => {

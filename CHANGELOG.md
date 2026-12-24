@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.5.36
+
+- **Commands that only look are not asked about, with either of the bundled agents** (*Ask before: Commands*): `git status`, `git diff`, `ls`, `grep` in the project run at once – v0.5.35 did this for one of them only. What writes, starts something or reaches outside the project is asked as before.
+
 ## v0.5.35
 
 - **Shorter requests in sessions and Jira works**: one of the bundled agents sent the model the description of every tool it has with each request, also the ones it seldom needs – that made each request nearly twice as long, and a model server without a prompt cache reads all of it again at every step. It now sends the tools of the everyday work, and the model looks up the others when it needs one (one more request the first time). A review still has every tool at hand, so that its findings come at their lines.
