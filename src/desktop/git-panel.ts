@@ -50,6 +50,11 @@ export type GitStatus =
       empty: boolean;
       /** a merge, rebase, cherry-pick or revert that is not finished */
       inProgress?: string;
+      /**
+       * a branch was asked for that the folder is not on: what is told here is that branch's (its files are not on the
+       * disk – none are listed); `on`: what the folder is on, `lost`: the branch is not in the repository any more
+       */
+      away?: { on: string; lost?: boolean };
       files: GitFile[];
       commits: GitCommit[];
       remotes: string[];
@@ -129,6 +134,18 @@ export function parseNumstat(out: string): Map<string, { added?: number; removed
   return m;
 }
 
+/** the last commits as git log writes them for commitsOf */
+const LOG = ['-n', '8', '--format=%h%x1f%s%x1f%an%x1f%aI%x1e'];
+
+function commitsOf(out: string): GitCommit[] {
+  const commits: GitCommit[] = [];
+  for (const rec of out.split('\x1e')) {
+    const [sha, subject, author, at] = rec.trim().split('\x1f');
+    if (sha) commits.push({ sha, subject: subject ?? '', author: author ?? '', at: at ?? '' });
+  }
+  return commits;
+}
+
 /** How the project stands: not a repository, or its branch, files and last commits. */
 export async function gitStatus(root: string): Promise<GitStatus> {
   if (!existsSync(root)) return { repo: false, why: 'the folder does not exist' };
@@ -143,7 +160,7 @@ export async function gitStatus(root: string): Promise<GitStatus> {
     // (git diff writes the index too, unless told not to: the panel only looks, every few seconds)
     git(root, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--numstat', '-z']),
     git(root, ['diff', '--cached', '--numstat', '-z', ...(unborn ? ['--root'] : [])]),
-    unborn ? undefined : git(root, ['log', '-n', '8', '--format=%h%x1f%s%x1f%an%x1f%aI%x1e']),
+    unborn ? undefined : git(root, ['log', ...LOG]),
     git(root, ['remote']),
   ]);
   if (st.code) return { repo: false, why: short(st.stderr) || 'git status failed' };
@@ -159,15 +176,30 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   if (s.empty) for (const [p, c] of parseNumstat(staged.stdout)) counts.set(p, c);
   for (const f of s.files) Object.assign(f, counts.get(f.path) ?? {});
   const inProgress = !dir ? undefined : existsSync(join(dir, 'MERGE_HEAD')) ? 'merge' : existsSync(join(dir, 'rebase-merge')) || existsSync(join(dir, 'rebase-apply')) ? 'rebase' : existsSync(join(dir, 'CHERRY_PICK_HEAD')) ? 'cherry-pick' : existsSync(join(dir, 'REVERT_HEAD')) ? 'revert' : undefined;
-  const commits: GitCommit[] = [];
-  if (!s.empty && log) {
-    for (const rec of log.stdout.split('\x1e')) {
-      const [sha, subject, author, at] = rec.trim().split('\x1f');
-      if (sha) commits.push({ sha, subject: subject ?? '', author: author ?? '', at: at ?? '' });
-    }
-  }
+  const commits = !s.empty && log ? commitsOf(log.stdout) : [];
   const remotes = remote.stdout.split('\n').map((x) => x.trim()).filter(Boolean);
   return { repo: true, ...s, ...(inProgress ? { inProgress } : {}), commits, remotes };
+}
+
+/** Is there a local branch of this name? */
+export const hasBranch = async (root: string, branch: string): Promise<boolean> => (await git(root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])).code === 0;
+
+/**
+ * How one branch of the folder stands. The folder is on it: its status, as ever. On another one: the branch's own
+ * upstream and commits, and none of the folder's changes – they are of the branch the folder is on.
+ */
+export async function gitStatusOf(root: string, branch: string): Promise<GitStatus> {
+  const st = await gitStatus(root);
+  // (a rebase of the branch leaves the folder on no branch until it is finished: that is its state)
+  if (!st.repo || st.branch === branch || (!st.branch && st.inProgress)) return st;
+  const on = st.branch ?? `no branch (${st.detached ?? '?'})`;
+  const base = { repo: true as const, branch, ahead: 0, behind: 0, empty: false, files: [], commits: [], remotes: st.remotes };
+  if (!(await hasBranch(root, branch))) return { ...base, away: { on, lost: true } };
+  const ref = `refs/heads/${branch}`;
+  const [log, up] = await Promise.all([git(root, ['log', ...LOG, ref, '--']), git(root, ['for-each-ref', '--format=%(upstream:short)%09%(upstream:track,nobracket)', ref])]);
+  const [upstream = '', track = ''] = up.stdout.trim().split('\t');
+  const n = (word: string) => Number(new RegExp(`${word} (\\d+)`).exec(track)?.[1] ?? 0);
+  return { ...base, away: { on }, commits: commitsOf(log.stdout), ...(upstream ? { upstream } : {}), ...(track === 'gone' ? { gone: true } : {}), ahead: n('ahead'), behind: n('behind') };
 }
 
 /** Stage (or unstage) files. */
