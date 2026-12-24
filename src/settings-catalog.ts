@@ -70,14 +70,17 @@ export const OBSOLETE_SETTINGS = ['orchestrator', 'tools', 'index', 'embeddings'
 
 export const SETTINGS_CATALOG: SettingDef[] = [
   // ---------------------------------------------------------------- models: requests
-  { path: 'llm.firstTokenTimeoutMs', tab: 'models', section: 'Model requests', label: 'First token', type: 'number', default: 180_000, unit: 's', scale: s, min: 0,
-    help: 'How long a model may take to start answering (its first word, reasoning or tool call). A model that is silent longer counts as not answering. In sessions, reviews and Jira works it is given at least 10 minutes; then you are asked how to go on, and an Auto Jira issue goes on with another model.',
-    values: 'Seconds. 0 turns the check off. Long prompts get extra time on top (see "Extra time per prompt token"). Raise it for slow local servers that need long to read a big prompt.' },
+  { path: 'llm.answerWaitMs', tab: 'models', section: 'Model requests', label: 'Wait for an answer', type: 'number', default: 600_000, unit: 'min', scale: min, min: 1,
+    help: 'In sessions, reviews and Jira works: how long a model may be silent, before its answer or in the middle of it. Then you are asked how to go on, and an Auto Jira issue goes on with another model.',
+    values: 'Minutes, at least 1. Never shorter than the two times for small requests below.' },
+  { path: 'llm.firstTokenTimeoutMs', tab: 'models', section: 'Model requests', label: 'First token (small requests)', type: 'number', default: 180_000, unit: 's', scale: s, min: 0,
+    help: 'Small requests are those beside the work, such as a title: how long a model may take to start answering one (its first word, reasoning or tool call). For the work itself see "Wait for an answer".',
+    values: 'Seconds. 0 turns the check off. Long prompts get extra time on top (see "Extra time per prompt token").' },
   { path: 'llm.prefillMsPerToken', tab: 'models', section: 'Model requests', label: 'Extra time per prompt token', type: 'number', default: 2, unit: 'ms', min: 0,
-    help: 'A long prompt takes the server time to read before the first token. This much time per prompt token is added to "First token".',
+    help: 'A long prompt takes the server time to read before the first token. This much time per prompt token is added to "First token (small requests)".',
     values: 'Milliseconds per token, e.g. 2 adds 60 s for a 30 000-token prompt. 0: no extra time.' },
-  { path: 'llm.idleTimeoutMs', tab: 'models', section: 'Model requests', label: 'Silence', type: 'number', default: 90_000, unit: 's', scale: s, min: 0,
-    help: 'Once a model has started answering, how long its answer may stop flowing before the request is cut. In sessions, reviews and Jira works at least 10 minutes, as for "First token".',
+  { path: 'llm.idleTimeoutMs', tab: 'models', section: 'Model requests', label: 'Silence (small requests)', type: 'number', default: 90_000, unit: 's', scale: s, min: 0,
+    help: 'Once a model has started answering a small request, how long its answer may stop flowing before the request is cut. For the work itself see "Wait for an answer".',
     values: 'Seconds. 0 turns the check off.' },
   { path: 'llm.timeoutMs', tab: 'models', section: 'Model requests', label: 'Total time per request', type: 'number', default: 600_000, unit: 'min', scale: min, min: 0,
     help: 'Upper limit for one answer of a model, from sending the request to the last token.',
@@ -258,7 +261,7 @@ export function deletePath(o: Record<string, unknown>, path: string): void {
  * they stay in settings.json with their defaults and the screen's search finds them.
  */
 const SHOWN = new Set([
-  'llm.timeoutMs', 'llm.firstTokenTimeoutMs', 'llm.idleTimeoutMs',
+  'llm.answerWaitMs', 'llm.timeoutMs', 'llm.firstTokenTimeoutMs', 'llm.idleTimeoutMs',
   'agents.session', 'agents.jira', 'agents.review', 'agents.jiraModel', 'agents.permissions',
   'skills.paths', 'mcp.servers',
   'jira.intervalMinutes', 'jira.pollSeconds', 'jira.maxWaitMinutes', 'jira.comment', 'jira.transition', 'jira.jql', 'jira.repos',

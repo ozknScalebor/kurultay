@@ -65,7 +65,7 @@ flowchart LR
 
 | Situation | What Kurultay does |
 |---|---|
-| A model does not answer in a session, a review or a Manual Jira issue (10 min of silence, or an error at once) | You are asked, in the work itself: go on with another model – the work stays on it from then on – or try the same one again, which happens by itself after 60 s. |
+| A model does not answer in a session, a review or a Manual Jira issue (10 min of silence – *Settings › Models › Wait for an answer* –, or an error at once) | You are asked, in the work itself: go on with another model – the work stays on it from then on – or try the same one again, which happens by itself after 60 s. |
 | The same in an Auto Jira issue, which nobody watches | The work goes on with the most available, fastest model, the primary one first, and carries its conversation along. |
 | The connection drops, or every model is down | Retries with backoff and keeps trying. A Jira issue is paused after `jira.maxWaitMinutes` and resumed later from where it stopped. |
 | `429` / `503` with `Retry-After` | Waits as long as asked; `requestsPerMinute` spaces requests for rate-limited providers. |

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Settings › Models: the 10 minutes a model may be silent are a setting of their own**, *Wait for an answer* – in sessions, reviews and Jira works. *First token* and *Silence* (180 s and 90 s) looked as if they decided it; they are for small requests such as a title, and now say so.
+
 ## v0.5.36
 
 - **Commands that only look are not asked about, with either of the bundled agents** (*Ask before: Commands*): `git status`, `git diff`, `ls`, `grep` in the project run at once – v0.5.35 did this for one of them only. What writes, starts something or reaches outside the project is asked as before.

@@ -3055,7 +3055,7 @@ export class DesktopService extends EventEmitter {
   private agentRouter(): Router {
     const cfg = this.userConfig();
     const prof = loadProfile();
-    const sig = JSON.stringify([cfg.endpoints, cfg.models, prof?.models.map((m) => [m.key, m.reachable, m.contextWindow, m.nativeTools, m.tokensPerSec]), this.checks().models?.at]);
+    const sig = JSON.stringify([cfg.endpoints, cfg.models, cfg.llm, prof?.models.map((m) => [m.key, m.reachable, m.contextWindow, m.nativeTools, m.tokensPerSec]), this.checks().models?.at]);
     const c = this.routerCache;
     if (c && c.sig === sig) {
       this.pauseSilent(c.router);
