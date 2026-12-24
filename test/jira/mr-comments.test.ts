@@ -41,6 +41,8 @@ async function fixed(id: string): Promise<Sent & { told: string }> {
   await svc.call('reviews.fixDo', { id });
   await turnsDone(sid, 2);
   const { dir } = (await detail(id)).fix!.work!;
+  git(dir, 'config', 'user.name', 'Dev');
+  git(dir, 'config', 'user.email', 'dev@example.com');
   const who = { project: dir, session: sid };
   await svc.call('git.stage', { ...who, paths: ((await svc.call('git.status', who)) as { files: Array<{ path: string }> }).files.map((f) => f.path) });
   const c = (await svc.call('git.commit', { ...who, message: 'refactor: as the review says' })) as PanelAnswer;

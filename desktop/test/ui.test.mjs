@@ -2926,7 +2926,7 @@ test('a commit the agent or a terminal made in a work tree: Push asks on which b
   const d = await issueIn('ABC-12', ['done'], 120_000);
   assert.equal(d.row.detail, `pushed to ${target} – no merge request`);
   assert.equal(d.row.mr, undefined);
-  await w.locator('.issuehead .pill', { hasText: 'Done' }).waitFor();
+  await w.locator('.side a.item', { hasText: 'ABC-12' }).locator('.st', { hasText: 'done' }).waitFor();
   assert.equal(await w.getByRole('button', { name: 'Open MR' }).count(), 0, 'there is none to open');
   assert.equal(git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => b.includes('ABC-12') && b !== target).length, 0, 'no branch of its own');
   assert.ok(fake.comments.some((c) => c.includes(`{{${target}}} (no merge request)`)), fake.comments.join('\n'));
@@ -4200,7 +4200,10 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   const fixRow = (n) => list.locator('[data-fix]').nth(n - 1);
   await fixRow(2).getByText('this project has no test framework.').waitFor({ timeout: 60_000 });
   assert.equal(await w.evaluate(() => location.hash), review, 'the screen stays');
-  const sent = (await w.evaluate(async (id) => (await window.kurultay.call('sessions.get', { id })).value, (await fixOf()).work.session)).turns[0];
+  const { dir, session } = (await fixOf()).work;
+  git(dir, 'config', 'user.name', 't');
+  git(dir, 'config', 'user.email', 't@t');
+  const sent = (await w.evaluate(async (id) => (await window.kurultay.call('sessions.get', { id })).value, session)).turns[0];
   assert.equal(sent.weigh, true);
   assert.match(sent.text, /## Comment 1 on src\/mathutil\.js line 3[\s\S]*» 3 \|[\s\S]*Ayşe: Put the limit in a named constant\./);
   assert.match(sent.text, /## Comment 2 on the merge request\n\nAli: Add a unit test too\./);
@@ -5345,8 +5348,7 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
     // the left panel: a work of its own, "your turn"; a click leads here
     await w.evaluate(() => (location.hash = '#/home'));
     const work = w.locator('.side .wkind[data-work="fix"] .wk');
-    await work.waitFor({ timeout: 20_000 });
-    assert.match(await work.textContent(), /app!30 Clamp with a limit[^]*your turn/);
+    await work.filter({ hasText: /app!30 Clamp with a limit[^]*your turn/ }).waitFor({ timeout: 20_000 });
     assert.equal(await w.locator('.side .wkind[data-work="session"] .wk', { hasText: '!30' }).count(), 0, 'not a session of the project');
     await snap('mrfix-3-side');
     await work.locator('a').click();

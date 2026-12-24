@@ -131,8 +131,9 @@ jobs:
       - run: node scripts/ci-run.mjs unit
 
   # 3) integration: router, workers, orchestrator, probe, analyzer, UI against mock LLM servers
+  #    (in two halves: real git repositories take their time on Windows)
   integration:
-    name: Integration (${{ matrix.os }}, Node ${{ matrix.node }})
+    name: Integration (${{ matrix.os }}, Node ${{ matrix.node }}, ${{ matrix.part }}/2)
     needs: [static, gate]
     if: needs.gate.outputs.tests == 'true'
     strategy:
@@ -140,6 +141,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [20, 22]
+        part: [1, 2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -148,7 +150,7 @@ jobs:
         with: { node-version: '${{ matrix.node }}', cache: npm }
       - run: npm ci
       - run: npm run build
-      - run: node scripts/ci-run.mjs integration
+      - run: node scripts/ci-run.mjs integration --shard=${{ matrix.part }}/2
 
   # 4) the real CLI end to end (child processes, exit codes, files on disk)
   cli:

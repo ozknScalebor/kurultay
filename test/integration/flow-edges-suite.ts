@@ -34,7 +34,8 @@ export function flowEdgesSuite(part: number): void {
 
     everywhere('the folder switched to the branch the work started from, in a terminal: a merge request still asks for a branch of its own', async (w) => {
       const from = tip(w.home);
-      if (w.own) git(w.root, 'switch', '-q', '-C', w.home, '--no-track');
+      // (the person's folder has it: a newer git wants to be told)
+      if (w.own) git(w.root, 'switch', '-q', '-C', w.home, '--no-track', '--ignore-other-worktrees');
       const c = await w.commit('src/one.js', 'feat: one');
       assert.deepEqual([c.ok, c.ask?.on], [false, w.home], 'asked: nobody\'s own branch');
       git(w.root, 'commit', '-qm', 'feat: one');
