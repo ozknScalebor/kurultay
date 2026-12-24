@@ -5,9 +5,10 @@
  * same one is tried again when the time is up. Kurultay never takes such a work off its model by itself.
  */
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import { settingsPath } from '../../src/config.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, reviewerTurn, say, until, type DesktopAgentKit, type Session } from '../desktop-agent.js';
@@ -57,6 +58,20 @@ describe('desktop service: a model that does not answer', () => {
     does = {};
     asked = [];
     notified.length = 0;
+  });
+
+  it('a changed "Wait for an answer" counts at once, for the works that run too', async () => {
+    const wait = () => (svc as unknown as { agentRouter(): { config: { llm: { answerWaitMs: number } } } }).agentRouter().config.llm.answerWaitMs;
+    assert.equal(wait(), 600_000);
+    const set = (llm: object) => writeFileSync(settingsPath(), JSON.stringify({ ...JSON.parse(before), llm }));
+    const before = existsSync(settingsPath()) ? readFileSync(settingsPath(), 'utf8') : '{}';
+    try {
+      set({ answerWaitMs: 900_000 });
+      assert.equal(wait(), 900_000);
+    } finally {
+      writeFileSync(settingsPath(), before);
+    }
+    assert.equal(wait(), 600_000);
   });
 
   for (const chosen of [undefined, 'm1']) {

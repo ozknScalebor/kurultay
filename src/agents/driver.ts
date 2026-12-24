@@ -15,7 +15,7 @@ import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
 import { windowOf, type KurultayTool } from './gateway.js';
-import { newSideChannel, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
+import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
@@ -82,6 +82,8 @@ export interface RuntimeOptions extends LaunchContext {
   stuckMs?: number;
   /** a step that runs (a command) without an end or any word of the agent this long is taken for hung (default 30 min) */
   commandMs?: number;
+  /** what the agent should have told over ACP by now and did not is taken from its own interface (default LOST_MS; tests set it short) */
+  lostMs?: number;
 }
 
 /** how long a turn may show no sign of work before Kurultay takes it for stuck */
@@ -139,6 +141,13 @@ function stepDiffs(u: AcpUpdate): ToolStep['diffs'] {
   return d.length ? d : undefined;
 }
 
+/** the end of a text that was not told yet, by what its message said so far: all of it, or the rest of one that broke off */
+export function unsaid(said: string, text: string): string {
+  if (said.includes(text)) return '';
+  for (let n = Math.min(said.length, text.length); n > 0; n--) if (said.endsWith(text.slice(0, n))) return text.slice(n);
+  return text;
+}
+
 /** the answers OpenCode takes, as it offers them over ACP */
 const SUB_AGENT_OPTIONS: AcpPermissionRequest['options'] = [
   { optionId: 'once', kind: 'allow_once', name: 'Allow once' },
@@ -171,6 +180,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** per open step: when the agent last told about it, and whether it ever ran (a step allowed but never started is not a long command) */
   private stepClock = new Map<string, { at: number; ran: boolean; title: string; kind: string }>();
   private asking = new Map<string, number>();
+  /** requests that came over ACP, by session and step, until the agent's own interface told of them too */
+  private acpAsks = new Map<string, number>();
+  /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
+  private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -210,7 +223,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     // may start on its own keep their caches in the agent's folder, not in the user's home
     const env: NodeJS.ProcessEnv = { ...withoutProxies(process.env), npm_config_cache: join(this.opts.home, 'npm-cache'), BUN_INSTALL_CACHE_DIR: join(this.opts.home, 'bun-cache'), ...launch.env };
     const c = new AcpClient({ command: launch.command, args: launch.args, cwd: this.opts.cwd, env });
-    c.onPermission = (req) => this.asked(req);
+    c.onPermission = (req) => {
+      const key = `${req.sessionId}:${req.toolCall.toolCallId ?? ''}`;
+      if (side) this.acpAsks.set(key, (this.acpAsks.get(key) ?? 0) + 1);
+      return this.asked(req);
+    };
     c.on('update', (sid, u) => this.onUpdate(sid, u));
     c.on('stderr', (d) => this.emit('stderr', d));
     // until the first of two starts has worked, its end is not this runtime's: it is started again without sub-agents
@@ -238,7 +255,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
           const r = await this.asked({ sessionId: own, toolCall: { ...call, _meta: { qwenInteractionKind: 'user_question', qwenQuestions: questions } }, options: SUB_AGENT_OPTIONS });
           return r.answers ? questions.map((_, i) => r.answers![String(i)] ?? '') : undefined;
         },
-      });
+        acp: {
+          asked: (own, call) => {
+            const n = this.acpAsks.get(`${own}:${call}`) ?? 0;
+            if (n) this.acpAsks.set(`${own}:${call}`, n - 1);
+            return n > 0;
+          },
+          asking: (own) => !!this.asking.get(own),
+          onStatus: (own, idle) => this.onStatus(own, idle),
+          running: () => [...this.turns.keys()].map((id) => [id, this.cwds.get(id) ?? this.opts.cwd]),
+        },
+      }, this.opts.lostMs);
       this.subAgents = sub;
       await sub.start().catch((e: unknown) => { throw new SideChannelError(e instanceof Error ? e.message : String(e)); });
       if (!c.alive) throw new SideChannelError(`${this.spec.title} ended while it started`);
@@ -262,6 +289,32 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private async subAgentAsks(own: string, toolCall: AcpUpdate): Promise<SubAgentReply> {
     const r = await this.asked({ sessionId: own, toolCall, options: SUB_AGENT_OPTIONS });
     return r.outcome === 'selected' && (r.optionId === 'once' || r.optionId === 'always') ? r.optionId : 'reject';
+  }
+
+  /** the agent is done with a message: ACP ends the turn within moments – else its end was lost, and it is ended here */
+  private onStatus(sessionId: string, idle: boolean): void {
+    const turn = this.turns.get(sessionId);
+    if (!turn) return;
+    clearTimeout(turn.timer);
+    if (idle) turn.timer = setTimeout(() => void this.endLost(sessionId, turn), this.opts.lostMs ?? LOST_MS);
+  }
+
+  private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
+    const last = await this.subAgents?.lastTurn(sessionId, this.cwds.get(sessionId)).catch(() => undefined);
+    if (this.turns.get(sessionId) !== turn) return;
+    // what it said and did on its last steps was lost with the end
+    for (const part of last?.parts ?? []) {
+      if (part.type === 'text' && typeof part.text === 'string' && !part.ignored && !part.synthetic) {
+        const rest = unsaid(turn.said.get(String(part.messageID)) ?? '', part.text);
+        if (rest) this.onUpdate(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: rest }, messageId: String(part.messageID) });
+      } else if (typeof part.callID === 'string' && !['completed', 'failed'].includes(this.steps.get(part.callID)?.status ?? '')) {
+        const u = stepUpdate(part, (_s, call) => call);
+        if (u) this.onUpdate(sessionId, u);
+      }
+    }
+    // as OpenCode itself tells it over ACP
+    const stops: Record<string, AcpStopReason> = { MessageAbortedError: 'cancelled', MessageOutputLengthError: 'max_tokens', ContentFilterError: 'refusal' };
+    turn.end(!last?.error ? 'end_turn' : stops[last.error.name] ?? new Error(last.error.message));
   }
 
   private need(): AcpClient {
@@ -307,7 +360,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.lastAt.set(sessionId, Date.now());
       // a stopped turn is a stopped one, whatever the agent says: OpenCode first ends the sub-agent, and the agent may
       // get a last request in before its own turn is stopped (it then said end_turn)
-      const turn = this.need().prompt(sessionId, text).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
+      const ended = new Promise<{ stopReason: AcpStopReason }>((resolve, reject) => {
+        this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
+      });
+      const turn = Promise.race([this.need().prompt(sessionId, text), ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
       if (!stuckMs) return (await turn).stopReason;
       turn.catch(() => undefined);
       // an agent can hang in a turn (its own step failed and it never went on): when it shows no sign of
@@ -358,6 +414,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       throw e;
     } finally {
       clearInterval(timer);
+      clearTimeout(this.turns.get(sessionId)?.timer);
+      this.turns.delete(sessionId);
+      for (const k of this.acpAsks.keys()) if (k.startsWith(`${sessionId}:`)) this.acpAsks.delete(k);
       this.turnsRunning.delete(sessionId);
       this.stopping.delete(sessionId);
       for (const id of this.openSteps.get(sessionId) ?? []) this.stepClock.delete(id);
@@ -404,7 +463,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
-      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'text', text: t }); return; }
+      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
       case 'tool_call':

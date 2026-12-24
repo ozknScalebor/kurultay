@@ -497,6 +497,7 @@ function place(r = route()) {
 
 /** The places beside the sessions (the logo and New session lead back to them). */
 const PLACES = [
+  ['home', '#/new', 'home', 'Home'],
   ['projects', '#/projects', 'folderbig', 'Projects'],
   ['jira', '#/jira', 'issues', 'Jira'],
   ['queue', '#/queue', 'queue', 'Queue'],
@@ -696,8 +697,8 @@ const mrNumber = (url) => (/\/merge_requests\/(\d+)/.exec(url ?? '')?.[1] ? `!${
 
 /**
  * Everything Kurultay works on, in one list: the sessions of every project, the Jira issues and the
- * reviews – In work (running, queued, paused, waiting for an answer; by kind, see WORK_KINDS), Waiting (Jira issues not started) and Done – each with
- * its project and branch, its issue or merge request, and when it last moved.
+ * reviews – In work (running, queued, paused, waiting for an answer; by kind, see WORK_KINDS) and Done – each with
+ * its project and branch, its issue or merge request, and when it last moved. A Jira issue not started is no work yet: it is in Jira's own list only.
  */
 /**
  * The key that sends a message (Settings › Editor › Send with): Enter – the default, Shift+Enter makes a
@@ -725,8 +726,9 @@ function workRows(r) {
   for (const i of S.jira?.issues ?? []) {
     const q = queue.find((y) => !y.review && y.key === i.key);
     const group = jiraGroup(i);
+    if (group === 'waiting') continue;
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'assigned' ? 'assigned' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
   // merge requests: being reviewed now, or in the queue; then the local reviews that run
   const { merge = [], local = [] } = S.reviewing ?? {};
@@ -897,7 +899,6 @@ function homePanel(r) {
   const byAt = (a, b) => (b.at ?? '').localeCompare(a.at ?? '');
   const groups = [
     ['work', 'In work', 'var(--orange)', rows.filter((x) => x.group === 'work').sort((a, b) => (a.mark === 'running' ? 0 : 1) - (b.mark === 'running' ? 0 : 1) || byAt(a, b))],
-    ['waiting', 'Waiting', 'var(--muted)', rows.filter((x) => x.group === 'waiting').sort(byAt)],
     ['done', 'Done', 'var(--green)', rows.filter((x) => x.group === 'done').sort(byAt)],
   ];
   const find = SEARCH.open ? h('input', { class: 'sfind', type: 'search', placeholder: 'Search the work – title, project, branch, issue …', 'aria-label': 'Search the work', value: SEARCH.text }) : null;

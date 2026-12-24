@@ -732,6 +732,26 @@ test('settings: models, save, quick test, full probe', async () => {
   await designCheck('the models settings');
 });
 
+test('settings: how long a work waits for an answer is a setting of its own, beside the two for small requests', async () => {
+  await go('#/settings/models');
+  const field = (l) => w.getByLabel(l, { exact: true });
+  const wait = field('Wait for an answer (min)');
+  await wait.waitFor();
+  assert.deepEqual([await wait.inputValue(), await field('First token (small requests) (s)').inputValue(), await field('Silence (small requests) (s)').inputValue()], ['10', '180', '90']);
+  await wait.scrollIntoViewIfNeeded();
+  await shot('02-wait-for-an-answer');
+  for (const [minutes, ms] of [['15', 900_000], ['10', 600_000]]) {
+    await wait.fill(minutes);
+    await w.getByRole('button', { name: 'Save', exact: true }).click();
+    let saved;
+    for (let i = 0; i < 100 && saved !== ms; i++) {
+      saved = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).llm.answerWaitMs;
+      if (saved !== ms) await w.waitForTimeout(100);
+    }
+    assert.equal(saved, ms, `${minutes} min saved`);
+  }
+});
+
 test('settings: a model added or removed counts at once – the table, the sidebar, its quick test – without Save', async () => {
   const models = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models;
   const side = w.locator('.side .status .model');
@@ -3739,7 +3759,26 @@ test('review, Local: a project open here – what is not committed, its findings
 test('the work list: what is in work stands under its kind – Jira issues, merge request reviews, local reviews, project sessions; each leaves it when it ends', async () => {
   const side = w.locator('.side');
   const work = side.locator('.wgroup[data-group="work"]');
-  await go('#/new');
+  // Home, the first of the places, opens the work list from anywhere and is marked while it is open
+  await go('#/jira');
+  const home = side.locator('.places > *').first();
+  assert.equal(await home.getAttribute('aria-label'), 'Home');
+  assert.equal(await home.getAttribute('aria-current'), null);
+  // an issue not started is in Jira's list, under Waiting …
+  const waiting = await side.locator('a.item', { hasText: 'waiting' }).locator('.key').allTextContents();
+  assert.ok(waiting.length > 0, 'an issue waits in Jira');
+  await side.locator('[data-fold="jira:waiting"]').waitFor();
+  await home.click();
+  await side.locator('.wgroup').first().waitFor();
+  assert.equal(await side.getAttribute('data-place'), 'home');
+  assert.equal(await home.getAttribute('aria-current'), 'page');
+  // … and not in the work list: only In work and Done
+  const groups = await side.locator('.wgroup').evaluateAll((els) => els.map((g) => g.dataset.group));
+  assert.ok(groups.length > 0 && groups.every((g) => ['work', 'done'].includes(g)), JSON.stringify(groups));
+  const listed = await side.locator('.wk .wt').allTextContents();
+  for (const key of waiting) assert.ok(!listed.some((t) => t.startsWith(`${key} `)), `${key} is not in the work list`);
+  // every icon of the row is inside the sidebar
+  assert.ok(await side.locator('.places').evaluate((e) => e.scrollWidth <= e.clientWidth && e.lastElementChild.getBoundingClientRect().right <= e.getBoundingClientRect().right - 8), 'the places fit');
   // what is in work now, kind by kind: the line of each kind and its rows
   const kinds = () => work.evaluateAll((els) => els.flatMap((g) => [...g.querySelectorAll('.wkind')].map((k) => [k.querySelector('.wkhead').textContent, ...[...k.querySelectorAll('.wk')].map((x) => `${x.querySelector('.wt').textContent} | ${x.querySelector('.wr').textContent}`)])));
   // (an issue paused by an earlier test is in work too; the session the test before handed a finding to ends first)

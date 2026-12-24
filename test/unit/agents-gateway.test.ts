@@ -116,6 +116,21 @@ describe('LLM gateway', () => {
     assert.equal(router.slotsFor('a').inUse, 0, 'its slot is free again');
   });
 
+  it('how long the work waits is the setting "Wait for an answer"; the first-token time is for small requests', async () => {
+    const roleScores = { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 };
+    const waits = async (answerWaitMs: number, firstTokenTimeoutMs: number, model: string): Promise<number> => {
+      const { g, router } = await setup({ a: [good('slow', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'slow@a': { roleScores } });
+      Object.assign(router.config.llm, { answerWaitMs, firstTokenTimeoutMs, prefillMsPerToken: 0 });
+      const t0 = Date.now();
+      const r = await chat(g, g.issueKey({ purpose: 'jira' }), { model, messages: msg(), stream: true });
+      assert.equal(r.model, 'ok@b');
+      return Date.now() - t0;
+    };
+    const [work, small] = await Promise.all([waits(1500, 200, 'auto'), waits(15_000, 200, 'fast')]);
+    assert.ok(work >= 1450 && work < 6000, `the work waited ${work} ms`);
+    assert.ok(small >= 150 && small < 1400, `the small request waited ${small} ms`);
+  });
+
   it('the agent gives up waiting for the first byte before the gateway does: the model is counted as timed out, the agent\'s retry goes to the next one', async () => {
     const { g, router } = await setup({ a: [good('slow', { handler: () => ({ hangMs: 20_000 }) })], b: [good('ok')] }, { 'slow@a': { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } } }, { firstByteMs: 60_000, gaveUpMs: 300 });
     const k = g.issueKey({ purpose: 'session' });

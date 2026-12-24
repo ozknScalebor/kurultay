@@ -219,6 +219,7 @@ describe('router: models that stop answering', () => {
 
   it('validates the llm section', () => {
     assert.throws(() => validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }], llm: { idleTimeoutMs: -1 } })), ConfigError);
+    assert.throws(() => validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }], llm: { answerWaitMs: 1000 } })), ConfigError, 'at least a minute');
     assert.throws(() => validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }], llm: { timeoutMs: 10 } })), /at least 1000/);
     assert.throws(() => validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }], llm: { timeoutRetries: 'x' } })), /llm\.timeoutRetries/);
     validateConfig(parseConfig({ endpoints: [{ name: 'e', baseUrl: 'http://x/v1' }] }));

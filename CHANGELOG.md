@@ -4,6 +4,9 @@
 
 - **A Jira issue done *In project* shows its own branch**: with your folder on another branch for other work, the issue's right panel showed that branch, its changes and its commits. It shows the issue's branch and commits now, says which branch your folder is on, and *Switch the folder to it* goes back.
 - **Writing to a Jira issue done *In project* goes on with that issue**: before the issue had a branch of its own, the agent worked on whatever branch your folder was on – among your other work. The folder is switched back to the issue's branch first (git refuses when a change of yours would be lost, and the conversation says so), and the agent is told that other changes in the folder may not be the issue's. *Create merge request* says when the folder is on another branch.
+- **Settings › Models: the 10 minutes a model may be silent are a setting of their own**, *Wait for an answer* – in sessions, reviews and Jira works. *First token* and *Silence* (180 s and 90 s) looked as if they decided it; they are for small requests such as a title, and now say so.
+- **A turn no longer hangs because a word of the agent got lost**: one of the bundled agents takes its own permission requests and the end of its turns from a connection to itself. When that connection opened late or broke, what happened meanwhile was never told: the step waited for an answer nobody was asked for, or a finished answer went on "working" until it was stopped after 10 minutes. Kurultay now notices within seconds, asks for the step or ends the turn itself, and shows what was said last.
+- **A Home icon in the sidebar**, before Projects: it opens the list of all work, which only the Kurultay logo did. That list now has two groups, *In work* and *Done*; the Jira issues not started yet are in *Jira*, under *Waiting*, as before.
 
 ## v0.5.36
 

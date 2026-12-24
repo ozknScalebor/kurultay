@@ -102,9 +102,10 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 
 | Field | Default | Meaning |
 |---|---|---|
-| `firstTokenTimeoutMs` | `180000` | No first token (text, reasoning or tool call) within this time → the model counts as not answering (0 = off). A bundled agent's request waits at least 10 min |
+| `answerWaitMs` | `600000` | Sessions, reviews, Jira works: a model silent this long, before its answer or in the middle of it → you are asked how to go on, an Auto Jira issue goes on with another model (at least 60000; never shorter than the two times below) |
+| `firstTokenTimeoutMs` | `180000` | Small requests beside the work (a title): no first token (text, reasoning or tool call) within this time → the model counts as not answering (0 = off) |
 | `prefillMsPerToken` | `2` | Extra first-token time per prompt token (long prompts need prefill time) |
-| `idleTimeoutMs` | `90000` | The stream is cut after this much silence (0 = off). A bundled agent's request waits at least 10 min |
+| `idleTimeoutMs` | `90000` | Small requests: the stream is cut after this much silence (0 = off) |
 | `timeoutMs` | `600000` | Upper limit for one request |
 | `timeoutRetries` | `0` | Further tries on the same model after a timeout before failing over |
 | `timeoutCooldownMs` | `120000` | Quarantine of a model that timed out (doubles on repeats, at most ×8; 0 = off) |

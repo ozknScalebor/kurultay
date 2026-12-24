@@ -301,6 +301,10 @@ describe('settings: every setting in settings.json and on the screen', () => {
     const def = (p: string) => SETTINGS_CATALOG.find((d) => d.path === p)!;
     assert.equal(toScreen(def('llm.firstTokenTimeoutMs'), 180_000), 180);
     assert.deepEqual(fromScreen(def('llm.firstTokenTimeoutMs'), 90), { value: 90_000 });
+    assert.equal(toScreen(def('llm.answerWaitMs'), 600_000), 10, 'the wait of the work, in minutes');
+    assert.deepEqual(fromScreen(def('llm.answerWaitMs'), 15), { value: 900_000 });
+    assert.ok('error' in fromScreen(def('llm.answerWaitMs'), 0), 'at least a minute');
+    assert.ok(!def('llm.answerWaitMs').advanced, 'on the screen');
     assert.deepEqual(fromScreen(def('jira.intervalMinutes'), '7'), { value: 7 });
     assert.match((fromScreen(def('jira.intervalMinutes'), 0) as { error: string }).error, /at least 1/);
     assert.match((fromScreen(def('jira.intervalMinutes'), '') as { error: string }).error, /a number is needed/);
