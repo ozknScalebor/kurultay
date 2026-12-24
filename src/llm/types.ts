@@ -38,6 +38,8 @@ export interface ChatRequest {
   /** stream tokens (default true) */
   stream?: boolean;
   onToken?: (chunk: string) => void;
+  /** the model produced something: text, thinking or a tool call (each piece of a stream; once for a whole answer) */
+  onActivity?: () => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   /** abort when no token arrived within this time (streaming only; 0/undefined = off) */

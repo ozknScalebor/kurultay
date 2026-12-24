@@ -460,10 +460,10 @@ async function hoverClick(row, button) {
 }
 
 before(async () => {
-  // the first question of a model test (PONG) can be held back: a test of the models that lasts until the test of this file lets it go on
+  // the first question of a model test can be held back: a test of the models that lasts until the test of this file lets it go on
   // … and a merge request review follows a script (reviewScript), step by step
   mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
-    if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+    if (testHeld && /Count from 1 to 60/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
     if (r.messages[0]?.content === 'You are the test agent.') {
       // a review: the bundled agent reads, gives its findings with Kurultay's tool and ends with the closing word
       const at = r.messages.map((m) => m.role).lastIndexOf('user');

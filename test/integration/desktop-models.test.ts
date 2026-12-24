@@ -97,7 +97,7 @@ describe('desktop service: models that stop answering', () => {
     const steps: string[] = [];
     svc.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && steps.push(c.id));
     const running = svc.call('test.models', { kind: 'quick' }) as Promise<{ rows: Row[]; error?: string }>;
-    await until(() => steps.some((s) => /^mute: connect/.test(s)), 10_000, 'the test of mute');
+    await until(() => steps.some((s) => /^mute: answer and speed/.test(s)), 10_000, 'the test of mute');
     await new Promise((r) => setTimeout(r, 100));
     await svc.call('test.stop');
     const r = await running;
