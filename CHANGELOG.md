@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.38
 
 - **The todo list of an OpenCode session is shown** in the Session tab. OpenCode writes its list with a step of its own, not as the plan Kurultay read: the card said "The agent writes its list here." while the agent kept a list.
 - **The Session tab counts the turn at work**: its model requests and tokens as they come. It said "no requests yet" while the agent had made several, and later turns were one turn behind – in a Jira issue's conversation it counted nothing at all.
