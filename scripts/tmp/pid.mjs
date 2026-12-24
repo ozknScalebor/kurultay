@@ -1,33 +1,37 @@
-// does `taskkill /T` end a process whose parent is long gone, when another process has the parent's old id?
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { writeFileSync, readFileSync, existsSync } from 'node:fs';
-const alive = (p) => { try { process.kill(p, 0); return true; } catch { return false; } };
-const parents = new Map(); // old parent id -> its orphan
-for (let i = 0; i < 40; i++) {
-  const f = `orphan-${i}.txt`;
-  spawnSync(process.execPath, ['-e', `const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e3)'],{detached:true,stdio:'ignore'});c.unref();require('fs').writeFileSync('${f}',process.pid+' '+c.pid)`]);
-  const [a, b] = readFileSync(f, 'utf8').split(' ').map(Number);
-  parents.set(a, b);
-}
-console.log('orphans', [...parents].filter(([, b]) => alive(b)).length);
-const ps = JSON.parse(execFileSync('powershell', ['-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress'], { encoding: 'utf8', maxBuffer: 1e8 }));
-const ids = new Set(ps.map((p) => p.ProcessId));
-console.log('processes', ps.length, 'highest id', Math.max(...ids), 'with a parent that is gone:', ps.filter((p) => !ids.has(p.ParentProcessId)).map((p) => `${p.Name}(${p.ProcessId}<${p.ParentProcessId})`).join(' '));
-let hits = 0, tried = 0; const end = Date.now() + 8 * 60_000;
-while (hits < 3 && Date.now() < end) {
-  const batch = Array.from({ length: 20 }, () => spawn('cmd.exe', ['/c', 'pause'], { stdio: ['pipe', 'ignore', 'ignore'] }));
-  tried += 20;
-  for (const c of batch) {
-    const orphan = parents.get(c.pid);
-    if (orphan && alive(orphan)) {
-      const r = spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F'], { encoding: 'utf8' });
-      await new Promise((x) => setTimeout(x, 500));
-      console.log(`id ${c.pid} used again; taskkill said: ${(r.stdout + r.stderr).trim().replace(/\s+/g, ' ')}; the unrelated orphan ${orphan} is ${alive(orphan) ? 'alive' : 'KILLED'}`);
-      parents.delete(c.pid); hits++;
-    }
+// commands run as Qwen Code runs them (with and without its pseudo terminal), beside programs that have nothing to do
+// with them: does one of those end though nobody ended it?
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+const usePty = process.argv[2] === 'pty';
+const dir = resolve('vendor/agents/qwen/node_modules/@qwen-code/qwen-code/chunks');
+const file = readdirSync(dir).find((f) => /ShellExecutionService\};?\s/.test(readFileSync(join(dir, f), 'utf8').match(/export\{[^}]*ShellExecutionService[^}]*\};?\s/)?.[0] ?? '') && /static async execute\(/.test(readFileSync(join(dir, f), 'utf8')));
+const { ShellExecutionService: S } = await import(pathToFileURL(join(dir, file)));
+const lost = [];
+const mine = new Set();
+let made = 0, ran = 0, method = '';
+const until = Date.now() + 150_000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const others = async () => {
+  while (Date.now() < until) {
+    const c = spawn('cmd.exe', ['/c', 'pause'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    made++;
+    c.on('exit', (code, sig) => { if (!mine.has(c)) lost.push(`${c.pid} exit ${code} ${sig ?? ''}`); });
+    setTimeout(() => { mine.add(c); c.kill(); }, 2500);
+    await sleep(25);
   }
-  for (const c of batch) c.kill();
-  await new Promise((x) => setTimeout(x, 30));
-}
-console.log({ hits, tried });
-for (const b of parents.values()) try { process.kill(b); } catch { /* gone */ }
+};
+const commands = async () => {
+  while (Date.now() < until) {
+    const h = await S.execute('echo x', process.cwd(), () => {}, new AbortController().signal, usePty, { terminalWidth: 80, terminalHeight: 24 });
+    const r = await h.result;
+    method = r.executionMethod;
+    if (r.exitCode !== 0) console.log('command', r.exitCode, r.error?.message);
+    ran++;
+  }
+};
+await Promise.all([others(), others(), commands(), commands(), commands()]);
+await sleep(3500);
+console.log(JSON.stringify({ usePty, method, commands: ran, others: made, endedByAnother: lost.length, lost: lost.slice(0, 10) }));
+process.exit(0);

@@ -7,8 +7,15 @@ permissions:
   contents: read
 jobs:
   pid:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [pty, child]
+        n: [1, 2, 3]
+    name: ${{ matrix.mode }} ${{ matrix.n }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - run: node scripts/tmp/pid.mjs
+      - run: node scripts/fetch-agents.mjs qwen
+      - run: node scripts/tmp/pid.mjs ${{ matrix.mode }}
