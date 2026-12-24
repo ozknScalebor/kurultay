@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it as test } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { MrWork } from '../../src/desktop/mr-fix.js';
@@ -580,16 +581,49 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
     });
 
     it('the work\'s folder was deleted by hand: Fix with AI begins again, one work only', async () => {
+      const app = svc;
+      // (its agent ends when it has nothing to do – on Windows the folder cannot be deleted before)
+      svc = kit.service({ reviewListTtlMs: 0, agentIdleMs: 20 });
+      try {
+        await mine();
+        const r = await fix();
+        const dir = (await at()).project;
+        await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+        assert.deepEqual([(await detail()).fix, await nowWorks()], [{ waiting: [d1, d2] }, []], 'its comments wait again');
+        host.say(iid, 'ayse', 'One more');
+        const again = await fix();
+        assert.notEqual(again.session, r.session);
+        assert.deepEqual([(await nowWorks()).map((f) => f.session), text(join(dir, 'src/math.js'))], [[again.session], TWICE]);
+        assert.deepEqual((await work())!.rows.map((x) => x.n), [1, 2, 3], 'every comment again');
+      } finally {
+        await svc.dispose();
+        svc = app;
+      }
+    });
+
+    it('an ended work left something of its folder (a program had it open): the next one is not stopped by it, and is not made of it', async () => {
       await mine();
-      const r = await fix();
-      const dir = (await at()).project;
-      rmSync(dir, { recursive: true, force: true });
-      assert.deepEqual([(await detail()).fix, await nowWorks()], [{ waiting: [d1, d2] }, []], 'its comments wait again');
-      host.say(iid, 'ayse', 'One more');
-      const again = await fix();
-      assert.notEqual(again.session, r.session);
-      assert.deepEqual([(await nowWorks()).map((f) => f.session), text(join(dir, 'src/math.js'))], [[again.session], TWICE]);
-      assert.deepEqual((await work())!.rows.map((x) => x.n), [1, 2, 3], 'every comment again');
+      await fixed();
+      const { project: dir } = await at();
+      assert.equal((await send()).closed, true);
+      const next = async (left: Record<string, string>) => {
+        for (const [f, content] of Object.entries(left)) {
+          mkdirSync(dirname(join(dir, f)), { recursive: true });
+          writeFileSync(join(dir, f), content);
+        }
+        host.sync(iid);
+        host.say(iid, 'ayse', 'One more');
+        await fix();
+        const w = (await at()).project;
+        assert.deepEqual([text(join(w, 'src/math.js')), git(w, 'status', '--porcelain')], [FIXED, ''], 'the branch, whole');
+        await call('reviews.fixStop', { id: id(), force: true });
+        return w;
+      };
+      assert.equal(await next({ 'src/math.js': 'half', 'build/held.bin': 'x' }), dir, 'the same place, emptied');
+      // one git does not know any more: whose files these are is not known – they stay
+      const other = await next({ '.git': 'gitdir: /nowhere\n', 'build/held.bin': 'x' });
+      assert.notEqual(other, dir);
+      assert.deepEqual([existsSync(other), text(join(dir, 'build/held.bin'))], [false, 'x']);
     });
 
     it('Fix with AI pressed twice at once: one work', async () => {

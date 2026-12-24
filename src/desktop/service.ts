@@ -52,7 +52,7 @@ import { reviewFlow, type Talk } from './review-flow.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { mainRemote, onServer, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
-import { afterCommit, commitMessageOf, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasBranch, hasRemoteBranch, inTheWay, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
+import { afterCommit, commitMessageOf, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -2207,22 +2207,22 @@ export class DesktopService extends EventEmitter {
    * work: the issue's own once it is made, else the one the work was last done on, else the one it started on. None for
    * a work tree (nobody else's work is in it), and while its agent works (a branch may be made just now).
    */
-  private async issueBranch(key: string, root: string): Promise<string | undefined> {
+  private async issueBranch(key: string, root: string, refs = new Refs(root)): Promise<string | undefined> {
     const file = this.issueState();
     const src = file.choices?.[key]?.source;
     if (src?.kind !== 'local' || !src.inPlace || resolve(src.dir) !== resolve(root)) return undefined;
     const manual = this.manualRuns.get(key);
     if (this.jira?.key === key || (manual && (!manual.manual || this.running.has(manual.manual.session)))) return undefined;
-    return this.branchOfWork(key, root);
+    return this.branchOfWork(key, root, refs);
   }
 
-  private async branchOfWork(key: string, root: string): Promise<string | undefined> {
+  private async branchOfWork(key: string, root: string, refs = new Refs(root)): Promise<string | undefined> {
     const file = this.issueState();
     const st = file.issues[key] as (IssueStateFile['issues'][string] & { localTarget?: string }) | undefined;
     // (the name is planned before the branch is made – with a merge request it was there, also when it is deleted now)
-    if (st?.branch && (st.mr || (await hasBranch(root, st.branch)))) return st.branch;
+    if (st?.branch && (st.mr || (await refs.has(`refs/heads/${st.branch}`)))) return st.branch;
     const on = file.choices?.[key]?.on;
-    return on && (await hasBranch(root, on)) ? on : st?.localTarget;
+    return on && (await refs.has(`refs/heads/${on}`)) ? on : st?.localTarget;
   }
 
   /** In project: the branch the folder is on now is the one the issue is worked on (an agent or the person made it for it) */
@@ -2255,7 +2255,7 @@ export class DesktopService extends EventEmitter {
   }
 
   /** a change of the repository: not while a session works in the folder (its agent writes there) */
-  private async gitDo<T>(project: string, fn: (root: string) => Promise<T>, who: WorkOwner = {}) {
+  private async gitRun<T>(project: string, fn: (root: string) => Promise<T>, who: WorkOwner = {}): Promise<T> {
     const root = this.gitRoot(project);
     if ([...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === root)) throw new Error('a session works in this folder now – wait until it is done');
     const r = await fn(root);
@@ -2263,6 +2263,12 @@ export class DesktopService extends EventEmitter {
     const issue = who.issue ?? this.sessions.get(who.session ?? '')?.jira?.key;
     if (issue) this.keepWorkBranch(issue, root);
     this.changed('projects');
+    return r;
+  }
+
+  /** a change of the repository, and how the work stands after it */
+  private async gitDo<T>(project: string, fn: (root: string) => Promise<T>, who: WorkOwner = {}) {
+    const r = await this.gitRun(project, fn, who);
     return { ok: true, ...(r && typeof r === 'object' ? r : {}), status: await this.gitView(project, who) };
   }
 
@@ -2282,19 +2288,21 @@ export class DesktopService extends EventEmitter {
     const root = this.gitRoot(project);
     const s = this.sessions.get(who.session ?? '');
     const key = who.issue ?? s?.jira?.key;
-    const other = key ? await this.issueBranch(key, root) : undefined;
-    const st = other ? await gitStatusOf(root, other) : await gitStatus(root);
+    const refs = s?.mr && !key ? new Refs(root) : this.refsAround(root, key);
+    const read = gitStatus(root);
+    const other = key ? await this.issueBranch(key, root, refs) : undefined;
+    const st = other ? await gitStatusOf(root, other, read) : await read;
     if (!st.repo || st.away) return { st };
     const { kind } = this.gitServer();
     const word = requestName(kind);
     const on = st.branch;
     const remote = mainRemote(st.remotes);
-    const from = remoteOf(root);
+    const from = st.url;
     const noServer = this.foreign(from, !!key);
     const make = async (w: Omit<Work, 'root' | 'st' | 'remote' | 'flow' | 'commits' | 'unsent' | 'pushed'>, more: Partial<WorkFacts> = {}): Promise<{ st: GitStatus; work: Work }> => {
       // (on the person's own branch, nothing said yet: where the merge request goes comes of the answer, too)
       const either = !w.branch && !w.stay ? w.homeInto : undefined;
-      const c = w.fix ? await this.mrFixes.counts(root, w.fix) : await workCounts(root, st, { branch: w.branch, into: either ?? w.stay ?? w.into, stay: !!w.stay, start: w.start, home: w.home });
+      const c = w.fix ? await this.mrFixes.counts(root, w.fix) : await workCounts(root, st, { branch: w.branch, into: either ?? w.stay ?? w.into, stay: !!w.stay, start: w.start, home: w.home }, refs);
       const facts: WorkFacts = {
         word, remote: st.remotes.length > 0, pushed: c.pushed, commits: c.commits, unsent: c.unsent,
         ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.into && !either ? { into: w.into } : {}), ...(w.mr ? { mr: w.mr } : {}),
@@ -2319,28 +2327,28 @@ export class DesktopService extends EventEmitter {
       // begun on a branch that others do not share: a merge request goes from it, not only into it – In project, where the
       // person has it, staying on it makes it the work's branch
       // (a clone starts from a branch of the server)
-      const usual = src?.kind === 'local' && home && st.remotes.length && !sharedBranch(home) ? await this.usualTarget(root, remote) : undefined;
+      const usual = src?.kind === 'local' && home && st.remotes.length && !sharedBranch(home) ? await this.usualTarget(refs, remote) : undefined;
       const beyond = usual !== home ? usual : undefined;
       const homeInto = tree ? undefined : beyond;
       const stays = !!home && choice?.stay === home;
       const stayed = !!homeInto && (stays || (open && is?.branch === home));
       // on a branch of its own; a work tree that let go of it (its merge request was opened) still has it
-      const branch = on && (on !== home || stayed) ? on : !on && tree && is?.branch && (open || (await hasBranch(root, is.branch))) ? is.branch : undefined;
+      const branch = on && (on !== home || stayed) ? on : !on && tree && is?.branch && (open || (await refs.has(`refs/heads/${is.branch}`))) ? is.branch : undefined;
       const stay = !branch && stays ? home : undefined;
       const live = this.manualRuns.get(key);
       const begun = choice?.mode === 'manual' && (!!live?.manual || (!live && !!is && ['working', 'waiting', 'failed'].includes(is.status)));
-      const start = live?.manual?.start ?? is?.workStart;
+      const start = this.workStart(key);
       // (also one somebody opened on the server, from the Review list: Finish writes its link on the issue)
       const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr! } : branch && !noServer ? this.openRequestOf(root, from, branch) : undefined;
       // (a branch that is not on the server takes no merge request)
-      const into = stay ?? choice?.into ?? (beyond && (branch === home || !(await hasRemoteBranch(root, home!, remote))) ? beyond : home);
+      const into = stay ?? choice?.into ?? (beyond && (branch === home || !(await refs.has(`refs/remotes/${remote}/${home}`))) ? beyond : home);
       return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, home, into, ...(homeInto ? { homeInto } : {}), ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
         ...(!on && !tree ? { nowhere: true } : {}),
         ...(choice?.mode !== 'manual' ? { auto: true } : {}),
         ...(begun ? { finish: true } : {}),
       });
     }
-    const usual = await this.usualTarget(root, st.remotes.find((r) => st.upstream?.startsWith(`${r}/`)) ?? remote);
+    const usual = await this.usualTarget(refs, st.remotes.find((r) => st.upstream?.startsWith(`${r}/`)) ?? remote);
     // a branch others share is nobody's own: asked at the first commit (not in a repository with no commit yet)
     // (nor in one with no remote: it is nowhere shared)
     const shared = !!on && !st.empty && st.remotes.length > 0 && sharedBranch(on, usual);
@@ -2350,9 +2358,30 @@ export class DesktopService extends EventEmitter {
     return make({ ...(s ? { session: s } : {}), tree: false, branch, home: shared ? on : note.into, ...(shared && s?.stay === on ? { stay: on } : {}), into: shared ? on : note.into ?? (usual === on ? undefined : usual), ...(mr ? { mr } : {}) }, !on && !st.empty ? { nowhere: true } : {});
   }
 
+  /**
+   * The refs a look at a work may ask for, read at once while its status is – not one after another: each is a process,
+   * slow to start on Windows. (A remote is called origin nearly always; of another one they are asked for when it is known.)
+   */
+  private refsAround(root: string, key?: string): Refs {
+    const refs = new Refs(root);
+    const on = branchOf(root);
+    const is = key ? this.issueRecord(key) : undefined;
+    const choice = key ? readChoice(key) : undefined;
+    const names = key ? [is?.branch, is?.target, is?.localTarget, choice?.on, choice?.into, choice?.source.kind === 'git' ? choice.source.target : undefined] : [on ? branchNote(root, on).into : undefined];
+    refs.read(refsOf('origin', [on, this.gitServer().cfg.targetBranch?.trim(), ...names]));
+    const start = key ? this.workStart(key) : undefined;
+    if (start) void refs.knows(start);
+    return refs;
+  }
+
+  /** the commit an issue's work started from */
+  private workStart(key: string): string | undefined {
+    return this.manualRuns.get(key)?.manual?.start ?? this.issueRecord(key)?.workStart;
+  }
+
   /** the branch a new work goes into: the one of Settings › Git, else the server's default one */
-  private async usualTarget(root: string, remote: string): Promise<string | undefined> {
-    return this.gitServer().cfg.targetBranch?.trim() || (await defaultInto(root, remote));
+  private async usualTarget(refs: Refs, remote: string): Promise<string | undefined> {
+    return this.gitServer().cfg.targetBranch?.trim() || (await defaultInto(refs, remote));
   }
 
   /** the git server of the settings (none can be read: GitLab with nothing set) */
@@ -2467,7 +2496,7 @@ export class DesktopService extends EventEmitter {
       if (w.tree && !w.st.remotes.length) throw new Error(`${NO_REMOTE} – give the work a branch of its own`);
       if (own) {
         if (w.pushed) throw new Error(`${own} is on the server already – the work stays on it`);
-        await this.gitDo(root, (r) => gitStayOn(r, own, w.home!, w.tree), who);
+        await this.gitRun(root, (r) => gitStayOn(r, own, w.home!, w.tree), who);
         if (!key) noteBranch(root, own, {});
       }
       keep(true, w.homeInto && pick.into && pick.into !== w.home ? pick.into : w.homeInto);
@@ -2477,9 +2506,9 @@ export class DesktopService extends EventEmitter {
     // (asked again with the same answer – the server wanted a password: made already)
     if (name !== undefined && name !== w.branch) {
       if (own && w.pushed) throw new Error(`${own} is on the server already – its name stays`);
-      await this.freeBranch(root, name, own);
+      await this.freeBranch(root, name, w.remote, own);
       const into = pick.into ?? w.into;
-      await this.gitDo(root, async (r) => void (own ? await gitRenameBranch(r, own, name) : await gitCreateBranch(r, name)), who);
+      await this.gitRun(root, async (r) => void (own ? await gitRenameBranch(r, own, name) : await gitCreateBranch(r, name)), who);
       if (!key) {
         if (own) noteBranch(root, own, {});
         noteBranch(root, name, into ? { into } : {});
@@ -2532,14 +2561,13 @@ export class DesktopService extends EventEmitter {
     }
     if (pick) w = await this.settle(w, pick, who);
     const issue = w.key ?? (w.fix ? this.issueOfMr(w.fix.webUrl) : undefined);
-    return this.gitDo(project, async (root) => {
+    const { sha } = await this.gitRun(project, async (root) => {
       // (its merge request was opened and the work tree let go of the branch: it takes it again)
       if (w.tree && !w.fix && w.branch && w.st.branch !== w.branch) await takeBranch(root, w.branch);
-      const { sha } = await gitCommit(root, issue ? withIssue(message, issue) : message);
-      const after = await afterCommit(root, sha);
-      const to = w.stay ? `straight to ${w.stay}` : `to ${w.branch}`;
-      return { sha, ...after, ...(branchOf(root) === sha || !(await gitBranches(root)).current ? { text: `Committed ${sha} – Push sends it ${to}.` } : {}) };
+      return gitCommit(root, issue ? withIssue(message, issue) : message);
     }, who);
+    const status = await this.gitView(project, who);
+    return { ok: true, sha, ...afterCommit(status, sha, w.stay ? `straight to ${w.stay}` : `to ${w.branch}`), status };
   }
 
   /** Push: the commits of the work go to its branch; an open merge request is updated by it. Nothing is asked once the branch is known. */
@@ -2575,7 +2603,7 @@ export class DesktopService extends EventEmitter {
     if (rows.length && !o.answers) return { ok: false, answers: { branch: mr.branch, label: `!${mr.iid}`, commits: w.unsent, files, canSayDone: w.unsent > 0 || !!mr.sent, rows } satisfies AnswersQuestion, status: { ...w.st, flow: w.flow } };
     const given = this.mrFixes.given(id, o.answers ?? [], w.unsent > 0);
     let to = { at: '', branch: mr.branch, changed: [] as string[] };
-    await this.gitDo(w.root, async () => void (to = await this.mrFixes.ready(id, w.unsent > 0)), who);
+    await this.gitRun(w.root, async () => void (to = await this.mrFixes.ready(id, w.unsent > 0)), who);
     if (w.unsent) {
       const r = (await this.gitNet('push', w.root, o.typed, { onto: to.branch, at: to.at, who })) as NetAnswer;
       if (!r.ok) return r;
@@ -2679,7 +2707,7 @@ export class DesktopService extends EventEmitter {
     if (w.stay && o.pick?.name === undefined) throw new Error(`the commits go straight to ${w.stay} – a ${word} needs a branch of its own: Change gives it one`);
     if (!w.commits) throw new Error(NOTHING_COMMITTED);
     if (w.key && readChoice(w.key)?.mode !== 'manual') throw new Error(`Auto opens the ${word} of ${w.key} when its work is done`);
-    const foreign = this.foreign(remoteOf(w.root), !!w.key);
+    const foreign = this.foreign(w.st.url, !!w.key);
     if (foreign) throw new Error(foreign);
     if (DesktopService.asks(w, o.pick)) return this.askBranch(w, 'create');
     if (o.pick?.stay && !w.homeInto) throw new Error(`a ${word} needs a branch of its own`);
@@ -2724,7 +2752,7 @@ export class DesktopService extends EventEmitter {
     const cfg = { ...set, ...(serverOf(kind, set) ? { url: serverOf(kind, set) } : {}) };
     const word = requestName(kind);
     if (!w.into) throw new Error(`which branch does the ${word} go into? Change, under the branch, says it`);
-    const url = remoteOf(w.root)!;
+    const url = w.st.url!;
     const mr = await openRequest(kind, new GitRepo(w.root, cfg), url, cfg, { branch: w.branch!, target: w.into, ...(await this.requestWords(w)), pushed: true, ...(said ? { url: said } : {}) }, this.opts.fetch);
     const n = mr?.iid ?? Number(mrLabel(mr?.url ?? '').slice(1));
     if (!mr?.url || !n) return { text: `Pushed ${w.branch} – open its ${word} on the server.`, ...(mr?.url ? { open: mr.url } : {}) };
@@ -4107,15 +4135,14 @@ export class DesktopService extends EventEmitter {
   }
 
   /** a name for a new branch: one git takes, and neither here nor on the server yet */
-  private async freeBranch(root: string, name: string, renamed?: string): Promise<void> {
+  private async freeBranch(root: string, name: string, remote: string, renamed?: string): Promise<void> {
     const why = branchProblem(name);
     if (why) throw new Error(`git does not take the branch name "${name}": ${why}`);
     const here = inTheWay(name, (await gitBranches(root)).branches.filter((b) => b !== renamed));
     if (here) throw new Error(here === name ? `a branch ${name} is there already – give another name` : `a branch ${here} is there: git cannot have ${name} beside it – give another name`);
     // (the whole names: "work" alone would find "feature/work" too; a server that cannot be reached does not hold the commit up)
     const names = [...name.split('/').map((_, i, all) => all.slice(0, i + 1).join('/')), `${name}/*`].map((b) => `refs/heads/${b}`);
-    const repo = new GitRepo(root, activeGit(this.userConfig()).cfg);
-    const there = await repo.git(['ls-remote', '--heads', await repo.remote(), ...names], { allowFail: true, timeoutMs: 10_000 });
+    const there = await new GitRepo(root, activeGit(this.userConfig()).cfg).git(['ls-remote', '--heads', remote, ...names], { allowFail: true, timeoutMs: 10_000 });
     const taken = there.code ? undefined : inTheWay(name, there.stdout.split('\n').map((l) => l.split('\t')[1]?.trim().slice('refs/heads/'.length) ?? '').filter(Boolean));
     if (taken) throw new Error(taken === name ? `the server has a branch ${name} already – give another name` : `the server has a branch ${taken}: git cannot have ${name} beside it – give another name`);
   }

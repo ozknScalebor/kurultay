@@ -108,12 +108,13 @@ export async function stop(w: Work): Promise<void> {
   await svc.call('jira.stop', { key: w.key });
   await until(async () => (!['yours', 'running'].includes(await state(w.key!)) ? true : undefined), 30_000, `${w.key} stopped`);
 }
-/** a stopped work's state as v0.5.36 and before left it: they did not keep where it began */
-export function asEarlier(w: Work): void {
+/** a stopped work's state as v0.5.36 and before left it: they did not keep where it began (`start`: kept, but this commit) */
+export function asEarlier(w: Work, start?: string): void {
   const file = join(home, 'jira-state.json');
   const all = JSON.parse(readFileSync(file, 'utf8')) as { issues: Record<string, { workStart?: string }> };
   if (!all.issues[w.key!]!.workStart) throw new Error(`${w.key}: nothing to forget`);
-  delete all.issues[w.key!]!.workStart;
+  // (undefined is left out of the file)
+  all.issues[w.key!]!.workStart = start;
   writeFileSync(file, JSON.stringify(all));
 }
 /** a Jira work stopped, and Run again as the window has it: with the person again */
@@ -150,7 +151,7 @@ export const branch = (w: Work, words: string) => (w.jira ? `kurultay/${w.key}` 
 
 /**
  * The scenarios of a suite spread over `files` test files: every so-many-th one, from `part` on – each stands on its
- * own. (A file has two minutes, and git is slow on Windows.) `everywhere`: a scenario in each of the four places.
+ * own. (A file has two minutes, on Windows five: git is slow there.) `everywhere`: a scenario in each of the four places.
  */
 export function spread(part: number, files: number) {
   let n = 0;

@@ -355,6 +355,7 @@ describe('Git panel: what it does', () => {
     assert.deepEqual([again.ok && again.text, again.command], ['pushed fix/x to origin/fix/x', 'git push']);
     // one that follows a local branch: to the server all the same, not into the folder itself
     run(root, 'switch', '-q', '-c', 'fix/y', '--track', 'fix/x');
+    assert.equal(afterCommit(await gitStatus(root), 'abc1234').text, 'Committed abc1234 on fix/y: fix/y is not on the server yet – push to share them (Push runs git push -u origin fix/y).');
     const local = await gitPush(root, opts);
     assert.deepEqual([local.ok, local.command], [true, 'git push -u origin fix/y']);
     assert.equal(run(bare, 'rev-parse', 'fix/y'), run(root, 'rev-parse', 'HEAD'));
@@ -382,34 +383,48 @@ describe('Git panel: what it does', () => {
     writeFileSync(join(root, 'a.txt'), 'one\n');
     await gitStage(root, ['a.txt'], true);
     const c1 = await gitCommit(root, 'fix: one');
-    assert.deepEqual(await afterCommit(root, c1.sha), { text: `Committed ${c1.sha} on main: 1 commit not on the server yet – push to share it (Push runs git push).`, ahead: 1, push: 'git push' });
+    assert.deepEqual(afterCommit(await gitStatus(root), c1.sha), { text: `Committed ${c1.sha} on main: 1 commit not on the server yet – push to share it (Push runs git push).`, ahead: 1, push: 'git push' });
     writeFileSync(join(root, 'a.txt'), 'two\n');
     await gitStage(root, ['a.txt'], true);
     const c2 = await gitCommit(root, 'fix: two');
-    assert.equal((await afterCommit(root, c2.sha)).text, `Committed ${c2.sha} on main: 2 commits not on the server yet – push to share them (Push runs git push).`);
+    assert.equal((afterCommit(await gitStatus(root), c2.sha)).text, `Committed ${c2.sha} on main: 2 commits not on the server yet – push to share them (Push runs git push).`);
     await gitCreateBranch(root, 'feature/y');
     writeFileSync(join(root, 'a.txt'), 'three\n');
     await gitStage(root, ['a.txt'], true);
     const c3 = await gitCommit(root, 'fix: three');
-    const a = await afterCommit(root, c3.sha);
+    const a = afterCommit(await gitStatus(root), c3.sha);
     assert.deepEqual([a.text, a.push], [`Committed ${c3.sha} on feature/y: feature/y is not on the server yet – push to share them (Push runs git push -u origin feature/y).`, 'git push -u origin feature/y']);
     const lone = repo();
     writeFileSync(join(lone, 'a.txt'), 'x\n');
     await gitStage(lone, ['a.txt'], true);
     const c4 = await gitCommit(lone, 'fix: lone');
-    assert.deepEqual(await afterCommit(lone, c4.sha), { text: `Committed ${c4.sha} on main – there is no remote to push it to.`, ahead: 0, push: '' });
+    assert.deepEqual(afterCommit(await gitStatus(lone), c4.sha), { text: `Committed ${c4.sha} on main – there is no remote to push it to.`, ahead: 0, push: '' });
     // on no branch, with a remote: the remote is not said to be missing
     run(root, 'checkout', '-q', '--detach');
     writeFileSync(join(root, 'a.txt'), 'four\n');
     await gitStage(root, ['a.txt'], true);
     const c5 = await gitCommit(root, 'fix: four');
-    assert.deepEqual(await afterCommit(root, c5.sha), { text: `Committed ${c5.sha} – not on a branch yet, and not on the server.`, ahead: 0, push: '' });
+    assert.deepEqual(afterCommit(await gitStatus(root), c5.sha), { text: `Committed ${c5.sha} – not on a branch yet, and not on the server.`, ahead: 0, push: '' });
   });
 
   it('shared branches: main, master, dev, develop, development and the merge requests\' target – a feature branch is not', () => {
     for (const b of ['main', 'master', 'dev', 'develop', 'development']) assert.equal(sharedBranch(b), true, b);
     for (const b of ['feature/dev', 'devx', 'fix/main', 'release/1.0', undefined]) assert.equal(sharedBranch(b), false, String(b));
     assert.equal(sharedBranch('release/1.0', 'release/1.0'), true, 'the target branch of the merge requests');
+  });
+
+  it('the address of the remote the works go to: origin\'s before the others, none without a remote, never with the password written into it', async () => {
+    const root = repo();
+    const url = async () => ok(await gitStatus(root)).url;
+    assert.equal(await url(), undefined);
+    run(root, 'remote', 'add', 'backup', '/srv/a folder (fetch)/x.git');
+    assert.deepEqual([ok(await gitStatus(root)).remotes, await url()], [['backup'], '/srv/a folder (fetch)/x.git']);
+    run(root, 'remote', 'add', 'origin', 'https://dev:s3cret@git.example.com:8443/team/x.git');
+    assert.deepEqual([ok(await gitStatus(root)).remotes, await url()], [['backup', 'origin'], 'https://dev@git.example.com:8443/team/x.git']);
+    for (const same of ['git@git.example.com:team/x.git', 'ssh://git@git.example.com:22/team/x.git', 'https://git.example.com:8443/team/x@y.git']) {
+      run(root, 'remote', 'set-url', 'origin', same);
+      assert.equal(await url(), same);
+    }
   });
 
   it('a server that cannot be reached: the error, no crash', async () => {

@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { activeGit, kurultayHome, projectSlug, stateDirFor, type GitKind, type GitLabConfig, type KurultayConfig } from '../config.js';
 import { hostName, mrApi, repoPathOf, requestName, type MrApi } from '../integrations/git-host.js';
@@ -7,8 +7,10 @@ import type { MergeRequestInfo, MrDiscussion } from '../integrations/gitlab-mr.j
 import { GitRepo } from '../integrations/gitlab.js';
 import { codeAt, copySharedState, mrCommentText, mrRequests, mrSays, mrWhere, MR_REVIEW_NOTE, type MrAnswer } from '../integrations/jira-worker.js';
 import { errorMessage } from '../util/async.js';
+import { removeSoon } from '../util/remove.js';
 import { writeFileAtomic } from '../util/replace-file.js';
 import { plural } from '../util/text.js';
+import { git } from './git-fresh.js';
 import { takeIn } from './git-panel.js';
 import { parseReviewId, REVIEW_MARK } from './reviews.js';
 
@@ -159,13 +161,9 @@ export function sameRepo(kind: GitKind, remote: string, repo: { path: string; ur
 }
 
 /** the remotes of a folder: name and address */
-function remotesOf(dir: string): Array<{ name: string; url: string }> {
-  try {
-    const out = execFileSync('git', ['config', '--get-regexp', '^remote\\..*\\.url$'], { cwd: dir, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    return out.split('\n').map((l) => /^remote\.(.+)\.url\s+(.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1]!, url: m[2]! }));
-  } catch {
-    return [];
-  }
+async function remotesOf(dir: string): Promise<Array<{ name: string; url: string }>> {
+  const out = (await git(dir, ['config', '--get-regexp', '^remote\\..*\\.url$'])).stdout;
+  return out.split('\n').map((l) => /^remote\.(.+)\.url\s+(.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1]!, url: m[2]! }));
 }
 
 /** the closing note of a Kurultay review: nothing to fix in it (its findings are comments of their own) */
@@ -307,11 +305,10 @@ export class MrFixes {
   }
 
   /** the project's folder that is open here: one with the branch's own repository before one with only its target's */
-  private place(r: Awaited<ReturnType<MrFixes['read']>>): Place | undefined {
+  private async place(r: Awaited<ReturnType<MrFixes['read']>>): Promise<Place | undefined> {
     let other: Place | undefined;
-    for (const path of this.deps.projects()) {
-      if (!existsSync(join(path, '.git'))) continue;
-      const remotes = remotesOf(path);
+    const all = this.deps.projects().filter((path) => existsSync(join(path, '.git')));
+    for (const [path, remotes] of await Promise.all(all.map(async (p) => [p, await remotesOf(p)] as const))) {
       const at = (p: { path: string; httpUrl: string; sshUrl: string; url: string }) => remotes.find((x) => sameRepo(r.kind, x.url, { path: p.path, urls: [p.url, p.httpUrl, p.sshUrl] }))?.name;
       const remote = at(r.source);
       if (remote) return { path, remote };
@@ -333,7 +330,7 @@ export class MrFixes {
       const had = this.of(id);
       if (!r.ds.length) throw new Error(r.held ? 'the comments are with the agent already – choose what to do with each' : `no comment waits on the ${this.word()}`);
       if (had?.running) throw new Error('the agent is working on this – wait for it to finish, or stop it, then Fix with AI');
-      let at: Place | undefined = had ? { path: had.mr.home, ...this.remoteOf(had.mr.home, r.source.url) } : this.place(r);
+      let at: Place | undefined = had ? { path: had.mr.home, ...(await this.remoteOf(had.mr.home, r.source.url)) } : await this.place(r);
       if (!at) {
         phase(`Downloading ${r.target.path}`);
         const path = await this.deps.clone({ path: r.target.path || r.mr.project, url: r.target.url });
@@ -443,10 +440,9 @@ export class MrFixes {
   /** A work tree of the repository on the branch's commit (no branch of its own: yours can stay checked out). */
   private async tree(r: Awaited<ReturnType<MrFixes['read']>>, home: string, remote: string | undefined): Promise<{ dir: string; sha: string }> {
     const sha = await this.fetchBranch(home, r.mr, r.source.url, remote);
-    const name = basename(r.target.path) || basename(home);
-    const dir = join(treesDir(), `${projectSlug(home)}-${r.mr.iid}`, name);
+    const { dir, there } = await this.room(`${projectSlug(home)}-${r.mr.iid}`, basename(r.target.path) || basename(home));
     const repo = new GitRepo(home);
-    if (existsSync(join(dir, '.git'))) {
+    if (there) {
       // it goes on as it is; brought up to the server's when nothing of it is lost
       const tree = new GitRepo(dir);
       const head = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
@@ -460,6 +456,20 @@ export class MrFixes {
       copySharedState(stateDirFor(home), stateDirFor(dir), ['rules', 'skills']);
     }
     return { dir, sha };
+  }
+
+  /**
+   * The folder of a merge request's work tree: the one there is, else a new one. What an ended work left of it (a
+   * program had it open when it was taken away) goes first – or stays, as one git does not know any more, and another
+   * folder is taken.
+   */
+  private async room(of: string, name: string): Promise<{ dir: string; there: boolean }> {
+    for (let n = 1; ; n++) {
+      const dir = join(treesDir(), n > 1 ? `${of}-${n}` : of, name);
+      if (existsSync(join(dir, '.git'))) {
+        if (!(await new GitRepo(dir).git(['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true })).code) return { dir, there: true };
+      } else if (!existsSync(dir) || (await removeSoon(dirname(dir), kurultayHome()).then(() => true, () => false))) return { dir, there: false };
+    }
   }
 
   private session(id: string): FixSession & { mr: MrWork } {
@@ -476,7 +486,7 @@ export class MrFixes {
     const { projectId, iid } = parseReviewId(mr.id);
     const now = await this.api().detail(projectId, iid);
     if (now.state && now.state !== 'opened') throw new Error(`the ${this.word()} is ${now.state} – nothing was sent`);
-    const { remote } = this.remoteOf(s.project, mr.url);
+    const { remote } = await this.remoteOf(s.project, mr.url);
     const at = remote ?? mr.url;
     if (!commits) return { at, branch: mr.branch, changed: [] };
     const sha = await this.fetchBranch(s.project, { iid, sourceBranch: mr.branch }, mr.url, remote);
@@ -492,7 +502,7 @@ export class MrFixes {
   async pushed(session: string): Promise<string> {
     const s = this.session(session);
     const start = (await new GitRepo(s.project).git(['rev-parse', 'HEAD'])).stdout.trim();
-    const { remote } = this.remoteOf(s.project, s.mr.url);
+    const { remote } = await this.remoteOf(s.project, s.mr.url);
     // (what the server has, as the folder's own remote shows it)
     if (remote) await new GitRepo(s.project).git(['update-ref', `refs/remotes/${remote}/${s.mr.branch}`, start], { allowFail: true });
     this.deps.update(session, { ...s.mr, start, sent: start });
@@ -543,7 +553,7 @@ export class MrFixes {
     return answers;
   }
 
-  private remoteOf(dir: string, url: string): { remote?: string } {
+  private async remoteOf(dir: string, url: string): Promise<{ remote?: string }> {
     const { kind, cfg } = this.git();
     let path = '';
     try {
@@ -551,7 +561,7 @@ export class MrFixes {
     } catch {
       /* not a server's address: compared as it is */
     }
-    const remote = remotesOf(dir).find((x) => sameRepo(kind, x.url, { path, urls: [url] }))?.name;
+    const remote = (await remotesOf(dir)).find((x) => sameRepo(kind, x.url, { path, urls: [url] }))?.name;
     return remote ? { remote } : {};
   }
 
@@ -567,9 +577,10 @@ export class MrFixes {
   async drop(s: { project: string; mr?: MrWork }, force = false): Promise<string | undefined> {
     if (!s.mr || !existsSync(s.project)) return undefined;
     if (!force && (await this.unsent(s))) return s.project;
-    const r = await new GitRepo(s.mr.home).git(['worktree', 'remove', '--force', s.project], { allowFail: true });
-    if (r.code && existsSync(s.project)) return s.project;
-    rmSync(dirname(s.project), { recursive: true, force: true });
-    return undefined;
+    // (out of the way at once, deleted in the background: Windows takes its time over a large one)
+    // (a program has it open: what is left of it is no work tree)
+    await removeSoon(dirname(s.project), kurultayHome()).catch(() => rm(join(s.project, '.git'), { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined));
+    await new GitRepo(s.mr.home).git(['worktree', 'prune'], { allowFail: true });
+    return existsSync(s.project) ? s.project : undefined;
   }
 }

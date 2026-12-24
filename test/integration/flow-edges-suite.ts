@@ -13,9 +13,9 @@ import { asEarlier, begin, branch, mrOf, onServer, othersCommit, PLACES, spread,
 
 const JIRA = PLACES.slice(1);
 
-/** `part`: 0 to 4 – the scenarios are spread over 5 files */
+/** `part`: 0 to 7 – the scenarios are spread over 8 files */
 export function flowEdgesSuite(part: number): void {
-  const { it, everywhere } = spread(part, 6);
+  const { it, everywhere } = spread(part, 8);
   useJiraKit();
 
   describe('one flow: a branch made beside the buttons', () => {
@@ -156,9 +156,13 @@ export function flowEdgesSuite(part: number): void {
           git(w.root, 'add', 'src/one.js');
           git(w.root, 'commit', '-qm', 'feat: one');
           if (run) await stopAndRun(w, () => asEarlier(w));
-          else await stop(w).then(() => asEarlier(w));
-          const { flow } = await w.status();
-          assert.deepEqual([flow.asks, flow.push.text, flow.create?.on], [true, 'Push 1', true], `run ${run}`);
+          else await stop(w);
+          // (kept, but a commit this repository does not have – cloned again meanwhile: as if it was not kept)
+          for (const start of run ? [undefined] : ['f'.repeat(40), undefined]) {
+            if (!run) asEarlier(w, start);
+            const { flow } = await w.status();
+            assert.deepEqual([flow.asks, flow.push.text, flow.create?.on], [true, 'Push 1', true], `run ${run}, start ${start}`);
+          }
           const name = branch(w, 'x');
           const m = await w.call('git.request', { name });
           assert.equal(m.ok, true, m.error);
