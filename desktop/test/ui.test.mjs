@@ -3603,7 +3603,11 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await draft.locator('.rvfacts .chip', { hasText: /^mock-coder-strong$/ }).waitFor();
   // the summary box is as tall as its text when the review ends – and follows it as it grows, and the window's width
   const sum = draft.getByLabel('Summary');
-  const fits = () => sum.evaluate((el) => ({ h: el.clientHeight, s: el.scrollHeight }));
+  // (the screen is drawn again while a review ends, and a box that has just been replaced is 0 px high: found and measured in one script, once it has its size)
+  const fits = async () => (await w.waitForFunction(() => {
+    const el = document.querySelector('.rvsection textarea[aria-label="Summary"]');
+    return el?.dataset.fitted && el.clientHeight ? { h: el.clientHeight, s: el.scrollHeight } : undefined;
+  }, undefined, { polling: 50 })).jsonValue();
   let box = await fits();
   assert.ok(box.s <= box.h + 1, `no scroll in the summary: ${JSON.stringify(box)}`);
   const short = box.h;

@@ -18,7 +18,7 @@ const mine = (sent = false) => (dir: string, home: string) => {
   git(dir, 'switch', '-q', '-c', `mine/${home}`);
   writeFileSync(join(dir, 'early.js'), '// early\n');
   git(dir, 'add', 'early.js');
-  git(dir, '-c', 'user.name=Dev', '-c', 'user.email=dev@example.com', 'commit', '-qm', 'feat: early');
+  git(dir, '-c', 'user.name=Dev', '-c', `user.email=${home}@example.com`, 'commit', '-qm', 'feat: early');
   if (sent) git(dir, 'push', '-q', '-u', 'origin', `mine/${home}`);
 };
 const told = (w: Work) => fake.comments.filter((c) => c.key === w.key).map((c) => c.body);

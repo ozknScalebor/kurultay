@@ -84,7 +84,9 @@ export async function begin(place: Place, ready?: (dir: string, home: string) =>
   }
   root = (await turnsDone(session, 1)).project;
   git(root, 'config', 'user.name', 'Dev');
-  git(root, 'config', 'user.email', 'dev@example.com');
+  // (an address of its own: the same change committed in two scenarios within one second would be one commit – with the
+  // one of the scenario before it on the server already)
+  git(root, 'config', 'user.email', `dev-${no}@example.com`);
   const jira = place !== 'project session';
   const who = { project: root, session, ...(jira ? { issue: key } : {}) };
   const call = (method: string, p: Record<string, unknown> = {}) => svc.call(method, { ...who, ...p }) as Promise<PanelAnswer>;
