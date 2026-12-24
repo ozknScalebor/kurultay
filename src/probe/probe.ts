@@ -37,6 +37,11 @@ export interface ProbeOptions {
    * comes from the server, the model family table or 32k. For a bench, CI, or a first start.
    */
   minimal?: boolean;
+  /**
+   * With `minimal`: two requests per model – one streamed answer (does it answer, first token, speed) and a tool
+   * call. JSON mode is not measured. For the quick test, which shows no more than that.
+   */
+  twoSteps?: boolean;
   /** base delay between reachability retries while a model is loading (default 1000 ms) */
   retryDelayMs?: number;
   /** how long one request may take (default 120 s) */
@@ -89,6 +94,7 @@ class ModelProber {
   ) {}
 
   private steps(): string[] {
+    if (this.opts.twoSteps) return ['answer and speed', 'tool calling'];
     if (this.opts.minimal) return ['connect', 'speed', 'tool calling', 'JSON'];
     const s = ['connect', 'speed', 'tool calling', 'JSON', 'instructions', 'context window'];
     if (!this.opts.quick) s.push('coding', 'editing');
@@ -118,7 +124,8 @@ class ModelProber {
    * waited out and asked again – on a free tier the probe's own requests hit it, and a measurement
    * must not read "too many requests" or "the queue is full" as "cannot do this" (a 32k context test
    * lost to a 429 once left a 256k model at 16k; a 503 during the tool test once marked a model that
-   * calls tools as one that does not, so no agent work could move to it).
+   * calls tools as one that does not, so no agent work could move to it). In the quick test
+   * (timeoutEndsTest) the waits are short: 1 s and 2 s, then it says so and goes on.
    */
   private async call(req: ChatRequest): Promise<ChatResult> {
     const p = req.agentic && this.opts.presets !== false ? presetFor(this.caps.model) : undefined;
@@ -134,7 +141,15 @@ class ModelProber {
           if (++timeouts < 2) continue;
           this.silent ??= e;
         }
-        if (!busy(e) || attempt >= 4) throw e;
+        if (!busy(e)) throw e;
+        if (this.opts.timeoutEndsTest) {
+          // the quick test does not wait a limit out: the waits below (10, 20, 40 s, or what the server asks for) took
+          // the model's whole time, its reason was lost and the models after it were left waiting, or never tested
+          if (attempt >= 3) throw e;
+          await sleep((this.opts.retryDelayMs ?? 1000) * 2 ** (attempt - 1), this.opts.signal);
+          continue;
+        }
+        if (attempt >= 4) throw e;
         const base = (this.opts.rateLimitDelayMs ?? 10_000) * 2 ** (attempt - 1);
         await sleep(Math.min(120_000, Math.max(base, e.retryAfterMs ?? 0)), this.opts.signal);
       }
@@ -163,26 +178,68 @@ class ModelProber {
     return this.caps.thinking ? Math.max(normal * 4, 2048) : normal;
   }
 
+  /** The streamed answer that measures the first token and the speed. */
+  private async measureSpeed(): Promise<void> {
+    const c = this.caps;
+    const r = await this.call({
+      messages: [{ role: 'user', content: 'Count from 1 to 60, numbers separated by single spaces. Output only the numbers.' }],
+      stream: true,
+      maxTokens: this.budget(400),
+      // its first piece says that the model answers, however long the rest takes (the time of the test may end first)
+      ...(this.opts.twoSteps ? { onActivity: () => (c.reachable = true) } : {}),
+    });
+    c.reachable = true;
+    c.streaming = true;
+    c.ttftMs = r.ttftMs;
+    const genMs = Math.max(1, r.durationMs - r.ttftMs);
+    c.tokensPerSec = Math.round((r.usage.completionTokens / genMs) * 1000 * 10) / 10;
+    if (r.thinking) c.thinking = true;
+  }
+
+  /** A short answer in one piece: does the model answer at all? */
+  private async ping(): Promise<void> {
+    const c = this.caps;
+    const r = await this.call({ messages: [{ role: 'user', content: 'Reply with exactly the word PONG and nothing else.' }], stream: false, maxTokens: 512 });
+    c.reachable = true;
+    if (r.thinking) c.thinking = true;
+    if (!/PONG/i.test(r.content)) c.notes.push('did not follow the PONG instruction');
+  }
+
   async run(): Promise<ModelCapabilities> {
     const c = this.caps;
     c.notes = [];
     const started = Date.now();
-    // 1. basic reachability (non-streaming) – retry a little while the server is loading the model
-    this.step('connect');
+    const two = this.opts.twoSteps === true;
+    // (until its first piece: the time of the test may be over before)
+    if (two) c.reachable = false;
+    // 1. basic reachability (non-streaming) – retry a little while the server is loading the model. With two steps
+    // the streamed answer that measures the speed tells it: an answer in one piece is silent until its end, and a
+    // model that thinks first was called silent (red) while it was writing.
+    this.step(two ? 'answer and speed' : 'connect');
     let lastErr: unknown;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
-        const r = await this.call({ messages: [{ role: 'user', content: 'Reply with exactly the word PONG and nothing else.' }], stream: false, maxTokens: 512 });
-        c.reachable = true;
-        if (r.thinking) c.thinking = true;
-        if (!/PONG/i.test(r.content)) c.notes.push('did not follow the PONG instruction');
+        await (two ? this.measureSpeed() : this.ping());
         lastErr = undefined;
         break;
       } catch (e) {
         lastErr = e;
         // no answer in time: asked twice at most (call() has done that already when a timeout ends the test)
-        if (!(e instanceof LlmError) || !e.retryable || attempt === 3 || (e.kind === 'timeout' && (this.opts.timeoutEndsTest || attempt === 2))) break;
+        // (a busy server too)
+        if (!(e instanceof LlmError) || !e.retryable || attempt === 3 || (busy(e) && this.opts.timeoutEndsTest) || (e.kind === 'timeout' && (this.opts.timeoutEndsTest || attempt === 2))) break;
         await sleep(Math.min(10_000, (this.opts.retryDelayMs ?? 1000) * 2 ** (attempt - 1)), this.opts.signal);
+      }
+    }
+    // a server that cannot stream may still answer in one piece
+    if (two && !busy(lastErr as unknown) && lastErr instanceof LlmError && (lastErr.kind === 'bad_request' || lastErr.kind === 'server')) {
+      const why = errorMessage(lastErr);
+      try {
+        await this.ping();
+        lastErr = undefined;
+        c.streaming = false;
+        c.notes.push(`streaming failed: ${why}`);
+      } catch {
+        /* the first reason stands */
       }
     }
     // a rate limit is an answer: the server is there and the key works – it is busy now (another job,
@@ -193,6 +250,11 @@ class ModelProber {
       this.bus?.warn(`probe:${c.key}`, `rate limited – not measured, kept in use: ${errorMessage(lastErr)}`);
       return c;
     }
+    if (two && c.reachable && lastErr && this.opts.signal?.aborted) {
+      // the time was over while it was answering: it answers, slowly – what it can do is not known (see busy above)
+      c.nativeTools = true;
+      return c;
+    }
     if (lastErr) {
       c.reachable = false;
       c.notes.push(`unreachable: ${errorMessage(lastErr)}`);
@@ -201,21 +263,14 @@ class ModelProber {
     }
 
     // 2. streaming + speed
-    this.step('speed');
-    try {
-      const r = await this.call({
-        messages: [{ role: 'user', content: 'Count from 1 to 60, numbers separated by single spaces. Output only the numbers.' }],
-        stream: true,
-        maxTokens: this.budget(400),
-      });
-      c.streaming = true;
-      c.ttftMs = r.ttftMs;
-      const genMs = Math.max(1, r.durationMs - r.ttftMs);
-      c.tokensPerSec = Math.round((r.usage.completionTokens / genMs) * 1000 * 10) / 10;
-      if (r.thinking) c.thinking = true;
-    } catch (e) {
-      c.streaming = false;
-      c.notes.push(`streaming failed: ${errorMessage(e)}`);
+    if (!two) {
+      this.step('speed');
+      try {
+        await this.measureSpeed();
+      } catch (e) {
+        c.streaming = false;
+        c.notes.push(`streaming failed: ${errorMessage(e)}`);
+      }
     }
     if (this.silent) return this.stoppedAnswering();
 
@@ -235,10 +290,17 @@ class ModelProber {
     } catch (e) {
       // the server stayed busy (asked again already): not measured – a "no" here would keep every agent
       // work off the model; a model that really cannot call tools answers with an error, not a full queue
-      c.nativeTools = busy(e);
-      c.notes.push(busy(e) ? `tool calling not tested – the server stayed busy (${errorMessage(e)}); assumed to work, the next full test checks it` : `tool calling error: ${errorMessage(e)}`);
+      // (the same when the model's time in the test was over first)
+      const cut = !!this.opts.signal?.aborted;
+      c.nativeTools = busy(e) || cut;
+      c.notes.push(cut ? 'tool calling not tested – the time was over; assumed to work, the next full test checks it' : busy(e) ? `tool calling not tested – the server stayed busy (${errorMessage(e)}); assumed to work, the next full test checks it` : `tool calling error: ${errorMessage(e)}`);
     }
     if (this.silent) return this.stoppedAnswering();
+
+    if (two) {
+      this.assumeWindow();
+      return this.finishRun(started);
+    }
 
     // 4. JSON mode + constrained decoding (response_format json_schema)
     this.step('JSON');
@@ -259,9 +321,7 @@ class ModelProber {
     if (this.opts.minimal) {
       // no instruction checks or context ladder: the JSON answer stands for instruction following
       c.instructionScore = Math.round((instr / 2 + 0.25) * 1000) / 1000;
-      c.contextWindow = c.contextWindow > 0 ? c.contextWindow : (knownContextWindow(c.model) ?? 32_768);
-      c.maxOutputTokens = this.outputCap(c.contextWindow);
-      c.notes.push(`minimal probe: context ${c.contextWindow} ${knownContextWindow(c.model) ? 'from the model family' : 'assumed'}, no instruction or coding benchmark`);
+      this.assumeWindow();
       return this.finishRun(started);
     }
     try {
@@ -352,6 +412,14 @@ class ModelProber {
       if (c.editFormat === 'whole') c.notes.push('edits work best as whole files (search/replace was unreliable)');
     }
     return this.finishRun(started);
+  }
+
+  /** The window without a measurement: the server's, the model family's, or 32k. */
+  private assumeWindow(): void {
+    const c = this.caps;
+    c.contextWindow = c.contextWindow > 0 ? c.contextWindow : (knownContextWindow(c.model) ?? 32_768);
+    c.maxOutputTokens = this.outputCap(c.contextWindow);
+    c.notes.push(`minimal probe: context ${c.contextWindow} ${knownContextWindow(c.model) ? 'from the model family' : 'assumed'}, no instruction or coding benchmark`);
   }
 
   private finishRun(started: number): ModelCapabilities {

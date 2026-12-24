@@ -248,7 +248,7 @@ describe('Create merge request takes the branch the person made', () => {
     await start('ABC-214', { kind: 'local', dir: local, inPlace: true });
     const none = await finishInfo('ABC-214');
     assert.deepEqual([none.on, none.inPlace, none.direct.can], [undefined, true, false]);
-    git(local, 'switch', '-q', '-c', 'mine/in-project');
+    await svc.call('git.branch', { project: local, name: 'mine/in-project', issue: 'ABC-214' });
     const info = await finishInfo('ABC-214');
     assert.deepEqual([info.on, info.branch], ['mine/in-project', 'mine/in-project']);
     await svc.call('jira.finish', { key: 'ABC-214', branch: 'mine/in-project', files: ['src/one.js'], message: 'feat: one' });

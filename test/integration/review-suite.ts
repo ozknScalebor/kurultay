@@ -103,7 +103,7 @@ export function reviewSuite(kind: HostKind): void {
       tools: true,
       ctx: 65_536,
       handler: (r: MockRequest) => {
-        if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+        if (testHeld && /Count from 1 to 60/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
         return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
       },
     })));

@@ -2032,6 +2032,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   let extra;
   // what the Git tab shows on top (a Jira issue's: Create merge request, Kurultay's own steps)
   let gitExtra;
+  // a Jira issue's work In project: the issue's branch (its screen says it)
+  let workBranch;
   // read only (a Jira issue's Auto work): the agent decides by itself – nothing to write here, the issue's note box is under it
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
@@ -2495,7 +2497,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'meter', role: 'meter', 'aria-label': 'Context of the last request', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(pct) }, h('div', { style: `width:${pct}%;background:${usageColor(pct)}` })),
         h('span', { class: 'muted sfoot' }, tokens ? `${k(tokens)} tokens · ${plural(requests, 'request')}` : 'no requests yet')),
       h('section', {}, h('div', {}, h('b', { class: 'stitle' }, 'Project'), ' ', h('span', { class: 'sval', title: data?.project }, data?.name ?? '')),
-        p?.branch ? h('div', { class: 'mono sval' }, p.branch) : null,
+        branchHere(p) ? h('div', { class: 'mono sval' }, branchHere(p)) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
       h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
@@ -2526,12 +2528,14 @@ function sessionScreen(id, projectArg, opts = {}) {
     } }, label);
     return barTop(h('div', { class: 'stabs', role: 'tablist', 'aria-label': 'Session details' }, tab('session', 'Session'), tab('git', 'Git')));
   }
+  /** the repository as it stands – beside a Jira issue: the issue's branch, also when the folder is on another one now */
+  const gitLook = () => call('git.status', { project: data.project, ...(data.jira?.key ? { issue: data.jira.key } : {}) });
   async function loadGit(quiet = false) {
     if (!data?.project) return;
     G.loading = true;
     const was = JSON.stringify([G.status, G.error]);
     try {
-      G.status = await call('git.status', { project: data.project });
+      G.status = await gitLook();
       // what an action said (a push the server refused) stays until the next action or a look asked for – the clock's
       // look every 3 s took it away again before it could be read
       if (!quiet || G.errorOf !== 'act') {
@@ -2571,9 +2575,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     await act(btn, async () => {
       G.note = '';
       try {
-        const r = await call(method, { project: data.project, ...args });
+        const r = await call(method, { project: data.project, ...(data.jira?.key ? { issue: data.jira.key } : {}), ...args });
         out = r;
-        if (r.status) G.status = r.status;
+        if (r.status) G.status = data.jira?.key ? await gitLook() : r.status;
         if (r.confirm) {
           // the server asks first (a commit on a shared branch): the caller asks the user
           G.error = '';
@@ -2624,6 +2628,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       return h('div', { class: 'gitp' }, h('span', { class: 'dim' }, G.error || 'Reading the repository …'));
     }
     if (!st.repo) return h('div', { class: 'gitp' }, h('span', { class: 'dim' }, `No git here: ${st.why}.`), h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: () => loadGit() }, 'Look again')));
+    if (st.away) return awayPanel(st, busy);
     const staged = st.files.filter((f) => f.staged);
     const lock = busy ? 'A session works in this folder – wait until it is done.' : '';
     const fileRow = (f) => h('label', { class: 'gfile', title: f.from ? `${f.from} → ${f.path}` : f.path, 'data-path': f.path },
@@ -2703,10 +2708,28 @@ function sessionScreen(id, projectArg, opts = {}) {
         h('div', { class: 'sbtns gpush' },
           h('button', { class: 'btn small', type: 'button', disabled: busy || !st.remotes.length || (!st.branch && !issueWork) ? true : undefined, title: issueWork ? 'Push the commits – you are asked where: a branch of the work, or the branch it was made from' : st.upstream ? `Push ${st.branch} to ${st.upstream}` : 'Push the branch to the server (its upstream from then on)', onclick: (e) => pushAsk(e.currentTarget) }, st.ahead ? `Push ${st.ahead}` : 'Push'),
           h('button', { class: 'btn small danger', type: 'button', disabled: busy || !st.remotes.length || !st.branch ? true : undefined, title: 'Replace the server\'s branch with this one (git push --force-with-lease) – only when it is as last fetched', onclick: (e) => forcePush(e.currentTarget, st) }, 'Force push'))),
-      h('section', { class: 'gcommits' },
-        h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'RECENT COMMITS'), h('span', { class: 'grow' }), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh')),
-        // its name only (the id in its tooltip): a click shows what it changed, as a changed file does
-        st.commits.length ? h('div', { class: 'gclist', role: 'list', 'aria-label': 'Recent commits' }, st.commits.map((c) => h('button', { class: 'gcommit', type: 'button', role: 'listitem', 'data-sha': c.sha, title: `${c.sha} · ${c.author} · ${c.at}\nShow what this commit changed`, onclick: () => act(null, () => gitCommitDiff(c)) }, h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim when' }, relTime(c.at))))) : h('span', { class: 'dim' }, 'none yet')));
+      commitList(st));
+  }
+  function commitList(st) {
+    return h('section', { class: 'gcommits' },
+      h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'RECENT COMMITS'), h('span', { class: 'grow' }), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh')),
+      // its name only (the id in its tooltip): a click shows what it changed, as a changed file does
+      st.commits.length ? h('div', { class: 'gclist', role: 'list', 'aria-label': 'Recent commits' }, st.commits.map((c) => h('button', { class: 'gcommit', type: 'button', role: 'listitem', 'data-sha': c.sha, title: `${c.sha} · ${c.author} · ${c.at}\nShow what this commit changed`, onclick: () => act(null, () => gitCommitDiff(c)) }, h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim when' }, relTime(c.at))))) : h('span', { class: 'dim' }, 'none yet'));
+  }
+
+  /**
+   * A Jira issue done In project whose folder is on another branch now: the issue's branch and its commits. The folder's
+   * changes, and commit and push, are of the other branch: not here.
+   */
+  function awayPanel(st, busy) {
+    const against = st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : 'no upstream';
+    return h('div', { class: 'gitp', 'data-git': '', 'data-away': st.away.on },
+      h('section', {},
+        h('div', { class: 'gbranch' }, h('span', { class: 'mono gbname', 'data-issue-branch': '', title: st.away.lost ? st.branch : `${st.branch} · ${against}` }, st.branch)),
+        h('div', { class: 'gwarn' }, st.away.lost ? `This branch of the issue is not in your folder any more; the folder is on ${st.away.on}.` : `Your folder is on ${st.away.on} now. What is not committed in it is shown beside its project, not here.`),
+        G.error ? h('div', { class: 'gerr', role: 'alert' }, G.error) : null,
+        st.away.lost ? null : h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', disabled: busy ? true : undefined, title: `Check out ${st.branch} in your folder (git refuses when a change of yours would be lost)`, onclick: (e) => gitAct(e.currentTarget, 'git.checkout', { branch: st.branch }) }, 'Switch the folder to it'))),
+      commitList(st));
   }
 
   /** The steps of the plan of the last turn in the Session card. */
@@ -2897,8 +2920,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (G.wasRunning && !data.running) G.status = null;
     G.wasRunning = !!data.running;
     const proj = (S.projects ?? []).find((x) => x.path === data.project);
-    projChip.textContent = `${data.name}${proj?.branch ? ` · ${proj.branch}` : ''}`;
-    projChip.title = data.project;
+    paintChip(proj);
     paintPill();
     chosen = data.model ?? '';
     showChoice();
@@ -2922,6 +2944,14 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
     if (!live) whole = true;
     await read();
+  }
+  /** the branch the session is on: its project's – a Jira issue's own (its screen says it: setExtras) */
+  function branchHere(p) {
+    return data?.jira?.key ? workBranch : p?.branch;
+  }
+  function paintChip(p) {
+    projChip.textContent = `${data.name}${branchHere(p) ? ` · ${branchHere(p)}` : ''}`;
+    projChip.title = data.project;
   }
   /** the turn was stopped before what waited was sent: it comes back into the box, before what is written there now */
   let taking = false;
@@ -2966,9 +2996,11 @@ function sessionScreen(id, projectArg, opts = {}) {
      * sections on top of the Session tab and of the Git tab (a Jira issue's own; Create merge request), drawn again
      * with the card
      */
-    setExtras: (session, git) => {
+    setExtras: (session, git, branch) => {
       extra = session;
       gitExtra = git;
+      workBranch = branch;
+      if (data) paintChip();
       keepFocus(renderAside);
     },
     refresh: (topic, cid, live) => {
@@ -4499,7 +4531,7 @@ function issueScreen(key) {
       const now = JSON.stringify([conv.id, conv.manual, goals, mention, !!own?.stages.length, { ...d, log: undefined, todos: undefined, row: [d.row.state, d.row.state === 'failed' ? d.row.detail : '', d.row.mr] }]);
       if (now !== partsSig) {
         partsSig = now;
-        conv.v.setExtras(issueParts, gitParts);
+        conv.v.setExtras(issueParts, gitParts, d.workBranch);
       }
     } else {
       partsSig = '';
@@ -4956,7 +4988,7 @@ function settingsScreen(tabArg) {
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports. Once the server is saved, a model added or removed here counts at once, and an added one gets its quick test.')),
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full, stopTest),
     grid,
-    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one JSON answer – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
+    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second) and one native tool call – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
     tabFields.models,
   );
   function showModels(rows, at) {

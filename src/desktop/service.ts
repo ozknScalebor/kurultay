@@ -52,7 +52,7 @@ import { reviewFlow, type Talk } from './review-flow.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
-import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, sharedBranch, stagedDiff } from './git-panel.js';
+import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, gitStatusOf, hasBranch, sharedBranch, stagedDiff } from './git-panel.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -115,6 +115,9 @@ export interface Turn {
 }
 
 /** the mode a session turn asks for (an unknown one is a task) */
+/** told to the agent of an issue worked on In project when the folder comes back from the person's other work */
+const otherWorkNote = (key: string, from: string, to: string) => `[Kurultay] Meanwhile this folder was on the branch ${from}, for other work of the person. It is on ${to} again, where ${key} is worked on. Changes here that are not committed may belong to that other work: leave those as they are, and go on with ${key} only.`;
+
 /** The branch a project folder is on (read from git's HEAD file, no git run): a short commit when detached, none without git. */
 export function branchOf(root: string): string | undefined {
   try {
@@ -549,7 +552,7 @@ export class DesktopService extends EventEmitter {
   private readonly autoSaid = new Map<string, AnswerText>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the branch it was on then (HEAD: none) */ on?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean }) => Promise<void> } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; /** the first turn of this run (its answers say what was done of the merge request's comments) */ fromTurn?: number; finish: (branch?: string, commit?: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean }) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -812,7 +815,9 @@ export class DesktopService extends EventEmitter {
           this.hidden.add(root);
           stateDirFor(root);
         }
-        return gitStatus(root);
+        // beside a Jira issue: the issue's branch, whatever the person's folder is on now
+        const branch = s('issue') ? await this.issueBranch(s('issue'), root) : undefined;
+        return branch ? gitStatusOf(root, branch) : gitStatus(root);
       }
       case 'git.diff':
         // no path: every changed file (the Changes window)
@@ -827,11 +832,11 @@ export class DesktopService extends EventEmitter {
       case 'git.commit':
         return this.gitCommitOn(s('project'), s('message'), p.anyway === true);
       case 'git.branch':
-        return this.gitDo(s('project'), (root) => gitCreateBranch(root, s('name')));
+        return this.gitDo(s('project'), (root) => gitCreateBranch(root, s('name')), s('issue'));
       case 'git.branches':
         return gitBranches(this.gitRoot(s('project')));
       case 'git.checkout':
-        return this.gitDo(s('project'), (root) => gitCheckout(root, s('branch')));
+        return this.gitDo(s('project'), (root) => gitCheckout(root, s('branch')), s('issue'));
       case 'git.pull':
       case 'git.push':
         return this.gitNet(method === 'git.pull' ? 'pull' : 'push', s('project'), typeof p.pass === 'string' && p.pass ? { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: p.pass } : undefined, { force: p.force === true });
@@ -2046,11 +2051,65 @@ export class DesktopService extends EventEmitter {
     return root;
   }
 
+  /**
+   * The branch of an issue worked on In project – in the person's folder, which they switch to other branches for other
+   * work: the issue's own once it is made, else the one the work was last done on, else the one it started on. None for
+   * a work tree (nobody else's work is in it), and while its agent works (a branch may be made just now).
+   */
+  private async issueBranch(key: string, root: string): Promise<string | undefined> {
+    const file = this.issueState();
+    const src = file.choices?.[key]?.source;
+    if (src?.kind !== 'local' || !src.inPlace || resolve(src.dir) !== resolve(root)) return undefined;
+    const manual = this.manualRuns.get(key);
+    if (this.jira?.key === key || (manual && (!manual.manual || this.running.has(manual.manual.session)))) return undefined;
+    return this.branchOfWork(key, root);
+  }
+
+  private async branchOfWork(key: string, root: string): Promise<string | undefined> {
+    const file = this.issueState();
+    const st = file.issues[key] as (IssueStateFile['issues'][string] & { localTarget?: string }) | undefined;
+    // (the name is planned before the branch is made – with a merge request it was there, also when it is deleted now)
+    if (st?.branch && (st.mr || (await hasBranch(root, st.branch)))) return st.branch;
+    const on = file.choices?.[key]?.on;
+    return on && (await hasBranch(root, on)) ? on : st?.localTarget;
+  }
+
+  /** In project: the branch the folder is on now is the one the issue is worked on (an agent or the person made it for it) */
+  private keepWorkBranch(key: string, root: string): void {
+    const choice = readChoice(key);
+    if (choice?.source.kind !== 'local' || !choice.source.inPlace || resolve(choice.source.dir) !== resolve(root)) return;
+    const on = branchOf(root);
+    if (on && on !== choice.on) saveChoice(key, { ...choice, on });
+  }
+
+  /**
+   * A message in the conversation of an issue worked on In project, the person's folder on another branch meanwhile (their
+   * other work): the folder goes back to the issue's branch first – the agent went on with the other work there. git
+   * refuses when a change would be lost: the turn ends with what it says. Returns the branches there are before the
+   * turn: one made in it is the issue's from then on.
+   */
+  private async backToIssue(s: SessionData, root: string, log: WorkLog): Promise<string[] | undefined> {
+    const key = s.jira?.key;
+    const src = key ? readChoice(key)?.source : undefined;
+    if (!key || src?.kind !== 'local' || !src.inPlace || resolve(src.dir) !== resolve(root)) return undefined;
+    const { branches } = await gitBranches(root);
+    const want = await this.branchOfWork(key, root);
+    const on = branchOf(root);
+    if (!want || !on || on === want || !branches.includes(want)) return branches;
+    await gitCheckout(root, want);
+    log.step('info', `your folder was on ${on} – switched to ${want}, where ${key} is worked on`, [], { stage: 'agent' });
+    (s.notes ??= []).push(otherWorkNote(key, on, want));
+    this.changed('projects');
+    return branches;
+  }
+
   /** a change of the repository: not while a session works in the folder (its agent writes there) */
-  private async gitDo<T>(project: string, fn: (root: string) => Promise<T>) {
+  private async gitDo<T>(project: string, fn: (root: string) => Promise<T>, issue?: string) {
     const root = this.gitRoot(project);
     if ([...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === root)) throw new Error('a session works in this folder now – wait until it is done');
     const r = await fn(root);
+    // a branch made or chosen beside an issue: the issue is worked on there from now on
+    if (issue) this.keepWorkBranch(issue, root);
     this.changed('projects');
     return { ok: true, ...(r && typeof r === 'object' ? r : {}), status: await gitStatus(root) };
   }
@@ -2302,6 +2361,7 @@ export class DesktopService extends EventEmitter {
     const cancel = () => { if (h && sid) h.rt.cancel(sid); };
     ctl.signal.addEventListener('abort', cancel, { once: true });
     let releaseFolder: (() => void) | undefined;
+    let branchesBefore: string[] | undefined;
     try {
       log.begin('agent');
       // a turn that was queued behind another one may start while the models are tested: it waits
@@ -2328,6 +2388,7 @@ export class DesktopService extends EventEmitter {
       this.preparedProjects.add(key);
       // one turn at a time in a folder: each turn's changes (and what its Discard puts back) are its own
       releaseFolder = await this.takeFolder(key, log, ctl.signal);
+      branchesBefore = await this.backToIssue(s, root, log);
       // the folder is recorded once while the agent starts (the slow part: new and changed files go into the
       // store); the record the turn counts from is taken again just before its message, and is quick then
       const warm = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
@@ -2532,6 +2593,7 @@ export class DesktopService extends EventEmitter {
       }
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
+      if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       releaseFolder?.();
       ctl.signal.removeEventListener('abort', cancel);
       if (h && onEvent) h.rt.off('event', onEvent);
@@ -3332,7 +3394,7 @@ export class DesktopService extends EventEmitter {
     source ??= prev?.source;
     if (!source && mode === 'manual') throw new Error('choose where the work is done (Local or Git) – manual work needs a place');
     const same = !!prev && !!source && JSON.stringify(prev.source) === JSON.stringify(source);
-    return { ...(source ? { choice: { source, mode, at: new Date().toISOString(), ...(same && prev?.session ? { session: prev.session } : {}) } } : {}), ...(note ? { note } : {}) };
+    return { ...(source ? { choice: { source, mode, at: new Date().toISOString(), ...(same && prev?.session ? { session: prev.session } : {}), ...(same && prev?.on ? { on: prev.on } : {}) } } : {}), ...(note ? { note } : {}) };
   }
 
   /** What Run's window starts from: the place chosen before, what the issue says, the open projects, the git server. */
@@ -3677,6 +3739,9 @@ export class DesktopService extends EventEmitter {
     const tree = new GitRepo(run.manual.root, cfg);
     const head = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
     const st = this.issueState().issues[key] as { mr?: string; pushed?: unknown; branch?: string; words?: string; type?: string; target?: string; localTarget?: string; mrRound?: Array<{ id: string; n?: number; where?: string; text?: string }> } | undefined;
+    // In project, the folder on another branch meanwhile: what is in it is not only this issue's work
+    const own = await this.issueBranch(key, run.manual.root);
+    if (own && head !== own && (await hasBranch(run.manual.root, own))) throw new Error(`your folder is on ${head === 'HEAD' ? 'no branch' : head} now – ${key} is worked on on ${own}: switch the folder to it first (Git tab)`);
     // what there is to hand on: the files changed (Kurultay commits them itself) and commits the server does not have
     // (commits since this run began – the person's own; else, not knowing it, the ones no server has)
     const start = run.manual.start;
@@ -3709,7 +3774,7 @@ export class DesktopService extends EventEmitter {
     // folder's own; a work tree switched to its target). The planned name, made when the person says OK. A branch the
     // person made in the Git panel is the work's branch, whatever its name.
     const planned = st?.branch ?? branchName(key, cfg.branchPrefix);
-    if (head === 'HEAD' || (head !== planned && (inPlace ? head === run.manual.on : head === target))) return { branch: planned, pushed: false, ...base };
+    if (head === 'HEAD' || (head !== planned && head === target)) return { branch: planned, pushed: false, ...base };
     const tracked = (await tree.git(['rev-parse', '--verify', '-q', `refs/remotes/origin/${head}`], { allowFail: true })).code === 0;
     return { branch: head, on: head, pushed: mr || !!(st?.mr && !st.pushed) || tracked, ...base };
   }
@@ -4055,6 +4120,7 @@ export class DesktopService extends EventEmitter {
     const lastTurn = sess.turns.at(-1);
     const broke = !lastTurn || (lastTurn.result && ['failed', 'stopped'].includes(lastTurn.result.status)) || !lastTurn.result;
     const written = this.reopened.delete(key);
+    if (ctx.switchedFrom && !first) (sess.notes ??= []).push(otherWorkNote(key, ctx.switchedFrom, branchOf(root) ?? ''));
     // the agent's words of this run (from here on): its answers to the merge request's comments are read from them
     const fromTurn = first ? 0 : sess.turns.length;
     const text = first ? task : newPart(task) || (!written && !this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
@@ -4069,7 +4135,6 @@ export class DesktopService extends EventEmitter {
     this.changed('issue', key);
     // (work taken up again in its work tree: from where it began – the commits made before it was stopped are the work too)
     const start = (this.issueState().issues[key] as { workStart?: string } | undefined)?.workStart ?? (spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout?.trim() || undefined);
-    const on = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout?.trim() || undefined;
     return new Promise<IssueRunReport>((done, fail) => {
       // a changed description or a new comment while the person works: a message in the conversation
       const look = setInterval(() => {
@@ -4103,7 +4168,6 @@ export class DesktopService extends EventEmitter {
         root,
         fromTurn,
         ...(start ? { start } : {}),
-        ...(on ? { on } : {}),
         finish: async (branch?: string, commit: { files?: string[]; message?: string; answers?: MrAnswer[]; direct?: boolean } = {}) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it, then Create merge request');
           const changedFiles = commit.files ?? (await changedIn(root));
@@ -4782,6 +4846,8 @@ export class DesktopService extends EventEmitter {
         const path = src?.kind === 'local' ? (src.inPlace ? src.dir : localWorkTree(src.dir, key, activeGit(cfg).cfg)) : repo ? issueWorkPaths(repo, key, activeGit(cfg).cfg)?.tree : undefined;
         return path && existsSync(path) ? { path, kind: src?.kind === 'local' && src.inPlace ? 'project' : 'tree' } : undefined;
       })(),
+      // In project: the branch of the issue – not the one the folder happens to be on
+      workBranch: src?.kind === 'local' && src.inPlace ? ((await this.issueBranch(key, src.dir)) ?? branchOf(src.dir)) : undefined,
       local: (() => {
         if (src?.kind === 'local' && src.inPlace) return undefined;
         if (src?.kind === 'local') {
@@ -4804,7 +4870,7 @@ export class DesktopService extends EventEmitter {
         : undefined,
       details: [
         { k: 'Branch', v: `${branch} → ${target ?? 'default branch'}` },
-        { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (your repository – a work tree of its own)` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
+        { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
         // the merge request by its number (its address opens from Open merge request)

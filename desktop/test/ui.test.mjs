@@ -120,6 +120,7 @@ function agentScript(r) {
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   // a Jira issue worked on with the person (Manual): it asks first, then writes; a message of theirs adds a line
   if (/ABC-12: Direct issue/.test(user)) return [call('write_file', { path: 'src/direct.js', content: 'export const direct = true;\n' })][step] ?? say('src/direct.js is written.');
+  if (/ABC-21: Folder issue/.test(user)) return [call('write_file', { path: 'src/folder.js', content: 'export const folder = 1;\n' })][step] ?? say('src/folder.js is written.');
   if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
   if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
   // an agent that says what it does between its steps (Qwen Code, OpenCode do): its words and steps, one after another
@@ -460,10 +461,10 @@ async function hoverClick(row, button) {
 }
 
 before(async () => {
-  // the first question of a model test (PONG) can be held back: a test of the models that lasts until the test of this file lets it go on
+  // the first question of a model test can be held back: a test of the models that lasts until the test of this file lets it go on
   // … and a merge request review follows a script (reviewScript), step by step
   mock = await startMockServer(DEFAULT_MOCK_MODELS.map((m) => ({ ...m, handler: (r) => {
-    if (testHeld && /PONG/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
+    if (testHeld && /Count from 1 to 60/.test(JSON.stringify(r.messages))) return { content: 'PONG', after: testHeld };
     if (r.messages[0]?.content === 'You are the test agent.') {
       // a review: the bundled agent reads, gives its findings with Kurultay's tool and ends with the closing word
       const at = r.messages.map((m) => m.role).lastIndexOf('user');
@@ -2856,6 +2857,49 @@ test('Manual, Push in the Git panel of a work tree asks where: a new branch, or 
   assert.equal(git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => b.includes('ABC-12') && b !== target).length, 0, 'no branch of its own');
   assert.ok(fake.comments.some((c) => c.includes(`pushed the work straight to {{${target}}} (no merge request)`)), fake.comments.join('\n'));
   assert.equal(await w.locator('main.screen').getByRole('button', { name: 'Open merge request' }).count(), 0);
+});
+
+test('a paused Jira issue done In project, the folder on another branch meanwhile: the right panel shows the issue\'s branch – not the other work\'s – and switches the folder back', async (t) => {
+  const dir = join(tmp('k-ui-inproject-'), 'shop');
+  git(tmpdir(), 'clone', '-q', '-b', 'main', pathToFileURL(bare).href, dir);
+  git(dir, 'config', 'user.name', 'Person');
+  git(dir, 'config', 'user.email', 'p@p');
+  t.after(async () => {
+    await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-21' })).catch(() => undefined);
+    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-21'), 1);
+    await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  });
+  fake.issues.push({ key: 'ABC-21', fields: { summary: 'Folder issue', description: 'Write src/folder.js.', status: { name: 'To Do' }, updated: '2026-12-24', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  await w.evaluate((d) => window.kurultay.call('jira.run', { key: 'ABC-21', source: { kind: 'local', dir: d, inPlace: true }, mode: 'manual' }), dir);
+  await issueIn('ABC-21', ['yours'], 60_000);
+  await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-21' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1; }, undefined, { timeout: 60_000 });
+  await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-21' }));
+  await issueIn('ABC-21', ['paused'], 30_000);
+  // other work in the same folder: its own branch, its own commit and change
+  git(dir, 'checkout', '-q', '-b', 'feature/other');
+  writeFileSync(join(dir, 'other.txt'), 'other\n');
+  git(dir, 'add', 'other.txt');
+  git(dir, 'commit', '-q', '-m', 'the other work');
+  writeFileSync(join(dir, 'other-2.txt'), 'other\n');
+  await go('#/jira/ABC-21');
+  await sideTab('Git');
+  const card = w.locator('aside.details .scard');
+  await card.locator('[data-issue-branch]').waitFor({ timeout: 20_000 });
+  assert.equal(await card.locator('[data-issue-branch]').textContent(), 'main');
+  await card.getByText('Your folder is on feature/other now.').waitFor();
+  assert.doesNotMatch(await card.locator('.gcommits').textContent(), /the other work/);
+  assert.equal(await card.getByText('other-2.txt').count(), 0);
+  assert.equal(await card.getByRole('button', { name: /^(Commit|Push|Force push)/ }).count(), 0, 'nothing goes to the other branch from here');
+  await shot('15d-jira-folder-on-another-branch');
+  await sideTab('Session');
+  assert.doesNotMatch(await w.locator('main.screen').textContent(), /feature\/other/);
+  assert.match(await w.locator('.composer .projchip').textContent(), /shop · main$/);
+  await sideTab('Git');
+  await card.getByRole('button', { name: 'Switch the folder to it' }).click();
+  await card.getByRole('button', { name: 'Branch: main' }).waitFor({ timeout: 20_000 });
+  assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
+  await sideTab('Session');
 });
 
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {

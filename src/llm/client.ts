@@ -125,12 +125,16 @@ export class OpenAICompatClient {
       if (!res.ok) throw classifyHttp(res.status, await safeText(res), modelKey, res.headers.get('retry-after'));
       const ctype = res.headers.get('content-type') ?? '';
       if (stream && ctype.includes('text/event-stream') && res.body) {
-        return await readStream(res.body, started, modelKey, req.onToken, () => t.activity(), { stopOnRepetition: req.stopOnRepetition ?? req.agentic === true });
+        return await readStream(res.body, started, modelKey, req.onToken, () => {
+          t.activity();
+          req.onActivity?.();
+        }, { stopOnRepetition: req.stopOnRepetition ?? req.agentic === true });
       }
       t.activity();
       // non-streaming (or server ignored stream=true)
       const json = (await res.json()) as OpenAIResponse;
       const out = fromNonStream(json, started, modelKey, req.onToken);
+      req.onActivity?.();
       recordTokens(modelKey, out.usage.completionTokens, Date.now(), Date.now() - started);
       return (req.stopOnRepetition ?? req.agentic === true) ? markRepetition(out) : out;
     } catch (e) {
