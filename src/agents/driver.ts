@@ -559,9 +559,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
     if (policy === 'auto') return pick('allow_once');
     if (policy === 'ask-commands' && (step.kind === 'edit' || step.kind === 'read' || step.kind === 'search') && step.paths.every((p) => isInside(p, this.cwds.get(req.sessionId) ?? this.opts.cwd))) return pick('allow_once');
-    // Qwen Code asks about every command by rule (specs.ts: a project's own settings must not switch that off), also about
-    // the ones that only look, which it runs by itself otherwise: `git status` is not worth a question
-    if (policy === 'ask-commands' && this.opts.agent === 'qwen' && step.kind === 'execute') {
+    // the agents ask about every command (Qwen Code by rule: a project's own settings must not switch that off, specs.ts),
+    // also about the ones that only look: `git status` is not worth a question
+    if (policy === 'ask-commands' && step.kind === 'execute') {
       const cwd = this.cwds.get(req.sessionId) ?? this.opts.cwd;
       const cmd = commandIn(step.input) ?? commandIn(known?.input);
       const dir = commandDir({ ...(known?.input as object | undefined), ...(step.input as object | undefined) }, cwd);

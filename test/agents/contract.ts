@@ -465,7 +465,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       }
     });
 
-    it('commands are asked: one that only looks at the project runs without a question where the agent takes such ones for itself, one that writes is asked', async () => {
+    it('commands are asked: one that only looks at the project runs without a question, one that writes is asked', async () => {
       for (const policy of ['ask-commands', 'ask-all'] as const) {
         const r = make(policy);
         const questions: PermissionAsk[] = [];
@@ -477,7 +477,7 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
           const sid = (await r.newSession(work)).sessionId;
           assert.equal(await r.prompt(sid, 'RUN_SH ls'), 'end_turn');
           assert.ok(steps.some((s) => s.kind === 'execute' && s.status === 'completed'), 'it ran');
-          assert.equal(questions.length, id === 'qwen' && policy === 'ask-commands' ? 0 : 1, `${policy}: ${questions.map((q) => q.step.title).join()}`);
+          assert.equal(questions.length, policy === 'ask-commands' ? 0 : 1, `${policy}: ${questions.map((q) => q.step.title).join()}`);
           const n = questions.length;
           assert.equal(await r.prompt(sid, 'RUN_SH ls && echo looked > looked.txt'), 'end_turn');
           assert.equal(questions.length, n + 1, 'a command that writes is asked');
