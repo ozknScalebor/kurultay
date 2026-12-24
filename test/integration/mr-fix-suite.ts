@@ -615,7 +615,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
         host.say(iid, 'ayse', 'One more');
         await fix();
         const w = (await at()).project;
-        assert.deepEqual([text(join(w, 'src/math.js')), git(w, 'status', '--porcelain')], [FIXED, ''], 'the branch, whole');
+        assert.deepEqual([text(join(w, 'src/math.js')), status(w, '--porcelain')], [FIXED, ''], 'the branch, whole');
         await call('reviews.fixStop', { id: id(), force: true });
         return w;
       };
