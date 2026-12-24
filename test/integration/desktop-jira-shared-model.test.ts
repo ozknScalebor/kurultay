@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import { tmpProject } from '../helpers.js';
-import { asked, bare, ctl, fake, git, idle, issue, repoUrl, SECOND, session, settled, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { asked, bare, ctl, fake, git, handOn, idle, issue, repoUrl, SECOND, session, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
 
 useJiraKit();
 
@@ -122,8 +122,7 @@ describe('Project session and Jira Manual at once, the same agent and the only m
     assert.equal(turn.turns.length, 1);
     assert.ok(!steps(turn.turns[0].log).some((l) => /waiting for a free model|comes first/.test(l.what)), 'it did not wait');
     assert.equal((await session(sid)).running, true, 'the session still works');
-    await svc.call('jira.finish', { key: 'ABC-52' });
-    await settled('ABC-52');
+    await handOn('ABC-52');
     assert.deepEqual(modelsOf(/ABC-52/), [MODEL]);
     const on = onServer('kurultay/ABC-52');
     assert.deepEqual(on.files, ['s52.txt']);
@@ -150,8 +149,7 @@ describe('Project session and Jira Manual at once, the same agent and the only m
     await ended(jsid);
     assert.equal((await ended(sid)).turns[0].answer, 'project answer 54');
     assert.equal((await view('ABC-54')).row.state, 'running', 'the Auto issue still works');
-    await svc.call('jira.finish', { key: 'ABC-55' });
-    await settled('ABC-55');
+    await handOn('ABC-55');
     g.open();
     await idle();
     for (const [key, file] of [['ABC-54', 't54.txt'], ['ABC-55', 't55.txt']]) {
@@ -236,8 +234,7 @@ describe('two models: Auto takes the free one, a model chosen by name is shared'
     const [other] = modelsOf(/ABC-58/);
     assert.notEqual(other, first);
     assert.equal(steps(turn.turns[0].log).find((l) => l.k === 'model')?.what, `works on ${other} (Auto: the best free model)`);
-    await svc.call('jira.finish', { key: 'ABC-58' });
-    await settled('ABC-58');
+    await handOn('ABC-58');
     assert.deepEqual(onServer('kurultay/ABC-58').files, ['f58.txt']);
     assert.equal(mrOf('ABC-58').length, 1);
     g.open();

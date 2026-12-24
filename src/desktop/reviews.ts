@@ -366,11 +366,10 @@ export class Reviews {
     }
     const stale = !this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000);
     // a list being read now (Refresh): a look meanwhile waits for it – it drew the list before it, and an answer that
-    // came after the fresh one put the old list back on the screen
-    if (refresh || stale || this.listing) {
-      this.listing ??= this.load(signal).finally(() => (this.listing = undefined));
-      await this.listing;
-    }
+    // came after the fresh one put the old list back on the screen. A refresh meanwhile reads it once more after that:
+    // the answer on its way may be from before what the refresh is for (a merge request just opened, or merged)
+    if (refresh) await this.listing;
+    if (refresh || stale || this.listing) await (this.listing ??= this.load(signal).finally(() => (this.listing = undefined)));
     const c = this.cache!;
     const items = c.items.map((mr) => {
       const st = this.state(mr.id);
@@ -387,6 +386,47 @@ export class Reviews {
       };
     });
     return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
+  }
+
+  /** The open merge request from a branch of a repository, as the list has it (an old list is read again in the background). */
+  openFrom(path: string, branch: string): MergeRequestInfo | undefined {
+    try {
+      this.client();
+    } catch {
+      return undefined;
+    }
+    if ((!this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000)) && !this.listing) {
+      const before = this.cache?.items.find((m) => m.sourceBranch === branch)?.id;
+      void this.list().then(() => {
+        if (this.cache?.items.find((m) => m.sourceBranch === branch)?.id !== before) this.deps.changed('projects');
+      }).catch(() => undefined);
+    }
+    return this.cache?.items.find((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path);
+  }
+
+  /** Review's own clone of a repository, brought up to the server's (made when there is none). Fix with AI works from it when the project is not open here. */
+  async clone(project: { path: string; url: string }): Promise<string> {
+    const dir = this.cloneDir(project.path);
+    return this.gitQueue.run(dir, async () => {
+      const had = existsSync(dir);
+      try {
+        await new GitRepo(dir, this.gitlab()).sync(project.url);
+      } catch (e) {
+        // (what a clone that failed left behind: this call made the folder)
+        if (!had) rmSync(dir, { recursive: true, force: true });
+        throw e;
+      }
+      return dir;
+    });
+  }
+
+  /** git work on a clone: one after the other */
+  alone<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+    return this.gitQueue.run(dir, fn);
+  }
+
+  private cloneDir(path: string): string {
+    return join(reviewsDir(), 'repos', repoSlug(path));
   }
 
   /** One removal at a time; a look while one runs is taken after it (with the newest list). */
@@ -469,6 +509,11 @@ export class Reviews {
       running: this.running.has(id),
       ...(error ? { error } : {}),
     };
+  }
+
+  /** the comments of a merge request are read again at the next look (one was answered) */
+  forget(id: string): void {
+    this.talk.delete(id);
   }
 
   /** Start a review. By hand it ends as a draft; from the queue it is published when done. */
@@ -596,7 +641,7 @@ export class Reviews {
     // the merge request's branch in a work tree of its own: the reviewer reads the project, not only the diff
     show('fetching the branch');
     const url = this.cloneUrl(project);
-    const cloneDir = join(reviewsDir(), 'repos', repoSlug(`${project.path || mr.project}`));
+    const cloneDir = this.cloneDir(project.path || mr.project);
     const clone = new GitRepo(cloneDir, this.gitlab(), signal);
     const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
     // two reviews of one repository share its clone: their git work on it goes one after the other

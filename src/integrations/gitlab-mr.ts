@@ -40,6 +40,8 @@ export interface MergeRequestInfo {
   labels: string[];
   /** opened, merged, closed or locked */
   state?: string;
+  /** the fork its branch is in (none: the branch is in the project itself) */
+  sourceProjectId?: number | string;
 }
 
 export interface DiffRefs {
@@ -94,6 +96,7 @@ interface RawUser {
 interface RawMr {
   iid: number;
   project_id: number;
+  source_project_id?: number | null;
   title?: string;
   description?: string | null;
   author?: RawUser;
@@ -157,6 +160,7 @@ function info(m: RawMr, base: string): MergeRequestInfo {
     assignees: (m.assignees ?? []).map((u) => u.username ?? '').filter(Boolean),
     labels: (m.labels ?? []).map((l) => (typeof l === 'string' ? l : (l.name ?? ''))).filter(Boolean),
     ...(m.state ? { state: m.state } : {}),
+    ...(m.source_project_id && m.source_project_id !== m.project_id ? { sourceProjectId: m.source_project_id } : {}),
   };
 }
 

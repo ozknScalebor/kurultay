@@ -2,15 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { JiraWorker, MR_REVIEW_NOTE, saveChoice, type IssueRunReport } from '../../src/integrations/jira-worker.js';
+import { JiraWorker, saveChoice } from '../../src/integrations/jira-worker.js';
 import type { HostKind } from '../fake-git-host.js';
-import { commentsSetup, pipelineSetup, type CiScenario, type CommentsAct } from './jira-hosts.js';
-import { ok, until } from './jira-fixtures.js';
+import { commentsSetup, pipelineSetup, type CiScenario } from './jira-hosts.js';
 
 /**
  * The Jira work's merge request on one git server: its pipeline followed (a fix round for a failure
  * of the change, not for one of the environment or of the target branch), and the comments on it
- * handed to the agent, answered and resolved. Each server and each part in a test file of its own (a file
+ * counted for the app (Fix with AI is in Review: mr-fix-suite.ts). Each server and each part in a test file of its own (a file
  * has two minutes – the Windows runners are the slow ones).
  */
 export type MrPart = 'pipeline' | 'comments';
@@ -123,33 +122,11 @@ export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comm
   });
 });
 
-  if (parts.includes('comments')) describe(`Jira: the comments on Kurultay's merge request – Fix with AI (${kind})`, () => {
-  const setup = (extra: Record<string, unknown> = {}, act?: CommentsAct) => commentsSetup(kind, extra, act);
+  if (parts.includes('comments')) describe(`Jira: the comments on Kurultay's merge request are counted (${kind})`, () => {
+  const setup = (extra: Record<string, unknown> = {}) => commentsSetup(kind, extra);
   type H = Awaited<ReturnType<typeof setup>>;
-  type D = Awaited<ReturnType<H['worker']['mrPending']>>[number]['discussions'][number];
   /** the comments waiting on the merge request (the app's badge) */
-  const waiting = async (h: H) => ((await h.worker.mrPending([h.key]))[0]?.discussions ?? []).map((d) => d.id);
-  /** a run of the issue (Run of it) that the app hands the comments of `queue` to */
-  const runner = (h: H, queue: () => D[]) => new JiraWorker({ handedOver: () => true, config: h.cfgFile, home: h.home, run: h.run, issue: h.key, mrComments: { take: queue } });
-  /** Fix with AI: every comment waiting goes to a run of the issue */
-  const fix = async (h: H) => {
-    const [p] = await h.worker.mrPending([h.key]);
-    assert.ok(p, 'the merge request is counted');
-    let ds = p.discussions;
-    return runner(h, () => {
-      const t = ds;
-      ds = [];
-      return t;
-    }).pass();
-  };
-  /** the agent's turn for the comments: it changes calc.c (or not) and says what it did of each */
-  const agent = (answer: string, change = true, extra: Partial<IssueRunReport> = {}): CommentsAct => (root, _task, n) => {
-    if (n < 2) return undefined;
-    if (change) writeFileSync(join(root, 'calc.c'), `int sum(int a, int b) { return a + b; }\nint round = ${n};\n`);
-    return change ? { ...ok(['calc.c']), answer, ...extra } : { status: 'completed', changedFiles: [], reportPath: '', noChange: 'nothing changed', answer, ...extra };
-  };
-  const ANSWER = '\n\n— Kurultay';
-  const replies = (h: H) => new Map(h.mr.replies().map((x) => [x.discussion, x.body]));
+  const waiting = async (h: H, worker = h.worker) => ((await worker.mrPending([h.key]))[0]?.discussions ?? []).map((d) => d.id);
 
   it('nothing is handed over by itself: passes (the watch, Run all) do not read the merge request; the comment waits, counted for the badge', async () => {
     const h = await setup();
@@ -167,126 +144,28 @@ export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comm
     assert.equal(state().status, 'merge-request');
   });
 
-  it('Fix with AI: one message – weigh every comment first, change nothing yet – with each comment numbered, the code it stands on and its thread; done: answered with the commit, on the same branch, left for the reviewer to resolve', async () => {
-    const h = await setup({}, agent('Renamed add() to sum().\n\nComment 1: done\nComment 2: done'));
-    const { tasks, mr, state, fake } = h;
-    await h.worker.pass();
-    const d1 = mr.add('Bu fonksiyonun adı sum olmalı, add değil.', { path: 'calc.c', line: 1 });
-    const d2 = mr.add('@kurultay round sabiti gereksiz', { resolvable: false });
-    const r = await fix(h);
-    assert.equal(tasks.length, 2, 'one round for both');
-    const t = tasks[1];
-    assert.ok(t.includes(MR_REVIEW_NOTE), 'the note: weigh them first');
-    assert.match(t, /Do not change any file yet\.[\s\S]*Does the comment give a better solution than the code has now[\s\S]*if it is not better, or wrong here, explain why[\s\S]*wait for my decision\. Do only what I ask\./);
-    assert.match(t, /## Comment 1 on calc\.c line 1 \(line numbers as of commit [0-9a-f]{8}\)\n\nThe code it is about:\n```\n» 1 \| int add\(int a, int b\) \{ return a \+ b; \}\n {2}2 \| int round = 1;[\s\S]*```\n\nOzkan: Bu fonksiyonun adı sum olmalı, add değil\./);
-    assert.match(t, /## Comment 2 on the merge request\n\nOzkan: round sabiti gereksiz/, 'a plain comment too, the mention taken out');
-    assert.ok(t.indexOf('## Comment 1') < t.indexOf('## Comment 2'));
-    assert.equal(r.done[0].status, 'merge-request');
-    const head = h.head();
-    assert.match(h.show(head, 'calc.c'), /int sum/, 'pushed on the same branch');
-    assert.deepEqual([replies(h).get(d1), replies(h).get(d2)], [`Done in ${head}: \`calc.c\`.${ANSWER}`, `Done in ${head}: \`calc.c\`.${ANSWER}`]);
-    assert.deepEqual(mr.resolved(), [], 'not resolved – the reviewer does that');
-    assert.equal(state().mrRound, undefined);
-    assert.equal(state().mrNotes.mine.length, 2, 'its own replies are remembered');
-    assert.deepEqual(await waiting(h), [], 'answered: no longer counted – its own replies are not comments');
-    assert.match(fake.comments('MR-1').join('\n'), /Done on request: # Review comments on the merge request/);
-    await h.worker.pass();
-    assert.equal(tasks.length, 2, 'and nothing runs by itself after it');
-  });
-
-  it('each as it was decided: done – the commit; not done with a reason – the reason; not done without one, or not said – nothing is written and it goes on waiting', async () => {
-    const h = await setup({}, agent('Comment 1: done\nComment 2: not done – a unit test needs a framework this project does not have\nComment 3: not done'));
+  it('answered in Review (Fix with AI): Kurultay\'s own note is no comment – the thread waits again when somebody writes after it', async () => {
+    const h = await setup();
     const { mr } = h;
     await h.worker.pass();
-    const d1 = mr.add('İsmi sum olsun', { path: 'calc.c', line: 1 });
-    const d2 = mr.add('Bir de birim testi ekle', { resolvable: false });
-    const d3 = mr.add('Bunu sınıfa taşı', { path: 'calc.c', line: 2 });
-    const d4 = mr.add('Yorum satırı ekle', { path: 'calc.c', line: 1 });
-    await fix(h);
-    const head = h.head();
-    assert.deepEqual(Object.fromEntries(replies(h)), { [d1]: `Done in ${head}: \`calc.c\`.${ANSWER}`, [d2]: `Not changed: a unit test needs a framework this project does not have${ANSWER}` });
-    assert.deepEqual((await waiting(h)).sort(), [d3, d4].sort(), 'not answered: still counted');
-  });
-
-  it('the person\'s word at Create merge request goes before what the agent said', async () => {
-    const h = await setup({}, (root, task, n, ctx) => agent('Comment 1: done\nComment 2: done', true, { mrAnswers: [{ id: ids[0]!, done: false, why: 'we keep add() – sum() would break the plugins' }, { id: ids[1]!, done: true }] })(root, task, n, ctx));
-    const ids: string[] = [];
-    await h.worker.pass();
-    ids.push(h.mr.add('İsmi sum olsun', { path: 'calc.c', line: 1 }), h.mr.add('round 2 olsun', { path: 'calc.c', line: 2 }));
-    await fix(h);
-    const head = h.head();
-    assert.deepEqual([replies(h).get(ids[0]!), replies(h).get(ids[1]!)], [`Not changed: we keep add() – sum() would break the plugins${ANSWER}`, `Done in ${head}: \`calc.c\`.${ANSWER}`]);
-  });
-
-  it('nothing changed: a reason is written, "done" is not (no commit says it) – the issue stays at its merge request and Jira hears nothing', async () => {
-    const h = await setup({}, agent('add() zaten a + b döndürüyor.\nComment 1: not done – add() already returns a + b; renaming it breaks its callers\nComment 2: done', false));
-    const { mr, state, fake } = h;
-    await h.worker.pass();
-    const jiraBefore = fake.comments('MR-1').length;
-    const d1 = mr.add('a - b olmamalı', { path: 'calc.c', line: 1 });
-    const d2 = mr.add('Bunu da kontrol et', { path: 'calc.c', line: 2 });
-    const r = await fix(h);
-    assert.deepEqual(Object.fromEntries(replies(h)), { [d1]: `Not changed: add() already returns a + b; renaming it breaks its callers${ANSWER}` });
-    assert.deepEqual(await waiting(h), [d2]);
-    assert.equal(r.done[0].status, 'merge-request', 'still its merge request');
-    assert.equal(state().status, 'merge-request');
-    assert.ok(state().mr);
-    assert.equal(fake.comments('MR-1').length, jiraBefore, 'the answers are on the merge request, not on the issue');
-    assert.match(readFileSync(join(h.home, 'jira.log'), 'utf8'), /the merge request's comments: 1 not changed – with your reason, 1 not answered \(no reason given: still waiting\)/);
-  });
-
-  it('a reply after Kurultay\'s answer makes the thread wait again – the whole thread goes with it, Kurultay\'s part named; a round that fails answers nothing (the comments wait)', async () => {
-    const h = await setup({}, (root, task, n, ctx) => {
-      if (n === 3) throw new Error('the agent crashed');
-      return agent('Comment 1: done')(root, task, n, ctx);
-    });
-    const { tasks, mr } = h;
-    await h.worker.pass();
-    const d1 = mr.add('a - b olmamalı', { path: 'calc.c', line: 1 });
-    await fix(h);
-    assert.deepEqual(await waiting(h), []);
-    mr.add('İsmini de sum yap lütfen', { to: d1 });
-    assert.deepEqual(await waiting(h), [d1], 'a reply after Kurultay: waiting again');
-    await fix(h);
-    assert.equal(tasks.length, 3);
-    assert.match(tasks[2], /Ozkan: a - b olmamalı\n\nKurultay: Done in [0-9a-f]+[\s\S]*\n\nOzkan: İsmini de sum yap lütfen/, 'the whole thread, Kurultay\'s part named');
-    assert.equal(mr.replies().length, 1, 'nothing written for the failed round');
-    assert.deepEqual(await waiting(h), [d1], 'it waits for the next Fix with AI');
-    assert.equal(h.state().mrRound, undefined);
-  });
-
-  it('handed over while the work runs: the comments reach the agent at once, in the same run, numbered on; answered with that run\'s commit', async () => {
-    let inbox: string[] = [];
-    const h = await setup({}, async (root, _task, n, ctx) => {
-      if (n !== 2) return undefined;
-      await until(() => ctx.inbox.unread().length > 0, 10_000);
-      inbox = ctx.inbox.unread();
-      ctx.inbox.clear();
-      writeFileSync(join(root, 'calc.c'), 'int sum(int a, int b) { return a + b; }\nint round = 2;\n');
-      return { ...ok(['calc.c']), answer: 'Comment 1: done\nComment 2: done' };
-    });
-    const { tasks, mr } = h;
-    await h.worker.pass();
-    const d1 = mr.add('İsmi sum olsun', { path: 'calc.c', line: 1 });
-    let queue = (await h.worker.mrPending([h.key]))[0]!.discussions;
-    const w = runner(h, () => {
-      const t = queue;
-      queue = [];
-      return t;
-    });
-    const running = w.pass();
-    await until(() => tasks.length === 2, 10_000);
-    const d2 = mr.add('round 2 olsun', { path: 'calc.c', line: 2 });
-    queue = (await h.worker.mrPending([h.key]))[0]!.discussions.filter((d) => d.id === d2);
-    w.nudge();
-    await running;
-    assert.equal(tasks.length, 2, 'the same run');
-    assert.equal(inbox.length, 1);
-    assert.ok(inbox[0].startsWith(MR_REVIEW_NOTE));
-    assert.match(inbox[0], /## Comment 2 on calc\.c line 2[\s\S]*Ozkan: round 2 olsun/);
-    assert.doesNotMatch(inbox[0], /## Comment 1/, 'only the new one');
-    const head = h.head();
-    assert.deepEqual(Object.fromEntries(replies(h)), { [d1]: `Done in ${head}: \`calc.c\`.${ANSWER}`, [d2]: `Done in ${head}: \`calc.c\`.${ANSWER}` });
+    const d1 = mr.add('Bu fonksiyonun adı sum olmalı, add değil.', { path: 'calc.c', line: 1 });
+    const d2 = mr.add('round sabiti gereksiz', { resolvable: false });
+    // the notes Review wrote, by the merge request: kept beside the issue's state
+    const [p] = await h.worker.mrPending([h.key]);
+    const note = mr.add('Done in 1a2b3c4d.\n\n— Kurultay', { to: d1 });
+    assert.equal(note, d1);
+    const written = (await h.worker.mrPending([h.key]))[0]!.discussions.find((d) => d.id === d1)!.notes.at(-1)!.id;
+    const asked: string[] = [];
+    const w = new JiraWorker({ config: h.cfgFile, home: h.home, run: h.run, answered: (id) => {
+      asked.push(id);
+      return [written];
+    } });
+    assert.deepEqual(await waiting(h, w), [d2], 'answered: no longer counted');
+    assert.equal(p!.discussions.length, 2);
+    assert.match(asked[0]!, new RegExp(`.!${mr.iid()}$`), 'asked by the merge request\'s id');
+    mr.add('Teşekkürler, testini de ekler misin?', { to: d1 });
+    assert.deepEqual((await waiting(h, w)).sort(), [d1, d2].sort(), 'a reply after it: waiting again');
+    assert.equal(h.tasks.length, 1, 'and nothing runs by itself for it');
   });
 
   it('Manual and Auto alike: a Manual issue\'s merge request is counted too; a server error only skips it (said in the log); merged, it is no longer counted or read', async () => {

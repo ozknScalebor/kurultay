@@ -23,7 +23,7 @@ using every model you give them. When a model stops answering, you choose how to
 | **Works offline** | Everything ships in one package: the app, the agents and their runtimes. Nothing is downloaded on the target machine, and every outgoing connection of an agent is refused. |
 | **Uses all your models** | Point it at OpenAI-compatible endpoints (vLLM, llama.cpp, Ollama, LM Studio, TGI, LiteLLM …). Each model is measured once; the best one works, the others take over when it hangs or fails. |
 | **Ready-made agents** | The work is done by proven coding agents – OpenCode by default, and one more – at pinned versions ([THIRD-PARTY-AGENTS.md](THIRD-PARTY-AGENTS.md)). |
-| **Jira → merge request** | The issues assigned to you are listed. Run asks where the work is done – an open project on your computer (in a work tree of its own, so the folder stays yours), or a repository and branch of the git server – and how: **Auto** (the agent does it by itself) or **Manual** (you work on it with the agent in a conversation, then Create merge request). Notes you add reach the working agent at once. The work becomes a branch, a Conventional Commits commit and a GitLab merge request or an Azure DevOps pull request. Kurultay follows its pipeline (or build) and review comments, and resolves the threads it addresses. |
+| **Jira → merge request** | The issues assigned to you are listed. Run asks where the work is done – an open project on your computer (in a work tree of its own, so the folder stays yours), or a repository and branch of the git server – and how: **Auto** (the agent does it by itself) or **Manual** (you work on it with the agent in a conversation, then commit and create the merge request). Notes you add reach the working agent at once. The work becomes a branch, a Conventional Commits commit and a GitLab merge request or an Azure DevOps pull request. Kurultay follows its pipeline (or build) and counts the comments that wait on it. |
 | **Reviews** | GitLab merge requests, Azure DevOps pull requests and uncommitted local changes are reviewed line by line by an agent that cannot change anything. |
 | **Nothing in your project** | Kurultay and the agents keep their state in `~/.kurultay/`. Every turn can be discarded file by file. |
 
@@ -110,9 +110,9 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 
 - **Sessions.** One conversation per session with the chosen agent. Steps, edits and commands appear as they happen. The agent asks before it runs a command (*Allow*, *Always allow*, *Reject*). A session's agent left without a message for 15 minutes is closed to free its memory; the next message starts it again on the same conversation, all of it.
 - **Plans and comments.** Comment on the steps of a plan, then *Revise the plan* or *Do it*. In *View diff*, comment on any line of a change and send the comments to the agent together.
-- **Git panel.** Branch and upstream, stage, a commit message written by the model, commit, pull, push and switch branch – beside the session.
+- **Git panel.** Branch and upstream, stage, a commit message written by the model, pull, switch branch. **Commit**, **Push** and **Create merge request** work the same beside a session and a Jira issue: the first commit asks on which branch, and nothing is asked after it.
 - **Jira.** Issues with their state and a step-by-step work log, *Run*, *Queue* (the app does not look at Jira by itself – `kurultay jira --watch` does, on the command line), notes on top of an issue, *Pause* and *Resume*.
-- **Review.** Open merge requests in groups (unreviewed, reviewed, changed since review, draft). A review is a draft until you publish it. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix.
+- **Review.** Open merge requests in groups (unreviewed, reviewed, changed since review, draft). A review is a draft until you publish it. **Fix with AI** does the comments of any merge request right there: the agent weighs them in a work tree of its branch, you choose *Do it* or *Skip* for each, and **Push and answer** sends the commits and answers the comments. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix.
 - **Settings.** Models, agents, Jira and Git (GitLab or Azure DevOps – the one with a token is used), each with a test. The app updates itself from a file server such as a Confluence attachment.
 
 → The full guide: [docs/desktop.md](docs/desktop.md)
@@ -137,7 +137,7 @@ Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue a
 2. lets the agent do the issue unattended, and takes in new `@kurultay` comments while it works;
 3. commits the Conventional Commits way (`fix: …`), pushes, opens the merge request and comments on the issue;
 4. follows the pipeline and fixes failures caused by the change;
-5. counts the comments on its merge request (a badge in Review); **Fix with AI** weighs them with you in the issue's conversation, does what you decide on the same branch and answers each comment.
+5. counts the comments on its merge request (a badge in Review); **Fix with AI** there weighs them with you, does what you choose on the same branch and answers each comment.
 
 → Details and settings: [docs/jira.md](docs/jira.md)
 

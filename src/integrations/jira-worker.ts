@@ -18,7 +18,8 @@ import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
 import { abortAfter, errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
-import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, projectOf, repoSlug, type MergeRequest } from './gitlab.js';
+import { mainRemote } from '../util/git-remote.js';
+import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
 import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
@@ -78,20 +79,24 @@ export interface IssueRunReport {
   /** why the work did not end (an agent that stopped before it was done) */
   error?: string;
   /**
-   * Manual, Create merge request: no branch of its own and no merge request – the work is committed and pushed straight
-   * to the branch it started from (the target)
+   * Manual, Create merge request: the commits of the work, made by the person, are on this branch (`pushed`: on the
+   * server too) – its merge request is opened and written on the issue. `from`: the commit they come after. What is
+   * not committed stays in the folder.
    */
-  direct?: boolean;
-  /** the name the person gave the branch (Manual, Create merge request): the branch is renamed to it before it is pushed */
-  branch?: string;
-  /** the files the person checked at Create merge request (Manual): only these are committed */
-  onlyFiles?: string[];
-  /** the commit message the person wrote at Create merge request (Manual) */
-  commitMessage?: string;
-  /** what the agent said at the end (the answers to the merge request's comments are read from it) */
-  answer?: string;
-  /** the person's word on each comment of the merge request (Create merge request): it goes before the agent's */
-  mrAnswers?: MrAnswer[];
+  hand?: { branch: string; target?: string; from?: string; pushed?: boolean; /** what the server said to that push: its merge request */ url?: string };
+  /** Manual, Finish: the work is closed as it stands (nothing is committed or pushed), with a comment that says where it is */
+  close?: {
+    /** the commit the work's own come after (none: where the worker saw it begin) */
+    from?: string;
+    /** its branch, and the one that goes into */
+    branch?: string;
+    target?: string;
+    /** the branch it started from; `stay`: its commits stay there */
+    home?: string;
+    stay?: boolean;
+    /** its merge request that is open (also one somebody opened on the server) */
+    mr?: string;
+  };
 }
 
 export interface JiraRunOptions {
@@ -131,11 +136,8 @@ export interface JiraRunOptions {
   run: (root: string, task: string, ctx: IssueRunContext) => Promise<IssueRunReport>;
   /** issues a pass leaves alone unless it is for them (`issue`): the ones worked on with the person (manual) */
   skip?: (key: string) => boolean;
-  /**
-   * comments of the issue's merge request the person applied (Apply in the app): handed to the agent – when the
-   * work starts, or at once while it works – and answered on the merge request when the work is handed on
-   */
-  mrComments?: { take: (key: string) => MrDiscussion[] };
+  /** the notes Kurultay wrote on a merge request beside the ones of its issue (Fix with AI in Review): never read as requests */
+  answered?: (id: string) => number[];
 }
 
 type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' | 'waiting' | 'cleaned' | 'merged';
@@ -144,7 +146,7 @@ type Status = 'merge-request' | 'no-change' | 'failed' | 'no-repo' | 'working' |
  * Where an issue's work is done, as the person chose it when they handed it over (Run): a
  * repository of the git server and its target branch (cloned by Kurultay), or a folder on this
  * computer that is a git repository – the work is done in it, on the issue's branch, and goes to
- * its remote (origin) as a merge request.
+ * its remote as a merge request.
  */
 /** local: in a work tree of the folder's repository (git worktree), or – inPlace – in the folder itself, on its branch */
 export type IssueSource = { kind: 'git'; repo: string; target: string } | { kind: 'local'; dir: string; inPlace?: boolean };
@@ -168,6 +170,10 @@ export interface IssueChoice {
   session?: string;
   /** In project, before the issue has its own branch: the branch the folder was on when the work was last done there */
   on?: string;
+  /** the person's answer at the first commit: the commits stay on this branch, the one the work started from, and go straight to it – or, with `into`, it is the person's own and its merge request goes there */
+  stay?: string;
+  /** the branch its merge request goes into, when it is another one than the work started from */
+  into?: string;
   at: string;
 }
 
@@ -249,13 +255,19 @@ export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfi
   return join(base, 'local', name, key.replace(/[^A-Za-z0-9._-]/g, '_'));
 }
 
-/** the remote of a local repository (origin) – where its branch is pushed and its merge request goes */
+/** the address of a local repository's remote (origin, else the first one) – where its branch is pushed and its merge request goes */
 export function remoteOf(dir: string): string | undefined {
-  try {
-    return execFileSync('git', ['-C', dir, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim() || undefined;
-  } catch {
-    return undefined;
-  }
+  const read = (...args: string[]): string => {
+    try {
+      return execFileSync('git', ['-C', dir, 'remote', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
+    } catch {
+      return '';
+    }
+  };
+  const url = read('get-url', 'origin');
+  if (url) return url;
+  const names = read().split('\n').map((x) => x.trim()).filter(Boolean);
+  return names.length ? read('get-url', mainRemote(names)) || undefined : undefined;
 }
 
 interface IssueState {
@@ -287,6 +299,8 @@ interface IssueState {
   localTarget?: string;
   /** the branch the work goes to (the merge request's target; Manual can push straight to it) */
   target?: string;
+  /** the commit the work in the work tree began at; none once it is handed on */
+  workStart?: string;
   /** the work was pushed straight to the target branch, with no merge request (Manual: the person's choice) */
   pushed?: { target: string; sha: string };
   /** the "no model answers" comment was written for this pause */
@@ -299,10 +313,10 @@ interface IssueState {
   mrNotes?: MrFollow;
   /** the merge request of the work (its repository and number): whether it was merged is looked at (gitlab.cleanMerged) */
   mrRef?: { repo: string; iid: number };
+  /** the commit the issue last heard of in its merge request (opened with it, or told of at Finish) */
+  told?: string;
   /** its merge request was merged: when, and why its work tree was kept, when it was (else it was removed) */
   merged?: { at: string; kept?: string };
-  /** the run now answers these discussions of the merge request */
-  mrRound?: MrAsk[];
 }
 
 interface MrFollow {
@@ -314,17 +328,7 @@ interface MrFollow {
   mine: number[];
 }
 
-interface MrAsk {
-  id: string;
-  resolvable: boolean;
-  /** its number in the round (the agent says "Comment n: done / not done – why") */
-  n?: number;
-  /** where it is (src/a.c:12, or general) and the start of what it says – for the person's choice at Create merge request */
-  where?: string;
-  text?: string;
-}
-
-/** what the person decided on a comment of the merge request (Create merge request): done, or not – and why, if they said */
+/** what is answered on a comment of a merge request: done, or not – and why, if the person said */
 export interface MrAnswer {
   id: string;
   done: boolean;
@@ -687,35 +691,12 @@ ${mine[0].excerpt.slice(-1500)}
           if (now) this.save(key, { ...now, mrNotes: undefined });
           continue;
         }
-        out.push({ key, repo: f.repo, iid: f.iid, ...(st.mr ? { url: st.mr } : mr.webUrl ? { url: mr.webUrl } : {}), discussions: mrRequests(await gl.discussions(project, f.iid), f) });
+        out.push({ key, repo: f.repo, iid: f.iid, ...(st.mr ? { url: st.mr } : mr.webUrl ? { url: mr.webUrl } : {}), discussions: mrRequests(await gl.discussions(project, f.iid), { ...f, mine: [...f.mine, ...(this.opts.answered?.(`${mr.projectId}!${f.iid}`) ?? [])] }) });
       } catch (e) {
         this.log(`mr\t${key}: the merge request's comments could not be read (${errorMessage(e).slice(0, 200)})`, 'warn');
       }
     }
     return out;
-  }
-
-  /**
-   * The comments the person handed to the work (Fix with AI), into this run: one message with each comment numbered,
-   * the code it stands on and its thread – to be weighed one by one with the person before anything changes. Each is
-   * kept to be answered when the work is handed on; it waits (the badge) until it is answered.
-   */
-  private takeMrComments(key: string, cur: IssueState, dir: string | undefined): string[] {
-    const ds = this.opts.mrComments?.take(key) ?? [];
-    if (!ds.length || !cur.mrNotes) return [];
-    const round = [...(cur.mrRound ?? [])];
-    const mine = new Set(cur.mrNotes.mine);
-    const parts: string[] = [];
-    for (const d of ds) {
-      if (!d.notes.length || round.some((a) => a.id === d.id)) continue;
-      const n = round.length + 1;
-      round.push({ id: d.id, resolvable: d.resolvable, n, where: mrWhere(d), text: withoutMention(d.notes[0].body, this.client.mention).replace(/\s+/g, ' ').slice(0, 200) });
-      parts.push(mrCommentText(d, mine, this.client.mention, n, dir ? codeAt(dir, d) : undefined));
-    }
-    cur.mrRound = round;
-    if (!parts.length) return [];
-    this.log(`mr\t${plural(parts.length, 'comment')} of the merge request to weigh with you: ${ds.map(mrWhere).join(', ')}`, 'change');
-    return [`${MR_REVIEW_NOTE}\n\n${parts.join('\n\n')}`];
   }
 
   private async doIssue(issue: JiraIssue): Promise<Pick<IssueState, 'status' | 'mr' | 'error'>> {
@@ -739,55 +720,15 @@ ${mine[0].excerpt.slice(-1500)}
       this.save(issue.key, cur);
     };
     let letGo: (() => void) | undefined;
-    const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error' | 'pushed'>) => {
+    const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error' | 'pushed' | 'told'>) => {
       // a work tree of the person's folder lets go of the branch: they can check it out there (an IDE) – a later
       // run takes it again
       if (letGo && s.status === 'merge-request') letGo();
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (s.status !== 'failed') this.opts.goals?.done(issue.key);
-      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined }) });
+      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined, workStart: undefined }) });
       return s;
     };
-    // the merge request comments this run was for: each answered as the person decided at Create merge request (else as
-    // the agent said it at the end: "Comment n: done", "Comment n: not done – why") – done: with the commit; not done:
-    // with the reason, when one was given; nothing given: no answer, and it goes on waiting (the badge)
-    const answerMr = async (done: string | undefined, said?: string, given?: MrAnswer[]) => {
-      const asks = cur.mrRound;
-      const f = cur.mrNotes;
-      if (!asks?.length) return;
-      if (f) {
-        const { gl, project } = this.mrApi(f.repo);
-        const seen = { ...f.seen };
-        const mine = [...f.mine];
-        const verdicts = mrVerdicts(said);
-        const count = { done: 0, declined: 0, left: 0 };
-        for (const a of asks) {
-          const v = given?.find((x) => x.id === a.id) ?? (a.n ? verdicts.get(a.n) : undefined);
-          const text = v?.done ? done : v?.why?.trim() ? `Not changed: ${v.why.trim()}` : undefined;
-          if (!text) {
-            count.left++;
-            continue;
-          }
-          try {
-            const n = await gl.reply(project, f.iid, a.id, `${text}\n\n— Kurultay`);
-            if (n.id) {
-              mine.push(n.id);
-              seen[a.id] = Math.max(seen[a.id] ?? 0, n.id);
-            }
-            if (v?.done) count.done++;
-            else count.declined++;
-          } catch (e) {
-            count.left++;
-            this.log(`comments\tcould not answer on the merge request (${errorMessage(e).slice(0, 200)})`, 'warn');
-          }
-        }
-        cur.mrNotes = { ...f, seen, mine: mine.slice(-500) };
-        const said2 = [count.done ? `${count.done} done` : '', count.declined ? `${count.declined} not changed – with your reason` : '', count.left ? `${count.left} not answered (no reason given: still waiting)` : ''].filter(Boolean).join(', ');
-        this.log(`comments\tthe merge request's comments: ${said2}`, count.done || count.declined ? 'ok' : 'info');
-      }
-      write({ mrRound: undefined });
-    };
-    const forMr = () => !!cur.mrRound?.length;
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
     // where the work is done: what the person chose when they handed it over (Run), else what the issue says
     const choice = readChoice(issue.key, this.home);
@@ -824,38 +765,59 @@ ${mine[0].excerpt.slice(-1500)}
     const others = [...(working.get(repoKey) ?? [])].filter((k) => k !== issue.key);
     working.set(repoKey, new Set([...(working.get(repoKey) ?? []), issue.key]));
     if (others.length) this.log(`${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} worked on in this repository now too – this issue has a work tree and a branch of its own; fetching, making work trees and pushing take turns`, 'info');
+    // the merge request of the work: whether it is merged is looked at later (its work tree goes then), and its comments
+    // are read by the next passes (the same merge request keeps what was taken)
+    const follow = (iid: number | undefined) => {
+      if (!iid || !url) return;
+      const f = cur.mrNotes;
+      const read = !!this.gitlab.token && this.gitlab.followMrComments !== false && (f?.iid !== iid || f.repo !== url);
+      write({ mrRef: { repo: url, iid }, ...(read ? { mrNotes: { repo: url, iid, seen: {}, mine: [] } } : {}) });
+    };
     try {
       // the branch: kept from the first run; a new issue gets a few English words from a model
       // (issues worked on before this existed keep their plain kurultay/<KEY>)
       const work = prev?.branch ? (prev.words && prev.type ? { words: prev.words, type: prev.type } : undefined) : prev ? undefined : await this.describe(issue);
       let branch = prev?.branch ?? branchName(issue.key, this.gitlab.branchPrefix, work?.words);
       write({ branch, ...(work ? { words: work.words, type: work.type } : {}) });
-      // Manual work makes no branch while it runs: the work tree stands on the commit it starts from, and the branch is
-      // made at Create merge request with the name the person gives it (an issue whose branch is there goes on with it)
+      // Manual work makes no branch by itself: the work tree stands on the commit it starts from, and the person is asked
+      // for the branch at the first commit (an issue whose branch is there goes on with it)
       const manual = readChoice(issue.key, this.home)?.mode === 'manual';
       let opened: Awaited<ReturnType<GitRepo['issueTree']>> & { switchedFrom?: string };
       if (local && inPlace) {
+        // the branch the person gave the work, or theirs it stays on (the Git panel): Auto goes on there, too
+        const given = manual || (await this.startedOn(shared, [branch])) ? undefined : await this.startedOn(shared, [choice?.on !== cur.localTarget && !sharedBranch(choice?.on) ? choice?.on : undefined, choice?.into ? choice.stay : undefined]);
+        if (given) write({ branch: (branch = given) });
         opened = await inRepo(repoKey, () => this.inProject(shared, branch, cur, write, manual, choice?.session ? [choice.on, cur.localTarget] : []));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const on = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-        this.log(on === branch ? `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: it is made at Create merge request (${branch} unless you name it otherwise); your IDE sees the work as it is done`, 'info');
+        this.log(on === branch ? `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: you choose it at the first commit (${branch} is ready); your IDE sees the work as it is done`, 'info');
       } else if (local) {
         opened = await inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write, manual));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
-        this.log(bare ? `work tree\t${treeDir} – on ${opened.target}, no branch yet: it is made at Create merge request (${branch} unless you name it otherwise); your folder stays as it is` : `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
+        this.log(bare ? `work tree\t${treeDir} – on ${opened.target}, no branch yet: you choose it at the first commit (${branch} is ready); your folder stays as it is` : `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
       } else {
         opened = await inRepo(repoKey, async () => {
           await shared.sync(url!);
-          return shared.issueTree(treeDir, branch, resuming, manual);
+          // (Manual: what the person has there and did not send stays – it is not reset to the server's)
+          return shared.issueTree(treeDir, branch, resuming || (manual && !!prev), manual);
         });
         this.log(`repo\t${url}`, 'info');
         this.log(`branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
       }
-      const { tree, target, continued, submodules } = opened;
+      const { tree, continued, submodules } = opened;
+      let { target } = opened;
       if (cur.target !== target) write({ target });
-      // Auto taking over a Manual work tree that has no branch yet: the branch is made now, on what was done so far
-      if (!manual && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
+      // the work tree as it was left: on a branch the person made in it (the Git panel) – that is the work's branch now
+      const left = inPlace ? undefined : (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      if (left && left !== 'HEAD' && left !== branch && left !== target && !sharedBranch(left)) {
+        this.log(`branch\t${left} – the one made in the work tree is the work's branch (${branch} was planned)`, 'info');
+        branch = left;
+        write({ branch });
+      }
+      // Auto taking over a Manual work tree that has no branch yet (or stands on one others share): the branch is made now,
+      // on what was done so far
+      if (!manual && (left === 'HEAD' || (left !== undefined && left !== branch && (left === target || sharedBranch(left))))) {
         const has = (await tree.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
         const r = await inRepo(repoKey, () => tree.git(has ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true }));
         if (r.code) throw new Error(`the branch ${branch} could not be made in the work tree: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
@@ -896,8 +858,6 @@ ${mine[0].excerpt.slice(-1500)}
       const goals = this.opts.goals?.pending(issue.key) ?? [];
       for (const g of goals) cur.requests!.push(goalText(g));
       if (goals.length) this.opts.goals!.take(issue.key);
-      // the comments of the merge request the person applied (Apply in the app), with the code each stands on
-      cur.requests!.push(...this.takeMrComments(issue.key, cur, tree.dir));
       if (comments.length) cur.lastComment = comments[comments.length - 1].id;
       else cur.lastComment = (issue.comments ?? []).map((c) => c.id).reduce<string | undefined>((m, id) => (newer(id, m) ? id : m), prev?.lastComment);
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
@@ -910,8 +870,18 @@ ${mine[0].excerpt.slice(-1500)}
       // In project: the person's own changes, there before the work began – theirs, not committed with it (unless the work
       // changed such a file further)
       const before = inPlace ? await changedContents(tree.dir) : new Map<string, string>();
-      const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
-      const startOn = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
+      // taken up again (Auto in the person's own folder: the target may have been pulled meanwhile, what came with it is not)
+      const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+      const within = async (a: string, b: string) => (await tree.git(['merge-base', '--is-ancestor', a, b], { allowFail: true })).code === 0;
+      // (a work of an earlier version, which did not keep it: Auto in the person's folder made its own branch and goes on as it did)
+      const began = resuming && !cur.workStart && (manual || !inPlace) ? await this.beganAt(tree, target, !!local && !inPlace) : undefined;
+      let startHead = cur.workStart && (await within(cur.workStart, 'HEAD')) ? cur.workStart : (began ?? headNow);
+      if (inPlace && !manual && startHead !== headNow) {
+        const base = (await tree.git(['merge-base', 'HEAD', `refs/remotes/${await tree.remote()}/${target}`], { allowFail: true })).stdout.trim();
+        if (base && (await within(startHead, base))) startHead = base;
+      }
+      write({ workStart: startHead });
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
       // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
       // issue; the work tree stays as it is and the next Run goes on from there (the reason is in the app)
@@ -921,38 +891,23 @@ ${mine[0].excerpt.slice(-1500)}
         write({ unfinished: true });
         return finish({ status: 'failed', error: `the agent did not finish: ${why}` });
       }
+      // Manual, Finish: closed as it stands, with a comment that says where it is
+      if (report.close) {
+        rmSync(this.progressPath(issue.key), { force: true });
+        if (report.close.mr) follow(mrRefOf({ mr: report.close.mr })?.iid);
+        return finish(await this.closed(issue, cur, tree, report.close));
+      }
+      // Manual, Create merge request: the person made the branch and the commits – only its merge request is opened here
+      const hand = report.hand;
+      if (hand) {
+        branch = hand.branch;
+        target = hand.target ?? target;
+        startHead = hand.from ?? startHead;
+        write({ branch, target });
+      }
       // the branch is Kurultay's: an agent that left it (or made another) stops the work here
-      let onBranch = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-      // Manual work with no branch yet: made now, with the name the person gave at Create merge request (or the planned one)
-      // – a work tree on no branch, or the person's folder (In project) still on the branch it started from
-      // (straight to the target: no branch of its own – the work is pushed as it is, onto the target)
-      const direct = manual && !!report.direct;
-      if (direct && inPlace) throw new Error('In project the work is on your folder\'s own branch: push it from there – straight to the target is for a work tree');
-      if (direct && !url) throw new Error('the repository has no remote to push to – straight to the target needs one');
-      if (!direct && manual && (onBranch === 'HEAD' || (inPlace && onBranch !== branch && onBranch === startOn))) {
-        const name = report.branch ?? branch;
-        await inRepo(repoKey, async () => {
-          const r = await tree.git(['checkout', '-b', name], { allowFail: true });
-          if (r.code) throw new Error(`the branch ${name} could not be made: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
-        });
-        this.log(`branch\t${name} made${name !== branch ? ' (the name you gave it)' : ''}`, 'info');
-        branch = name;
-        onBranch = name;
-        write({ branch });
-      }
-      // the name the person gave it at Create merge request (Manual): the branch is renamed before it is pushed
-      if (!direct && report.branch && report.branch !== branch && onBranch === branch) {
-        const next = report.branch;
-        await inRepo(repoKey, async () => {
-          const r = await tree.git(['branch', '-m', branch, next], { allowFail: true });
-          if (r.code) throw new Error(`the branch could not be named ${next}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
-        });
-        this.log(`branch\t${branch} → ${next} (the name you gave it)`, 'info');
-        branch = next;
-        onBranch = next;
-        write({ branch });
-      }
-      if (!direct && onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
+      const onBranch = hand ? branch : (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+      if (onBranch && onBranch !== branch) throw new Error(`the agent left the branch ${branch} for ${onBranch} – nothing is committed or pushed; the branch is Kurultay's to make`);
       // an agent may commit on the branch itself: those commits are part of the work (the merge request has
       // them) – named the Conventional Commits way, the issue key in the body; a header that is not gets renamed
       const agentCommits = startHead ? Number((await tree.git(['rev-list', '--count', `${startHead}..HEAD`], { allowFail: true })).stdout.trim()) || 0 : 0;
@@ -960,7 +915,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (agentCommits > 0) {
         const type = commitHeader(issue.summary, work).split(':')[0];
         const renamed = await tree.reword(startHead, (msg) => conventionalMessage(msg, issue.key, type));
-        this.log(`${report.onlyFiles ? 'committed in the work tree' : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
+        this.log(`${hand ? 'committed in the work tree' : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
       }
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
@@ -969,13 +924,11 @@ ${mine[0].excerpt.slice(-1500)}
       if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
       // only the work's own files are committed: what build/test commands left in the work tree
       // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
-      // (the person's choice at Create merge request is taken as it is)
-      const chosen = report.onlyFiles;
       const now = before.size ? await changedContents(tree.dir) : new Map<string, string>();
-      const own = new Set((chosen ?? [...report.changedFiles, ...Object.keys(progress?.files ?? {})]).filter((f) => chosen || !before.has(f) || before.get(f) !== now.get(f)));
+      const own = new Set(hand ? [] : [...report.changedFiles, ...Object.keys(progress?.files ?? {})].filter((f) => !before.has(f) || before.get(f) !== now.get(f)));
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
-      const scratch = chosen ? [] : all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
+      const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
       const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
       // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
       for (const f of files) {
@@ -990,51 +943,38 @@ ${mine[0].excerpt.slice(-1500)}
           /* a new file, or one git cannot show: as the agent wrote it */
         }
       }
-      if (leftovers.length) this.log(chosen ? `not committed – you left them out: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
+      if (leftovers.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const asked = cur.requests!.length ? cur.requests! : undefined;
-      const mrWas = forMr() && !!cur.mr;
       if (!files.length && committed.length) {
         // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
-        this.log(report.onlyFiles ? 'nothing more to commit – the commits made in the work tree go to the merge request' : 'nothing left uncommitted – the agent committed its work itself', 'info');
+        this.log(hand ? 'the commits made in the work tree go to the merge request' : 'nothing left uncommitted – the agent committed its work itself', 'info');
       } else if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
-        if (forMr()) await answerMr(undefined, report.answer, report.mrAnswers);
-        else await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
+        await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found nothing to change:\n${report.noChange.slice(0, 1500)}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
         rmSync(this.progressPath(issue.key), { force: true });
-        // the comments of its merge request answered: it is still that merge request
-        return finish(mrWas ? { status: 'merge-request', mr: cur.mr } : { status: 'no-change' });
+        return finish({ status: 'no-change' });
       }
-      // (not what a person chose: the files checked at Create merge request, or a reviewer's comments they decided on –
-      // a doc comment asked for is the change)
-      if (files.length && !forMr() && !report.onlyFiles && (await this.onlyComments(tree, files))) {
+      if (files.length && (await this.onlyComments(tree, files))) {
         // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found
         this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request`, 'warn');
-        if (forMr()) await answerMr(undefined, report.answer, report.mrAnswers);
-        else await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
+        await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
         await tree.git(['--literal-pathspecs', 'checkout', '--', ...files], { allowFail: true });
         rmSync(this.progressPath(issue.key), { force: true });
-        // the comments of its merge request answered: it is still that merge request
-        return finish(mrWas ? { status: 'merge-request', mr: cur.mr } : { status: 'no-change' });
+        return finish({ status: 'no-change' });
       }
       if (!files.length && !committed.length) {
         this.log(`no change (status ${report.status}) – nothing to commit`, 'warn');
-        if (forMr()) await answerMr(undefined, report.answer, report.mrAnswers);
-        else await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
+        await this.comment(issue, cur, `Kurultay worked on this ${asked ? 'request' : 'issue'} but produced no change (status: ${report.status}). Edit the description, or write a comment with ${this.client.mention}, to hand it over again.`);
         rmSync(this.progressPath(issue.key), { force: true });
-        // the comments of its merge request answered: it is still that merge request
-        return finish(mrWas ? { status: 'merge-request', mr: cur.mr } : { status: 'no-change' });
+        return finish({ status: 'no-change' });
       }
-      // the person's own message (Manual): as they wrote it, the issue's reference added
-      const written = report.commitMessage?.trim();
       // the person committed it all themselves (Manual): the merge request is named by their (first) commit
-      const theirs = !written && !files.length && committed.length && report.onlyFiles ? (await tree.git(['log', '--reverse', '--format=%s', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n')[0]?.trim() : '';
-      const header = written ? written.split('\n')[0].trim() : theirs || commitHeader(issue.summary, work);
-      const message = written
-        ? `${written}\n\n${issue.url}${new RegExp(`^Refs: ${issue.key}$`, 'm').test(written) ? '' : `\n\nRefs: ${issue.key}`}`
-        : `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
+      const theirs = hand ? (await tree.git(['log', '--reverse', '--no-merges', '--format=%s', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n')[0]?.trim() : '';
+      const header = theirs || commitHeader(issue.summary, work);
+      const message = `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
       if (files.length) await tree.commit(message, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
@@ -1045,37 +985,36 @@ ${mine[0].excerpt.slice(-1500)}
         await this.comment(issue, cur, `Kurultay committed the work on the branch {{${branch}}} (from {{${target}}}) in a local folder that has no remote; it is not pushed.\nChanged files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}`);
         return finish({ status: 'merge-request', mr: `${branch} (local, not pushed)` });
       }
-      if (direct) {
-        // straight to the target (the person's choice): the work's commits go onto it – only when it is the server's
-        // target plus them (a target that moved on is not overwritten: they take its commits first, or open a merge request)
-        const pushed = await inRepo(repoKey, () => tree.git(['push', 'origin', `HEAD:refs/heads/${target}`], { allowFail: true, timeoutMs: 30 * 60_000 }));
-        if (pushed.code) {
-          const why = (pushed.stderr || pushed.stdout).trim();
-          throw new Error(/non-fast-forward|fetch first|rejected/i.test(why) ? `${target} on the server has commits the work does not have – nothing was pushed; take them into the work tree first, or Create a merge request` : `could not push to ${target}: ${why.split('\n')[0].slice(0, 300)}`);
+      if (!hand) {
+        // Auto: into the branch the person chose in the Git panel, else the one the work began on – not one of their own
+        // that is not on the server: no merge request can go into it
+        let into = readChoice(issue.key, this.home)?.into ?? target;
+        if (local && (await tree.git(['rev-parse', '--verify', '--quiet', `refs/remotes/${await tree.remote()}/${into}`], { allowFail: true })).code) {
+          const usual = this.gitlab.targetBranch?.trim() || (await tree.defaultBranch().catch(() => into));
+          if (usual !== into) this.log(`target\t${into} is not on the server – the ${requestName(this.gitKind)} goes into ${usual}`, 'info');
+          into = usual;
         }
-        const sha = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
-        rmSync(this.progressPath(issue.key), { force: true });
-        this.log(`pushed straight to ${target} (no ${requestName(this.gitKind)}): ${sha.slice(0, 8)}`, 'ok');
-        await this.comment(issue, cur, [`Kurultay pushed the work straight to {{${target}}} (no ${requestName(this.gitKind)}): {{${sha.slice(0, 8)}}}`, `Changed files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${allFiles.length > 20 ? ` (+${allFiles.length - 20})` : ''}`].join('\n'));
-        return finish({ status: 'merge-request', mr: `pushed to ${target} – no ${requestName(this.gitKind)}`, pushed: { target, sha } });
+        if (into !== target) write({ target: (target = into) });
       }
-      const mr: MergeRequest | undefined = await inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description }, this.opts.fetch));
+      const mr: MergeRequest | undefined = await inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description, ...(hand?.pushed ? { pushed: true } : {}), ...(hand?.url ? { url: hand.url } : {}) }, this.opts.fetch));
       const what = requestName(this.gitKind);
       const link = mr?.url ?? `branch ${branch} (the server did not return a ${what} link)`;
+      // (with no token there may only be the page that opens it)
+      const isOpen = !!mr && (!!mr.iid || (this.gitKind === 'gitlab' && !/\/merge_requests\/new\b/.test(mr.url ?? '')));
       rmSync(this.progressPath(issue.key), { force: true });
-      this.log(`${mr?.existed ? `${what} updated` : mr?.iid || this.gitKind === 'gitlab' ? `${what} opened` : `branch pushed – open the ${what}`}: ${link}`, 'ok');
+      this.log(`${mr?.existed ? `${what} updated` : isOpen ? `${what} opened` : `branch pushed – open the ${what}`}: ${link}`, 'ok');
       await this.comment(
         issue,
         cur,
         [
-          mr?.iid || this.gitKind === 'gitlab' ? `Kurultay ${mr?.existed ? `updated the ${what}` : `opened a ${what}`}: ${mr?.url ? `[${mr.url}|${mr.url}]` : link}` : `Kurultay pushed the branch; open the ${what} here: [${mr?.url}|${mr?.url}]`,
+          isOpen ? `Kurultay ${mr?.existed ? `updated the ${what}` : `opened a ${what}`}: ${mr?.url ? `[${mr.url}|${mr.url}]` : link}` : mr?.url ? `Kurultay pushed the branch; open the ${what} here: [${mr.url}|${mr.url}]` : `Kurultay pushed the branch; open its ${what} on the server.`,
           ...(asked ? [`Done on request: ${asked.map((r) => firstLine(r)).join(' · ').slice(0, 400)}`] : []),
           `Branch: {{${branch}}} → {{${target}}}`,
           `Build/tests: ${verify} · status: ${report.status}`,
           `Changed files: ${allFiles.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${allFiles.length > 20 ? ` (+${allFiles.length - 20})` : ''}`,
         ].join('\n'),
       );
-      if (this.jira.transition && mr && !cur.ciFixRound && !forMr()) {
+      if (this.jira.transition && mr && !cur.ciFixRound) {
         const moved = await this.client.transition(issue.key, this.jira.transition).catch(() => false);
         if (!moved) this.log(`no transition "${this.jira.transition}" in its workflow`, 'warn');
       }
@@ -1084,17 +1023,8 @@ ${mine[0].excerpt.slice(-1500)}
       const sha = followCi ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() : '';
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
       if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
-      // the merge request of the work: whether it is merged is looked at later (its work tree goes then)
-      if (mr?.iid && url) write({ mrRef: { repo: url, iid: mr.iid } });
-      // the comments of the merge request are read by the next passes (the same merge request keeps what was taken)
-      if (this.gitlab.token && this.gitlab.followMrComments !== false && mr?.iid) {
-        const same = cur.mrNotes && cur.mrNotes.iid === mr.iid && cur.mrNotes.repo === url;
-        if (!same) write({ mrNotes: { repo: url, iid: mr.iid, seen: {}, mine: [] } });
-      }
-      if (forMr()) {
-        const head = (await tree.git(['rev-parse', '--short=8', 'HEAD'], { allowFail: true })).stdout.trim();
-        await answerMr(`Done in ${head || 'the latest commit'}: ${allFiles.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${allFiles.length > 10 ? ` (+${allFiles.length - 10})` : ''}.`, report.answer, report.mrAnswers);
-      }
+      follow(mr?.iid);
+      write({ told: isOpen ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() || undefined : undefined });
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);
@@ -1112,8 +1042,6 @@ ${mine[0].excerpt.slice(-1500)}
       }
       // said in the app (the issue's row and log), not on the issue: a failure is the person's to look at, not the issue's readers'
       this.log(`failed – ${error}`, 'fail');
-      // the comments are not answered: they go on waiting (Fix with AI hands them over again)
-      if (forMr()) write({ mrRound: undefined });
       return finish({ status: 'failed', error });
     } finally {
       working.get(repoKey)?.delete(issue.key);
@@ -1144,14 +1072,28 @@ ${mine[0].excerpt.slice(-1500)}
       // a work tree that was deleted by hand: git forgets it first
       await repo.git(['worktree', 'prune'], { allowFail: true });
       mkdirSync(dirname(dir), { recursive: true });
-      // Manual with no branch yet: the tree stands on the commit it starts from (the branch comes at Create merge request)
+      // Manual with no branch yet: the tree stands on the commit it starts from (the branch comes with the first commit)
       const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : manual ? ['worktree', 'add', '--quiet', '--detach', dir, target] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
       if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/already (checked out|used by worktree)/.test(r.stderr) ? ` – ${branch} is checked out in your folder: switch it to another branch, then run the issue again` : ''}`);
     } else if (exists && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
-      // the tree let go of its branch when the work ended (so the person could check it out): it takes it again
-      const r = await tree.git(['checkout', '--quiet', branch], { allowFail: true });
-      if (r.code !== 0) throw new Error(`${branch} is checked out in your folder – switch it to another branch, then run ${basename(dir)} again (${(r.stderr || r.stdout).trim().split('\n')[0]})`);
+      // the tree let go of its branch when the work ended (so the person could check it out): it takes it again …
+      const said = (r: { stdout: string; stderr: string }) => /^CONFLICT.*$/m.exec(r.stdout)?.[0] ?? (r.stderr || r.stdout).trim().split('\n')[0];
+      let r: { code: number; stdout: string; stderr: string } | undefined;
+      // … with what was committed here meanwhile: the branch never stood on that (on its own commits it did, also when
+      // they were written again since – amended, rebased)
+      const at = (await tree.git(['rev-parse', 'HEAD'])).stdout.trim();
+      if (!(await tree.git(['rev-list', '-g', `refs/heads/${branch}`], { allowFail: true })).stdout.split('\n').includes(at)) {
+        const m = await tree.git(['merge', '--quiet', '-m', `Merge branch '${branch}'`, `refs/heads/${branch}`], { allowFail: true });
+        if (m.code !== 0) {
+          await tree.git(['merge', '--abort'], { allowFail: true });
+          throw new Error(`what was committed in ${dir} while your folder had ${branch} does not go together with it (${said(m)}): run "git merge ${branch}" there, then run ${basename(dir)} again`);
+        }
+        r = await tree.git(['branch', '--quiet', '-f', branch, 'HEAD'], { allowFail: true });
+      }
+      if (!r?.code) r = await tree.git(['checkout', '--quiet', branch], { allowFail: true });
+      if (r.code !== 0) throw new Error(`${branch} is checked out in your folder – switch it to another branch, then run ${basename(dir)} again (${said(r)})`);
     }
+    if (exists) await tree.upTo(branch);
     write({ localTarget: target });
     return { tree, target, continued: exists, kept: true, submodules: await tree.submodules() };
   }
@@ -1159,7 +1101,7 @@ ${mine[0].excerpt.slice(-1500)}
   /**
    * In project: the person's folder itself. Auto works on the issue's branch there (made from the branch the folder is
    * on, their changes not committed go along and stay theirs: only the work's own files are committed); Manual stays on
-   * the folder's branch and the branch is made at Create merge request. A follow-up switches the folder to the issue's
+   * the folder's branch, and the person is asked at the first commit. A follow-up switches the folder to the issue's
    * branch, or, before there is one, to the branch the work was done on (`last`): the person may have gone to another
    * one for other work meanwhile (git refuses when a change of theirs would be lost: then it says so).
    */
@@ -1185,6 +1127,61 @@ ${mine[0].excerpt.slice(-1500)}
   private async startedOn(repo: GitRepo, names: Array<string | undefined>): Promise<string | undefined> {
     for (const n of names) if (n && (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${n}`], { allowFail: true })).code === 0) return n;
     return undefined;
+  }
+
+  /**
+   * Where the commits of a work began when that was not kept: the last one it shares with the branch it started from. A
+   * work tree of the person's folder has that one beside it (`beside`) – else as the server has it, or, when it is not
+   * there, the one new works go into.
+   */
+  private async beganAt(tree: GitRepo, target: string, beside: boolean): Promise<string | undefined> {
+    const at = `refs/remotes/${await tree.remote()}/`;
+    for (const ref of [...(beside ? [`refs/heads/${target}`] : []), at + target, at + (await tree.defaultBranch().catch(() => target))]) {
+      const base = (await tree.git(['merge-base', 'HEAD', ref], { allowFail: true })).stdout.trim();
+      if (base) return base;
+    }
+    return undefined;
+  }
+
+  /** Finish: what the comment on the issue says of the work, and how it stands from now on. Nothing its merge request got since the issue heard of it: no comment. */
+  private async closed(issue: JiraIssue, cur: IssueState, tree: GitRepo, c: NonNullable<IssueRunReport['close']>): Promise<Pick<IssueState, 'status' | 'mr' | 'pushed' | 'told'>> {
+    const what = requestName(this.gitKind);
+    const git = async (...args: string[]) => (await tree.git(args, { allowFail: true })).stdout.trim();
+    const say = async (first: string, commits: string[] = []) => {
+      const files = commits.length ? [...new Set((await git('log', '--no-walk', '--format=', '--name-only', ...commits.slice(0, 200))).split('\n').filter(Boolean))].sort() : [];
+      this.log(`finished\t${first.replace(/[{}]{2}/g, '')}`, 'ok');
+      await this.comment(issue, cur, [first, ...(files.length ? [`Changed files: ${files.slice(0, 20).map((f) => `{{${f}}}`).join(', ')}${files.length > 20 ? ` (+${files.length - 20})` : ''}`] : [])].join('\n'));
+    };
+    const began = [c.from ?? cur.workStart].filter((x): x is string => !!x);
+    if (c.mr) {
+      // what the issue has not heard of: the work's own commits since the merge request was opened, or since the last Finish
+      const told = cur.told && (await tree.git(['cat-file', '-e', `${cur.told}^{commit}`], { allowFail: true })).code === 0 ? [cur.told] : [];
+      const { commits } = await tree.madeHere([...began, ...told]);
+      if (commits.length) await say(`Kurultay updated the ${what} with ${plural(commits.length, 'commit')}: [${c.mr}|${c.mr}]`, commits);
+      else this.log(`finished\tthe ${what} stands as it was`, 'ok');
+      return { status: 'merge-request', mr: c.mr, told: await git('rev-parse', 'HEAD') };
+    }
+    const { commits, sure } = await tree.madeHere(began);
+    // no branch was chosen: what was committed went to the one the work started from in a terminal – or was pulled, and is others'
+    const on = c.branch ?? (c.stay || sure ? c.home : undefined);
+    if (!commits.length || !on) {
+      await say('The work on this issue was closed in Kurultay: nothing was committed.');
+      return { status: 'no-change' };
+    }
+    const from = c.branch && c.target ? ` (from {{${c.target}}})` : '';
+    if (!(await git('remote'))) {
+      await say(`Kurultay committed the work on the branch {{${on}}}${from} in a local folder that has no remote; it is not pushed.`, commits);
+      return { status: 'merge-request', mr: `${on} (local, not pushed)` };
+    }
+    if (!c.branch) {
+      const sha = commits[0]!;
+      await say(`Kurultay pushed the work straight to {{${on}}} (no ${what}): {{${sha.slice(0, 8)}}}`, commits);
+      return { status: 'merge-request', mr: `pushed to ${on} – no ${what}`, pushed: { target: on, sha } };
+    }
+    // (with no token, nothing here knows whether one was opened on the server)
+    const knows = !!this.gitlab.token;
+    await say(`Kurultay pushed the work on the branch {{${on}}}${from}${knows ? `; it has no ${what} yet` : ''}.`, commits);
+    return { status: 'merge-request', mr: `${on}${knows ? ` – no ${what} yet` : ''}` };
   }
 
   /** every changed file existed before and differs only in comments or spacing */
@@ -1241,12 +1238,6 @@ ${mine[0].excerpt.slice(-1500)}
     // a goal added in the app while the agent works: it reads it at its next step (the app
     // nudges at once; the regular look catches it otherwise)
     const goalCheck = () => {
-      // comments of the merge request applied while it works: at once, in the same conversation
-      const applied = this.takeMrComments(issue.key, cur, root);
-      if (applied.length) {
-        for (const m of applied) inbox.post(m);
-        write({ requests: [...(cur.requests ?? []), ...applied] });
-      }
       const goals = this.opts.goals?.pending(issue.key) ?? [];
       if (!goals.length) return;
       this.opts.goals!.take(issue.key);
@@ -1623,11 +1614,11 @@ export function mrWhere(d: Pick<MrDiscussion, 'path' | 'line' | 'oldLine'>): str
 /** what goes with the comments of a merge request handed to the agent (Fix with AI): weigh them with the person first */
 export const MR_REVIEW_NOTE = [
   '# Review comments on the merge request',
-  'Reviewers commented on the merge request of this work. Do not change any file yet.',
+  'Reviewers commented on the merge request whose branch this folder has. Do not change any file yet.',
   'Go through every comment below, one by one: what does it ask, and is it right here? Read the code it is on and what that code touches. Does the comment give a better solution than the code has now – more correct, safer, simpler, faster, closer to how this project does things?',
   'For each comment say what you think: if it is better, what you would change and how; if it is not better, or wrong here, explain why – plainly, so I can answer the reviewer.',
-  'Give me your evaluation comment by comment, then wait for my decision. Do only what I ask.',
-  'When the work I asked for is done, end your answer with one line per comment: "Comment n: done" – or "Comment n: not done – <my reason>" with the reason I gave for it; just "Comment n: not done" when I gave none.',
+  'End your answer with one line per comment, in exactly this form: "Comment n: do – <what you would change, in one sentence>" – or "Comment n: skip – <why not, in one sentence the reviewer can read>".',
+  'Then wait: I choose which ones you do. Do only what I choose.',
 ].join('\n');
 
 /** A merge request comment as the agent gets it: its number, where it is, the code it is on and the whole thread. */
@@ -1671,13 +1662,26 @@ export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'old
   return out.join('\n');
 }
 
-/** the agent's word on each numbered comment ("Comment 2: not done – …"): the last one it said counts */
-export function mrVerdicts(answer: string | undefined): Map<number, { done: boolean; why?: string }> {
-  const out = new Map<number, { done: boolean; why?: string }>();
-  for (const m of (answer ?? '').matchAll(/^[ \t>*_-]*\**comment\s+#?(\d+)\**\s*[:–—-]\s*\**\s*(not done|done)\b\**[ \t]*(?:[:–—-][ \t]*)?(.*)$/gim)) {
-    const why = m[3].replace(/\*+$/, '').trim();
-    out.set(Number(m[1]), m[2].toLowerCase() === 'done' ? { done: true } : { done: false, ...(why ? { why } : {}) });
-  }
+/** the agent's word on a numbered comment: a proposal (do, skip), or a report of its work (done, not done) */
+export interface CommentWord {
+  do: boolean;
+  report: boolean;
+  why?: string;
+  /** the turn it said it in */
+  turn: number;
+}
+
+/** what the agent said of each comment ("Comment 2: skip – …"), from a turn on: the last word counts */
+export function mrSays(answers: string[], from = 0): Map<number, CommentWord> {
+  const out = new Map<number, CommentWord>();
+  answers.forEach((answer, turn) => {
+    if (turn < from) return;
+    for (const m of answer.matchAll(/^[ \t>*_-]*\**comment\s+#?(\d+)\**\s*[:–—-]\s*\**\s*(not done|done|do|skip)\b(?!-\w)\**[ \t]*(?:[:–—.-][ \t]*(.*))?$/gim)) {
+      const word = m[2]!.toLowerCase();
+      const why = (m[3] ?? '').replace(/\*+$/, '').trim();
+      out.set(Number(m[1]), { do: word === 'do' || word === 'done', report: word === 'done' || word === 'not done', ...(why ? { why } : {}), turn });
+    }
+  });
   return out;
 }
 

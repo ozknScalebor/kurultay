@@ -6,8 +6,8 @@ import { desktopAgentKit, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 
 /**
- * Every call the desktop window makes to Kurultay (107 of them), with nothing given, with names of things that are
- * not there, and with every wrong kind of value: each one answers, or says in words what is missing or wrong – never
+ * Every call the desktop window makes to Kurultay, with nothing given, with names of things that are not there,
+ * and with every wrong kind of value: each one answers, or says in words what is missing or wrong – never
  * a programming error, never "[object Object]" or "undefined", never something done on the wrong thing (a review of
  * the folder the app runs in, a Jira run left behind by one that could not start).
  */
@@ -70,6 +70,8 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['git.checkout', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.pull', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.push', /^which project\?$/, /^the folder \/nope does not exist$/],
+  ['git.request', /^which project\?$/, /^the folder \/nope does not exist$/],
+  ['git.where', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['git.message', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['sessions.remove', /^which session\?$/, /^no such session: nope$/],
   ['jira.list', OK, OK],
@@ -82,9 +84,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['jira.openLocal', /^which folder\?$/, /^not a folder: \/nope$/],
   ['jira.repos', /^GitLab is not set up – its address and token are in Settings › Git$/, /^GitLab is not set up – its address and token are in Settings › Git$/],
   ['jira.branches', /^which repository\?$/, /^the branches of nope could not be read: 'nope' does not appear to be a git repository$/],
-  ['jira.finish', /^which issue\?$/, /^NOPE-1 is not being worked on with you now – Run it \(manual\) first$/],
-  ['jira.finishInfo', /^which issue\?$/, /^NOPE-1 is not being worked on with you now – Run it \(manual\) first$/],
-  ['jira.mrFix', /^which issue\?$/, /^no "jira" section in the configuration \(url, username \+ password or token\)$/],
+  ['jira.finish', /^which issue\?$/, /^NOPE-1 is not being worked on with you – Run it \(manual\) first$/],
   ['jira.stop', OK, OK],
   ['jira.issue', /^Jira is not configured$/, /^Jira is not configured$/],
   ['ask.list', OK, OK],
@@ -105,6 +105,10 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['reviews.now', OK, OK],
   ['reviews.list', OK, OK],
   ['reviews.get', /^which merge request\?$/, /^not a merge request: nope$/],
+  ['reviews.fix', /^which merge request\?$/, /^not a merge request: nope$/],
+  ['reviews.fixChoose', /^which merge request\?$/, /^which comment\?$/],
+  ['reviews.fixDo', /^which merge request\?$/, /^nobody works on the comments of this merge request – Fix with AI starts it$/],
+  ['reviews.fixStop', /^which merge request\?$/, /^nobody works on these comments$/],
   ['reviews.start', /^which merge request\?$/, /^not a merge request: nope$/],
   ['reviews.stop', /^which merge request\?$/, OK],
   ['reviews.publish', /^no review of this merge request$/, /^no review of this merge request$/],
@@ -122,6 +126,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['local.applyAll', /^which project\?$/, /^no review of this project$/],
   ['local.discard', /^which project\?$/, /^no review of this project$/],
   ['local.toAgent', /^which project\?$/, /^no review of this project$/],
+  ['local.skip', /^which project\?$/, /^no review of this project$/],
   ['local.remove', /^which project\?$/, /^no review of this project$/],
   ['reviews.queue', /^which merge request\?$/, /^not a merge request: nope$/],
   ['skills.list', OK, OK],
@@ -138,7 +143,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['update.applied', OK, OK],
 ];
 const UNKNOWN = { id: 'nope', key: 'NOPE-1', root: '/nope', project: '/nope', path: '/nope', name: 'nope', scope: 'nope', finding: 'nope', branch: 'nope', repo: 'nope', note: 'nope', turn: 'nope' };
-const KEYS = ['id', 'key', 'root', 'project', 'path', 'name', 'scope', 'finding', 'branch', 'repo', 'note', 'turn', 'text', 'paths', 'files', 'message', 'source', 'mode', 'values', 'answers', 'log', 'by', 'step', 'line', 'yes', 'on', 'refresh', 'kind', 'agent', 'model', 'summary', 'body', 'severity', 'suggestion', 'folder', 'title', 'label', 'search', 'pass', 'user', 'action', 'side', 'code', 'stepText', 'paused', 'skip', 'force', 'anyway', 'remove', 'target', 'previousTarget', 'tag', 'keywords', 'enabled', 'always', 'previous', 'access', 'general', 'git'];
+const KEYS = ['id', 'key', 'root', 'project', 'path', 'name', 'scope', 'finding', 'branch', 'repo', 'note', 'turn', 'text', 'paths', 'files', 'message', 'source', 'mode', 'values', 'answers', 'log', 'by', 'step', 'line', 'yes', 'on', 'refresh', 'kind', 'agent', 'model', 'summary', 'body', 'severity', 'suggestion', 'folder', 'title', 'label', 'search', 'pass', 'user', 'action', 'side', 'code', 'stepText', 'paused', 'skip', 'force', 'anyway', 'remove', 'target', 'previousTarget', 'tag', 'keywords', 'enabled', 'always', 'previous', 'access', 'general', 'git', 'issue', 'session', 'sha', 'comment', 'do', 'why', 'stay', 'into'];
 const every = (v: unknown) => Object.fromEntries(KEYS.map((k) => [k, v]));
 /** a message as on Linux: /nope is D:\\nope on Windows once resolved */
 const norm = (m: string) => m.replace(/[A-Za-z]:\\nope/g, '/nope');

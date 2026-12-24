@@ -1,5 +1,7 @@
 import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { mainRemote } from '../util/git-remote.js';
+import { plural } from '../util/text.js';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
 
 /**
@@ -58,9 +60,11 @@ export type GitStatus =
       files: GitFile[];
       commits: GitCommit[];
       remotes: string[];
+      /** the address of the remote the works go to (without a password somebody wrote into it) */
+      url?: string;
     };
 
-export type NetResult = { ok: true; text: string } | { ok: false; error: string; auth?: 'https' | 'ssh'; host?: string; user?: string; hostKey?: boolean };
+export type NetResult = { ok: true; text: string } | { ok: false; error: string; auth?: 'https' | 'ssh'; host?: string; user?: string; hostKey?: boolean; /** the server's branch has commits that are not here */ behind?: boolean };
 
 /**
  * git's message in one line: its lines trimmed, without its hints and a bare "Aborting"; a short message whole (a pull
@@ -161,7 +165,7 @@ export async function gitStatus(root: string): Promise<GitStatus> {
     git(root, ['-c', 'diff.autoRefreshIndex=false', 'diff', '--numstat', '-z']),
     git(root, ['diff', '--cached', '--numstat', '-z', ...(unborn ? ['--root'] : [])]),
     unborn ? undefined : git(root, ['log', ...LOG]),
-    git(root, ['remote']),
+    git(root, ['remote', '-v']),
   ]);
   if (st.code) return { repo: false, why: short(st.stderr) || 'git status failed' };
   const s = parseStatus(st.stdout);
@@ -177,23 +181,81 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   for (const f of s.files) Object.assign(f, counts.get(f.path) ?? {});
   const inProgress = !dir ? undefined : existsSync(join(dir, 'MERGE_HEAD')) ? 'merge' : existsSync(join(dir, 'rebase-merge')) || existsSync(join(dir, 'rebase-apply')) ? 'rebase' : existsSync(join(dir, 'CHERRY_PICK_HEAD')) ? 'cherry-pick' : existsSync(join(dir, 'REVERT_HEAD')) ? 'revert' : undefined;
   const commits = !s.empty && log ? commitsOf(log.stdout) : [];
-  const remotes = remote.stdout.split('\n').map((x) => x.trim()).filter(Boolean);
-  return { repo: true, ...s, ...(inProgress ? { inProgress } : {}), commits, remotes };
+  return { repo: true, ...s, ...(inProgress ? { inProgress } : {}), commits, ...remotesOf(remote.stdout) };
 }
+
+/** git remote -v: the remotes by name, and the address of the one the works go to */
+function remotesOf(out: string): { remotes: string[]; url?: string } {
+  const all = new Map<string, string>();
+  for (const l of out.split('\n').map((x) => x.trim()).filter(Boolean)) {
+    const [name = '', at = ''] = l.split('\t');
+    const url = /^(.*) \(fetch\)(?: \[[^\]]*\])?$/.exec(at)?.[1];
+    if (url || !all.has(name)) all.set(name, url ?? '');
+  }
+  const remotes = [...all.keys()];
+  const url = all.get(mainRemote(remotes))?.replace(/^([a-z][\w+.-]*:\/\/[^@/:]*):[^@/]*@/i, '$1@');
+  return { remotes, ...(url ? { url } : {}) };
+}
+
+/**
+ * The refs one look at a work needs: is it there, and what does a symbolic one stand for. Asked for together, and each
+ * once – every time is a process, slow to start on Windows.
+ */
+export class Refs {
+  private readonly seen = new Map<string, Promise<string | undefined>>();
+  private readonly commits = new Map<string, Promise<boolean>>();
+  constructor(private readonly root: string) {}
+
+  /** ask git for those that were not asked for yet */
+  read(refs: string[]): void {
+    const ask = [...new Set(refs)].filter((r) => !this.seen.has(r));
+    if (!ask.length) return;
+    const got = git(this.root, ['for-each-ref', '--format=%(refname)%09%(symref)', ...ask]).then((r) => new Map(r.stdout.split('\n').map((l) => l.trim().split('\t')).map(([ref = '', to = '']) => [ref, to])));
+    for (const ref of ask) this.seen.set(ref, got.then((m) => m.get(ref)));
+  }
+
+  /** what a symbolic ref stands for ('' for any other; undefined: it is not there) */
+  to(ref: string): Promise<string | undefined> {
+    this.read([ref]);
+    return this.seen.get(ref)!;
+  }
+
+  async has(ref: string): Promise<boolean> {
+    return (await this.to(ref)) !== undefined;
+  }
+
+  /** is this commit in the repository? */
+  knows(sha: string): Promise<boolean> {
+    if (!this.commits.has(sha)) this.commits.set(sha, git(this.root, ['rev-parse', '--verify', '-q', `${sha}^{commit}`]).then((r) => r.code === 0));
+    return this.commits.get(sha)!;
+  }
+}
+
+/** the usual names of a branch that works go into */
+const USUAL = ['dev', 'develop', 'development', 'main', 'master'];
+
+/** the refs a work may be asked about: its branches, here and on the server – and the ones a new work goes into */
+export const refsOf = (remote: string, branches: Array<string | undefined>): string[] => {
+  const names = [...USUAL, ...branches.filter((b): b is string => !!b)];
+  return [`refs/remotes/${remote}/HEAD`, ...names.map((b) => `refs/remotes/${remote}/${b}`), ...names.map((b) => `refs/heads/${b}`)];
+};
 
 /** Is there a local branch of this name? */
 export const hasBranch = async (root: string, branch: string): Promise<boolean> => (await git(root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])).code === 0;
+
+/** Does the server have a branch of this name, as last fetched? */
+export const hasRemoteBranch = async (root: string, branch: string, remote = 'origin'): Promise<boolean> => (await git(root, ['rev-parse', '--verify', '-q', `refs/remotes/${remote}/${branch}`])).code === 0;
 
 /**
  * How one branch of the folder stands. The folder is on it: its status, as ever. On another one: the branch's own
  * upstream and commits, and none of the folder's changes – they are of the branch the folder is on.
  */
-export async function gitStatusOf(root: string, branch: string): Promise<GitStatus> {
-  const st = await gitStatus(root);
+export async function gitStatusOf(root: string, branch: string, read = gitStatus(root)): Promise<GitStatus> {
+  const st = await read;
   // (a rebase of the branch leaves the folder on no branch until it is finished: that is its state)
   if (!st.repo || st.branch === branch || (!st.branch && st.inProgress)) return st;
   const on = st.branch ?? `no branch (${st.detached ?? '?'})`;
-  const base = { repo: true as const, branch, ahead: 0, behind: 0, empty: false, files: [], commits: [], remotes: st.remotes };
+  const base = { repo: true as const, branch, ahead: 0, behind: 0, empty: false, files: [], commits: [], remotes: st.remotes, ...(st.url ? { url: st.url } : {}) };
   if (!(await hasBranch(root, branch))) return { ...base, away: { on, lost: true } };
   const ref = `refs/heads/${branch}`;
   const [log, up] = await Promise.all([git(root, ['log', ...LOG, ref, '--']), git(root, ['for-each-ref', '--format=%(upstream:short)%09%(upstream:track,nobracket)', ref])]);
@@ -273,11 +335,13 @@ export async function gitCommit(root: string, message: string): Promise<{ sha: s
   return { sha: (await git(root, ['rev-parse', '--short', 'HEAD'])).stdout.trim() };
 }
 
+/** The branch that keeps one from being made: of that name, under it ("team/x" for "team"), or one it would be under. */
+export const inTheWay = (name: string, branches: string[]): string | undefined => branches.find((b) => b === name) ?? branches.find((b) => b.startsWith(`${name}/`) || name.startsWith(`${b}/`));
+
 /** The local branches, the current one first. */
 export async function gitBranches(root: string): Promise<{ current?: string; branches: string[] }> {
-  const out = await must(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], 'could not list the branches');
-  const current = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim() || undefined;
-  return { current, branches: out.split('\n').map((x) => x.trim()).filter(Boolean) };
+  const [out, head] = await Promise.all([must(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], 'could not list the branches'), git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])]);
+  return { current: head.stdout.trim() || undefined, branches: out.split('\n').map((x) => x.trim()).filter(Boolean) };
 }
 
 /**
@@ -288,11 +352,11 @@ export async function gitBranches(root: string): Promise<{ current?: string; bra
 export async function gitCreateBranch(root: string, name: string): Promise<{ branch: string; text: string }> {
   const b = name.trim();
   if (!b) throw new Error('write the name of the new branch');
-  const ok = await git(root, ['check-ref-format', '--branch', b]);
+  const [ok, all, head] = await Promise.all([git(root, ['check-ref-format', '--branch', b]), gitBranches(root), git(root, ['rev-parse', '--verify', '-q', 'HEAD'])]);
   if (ok.code || /\s/.test(b)) throw new Error(`"${b}" cannot be a branch name – no spaces, no ~ ^ : ? * [ \\, no ".." and not ending in "/" or ".lock"`);
-  const { branches } = await gitBranches(root);
-  if (branches.includes(b)) throw new Error(`a branch ${b} is there already – switch to it in the branch list`);
-  const empty = (await git(root, ['rev-parse', '--verify', '-q', 'HEAD'])).code !== 0;
+  const has = inTheWay(b, all.branches);
+  if (has) throw new Error(has === b ? `a branch ${b} is there already – switch to it in the branch list` : `a branch ${has} is there: git cannot have ${b} beside it – give another name`);
+  const empty = head.code !== 0;
   await must(root, empty ? ['switch', '--quiet', '--orphan', b] : ['switch', '--quiet', '--no-track', '-c', b], `could not make the branch ${b}`);
   return { branch: b, text: `on the new branch ${b} – it is only here until you push it` };
 }
@@ -300,8 +364,12 @@ export async function gitCreateBranch(root: string, name: string): Promise<{ bra
 /** Switch to another local branch (git refuses when a change of the work tree would be lost). */
 export async function gitCheckout(root: string, branch: string): Promise<void> {
   if (!branch.trim()) throw new Error('which branch?');
-  const { branches } = await gitBranches(root);
+  const { branches, current } = await gitBranches(root);
   if (!branches.includes(branch)) throw new Error(`no local branch ${branch}`);
+  // (commits made on no branch would be left behind, with nothing that leads back to them)
+  // (git cannot say: it is not gone from)
+  const loose = current ? 0 : Number(await must(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'], 'could not look for commits that are on no branch'));
+  if (loose) throw new Error(`${plural(loose, 'commit')} here ${loose === 1 ? 'is' : 'are'} on no branch and would be lost – make a branch for ${loose === 1 ? 'it' : 'them'} (New branch) or push ${loose === 1 ? 'it' : 'them'} first`);
   await must(root, ['switch', '--quiet', branch], `could not switch to ${branch}`);
 }
 
@@ -311,21 +379,45 @@ interface NetOpts {
   signal?: AbortSignal;
   /** push: replace the server's branch (--force-with-lease) */
   force?: boolean;
+  /** push: onto this branch of the server, whatever is checked out (a detached HEAD too); nothing is tracked by it */
+  onto?: string;
+  /** with `onto`: where that branch is, a remote's name – or, for a push, an address (none: origin) */
+  at?: string;
+  /** SSH refused: the same repository over HTTPS (overHttps), signed in to with `secret` */
+  web?: { args: string[]; url: string };
+  /** push: git push options (GitLab opens a merge request from them); what the server said comes back as `said` */
+  options?: string[];
+}
+type Pushed = NetResult & { url?: string; command?: string; said?: string };
+
+/** git push with its push options – a server that takes none gets the push without them */
+async function send(root: string, pre: string[], args: string[], env: NodeJS.ProcessEnv, o: NetOpts) {
+  const go = (options: string[]) => git(root, [...pre, 'push', '--quiet', '--porcelain', ...options.flatMap((x) => ['-o', x]), ...args], env, 180_000, o.signal);
+  const p = await go(o.options ?? []);
+  return p.code && o.options?.length && /does not support push options/i.test(p.stderr) ? go([]) : p;
+}
+
+/** what a command to the server runs with – over HTTPS in place of SSH when that is asked for */
+async function reach(root: string, url: string, o: NetOpts): ReturnType<typeof netEnv> {
+  const n = await netEnv(root, o.web?.url ?? url, o);
+  return o.web ? { env: n.env, pre: [...n.pre, ...o.web.args] } : n;
 }
 
 async function remoteOf(root: string): Promise<{ remote: string; url: string; upstream?: string; branch?: string; other?: string; gone?: boolean }> {
   const branch = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim() || undefined;
   if (!branch) throw new Error('no branch is checked out (a detached HEAD) – switch to a branch first');
-  const remotes = (await git(root, ['remote'])).stdout.split('\n').map((x) => x.trim()).filter(Boolean);
-  const remote = (await git(root, ['config', '--get', `branch.${branch}.remote`])).stdout.trim() || (remotes.includes('origin') ? 'origin' : remotes[0]);
+  const read = async (...args: string[]) => (await git(root, args)).stdout.trim();
+  // the upstream as configured (`merge`) – also one whose branch is gone from the server (git's @{upstream} does not name it then)
+  const [all, follows, merge] = await Promise.all([read('remote'), read('config', '--get', `branch.${branch}.remote`), read('config', '--get', `branch.${branch}.merge`)]);
+  const remotes = all.split('\n').map((x) => x.trim()).filter(Boolean);
+  // ("." follows a local branch: nothing of it is on a server)
+  const remote = follows && follows !== '.' ? follows : remotes.length ? mainRemote(remotes) : '';
   if (!remote) throw new Error('the repository has no remote to pull from or push to');
-  const url = (await git(root, ['remote', 'get-url', remote])).stdout.trim();
-  // the upstream as configured – also one whose branch is gone from the server (git's @{upstream} does not name it then)
-  const merge = (await git(root, ['config', '--get', `branch.${branch}.merge`])).stdout.trim();
-  if (!merge || remote === '.') return { remote, url, branch };
-  const name = merge.replace(/^refs\/heads\//, '');
+  const name = follows === '.' ? '' : merge.replace(/^refs\/heads\//, '');
+  const [url, there] = await Promise.all([read('remote', 'get-url', remote), name ? read('rev-parse', '--verify', '-q', `refs/remotes/${remote}/${name}`) : '']);
+  if (!name) return { remote, url, branch };
   const upstream = `${remote}/${name}`;
-  const gone = (await git(root, ['rev-parse', '--verify', '-q', `refs/remotes/${remote}/${name}`])).code !== 0;
+  const gone = !there;
   return { remote, url, branch, upstream, ...(name !== branch ? { other: name } : {}), ...(gone ? { gone } : {}) };
 }
 
@@ -339,9 +431,9 @@ export async function gitPull(root: string, o: NetOpts): Promise<NetResult & { u
   const r = await remoteOf(root);
   if (!r.upstream) return { ok: false, error: `the branch ${r.branch} has no upstream branch – push it first`, url: r.url };
   if (r.gone) return { ok: false, error: `${r.upstream} is not on the server any more – push ${r.branch} to put it there again`, url: r.url };
-  const { env, pre } = await netEnv(root, r.url, o);
+  const { env, pre } = await reach(root, r.url, o);
   const f = await git(root, [...pre, 'fetch', '--quiet', '--no-tags', r.remote], env, 120_000, o.signal);
-  if (f.code) return { ...netFailure(f.stderr, r.url, o.secret), url: r.url };
+  if (f.code) return { ...netFailure(f.stderr, o.web?.url ?? r.url, o.secret), url: r.url };
   const ab = /^(\d+)\s+(\d+)/.exec((await git(root, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'])).stdout.trim());
   const [ahead, behind] = ab ? [Number(ab[1]), Number(ab[2])] : [0, 0];
   if (!behind) return { ok: true, text: `${r.branch} is up to date with ${r.upstream}`, url: r.url };
@@ -356,45 +448,183 @@ export async function gitPull(root: string, o: NetOpts): Promise<NetResult & { u
  * one under another name (a branch made from origin/dev tracks dev: a plain push would not go where
  * it should) – needs `git push -u <remote> <branch>`: that is what is run, and it becomes the upstream.
  */
-export async function gitPush(root: string, o: NetOpts): Promise<NetResult & { url?: string; command?: string }> {
+export async function gitPush(root: string, o: NetOpts): Promise<Pushed> {
+  if (o.onto) return pushOnto(root, o.onto, o);
   const r = await remoteOf(root);
-  const { env, pre } = await netEnv(root, r.url, o);
+  const { env, pre } = await reach(root, r.url, o);
   const fresh = !r.upstream || r.gone || !!r.other;
   // force: the server's branch is replaced by this one – only while it is what was last fetched (--force-with-lease),
   // so commits someone else pushed meanwhile are not lost
   const force = o.force ? ['--force-with-lease'] : [];
-  const args = fresh ? ['push', '--quiet', '--porcelain', ...force, '-u', r.remote, `HEAD:refs/heads/${r.branch}`] : ['push', '--quiet', '--porcelain', ...force, r.remote, `HEAD:refs/heads/${r.branch}`];
+  const args = [...force, ...(fresh ? ['-u'] : []), r.remote, `HEAD:refs/heads/${r.branch}`];
   const command = `${fresh ? `git push -u ${r.remote} ${r.branch}` : 'git push'}${o.force ? ' --force-with-lease' : ''}`;
-  const p = await git(root, [...pre, ...args], env, 180_000, o.signal);
+  const p = await send(root, pre, args, env, o);
   if (p.code) {
     if (o.force && /stale info|\[rejected\]/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server's branch changed since it was last fetched – Update project first, then force push again`, url: r.url, command };
-    if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server has commits your branch does not have – pull first (or force push to replace them)`, url: r.url, command };
-    return { ...netFailure(p.stderr || p.stdout, r.url, o.secret), url: r.url, command };
+    if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, behind: true, error: `the server has commits your branch does not have – pull first (or force push to replace them)`, url: r.url, command };
+    return { ...netFailure(p.stderr || p.stdout, o.web?.url ?? r.url, o.secret), url: r.url, command };
   }
   const why = !r.upstream ? 'it was not on the server' : r.gone ? `${r.upstream} was gone from the server` : `it tracked ${r.upstream}, another branch`;
-  return { ok: true, text: fresh ? `pushed ${r.branch} to ${r.remote}/${r.branch} with ${command} (${why}) – its upstream from now on` : `${o.force ? 'force pushed' : 'pushed'} ${r.branch} to ${r.upstream}`, url: r.url, command };
+  return { ok: true, text: fresh ? `pushed ${r.branch} to ${r.remote}/${r.branch} with ${command} (${why}) – its upstream from now on` : `${o.force ? 'force pushed' : 'pushed'} ${r.branch} to ${r.upstream}`, url: r.url, command, ...(o.options ? { said: p.stderr } : {}) };
 }
 
-/** Branches a commit on which is most likely a slip: the shared ones (main, master, dev, develop) and the merge requests' target. */
-export function sharedBranch(branch: string | undefined, target?: string): boolean {
-  if (!branch) return false;
-  return ['main', 'master', 'dev', 'develop', 'development', ...(target ? [target] : [])].includes(branch);
+/** The address of a remote by its name; an address is itself ('' when there is no such remote). */
+export async function remoteUrl(root: string, at: string): Promise<string> {
+  const r = await git(root, ['remote', 'get-url', at]);
+  return r.code ? (/[:/\\]/.test(at) ? at : '') : r.stdout.trim();
 }
 
-/** Where a commit leaves the branch: how many commits only here, and what pushing them takes. */
-export async function afterCommit(root: string, sha: string): Promise<{ text: string; ahead: number; push: string }> {
-  const branch = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim();
-  const st = parseStatus((await git(root, ['status', '--porcelain=v2', '-z', '--branch'])).stdout);
-  let push = 'git push';
-  try {
-    const r = await remoteOf(root);
-    if (!r.upstream || r.gone || r.other) push = `git push -u ${r.remote} ${branch}`;
-  } catch {
-    return { text: `Committed ${sha} on ${branch || 'a detached HEAD'} – there is no remote to push it to.`, ahead: 0, push: '' };
+/** What the server has on a branch now (`onto`), as its remote's branch here; nothing in the folder changes. */
+export async function gitFetch(root: string, o: NetOpts): Promise<NetResult & { url?: string }> {
+  const at = o.at ?? 'origin';
+  const url = await remoteUrl(root, at);
+  const { env, pre } = await reach(root, url, o);
+  const f = await git(root, [...pre, 'fetch', '--quiet', '--no-tags', at, `+refs/heads/${o.onto}:refs/remotes/${at}/${o.onto}`], env, 120_000, o.signal);
+  return f.code ? { ...netFailure(f.stderr, o.web?.url ?? url, o.secret), url } : { ok: true, text: '', url };
+}
+
+/** Push the commits here onto a branch of the server – only when that adds commits to it (`force`: in place of what was last fetched of it). */
+async function pushOnto(root: string, branch: string, o: NetOpts): Promise<Pushed> {
+  const at = o.at ?? 'origin';
+  const url = await remoteUrl(root, at);
+  if (!url) throw new Error('the repository has no remote to push to');
+  const { env, pre } = await reach(root, url, o);
+  const force = o.force ? ['--force-with-lease'] : [];
+  const command = ['git push', ...force, at, `HEAD:${branch}`].join(' ');
+  const p = await send(root, pre, [...force, at, `HEAD:refs/heads/${branch}`], env, o);
+  if (!p.code) return { ok: true, text: `${o.force ? 'force pushed' : 'pushed'} to ${branch}`, url, command, ...(o.options ? { said: p.stderr } : {}) };
+  if (o.force && /stale info/i.test(p.stderr + p.stdout)) return { ok: false, error: `${branch} changed on the server since it was last fetched – nothing was pushed. Pull first`, url, command };
+  if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, behind: true, error: `${branch} on the server has commits the work does not have – nothing was pushed`, url, command };
+  return { ...netFailure(p.stderr || p.stdout, o.web?.url ?? url, o.secret), url, command };
+}
+
+/**
+ * What the buttons of a work need to know of the repository: how many commits it has against the branch it goes into
+ * (as last fetched; from `start` on, when it is known where it began), how many the server does not have yet – a push
+ * sends what was there before the work began, too – and whether its branch is there. `branch`: the work's own; `stay`:
+ * the commits go to `into` itself; `home`: the branch it began on, which may have them on the server.
+ */
+export async function workCounts(root: string, st: Extract<GitStatus, { repo: true }>, o: { branch?: string; into?: string; stay?: boolean; start?: string; home?: string }, refs = new Refs(root)): Promise<{ commits: number; unsent: number; pushed: boolean }> {
+  if (st.empty) return { commits: 0, unsent: 0, pushed: false };
+  const remote = st.remotes.length ? st.remotes.find((r) => st.upstream?.startsWith(`${r}/`)) ?? mainRemote(st.remotes) : undefined;
+  const at = (b?: string) => (remote && b ? `refs/remotes/${remote}/${b}` : undefined);
+  const here = o.into && o.into !== st.branch ? `refs/heads/${o.into}` : undefined;
+  const ask = [at(o.into), at(o.branch), at(o.home), here];
+  refs.read(ask.filter((x): x is string => !!x));
+  const there = async (ref?: string) => (ref && (await refs.has(ref)) ? ref : undefined);
+  const [start, [into, own, home, local]] = await Promise.all([o.start ? refs.knows(o.start).then((yes) => (yes ? o.start : undefined)) : undefined, Promise.all(ask.map(there))]);
+  const counts = new Map<string, Promise<number>>();
+  const count = (...but: Array<string | undefined>): Promise<number> => {
+    const not = [...new Set(but.filter((x): x is string => !!x))];
+    const key = not.join(' ');
+    if (!counts.has(key)) counts.set(key, git(root, ['rev-list', '--count', 'HEAD', ...(not.length ? ['--not', ...not] : [])]).then((r) => Number(r.stdout.trim()) || 0));
+    return counts.get(key)!;
+  };
+  const base = into ?? local;
+  // (not known where it began – a work of an earlier version – and no branch yet: what the one it started from has is not its own)
+  const before = start ? [start] : o.branch || o.stay ? [] : [home, local];
+  const [commits, ahead] = await Promise.all([count(base, ...before), o.stay && into ? count(into) : own ? count(own) : base ?? home ? count(base, home) : undefined]);
+  // (a branch that is not there has to go, whatever is on it)
+  const unsent = ahead === undefined || (!ahead && o.branch && !own) ? commits : ahead;
+  return { commits, unsent, pushed: !!own };
+}
+
+/** The branch a new work most likely goes into: the server's default one, as the clone knows it, else a usual name. */
+export async function defaultInto(refs: Refs, remote = 'origin'): Promise<string | undefined> {
+  const at = `refs/remotes/${remote}/`;
+  refs.read([`${at}HEAD`, ...USUAL.map((b) => at + b)]);
+  const head = await refs.to(`${at}HEAD`);
+  if (head?.startsWith(at)) return head.slice(at.length);
+  for (const b of USUAL) if (await refs.has(at + b)) return b;
+  return undefined;
+}
+
+/** The branches of the server, as last fetched. */
+export async function remoteBranches(root: string, remote = 'origin'): Promise<string[]> {
+  const at = `refs/remotes/${remote}/`;
+  return (await git(root, ['for-each-ref', '--format=%(refname)', at])).stdout.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(at) && l !== `${at}HEAD`).map((l) => l.slice(at.length));
+}
+
+/**
+ * A work tree that let go of its branch (so that it could be checked out elsewhere) takes it again, with what is not
+ * committed in it. False: the branch is checked out in another folder, or has commits of its own – the work tree goes
+ * on without it, and its commits are pushed onto it.
+ */
+export async function takeBranch(root: string, branch: string): Promise<boolean> {
+  const [head, tip, on] = await Promise.all([git(root, ['rev-parse', 'HEAD']), git(root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`]), git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])]);
+  if (on.stdout.trim() === branch) return true;
+  if (on.stdout.trim()) return false;
+  const [at, had] = [head.stdout.trim(), tip.stdout.trim()];
+  if (!had) return (await git(root, ['switch', '--quiet', '--no-track', '-c', branch])).code === 0;
+  const inside = async (a: string, b: string): Promise<boolean> => (await git(root, ['merge-base', '--is-ancestor', a, b])).code === 0;
+  // (the branch stood on this commit once: it was written again elsewhere since, and nothing was committed here)
+  const stood = async (): Promise<boolean> => (await git(root, ['rev-list', '-g', `refs/heads/${branch}`])).stdout.split('\n').includes(at);
+  if (at !== had && !(await inside(at, had)) && !(await stood())) {
+    // commits made here meanwhile: the branch comes along (git refuses while another folder has it)
+    if (!(await inside(had, at)) || (await git(root, ['branch', '--quiet', '-f', branch, at])).code) return false;
   }
-  const ahead = st.upstream && !st.gone ? st.ahead : Number((await git(root, ['rev-list', '--count', 'HEAD'])).stdout.trim()) || 1;
-  const onServer = st.upstream && !st.gone ? `${ahead} commit${ahead === 1 ? '' : 's'} not on the server yet` : `${branch} is not on the server yet`;
-  return { text: `Committed ${sha} on ${branch}: ${onServer} – push to share ${ahead === 1 && st.upstream && !st.gone ? 'it' : 'them'} (Push runs ${push}).`, ahead, push };
+  return (await git(root, ['switch', '--quiet', branch])).code === 0;
+}
+
+/**
+ * Commits of others on the branch taken into the work: brought up to them, else merged when nothing is changed in the
+ * same place. A merge that does not work out is taken back – the folder is as it was – and what git said is returned.
+ */
+export async function takeIn(root: string, ref: string, message?: string): Promise<string | undefined> {
+  if ((await git(root, ['merge-base', '--is-ancestor', ref, 'HEAD'])).code === 0) return undefined;
+  if ((await git(root, ['merge-base', '--is-ancestor', 'HEAD', ref])).code === 0) {
+    const up = await git(root, ['merge', '--quiet', '--ff-only', ref], process.env, 120_000);
+    return up.code ? short(up.stderr || up.stdout) : undefined;
+  }
+  const who = (await git(root, ['config', 'user.email'])).stdout.trim() ? [] : ['-c', 'user.name=Kurultay', '-c', 'user.email=kurultay@localhost'];
+  const m = await git(root, [...who, 'merge', '--quiet', ...(message ? ['-m', message] : ['--no-edit']), ref], process.env, 120_000);
+  if (!m.code) return undefined;
+  await git(root, ['merge', '--abort']);
+  return /CONFLICT/.test(m.stdout) ? `they change the same lines (${[...m.stdout.matchAll(/CONFLICT[^\n]* in (.+)$/gm)].map((x) => x[1]).slice(0, 3).join(', ') || 'a conflict'})` : short(m.stderr || m.stdout);
+}
+
+/** Did this folder stand on a commit before? What the server has then is not somebody else's: it was written again here (amended, rebased). */
+export async function stoodOn(root: string, ref: string): Promise<boolean> {
+  const at = (await git(root, ['rev-parse', '--verify', '-q', `${ref}^{commit}`])).stdout.trim();
+  return !!at && (await git(root, ['rev-list', '-g', 'HEAD'])).stdout.split('\n').includes(at);
+}
+
+/** The branch of the work under another name (it is not on the server yet). */
+export async function gitRenameBranch(root: string, from: string, to: string): Promise<void> {
+  await must(root, ['branch', '-m', from, to], `could not name the branch ${to}`);
+}
+
+/**
+ * The commits of a branch that was never pushed go to the branch it was made from: that one is brought up to them and
+ * checked out, and the other name goes. A work tree stands on the commits with no branch (`detached`): the branch they
+ * go to may be checked out in the person's folder.
+ */
+export async function gitStayOn(root: string, from: string, onto: string, detached: boolean): Promise<void> {
+  if (detached) await must(root, ['switch', '--quiet', '--detach'], `could not leave the branch ${from}`);
+  else {
+    if ((await git(root, ['merge-base', '--is-ancestor', `refs/heads/${onto}`, 'HEAD'])).code) throw new Error(`${onto} has commits ${from} does not have – merge them first, or keep the branch`);
+    await must(root, ['branch', '--quiet', '-f', onto, 'HEAD'], `could not bring ${onto} up to ${from}`);
+    await must(root, ['switch', '--quiet', onto], `could not switch to ${onto}`);
+  }
+  await must(root, ['branch', '--quiet', '-D', from], `could not take away the branch ${from}`);
+}
+
+/**
+ * What is said after a commit, by the status after it: how many commits are only here, and what pushing them takes
+ * (`to`: where Push sends the commits of a work tree that is on no branch).
+ */
+export function afterCommit(st: GitStatus, sha: string, to?: string): { text: string; ahead: number; push: string } {
+  const say = (text: string) => ({ text, ahead: 0, push: '' });
+  const { branch, upstream, gone, ahead, remotes } = st.repo ? st : { branch: undefined, upstream: undefined, gone: undefined, ahead: 0, remotes: [] as string[] };
+  if (!branch && to) return say(`Committed ${sha} – Push sends it ${to}.`);
+  if (!remotes.length) return say(`Committed ${sha} on ${branch ?? 'a detached HEAD'} – there is no remote to push it to.`);
+  if (!branch) return say(`Committed ${sha} – not on a branch yet, and not on the server.`);
+  // (an upstream that is a branch here is on no server)
+  const at = remotes.find((r) => upstream?.startsWith(`${r}/`));
+  const there = !!at && !gone;
+  const push = there && upstream === `${at}/${branch}` ? 'git push' : `git push -u ${at ?? mainRemote(remotes)} ${branch}`;
+  const left = there ? `${ahead} commit${ahead === 1 ? '' : 's'} not on the server yet` : `${branch} is not on the server yet`;
+  return { text: `Committed ${sha} on ${branch}: ${left} – push to share ${there && ahead === 1 ? 'it' : 'them'} (Push runs ${push}).`, ahead, push };
 }
 
 /**

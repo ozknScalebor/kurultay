@@ -2,6 +2,7 @@
 /**
  * Test runner (Node ≥ 20, no dependencies).
  *   node scripts/run-tests.mjs [unit|integration|cli|package|agents|jira|app|all ...] [--coverage] [--reporter=spec|tap|dot] [--min-lines=N --min-branches=N --min-functions=N]
+ *   --shard=1/3: only the first third of the files (CI spreads the integration tests over three Windows machines)
  * Coverage thresholds need Node ≥ 22.8; on older Node they are ignored with a warning.
  */
 import { spawnSync } from 'node:child_process';
@@ -41,8 +42,11 @@ if (!files.length) {
 const [major, minor] = process.versions.node.split('.').map(Number);
 const nodeArgs = ['--test', `--test-reporter=${flags.reporter ?? 'spec'}`];
 if (flags.concurrency) nodeArgs.push(`--test-concurrency=${flags.concurrency}`);
-// the agents' contract tests drive real agent programs (one waits out its own retries): a file may take longer
-if (flags['test-timeout'] ?? true) nodeArgs.push(`--test-timeout=${flags['test-timeout'] && flags['test-timeout'] !== true ? flags['test-timeout'] : suites.includes('agents') ? 600000 : 120000}`);
+if (flags.shard) nodeArgs.push(`--test-shard=${flags.shard}`);
+// how long a file may take: two minutes – on Windows five (every git command is a process, two to four times as slow
+// there); the agents' contract tests drive real agent programs (one waits out its own retries)
+const limit = suites.includes('agents') ? 600000 : process.platform === 'win32' ? 300000 : 120000;
+if (flags['test-timeout'] ?? true) nodeArgs.push(`--test-timeout=${flags['test-timeout'] && flags['test-timeout'] !== true ? flags['test-timeout'] : limit}`);
 if (flags.coverage) {
   nodeArgs.push('--experimental-test-coverage');
   const thresholdsSupported = major > 22 || (major === 22 && minor >= 8);

@@ -1,8 +1,9 @@
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { longPaths, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { longPaths, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
+
+export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
 
 /**
  * Is the project's branch behind its remote? Before a task in a project session Kurultay fetches
@@ -23,12 +24,6 @@ export interface Upstream {
   url: string;
 }
 
-/** What the user typed for a server that asked: a user name and password (or token) over HTTPS, a key's passphrase over SSH. */
-export interface GitSecret {
-  user?: string;
-  pass: string;
-}
-
 export type FetchResult = { ok: true } | { ok: false; error: string; auth?: 'https' | 'ssh'; hostKey?: boolean };
 
 type Run = { code: number; stdout: string; stderr: string };
@@ -43,7 +38,7 @@ export async function git(root: string, args: string[], env: NodeJS.ProcessEnv =
 function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
     // a fast-forward checks files out: long paths on Windows as in the Jira work
-    execFile('git', [...longPaths(), ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+    execFile('git', [...longPaths(), ...PLAIN_NAMES, ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (signal?.aborted) return reject(signal.reason ?? err);
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) + (err && (err as { killed?: boolean }).killed ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : '') });
@@ -63,60 +58,17 @@ export async function upstreamOf(root: string): Promise<Upstream | { none: strin
   return { branch, remote, upstream: up.stdout.trim(), url };
 }
 
-/** git's scp-like address: user@host:path, or host:path with a host of two letters at least (C:\repo is a drive) */
-const SCP = /^(?:([^@/\\\s:]+)@([^@/\\\s:]+)|([^@/\\\s:]{2,})):(?!\/\/)/;
-const scp = (url: string) => {
-  const m = SCP.exec(url);
-  return m ? { user: m[1], host: m[2] ?? m[3] } : undefined;
-};
-
-/** https://… (or http) – else SSH (ssh://…, git@host:path, host:path) or a local path. */
-export function remoteKind(url: string): 'https' | 'ssh' | 'local' {
-  if (/^https?:\/\//i.test(url)) return 'https';
-  if (/^ssh:\/\//i.test(url) || (!/^[a-z][\w+.-]*:\/\//i.test(url) && SCP.test(url))) return 'ssh';
-  return 'local';
-}
-
-/** The host of a remote URL (https://host/…, ssh://user@host/…, user@host:path). */
-export function remoteHost(url: string): string {
-  const m = /^[a-z]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url);
-  if (m) return m[1].toLowerCase();
-  return remoteKind(url) === 'ssh' ? (scp(url)?.host ?? '').toLowerCase() : '';
-}
-
-/** The user name in a remote URL (https://user@host/…, git@host:…), if any. */
-export function remoteUser(url: string): string | undefined {
-  const m = /^[a-z]+:\/\/([^@/:]+)(?::[^@/]*)?@/i.exec(url);
-  if (m) return m[1];
-  return remoteKind(url) === 'ssh' ? scp(url)?.user : undefined;
-}
-
 /** Says how a fetch failed: the server wants credentials (and which kind), or an SSH host key is not known. */
 export function failure(stderr: string, url: string): FetchResult & { ok: false } {
-  const text = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 400) || 'git fetch failed';
+  const all = stderr.trim().split('\n').map((l) => l.trim()).filter(Boolean);
+  // (what git always adds after SSH's own words would push the reason out: "Permission denied (publickey)")
+  const said = all.filter((l) => !/^(fatal: Could not read from remote repository\.|Please make sure you have the correct access rights|and the repository exists\.)$/.test(l));
+  const text = (said.length ? said : all).slice(-3).join(' ').slice(0, 400) || 'git fetch failed';
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(stderr)) return { ok: false, error: text, hostKey: true };
   const kind = remoteKind(url);
   if (kind === 'https' && /Authentication failed|could not read (Username|Password)|terminal prompts disabled|HTTP Basic: Access denied|returned error: 40[13]|Invalid username or password/i.test(stderr)) return { ok: false, error: text, auth: 'https' };
-  if (kind === 'ssh' && /Permission denied \(|passphrase|incorrect passphrase|Load key .*: (incorrect|invalid)/i.test(stderr)) return { ok: false, error: text, auth: 'ssh' };
+  if (kind === 'ssh' && sshRefused(stderr)) return { ok: false, error: text, auth: 'ssh' };
   return { ok: false, error: text };
-}
-
-/**
- * The script SSH runs for a key's passphrase (SSH_ASKPASS): it prints the passphrase from the
- * environment of the git command – the passphrase is never in the file. Written once.
- */
-export function sshAskpass(dir: string, platform: NodeJS.Platform = process.platform): string {
-  mkdirSync(dir, { recursive: true });
-  const sh = join(dir, 'ssh-askpass.sh');
-  if (!existsSync(sh)) {
-    writeFileSync(sh, '#!/bin/sh\nprintf \'%s\\n\' "$KURULTAY_SSH_PASS"\n');
-    chmodSync(sh, 0o755);
-  }
-  if (platform !== 'win32') return sh;
-  // Windows' own OpenSSH starts a .cmd; node prints the value as it is (an echo would read % and ^)
-  const cmd = join(dir, 'ssh-askpass.cmd');
-  if (!existsSync(cmd)) writeFileSync(cmd, '@"%KURULTAY_NODE%" -e "process.stdout.write(process.env.KURULTAY_SSH_PASS + \'\\n\')"\r\n');
-  return cmd;
 }
 
 /**
@@ -150,15 +102,8 @@ export async function netEnv(root: string, url: string, opts: { secret?: GitSecr
     // the ssh command the user set up (GIT_SSH_COMMAND, core.sshCommand) with: no question on a
     // terminal – with no passphrase ssh gives up at once, with one it takes it from SSH_ASKPASS
     const own = process.env.GIT_SSH_COMMAND || (await git(root, ['config', '--get', 'core.sshCommand'])).stdout.trim() || 'ssh';
-    if (opts.secret) {
-      env.KURULTAY_SSH_PASS = opts.secret.pass;
-      env.KURULTAY_NODE = process.execPath;
-      if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
-      env.SSH_ASKPASS = sshAskpass(opts.askpassDir);
-      env.SSH_ASKPASS_REQUIRE = 'force';
-      env.DISPLAY ??= ':0';
-      env.GIT_SSH_COMMAND = `${own} -o BatchMode=no -o NumberOfPasswordPrompts=1`;
-    } else env.GIT_SSH_COMMAND = `${own} -o BatchMode=yes`;
+    if (opts.secret) Object.assign(env, sshPassEnv(own, opts.secret.pass, opts.askpassDir));
+    else env.GIT_SSH_COMMAND = `${own} -o BatchMode=yes`;
   }
   return { env, pre };
 }

@@ -108,7 +108,8 @@ describe('Jira Auto, start to merge request', () => {
   it('Local, in a work tree: the developer goes on in their folder meanwhile; the merge request goes to the folder\'s branch; after it the developer checks the branch out in their folder (their IDE) to try it', async () => {
     fake.issues.push(issue('ABC-82', 'Add a unit', 'Write src/unit.js.'));
     const local = localProject(bare);
-    ctl.script = (user, step) => (/ABC-82: Add a unit/.test(user) ? [write('src/unit.js', "export const UNIT = 'mm';\n")][step] ?? say('src/unit.js is written.') : undefined);
+    // (a name with letters beyond ASCII is one of the work's files as any)
+    ctl.script = (user, step) => (/ABC-82: Add a unit/.test(user) ? [write('src/unit.js', "export const UNIT = 'mm';\n"), write('docs/Größe der Einheit.md', 'mm\n')][step] ?? say('src/unit.js is written.') : undefined);
     await svc.call('jira.run', { key: 'ABC-82', source: { kind: 'local', dir: local }, mode: 'auto' });
     await settled('ABC-82');
     const v = await view('ABC-82');
@@ -119,7 +120,8 @@ describe('Jira Auto, start to merge request', () => {
     assert.equal(readFileSync(join(local, 'DEV.md'), 'utf8').replace(/\r\n/g, '\n'), 'dev – my own unfinished words\n');
     const branch = fake.mrs.find((m) => /ABC-82/.test(m.source_branch))!;
     assert.equal(branch.target_branch, 'dev', 'to the branch the folder was on');
-    assert.deepEqual(onServer(branch.source_branch, 'dev').files, ['src/unit.js']);
+    assert.deepEqual(onServer(branch.source_branch, 'dev').files, ['docs/Größe der Einheit.md', 'src/unit.js']);
+    assert.ok(branch.description.includes('- docs/Größe der Einheit.md\n'), branch.description);
     // the developer tries it in their folder: their changes put aside, the branch checked out (git lets them: the work
     // tree let go of it), and back
     git(local, '-c', 'core.autocrlf=false', 'stash', '-u', '-q');

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { GitLabConfig } from '../config.js';
+import { kurultayHome, type GitLabConfig } from '../config.js';
+import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
  * Git and GitLab for the Jira work: a clone per repository, a branch per issue, a commit,
@@ -14,6 +15,21 @@ export interface GitResult {
   code: number;
   stdout: string;
   stderr: string;
+  /** SSH refused the sign-in, and the token of Settings › Git was no way round it: the address the person's passphrase is for */
+  sshRefused?: string;
+}
+
+/** the git commands that reach a server */
+const NETWORK = new Set(['clone', 'fetch', 'pull', 'push', 'ls-remote', 'submodule']);
+/** servers that refused SSH and took the token over HTTPS: asked over HTTPS at once from then on (until Kurultay closes) */
+const webHosts = new Set<string>();
+/** what the person typed for SSH, by user@host – in memory only, until Kurultay closes */
+const sshPasses = new Map<string, string>();
+const sshName = (url: string) => `${remoteUser(url) ?? ''}@${remoteHost(url)}`;
+
+/** The passphrase of the person's SSH key (or the password of the SSH user): every git command to that server has it from now on. */
+export function useSshPass(url: string, pass: string): void {
+  sshPasses.set(sshName(url), pass);
 }
 
 export class GitError extends Error {}
@@ -43,6 +59,9 @@ export function windowsTls(platform: NodeJS.Platform = process.platform, run: (a
 export function longPaths(platform: NodeJS.Platform = process.platform): string[] {
   return platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
 }
+
+/** File names as they are: git writes one with letters beyond ASCII as escapes in quotes ("\303\266.txt"), and no file of that name is found. */
+export const PLAIN_NAMES = ['-c', 'core.quotepath=off'];
 
 const SCHANNEL = ['-c', 'http.sslBackend=schannel'];
 const CERT_TROUBLE = /SSL certificate problem|unable to get local issuer certificate|self[- ]signed certificate|certificate verify failed|server certificate verification failed|SSL peer certificate or SSH remote key was not OK/i;
@@ -93,21 +112,74 @@ export class GitRepo {
     const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
-    const run = (all: string[]) =>
+    const once = (all: string[], runEnv: NodeJS.ProcessEnv) =>
       new Promise<GitResult>((resolve, reject) => {
-        execFile('git', all, { cwd: opts.cwd ?? this.dir, env, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
+        execFile('git', all, { cwd: opts.cwd ?? this.dir, env: runEnv, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
           if (this.signal?.aborted) return reject(this.signal.reason ?? err);
           const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
-          resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), env) });
+          resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), runEnv) });
         });
       });
-    const all = [...tls, ...longPaths(), ...pre, ...args];
-    let r = await run(all);
-    // the server's certificate refused by git's own list: once more with the Windows store
-    const again = r.code ? schannelRetry(all, r.stderr) : undefined;
-    if (again) r = await run(again);
+    const run = async (more: string[] = [], runEnv = env) => {
+      const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...pre, ...more, ...args];
+      const r = await once(all, runEnv);
+      // the server's certificate refused by git's own list: once more with the Windows store
+      const again = r.code ? schannelRetry(all, r.stderr) : undefined;
+      return again ? once(again, runEnv) : r;
+    };
+    const ssh = NETWORK.has(args[0]) ? await this.sshRemote(args, opts.cwd) : undefined;
+    const r = ssh ? await this.overSsh(ssh, run, env) : await run();
     if (r.code && !opts.allowFail) throw new GitError(`git ${args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
     return r;
+  }
+
+  private mainRemote?: Promise<string>;
+  /** the name of the repository's remote (origin in every clone of Kurultay's; a person's may have another) */
+  remote(): Promise<string> {
+    return (this.mainRemote ??= this.git(['remote'], { allowFail: true }).then((r) => mainRemote(r.stdout.split('\n').map((x) => x.trim()).filter(Boolean))));
+  }
+
+  /** the SSH address a command goes to: the one it names (clone, ls-remote), else the remote's; none: not SSH */
+  private async sshRemote(args: string[], cwd = this.dir): Promise<{ url: string; raw: string } | undefined> {
+    const named = args[0] === 'clone' || args[0] === 'ls-remote' ? args.slice(1).find((a) => remoteKind(a) !== 'local') : undefined;
+    if (named) return remoteKind(named) === 'ssh' ? { url: named, raw: named } : undefined;
+    if (args[0] === 'clone') return undefined;
+    const read = (a: string[]) => new Promise<string>((resolve) => execFile('git', a, { cwd, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim())));
+    const at = await this.remote();
+    const url = await read(['remote', 'get-url', at]);
+    return remoteKind(url) === 'ssh' ? { url, raw: (await read(['config', '--get', `remote.${at}.url`])) || url } : undefined;
+  }
+
+  /**
+   * A command to a server by SSH. The person's own SSH set-up first; refused, the same repository over HTTPS with the
+   * token of Settings › Git; refused there too, `sshRefused` says so and the caller asks the person for the passphrase.
+   */
+  private async overSsh(ssh: { url: string; raw: string }, run: (more?: string[], env?: NodeJS.ProcessEnv) => Promise<GitResult>, env: NodeJS.ProcessEnv): Promise<GitResult> {
+    const host = remoteHost(ssh.url);
+    const web = overHttps(ssh.url, this.cfg, ssh.raw);
+    if (web && webHosts.has(host)) {
+      const r = await run(web.args);
+      if (!r.code || !webRefused(r.stderr)) return r;
+      webHosts.delete(host);
+    }
+    const pass = sshPasses.get(sshName(ssh.url));
+    let sshEnv = env;
+    if (pass !== undefined) {
+      const own = await new Promise<string>((resolve) => execFile('git', ['config', '--get', 'core.sshCommand'], { cwd: existsSync(this.dir) ? this.dir : undefined, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim())));
+      sshEnv = { ...env, ...sshPassEnv(env.GIT_SSH_COMMAND || own || 'ssh', pass, join(kurultayHome(), 'bin')) };
+    }
+    const r = await run([], sshEnv);
+    if (!r.code || !sshRefused(r.stderr)) return r;
+    // (a wrong one is not tried again)
+    if (pass !== undefined && sshPasses.get(sshName(ssh.url)) === pass) sshPasses.delete(sshName(ssh.url));
+    if (!web) return { ...r, sshRefused: ssh.url };
+    const w = await run(web.args);
+    if (!w.code || !webRefused(w.stderr)) {
+      webHosts.add(host);
+      return w;
+    }
+    const why = w.stderr.trim().split('\n').filter(Boolean).at(-1) ?? '';
+    return { ...r, stderr: `${r.stderr.trim().split('\n')[0]} – and over HTTPS with the token of Settings › Git: ${why}\n${r.stderr}`, sshRefused: ssh.url };
   }
 
   /** Clone once, then fetch; afterwards the work tree is the issue's branch as on the server, or the target branch for a new one. */
@@ -182,7 +254,7 @@ export class GitRepo {
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
    * on), otherwise it is reset to where the branch is on the server. `detached`: no branch yet (Manual work – the
-   * branch is made with the name given at Create merge request), unless the server has it already.
+   * person is asked for it at the first commit), unless the server has it already.
    */
   async issueTree(dir: string, branch: string, keep: boolean, detached = false): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
@@ -190,8 +262,10 @@ export class GitRepo {
     const noBranch = detached && !continued;
     let kept = false;
     if (existsSync(join(dir, '.git'))) {
-      if (keep) kept = true;
-      else {
+      if (keep) {
+        kept = true;
+        await tree.upTo(branch);
+      } else {
         await tree.git(['reset', '--quiet', '--hard']);
         await tree.git(['clean', '-fdq', '-e', '.kurultay']);
         await tree.git(noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start]);
@@ -206,22 +280,34 @@ export class GitRepo {
     return { tree, target, continued, kept, submodules: await tree.submodules() };
   }
 
+  /**
+   * What others pushed to the branch meanwhile (a merge request's comments fixed in Review), taken into a work tree that
+   * is on it: only when nothing here is lost by it (git refuses otherwise, and it stays as it is).
+   */
+  async upTo(branch: string): Promise<void> {
+    const on = (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+    if (on === branch) await this.git(['merge', '--quiet', '--ff-only', `refs/remotes/${await this.remote()}/${branch}`], { allowFail: true });
+  }
+
   async defaultBranch(): Promise<string> {
-    const head = await this.git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], { allowFail: true });
-    const name = head.stdout.trim().replace(/^refs\/remotes\/origin\//, '');
+    const at = `refs/remotes/${await this.remote()}/`;
+    const head = await this.git(['symbolic-ref', '--quiet', `${at}HEAD`], { allowFail: true });
+    const name = head.stdout.trim().slice(at.length);
     if (head.code === 0 && name) return name;
-    for (const b of ['main', 'master', 'develop']) if ((await this.git(['rev-parse', '--verify', '--quiet', `origin/${b}`], { allowFail: true })).code === 0) return b;
-    throw new GitError('cannot find the default branch of origin – set gitlab.targetBranch');
+    for (const b of ['main', 'master', 'develop']) if ((await this.git(['rev-parse', '--verify', '--quiet', at + b], { allowFail: true })).code === 0) return b;
+    throw new GitError(`cannot find the default branch of ${await this.remote()} – set gitlab.targetBranch`);
   }
 
   /** Files changed in the work tree (Kurultay's state excluded). */
   async changed(): Promise<string[]> {
-    const r = await this.git(['status', '--porcelain', '--untracked-files=all']);
-    return r.stdout
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => l.slice(3).replace(/^"|"$/g, ''))
-      .filter((p) => !p.startsWith('.kurultay/'));
+    // (-z: the names as they are – letters beyond ASCII come as escapes otherwise, and such a file was left out of the commit)
+    const parts = (await this.git(['status', '--porcelain', '--untracked-files=all', '-z'])).stdout.split('\0').filter(Boolean);
+    const files: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      files.push(parts[i]!.slice(3));
+      if (/^[RC]/.test(parts[i]!)) i++; // a rename's old name
+    }
+    return files.filter((p) => !p.startsWith('.kurultay/'));
   }
 
   /** Files not tracked by git (new ones; ignored files are not listed). */
@@ -251,9 +337,15 @@ export class GitRepo {
 
   /**
    * The commits after `base` with the messages `reword` gives (undefined: kept as it is): the same
-   * trees and authors, the work tree and index untouched. Returns how many were renamed.
+   * trees and authors, the work tree and index untouched. Returns how many were renamed. Commits the
+   * server has already are left as they are (the branch would no longer follow the server's), and so
+   * is a history with merges in it (it cannot be written again as one line).
    */
-  async reword(base: string, reword: (message: string) => string | undefined): Promise<number> {
+  async reword(from: string, reword: (message: string) => string | undefined): Promise<number> {
+    if ((await this.git(['rev-list', '--merges', '-n', '1', `${from}..HEAD`])).stdout.trim()) return 0;
+    const first = (await this.git(['rev-list', '--reverse', `${from}..HEAD`, '--not', '--remotes'])).stdout.split('\n')[0]?.trim();
+    if (!first) return 0;
+    const base = (await this.git(['rev-parse', `${first}^`])).stdout.trim();
     const list = (await this.git(['rev-list', '--reverse', `${base}..HEAD`])).stdout.split('\n').filter(Boolean);
     const plan = await Promise.all(list.map(async (c) => ({ c, msg: (await this.git(['log', '-1', '--format=%B', c])).stdout.replace(/\s+$/, '') })));
     const renamed = plan.map((p) => reword(p.msg));
@@ -270,9 +362,21 @@ export class GitRepo {
     return renamed.filter((m) => m !== undefined).length;
   }
 
+  /**
+   * The commits made here that are not in `not`, the newest first: not what was merged in, nor what others committed
+   * and was pulled into the same line. `sure`: false when none is by this folder's committer – all of the line then
+   * (an agent may commit under a name of its own).
+   */
+  async madeHere(not: string[]): Promise<{ commits: string[]; sure: boolean }> {
+    const line = (await this.git(['log', '--first-parent', '--no-merges', '--format=%H %ce', 'HEAD', '--not', ...not], { allowFail: true })).stdout.split('\n').filter(Boolean).map((l) => l.split(' '));
+    const me = (await this.git(['config', 'user.email'], { allowFail: true })).stdout.trim() || 'kurultay@localhost';
+    const mine = line.filter(([, by]) => by === me);
+    return { commits: (mine.length ? mine : line).map(([sha]) => sha!), sure: mine.length > 0 };
+  }
+
   /** Push the branch; `options` are git push options (GitLab creates the merge request from them). */
   async push(branch: string, options: string[] = []): Promise<GitResult> {
-    return this.git(['push', '--force-with-lease', ...options.flatMap((o) => ['-o', o]), '-u', 'origin', branch], { timeoutMs: 30 * 60_000 });
+    return this.git(['push', '--force-with-lease', ...options.flatMap((o) => ['-o', o]), '-u', await this.remote(), branch], { timeoutMs: 30 * 60_000 });
   }
 }
 
@@ -293,24 +397,50 @@ export interface MergeRequest {
   existed?: boolean;
 }
 
+/** What a merge request is opened with. `pushed`: its branch is on the server already; `url`: what the server said to that push. */
+export interface RequestToOpen {
+  branch: string;
+  target: string;
+  title: string;
+  description: string;
+  pushed?: boolean;
+  url?: string;
+}
+
+/** The push options with which GitLab opens a merge request from the push itself, with no token. (git takes no new line in one: GitLab reads "\n" as one.) */
+export function requestOptions(mr: Pick<RequestToOpen, 'target' | 'title' | 'description'>): string[] {
+  const line = (s: string) => s.replace(/\r?\n/g, '\\n');
+  return ['merge_request.create', `merge_request.target=${mr.target}`, `merge_request.title=${line(mr.title)}`, `merge_request.description=${line(mr.description.slice(0, 2000))}`, 'merge_request.remove_source_branch'];
+}
+
+/** The address of a merge request in the server's words to a push: the one it opened (or that is open), else the page that opens one. */
+export function requestSaid(out: string): string | undefined {
+  return /(https?:\/\/\S+\/-\/merge_requests\/\d+)/.exec(out)?.[1] ?? /(https?:\/\/\S+merge_requests\/new\S*)/.exec(out)?.[1];
+}
+
+/** The server's page that opens a merge request from a branch (none: the repository is at no web address). */
+function newRequestPage(repoUrl: string, cfg: GitLabConfig, mr: Pick<RequestToOpen, 'branch' | 'target'>): string | undefined {
+  if (remoteKind(repoUrl) === 'local') return undefined;
+  try {
+    const { base, path } = projectOf(repoUrl, cfg.url);
+    return `${base}/${path}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${encodeURIComponent(mr.branch)}&merge_request%5Btarget_branch%5D=${encodeURIComponent(mr.target)}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Open (or find) the merge request of a branch. With a token through the API; without one
- * the branch is pushed with GitLab push options, which open the merge request on the server.
+ * Open (or find) the merge request of a branch. With a token through the API; without one the branch is pushed with
+ * GitLab's push options, which open it on the server – a push that has nothing to send opens none: then it is the page
+ * that does.
  */
-export async function openMergeRequest(
-  repo: GitRepo,
-  repoUrl: string,
-  cfg: GitLabConfig,
-  mr: { branch: string; target: string; title: string; description: string },
-  doFetch: typeof fetch = fetch,
-): Promise<MergeRequest | undefined> {
+export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitLabConfig, mr: RequestToOpen, doFetch: typeof fetch = fetch): Promise<MergeRequest | undefined> {
   if (!cfg.token) {
-    const r = await repo.push(mr.branch, ['merge_request.create', `merge_request.target=${mr.target}`, `merge_request.title=${mr.title}`, `merge_request.description=${mr.description.slice(0, 2000)}`, 'merge_request.remove_source_branch']);
-    const out = `${r.stdout}\n${r.stderr}`;
-    const url = /(https?:\/\/\S+\/-\/merge_requests\/\d+)/.exec(out)?.[1] ?? /(https?:\/\/\S+merge_requests\/new\S*)/.exec(out)?.[1];
+    const r = mr.pushed ? undefined : await repo.push(mr.branch, requestOptions(mr));
+    const url = mr.url ?? (r ? requestSaid(`${r.stdout}\n${r.stderr}`) : undefined) ?? newRequestPage(repoUrl, cfg, mr);
     return url ? { url } : undefined;
   }
-  await repo.push(mr.branch);
+  if (!mr.pushed) await repo.push(mr.branch);
   const { base, path } = projectOf(repoUrl, cfg.url);
   const api = `${base}/api/v4/projects/${encodeURIComponent(path)}/merge_requests`;
   const headers = { 'private-token': cfg.token, 'content-type': 'application/json', accept: 'application/json' };
@@ -375,7 +505,7 @@ export function addressOf(url: string): string {
 
 function redact(text: string, env: NodeJS.ProcessEnv): string {
   let out = text;
-  for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC]) if (v && v.length > 3) out = out.split(v).join('***');
+  for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC, env.KURULTAY_SSH_PASS]) if (v && v.length > 3) out = out.split(v).join('***');
   return out;
 }
 
@@ -467,6 +597,21 @@ function shortText(text: string, max: number): string {
  */
 /** a Conventional Commits header: `fix: …`, `feat(ui)!: …` */
 const CONVENTIONAL = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\(([^)]*)\\))?!?: \\S`);
+
+/** Branches a commit on which is most likely a slip: the shared ones (main, master, dev, develop) and the merge requests' target. */
+export function sharedBranch(branch: string | undefined, target?: string): boolean {
+  if (!branch) return false;
+  return ['main', 'master', 'dev', 'develop', 'development', ...(target ? [target] : [])].includes(branch);
+}
+
+/** The person's commit message with the issue it is for in its body (`Refs: KEY`, as a line of its own at the end) – as it is when it names the issue. */
+export function withIssue(message: string, key: string): string {
+  const msg = message.replace(/\r\n?/g, '\n').trim();
+  if (!msg || new RegExp(`(^|[^A-Za-z0-9])${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])`, 'i').test(msg)) return msg;
+  // (after "Co-authored-by: …": with the other trailers, not in a paragraph of its own)
+  const last = msg.split(/\n{2,}/).slice(1).at(-1);
+  return `${msg}${last?.split('\n').every((l) => /^[A-Za-z][A-Za-z-]*: \S/.test(l)) ? '\n' : '\n\n'}Refs: ${key}`;
+}
 
 /**
  * An agent's commit message named the Conventional Commits way, the issue key in the body

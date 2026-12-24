@@ -8,8 +8,8 @@ import type { MockReply } from '../../src/mock/server.js';
 import { secondLook } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 import { tmpProject } from '../helpers.js';
-import { asked, ctl, fake, git, issue, lines, session, settled, svc, THIRD, SECOND, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
-import { conversationOf, finishInfo, fromServer, say, turnsDone, write, goOnWith } from './jira-scenario-kit.js';
+import { asked, ctl, fake, git, gitOf, handOn, issue, lines, session, settled, svc, THIRD, SECOND, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { conversationOf, fromServer, say, turnsDone, write, goOnWith } from './jira-scenario-kit.js';
 
 /**
  * Everything at the same moment, as a developer's day has it: Jira issues worked on by themselves (Auto, one at a time,
@@ -137,14 +137,12 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     release();
     // the developer's conversation: its file in their folder
     await turnsDone(sid, 1);
-    // the Manual ones: Create merge request, each with its own file only
+    // the Manual ones: committed and handed on, each with its own file only
     for (const k of ['ALL-2', 'ALL-3']) {
       const c = await conversationOf(k);
       await turnsDone(c, 1);
-      const info = await finishInfo(k);
-      assert.deepEqual(info.files.map((f) => f.path), [fileOf(k)], `${k}: only its own file`);
-      await svc.call('jira.finish', { key: k, files: [fileOf(k)], message: info.message });
-      await settled(k);
+      assert.deepEqual((await (await gitOf(k)).status()).files.map((f) => f.path), [fileOf(k)], `${k}: only its own file`);
+      await handOn(k);
     }
     // the reviews: a draft each, with its own comment only
     for (const m of MRS.slice(0, 2)) {
@@ -283,10 +281,8 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     release();
     await turnsDone(kept, 1);
     await turnsDone(t2, 1);
-    const info = await finishInfo('STOP-2');
-    assert.deepEqual(info.files.map((f) => f.path).sort(), [fileOf('STOP-2'), fileOf('STOP-2').replace('.js', '.more.js')].sort());
-    await svc.call('jira.finish', { key: 'STOP-2', files: info.files.map((f) => f.path), message: info.message });
-    await settled('STOP-2');
+    assert.deepEqual((await (await gitOf('STOP-2')).status()).files.map((f) => f.path).sort(), [fileOf('STOP-2'), fileOf('STOP-2').replace('.js', '.more.js')].sort());
+    await handOn('STOP-2');
     assert.equal((await view('STOP-2')).row.state, 'mr');
     const r5 = await reviewEnded(gl.id(5));
     assert.equal(r5.review!.status, 'draft', r5.review!.error);
@@ -359,8 +355,7 @@ describe('Jira work, a conversation in the project folder and reviews – all at
     // the side panel: nothing counted on any model once all have ended
     const end = (await svc.call('status.get')) as { models: Array<{ name: string; usage: { active: number; by: string[] } }> };
     assert.deepEqual(end.models.filter((m) => m.usage.active || m.usage.by.length).map((m) => [m.name, m.usage]), []);
-    await svc.call('jira.finish', { key: 'DOWN-1', files: ['src/down1.js', 'src/down1.more.js'], message: 'feat: down1' });
-    await settled('DOWN-1');
+    await handOn('DOWN-1', { message: 'feat: down1' });
     assert.equal((await view('DOWN-1')).row.state, 'mr', lines((await view('DOWN-1')).log).join('\n'));
   });
 

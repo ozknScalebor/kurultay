@@ -286,15 +286,16 @@ describe('desktop service: a local review', () => {
     assert.deepEqual(sent.findings.map((f) => [f.state, f.session]), [['sent', sent.session], ['open', undefined]]);
     const sess = (await svc.call('sessions.get', { id: sent.session })) as { project: string; turns: Array<{ text: string }> };
     assert.equal(sess.project, proj);
-    assert.equal(sess.turns[0]!.text, 'Fix this finding of a review of the changes not committed yet:\n\nsrc/math.js:2 (minor) – Swapped bounds return the value unclamped.\n\nWrite your answer in Turkish.');
+    assert.match(sess.turns.at(-1)!.text, /^A review of the changes not committed yet found this:\n\nsrc\/math\.js:2 \(minor\) – Swapped bounds return the value unclamped\.\n\nWeigh it first: [^]*\n\nWrite your answer in Turkish\.$/);
+    const n = sess.turns.length;
     await until(async () => !((await svc.call('sessions.get', { id: sent.session })) as { running: boolean }).running, 120_000, 'the session turn');
     const second = (await svc.call('local.toAgent', { root: proj, finding: 'f2' })) as LocalReviewState & { session: string };
     assert.equal(second.session, sent.session, 'the same session');
     const s2 = await until(async () => {
       const x = (await svc.call('sessions.get', { id: sent.session })) as { running: boolean; turns: Array<{ text: string }> };
-      return !x.running && x.turns.length === 2 ? x : undefined;
+      return !x.running && x.turns.length === n + 1 ? x : undefined;
     }, 120_000, 'the second turn');
-    assert.match(s2.turns[1]!.text, /src\/new\.js:1 \(minor\) – twice multiplies by 3\./);
+    assert.match(s2.turns[n]!.text, /src\/new\.js:1 \(minor\) – twice multiplies by 3\./);
     // the agent may have changed the files: the test puts them back
     g(proj, 'checkout', '--', 'src/math.js');
   });

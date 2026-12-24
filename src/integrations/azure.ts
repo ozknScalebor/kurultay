@@ -2,7 +2,7 @@ import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
 import { abortAfter } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
-import { GitError, type GitRepo, type MergeRequest } from './gitlab.js';
+import { GitError, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
@@ -117,6 +117,7 @@ interface RawPr {
   targetRefName?: string;
   lastMergeSourceCommit?: { commitId?: string };
   lastMergeTargetCommit?: { commitId?: string };
+  forkSource?: { repository?: { id?: string } };
   isDraft?: boolean;
   status?: string;
   reviewers?: RawIdentity[];
@@ -237,6 +238,7 @@ export class AzureDevOps {
       assignees: [],
       labels: (p.labels ?? []).map((l) => l.name ?? '').filter(Boolean),
       ...(p.status ? { state: STATES[p.status] ?? p.status } : {}),
+      ...(p.forkSource?.repository?.id && p.forkSource.repository.id !== repoId ? { sourceProjectId: p.forkSource.repository.id } : {}),
     };
   }
 
@@ -590,10 +592,10 @@ export async function openPullRequest(
   repo: GitRepo,
   repoUrl: string,
   cfg: GitLabConfig,
-  pr: { branch: string; target: string; title: string; description: string },
+  pr: RequestToOpen,
   doFetch: typeof fetch = fetch,
 ): Promise<MergeRequest | undefined> {
-  await repo.push(pr.branch);
+  if (!pr.pushed) await repo.push(pr.branch);
   const at = azureRepoOf(repoUrl, cfg.url);
   if (!cfg.token) return { url: `${at.collection}/${encodeURIComponent(at.project)}/_git/${encodeURIComponent(at.repo)}/pullrequestcreate?sourceRef=${encodeURIComponent(pr.branch)}&targetRef=${encodeURIComponent(pr.target)}` };
   const api = new AzureDevOps({ ...cfg, url: at.collection }, doFetch);

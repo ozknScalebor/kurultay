@@ -3,21 +3,21 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { asked, bare, ctl, fake, git, issue, lines, localProject, repoUrl, SECOND, session, settled, svc, useJiraKit, useModels, view } from '../jira-modes-kit.js';
-import { allowWhenAsked, CONVENTIONAL, conversationOf, finishInfo, fromServer, nodeCmd, noKurultay, onServer, panel, runCmd, say, turnsDone, write, goOnWith } from './jira-scenario-kit.js';
+import { asked, bare, ctl, fake, git, gitOf, handOn, issue, lines, localProject, repoUrl, SECOND, session, svc, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { allowWhenAsked, conversationOf, fromServer, nodeCmd, noKurultay, onServer, panel, runCmd, say, turnsDone, write, goOnWith } from './jira-scenario-kit.js';
 
 /**
  * Manual, from start to merge request, as a developer does it: the issue is handed over in Run's window (Manual), the
  * agent works in the conversation, the developer looks at what it did in the Git panel and the Changes window, says
- * more when it is not what they wanted, tries it in their IDE, commits themselves or lets Kurultay commit, and
- * presses Create merge request. After each: what the server got – the branch, its commits and files – the merge
+ * more when it is not what they wanted, tries it in their IDE, commits in the Git panel – asked once for the branch –
+ * and presses Create merge request. After each: what the server got – the branch, its commits and files – the merge
  * request and the comment on the issue.
  */
 
 useJiraKit();
 
 describe('Jira Manual, start to merge request', () => {
-  it('the agent does it; the developer commits it in the Git panel beside the conversation; Create merge request asks nothing of files or message – their commit goes to the merge request as it is, named by it', async () => {
+  it('the agent does it; the developer commits it in the Git panel beside the conversation; the first Commit asks for the branch; Create merge request asks nothing – their commit goes to the merge request as they wrote it, named by it', async () => {
     fake.issues.push(issue('ABC-70', 'Show the clamp range', 'clamp() should say its range in a comment and in RANGE.md.'));
     ctl.script = (user, step) => {
       if (!/ABC-70: Show the clamp range/.test(user)) return undefined;
@@ -33,18 +33,17 @@ describe('Jira Manual, start to merge request', () => {
     assert.deepEqual(before.files.map((f) => f.path).sort(), ['RANGE.md', 'src/range.js']);
     assert.ok(existsSync(join(tree, '.kurultay')), 'Kurultay keeps its state of the work inside the work tree');
     assert.equal(before.branch, undefined, 'Manual: no branch while it is worked on');
-    // the developer stages both and commits in the panel (with their own git name, as on their computer)
-    git(tree, 'config', 'user.name', 'Dev');
-    git(tree, 'config', 'user.email', 'dev@example.com');
-    await svc.call('git.stage', { project: tree, paths: ['RANGE.md', 'src/range.js'] });
-    const c = (await svc.call('git.commit', { project: tree, message: 'docs: say the range of clamp' })) as { ok: boolean };
+    // the developer stages both and commits in the panel: asked on which branch, with a ready name
+    const g = await gitOf('ABC-70');
+    const both = ['RANGE.md', 'src/range.js'];
+    const q = await g.commit(both, 'docs: say the range of clamp');
+    assert.deepEqual([q.ok, q.ask?.name, q.ask?.on], [false, 'kurultay/ABC-70', 'main']);
+    const c = await g.commit(both, 'docs: say the range of clamp', { name: 'docs/ABC-70-clamp-range' });
     assert.equal(c.ok, true);
-    assert.deepEqual((await panel(tree)).files, [], 'nothing left to commit');
-    // Create merge request: their commit is the work – the window asks only the branch (not on the server yet)
-    const info = await finishInfo('ABC-70');
-    assert.deepEqual([info.ahead, info.files.length, info.pushed, info.branch], [1, 0, false, 'kurultay/ABC-70']);
-    await svc.call('jira.finish', { key: 'ABC-70', branch: 'docs/ABC-70-clamp-range', files: [] });
-    await settled('ABC-70');
+    assert.deepEqual([c.status.files, c.status.branch, c.status.flow.push.text], [[], 'docs/ABC-70-clamp-range', 'Push 1'], 'nothing left to commit');
+    // Create merge request: their commit is the work – nothing is asked
+    const m = await g.request();
+    assert.deepEqual([m.ok, m.ask], [true, undefined], m.error);
     const v = await view('ABC-70');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const on = onServer('docs/ABC-70-clamp-range', 'main');
@@ -58,7 +57,7 @@ describe('Jira Manual, start to merge request', () => {
     assert.ok(fake.comments.some((x) => x.key === 'ABC-70' && /merge_requests\/\d+/.test(x.body) && /docs\/ABC-70-clamp-range/.test(x.body)), 'the issue is told, with the branch');
   });
 
-  it('the model does not answer: the developer is asked and picks another one, and the work goes on with it; Kurultay commits at Create merge request, the Conventional Commits way', async () => {
+  it('the model does not answer: the developer is asked and picks another one, and the work goes on with it; a commit message of plain words goes out the Conventional Commits way, with the issue in it', async () => {
     await useModels(['mock-coder-strong', SECOND]);
     fake.issues.push(issue('ABC-71', 'Add a limit', 'Write src/limit.js with LIMIT = 10.'));
     ctl.script = (user, step, _last, model) => {
@@ -76,18 +75,14 @@ describe('Jira Manual, start to merge request', () => {
     assert.ok(models.includes('mock-coder-strong') && models.includes(SECOND), `the first model was asked, then the next: ${models.join(', ')}`);
     assert.notEqual(s1.turns[0].result?.status, 'failed', JSON.stringify(s1.turns[0].result));
     assert.equal(readFileSync(join(s1.project, 'src', 'limit.js'), 'utf8'), 'export const LIMIT = 10;\n', 'the work was done by the next model');
-    // Create merge request: Kurultay commits the file with the header it offers
-    const info = await finishInfo('ABC-71');
-    assert.deepEqual(info.files.map((f) => f.path), ['src/limit.js']);
-    assert.match(info.message, CONVENTIONAL);
-    await svc.call('jira.finish', { key: 'ABC-71', files: ['src/limit.js'], message: info.message });
-    await settled('ABC-71');
+    // handed on: the commit gets its type and the issue, the merge request is named by it
+    await handOn('ABC-71', { message: 'Add LIMIT' });
     const v = await view('ABC-71');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const on = onServer('kurultay/ABC-71', 'main');
-    assert.deepEqual([on.commits, on.files], [[info.message], ['src/limit.js']]);
+    assert.deepEqual([on.commits, on.files], [['feat: Add LIMIT'], ['src/limit.js']]);
     assert.match(on.bodies[0], /^Refs: ABC-71$/m);
-    assert.equal(fake.mrs.find((m) => m.source_branch === 'kurultay/ABC-71')?.title, info.message);
+    assert.equal(fake.mrs.find((m) => m.source_branch === 'kurultay/ABC-71')?.title, 'feat: Add LIMIT');
     await useModels(['mock-coder-strong']);
   });
 
@@ -140,12 +135,8 @@ describe('Jira Manual, start to merge request', () => {
     assert.ok(existsSync(join(tree, 'package.json')) && existsSync(join(tree, 'src', 'mathutil.js')), 'the whole project is there to build');
     const built = execFileSync(process.execPath, ['--input-type=module', '-e', "const { TABLE } = await import('./src/table.js'); console.log(TABLE.length, TABLE[99]);"], { cwd: tree, encoding: 'utf8' }).trim();
     assert.equal(built, '10000 9801');
-    // Create merge request: the table checked, the throwaway check left out, the developer's own message
-    const info = await finishInfo('ABC-72');
-    noKurultay(info.files.map((f) => f.path), 'Create merge request');
-    assert.deepEqual(info.files.map((f) => f.path).sort(), ['repro.js', 'src/table.js']);
-    await svc.call('jira.finish', { key: 'ABC-72', files: ['src/table.js'], message: 'feat: add the table of squares\n\nGenerated for 0..9999.' });
-    await settled('ABC-72');
+    // the table ticked, the throwaway check left out, the developer's own message
+    await handOn('ABC-72', { files: ['src/table.js'], message: 'feat: add the table of squares\n\nGenerated for 0..9999.' });
     const v = await view('ABC-72');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     const on = onServer('kurultay/ABC-72', 'dev');
@@ -156,10 +147,9 @@ describe('Jira Manual, start to merge request', () => {
     assert.match(on.bodies[0], /^Refs: ABC-72$/m);
     assert.equal(git(bare, 'show', 'kurultay/ABC-72:src/table.js').split('\n').length, 10_002, 'all of it on the server (the last newline trimmed by the read)');
     assert.ok(existsSync(join(tree, 'repro.js')), 'what was left out stays in the work tree');
-    assert.ok(lines(v.log).some((l) => /not committed – you left them out: repro\.js/.test(l)), lines(v.log).join('\n'));
   });
 
-  it('In project: the work is done in the developer\'s folder – the project their IDE has open builds it as it is done; their own changes stay theirs; Create merge request makes the branch there', async () => {
+  it('In project: the work is done in the developer\'s folder – the project their IDE has open builds it as it is done; their own changes stay theirs; the first Commit makes the branch there', async () => {
     fake.issues.push(issue('ABC-73', 'Add a step', 'Write src/step.js with STEP = 5.'));
     const local = localProject(bare);
     ctl.script = (user, step) => (/ABC-73: Add a step/.test(user) ? [write('src/step.js', 'export const STEP = 5;\n')][step] ?? say('src/step.js is written.') : undefined);
@@ -170,10 +160,8 @@ describe('Jira Manual, start to merge request', () => {
     // the IDE's build in the folder it has open sees the work at once
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', "const { STEP } = await import('./src/step.js'); console.log(STEP);"], { cwd: local, encoding: 'utf8' }).trim(), '5');
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev', 'still on their branch');
-    const info = await finishInfo('ABC-73');
-    assert.deepEqual(info.files.map((f) => f.path).sort(), ['DEV.md', 'mine.txt', 'src/step.js'], 'their own changes are listed – to leave out');
-    await svc.call('jira.finish', { key: 'ABC-73', files: ['src/step.js'] });
-    await settled('ABC-73');
+    assert.deepEqual((await (await gitOf('ABC-73')).status()).files.map((f) => f.path).sort(), ['DEV.md', 'mine.txt', 'src/step.js'], 'their own changes are listed – to leave out');
+    await handOn('ABC-73', { files: ['src/step.js'] });
     const v = await view('ABC-73');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'kurultay/ABC-73');

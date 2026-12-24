@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before } from 'node:test';
 import { DesktopService, type SessionData } from '../src/desktop/service.js';
+import type { GitStatus } from '../src/desktop/git-panel.js';
+import type { BranchPick, BranchQuestion, WorkFlow } from '../src/desktop/work-flow.js';
 import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
 import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
 import { CLAMP_PROJECT, tmpProject } from './helpers.js';
@@ -174,11 +176,16 @@ async function fakeServers(bare: string) {
       return json(201, { web_url: `https://gitlab.local/team/app/-/merge_requests/${mrs.length}`, iid: mrs.length });
     }
     if (url.includes('/repository/files/')) return json(404, {});
-    if (url.startsWith('/api/v4/projects/')) return json(200, { default_branch: 'main', permissions: { project_access: { access_level: 40 } } });
+    if (url.startsWith('/api/v4/projects/')) return json(200, { path_with_namespace: 'team/app', http_url_to_repo: pathToFileURL(bare).href, default_branch: 'main', permissions: { project_access: { access_level: 40 } } });
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close: () => server.close() };
+  // (a Manual work looks at its issue every second, until the process ends: its connections must not keep that from ending)
+  const close = () => {
+    server.close();
+    server.closeAllConnections();
+  };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */
@@ -228,6 +235,55 @@ export const idle = () => until(async () => !(await list()).busy, 180_000, 'the 
 export const settled = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 180_000, `the end of ${key}`);
 export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; pending?: string[]; unsent?: string }>;
 export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
+
+/** what the Git panel shows of a work, and what a button of it answers */
+export type PanelStatus = Extract<GitStatus, { repo: true }> & { flow: WorkFlow };
+export type PanelAnswer = { ok: boolean; ask?: BranchQuestion; text?: string; error?: string; auth?: string; host?: string; sha?: string; behind?: boolean; status: PanelStatus; mr?: { label: string; url: string } };
+/** The Git panel beside a Jira work: its buttons, through the calls the window makes. */
+export async function gitOf(key: string) {
+  const sid = (await view(key)).session;
+  if (!sid) throw new Error(`${key} has no conversation`);
+  const root = (await session(sid)).project;
+  if (!git(root, 'config', '--default', '', 'user.email')) {
+    git(root, 'config', 'user.name', 'Dev');
+    git(root, 'config', 'user.email', 'dev@example.com');
+  }
+  const who = { project: root, session: sid, issue: key };
+  const call = (method: string, p: Record<string, unknown> = {}) => svc.call(method, { ...who, ...p }) as Promise<PanelAnswer>;
+  return {
+    root,
+    status: () => svc.call('git.status', who) as Promise<PanelStatus>,
+    call,
+    /** these files staged and committed (`pick`: the answer to "on which branch?") */
+    commit: async (files: string[], message: string, pick: BranchPick = {}) => {
+      await svc.call('git.stage', { ...who, paths: files });
+      return call('git.commit', { message, ...pick });
+    },
+    push: (p: Record<string, unknown> = {}) => call('git.push', p),
+    request: (p: Record<string, unknown> = {}) => call('git.request', p),
+  };
+}
+/**
+ * The person hands a work on in its Git panel: what belongs to it committed (`files`; none given: every changed file) on
+ * its branch (`name`; none given: the ready name of the window), then Create merge request – or, with `stay`, pushed
+ * straight to the branch it started from and finished.
+ */
+export async function handOn(key: string, o: { files?: string[]; message?: string; name?: string; stay?: boolean } = {}): Promise<PanelAnswer> {
+  const g = await gitOf(key);
+  const files = o.files ?? (await g.status()).files.map((f) => f.path);
+  /** pressed – and pressed again with the answer when it asks for the branch */
+  const press = async (go: (pick: BranchPick) => Promise<PanelAnswer>) => {
+    const r = await go({});
+    const out = r.ask ? await go(o.stay ? { stay: true } : { name: o.name ?? r.ask.name }) : r;
+    if (!out.ok) throw new Error(out.error ?? JSON.stringify(out));
+    return out;
+  };
+  if (files.length) await press((pick) => g.commit(files, o.message ?? 'feat: the work', pick));
+  if (!o.stay) return press((pick) => g.request({ ...pick }));
+  const out = await press((pick) => g.push({ ...pick }));
+  await svc.call('jira.finish', { key });
+  return out;
+}
 
 export const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300, noteWaitMs: 1000, issueReadMs: 1500 };
 
