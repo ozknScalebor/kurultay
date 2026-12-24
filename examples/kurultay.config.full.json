@@ -63,6 +63,7 @@
     "lint": ""
   },
   "llm": {
+    "answerWaitMs": 600000,
     "firstTokenTimeoutMs": 180000,
     "prefillMsPerToken": 2,
     "idleTimeoutMs": 90000,

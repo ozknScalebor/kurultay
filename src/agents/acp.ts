@@ -14,6 +14,8 @@ export interface AcpContent { type: string; text?: string; [k: string]: unknown 
 export interface AcpUpdate {
   sessionUpdate: string;
   content?: AcpContent | AcpContent[];
+  /** the message a text belongs to (OpenCode) */
+  messageId?: string;
   toolCallId?: string;
   title?: string;
   kind?: string;

@@ -52,8 +52,6 @@ export interface KurultayTool {
   call: (args: Record<string, unknown>) => { ok: boolean; text: string } | Promise<{ ok: boolean; text: string }>;
 }
 
-/** how long a model may say nothing: then the person is asked, or (nobody watches the run) the next one takes over */
-const SLOW_MS = 10 * 60_000;
 /** the person's time to pick another model before the same one is tried again */
 const RETRY_MS = 60_000;
 
@@ -731,8 +729,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const onOuter = (): void => ctrl.abort(outer.signal.reason);
     outer.signal.addEventListener('abort', onOuter, { once: true });
     const limits = this.router.timeoutsFor(h, promptTokens);
-    // (the agent's small requests, a title, wait no longer than the router's own limits)
-    const least = asked === 'fast' ? 0 : SLOW_MS;
+    // (the agent's small requests, a title, wait no longer than the router's own limits; the work waits llm.answerWaitMs: then the person is asked, or (nobody watches the run) the next one takes over)
+    const least = asked === 'fast' ? 0 : this.router.config.llm.answerWaitMs;
     const firstMs = this.opts.firstByteMs ?? Math.max(least, limits.firstTokenTimeoutMs ?? 120_000);
     const idleMs = this.opts.idleMs ?? Math.max(least, limits.idleTimeoutMs ?? 120_000);
     let timer: NodeJS.Timeout | undefined;
@@ -866,7 +864,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       h.health.timeouts++;
       h.health.lastError = err.message;
       // (not shorter than it waited for it: it would come back to it for as long again)
-      const pause = Math.max(base, this.opts.firstByteMs ?? SLOW_MS);
+      const pause = Math.max(base, this.opts.firstByteMs ?? this.router.config.llm.answerWaitMs);
       if (base > 0) this.avoid(key, h, (n) => pause * Math.min(8, 2 ** (n - 1)));
     } else if (err.kind !== 'bad_request') this.router.noteFailure(h, err);
     this.told(h, err, key);

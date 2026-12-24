@@ -731,6 +731,26 @@ test('settings: models, save, quick test, full probe', async () => {
   await designCheck('the models settings');
 });
 
+test('settings: how long a work waits for an answer is a setting of its own, beside the two for small requests', async () => {
+  await go('#/settings/models');
+  const field = (l) => w.getByLabel(l, { exact: true });
+  const wait = field('Wait for an answer (min)');
+  await wait.waitFor();
+  assert.deepEqual([await wait.inputValue(), await field('First token (small requests) (s)').inputValue(), await field('Silence (small requests) (s)').inputValue()], ['10', '180', '90']);
+  await wait.scrollIntoViewIfNeeded();
+  await shot('02-wait-for-an-answer');
+  for (const [minutes, ms] of [['15', 900_000], ['10', 600_000]]) {
+    await wait.fill(minutes);
+    await w.getByRole('button', { name: 'Save', exact: true }).click();
+    let saved;
+    for (let i = 0; i < 100 && saved !== ms; i++) {
+      saved = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).llm.answerWaitMs;
+      if (saved !== ms) await w.waitForTimeout(100);
+    }
+    assert.equal(saved, ms, `${minutes} min saved`);
+  }
+});
+
 test('settings: a model added or removed counts at once – the table, the sidebar, its quick test – without Save', async () => {
   const models = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models;
   const side = w.locator('.side .status .model');
