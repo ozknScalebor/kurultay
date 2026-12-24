@@ -101,7 +101,7 @@ nav.side { position: relative; width: 300px; flex: none; height: 100vh; backgrou
 .side .grow { flex: 1; }
 .side .new { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none; height: 30px; padding: 0 10px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); color: var(--text2); font-size: 13px; font-weight: 500; }
 .side .new:hover, .side .new.on { background: var(--chip); color: var(--text); }
-.side .places { display: flex; align-items: center; gap: 4px; padding: 4px 10px 10px; }
+.side .places { display: flex; align-items: center; gap: 2px; padding: 4px 10px 10px; }
 /* side by side: a smaller mark, with room between two of them – the chosen one and the one under the mouse never run into each other */
 .side .places a.ri, .side .places .iconbtn.ghost { width: 26px; height: 26px; }
 .side button.ri, .strip button.ri { border: 0; background: transparent; cursor: pointer; padding: 0; }
