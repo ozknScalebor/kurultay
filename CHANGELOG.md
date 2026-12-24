@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A Home icon in the sidebar**, before Projects: it opens the list of all work, which only the Kurultay logo did. That list now has two groups, *In work* and *Done*; the Jira issues not started yet are in *Jira*, under *Waiting*, as before.
+
 ## v0.5.36
 
 - **Commands that only look are not asked about, with either of the bundled agents** (*Ask before: Commands*): `git status`, `git diff`, `ls`, `grep` in the project run at once – v0.5.35 did this for one of them only. What writes, starts something or reaches outside the project is asked as before.
