@@ -379,8 +379,8 @@ export const QUICK_ANSWER_MS = 15_000;
 export const QUICK_MODEL_MS = 45_000;
 
 /**
- * Quick test (about 30 s): every model once – the list, a short answer (first token, speed), a
- * native tool call and a JSON answer; nothing is saved. Full probe (minutes): the capability
+ * Quick test (about 15 s a model): every model once – the list, a short streamed answer (first token,
+ * speed) and a native tool call; nothing is saved. Full probe (minutes): the capability
  * profile the agent works with, measured again and saved.
  */
 export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bus?: EventBus, opts: { signal?: AbortSignal; onStep?: (key: string, step: string, i: number, n: number) => void; answerMs?: number; modelMs?: number } = {}): Promise<{ at: string; rows: ModelRow[] }> {
@@ -390,7 +390,7 @@ export async function testModels(cfg: KurultayConfig, kind: 'quick' | 'full', bu
     // gives no answer in QUICK_ANSWER_MS is asked once more, and after a second silence it does not
     // answer now – its other steps are skipped and the next model of its server is tested (a hung
     // model held the quick test for minutes); and no model takes more than QUICK_MODEL_MS in all
-    const file = await probeAll(cfg, bus, { minimal: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 1000, requestTimeoutMs: opts.answerMs ?? QUICK_ANSWER_MS, timeoutEndsTest: true, modelLimitMs: opts.modelMs ?? QUICK_MODEL_MS });
+    const file = await probeAll(cfg, bus, { minimal: true, twoSteps: true, signal: opts.signal, onStep: opts.onStep, retryDelayMs: 1000, requestTimeoutMs: opts.answerMs ?? QUICK_ANSWER_MS, timeoutEndsTest: true, modelLimitMs: opts.modelMs ?? QUICK_MODEL_MS });
     return { at, rows: modelRows(cfg, file.models) };
   }
   const run = await runProbe(cfg, bus, { scope: 'all', signal: opts.signal, onStep: opts.onStep });

@@ -45,7 +45,7 @@ describe('desktop service: no new work while the models are tested', () => {
   let slowMs = 0;
   /**
    * The test of the models is held at "slow" until the test of this file lets it go on: every
-   * holdTest() holds the next first question (PONG) "slow" gets, and returns what lets it go.
+   * holdTest() holds the next first question "slow" gets, and returns what lets it go.
    */
   const holds: Array<{ p: Promise<void>; open: () => void }> = [];
   const issued: Array<() => void> = [];
@@ -81,7 +81,7 @@ describe('desktop service: no new work while the models are tested', () => {
     mock = await startMockServer([
       { id: 'work', quality: 'good', tools: true, ctx: 65_536, handler: (r) => (workMs && !isTest(r.messages) ? { content: 'clamp is defined in src/mathutil.js', delayMs: workMs } : undefined) },
       { id: 'slow', quality: 'good', tools: true, ctx: 65_536, handler: (r) => {
-        if (!/PONG/.test(r.messages.map((m) => m.content ?? '').join(''))) return undefined;
+        if (!/Count from 1 to 60/.test(r.messages.map((m) => m.content ?? '').join(''))) return undefined;
         const h = holds.shift();
         return h ? { content: 'PONG', after: h.p } : slowMs ? { content: 'PONG', delayMs: slowMs } : undefined;
       } },
@@ -139,7 +139,7 @@ describe('desktop service: no new work while the models are tested', () => {
     assert.equal(during.testing, 'quick');
     assert.deepEqual(during.models.map((m) => m.ok), [undefined, undefined]);
     assert.ok(topics.includes('status'), 'the window is told that the test began');
-    await until(() => steps1.some((x) => /^slow: connect/.test(x)), 20_000, 'the test of slow');
+    await until(() => steps1.some((x) => /^slow: answer and speed/.test(x)), 20_000, 'the test of slow');
     // work's test ended: green, with its speed, while slow is still tested (grey) and the test still runs
     const mid = await status(svc);
     assert.equal(mid.testing, 'quick');
@@ -242,7 +242,7 @@ describe('desktop service: no new work while the models are tested', () => {
     const steps: string[] = [];
     svc.on('change', (c: { topic: string; id: string }) => c.topic === 'test' && steps.push(c.id));
     const done = svc.startupChecks();
-    await until(() => steps.some((s) => /^slow: connect/.test(s)), 10_000, 'the test of slow');
+    await until(() => steps.some((s) => /^slow: answer and speed/.test(s)), 10_000, 'the test of slow');
     await assert.rejects(svc.call('sessions.start', { project, text: 'x' }), /being tested/);
     const t0 = Date.now();
     await svc.call('test.stop');

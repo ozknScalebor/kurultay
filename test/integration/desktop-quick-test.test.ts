@@ -157,4 +157,86 @@ describe('desktop service: the quick test of the models – a silent or crawling
     assert.equal(by.get('fresh')!.stopped, true);
     assert.deepEqual((await status(svc)).models.map((m) => [m.name, m.ok]), [['work', true], ['mute', undefined], ['fresh', undefined]]);
   });
+
+  it('a model whose server says it is busy (503) or over a limit (429, "come back in an hour"): its reason in seconds, not waited out – the models after it are tested', async () => {
+    const own = await startMockServer([
+      { id: 'full', quality: 'good', tools: true, ctx: 65_536, handler: () => ({ status: 503, error: 'the queue is full' }) },
+      { id: 'limited', quality: 'good', tools: true, ctx: 65_536, handler: () => ({ status: 429, error: 'Too Many Requests', retryAfter: '3600' }) },
+      { id: 'after', quality: 'good', tools: true, ctx: 65_536 },
+    ]);
+    try {
+      // (waited out, the first two would take their 8 s each, and the limit would come before the third)
+      const svc = service({ quickModelMs: 8_000, quickLimitMs: 14_000 });
+      await svc.call('settings.save', { access: { baseUrl: own.url, apiKey: '', models: ['full', 'limited', 'after'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
+      forget();
+      const r = (await svc.call('test.models', { kind: 'quick' })) as { error?: string; rows: Array<Row & { stopped?: boolean; detail?: string }> };
+      assert.equal(r.error, undefined);
+      const by = new Map(r.rows.map((x) => [x.key.split('@')[0], x]));
+      assert.equal(by.get('after')!.reachable, true, 'the model after them is tested');
+      assert.equal(by.get('full')!.reachable, false);
+      assert.match(`${by.get('full')!.error} ${by.get('full')!.detail}`, /HTTP 503/, 'what its server said, not "no answer"');
+      // a rate limit is an answer: the model is there
+      assert.equal(by.get('limited')!.reachable, true);
+      assert.ok(by.get('limited')!.notes.some((n) => /^rate limited during the test – not measured: HTTP 429/.test(n)), by.get('limited')!.notes.join(' | '));
+      assert.equal(own.log.filter((l) => (l.body as { model?: string } | undefined)?.model === 'full').length, 3, 'asked three times');
+    } finally {
+      await own.close();
+    }
+  });
+
+  it('a model that thinks before it answers, longer than the silence allowed, is green with its speed: two requests, both streamed', async () => {
+    // its answer in one piece would be silent for 2 s; streamed, its thinking comes at once
+    const asked: Array<{ stream?: boolean; tools?: unknown }> = [];
+    const own = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (d) => (raw += String(d)));
+      req.on('end', () => {
+        if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'thinker' }] }));
+        const body = JSON.parse(raw) as { stream?: boolean; tools?: unknown };
+        asked.push(body);
+        void (async () => {
+          if (!body.stream) {
+            await sleep(2_000);
+            return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: 'PONG' } }], usage: { prompt_tokens: 5, completion_tokens: 40 } }));
+          }
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          const say = (delta: unknown) => res.write(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`);
+          for (let i = 0; i < 20; i++) {
+            say({ reasoning_content: 'hmm ' });
+            await sleep(100);
+          }
+          say(body.tools ? { tool_calls: [{ index: 0, id: 'c1', function: { name: 'get_weather', arguments: '{"city":"Ankara"}' } }] } : { content: '1 2 3' });
+          res.end('data: [DONE]\n\n');
+        })();
+      });
+    });
+    await new Promise<void>((r) => own.listen(0, '127.0.0.1', () => r()));
+    try {
+      const svc = service({ quickAnswerMs: 1_200, quickModelMs: 20_000 });
+      await svc.call('settings.save', { access: { baseUrl: `http://127.0.0.1:${(own.address() as AddressInfo).port}/v1`, apiKey: '', models: ['thinker'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
+      forget();
+      const r = (await svc.call('test.models', { kind: 'quick' })) as { rows: Array<Row & { tokensPerSec?: number; nativeTools?: boolean }> };
+      assert.equal(r.rows[0].reachable, true, r.rows[0].error);
+      assert.ok(r.rows[0].tokensPerSec! > 0);
+      assert.equal(r.rows[0].nativeTools, true);
+      assert.deepEqual(asked.map((b) => [b.stream, !!b.tools]), [[true, false], [true, true]]);
+    } finally {
+      own.closeAllConnections();
+      own.close();
+    }
+  });
+
+  it('a server that refuses to stream: the model is asked for an answer in one piece, and is green without a speed', async () => {
+    const own = await startMockServer([{ id: 'whole', quality: 'good', tools: true, ctx: 65_536, handler: (r) => (/Count from 1 to 60/.test(JSON.stringify(r.messages)) ? { status: 400, error: 'streaming is not supported' } : undefined) }]);
+    try {
+      const svc = service();
+      await svc.call('settings.save', { access: { baseUrl: own.url, apiKey: '', models: ['whole'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } } });
+      forget();
+      const r = (await svc.call('test.models', { kind: 'quick' })) as { rows: Array<Row & { tokensPerSec?: number; nativeTools?: boolean }> };
+      assert.deepEqual([r.rows[0].reachable, r.rows[0].tokensPerSec, r.rows[0].nativeTools], [true, undefined, true]);
+      assert.ok(r.rows[0].notes.some((n) => /^streaming failed: HTTP 400/.test(n)), r.rows[0].notes.join(' | '));
+    } finally {
+      await own.close();
+    }
+  });
 });
