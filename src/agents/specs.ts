@@ -353,6 +353,11 @@ export const qwen: AgentSpec = {
       QWEN_STREAM_IDLE_TIMEOUT_MS: '0',
       QWEN_STREAM_MAX_LIFETIME_MS: '0',
     };
+    // each MCP server a client of its own instead of its shared pool: closing the pool ended "the programs the server had
+    // started", found by the parent's process id alone. Windows gives an id out again at once and a program keeps its
+    // parent's after that one is gone, so other programs passed for them – now and then Windows' own, and the computer
+    // was gone (the tests' machines were, 1 in 10)
+    if (process.platform === 'win32') env.QWEN_SERVE_NO_MCP_POOL = '1';
     if (ctx.unattended) {
       // what is asked is not the project's to change where nobody watches: its own .qwen/settings.json wins over the
       // agent's settings, but not over the computer's (which this file stands for)

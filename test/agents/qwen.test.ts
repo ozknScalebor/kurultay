@@ -1,3 +1,8 @@
+import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { agentContract } from './contract.js';
 import { agentIdleResume } from './idle-resume.js';
 import { agentWindow } from './window.js';
@@ -19,3 +24,9 @@ agentContract('qwen', {
 agentIdleResume('qwen');
 agentJiraGuard('qwen');
 agentWindow('qwen');
+
+// Windows only (specs.ts): the switch is not a documented one, so a new version of the agent must not lose it unseen
+const chunks = join(process.env.KURULTAY_AGENTS_DIR || fileURLToPath(new URL('../../../vendor/agents', import.meta.url)), 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'chunks');
+it('Qwen Code still knows the switch that keeps it from ending other programs when it closes', { skip: existsSync(chunks) ? false : 'not installed' }, () => {
+  assert.ok(readdirSync(chunks).some((f) => f.endsWith('.js') && readFileSync(join(chunks, f), 'utf8').includes('process.env["QWEN_SERVE_NO_MCP_POOL"]==="1"')));
+});

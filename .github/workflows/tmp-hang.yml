@@ -11,11 +11,11 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        kind: [log, off, opencode]
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        kind: [fixed]
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     name: ${{ matrix.kind }} ${{ matrix.n }}
     runs-on: windows-latest
-    timeout-minutes: 32
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -33,6 +33,246 @@ jobs:
         run: touch kills-off
       - shell: powershell
         run: Start-Process node -ArgumentList 'scripts/tmp/watch.mjs ${{ matrix.kind == 'opencode' && 'opencode' || 'qwen' }}' -WindowStyle Hidden
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
+      - shell: bash
+        run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.kind }}-${{ matrix.n }}', path: state, overwrite: true }
       - shell: bash
         run: grep -q "ALL DONE" state/rounds.txt 2>/dev/null || sleep 6; tail -1 state/machine.txt
       - uses: actions/upload-artifact@v4
