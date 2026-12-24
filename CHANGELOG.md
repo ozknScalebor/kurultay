@@ -5,6 +5,7 @@
 - **Quick test: a model whose server is busy or over a limit no longer holds the others** (HTTP 429, 502, 503, 504): the test waited 10 seconds and more before it asked again, until the model's 45 seconds were over – with several such models the whole test ended at its 3 minutes and the models after them were never tested, and the reason shown was "no answer". It now asks again after 1 and 2 seconds, shows what the server said, and goes on with the next model.
 - **Quick test: a model that works is no longer shown as not answering because it thinks first**: the first question wanted the whole answer in one piece within 15 seconds, so a reasoning model that was still writing counted as silent. The answer is streamed now, and its first piece – its thinking too – says that the model answers. A model whose time ran out before its tool call was tested is no longer taken for one that cannot call tools.
 - **Quick test in two steps instead of four**: one streamed answer tells whether the model answers, its first token and its speed; then one tool call. The separate first question and the JSON answer are gone – the table never showed anything of them. About half the time.
+- **A Home icon in the sidebar**, before Projects: it opens the list of all work, which only the Kurultay logo did. That list now has two groups, *In work* and *Done*; the Jira issues not started yet are in *Jira*, under *Waiting*, as before.
 
 ## v0.5.36
 

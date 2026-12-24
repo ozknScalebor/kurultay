@@ -3695,7 +3695,26 @@ test('review, Local: a project open here – what is not committed, its findings
 test('the work list: what is in work stands under its kind – Jira issues, merge request reviews, local reviews, project sessions; each leaves it when it ends', async () => {
   const side = w.locator('.side');
   const work = side.locator('.wgroup[data-group="work"]');
-  await go('#/new');
+  // Home, the first of the places, opens the work list from anywhere and is marked while it is open
+  await go('#/jira');
+  const home = side.locator('.places > *').first();
+  assert.equal(await home.getAttribute('aria-label'), 'Home');
+  assert.equal(await home.getAttribute('aria-current'), null);
+  // an issue not started is in Jira's list, under Waiting …
+  const waiting = await side.locator('a.item', { hasText: 'waiting' }).locator('.key').allTextContents();
+  assert.ok(waiting.length > 0, 'an issue waits in Jira');
+  await side.locator('[data-fold="jira:waiting"]').waitFor();
+  await home.click();
+  await side.locator('.wgroup').first().waitFor();
+  assert.equal(await side.getAttribute('data-place'), 'home');
+  assert.equal(await home.getAttribute('aria-current'), 'page');
+  // … and not in the work list: only In work and Done
+  const groups = await side.locator('.wgroup').evaluateAll((els) => els.map((g) => g.dataset.group));
+  assert.ok(groups.length > 0 && groups.every((g) => ['work', 'done'].includes(g)), JSON.stringify(groups));
+  const listed = await side.locator('.wk .wt').allTextContents();
+  for (const key of waiting) assert.ok(!listed.some((t) => t.startsWith(`${key} `)), `${key} is not in the work list`);
+  // every icon of the row is inside the sidebar
+  assert.ok(await side.locator('.places').evaluate((e) => e.scrollWidth <= e.clientWidth && e.lastElementChild.getBoundingClientRect().right <= e.getBoundingClientRect().right - 8), 'the places fit');
   // what is in work now, kind by kind: the line of each kind and its rows
   const kinds = () => work.evaluateAll((els) => els.flatMap((g) => [...g.querySelectorAll('.wkind')].map((k) => [k.querySelector('.wkhead').textContent, ...[...k.querySelectorAll('.wk')].map((x) => `${x.querySelector('.wt').textContent} | ${x.querySelector('.wr').textContent}`)])));
   // (an issue paused by an earlier test is in work too; the session the test before handed a finding to ends first)
