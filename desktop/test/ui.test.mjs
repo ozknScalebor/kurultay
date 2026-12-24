@@ -2897,6 +2897,63 @@ test('a paused Jira issue done In project, the folder on another branch meanwhil
   await sideTab('Session');
 });
 
+test('a Jira issue done In project: Commit asks while the folder is on the branch the work started from – a new branch with a name to change, or go on there', async (t) => {
+  const dir = join(tmp('k-ui-inproject-'), 'store');
+  git(tmpdir(), 'clone', '-q', '-b', 'main', pathToFileURL(bare).href, dir);
+  git(dir, 'config', 'user.name', 'Person');
+  git(dir, 'config', 'user.email', 'p@p');
+  git(dir, 'switch', '-q', '-c', 'mine/start');
+  t.after(async () => {
+    await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-22' })).catch(() => undefined);
+    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-22'), 1);
+    await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  });
+  fake.issues.push({ key: 'ABC-22', fields: { summary: 'Folder commit', description: 'Write src/folder.js.', status: { name: 'To Do' }, updated: '2026-12-24', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  await w.evaluate((d) => window.kurultay.call('jira.run', { key: 'ABC-22', source: { kind: 'local', dir: d, inPlace: true }, mode: 'manual' }), dir);
+  await issueIn('ABC-22', ['yours'], 60_000);
+  await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-22' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1; }, undefined, { timeout: 60_000 });
+  const from = git(dir, 'rev-parse', 'HEAD').trim();
+  writeFileSync(join(dir, 'a.txt'), 'a\n');
+  writeFileSync(join(dir, 'b.txt'), 'b\n');
+  await go('#/jira/ABC-22');
+  await sideTab('Git');
+  const card = w.locator('aside.details .scard');
+  const commit = async (file) => {
+    await card.getByLabel(`Stage ${file}`).check({ timeout: 20_000 });
+    await card.getByLabel('Commit text').fill(`feat: ${file}`);
+    await card.getByRole('button', { name: 'Commit 1 file' }).click();
+  };
+  await commit('a.txt');
+  const box = w.getByRole('alertdialog', { name: 'Commit on mine/start?' });
+  await box.getByText(/Are you sure you want to go on there\?/).waitFor();
+  assert.deepEqual(await box.locator('footer button').allTextContents(), ['Cancel', 'Stay on mine/start', 'New branch and commit']);
+  assert.equal(await box.getByLabel('New branch').inputValue(), 'kurultay/ABC-22');
+  await shot('15f-jira-in-project-commit-asks');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), from, 'cancelled: nothing committed');
+  // go on there: on the branch it started from
+  await card.getByRole('button', { name: 'Commit 1 file' }).click();
+  await box.getByRole('button', { name: 'Stay on mine/start' }).click();
+  await card.locator('.gcommit', { hasText: 'feat: a.txt' }).waitFor({ timeout: 20_000 });
+  const stayed = git(dir, 'rev-parse', 'mine/start').trim();
+  assert.notEqual(stayed, from);
+  // still on it: asked again; a name git refuses is said in the window; Enter makes the branch and commits
+  await commit('b.txt');
+  const name = box.getByLabel('New branch');
+  await name.fill('bad name');
+  await name.press('Enter');
+  await box.getByText(/cannot be a branch name/).waitFor();
+  assert.equal(await name.inputValue(), 'bad name');
+  await name.fill('mine/folder');
+  await name.press('Enter');
+  await card.getByRole('button', { name: 'Branch: mine/folder' }).waitFor({ timeout: 20_000 });
+  await card.locator('.gcommit', { hasText: 'feat: b.txt' }).waitFor({ timeout: 20_000 });
+  assert.equal(git(dir, 'rev-parse', 'mine/start').trim(), stayed, 'nothing more on the branch it started from');
+  assert.equal(git(dir, 'log', '-1', '--format=%s', 'mine/folder').trim(), 'feat: b.txt');
+  await sideTab('Session');
+});
+
 test('skills: written with a tag and where it applies; switched off, moved, deleted; imported; repository skills are read-only', async () => {
   await w.getByRole('link', { name: 'Skills', exact: true }).click();
   // the panel lists every skill by tag; the repository's own are there too

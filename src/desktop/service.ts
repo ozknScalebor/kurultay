@@ -52,7 +52,7 @@ import { reviewFlow, type Talk } from './review-flow.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
-import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, gitStatusOf, hasBranch, sharedBranch, stagedDiff } from './git-panel.js';
+import { afterCommit, commitMessageOf, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFileDiff, gitPull, gitPush, gitDiscard, gitStage, gitStatus, gitStatusOf, hasBranch, hasRemoteBranch, sharedBranch, stagedDiff } from './git-panel.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -830,7 +830,7 @@ export class DesktopService extends EventEmitter {
       case 'git.discard':
         return this.gitDo(s('project'), (root) => gitDiscard(root, Array.isArray(p.paths) ? (p.paths as unknown[]).map(String) : []));
       case 'git.commit':
-        return this.gitCommitOn(s('project'), s('message'), p.anyway === true);
+        return this.gitCommitOn(s('project'), s('message'), p.anyway === true, s('issue'));
       case 'git.branch':
         return this.gitDo(s('project'), (root) => gitCreateBranch(root, s('name')), s('issue'));
       case 'git.branches':
@@ -2074,6 +2074,21 @@ export class DesktopService extends EventEmitter {
     return on && (await hasBranch(root, on)) ? on : st?.localTarget;
   }
 
+  /** In project, the folder still on the branch the work started from – no branch of its own yet: that one, and a free name for a new one */
+  private async stillOnStart(key: string, root: string): Promise<{ branch: string; suggest: string } | undefined> {
+    const file = this.issueState();
+    const src = file.choices?.[key]?.source;
+    if (src?.kind !== 'local' || !src.inPlace || resolve(src.dir) !== resolve(root)) return undefined;
+    const st = file.issues[key] as { branch?: string; localTarget?: string } | undefined;
+    const on = branchOf(root);
+    if (!on || on !== st?.localTarget || (await this.branchOfWork(key, root)) !== on) return undefined;
+    const planned = st.branch && st.branch !== on ? st.branch : branchName(key, activeGit(this.userConfig()).cfg.branchPrefix);
+    const { branches } = await gitBranches(root);
+    let suggest = planned;
+    for (let n = 2; branches.includes(suggest) || (await hasRemoteBranch(root, suggest)); n++) suggest = `${planned}-${n}`;
+    return { branch: on, suggest };
+  }
+
   /** In project: the branch the folder is on now is the one the issue is worked on (an agent or the person made it for it) */
   private keepWorkBranch(key: string, root: string): void {
     const choice = readChoice(key);
@@ -2117,11 +2132,15 @@ export class DesktopService extends EventEmitter {
   /**
    * Commit what is staged. On a shared branch (main, master, dev, develop, the merge requests'
    * target) it is asked first – a commit there is usually a slip: the answer is a question back
-   * (make a branch, or commit there anyway). After it: what is not on the server yet and the push it takes.
+   * (make a branch, or commit there anyway). So is a commit of an issue worked on In project while the folder is still on
+   * the branch the work started from – with a name for a new one. After it: what is not on the server yet and the push it
+   * takes.
    */
-  private async gitCommitOn(project: string, message: string, anyway: boolean) {
+  private async gitCommitOn(project: string, message: string, anyway: boolean, issue?: string) {
     const root = this.gitRoot(project);
     if (!anyway) {
+      const started = issue ? await this.stillOnStart(issue, root) : undefined;
+      if (started) return { ok: false, confirm: { branch: started.branch, suggest: started.suggest, text: `Your folder is still on ${started.branch}, the branch the work of ${issue} started from. Are you sure you want to go on there? The commit stays on it.` }, status: await gitStatus(root) };
       const branch = (await gitBranches(root).catch(() => ({ current: undefined }))).current;
       let target: string | undefined;
       try {

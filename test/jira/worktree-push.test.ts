@@ -280,7 +280,84 @@ describe('Create merge request takes the branch the person made', () => {
   });
 });
 
+describe('In project: a commit while the folder is still on the branch the work started from', () => {
+  type Asked = { ok: boolean; sha?: string; confirm?: { branch: string; suggest?: string; text: string } };
+  const tryCommit = async (project: string, file: string, more: Record<string, unknown> = {}) => {
+    await svc.call('git.stage', { project, paths: [file] });
+    return (await svc.call('git.commit', { project, message: `feat: ${file}`, ...more })) as Asked;
+  };
+  const folder = (name: string) => {
+    const local = localProject(bare);
+    git(local, 'switch', '-q', '-c', name);
+    return local;
+  };
+
+  it('is asked first, with a free name for a new branch; on the new branch it is not asked, and nothing stays on the old one', async () => {
+    const local = folder('mine/base-a');
+    const from = tip('HEAD', local);
+    // the planned name is taken on the server: the next one is offered
+    git(local, 'update-ref', 'refs/remotes/origin/kurultay/ABC-291', 'HEAD');
+    await start('ABC-291', { kind: 'local', dir: local, inPlace: true });
+    const r = await tryCommit(local, 'src/one.js', { issue: 'ABC-291' });
+    assert.deepEqual([r.ok, r.sha, r.confirm?.branch, r.confirm?.suggest], [false, undefined, 'mine/base-a', 'kurultay/ABC-291-2']);
+    assert.match(r.confirm!.text, /Are you sure you want to go on there\?/);
+    assert.equal(tip('HEAD', local), from, 'nothing committed');
+    await svc.call('git.branch', { project: local, name: r.confirm!.suggest, issue: 'ABC-291' });
+    assert.equal((await tryCommit(local, 'src/one.js', { issue: 'ABC-291' })).ok, true, 'not asked on its own branch');
+    assert.equal(tip('mine/base-a', local), from, 'nothing on the branch it started from');
+    assert.equal((await finishInfo('ABC-291')).on, 'kurultay/ABC-291-2');
+    await stop('ABC-291');
+  });
+
+  it('go on there: committed on it, and asked again the next time; a commit of no issue, and one in a work tree, are not asked', async () => {
+    const local = folder('mine/base-b');
+    await start('ABC-292', { kind: 'local', dir: local, inPlace: true });
+    assert.equal((await tryCommit(local, 'src/one.js', { issue: 'ABC-292' })).confirm?.suggest, 'kurultay/ABC-292');
+    assert.equal((await tryCommit(local, 'src/one.js', { issue: 'ABC-292', anyway: true })).ok, true);
+    assert.equal(git(local, 'log', '-1', '--format=%s', 'mine/base-b'), 'feat: src/one.js');
+    writeFileSync(join(local, 'src/two.js'), '// two\n');
+    assert.equal((await tryCommit(local, 'src/two.js', { issue: 'ABC-292' })).confirm?.branch, 'mine/base-b');
+    assert.equal((await tryCommit(local, 'src/two.js')).ok, true, 'of no issue');
+    await stop('ABC-292');
+    const tree = await start('ABC-293', fromServer(repoUrl(), target('wt-c33')));
+    assert.equal((await tryCommit(tree, 'src/one.js', { issue: 'ABC-293' })).ok, true, 'in a work tree');
+    await stop('ABC-293');
+  });
+});
+
 describe('the work stopped and taken up again', () => {
+  for (const own of [true, false]) {
+    it(`In project, ${own ? 'on a branch the person made' : 'on the folder\'s branch'}: the commits made before the stop are handed on; what was pulled meanwhile is not the work's`, async () => {
+      const key = own ? 'ABC-226' : 'ABC-227';
+      const t = own ? 'ip-a' : 'ip-b';
+      const local = localProject(bare);
+      git(local, 'switch', '-q', '-c', t);
+      git(local, 'push', '-q', '-u', 'origin', t);
+      const source = { kind: 'local', dir: local, inPlace: true };
+      const again = async () => {
+        await svc.call('jira.run', { key, source, mode: 'manual' });
+        await until(async () => (await finishInfo(key).catch(() => undefined)) && !(await session((await view(key)).session!)).running, 60_000, 'taken up again');
+        return finishInfo(key);
+      };
+      await start(key, source);
+      if (own) await svc.call('git.branch', { project: local, name: 'mine/stopped', issue: key });
+      await stop(key);
+      // the target moved on and was taken into the folder: nothing of the work is committed yet
+      othersCommit(t);
+      git(local, 'pull', '-q', '--ff-only', 'origin', t);
+      assert.equal((await again()).ahead, 0, 'a commit of somebody else');
+      await commit(local, 'src/one.js', 'feat: one');
+      await stop(key);
+      const info = await again();
+      assert.deepEqual([info.ahead, info.on], [1, own ? 'mine/stopped' : undefined]);
+      await svc.call('jira.finish', { key, branch: info.branch, files: [] });
+      await settled(key);
+      assert.equal(await state(key), 'mr', await log(key));
+      assert.deepEqual(subjects(`${t}..${info.branch}`), ['feat: one']);
+      assert.match(readFileSync(join(local, 'DEV.md'), 'utf8'), /my own unfinished words/);
+    });
+  }
+
   it('commits made before it was stopped are still there to hand on', async () => {
     const t = target('wt-g');
     const tree = await start('ABC-221', fromServer(repoUrl(), t));

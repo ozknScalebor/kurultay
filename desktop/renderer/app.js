@@ -2607,11 +2607,31 @@ function sessionScreen(id, projectArg, opts = {}) {
     }).catch(() => undefined);
     return out;
   }
+  /** An issue done In project, the folder still on the branch it started from: a new branch (its name to change), or go on there */
+  async function commitWhere(b, { text, suggest }) {
+    const name = h('input', { class: 'inp mono', 'aria-label': 'New branch', value: suggest, spellcheck: 'false' });
+    const err = h('div', { class: 'note', style: 'color:var(--red);min-height:18px', role: 'alert' });
+    name.onkeydown = okOnEnter;
+    for (;;) {
+      const go = ask(`Commit on ${b}?`, [h('p', {}, text), h('label', { class: 'field' }, h('span', {}, 'New branch'), name), err], { ok: 'New branch and commit', focus: name, more: [{ label: `Stay on ${b}`, value: 'stay' }] });
+      document.querySelector('.modal.ask')?.classList.add('finish');
+      const pick = await go;
+      if (!pick) return;
+      if (pick === 'stay') return void (await gitAct(null, 'git.commit', { message: G.message, anyway: true }));
+      const made = await gitAct(null, 'git.branch', { name: name.value.trim() });
+      if (made?.ok) return void (await gitAct(null, 'git.commit', { message: G.message, anyway: true }));
+      // said in the window, and asked again
+      err.textContent = G.error;
+      G.error = '';
+      renderAside();
+    }
+  }
   /** Commit; on a shared branch (dev, main…) the user decides first: a branch of their own, or commit there anyway */
   async function gitCommitAsk(btn) {
     const r = await gitAct(btn, 'git.commit', { message: G.message });
     if (!r?.confirm) return;
     const b = r.confirm.branch;
+    if (r.confirm.suggest) return commitWhere(b, r.confirm);
     const pick = await ask(`Commit on ${b}?`, r.confirm.text, { ok: `Commit on ${b}`, danger: true, more: [{ label: 'Make a branch first', value: 'branch' }] });
     if (pick === 'branch') {
       G.newBranch = '';

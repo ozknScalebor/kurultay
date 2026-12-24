@@ -921,11 +921,15 @@ ${mine[0].excerpt.slice(-1500)}
       // changed such a file further)
       const before = inPlace ? await changedContents(tree.dir) : new Map<string, string>();
       // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
-      // taken up again (a work tree only: in the person's own folder other commits come in between)
+      // taken up again (in the person's own folder the target may have been pulled meanwhile: what came with it is not)
       const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
-      const began = inPlace ? undefined : cur.workStart;
-      const startHead = began && (await tree.git(['merge-base', '--is-ancestor', began, 'HEAD'], { allowFail: true })).code === 0 ? began : headNow;
-      write({ workStart: inPlace ? undefined : startHead });
+      const within = async (a: string, b: string) => (await tree.git(['merge-base', '--is-ancestor', a, b], { allowFail: true })).code === 0;
+      let startHead = cur.workStart && (await within(cur.workStart, 'HEAD')) ? cur.workStart : headNow;
+      if (inPlace && startHead !== headNow) {
+        const base = (await tree.git(['merge-base', 'HEAD', `refs/remotes/origin/${target}`], { allowFail: true })).stdout.trim();
+        if (base && (await within(startHead, base))) startHead = base;
+      }
+      write({ workStart: startHead });
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
       // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
       // issue; the work tree stays as it is and the next Run goes on from there (the reason is in the app)

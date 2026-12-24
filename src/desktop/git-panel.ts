@@ -184,6 +184,9 @@ export async function gitStatus(root: string): Promise<GitStatus> {
 /** Is there a local branch of this name? */
 export const hasBranch = async (root: string, branch: string): Promise<boolean> => (await git(root, ['rev-parse', '--verify', '-q', `refs/heads/${branch}`])).code === 0;
 
+/** Does origin have a branch of this name, as last fetched? */
+export const hasRemoteBranch = async (root: string, branch: string): Promise<boolean> => (await git(root, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}`])).code === 0;
+
 /**
  * How one branch of the folder stands. The folder is on it: its status, as ever. On another one: the branch's own
  * upstream and commits, and none of the folder's changes – they are of the branch the folder is on.
