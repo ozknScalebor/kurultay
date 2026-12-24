@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **A Jira issue done *In project* shows its own branch**: with your folder on another branch for other work, the issue's right panel showed that branch, its changes and its commits. It shows the issue's branch and commits now, says which branch your folder is on, and *Switch the folder to it* goes back.
+- **Writing to a Jira issue done *In project* goes on with that issue**: before the issue had a branch of its own, the agent worked on whatever branch your folder was on – among your other work. The folder is switched back to the issue's branch first (git refuses when a change of yours would be lost, and the conversation says so), and the agent is told that other changes in the folder may not be the issue's. *Create merge request* says when the folder is on another branch.
+
 ## v0.5.36
 
 - **Commands that only look are not asked about, with either of the bundled agents** (*Ask before: Commands*): `git status`, `git diff`, `ls`, `grep` in the project run at once – v0.5.35 did this for one of them only. What writes, starts something or reaches outside the project is asked as before.

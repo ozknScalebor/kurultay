@@ -61,6 +61,8 @@ export interface IssueRunContext {
   retryMs: number;
   /** the repository's shared clone (at the target branch) and its project folder: the analysis is made there */
   project?: { clone: string; dir: string; target: string; local?: boolean };
+  /** In project: the folder was on this branch (the person's other work) and was switched to the issue's for this run */
+  switchedFrom?: string;
 }
 
 /** What a run of an issue's work gives back. */
@@ -164,6 +166,8 @@ export interface IssueChoice {
   mode: IssueMode;
   /** manual: the conversation of the work */
   session?: string;
+  /** In project, before the issue has its own branch: the branch the folder was on when the work was last done there */
+  on?: string;
   at: string;
 }
 
@@ -786,7 +790,8 @@ ${mine[0].excerpt.slice(-1500)}
     const forMr = () => !!cur.mrRound?.length;
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
     // where the work is done: what the person chose when they handed it over (Run), else what the issue says
-    const src = readChoice(issue.key, this.home)?.source;
+    const choice = readChoice(issue.key, this.home);
+    const src = choice?.source;
     const local = src?.kind === 'local' ? src.dir : undefined;
     // In project: the work is done in the person's folder itself (their IDE sees it at once), not in a work tree
     const inPlace = src?.kind === 'local' && src.inPlace === true;
@@ -828,9 +833,9 @@ ${mine[0].excerpt.slice(-1500)}
       // Manual work makes no branch while it runs: the work tree stands on the commit it starts from, and the branch is
       // made at Create merge request with the name the person gives it (an issue whose branch is there goes on with it)
       const manual = readChoice(issue.key, this.home)?.mode === 'manual';
-      let opened: Awaited<ReturnType<GitRepo['issueTree']>>;
+      let opened: Awaited<ReturnType<GitRepo['issueTree']>> & { switchedFrom?: string };
       if (local && inPlace) {
-        opened = await inRepo(repoKey, () => this.inProject(shared, branch, cur, write, manual));
+        opened = await inRepo(repoKey, () => this.inProject(shared, branch, cur, write, manual, choice?.session ? [choice.on, cur.localTarget] : []));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const on = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
         this.log(on === branch ? `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: it is made at Create merge request (${branch} unless you name it otherwise); your IDE sees the work as it is done`, 'info');
@@ -907,7 +912,7 @@ ${mine[0].excerpt.slice(-1500)}
       const before = inPlace ? await changedContents(tree.dir) : new Map<string, string>();
       const startHead = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
       const startOn = (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-      const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) });
+      const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
       // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
       // issue; the work tree stays as it is and the next Run goes on from there (the reason is in the app)
       if (report.status !== 'completed' && report.status !== 'dry-run') {
@@ -1155,9 +1160,10 @@ ${mine[0].excerpt.slice(-1500)}
    * In project: the person's folder itself. Auto works on the issue's branch there (made from the branch the folder is
    * on, their changes not committed go along and stay theirs: only the work's own files are committed); Manual stays on
    * the folder's branch and the branch is made at Create merge request. A follow-up switches the folder to the issue's
-   * branch (git refuses when a change of theirs would be lost: then it says so).
+   * branch, or, before there is one, to the branch the work was done on (`last`): the person may have gone to another
+   * one for other work meanwhile (git refuses when a change of theirs would be lost: then it says so).
    */
-  private async inProject(repo: GitRepo, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void, manual: boolean): Promise<Awaited<ReturnType<GitRepo['issueTree']>>> {
+  private async inProject(repo: GitRepo, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void, manual: boolean, last: Array<string | undefined>): Promise<Awaited<ReturnType<GitRepo['issueTree']>> & { switchedFrom?: string }> {
     const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
     if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
     const exists = (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
@@ -1166,10 +1172,19 @@ ${mine[0].excerpt.slice(-1500)}
       const r = await repo.git(args, { allowFail: true });
       if (r.code !== 0) throw new Error(`${what} in ${repo.dir}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/would be overwritten|already (checked out|used by worktree)/.test(r.stderr) ? ` – ${/already/.test(r.stderr) ? `${branch} is checked out in a work tree: Clean it, or run the issue in its work tree` : 'commit or put aside your changes there first'}` : ''}`);
     };
-    if (exists && on !== branch) await go(['checkout', '--quiet', branch], `could not switch to ${branch}`);
-    else if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
+    const work = exists ? branch : await this.startedOn(repo, last);
+    const switched = !!work && on !== work;
+    if (switched) await go(['checkout', '--quiet', work, '--'], `could not switch to ${work}`);
+    if (switched) this.log(`branch\tyour folder was on ${on} – switched to ${work}, where the work of this issue is`, 'info');
+    if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
     write({ localTarget: target });
-    return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules() };
+    return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules(), ...(switched ? { switchedFrom: on } : {}) };
+  }
+
+  /** In project, no branch of the issue yet: the first of these branches that is (still) there – where the work was done */
+  private async startedOn(repo: GitRepo, names: Array<string | undefined>): Promise<string | undefined> {
+    for (const n of names) if (n && (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${n}`], { allowFail: true })).code === 0) return n;
+    return undefined;
   }
 
   /** every changed file existed before and differs only in comments or spacing */
@@ -1188,7 +1203,7 @@ ${mine[0].excerpt.slice(-1500)}
     return true;
   }
 
-  private async runWatched(issue: JiraIssue, cur: IssueState, root: string, task: string, write: (s: Partial<IssueState>) => void, setTask: (t: string) => void, project?: IssueRunContext['project']) {
+  private async runWatched(issue: JiraIssue, cur: IssueState, root: string, task: string, write: (s: Partial<IssueState>) => void, setTask: (t: string) => void, project?: IssueRunContext['project'], switchedFrom?: string) {
     const inbox = new Inbox();
     const ctl = new AbortController();
     const stop = () => ctl.abort(this.opts.signal?.reason ?? new Error('stopped'));
@@ -1262,6 +1277,7 @@ ${mine[0].excerpt.slice(-1500)}
       maxWaitMs: this.maxWaitMs,
       retryMs: this.retryMs,
       project,
+      ...(switchedFrom ? { switchedFrom } : {}),
     };
     try {
       let report = await this.opts.run(root, task, ctx);
