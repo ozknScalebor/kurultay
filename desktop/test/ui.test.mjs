@@ -3617,7 +3617,7 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   // the list is beside it: no link back to it in the head
   assert.equal(await w.locator('.issuehead a').count(), 0, 'no "← Review"');
   await w.getByText(/Reviewed by Kurultay .* at commit [0-9a-f]{10} – the merge request has new commits since\./).waitFor();
-  assert.deepEqual(await w.locator('.rvd').evaluateAll((els) => els.map((e) => [e.querySelector('.rvloc').textContent, [...e.querySelectorAll('.chip')].map((c) => c.textContent)])), [['src/mathutil.js:3', ['Kurultay', 'earlier commit']], ['General', ['Kurultay']]]);
+  assert.deepEqual(await w.locator('.rvd').evaluateAll((els) => els.map((e) => [e.querySelector('.rvloc').textContent, [...e.querySelectorAll('.chip')].map((c) => c.textContent)])), [['src/mathutil.js:3', ['Kurultay', 'earlier commit', 'Not answered']], ['General', ['Kurultay']]], 'its finding can go to Fix with AI, its closing note not');
   await w.getByRole('button', { name: 'Review the changes' }).waitFor();
   await shot('55-review-changed');
 
