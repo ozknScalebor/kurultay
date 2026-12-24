@@ -80,6 +80,8 @@ export interface ModelOverride {
 export interface LlmConfig {
   /** hard limit for one request, ms */
   timeoutMs: number;
+  /** sessions, reviews, Jira works: a model silent this long (before or within its answer) → the person is asked, an automatic Jira work moves on */
+  answerWaitMs: number;
   /** no first token (content, reasoning or tool call) within this time → timeout; 0 = off */
   firstTokenTimeoutMs: number;
   /** extra first-token allowance per prompt token (long prompts need prefill time), ms */
@@ -435,6 +437,7 @@ export const DEFAULT_CONFIG: Omit<KurultayConfig, 'endpoints'> = {
   skills: { paths: [], disabled: [], includeUser: true, maxPreload: 3 },
   llm: {
     timeoutMs: 10 * 60_000,
+    answerWaitMs: 10 * 60_000,
     firstTokenTimeoutMs: 180_000,
     prefillMsPerToken: 2,
     idleTimeoutMs: 90_000,
@@ -703,6 +706,7 @@ export function validateConfig(cfg: KurultayConfig): void {
     const v = cfg.llm[k];
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new ConfigError(`llm.${k} must be zero or a positive number (value: ${JSON.stringify(v)})`);
   }
+  if (typeof cfg.llm.answerWaitMs !== 'number' || !(cfg.llm.answerWaitMs >= 60_000) || !Number.isFinite(cfg.llm.answerWaitMs)) throw new ConfigError(`llm.answerWaitMs must be at least 60000 ms, one minute (value: ${JSON.stringify(cfg.llm.answerWaitMs)})`);
   if (cfg.llm.timeoutMs < 1000) throw new ConfigError('llm.timeoutMs must be at least 1000 ms');
   for (const [key, m] of Object.entries(cfg.models ?? {})) {
     for (const r of m.roles ?? []) if (!ALL_ROLES.includes(r)) throw new ConfigError(`Unknown role "${r}" for model ${key} (valid: ${ALL_ROLES.join(', ')})`);
