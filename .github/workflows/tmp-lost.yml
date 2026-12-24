@@ -1,0 +1,28 @@
+name: tmp lost words
+on:
+  push:
+    branches: [claude/project-thread-qxlzr1]
+permissions: { contents: read }
+jobs:
+  lost:
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] }
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/fetch-agents.mjs opencode
+      - shell: bash
+        run: |
+          sed -i 's/^            return true;$/            process.stderr.write(`\\nKLOST request ${id} ${call} own=${own} ${new Date().toISOString()}\\n`); return true;/' dist/src/agents/sub-agents.js
+          sed -i 's/^    async endLost(sessionId, turn) {$/&process.stderr.write(`\\nKLOST end ${sessionId} ${new Date().toISOString()}\\n`);/' dist/src/agents/driver.js
+          grep -c KLOST dist/src/agents/sub-agents.js dist/src/agents/driver.js
+          for i in 1 2 3 4 5; do
+            node --test --test-name-pattern=guard dist/test/agents/opencode.test.js > out.txt 2>&1 && code=0 || code=$?; echo "KROUND $i exit $code"
+            grep -aE "KLOST|not ok|did not end|✖|^# (pass|fail)|^ℹ (pass|fail)" out.txt | cut -c1-600 || true
+          done
