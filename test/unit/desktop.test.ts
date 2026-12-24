@@ -192,6 +192,25 @@ describe('desktop: work log', () => {
     assert.deepEqual([line?.what, line?.logs], ['not run – nobody watches this work and the command rm on something outside the work folder', ['$ rm -rf ~/projects']]);
   });
 
+  it('an agent that writes its todo list with a tool (OpenCode todowrite, no ACP plan) shows that list, once the tool took it', () => {
+    const log = new WorkLog('session', () => 0);
+    const todos = [{ content: 'read src/cart.js', status: 'completed', priority: 'high' }, { content: 'fix total()', status: 'in_progress', priority: 'high' }];
+    log.onAgentEvent({ type: 'tool', step: { id: 't1', title: 'todowrite', kind: 'other', status: 'pending', paths: [], input: { todos } } }, 'OpenCode');
+    assert.equal(log.todos.length, 0);
+    log.onAgentEvent({ type: 'tool', step: { id: 't1', title: '2 todos', kind: 'other', status: 'completed', paths: [], input: { todos } } }, 'OpenCode');
+    assert.deepEqual([log.todos, log.todoOwner], [[{ content: 'read src/cart.js', status: 'completed' }, { content: 'fix total()', status: 'in_progress' }], 'OpenCode']);
+    // a refused one changes nothing; a tool with some other "todos" is not a list
+    log.onAgentEvent({ type: 'tool', step: { id: 't2', title: 'todowrite', kind: 'other', status: 'failed', paths: [], input: { todos: [{ content: 'bogus', status: 'pending' }] } } }, 'OpenCode');
+    log.onAgentEvent({ type: 'tool', step: { id: 't3', title: 'x', kind: 'other', status: 'completed', paths: [], input: { todos: 3 } } }, 'OpenCode');
+    assert.deepEqual(log.todos.map((x) => x.content), ['read src/cart.js', 'fix total()']);
+  });
+
+  it('the agent\'s own question tool is a step that says what it asked, not the tool\'s name (Qwen Code: AskUserQuestion)', () => {
+    const log = new WorkLog('session', () => 0);
+    log.onAgentEvent({ type: 'tool', step: { id: 'q1', title: 'AskUserQuestion', kind: 'other', status: 'pending', paths: [], input: { questions: [{ question: 'Should total() count the quantity?\nMore text', header: 'Soru', options: [] }] } } }, 'Qwen Code');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => l.what), ['asked you: Should total() count the quantity?']);
+  });
+
   it('the todo list belongs to one agent: its own list, only once the tool took it', () => {
     const log = new WorkLog('session', () => 0);
     const ev = (type: string, source: string, data: Record<string, unknown> = {}) => log.onEvent({ type, source, data, ts: 0 } as never);

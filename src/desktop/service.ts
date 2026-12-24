@@ -96,6 +96,8 @@ export interface Turn {
   todoOwner?: string;
   /** the model the agent worked on (the last one, after a change) */
   model?: string;
+  /** the model's answers so far and their tokens (in and out): counted as they come, while the turn runs too */
+  spent?: { tokens: number; requests: number };
   result?: {
     status: string;
     files: FileChange[];
@@ -120,6 +122,14 @@ export interface Turn {
 /** the mode a session turn asks for (an unknown one is a task) */
 /** told to the agent of an issue worked on In project when the folder comes back from the person's other work */
 const otherWorkNote = (key: string, from: string, to: string) => `[Kurultay] Meanwhile this folder was on the branch ${from}, for other work of the person. It is on ${to} again, where ${key} is worked on. Changes here that are not committed may belong to that other work: leave those as they are, and go on with ${key} only.`;
+
+/** a model's answer counted on the turn it was for (its tokens, in and out) */
+function spend(t: Turn, e: KEvent): void {
+  if (e.type !== 'llm.response') return;
+  const s = (t.spent ??= { tokens: 0, requests: 0 });
+  s.requests++;
+  s.tokens += (Number(e.data?.in) || 0) + (Number(e.data?.out) || 0);
+}
 
 /** The branch a project folder is on (read from git's HEAD file, no git run): a short commit when detached, none without git. */
 export function branchOf(root: string): string | undefined {
@@ -3027,16 +3037,11 @@ export class DesktopService extends EventEmitter {
     const { log, ctl } = live;
     // the gateway's events name the run (its key's label): the session's usage bars, model and context
     const usage = this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session');
-    let tokens = 0;
-    let requests = 0;
     const moved = new Set<string>();
     this.runEvents.set(s.id, (e) => {
       usage(e);
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
-      if (e.type === 'llm.response') {
-        requests++;
-        tokens += (Number(e.data?.in) || 0) + (Number(e.data?.out) || 0);
-      }
+      spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       if (e.type === 'llm.request' || e.type === 'llm.response') {
         const window = Number(e.data?.window) || t.context?.window || 0;
@@ -3251,7 +3256,7 @@ export class DesktopService extends EventEmitter {
       await fixing;
       this.adoptSkills(s, root, stateDir, skillsBefore, log);
       const files = before ? await this.turnChanges(snap, before, t, log) : [];
-      t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(tokens ? { tokens, requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
+      t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(t.spent?.tokens ? { tokens: t.spent.tokens, requests: t.spent.requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
         if (!stopped) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
@@ -4489,6 +4494,7 @@ export class DesktopService extends EventEmitter {
     const moved = new Set<string>();
     this.runEvents.set(label, (e) => {
       track(e);
+      spend(cur.turn, e);
       movedStep(e, moved, (what) => {
         run.log?.step('model', what, [], { stage: 'agent' });
         cur.log.step('model', what, [], { stage: 'agent' });

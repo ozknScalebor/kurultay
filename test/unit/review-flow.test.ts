@@ -116,7 +116,7 @@ describe('a review, step by step: a small change', () => {
     assert.deepEqual(x.r.gaps, []);
   });
 
-  it('a finding is wrong only with a line of the code as proof; without one, or without an answer, it is not certain', async () => {
+  it('a finding is wrong only with a line of the code as proof (without one it is not certain); with no answer that can be read, asked twice, it stays as the review wrote it', async () => {
     const x = await flow({ ...small, say: (t, { find, turn }) => {
       if (!isCheck(t) && !/No answer came/.test(t)) {
         for (let i = 1; i <= 6; i++) find({ path: 'src/calc.ts', line: 1, comment: `c${i}` });
@@ -134,7 +134,7 @@ describe('a review, step by step: a small change', () => {
         { id: 'F5', verdict: 'wrong', same: 'F4' },
       ] });
     } });
-    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong' }, { kind: 'unsure' }, { kind: 'unsure' }, { kind: 'unsure', question: 'Can b be zero?' }, { kind: 'wrong' }, { kind: 'unsure' }]);
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong' }, { kind: 'unsure' }, { kind: 'unsure' }, { kind: 'unsure', question: 'Can b be zero?' }, { kind: 'wrong' }, { kind: 'right' }]);
   });
 
   it('a proof outside the project, or on an empty line, proves nothing', async () => {

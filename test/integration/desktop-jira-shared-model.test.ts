@@ -67,6 +67,8 @@ describe('Project session and Jira Auto at once, the same agent and the only mod
     g.open();
     const s = await ended(sid);
     assert.equal(s.turns[0].answer, 'project answer 51');
+    const t0 = s.turns[0] as { spent?: { tokens: number; requests: number }; result?: { tokens?: number; requests?: number } };
+    assert.deepEqual([t0.spent?.requests, t0.result?.requests, t0.result?.tokens], [1, 1, t0.spent?.tokens]);
     assert.ok(!steps(s.turns[0].log).some((l) => /waiting for a free model|comes first/.test(l.what)));
   });
 
@@ -120,6 +122,9 @@ describe('Project session and Jira Manual at once, the same agent and the only m
     const jsid = await until(async () => (await view('ABC-52')).session, 60_000, 'the conversation');
     const turn = await ended(jsid);
     assert.equal(turn.turns.length, 1);
+    // its model's answers counted on its turn (the side panel's requests and tokens: none were, in an issue's conversation)
+    const spent = (turn.turns[0] as { spent?: { tokens: number; requests: number } }).spent;
+    assert.ok(spent && spent.requests >= 2 && spent.tokens > 0, JSON.stringify(spent));
     assert.ok(!steps(turn.turns[0].log).some((l) => /waiting for a free model|comes first/.test(l.what)), 'it did not wait');
     assert.equal((await session(sid)).running, true, 'the session still works');
     await handOn('ABC-52');

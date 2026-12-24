@@ -1110,7 +1110,7 @@ function renderSide() {
       (groups.at(-1)?.[0] === d ? groups.at(-1)[1] : groups[groups.push([d, []]) - 1][1]).push(t);
     }
     head = panelHead('Ask');
-    body = [h('button', { class: `new${r.name === 'ask' && !r.arg ? ' on' : ''}`, onclick: () => (location.hash = '#/ask') }, icon('pencil'), 'New question'),
+    body = [h('button', { class: `new askq${r.name === 'ask' && !r.arg ? ' on' : ''}`, onclick: () => (location.hash = '#/ask') }, icon('pencil'), 'New question'),
       h('div', { class: 'scroll', 'aria-label': 'Questions' }, threads.length ? groups.map(([d, list]) => [h('div', { class: 'day' }, d), list.map((t) => h('a', { class: `q${r.arg === t.id ? ' on' : ''}`, href: `#/ask/${encodeURIComponent(t.id)}`, title: t.title }, t.running ? mark('running', t.title) : null, h('span', {}, t.title)))]) : h('div', { class: 'note' }, 'No question yet.'))];
   } else if (p === 'skills') {
     const all = S.skills?.skills ?? [];
@@ -1311,6 +1311,9 @@ function logLines(l) {
   });
 }
 const TAG = { pend: 'NEXT', ok: 'DONE', fail: 'FAILED' };
+/** what the agent is told about a note of the person's (jira-worker.ts goalText) – the person sees it as their note */
+const NOTE_FOR_AGENT = 'Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\n';
+const asWritten = (text) => text.split(NOTE_FOR_AGENT).join('**Your note:** ');
 const MARK = { done: '✓', running: '●', failed: '✕', waiting: '‖', warn: '!', next: '○' };
 const WORD = { done: 'done', running: 'running', failed: 'failed', waiting: 'waiting', warn: 'not run', next: 'not started' };
 const STAGE_COLOR = { prepare: 'var(--text)', project: 'var(--text)', agent: 'var(--text)', verify: 'var(--text)', apply: 'var(--text)', deliver: 'var(--text)' };
@@ -2470,9 +2473,11 @@ function sessionScreen(id, projectArg, opts = {}) {
     const changed = changedTurn?.result;
     const discarded = !!changed && !changed.applied;
     const files = changed && !discarded ? changed.files : [];
+    const earlier = discarded ? [...turnsOf].reverse().find((t) => t !== changedTurn && t.result?.applied && t.result.files?.length && !t.result.discarded) : undefined;
     const skills = [...new Set(turnsOf.flatMap((t) => t.result?.skills ?? []))];
-    const tokens = turnsOf.reduce((a, t) => a + (t.result?.tokens ?? 0), 0);
-    const requests = turnsOf.reduce((a, t) => a + (t.result?.requests ?? 0), 0);
+    // (the turn at work counts too: its answers so far)
+    const tokens = turnsOf.reduce((a, t) => a + (t.result?.tokens ?? t.spent?.tokens ?? 0), 0);
+    const requests = turnsOf.reduce((a, t) => a + (t.result?.requests ?? t.spent?.requests ?? 0), 0);
     const ctx = [...turnsOf].reverse().find((t) => t.context)?.context;
     const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
@@ -2493,7 +2498,9 @@ function sessionScreen(id, projectArg, opts = {}) {
         branchHere(p) ? h('div', { class: 'mono sval' }, branchHere(p)) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+        // (what a turn before it changed is still in the folder: said, so that the folder is not taken for clean)
+        earlier ? h('div', { class: 'dim', 'data-earlier': '' }, `Still in your folder from an earlier turn: ${plural(earlier.result.files.length, 'file')}`, earlier.result.files.map((f) => h('div', { class: 'filerow mono', title: f.path }, h('span', { class: 'fpath' }, f.path)))) : null],
         files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
       // (a new session: New session on top of the sidebar; deleting one: its bin in the sidebar; the full log: under
@@ -2511,7 +2518,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
   })();
   /** what the panel shows: the last status, a message, credentials being asked, the commit message typed */
-  const G = { status: null, loading: false, error: '', note: '', creds: null, message: '', branches: null, newBranch: null, wasRunning: false };
+  const G = { status: null, loading: false, again: false, error: '', note: '', creds: null, message: '', branches: null, newBranch: null, wasRunning: false };
   const gitShown = () => !!opts.fix || sideTab === 'git';
   function sideTabs() {
     const tab = (k, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(sideTab === k), onclick: () => {
@@ -2543,6 +2550,10 @@ function sessionScreen(id, projectArg, opts = {}) {
       G.errorOf = 'look';
     } finally {
       G.loading = false;
+      if (G.again) {
+        G.again = false;
+        void loadGit();
+      }
       // a look that found nothing new draws nothing (the box being typed in, the button being pressed stay as they are)
       if (gitShown() && was !== JSON.stringify([G.status, G.error])) keepFocus(renderAside);
     }
@@ -2851,7 +2862,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       // the message; the steps with each edit where it happened (one flow); the reply; what waits for an answer, at the bottom; what it does now; what changed; the model and the time
       return setInPlace(v.el,
         // (beside the comments in Review: what was handed to the agent is folded – it is the list above)
-        v.part('text', t.text, () => (opts.fix && (t.weigh || /^# What I chose\n/.test(t.text)) ? h('details', { class: 'bubble md handed' }, h('summary', {}, t.weigh ? 'Weigh the comments' : 'Do what I chose'), markdownEl(t.text, 'md')) : markdownEl(t.text, 'bubble md'))),
+        v.part('text', t.text, () => (opts.fix && (t.weigh || /^# What I chose\n/.test(t.text)) ? h('details', { class: 'bubble md handed' }, h('summary', {}, t.weigh ? 'Weigh the comments' : 'Do what I chose'), markdownEl(t.text, 'md')) : markdownEl(asWritten(t.text), 'bubble md'))),
         // (what Kurultay did itself – a fix of the local review applied – has no steps)
         q || t.told ? null : v.wl.el,
         reply,
@@ -2934,7 +2945,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   let asideSig = '';
   const cardSig = () => {
     const t = data?.turns.at(-1);
-    return JSON.stringify([t?.id, t?.todos, t?.todoOwner, t?.context, t?.result, t?.answer, data?.agent]);
+    return JSON.stringify([t?.id, t?.todos, t?.todoOwner, t?.context, t?.spent, t?.result, t?.answer, data?.agent]);
   };
 
   let whole = true;
@@ -2960,8 +2971,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       return;
     }
     titleEl.textContent = data.title;
-    // a turn ended: the Git panel reads the repository again (the agent changed files)
-    if (G.wasRunning && !data.running) G.status = null;
+    // a turn ended: the Git panel reads the repository again (the agent changed files) – what it showed stays until the
+    // new look comes (a look under way began before the end: one more after it)
+    if (G.wasRunning && !data.running && gitShown()) {
+      if (G.loading) G.again = true;
+      else void loadGit();
+    }
     G.wasRunning = !!data.running;
     const proj = (S.projects ?? []).find((x) => x.path === data.project);
     paintChip(proj);
@@ -5111,6 +5126,8 @@ function settingsScreen(tabArg) {
   /** the last test ended, or another one goes on after it */
   async function testEnded() {
     const st = await call('test.status').catch(() => ({ running: false }));
+    // the side bar's marks and its "Testing the models …" at the same time as the table (not up to a second later)
+    if (!st.running) void loadSide();
     testing(st.running);
     if (!st.running && !/^measured/.test(progress.textContent)) progress.textContent = '';
     await drawTable();

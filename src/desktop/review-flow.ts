@@ -648,7 +648,10 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       if (said.startsWith('right')) return { kind: 'right' };
       const question = str(a?.question);
       const unsure: Verdict = { kind: 'unsure', ...(question ? { question } : {}) };
-      if (!a || !said.startsWith('wrong')) return unsure;
+      // no answer that can be read (asked twice – a weak model gives no JSON): the finding stays as the review wrote it;
+      // only a second look that says it is not sure makes it a question
+      if (said.startsWith('unsure')) return unsure;
+      if (!a || !said.startsWith('wrong')) return { kind: 'right' };
       // the same as one that stays: this one goes (of two that name each other, the first stays)
       const twin = list.find((x) => x.id === str(a.same) && x !== f);
       if (twin && (str(all.get(twin.id)?.same) !== f.id || list.indexOf(twin) < list.indexOf(f))) return { kind: 'wrong' };

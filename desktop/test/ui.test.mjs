@@ -679,6 +679,8 @@ test('settings: models, save, quick test, full probe', async () => {
   await measured();
   await w.getByRole('button', { name: /Quick test/ }).click();
   await measured();
+  // the sidebar ends the test with the table: its "Testing the models …" goes at once, not up to a second later
+  await w.waitForFunction(() => !document.querySelector('.side .testing'), undefined, { timeout: 250 }).catch(async () => assert.fail(`the sidebar still says: ${await w.locator('.side .testing').textContent().catch(() => '')}`));
   assert.match(await w.locator('[data-model="mock-coder-strong"]').textContent(), /primary.*yes.*native/);
   assert.match(await w.locator('[data-model="mock-coder-weak"]').textContent(), /^mock-coder-weak\W*yes.*text/, 'no role beside a backup model – only primary is said');
   // the sidebar: the model's role, and how much of its measured speed it gives now
@@ -1367,7 +1369,10 @@ test('the same session goes on: a question, then a task that is discarded', asyn
   await third.locator('.fstage .sth').click();
   // the side panel lists no change once they are discarded
   await w.locator('aside.details', { hasText: 'none – the last changes were discarded' }).waitFor();
-  assert.equal(await w.locator('aside.details .filerow').count(), 0);
+  // – and says what the turn before it left in the folder, so that the folder is not taken for clean
+  assert.equal(await w.locator('aside.details [data-earlier]').evaluate((e) => e.firstChild.textContent), 'Still in your folder from an earlier turn: 1 file');
+  assert.deepEqual(await w.locator('aside.details .filerow').allTextContents(), ['src/mathutil.js']);
+  assert.equal(await w.locator('aside.details [data-earlier] .filerow').count(), 1);
   await shot('09-question-and-discard');
   // the task before it is the one Discard means now – its file was changed by hand since (above): asked, and kept
   const first = w.locator('.turn').first();
@@ -2692,6 +2697,10 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   const box = w.getByRole('group', { name: 'The agent asks' });
   await box.waitFor({ timeout: 60_000 });
   assert.match(await w.locator('.turn').first().textContent(), /ABC-11: Manual issue/);
+  // the first note is the person's own, as they wrote it – what the agent is told about it is for the agent
+  const bubble1 = await w.locator('.turn').first().locator('.bubble').innerText();
+  assert.match(bubble1, /Your note: Keep it short, with \$yy-of-app/);
+  assert.doesNotMatch(bubble1, /Note added by the user in Kurultay/);
   // nobody answers for the person: it waits for them
   await w.waitForTimeout(1200);
   assert.equal(await box.count(), 1);
@@ -3893,6 +3902,8 @@ test('review, Local: a project open here – what is not committed, its findings
   // a finding in the diff is text, not code: the app's font, the code of its fix in the code font
   assert.match(await f1.locator('.rvbody').evaluate((e) => e.ownerDocument.defaultView.getComputedStyle(e).fontFamily), /^Inter/);
   assert.match(await f1.locator('.rvsug pre, .rvsug code').first().evaluate((e) => e.ownerDocument.defaultView.getComputedStyle(e).fontFamily), /JetBrains Mono/);
+  // code is shown as written: no ligatures (=> is not ⇒, === is not ≡) – in the diff too
+  assert.deepEqual(await w.evaluate(() => [...document.querySelectorAll('.rvsug pre, .rvsug code, .lrdiff .dl')].slice(0, 6).map((e) => window.getComputedStyle(e).fontVariantLigatures).filter((x, i, a) => a.indexOf(x) === i)), ['none']);
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
@@ -4395,6 +4406,8 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   assert.equal(await side.getByText(/Testing the models/).count(), 0);
   await go('#/ask');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="Question"]')?.disabled === false);
+  // New question stands in line with the questions under it (8 px in), not at the edge of the sidebar
+  assert.equal(await w.evaluate(() => Math.round(document.querySelector('.side .new.askq').getBoundingClientRect().left - document.querySelector('.side').getBoundingClientRect().left)), 8);
   assert.equal(await q.getAttribute('placeholder'), 'Ask anything – no project needed …');
   await go('#/new');
   await w.waitForFunction(() => document.querySelector('textarea[aria-label="Message"]')?.disabled === false);
@@ -4566,14 +4579,33 @@ test('the answer comes as it is written: piece by piece under the turn, with a c
     window.__kept = [t, ...t.children];
   });
   const readsBefore = await w.evaluate(() => ({ ...window.kurultayCalls }));
+  // the session's model requests and tokens count the turn at work too, as its answers come (they said "no requests yet")
+  await sideTab('Session');
+  const requestsNow = () => w.locator('aside.details .sfoot').textContent().then((x) => Number(/(\d+) requests?$/.exec(x)?.[1] ?? 0));
+  const requestsBefore = await requestsNow();
   await w.getByLabel('Message').fill('NARRATE AS YOU GO');
   await w.getByRole('button', { name: 'Send' }).click();
   await w.locator('.turns .turn').last().locator('[data-streaming]', { hasText: 'Now the rest of the project.' }).waitFor({ timeout: 60_000 });
+  await w.waitForFunction((n) => Number(/(\d+) requests?$/.exec(document.querySelector('aside.details .sfoot')?.textContent ?? '')?.[1] ?? 0) >= n + 1, requestsBefore, { timeout: 30_000 }).catch(async () => assert.fail(`the turn at work is not counted: ${await w.locator('aside.details .sfoot').textContent()} (${requestsBefore} before it)`));
+  // the Git tab as the turn ends: it reads the folder again, what it showed stays until then (it was "Reading the repository …")
+  await sideTab('Git');
+  await w.locator('aside.details [data-git] .gbranch').first().waitFor({ timeout: 30_000 });
+  await w.evaluate(() => {
+    window.__gitBlank = 0;
+    window.__gitObs?.disconnect();
+    window.__gitObs = new window.MutationObserver(() => { if (/Reading the repository/.test(document.querySelector('aside.details')?.textContent ?? '')) window.__gitBlank++; });
+    window.__gitObs.observe(document.querySelector('main'), { childList: true, subtree: true, characterData: true });
+  });
   assert.ok(await w.evaluate(() => window.__kept.every((e) => e.isConnected)), 'the turn before stays as it was drawn');
   // the running turn is read by itself (its words come by their own way and may be on the screen before its steps are read)
   await w.waitForFunction((n) => (window.kurultayCalls['sessions.live'] ?? 0) > n, readsBefore['sessions.live'] ?? 0, { timeout: 30_000 });
   narrated();
   await w.getByRole('status', { name: 'What the agent does now' }).waitFor({ state: 'detached', timeout: 60_000 });
+  // (the new look, with notes.txt the turn wrote)
+  await w.locator('aside.details [data-git] .gfile[data-path="notes.txt"]').waitFor({ timeout: 30_000 });
+  assert.equal(await w.evaluate(() => { window.__gitObs.disconnect(); return window.__gitBlank; }), 0, 'the Git panel kept what it showed while it read the folder again');
+  await sideTab('Session');
+  assert.ok((await requestsNow()) >= requestsBefore + 3, 'the ended turn counts its three requests');
   // (each its own paragraph)
   assert.deepEqual(await w.locator('.turns .turn').last().locator('.answer').last().locator('p').allTextContents(), ['First I read the README.', 'Now the rest of the project.', 'The answer: the project has a README.']);
   const flat = (x) => x.replace(/\s+/g, '');
