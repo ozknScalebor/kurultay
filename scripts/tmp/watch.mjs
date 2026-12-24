@@ -24,6 +24,6 @@ let round = 0;
 const next = () => {
   if (++round > 3) { log('rounds.txt', 'ALL DONE'); return; }
   const out = openSync(`state/round-${round}.txt`, 'a');
-  spawn(process.execPath, ['--test', '--test-reporter=spec', '--test-timeout=600000', 'dist/test/agents/qwen.test.js'], { stdio: ['ignore', out, out] }).on('exit', (c) => { log('rounds.txt', `round ${round} exit ${c}`); next(); });
+  spawn(process.execPath, [...(process.argv[2] === 'opencode' ? [] : ['--import', './scripts/tmp/kills.mjs']), '--test', '--test-reporter=spec', '--test-timeout=600000', `dist/test/agents/${process.argv[2]}.test.js`], { stdio: ['ignore', out, out] }).on('exit', (c) => { log('rounds.txt', `round ${round} exit ${c}`); next(); });
 };
 next();
