@@ -92,6 +92,7 @@ export const WHY = {
   mcp: 'Kurultay gives the agent its MCP servers: its own and those of Settings › Agents › MCP servers.',
   acp: 'Kurultay runs the agent over ACP, in its own folder: this is part of how it is started.',
   side: 'Requests to the model beside the work (suggestions of what to write next, notes for its memory): on a local model they keep the model the work waits for busy.',
+  terminal: 'On Windows the agent runs its commands without a terminal of its own: with one, it ended other programs now and then once a command was done.',
   turn: 'What a sub-agent does belongs to the turn that started it: in the background the turn would end before its work does.',
   changes: 'Kurultay records what the agent changes itself (View diff, Discard): the agent\'s own record of the folder before every step only made each step slower.',
 } as const;
@@ -285,6 +286,7 @@ export const qwen: AgentSpec = {
     ...['mcpServers', 'mcp'].map((key) => ({ key, why: WHY.mcp })),
     ...['ui.enableFollowupSuggestions', 'memory.enableManagedAutoMemory', 'memory.enableManagedAutoDream'].map((key) => ({ key, why: WHY.side })),
     ...['agents.defaultBackground', 'disableAllHooks'].map((key) => ({ key, why: WHY.turn })),
+    ...(process.platform === 'win32' ? [{ key: 'tools.shell.enableInteractiveShell', why: WHY.terminal }] : []),
   ],
   prepare(ctx) {
     const qhome = ensure(join(ctx.home, 'qwen'));
@@ -304,7 +306,11 @@ export const qwen: AgentSpec = {
       // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
       // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
       // a model that does not look for it writes its findings as text
-      tools: { approvalMode: approval, toolSearch: { enabled: ctx.permissions !== 'read-only' } },
+      tools: { approvalMode: approval, toolSearch: { enabled: ctx.permissions !== 'read-only' },
+        // on Windows its commands run without its pseudo terminal: when one ended, Qwen Code looked by its process id whether
+        // it still runs and ended what it found – by then often another program, as Windows gives ids out again at once
+        // (9 programs that had nothing to do with it in 1865 commands; none in 36,000 without the terminal)
+        ...(process.platform === 'win32' ? { shell: { enableInteractiveShell: false } } : {}) },
       // edits and commands asked by rule, not only by the approval mode: a sub-agent gets a mode of its own (auto-edit
       // in a trusted folder, or what its file says), and wrote where it liked with nobody asked – in a review too
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
@@ -347,6 +353,11 @@ export const qwen: AgentSpec = {
       QWEN_STREAM_IDLE_TIMEOUT_MS: '0',
       QWEN_STREAM_MAX_LIFETIME_MS: '0',
     };
+    // each MCP server a client of its own instead of its shared pool: closing the pool ended "the programs the server had
+    // started", found by the parent's process id alone. Windows gives an id out again at once and a program keeps its
+    // parent's after that one is gone, so other programs passed for them – now and then Windows' own, and the computer
+    // was gone (the tests' machines were, 1 in 10)
+    if (process.platform === 'win32') env.QWEN_SERVE_NO_MCP_POOL = '1';
     if (ctx.unattended) {
       // what is asked is not the project's to change where nobody watches: its own .qwen/settings.json wins over the
       // agent's settings, but not over the computer's (which this file stands for)

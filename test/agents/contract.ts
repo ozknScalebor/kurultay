@@ -222,6 +222,16 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.ok(existsSync(join(work, 'ran.txt')), 'allowed: the command ran');
     });
 
+    it('on Windows a command has no pseudo terminal of the agent (Qwen Code ended other programs once one was done)', { skip: id === 'qwen' && process.platform === 'win32' ? false : 'only there' }, async () => {
+      const before = asked.length;
+      answers.push('allow');
+      const r = await turn(`RUN_SH node -e "require('fs').writeFileSync('tty.txt', String(process.stdout.isTTY))"`);
+      assert.equal(readFileSync(join(work, 'tty.txt'), 'utf8'), 'undefined', r.said);
+      rmSync(join(work, 'tty.txt'));
+      // the next tests count the questions from here
+      asked.length = before;
+    });
+
     describe('its sub-agents', () => {
       const LIMIT = 60_000;
       /** a runtime of its own, a turn whose model starts a sub-agent with this task; how the turn ended, its steps, what was asked */
