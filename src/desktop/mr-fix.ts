@@ -101,7 +101,17 @@ const firstLine = (r: { stdout: string; stderr: string }): string => {
 };
 
 /** an address without its credentials, ".git" and case – to compare two of them */
-const plain = (url: string): string => url.trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1').replace(/^file:\/\//i, '').replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
+const plain = (url: string): string => {
+  let u = url.trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1');
+  try {
+    // (an address writes a space as %20, a folder's name does not)
+    u = decodeURIComponent(u);
+  } catch {
+    /* a % of its own: compared as it is */
+  }
+  // file:///D:/a is D:\a, as git keeps it on Windows
+  return u.replace(/^file:\/\/(\/(?=[a-z]:))?/i, '').replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
+};
 const hostOf = (url: string): string | undefined => /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?([^:/]+)[:/]/i.exec(url.trim())?.[1]?.toLowerCase();
 
 /** is this remote the repository (by its HTTPS or SSH address, or any other address of it on the same server) */
