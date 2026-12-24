@@ -8,7 +8,7 @@
  * The agent's own requests and the end of its turns come over ACP – but OpenCode takes them from that same event stream,
  * over a connection to itself: it takes the stream for open before it is, and opens a broken one again only after
  * 3 s, without a word. What happened meanwhile is lost: a request nobody hears of, or a turn that never ends
- * (seen on Windows, about 1 in 1000 turns). What does not come over ACP in time is taken from here.
+ * (reproduced by cutting that connection; a turn that hung so on Windows had no other trace). What does not come over ACP in time is taken from here.
  */
 import { randomBytes } from 'node:crypto';
 import { createServer, type AddressInfo } from 'node:net';
