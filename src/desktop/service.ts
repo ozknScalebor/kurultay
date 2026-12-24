@@ -31,6 +31,7 @@ import { accessFormOf, readAgentCore, readSettingsView, saveModels, saveSettings
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { LocalReviews, type LocalScope } from './local-review.js';
+import { MrFixes, mrProjectsDir, type FixSession, type MrWork } from './mr-fix.js';
 import { parseReviewId, Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
@@ -255,6 +256,8 @@ export interface SessionData {
   allowed?: string[];
   /** the conversation of a Jira issue's work in manual mode */
   jira?: { key: string };
+  /** the merge request whose comments this session works on (Fix with AI, no Jira issue) */
+  mr?: MrWork;
 }
 
 /** assigned: an issue assigned to you that was never handed to Kurultay (Run or the queue does) */
@@ -565,6 +568,8 @@ export class DesktopService extends EventEmitter {
   private readonly tested = new Map<string, number>();
   /** merge request reviews (the rail's Review) */
   private readonly reviews: Reviews;
+  /** Fix with AI on merge requests that are not of a Jira issue */
+  private readonly mrFixes: MrFixes;
   /** reviews of the projects open in the app, on this computer (no GitLab) */
   private readonly local: LocalReviews;
   /** work trees whose state folder was hidden from git (once per run of the app) */
@@ -669,6 +674,28 @@ export class DesktopService extends EventEmitter {
         }
         return this.startSession(root, text, 'task');
       },
+    });
+    this.mrFixes = new MrFixes({
+      config: () => this.userConfig(),
+      fetch: this.opts.fetch,
+      projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
+      sessions: () => [...this.sessions.values()].filter((s) => s.mr).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((s): FixSession => ({ id: s.id, project: s.project, mr: s.mr, answers: s.turns.map((t) => t.answer ?? ''), running: this.running.has(s.id) })),
+      busy: (dir) => this.folderBusy(dir),
+      addProject: (dir) => void this.addProject(dir),
+      tell: (o) => this.tellMrComments(o),
+      update: (id, mr, note) => {
+        const s = this.get(id);
+        s.mr = mr;
+        if (note) s.notes = [...(s.notes ?? []), note];
+        this.save(s);
+        this.changed('session', id);
+      },
+      changed: (id) => {
+        this.reviews.forget(id);
+        this.changed('reviews', id);
+      },
+      branch: (dir) => branchOf(dir),
+      files: (dir) => changedWithStatus(dir),
     });
     this.updater = new Updater({
       current: this.version(),
@@ -934,8 +961,27 @@ export class DesktopService extends EventEmitter {
         // (the ones handed to its work already: answered when it is handed on)
         const round = (this.issueState().issues[k?.key ?? ''] as { mrRound?: Array<{ id: string }> } | undefined)?.mrRound?.map((a) => a.id) ?? [];
         const asked = this.stuckOf(`review:${s('id')}`);
-        return k ? { ...d, ...asked, jira: { key: k.key, waiting: k.discussions.map((x) => x.id), inWork: round } } : { ...d, ...asked };
+        if (k) return { ...d, ...asked, jira: { key: k.key, waiting: k.discussions.map((x) => x.id), inWork: round } };
+        // anybody's: its comments can go to a session of the project (one of a Jira issue: only to the issue's work)
+        const open = !d.mr.state || d.mr.state === 'opened';
+        return { ...d, ...asked, ...(open && !this.issueOfMr(d.mr.webUrl) ? { fix: this.mrFixes.view(s('id'), d.discussions) } : {}) };
       }
+      case 'reviews.fixPlace':
+        return this.mrFixes.place(named(s('id'), 'merge request'));
+      case 'reviews.fix': {
+        const at = p.at as { dir?: unknown; place?: unknown } | undefined;
+        if (at && (typeof at.dir !== 'string' || (at.place !== 'project' && at.place !== 'tree'))) throw new Error('where should the work be done? In project or Work tree');
+        this.notTesting('press Fix with AI');
+        return this.mrFixes.start(named(s('id'), 'merge request'), at ? { dir: at.dir as string, place: at.place as 'project' | 'tree' } : undefined);
+      }
+      case 'sessions.mrInfo':
+        return this.mrFixes.info(named(s('id'), 'session'));
+      case 'sessions.mrUpdate':
+        return this.mrFixes.finish(named(s('id'), 'session'), {
+          ...(Array.isArray(p.files) ? { files: p.files.filter((f): f is string => typeof f === 'string') } : {}),
+          ...(typeof p.message === 'string' ? { message: p.message } : {}),
+          ...(Array.isArray(p.answers) ? { answers: answersOf(p.answers) } : {}),
+        });
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
         return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
@@ -1457,12 +1503,12 @@ export class DesktopService extends EventEmitter {
       path: r.path,
       name: basename(r.path),
       /** a folder Kurultay made (a Jira repository's): deleting the project deletes it whole */
-      managed: isInside(r.path, join(kurultayHome(), 'projects')),
+      managed: isInside(r.path, join(kurultayHome(), 'projects')) || isInside(r.path, mrProjectsDir()),
       branch: branchOf(r.path),
       sessions: all
-        .filter((x) => x.project === r.path)
+        .filter((x) => x.project === r.path || x.mr?.home === r.path)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) && x.status !== 'waiting' ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}) })),
+        .map((x) => ({ id: x.id, title: x.title, status: this.running.has(x.id) && x.status !== 'waiting' ? 'running' : x.status, updatedAt: x.updatedAt, ...(sessionTag(x) ? { tag: sessionTag(x) } : {}), ...(x.jira ? { issue: x.jira.key } : {}), ...(x.mr ? { mr: `!${x.mr.iid}`, ...(x.mr.place === 'tree' ? { tree: true } : {}) } : {}) })),
     }));
   }
 
@@ -1505,10 +1551,16 @@ export class DesktopService extends EventEmitter {
    */
   private async removeProject(path: string) {
     const p = resolve(path);
-    const sessions = [...this.sessions.values()].filter((x) => x.project === p || x.project === path);
+    const sessions = [...this.sessions.values()].filter((x) => x.project === p || x.project === path || x.mr?.home === p);
     if (sessions.some((x) => this.running.has(x.id))) throw new Error('a session of this project is working – stop it first');
-    const ours = isInside(p, join(kurultayHome(), 'projects'));
-    if (ours && this.jira) throw new Error('the Jira work is running – stop it first');
+    const cloned = isInside(p, mrProjectsDir());
+    const ours = cloned || isInside(p, join(kurultayHome(), 'projects'));
+    // a clone goes whole, and the work trees made of it are nothing without it
+    if (cloned) for (const x of sessions) {
+      const unsent = await this.mrFixes.unsent(x);
+      if (unsent) throw new Error(`the work tree of "${x.title}" has work that is not on the server (${unsent}) – Update the merge request, or discard it in its session first`);
+    }
+    if (ours && !cloned && this.jira) throw new Error('the Jira work is running – stop it first');
     // a Jira issue worked on in the folder itself (In project): its conversation belongs to the issue, and the records
     // of its turns are in Kurultay's folder of the project – both stay (they went with the project: the issue lost
     // its conversation and its diffs)
@@ -2133,13 +2185,13 @@ export class DesktopService extends EventEmitter {
 
   private async removeSession(id: string) {
     if (this.running.has(id)) throw new Error('the session is working – stop it first');
-    await this.dropSession(this.get(id));
+    const kept = await this.dropSession(this.get(id));
     this.changed('projects');
-    return { ok: true };
+    return { ok: true, ...(kept ? { kept } : {}) };
   }
 
   /** a session, its agent process and what its turns left on disk (each turn's run folder in the project's state folder) */
-  private async dropSession(s: SessionData): Promise<void> {
+  private async dropSession(s: SessionData): Promise<string | undefined> {
     // its agent ends first: on Windows a process that still runs keeps what it has open
     if (s.agent && isAgentId(s.agent.id)) await this.host?.end(s.agent.id, `session:${s.id}`).catch(() => undefined);
     this.sessions.delete(s.id);
@@ -2153,6 +2205,10 @@ export class DesktopService extends EventEmitter {
         if (dir && isInside(dir, state) && resolve(dir) !== resolve(state)) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       }
     }
+    // its work tree of a merge request (kept when it has work that is on no server: its path)
+    if (!s.mr) return undefined;
+    this.changed('reviews', s.mr.id);
+    return this.mrFixes.drop(s);
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
@@ -3553,6 +3609,36 @@ export class DesktopService extends EventEmitter {
     if (!url) return undefined;
     const clean = (u: string) => u.replace(/[#?].*$/, '').replace(/\/+$/, '');
     return [...this.mrWaiting.values()].find((p) => p.url && clean(p.url) === clean(url));
+  }
+
+  /** the issue whose work opened this merge request (its comments go to that work, also when they are not counted) */
+  private issueOfMr(url: string): string | undefined {
+    const clean = (u: string) => u.replace(/[#?].*$/, '').replace(/\/+$/, '');
+    return url ? Object.entries(this.issueState().issues).find(([, st]) => st.mr && clean(st.mr) === clean(url))?.[0] : undefined;
+  }
+
+  /** why a project's folder cannot be taken for a merge request now: another work is in it */
+  private folderBusy(path: string): string | undefined {
+    const dir = resolve(path);
+    const issue = [this.jira?.key, ...this.manualRuns.keys()].find((k) => {
+      const o = k ? readChoice(k)?.source : undefined;
+      return o?.kind === 'local' && o.inPlace === true && resolve(o.dir) === dir;
+    });
+    if (issue) return `${issue} is worked on in ${basename(dir)} itself (In project) now – wait for it, or choose Work tree`;
+    const works = [...this.running.keys()].some((id) => resolve(this.sessions.get(id)?.project ?? '') === dir);
+    return works ? `a session works in ${basename(dir)} now – wait until it is done, or choose Work tree` : undefined;
+  }
+
+  /** The comments of a merge request into a session (a new one, or the one that has its work): weighed first, nothing changes in that turn. */
+  private tellMrComments(o: { session?: string; dir: string; title: string; text: string; mr: MrWork }): string {
+    const had = o.session ? this.sessions.get(o.session) : undefined;
+    const now = new Date().toISOString();
+    const s: SessionData = had ?? { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: o.dir, title: o.title.slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [] };
+    s.mr = o.mr;
+    this.sessions.set(s.id, s);
+    this.turn(s, o.text, 'task', { weigh: true });
+    this.changed('projects');
+    return s.id;
   }
 
   private takeApplied(key: string): MrDiscussion[] {

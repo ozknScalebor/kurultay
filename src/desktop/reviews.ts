@@ -471,6 +471,11 @@ export class Reviews {
     };
   }
 
+  /** the comments of a merge request are read again at the next look (one was answered) */
+  forget(id: string): void {
+    this.talk.delete(id);
+  }
+
   /** Start a review. By hand it ends as a draft; from the queue it is published when done. */
   /** a review starts (`agent`: the agent of this one review; none: Settings › Agents › Reviews) */
   start(id: string, mode: 'manual' | 'queue', agent?: AgentId, model?: string): ReviewState {

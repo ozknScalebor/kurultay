@@ -289,6 +289,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .modal .finall { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .modal .finall .muted { margin-left: auto; font-size: 12px; }
 .modal .finlist { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; }
+.mrlink { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.mrlink:hover { text-decoration: underline; }
 .modal .finrow { display: flex; align-items: center; gap: 8px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; min-width: 0; }
 .modal .finrow:hover { background: var(--hover, rgba(127,127,127,.08)); }
 .modal .finrow .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

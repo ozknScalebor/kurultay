@@ -88,6 +88,16 @@ The same steps for every agent and every language; Kurultay prepares them, the a
 
 *GitLab | Local* on top of the Review panel. *Local* reviews a project open in the app, on this computer – nothing goes to GitLab, and it needs no GitLab settings. The panel lists the open projects with their branch and how many files are changed (no filters). A project's review looks at **what is not committed** (the default – new files too) or at **this branch against** another one (its commits and what is not committed). The reviewer reads the project in its folder and cannot change it; nothing of the review is written into the project, and git's staging is left as it is. Its findings stand under the lines of the change, file by file. A finding with a fix has **Apply** (the fix goes into the file while the line still reads as it did at the review; findings below it move with the line count), **Apply all** applies every open fix, and **Discard** puts the files the fixes changed back as they were – a file you changed since is left alone and named. A finding without a fix has **Fix with the agent**: it goes as a message to a session of the project (the same session for the next one). No fix is applied or put back while a session works in the folder.
 
+**Fix with AI** on a merge request hands its comments not answered yet (not resolved; the closing note of a Kurultay review is left out) to the agent. One Kurultay opened for a Jira issue: to the issue's work ([jira.md](jira.md)). Any other: to a session of the project –
+
+| The project | Where the work is done |
+|---|---|
+| open here, on the merge request's branch, nothing uncommitted | in the folder, at once (brought up to the server first) |
+| open here, on another branch or with changes not committed | you choose: **Work tree** – a copy of its own (git worktree) under `~/.kurultay/mr-work`, your folder stays as it is – or **In project** – the folder is switched to the branch, your changes go along; when git cannot take them along, nothing is switched |
+| not open | downloaded to `~/.kurultay/mr-projects` and opened as a project |
+
+The first turn only reads: the agent says of each comment whether it is better than the code. You decide in the conversation. **Update merge request**, in the bar on the right, asks your word on each comment, the files (those you had changed before the work began are not checked) and the commit message; then it commits, pushes to the merge request's own branch and answers: done – with the commit; not done – with your reason; no reason – nothing is written and the comment waits again. Nothing is pushed by force: commits somebody else pushed meanwhile are taken in, or, when they touch the same files, nothing is sent and it says so. Comments are answered only after the push. The branch of a fork is pushed to the fork, when your token may. Deleting the session removes its work tree, unless it has work that is not on the server.
+
 The comments, the closing word and the note on the merge request are written in Turkish or English (*Settings › GitLab › Review › Language of the comments*, `review.language`; Turkish by default) – the local review too; code, names and established terms (Blocker, Major, Minor, Nit, race condition) stay as they are.
 
 ## Work log

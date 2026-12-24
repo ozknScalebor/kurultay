@@ -112,7 +112,7 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 - **Plans and comments.** Comment on the steps of a plan, then *Revise the plan* or *Do it*. In *View diff*, comment on any line of a change and send the comments to the agent together.
 - **Git panel.** Branch and upstream, stage, a commit message written by the model, commit, pull, push and switch branch – beside the session.
 - **Jira.** Issues with their state and a step-by-step work log, *Run*, *Queue* (the app does not look at Jira by itself – `kurultay jira --watch` does, on the command line), notes on top of an issue, *Pause* and *Resume*.
-- **Review.** Open merge requests in groups (unreviewed, reviewed, changed since review, draft). A review is a draft until you publish it. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix.
+- **Review.** Open merge requests in groups (unreviewed, reviewed, changed since review, draft). A review is a draft until you publish it. **Fix with AI** takes the comments of any merge request to a session of its project, and **Update merge request** pushes what you decided and answers them. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix.
 - **Settings.** Models, agents, Jira and Git (GitLab or Azure DevOps – the one with a token is used), each with a test. The app updates itself from a file server such as a Confluence attachment.
 
 → The full guide: [docs/desktop.md](docs/desktop.md)

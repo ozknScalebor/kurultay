@@ -26,6 +26,8 @@ export interface FakePr {
   /** who is asked to review it (Azure has no assignees) */
   reviewers?: string[];
   status: 'active' | 'completed' | 'abandoned';
+  /** its branch is in the fork (FakeAzure.fork) */
+  fork?: boolean;
   iterations: Array<{ id: number; head: string; base: string }>;
 }
 
@@ -69,6 +71,8 @@ export interface FakeAzure {
   repoUrl: string;
   bare: string;
   work: string;
+  /** a fork of the repository: its id and its bare repository */
+  fork?: { id: string; bare: string };
   token: string;
   prs: FakePr[];
   threads: Map<number, FakeThread[]>;
@@ -256,6 +260,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       status: pr.status,
       reviewers: (pr.reviewers ?? []).map((u) => ({ ...identity(u), vote: 0 })),
       labels: [],
+      ...(pr.fork ? { forkSource: { repository: { id: az.fork!.id } } } : {}),
     };
   };
   const buildView = (b: FakeBuild) => ({ id: b.id, status: b.status, ...(b.result ? { result: b.result } : {}), sourceBranch: b.sourceBranch, sourceVersion: b.sourceVersion, triggerInfo: b.triggerInfo ?? {}, _links: { web: { href: `${az.collection}/${project}/_build/results?buildId=${b.id}` } } });
@@ -319,6 +324,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: az.prs.filter((x) => x.status === 'active').map(view) });
     if (p === '/_apis/git/repositories') return send(200, { count: 1, value: [repository()] });
     if (p === `/_apis/git/repositories/${az.repoId}` || p.toLowerCase() === `/${project}/_apis/git/repositories/${repo}`.toLowerCase()) return send(200, repository());
+    if (az.fork && p === `/_apis/git/repositories/${az.fork.id}`) return send(200, { ...repository(), id: az.fork.id, name: 'app-ali', remoteUrl: az.fork.bare, sshUrl: az.fork.bare });
     if (p === `/_apis/git/repositories/${az.repoId}/refs`) {
       const name = `refs/${q.get('filter')}`;
       const has = git(['for-each-ref', '--format=%(refname)', name], bare);

@@ -5000,3 +5000,115 @@ test('a model that does not answer: the question in the conversation and in a re
     await server.close();
   }
 });
+
+test('a merge request of no Jira issue: Fix with AI asks where when the folder is on another branch; a session of the project weighs the comments; Update merge request – the word on each, the files, pushed to its branch and answered', async () => {
+  const own = tmp('k-ui-mrfix-home-');
+  const root = join(tmp('k-ui-mrfix-'), 'app');
+  git(dirname(root), 'clone', '-q', bare, root);
+  git(root, 'config', 'user.name', 't');
+  git(root, 'config', 'user.email', 't@t');
+  writeFileSync(join(root, 'notes.txt'), 'mine\n');
+  openMr(30, 'feat/limit', { 'src/mathutil.js': DONE_CLAMP }, 'Clamp with a limit');
+  mrTalk[30] = [
+    { id: 'x1', notes: [{ id: 701, body: 'Put the limit in a named constant.', author: 'ayse', position: { new_path: 'src/mathutil.js', old_path: 'src/mathutil.js', new_line: 3 } }] },
+    { id: 'x2', notes: [{ id: 702, body: 'Add a unit test too.', author: 'ayse' }] },
+  ];
+  write(own, {
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], gitlab: { url: fake.url, token: 'glpat-ui' } }),
+    'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  const wrong = [];
+  try {
+    const w = await second.firstWindow();
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+    const talk = w.locator('section[aria-label="Comments on the merge request"]');
+    await w.evaluate(() => (location.hash = `#/review/${encodeURIComponent('7!30')}`));
+    const btn = talk.locator('[data-fix-ai]');
+    await btn.waitFor({ timeout: 30_000 });
+    assert.equal((await btn.textContent()).trim(), 'Fix with AI (2)');
+    assert.equal(await talk.locator('[data-discussion] [data-waiting]').count(), 2);
+    assert.equal(await talk.locator('[data-jira-of]').count(), 0);
+    await snap('mrfix-1-review');
+    // the folder is on main, with a change of the person's: asked, Work tree first
+    await btn.click();
+    const where = w.getByRole('alertdialog', { name: 'Fix with AI – where?' });
+    await where.waitFor();
+    assert.equal(await where.locator('[data-place="tree"]').getAttribute('aria-pressed'), 'true');
+    assert.match(await where.locator('[data-place-info]').textContent(), /a copy of its own \(git worktree\) on feat\/limit\. app, its branch and your 1 file with changes not committed stay as they are\./);
+    await snap('mrfix-2-where');
+    await where.locator('[data-place="project"]').click();
+    assert.match(await where.locator('[data-place-info]').textContent(), /app is switched from main to feat\/limit[\s\S]*go along and are not checked for the commit/);
+    await snap('mrfix-2b-where-project');
+    // Cancel: nothing happens
+    await where.getByRole('button', { name: 'Cancel' }).click();
+    await where.waitFor({ state: 'detached' });
+    assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
+    await btn.click();
+    await where.waitFor();
+    await where.getByRole('button', { name: 'Start' }).click();
+    // the session of the project: the comments, weighed
+    await w.waitForFunction(() => location.hash.startsWith('#/s/'), undefined, { timeout: 30_000 });
+    await w.getByText('Comment 2: not better – this project has no test framework.').waitFor({ timeout: 30_000 });
+    const part = w.locator('aside.details [data-mr-work]');
+    assert.match(await part.textContent(), /!30 Clamp with a limit[\s\S]*feat\/limit[\s\S]*Work tree · 2 comments to answer/);
+    await snap('mrfix-3-session');
+    const sid = await w.evaluate(() => decodeURIComponent(location.hash.slice(4)));
+    // Review says where they are, and leads there
+    await w.evaluate(() => (location.hash = `#/review/${encodeURIComponent('7!30')}`));
+    await talk.locator('a[data-in-work]').waitFor({ timeout: 30_000 });
+    assert.equal(await talk.locator('a[data-in-work]').textContent(), 'With its session (2)');
+    assert.equal(await btn.count(), 0);
+    await talk.locator('a[data-in-work]').click();
+    await w.waitForFunction((id) => location.hash === `#/s/${encodeURIComponent(id)}`, sid);
+    await w.getByLabel('Message').fill('Do 1, not 2: there is no test framework here.');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await w.getByText('LIMIT is added.').waitFor({ timeout: 30_000 });
+    const upd = w.locator('[data-mr-update]:not([disabled])');
+    await upd.waitFor({ timeout: 20_000 });
+    // on the Git tab too
+    await w.locator('main aside.details .stabs').getByRole('tab', { name: 'Git', exact: true }).click();
+    await upd.waitFor();
+    await snap('mrfix-4-git-tab');
+    await upd.click();
+    const words = w.getByRole('alertdialog', { name: 'The comments of the merge request – !30' });
+    await words.waitFor();
+    assert.equal(await words.getByLabel('Comment 1 done').isChecked(), true);
+    assert.equal(await words.getByLabel('Why comment 2 was not done').inputValue(), 'no test framework here');
+    await snap('mrfix-5-comments');
+    await words.getByRole('button', { name: 'Next' }).click();
+    const fin = w.getByRole('alertdialog', { name: 'Update team/app!30' });
+    await fin.waitFor();
+    assert.match(await fin.locator('[data-lead]').textContent(), /pushed to feat\/limit – the branch of Ali's merge request/);
+    // an empty message: said in the window, which stays
+    const text = await fin.getByLabel('Commit message').inputValue();
+    await fin.getByLabel('Commit message').fill(' ');
+    await fin.getByRole('button', { name: 'Update merge request' }).click();
+    await fin.getByText('the commit message is empty – write one').waitFor();
+    await fin.getByLabel('Commit message').fill(text);
+    await snap('mrfix-6-update');
+    await fin.getByRole('button', { name: 'Update merge request' }).click();
+    await w.locator('.toast', { hasText: 'Pushed to feat/limit, 2 comments answered.' }).waitFor({ timeout: 30_000 });
+    const sha = git(bare, 'rev-parse', '--short=8', 'feat/limit').trim();
+    assert.deepEqual(mrReplies.filter((r) => r.iid === 30).map((r) => [r.discussion, r.body]), [
+      ['x1', `Done in ${sha}: \`src/mathutil.js\`.\n\n— Kurultay`],
+      ['x2', 'Not changed: no test framework here\n\n— Kurultay'],
+    ]);
+    assert.match(git(bare, 'show', 'feat/limit:src/mathutil.js'), /export const LIMIT = 10;/);
+    // the person's folder was never touched
+    assert.equal(git(root, 'status', '--porcelain', '-b').trim(), '## main...origin/main\n?? notes.txt');
+    // the session stands under its project
+    await w.evaluate(() => (location.hash = '#/projects'));
+    await w.locator('.side .sess a', { hasText: '!30 Clamp with a limit' }).waitFor();
+    // answered: nothing to fix
+    await w.evaluate(() => (location.hash = `#/review/${encodeURIComponent('7!30')}`));
+    await talk.waitFor();
+    await w.waitForFunction(() => document.querySelectorAll('[data-discussion]').length === 2 && !document.querySelector('[data-waiting], [data-fix-ai], [data-in-work]'), undefined, { timeout: 30_000 });
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    delete MRS[30];
+  }
+});

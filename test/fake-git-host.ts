@@ -74,6 +74,17 @@ export interface FakeHost {
   system(iid: number, body: string): void;
   /** what Kurultay wrote, in order */
   posts(): Posted[];
+  /** the answers in the threads of a merge request, by the thread's id */
+  replies(iid: number): Map<string, string>;
+  /** the repository on disk, and the address it is cloned from */
+  bare: string;
+  repoUrl: string;
+  /** a person answers in a thread */
+  reply(iid: number, thread: string, author: string, body: string): void;
+  /** a thread is resolved on the server */
+  resolve(iid: number, thread: string): void;
+  /** the merge request's branch is in a fork: the fork's repository on disk */
+  fork(iid: number): string;
   /** lines the server refuses a comment on */
   refuseLines: Set<number>;
   /** every comment Kurultay writes fails with this status */
@@ -136,6 +147,25 @@ function gitlabHost(gl: FakeGitLab): FakeHost {
       gl.discussions.set(iid, [...(gl.discussions.get(iid) ?? []), { id: `sys${iid}-${Date.now()}`, notes: [{ id: 1, body, author: 'ozkan', at: '2026-12-01T09:00:00Z', system: true }] }]);
     },
     posts: () => gl.posts.map((p) => ({ iid: p.iid, kind: p.kind, body: p.body, ...(p.position ? { path: String(p.position.new_path), line: Number(p.position.new_line), head: String(p.position.head_sha), base: String(p.position.base_sha) } : {}) })),
+    replies: (iid) => new Map(gl.replies.filter((r) => r.iid === iid).map((r) => [r.discussion, r.body])),
+    bare: gl.bare,
+    repoUrl: gl.bare,
+    reply(iid, thread, author, body) {
+      const notes = gl.discussions.get(iid)!.find((d) => d.id === thread)!.notes;
+      notes.push({ id: 100_000 + notes.length, body, author, at: '2026-12-02T10:00:00Z' });
+    },
+    resolve(iid, thread) {
+      for (const n of gl.discussions.get(iid)!.find((d) => d.id === thread)!.notes) n.resolved = true;
+    },
+    fork(iid) {
+      const bare = `${gl.bare}-fork`;
+      gl.git(['clone', '--quiet', '--bare', gl.bare, bare]);
+      gl.fork = { id: 99, bare };
+      const mr = gl.mrs.find((m) => m.iid === iid)!;
+      mr.fork = true;
+      gl.git(['branch', '-D', mr.branch], gl.bare);
+      return bare;
+    },
     get refuseLines() {
       return gl.refuseLines;
     },
@@ -228,6 +258,24 @@ function azureHost(az: FakeAzure): FakeHost {
           const b = p.body as { comments: Array<{ content: string }>; threadContext?: { filePath: string; rightFileStart?: { line: number } } };
           return { iid: p.pr, kind: b.threadContext ? ('line' as const) : ('note' as const), body: b.comments[0]?.content ?? '', ...(b.threadContext ? { path: b.threadContext.filePath.replace(/^\//, ''), line: b.threadContext.rightFileStart?.line } : {}) };
         }),
+    replies: (iid) => new Map(az.posts.filter((p) => p.pr === iid && p.kind === 'comment').map((p) => [String(p.body.thread), String(p.body.content)])),
+    bare: az.bare,
+    repoUrl: az.repoUrl,
+    reply(iid, thread, author, body) {
+      const list = az.threads.get(iid)!.find((t) => String(t.id) === thread)!.comments;
+      list.push({ id: list.length + 1, parentCommentId: 1, author: corp(author), content: body, publishedDate: '2026-12-02T10:00:00Z', commentType: 'text' });
+    },
+    resolve(iid, thread) {
+      az.threads.get(iid)!.find((t) => String(t.id) === thread)!.status = 'fixed';
+    },
+    fork(iid) {
+      const bare = `${az.bare}-fork`;
+      az.git(['clone', '--quiet', '--bare', az.bare, bare]);
+      az.fork = { id: 'fork-of-ali', bare };
+      pr(iid).fork = true;
+      // (the pull request's head stays: the fake reads it from its branch)
+      return bare;
+    },
     get refuseLines() {
       return az.refuseLines;
     },
