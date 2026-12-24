@@ -367,7 +367,8 @@ export async function gitCheckout(root: string, branch: string): Promise<void> {
   const { branches, current } = await gitBranches(root);
   if (!branches.includes(branch)) throw new Error(`no local branch ${branch}`);
   // (commits made on no branch would be left behind, with nothing that leads back to them)
-  const loose = current ? 0 : Number((await git(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'])).stdout.trim()) || 0;
+  // (git cannot say: it is not gone from)
+  const loose = current ? 0 : Number(await must(root, ['rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags'], 'could not look for commits that are on no branch'));
   if (loose) throw new Error(`${plural(loose, 'commit')} here ${loose === 1 ? 'is' : 'are'} on no branch and would be lost – make a branch for ${loose === 1 ? 'it' : 'them'} (New branch) or push ${loose === 1 ? 'it' : 'them'} first`);
   await must(root, ['switch', '--quiet', branch], `could not switch to ${branch}`);
 }

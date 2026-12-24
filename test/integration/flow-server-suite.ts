@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -159,6 +159,12 @@ export function flowServerSuite(part: number): void {
       assert.match(c.text!, /^Committed [0-9a-f]+ – not on a branch yet, and not on the server\.$/);
       assert.deepEqual(buttons(c.status.flow), off('Push 1', 'make one in the branch menu – the commits here go along.'));
       await assert.rejects(() => w.call('git.checkout', { branch: w.home }), /1 commit here is on no branch and would be lost/);
+      // (git cannot say whether it is on one – a branch of the server that leads nowhere: not gone from either)
+      const broken = join(w.root, '.git/refs/remotes/origin/broken');
+      mkdirSync(dirname(broken), { recursive: true });
+      writeFileSync(broken, `${'1'.repeat(40)}\n`);
+      await assert.rejects(() => w.call('git.checkout', { branch: w.home }), /could not look for commits that are on no branch: bad object/);
+      rmSync(broken);
       const name = `kept/${w.n}`;
       const b = await w.call('git.branch', { name });
       assert.deepEqual(buttons(b.status.flow), { push: [true, 'Push 1'], create: [true, 'Create merge request'], note: '' });
