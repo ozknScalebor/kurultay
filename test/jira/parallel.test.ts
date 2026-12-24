@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { asked, bare, ctl, fake, git, issue, lines, repoUrl, SECOND, session, settled, svc, THIRD, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
-import { conversationOf, finishInfo, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
+import { asked, bare, ctl, fake, git, gitOf, handOn, issue, lines, repoUrl, SECOND, session, settled, svc, THIRD, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { conversationOf, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
 
 /**
  * Four Jira issues worked on at the same time on three models: one by itself (Auto – one at a time) and three with
@@ -68,16 +68,14 @@ describe('Jira: four issues at once on three models', () => {
     // every request of a work went to its own model only
     for (const k of KEYS) assert.deepEqual([...new Set(asked.slice(mark).filter((a) => a.user.includes(`${k}: Work ${k}`)).map((a) => a.model))], [modelOf(k)], k);
 
-    // let them go on: the Auto one hands on by itself; each Manual one with Create merge request
+    // let them go on: the Auto one hands on by itself; each Manual one with Commit and Create merge request
     release();
     await settled('PAR-1');
     for (const k of KEYS.slice(1)) {
       const sid = await conversationOf(k);
       await turnsDone(sid, 1);
-      const info = await finishInfo(k);
-      assert.deepEqual(info.files.map((f) => f.path), [fileOf(k)], `${k}: only its own file`);
-      await svc.call('jira.finish', { key: k, files: [fileOf(k)], message: info.message });
-      await settled(k);
+      assert.deepEqual((await (await gitOf(k)).status()).files.map((f) => f.path), [fileOf(k)], `${k}: only its own file`);
+      await handOn(k);
     }
     // four merge requests, each with its own branch and only its own file
     for (const k of KEYS) {

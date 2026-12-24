@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { bare, ctl, fake, git, issue, lines, localProject, prompts, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, gitOf, issue, lines, localProject, prompts, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
  * Local work "In project": the work is done in the person's folder itself – the project their IDE has open sees it
@@ -50,7 +50,7 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     assert.equal(v.local, undefined);
   });
 
-  it('Manual: the folder stays on its branch while the work is done in it (the IDE sees it); Create merge request lists the work\'s and the person\'s changes, commits the checked ones on the branch it makes then', async () => {
+  it('Manual: the folder stays on its branch while the work is done in it (the IDE sees it); the panel lists the work\'s and the person\'s changes, the ticked ones are committed on the branch the window makes then', async () => {
     fake.issues.push(issue('ABC-61', 'Add a dial', 'Write src/dial.js.'));
     const local = localProject(bare);
     ctl.script = (user, step) => (/ABC-61: Add a dial/.test(user) ? (step === 0 ? write('src/dial.js', 'export const dial = 2;\n') : { content: 'Written.' }) : undefined);
@@ -62,11 +62,12 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     assert.equal(readFileSync(join(local, 'src', 'dial.js'), 'utf8'), 'export const dial = 2;\n');
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
     assert.equal(git(local, 'for-each-ref', 'refs/heads/kurultay/ABC-61'), '');
-    const info = (await svc.call('jira.finishInfo', { key: 'ABC-61' })) as { branch: string; pushed: boolean; files: Array<{ path: string }> };
-    assert.deepEqual([info.branch, info.pushed], ['kurultay/ABC-61', false]);
-    assert.deepEqual(info.files.map((f) => f.path).sort(), ['DEV.md', 'mine.txt', 'src/dial.js'], 'the person\'s own changes are listed too – to leave out');
-    await svc.call('jira.finish', { key: 'ABC-61', files: ['src/dial.js'] });
-    await settled('ABC-61');
+    const panel = await gitOf('ABC-61');
+    assert.deepEqual((await panel.status()).files.map((f) => f.path).sort(), ['DEV.md', 'mine.txt', 'src/dial.js'], 'the person\'s own changes are listed too – to leave out');
+    const asked = await panel.commit(['src/dial.js'], 'feat: add a dial');
+    assert.deepEqual([asked.ok, asked.ask?.title, asked.ask?.on, asked.ask?.name], [false, 'Commit 1 file: on which branch?', 'dev', 'kurultay/ABC-61']);
+    assert.equal((await panel.commit(['src/dial.js'], 'feat: add a dial', { name: 'kurultay/ABC-61' })).ok, true);
+    assert.equal((await panel.request()).ok, true);
     const v = await view('ABC-61');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'kurultay/ABC-61', 'the branch is made in the folder, which stays on it');
@@ -149,7 +150,7 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     // the same while it is open with the person
     git(local, 'checkout', '-q', 'feature/other');
     assert.deepEqual((await look('ABC-66')).away, { on: 'feature/other' });
-    await assert.rejects(() => svc.call('jira.finishInfo', { key: 'ABC-66' }), /your folder is on feature\/other now – ABC-66 is worked on on dev: switch the folder to it first/);
+    for (const method of ['git.commit', 'git.push', 'git.request', 'git.where']) await assert.rejects(async () => (await gitOf('ABC-66')).call(method, { message: 'feat: p' }), /your folder is on feature\/other now – ABC-66 is worked on on dev: switch the folder to it first/, method);
     await svc.call('sessions.send', { id: sid, text: 'and once more' });
     await turnsDone(sid, 3);
     assert.deepEqual(on, ['dev', 'dev']);

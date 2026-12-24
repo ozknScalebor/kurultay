@@ -26,11 +26,28 @@ export function remoteKind(url: string): 'https' | 'ssh' | 'local' {
   return 'local';
 }
 
+/** The remote of a repository its works go to, by name: origin, whatever others there are – else the first one. */
+export const mainRemote = (remotes: string[]): string => (remotes.includes('origin') ? 'origin' : (remotes[0] ?? 'origin'));
+
 /** The host of a remote URL (https://host/…, ssh://user@host/…, user@host:path). */
 export function remoteHost(url: string): string {
   const m = /^[a-z]+:\/\/(?:[^@/]*@)?([^/:]+)/i.exec(url);
   if (m) return m[1].toLowerCase();
   return remoteKind(url) === 'ssh' ? (scp(url)?.host ?? '').toLowerCase() : '';
+}
+
+/**
+ * Is a repository's address on this server? By SSH it often has a name of its own (ssh.gitlab.company), a short one, or
+ * one of the person's SSH settings, which may be any server's: then the server says whether it has the repository.
+ */
+export function onServer(url: string, server: string): boolean {
+  const [a, b] = [remoteHost(url), remoteHost(server)];
+  if (!a || !b || a === b) return true;
+  const number = (h: string) => /^[\d.]+$/.test(h);
+  const [x, y] = [a, b].map((h) => (number(h) ? [h] : h.split('.'))) as [string[], string[]];
+  if (x.length === 1 || y.length === 1) return x[0] === y[0] || (remoteKind(url) === 'ssh' && x.length === 1 && !number(a));
+  const n = Math.min(x.length, y.length);
+  return x.slice(-n).join('.') === y.slice(-n).join('.') || (n > 2 && x.slice(1).join('.') === y.slice(1).join('.'));
 }
 
 /** The user name in a remote URL (https://user@host/…, git@host:…), if any. */

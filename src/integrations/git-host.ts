@@ -1,7 +1,7 @@
 import type { GitKind, GitLabConfig } from '../config.js';
 import { AzureCi, AzureDevOps, azureBase, azureRepoOf, openPullRequest } from './azure.js';
 import { GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
-import { openMergeRequest, projectOf, type GitRepo, type MergeRequest } from './gitlab.js';
+import { openMergeRequest, projectOf, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 
 /**
@@ -72,6 +72,6 @@ export function ciApi(kind: GitKind, repoUrl: string, cfg: GitLabConfig, doFetch
 }
 
 /** Push the branch and open (or find) its merge request – a pull request on Azure DevOps. */
-export function openRequest(kind: GitKind, repo: GitRepo, repoUrl: string, cfg: GitLabConfig, mr: { branch: string; target: string; title: string; description: string }, doFetch: typeof fetch = fetch): Promise<MergeRequest | undefined> {
+export function openRequest(kind: GitKind, repo: GitRepo, repoUrl: string, cfg: GitLabConfig, mr: RequestToOpen, doFetch: typeof fetch = fetch): Promise<MergeRequest | undefined> {
   return kind === 'azure' ? openPullRequest(repo, repoUrl, cfg, mr, doFetch) : openMergeRequest(repo, repoUrl, cfg, mr, doFetch);
 }

@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, sharedBranch, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { afterCommit, gitBranches, gitCheckout, gitCommit, gitCreateBranch, gitDiscard, gitFileDiff, gitPull, gitPush, gitStage, gitStatus, stagedDiff, type GitStatus } from '../../src/desktop/git-panel.js';
+import { sharedBranch } from '../../src/integrations/gitlab.js';
 import { askUser, desktopAgentKit, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { tmpProject } from '../helpers.js';
@@ -144,21 +145,21 @@ describe('Git panel: what it reads', () => {
     writeFileSync(join(root, 'both.txt'), 'c\n');
     rmSync(join(root, 'gone.txt'));
     run(root, 'mv', 'old name.c', 'new name.c');
-    writeFileSync(join(root, 'staged new.txt'), 'new\n');
-    run(root, 'add', 'staged new.txt');
+    writeFileSync(join(root, 'yeni ölçü.txt'), 'new\n');
+    run(root, 'add', 'yeni ölçü.txt');
     mkdirSync(join(root, 'fresh'), { recursive: true });
     writeFileSync(join(root, 'fresh', 'ğüş.txt'), 'yeni\n');
     writeFileSync(join(root, 'dir', 'deep.txt'), 'DEEP\n');
     const all = ok(await gitStatus(root)).files.map((f) => f.path).sort();
     const picked = all.filter((p) => !['keep.txt', 'dir/deep.txt'].includes(p));
     const r = await gitDiscard(root, picked);
-    assert.deepEqual(r.removed.sort(), ['fresh/ğüş.txt', 'new name.c', 'staged new.txt'].sort());
+    assert.deepEqual(r.removed.sort(), ['fresh/ğüş.txt', 'new name.c', 'yeni ölçü.txt'].sort());
     assert.ok(r.restored.includes('old name.c'), 'the rename: its old name back');
     const after = ok(await gitStatus(root)).files.map((f) => f.path).sort();
     assert.deepEqual(after, ['dir/deep.txt', 'keep.txt'], 'only the files not given are still changed');
     assert.deepEqual(['mod.txt', 'both.txt', 'gone.txt', 'old name.c'].map((p) => readFileSync(join(root, p), 'utf8')), ['one\n', 'a\n', 'x\n', 'int a;\n']);
     assert.deepEqual([readFileSync(join(root, 'keep.txt'), 'utf8'), readFileSync(join(root, 'dir/deep.txt'), 'utf8')], ['keep CHANGED\n', 'DEEP\n'], 'the others as they were');
-    for (const p of ['new name.c', 'staged new.txt', 'fresh']) assert.throws(() => readFileSync(join(root, p)), `${p} is gone`);
+    for (const p of ['new name.c', 'yeni ölçü.txt', 'fresh']) assert.throws(() => readFileSync(join(root, p)), `${p} is gone`);
     // a file with no change, nothing given, a conflict: refused
     await assert.rejects(gitDiscard(root, ['mod.txt']), /mod\.txt has no change to discard/);
     await assert.rejects(gitDiscard(root, []), /no file given/);
@@ -352,6 +353,11 @@ describe('Git panel: what it does', () => {
     await gitCommit(root, 'fix: x again');
     const again = await gitPush(root, opts);
     assert.deepEqual([again.ok && again.text, again.command], ['pushed fix/x to origin/fix/x', 'git push']);
+    // one that follows a local branch: to the server all the same, not into the folder itself
+    run(root, 'switch', '-q', '-c', 'fix/y', '--track', 'fix/x');
+    const local = await gitPush(root, opts);
+    assert.deepEqual([local.ok, local.command], [true, 'git push -u origin fix/y']);
+    assert.equal(run(bare, 'rev-parse', 'fix/y'), run(root, 'rev-parse', 'HEAD'));
   });
 
   it('an upstream gone from the server: the status says so, Pull says to push, Push puts the branch there again', async () => {
@@ -430,12 +436,9 @@ describe('Git panel through the service', () => {
     writeFileSync(join(root, 'a.txt'), 'A\n');
     const st = (await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true })) as { ok: boolean; status: GitStatus };
     assert.deepEqual([st.ok, ok(st.status).files[0].staged], [true, true]);
-    // on a shared branch the commit is asked first: make a branch, or commit there anyway
+    // (a repository with no remote: there is nowhere to send it, so no branch is asked for – desktop-flow-*.test.ts)
     const branch = ok(await gitStatus(root)).branch!;
-    const asked = (await svc.call('git.commit', { project: root, message: 'fix: upper a' })) as { ok: boolean; confirm?: { branch: string; text: string }; status: GitStatus };
-    assert.deepEqual([asked.ok, asked.confirm], [false, { branch, text: `You are on ${branch}, a branch others share. Commit here anyway, or make a branch of your own for this change first?` }]);
-    assert.equal(ok(asked.status).files[0].staged, true, 'nothing was committed');
-    const c = (await svc.call('git.commit', { project: root, message: 'fix: upper a', anyway: true })) as { sha: string; text: string; status: GitStatus };
+    const c = (await svc.call('git.commit', { project: root, message: 'fix: upper a' })) as { sha: string; text: string; status: GitStatus };
     assert.equal(ok(c.status).commits[0].sha, c.sha);
     assert.equal(c.text, `Committed ${c.sha} on ${branch} – there is no remote to push it to.`);
     // on a branch of its own: committed at once, and told what pushing it takes
@@ -455,7 +458,7 @@ describe('Git panel through the service', () => {
     const { id } = (await svc.call('sessions.start', { project: root, text: 'work' })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
     writeFileSync(join(root, 'a.txt'), 'AA\n');
-    for (const [m, a] of [['git.stage', { paths: ['a.txt'] }], ['git.commit', { message: 'x', anyway: true }], ['git.branch', { name: 'feature/later' }], ['git.checkout', { branch: 'main' }], ['git.pull', {}], ['git.push', {}]] as const) {
+    for (const [m, a] of [['git.stage', { paths: ['a.txt'] }], ['git.commit', { message: 'x' }], ['git.branch', { name: 'feature/later' }], ['git.checkout', { branch: 'main' }], ['git.pull', {}], ['git.push', {}]] as const) {
       await assert.rejects(() => svc.call(m, { project: root, ...a }), /a session works in this folder now/, m);
     }
     // reading is fine
@@ -467,28 +470,32 @@ describe('Git panel through the service', () => {
   it('a server that asks for a sign-in: the panel is told (to ask the user); a wrong password is asked again; the right one is kept for the next pull and push', async () => {
     const { bare, root } = withServer();
     const srv = await gitHttpServer(join(bare, '..'), 'dev', 's3cret');
+    kit.script = () => say('ok');
+    const { id } = (await svc.call('sessions.start', { project: root, text: 'look' })) as { id: string };
+    await until(async () => !(await kit.session(svc, id)).running || undefined, 60_000, 'the first turn');
+    const who = { project: root, session: id };
     try {
       run(root, 'remote', 'set-url', 'origin', `${srv.url}/srv.git`);
       writeFileSync(join(root, 'a.txt'), 'over http\n');
-      await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true });
-      await svc.call('git.commit', { project: root, message: 'fix: over http', anyway: true });
+      await svc.call('git.stage', { ...who, paths: ['a.txt'], on: true });
+      await svc.call('git.commit', { ...who, message: 'fix: over http', stay: true });
       type Net = { ok: boolean; auth?: string; host?: string; error?: string; text?: string; status: GitStatus };
-      const none = (await svc.call('git.push', { project: root })) as Net;
+      const none = (await svc.call('git.push', who)) as Net;
       assert.deepEqual([none.ok, none.auth, none.host], [false, 'https', '127.0.0.1']);
       assert.equal(ok(none.status).ahead, 1, 'the status comes back too');
-      const wrong = (await svc.call('git.push', { project: root, user: 'dev', pass: 'nope' })) as Net;
+      const wrong = (await svc.call('git.push', { ...who, user: 'dev', pass: 'nope' })) as Net;
       assert.deepEqual([wrong.ok, wrong.auth], [false, 'https']);
       assert.doesNotMatch(JSON.stringify(wrong), /nope/, 'the password is never in what comes back');
-      const right = (await svc.call('git.push', { project: root, user: 'dev', pass: 's3cret' })) as Net;
+      const right = (await svc.call('git.push', { ...who, user: 'dev', pass: 's3cret' })) as Net;
       assert.deepEqual([right.ok, right.text], [true, 'pushed main to origin/main']);
       assert.equal(run(bare, 'log', '-1', '--format=%s', 'main').trim(), 'fix: over http');
       // kept in memory: the next push and a pull need nothing typed
       writeFileSync(join(root, 'a.txt'), 'again\n');
-      await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true });
-      await svc.call('git.commit', { project: root, message: 'fix: again', anyway: true });
-      const again = (await svc.call('git.push', { project: root })) as Net;
+      await svc.call('git.stage', { ...who, paths: ['a.txt'], on: true });
+      await svc.call('git.commit', { ...who, message: 'fix: again' });
+      const again = (await svc.call('git.push', who)) as Net;
       assert.deepEqual([again.ok, again.text], [true, 'pushed main to origin/main']);
-      const pull = (await svc.call('git.pull', { project: root })) as Net;
+      const pull = (await svc.call('git.pull', who)) as Net;
       assert.deepEqual([pull.ok, pull.text], [true, 'main is up to date with origin/main']);
       assert.ok(srv.denied() >= 2, 'the server did ask');
       // nothing of the password in the repository's files

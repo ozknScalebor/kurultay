@@ -112,6 +112,10 @@ cd '${served}' && eval "$last"
       await repo.git(['fetch', '-q', 'origin']);
       assert.equal(tried(), n, 'SSH is not asked again');
       assert.equal(run(dir, 'config', '--get', 'remote.origin.url'), 'git@localhost:app.git', 'the address stays');
+      const other = mine('localhost', 'feat: another name');
+      run(other, 'remote', 'rename', 'origin', 'company');
+      await new GitRepo(other, { url, token: 'gl' }).git(['fetch', '-q', 'company']);
+      assert.equal(tried(), n, 'a remote of another name goes the same way');
       // the token does not work any more: SSH is asked again, and says no
       assert.equal((await new GitRepo(dir, { url, token: 'old' }).git(['fetch', '-q', 'origin'], { allowFail: true })).sshRefused, 'git@localhost:app.git');
       assert.ok(tried() > n);

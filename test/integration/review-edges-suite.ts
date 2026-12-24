@@ -199,12 +199,12 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
 
     // a model that cannot choose: every candidate is used
     chooses = undefined;
-    gl.commit('feat/two-languages', { 'bundle/src/x/B.java': java('B', '  int two() { return 2; }\n  int three() { return 3; }\n') }, 'Three');
+    gl.commit('feat/two-languages', { 'bundle/src/x/B.java': java('B', '  int two() { return 2; }\n  int three() { return 3; }\n'), 'bundle/src/x/Ölçü.java': java('Olcu', '  int four() { return 4; }\n') }, 'Three');
     gl.sync(1);
     script = (step) => [finish('Fine.')][step];
     const again = await review(svc, 1);
-    // the second review looked at the one file that changed since: its language only, and the skills of that
-    assert.deepEqual(again.languages.map((l) => [l.lang, l.files]), [['java', 1]]);
+    // the second review looked at the files that changed since: their language only, and the skills of that
+    assert.deepEqual(again.languages.map((l) => [l.lang, l.files]), [['java', 2]]);
     assert.deepEqual(again.skills.map((s) => s.name).sort(), ['review-general', 'review-java', 'review-java-legacy', 'team-java']);
     assert.deepEqual(again.skippedSkills ?? [], []);
     assert.ok(!choices.at(-1)!.includes('- review-cpp'), 'no C++ skill is offered for a change of Java');

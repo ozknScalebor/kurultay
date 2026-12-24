@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { asked, bare, ctl, fake, git, issue, repoUrl, SECOND, session, settled, svc, THIRD, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { asked, bare, ctl, fake, git, gitOf, handOn, issue, repoUrl, SECOND, session, svc, THIRD, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
 import { tmpProject } from '../helpers.js';
-import { conversationOf, finishInfo, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
+import { conversationOf, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
 
 /**
  * A plan is made on one model, the model of the conversation is changed, and "do steps 1 and 3 of the plan" is
@@ -108,11 +108,9 @@ describe('a plan, then another model, then "do steps 1 and 3 of the plan"', () =
     assert.equal((s2.turns[1] as Turn).model, other);
     assert.match(reqs[0].all, /Add src\/b\.js with `export const b = 2;`/, 'the plan reaches the new model');
     assert.equal(existsSync(join(s2.project, 'src/b.js')), false);
-    // Create merge request: only steps 1 and 3
-    const info = await finishInfo('PLN-1');
-    assert.deepEqual(info.files.map((f) => f.path).sort(), ['src/a.js', 'src/c.js']);
-    await svc.call('jira.finish', { key: 'PLN-1', files: ['src/a.js', 'src/c.js'], message: info.message });
-    await settled('PLN-1');
+    // handed on: only steps 1 and 3
+    assert.deepEqual((await (await gitOf('PLN-1')).status()).files.map((f) => f.path).sort(), ['src/a.js', 'src/c.js']);
+    await handOn('PLN-1');
     assert.equal((await view('PLN-1')).row.state, 'mr');
     const branch = fake.mrs.find((m) => m.source_branch.includes('PLN-1'))!.source_branch;
     assert.deepEqual(git(bare, 'diff', '--name-only', `main...${branch}`).split('\n').filter(Boolean).sort(), ['src/a.js', 'src/c.js']);

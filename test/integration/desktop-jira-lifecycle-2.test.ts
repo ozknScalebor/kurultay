@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { asked, bare, ctl, fake, git, idle, issue, repoUrl, restartApp, SECOND, session, settled, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { asked, bare, ctl, fake, git, handOn, idle, issue, repoUrl, restartApp, SECOND, session, settled, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
 
 useJiraKit();
 
@@ -91,8 +91,7 @@ describe('Jira Manual: another model in the middle of the conversation', () => {
     await svc.call('sessions.send', { id: sid, text: 'Now m2' });
     await turnsDone(sid, 2);
     assert.deepEqual(modelsOf(/^Now m2/, mark), [other]);
-    await svc.call('jira.finish', { key: 'ABC-42' });
-    await settled('ABC-42');
+    await handOn('ABC-42');
     assert.deepEqual(onServer('kurultay/ABC-42').files, ['m1.txt', 'm2.txt']);
   });
 });
@@ -152,8 +151,7 @@ describe('Jira Manual: the app closed in the middle', () => {
     await svc.call('sessions.send', { id: sid, text: 'Then r2' });
     const s2 = await turnsDone(sid, 2);
     assert.equal(s2.project, s1.project);
-    await svc.call('jira.finish', { key: 'ABC-44' });
-    await settled('ABC-44');
+    await handOn('ABC-44');
     assert.deepEqual(onServer('kurultay/ABC-44').files, ['r1.txt', 'r2.txt']);
   });
 
@@ -176,8 +174,7 @@ describe('Jira Manual: the app closed in the middle', () => {
     await svc.call('jira.run', { key: 'ABC-45', source: src(), mode: 'manual' });
     const s = await turnsDone(sid, 2);
     assert.match(s.turns[1].text, /Go on with ABC-45 where you stopped/);
-    await svc.call('jira.finish', { key: 'ABC-45' });
-    await settled('ABC-45');
+    await handOn('ABC-45');
     assert.deepEqual(onServer('kurultay/ABC-45').files, ['k1.txt', 'k2.txt']);
   });
 });

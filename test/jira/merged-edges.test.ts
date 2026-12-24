@@ -5,8 +5,8 @@ import { describe, it } from 'node:test';
 import { tmpProject } from '../helpers.js';
 import { DesktopService } from '../../src/desktop/service.js';
 import { issueWorkPaths } from '../../src/integrations/jira-worker.js';
-import { bare, ctl, fake, git, home, issue, list, repoUrl, session, settled, svc, SVC_OPTS, until, useJiraKit, view } from '../jira-modes-kit.js';
-import { conversationOf, finishInfo, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
+import { bare, ctl, fake, git, handOn, home, issue, list, repoUrl, session, settled, svc, SVC_OPTS, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { conversationOf, fromServer, say, turnsDone, write } from './jira-scenario-kit.js';
 
 /**
  * The edges of cleaning up after a merge: a merge request closed without a merge, a server that fails for a while,
@@ -149,9 +149,7 @@ describe('Jira: the merge request merged – the edges', () => {
     const sid = await conversationOf('ABC-106');
     await turnsDone(sid, 1);
     const tree = (await session(sid)).project;
-    const info = await finishInfo('ABC-106');
-    await svc.call('jira.finish', { key: 'ABC-106', files: info.files.map((f) => f.path) });
-    await settled('ABC-106');
+    await handOn('ABC-106');
     assert.equal((await view('ABC-106')).row.state, 'mr');
     assert.equal((await session(sid)).project, tree, 'the conversation stays until the merge');
     merge(iidOf('ABC-106'), git(tree, 'rev-parse', 'HEAD'));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { overHttps, remoteKind, sshRefused, webRefused } from '../../src/util/git-remote.js';
+import { mainRemote, onServer, overHttps, remoteKind, sshRefused, webRefused } from '../../src/util/git-remote.js';
 
 describe('the same repository over HTTPS in place of SSH', () => {
   const web = (ssh: string, cfg: Parameters<typeof overHttps>[1], raw?: string) => overHttps(ssh, cfg, raw)?.url;
@@ -34,4 +34,28 @@ describe('the same repository over HTTPS in place of SSH', () => {
     assert.ok(webRefused("fatal: Authentication failed for 'https://git.corp/a/b.git/'"));
     assert.ok(!webRefused(' ! [rejected]        HEAD -> dev (non-fast-forward)'));
   });
+});
+
+describe('the remote of a repository and the server of Settings › Git', () => {
+  it('origin, whatever others there are; else the first one', () => {
+    assert.deepEqual([['fork', 'origin'], ['company'], ['b', 'a'], []].map(mainRemote), ['origin', 'company', 'b', 'origin']);
+  });
+
+  for (const [url, server, same] of [
+    ['git@git.corp:team/app.git', 'https://git.corp', true],
+    ['ssh://git@git.corp:2222/team/app.git', 'https://git.corp:8443/gitlab', true],
+    ['git@ssh.git.corp:team/app.git', 'https://git.corp', true],
+    ['git@git-ssh.dev.corp:team/app.git', 'https://git.dev.corp', true],
+    ['git@git:team/app.git', 'https://git.dev.corp', true],
+    ['https://git/team/app.git', 'https://git.dev.corp', true],
+    // (a name of the person's SSH settings: any server)
+    ['work:team/app.git', 'https://git.dev.corp', true],
+    ['https://work/team/app.git', 'https://git.dev.corp', false],
+    ['git@github.com:team/app.git', 'https://git.dev.corp', false],
+    ['git@git.corp:team/app.git', 'https://git.shop', false],
+    ['git@10.0.0.5:team/app.git', 'https://10.0.0.6', false],
+    ['git@10.0.0.5:team/app.git', 'https://git.dev.corp', false],
+  ] as const) {
+    it(`${url} is ${same ? '' : 'not '}on ${server}`, () => assert.equal(onServer(url, server), same));
+  }
 });

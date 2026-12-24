@@ -1,6 +1,6 @@
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { execFile } from 'node:child_process';
-import { longPaths, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { longPaths, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
 import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
 
 export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
@@ -38,7 +38,7 @@ export async function git(root: string, args: string[], env: NodeJS.ProcessEnv =
 function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
   return new Promise((resolve, reject) => {
     // a fast-forward checks files out: long paths on Windows as in the Jira work
-    execFile('git', [...longPaths(), ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+    execFile('git', [...longPaths(), ...PLAIN_NAMES, ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
       if (signal?.aborted) return reject(signal.reason ?? err);
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0;
       resolve({ code, stdout: String(stdout), stderr: String(stderr) + (err && (err as { killed?: boolean }).killed ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : '') });
@@ -60,7 +60,10 @@ export async function upstreamOf(root: string): Promise<Upstream | { none: strin
 
 /** Says how a fetch failed: the server wants credentials (and which kind), or an SSH host key is not known. */
 export function failure(stderr: string, url: string): FetchResult & { ok: false } {
-  const text = stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 400) || 'git fetch failed';
+  const all = stderr.trim().split('\n').map((l) => l.trim()).filter(Boolean);
+  // (what git always adds after SSH's own words would push the reason out: "Permission denied (publickey)")
+  const said = all.filter((l) => !/^(fatal: Could not read from remote repository\.|Please make sure you have the correct access rights|and the repository exists\.)$/.test(l));
+  const text = (said.length ? said : all).slice(-3).join(' ').slice(0, 400) || 'git fetch failed';
   if (/Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/i.test(stderr)) return { ok: false, error: text, hostKey: true };
   const kind = remoteKind(url);
   if (kind === 'https' && /Authentication failed|could not read (Username|Password)|terminal prompts disabled|HTTP Basic: Access denied|returned error: 40[13]|Invalid username or password/i.test(stderr)) return { ok: false, error: text, auth: 'https' };

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { tmpProject } from '../helpers.js';
-import { bare, ctl, fake, git, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, gitOf, handOn, home, idle, issue, lines, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { projectSlug } from '../../src/config.js';
 
 /**
@@ -235,6 +235,7 @@ describe('Jira: Manual – a conversation with the person', () => {
     await new Promise((r) => setTimeout(r, 1500));
     assert.ok((await session(sid)).ask, 'still asked');
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14' }), /the agent is working – wait for it to finish/);
+    await assert.rejects(async () => (await gitOf('ABC-14')).call('git.commit', { message: 'feat: too early' }), /works in this folder now|nothing is staged/);
     await svc.call('sessions.reply', { id: sid, answers: ['Allow'] });
     await until(async () => !(await session(sid)).running, 60_000, 'the first turn');
     // the agent has finished its turn: it is the person's turn – not "running"
@@ -266,19 +267,16 @@ describe('Jira: Manual – a conversation with the person', () => {
     const tree = (await session(sid)).project;
     assert.match(readFileSync(join(tree, 'README.md'), 'utf8'), /titleCase\(s\) makes a title/);
     assert.equal(fake.mrs.filter((m) => /ABC-14/.test(m.source_branch)).length, 0, 'nothing goes to the server before Create merge request');
-    // Create merge request asks for the branch: the one Settings › Git gives (kurultay/{key}), not on the server yet – any name git takes
-    {
-      const { changes, branch: b, pushed } = (await svc.call('jira.finishInfo', { key: 'ABC-14' })) as { branch: string; pushed: boolean; changes: number };
-      const info = { branch: b, pushed };
-      assert.deepEqual(info, { branch: 'kurultay/ABC-14', pushed: false });
-      assert.ok(changes > 0, 'there is work to hand on');
-    }
-    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14', branch: 'my branch' }), /git does not take the branch name "my branch"/);
-    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14', branch: 'dev' }), /the server has a branch dev already|a branch dev is there already/);
+    // the first Commit asks for the branch: the ready name is the one Settings › Git gives (kurultay/{key}) – any name git takes
+    const panel = await gitOf('ABC-14');
+    const files = (await panel.status()).files.map((f) => f.path);
+    assert.deepEqual(files.sort(), ['README.md', 'src/title.js']);
+    const q = await panel.commit(files, 'feat: add titleCase');
+    assert.deepEqual([q.ok, q.ask?.name, q.ask?.on], [false, 'kurultay/ABC-14', 'main']);
+    await assert.rejects(() => panel.commit(files, 'feat: add titleCase', { name: 'my branch' }), /git does not take the branch name "my branch"/);
+    await assert.rejects(() => panel.commit(files, 'feat: add titleCase', { name: 'dev' }), /the server has a branch dev already|a branch dev is there already/);
     assert.equal((await view('ABC-14')).manual, true, 'a name refused: still with you');
-    await svc.call('jira.finish', { key: 'ABC-14', branch: 'feature/ABC-14-title-case' });
-    await settled('ABC-14');
-    assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/ABC-14-title-case', 'the branch renamed in its work tree');
+    await handOn('ABC-14', { name: 'feature/ABC-14-title-case', message: 'feat: add titleCase' });
     assert.throws(() => git(bare, 'rev-parse', '--verify', '-q', 'refs/heads/kurultay/ABC-14'), 'the first name never went to the server');
     v = await view('ABC-14');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
@@ -289,7 +287,7 @@ describe('Jira: Manual – a conversation with the person', () => {
     assert.ok(fake.comments.some((c) => c.key === 'ABC-14' && /opened a merge request/.test(c.body)));
     // the conversation stays with the issue
     assert.equal((await view('ABC-14')).session, sid);
-    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-14' }), /is not being worked on with you now/);
+    assert.deepEqual([(await panel.status()).flow.branch, (await panel.status()).flow.mr?.url], ['feature/ABC-14-title-case', v.row.mr]);
   });
 
   it('Local Manual: the person goes on with another job in their folder meanwhile – none of it goes into the issue; the watch and Run all waiting leave it alone; Stop keeps it, and Run goes on in the same conversation', async () => {
@@ -309,17 +307,16 @@ describe('Jira: Manual – a conversation with the person', () => {
     }, 60_000, 'the first turn');
     const tree = (await session(sid)).project;
     assert.notEqual(tree, local, 'a work tree of the repository, not the person\'s folder');
-    // Manual: no branch while it is worked on – the tree stands on dev's commit, the branch comes at Create merge request
+    // Manual: no branch while it is worked on – the tree stands on dev's commit, the branch comes at the first commit
     assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
     assert.equal(git(tree, 'rev-parse', 'HEAD'), git(bare, 'rev-parse', 'dev'));
     assert.equal(git(local, 'for-each-ref', 'refs/heads/kurultay/'), '', 'no branch made in the person\'s repository');
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'dev');
-    // Create merge request asks for the planned name (it is not made yet)
+    // Change says the planned name (it is not made yet)
     {
-      const { changes, branch: b, pushed } = (await svc.call('jira.finishInfo', { key: 'ABC-15' })) as { branch: string; pushed: boolean; changes: number };
-      const info = { branch: b, pushed };
-      assert.deepEqual(info, { branch: 'kurultay/ABC-15', pushed: false });
-      assert.ok(changes > 0, 'there is work to hand on');
+      const st = await (await gitOf('ABC-15')).status();
+      assert.deepEqual([st.files.length, st.flow.asks, st.flow.branch], [1, true, undefined], 'there is work to commit');
+      assert.equal((await (await gitOf('ABC-15')).call('git.where')).ask?.name, 'kurultay/ABC-15');
     }
     // meanwhile the person does another job in their folder: a file, a commit on their branch – none of it goes into this issue
     writeFileSync(join(local, 'other-job.txt'), 'another job\n');
@@ -349,15 +346,13 @@ describe('Jira: Manual – a conversation with the person', () => {
       const x = await session(sid);
       throw new Error(`${(e as Error).message}: running ${x.running}; ${x.turns.map((t) => `${t.text.slice(0, 40)} → ${JSON.stringify(t.result)}`).join(' | ')}`);
     });
-    await svc.call('jira.finish', { key: 'ABC-15' });
-    await settled('ABC-15');
+    await handOn('ABC-15');
     const v = await view('ABC-15');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
-    // the branch was made at Create merge request; the tree let go of it again (the person may check it out)
+    // the branch was made at the first commit; the tree let go of it again (the person may check it out)
     assert.equal(git(tree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
     const branch = git(local, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/kurultay/');
     assert.equal(branch, 'kurultay/ABC-15');
-    assert.ok(lines(v.log).some((l) => /^branch: kurultay\/ABC-15 made/.test(l)), lines(v.log).join("\n"));
     assert.deepEqual(git(tree, 'show', '--name-only', '--format=', 'HEAD').split('\n'), ['src/slug.js'], 'only the issue\'s work');
     assert.match(git(tree, 'show', 'HEAD:src/slug.js'), /replace\(\/ \/g, "-"\)/);
     assert.equal(git(bare, 'rev-parse', `${branch}~1`), git(bare, 'rev-parse', 'dev'), 'from dev as it was – the person\'s commit is not in it');
@@ -441,7 +436,7 @@ describe('Jira: several at once – Manual ones side by side, the queue one afte
     const trees = await Promise.all(sids.map(async (id) => (await session(id)).project));
     assert.equal(new Set(trees).size, 3);
     assert.ok(!trees.includes(local));
-    // Manual: no branch while they are worked on – each tree on the commit it started from; the branches come at Create merge request
+    // Manual: no branch while they are worked on – each tree on the commit it started from; the branches come at the first commit
     for (const t of trees) assert.equal(git(t, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
     const branches = keys.map((k) => `kurultay/${k}`);
     // they know of each other: the second one in the repository says so
@@ -474,8 +469,8 @@ describe('Jira: several at once – Manual ones side by side, the queue one afte
     await until(async () => (await Promise.all(sids.map((id) => session(id)))).every((x) => !x.running), 60_000, 'the first turns');
     await Promise.all(keys.map((k, i) => svc.call('sessions.send', { id: sids[i], text: `Also for ${k}` })));
     await until(async () => (await Promise.all(sids.map((id) => session(id)))).every((x) => !x.running && x.turns.length === 2), 60_000, 'the second turns');
-    // Create merge request on all three at once: the pushes take turns, each merge request has its own work only
-    await Promise.all(keys.map((k) => svc.call('jira.finish', { key: k })));
+    // handed on all three at once: the pushes take turns, each merge request has its own work only
+    await Promise.all(keys.map((k) => handOn(k)));
     await until(async () => (await Promise.all(keys.map((k) => view(k)))).every((v) => v.row.state === 'mr'), 120_000, 'three merge requests');
     for (const [i, k] of keys.entries()) {
       const mr = fake.mrs.find((m) => m.source_branch === branches[i])!;

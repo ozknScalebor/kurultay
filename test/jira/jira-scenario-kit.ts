@@ -38,16 +38,12 @@ export const conversationOf = (key: string) => until(async () => (await view(key
 export const onServer = (branch: string, target: string) => ({
   commits: git(bare, 'log', '--format=%s', `${target}..${branch}`).split('\n').filter(Boolean),
   bodies: git(bare, 'log', '--format=%B%x00', `${target}..${branch}`).split('\0').map((b) => b.trim()).filter(Boolean),
-  files: git(bare, 'diff', '--name-only', `${target}...${branch}`).split('\n').filter(Boolean).sort(),
+  files: git(bare, '-c', 'core.quotepath=off', 'diff', '--name-only', `${target}...${branch}`).split('\n').filter(Boolean).sort(),
 });
 
 /** the Git panel beside the conversation (its Git tab): the work tree's status as the panel reads it */
 export type PanelStatus = { branch?: string; files: Array<{ path: string; staged?: boolean; added?: number; removed?: number }> };
 export const panel = (root: string) => svc.call('git.status', { project: root }) as Promise<PanelStatus>;
-
-/** Create merge request's question: the branch, the changed files, the message, how much there is to hand on */
-export type FinishInfo = { branch: string; on?: string; pushed: boolean; mr: boolean; inPlace: boolean; target?: string; direct: { can: boolean; why?: string }; changes: number; ahead: number; files: Array<{ path: string; status: string }>; message: string };
-export const finishInfo = (key: string) => svc.call('jira.finishInfo', { key }) as Promise<FinishInfo>;
 
 /** a Conventional Commits header */
 export const CONVENTIONAL = /^(feat|fix|refactor|perf|docs|test|build|ci|style|chore): \S/;

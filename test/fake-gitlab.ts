@@ -25,6 +25,8 @@ export interface FakeMr {
   draft?: boolean;
   /** its branch is in the fork (FakeGitLab.fork) */
   fork?: boolean;
+  /** merged: not among the open ones, still answered by its number */
+  merged?: boolean;
 }
 
 export interface FakeNote {
@@ -166,7 +168,8 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       return mr;
     },
     shut(iid) {
-      g.mrs = g.mrs.filter((m) => m.iid !== iid);
+      const mr = g.mrs.find((m) => m.iid === iid);
+      if (mr) mr.merged = true;
     },
     say(iid, author, text, position, replies = []) {
       const list = g.discussions.get(iid) ?? [];
@@ -194,6 +197,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     iid: m.iid,
     project_id: g.projectId,
     source_project_id: m.fork ? g.fork!.id : g.projectId,
+    state: m.merged ? 'merged' : 'opened',
     title: m.title,
     description: m.description ?? null,
     author: user(m.author),
@@ -225,7 +229,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       const failed = g.fail?.(req.method ?? 'GET', p);
       if (failed) return send(failed, { message: `${failed} failed` });
       if (p === '/user') return send(200, { id: 5, ...user(opts.me ?? 'ozkan') });
-      if (p === '/merge_requests') return send(200, g.mrs.map(view), { 'x-next-page': '' });
+      if (p === '/merge_requests') return send(200, g.mrs.filter((x) => !x.merged).map(view), { 'x-next-page': '' });
       if (p === `/projects/${g.projectId}`) return send(200, { path_with_namespace: project, http_url_to_repo: bare, ssh_url_to_repo: bare });
       if (g.fork && p === `/projects/${g.fork.id}`) return send(200, { path_with_namespace: 'ali/app', http_url_to_repo: g.fork.bare, ssh_url_to_repo: g.fork.bare });
       const an = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)/discussions/([^/]+)/notes$`).exec(p);

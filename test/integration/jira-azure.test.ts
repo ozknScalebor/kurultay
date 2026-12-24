@@ -27,20 +27,14 @@ describe('Jira work on Azure DevOps Server', () => {
     const cfgFile = join(home, 'config.json');
     writeFileSync(cfgFile, JSON.stringify({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:1/v1' }], jira: { url: fake.url, token: 'jira-pat' }, azure: { repo: az.repoUrl, url: az.collection, token: az.token, workDir: join(home, 'work'), ...azure } }));
     const tasks: string[] = [];
-    // (a later round says what it did of each comment of the pull request)
     const run = async (root: string, task: string) => {
       tasks.push(task);
       writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; }\nint round = ${tasks.length};\n`);
-      return { ...ok(['calc.c']), ...(tasks.length > 1 ? { answer: 'Comment 1: done' } : {}) };
+      return ok(['calc.c']);
     };
     const worker = new JiraWorker({ handedOver: () => true, config: cfgFile, home, run });
     const state = () => JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues[key];
-    /** Fix with AI: the comments not answered go to a run of the issue */
-    const fix = async () => {
-      let ds = (await worker.mrPending([key]))[0]?.discussions ?? [];
-      return new JiraWorker({ handedOver: () => true, config: cfgFile, home, run, issue: key, mrComments: { take: () => { const t = ds; ds = []; return t; } } }).pass();
-    };
-    return { fake, worker, tasks, state, fix };
+    return { fake, worker, tasks, state, home, cfgFile, run };
   }
   const branchHead = (branch: string) => az.git(['rev-parse', `refs/heads/${branch}`], az.bare);
 
@@ -77,29 +71,23 @@ describe('Jira work on Azure DevOps Server', () => {
     assert.match(fake.comments('AZ-1').join('\n'), /The pipeline \[#3\|[^\]]*buildId=3\] of the merge request passed\./);
   });
 
-  it('a thread on a line of its pull request is counted, not handed over by itself; Fix with AI: fixed on the same branch, answered with the commit and left for the reviewer to resolve – once', async () => {
-    const { worker, tasks, state, fix } = await setup('AZ-2', { followPipeline: false });
+  it('a thread on a line of its pull request is counted, not handed over by itself; Kurultay\'s answer to it is not a comment', async () => {
+    const { worker, tasks, state, home, cfgFile, run } = await setup('AZ-2', { followPipeline: false });
     await worker.pass();
     const pr = az.prs.find((x) => x.branch.startsWith('kurultay/AZ-2'))!;
     assert.deepEqual(state().mrNotes, { repo: az.repoUrl, iid: pr.id, seen: {}, mine: [] });
-    const madeOn = branchHead(pr.branch);
     const t = az.say(pr.id, 'CORP\\ayse', 'Bu fonksiyonun adı sum olmalı.', { path: 'calc.c', line: 1 });
     await worker.pass();
     assert.equal(tasks.length, 1, 'a pass does not hand it over');
-    assert.deepEqual((await worker.mrPending(['AZ-2']))[0]?.discussions.map((d) => d.id), [String(t.id)], 'counted');
-    await fix();
-    assert.equal(tasks.length, 2, 'one round for the thread');
-    // the line numbers as of the commit of the iteration the thread was made on, the code as it was there
-    assert.ok(tasks[1]!.includes(`## Comment 1 on calc.c line 1 (line numbers as of commit ${madeOn.slice(0, 8)})\n\nThe code it is about:\n\`\`\`\n» 1 | int add(int a, int b) { return a + b; }`), tasks[1]);
-    assert.ok(tasks[1]!.includes('Ayse: Bu fonksiyonun adı sum olmalı.'), tasks[1]);
-    const head = branchHead(pr.branch);
-    const reply = az.posts.find((p) => p.pr === pr.id && p.kind === 'comment')!.body as { thread: number; content: string; parentCommentId: number };
-    assert.deepEqual([reply.thread, reply.parentCommentId], [t.id, 1]);
-    assert.equal(reply.content, `Done in ${head.slice(0, 8)}: \`calc.c\`.\n\n— Kurultay`);
-    assert.deepEqual(az.posts.filter((p) => p.pr === pr.id && p.kind === 'update').map((p) => p.body), [], 'not resolved – the reviewer does that');
-    // its own reply is not a comment to answer; nothing new: no run, nothing counted
-    await worker.pass();
-    assert.equal(tasks.length, 2);
-    assert.deepEqual((await worker.mrPending(['AZ-2']))[0]?.discussions, []);
+    const [p] = await worker.mrPending(['AZ-2']);
+    assert.deepEqual(p!.discussions.map((d) => d.id), [String(t.id)], 'counted');
+    const newest = p!.discussions[0]!.notes.at(-1)!.id;
+    const ids: string[] = [];
+    const w = new JiraWorker({ config: cfgFile, home, run, answered: (id) => {
+      ids.push(id);
+      return [newest];
+    } });
+    assert.deepEqual((await w.mrPending(['AZ-2']))[0]!.discussions, []);
+    assert.match(ids[0]!, new RegExp(`!${pr.id}$`));
   });
 });

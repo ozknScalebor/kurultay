@@ -23,7 +23,9 @@ import { replaceFile } from '../util/replace-file.js';
  * or the branch against a target branch. The reviewer reads the project in its folder and cannot
  * change it; its findings stay here, under the lines of the change. A finding with a fix is applied
  * to the file with one click (Apply, or Apply all), and every applied fix can be put back
- * (Discard); one without a fix goes to the agent of a session of the project.
+ * (Discard); one without a fix goes to the agent, which weighs it first. Both go on in one conversation of
+ * the project – the same folder, the same branch – and are committed and pushed there as any work. Once every
+ * finding was applied, fixed or skipped and all of it is on the server, the review is done and goes.
  */
 
 export type LocalScope = { kind: 'uncommitted' } | { kind: 'branch'; target: string };
@@ -43,9 +45,11 @@ export interface LocalFinding {
   code: Array<{ line: number; kind: 'add' | 'context'; text: string }>;
   /** a second look could not tell whether it is a problem: shown apart, not applied with the others */
   unsure?: true;
-  /** open; applied (its fix is in the file); sent (to the agent of a session) */
-  state: 'open' | 'applied' | 'sent';
+  /** open; applied (its fix is in the file); sent (to the agent of a session); skipped (the person leaves it) */
+  state: 'open' | 'applied' | 'sent' | 'skipped';
   session?: string;
+  /** when it went to the agent: changes the agent made since then are its fix */
+  sentAt?: string;
 }
 
 /** A line of the change as the screen shows it: both line numbers, or a hunk's head. */
@@ -103,7 +107,7 @@ export interface LocalReviewState {
   error?: string;
   /** what the applied fixes changed, file by file: the content before the first fix and after the last (and the file's encoding) */
   applied?: Record<string, { before: string; after: string; encoding?: TextEncodingName }>;
-  /** the session the findings without a fix went to */
+  /** the conversation its findings are worked on in (what was applied, what went to the agent) */
   session?: string;
 }
 
@@ -136,8 +140,12 @@ export interface LocalReviewsDeps {
   projects(): string[];
   /** a session works in this folder now (its agent writes there) */
   busy(root: string): boolean;
-  /** a message to the agent: to the session given (when it is still there) or a new one; its id */
+  /** a finding for the agent to weigh: to the session given (when it is still there) or a new one; its id */
   toAgent(root: string, text: string, session?: string): { id: string };
+  /** what was applied (or put back) is written in the conversation of the review: the session given, or a new one; its id */
+  tell(root: string, o: { title: string; text: string; answer: string; note: string }, session?: string): { id: string };
+  /** the agent of a session changed files after that time */
+  fixedSince(session: string, at: string): boolean;
 }
 
 /** the tree of an empty repository */
@@ -199,6 +207,20 @@ export function replaceLine(content: string, line: number, expect: string, fix: 
   return lines.join('\n');
 }
 
+/** a finding in one line of a list */
+const firstLine = (s: string) => {
+  const l = s.trim().split('\n')[0]!.trim();
+  return l.length > 160 ? `${l.slice(0, 159)}…` : l;
+};
+
+const textOf = (file: string): string | undefined => {
+  try {
+    return decodeText(readFileSync(file)).text;
+  } catch {
+    return undefined;
+  }
+};
+
 const fixLines = (fix: string) => fix === '' ? 0 : fix.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
 
 const ROLE = (language: ReviewLanguage, what: string) => `You review a change in a project on the user's computer (${what}); you do not change it. You cannot change files, and you do not build or run the project here: you read.
@@ -230,7 +252,15 @@ export class LocalReviews {
     return join(stateDirFor(root), 'local-review.json');
   }
 
+  /** what is asked of a review for every look at its conversation, without reading its file: its diff may be megabytes */
+  private readonly marks = new Map<string, Pick<LocalReviewState, 'session' | 'status' | 'startedAt' | 'findings'> | undefined>();
+
+  private mark(key: string, st: LocalReviewState | undefined): void {
+    this.marks.set(key, st && { session: st.session, status: st.status, startedAt: st.startedAt, findings: st.findings.map((f) => ({ ...f, code: [], body: '' })) });
+  }
+
   private save(st: LocalReviewState): void {
+    this.mark(st.root, st);
     const f = this.file(st.root);
     mkdirSync(join(f, '..'), { recursive: true });
     const tmp = `${f}.${process.pid}.tmp`;
@@ -520,37 +550,70 @@ export class LocalReviews {
     return st;
   }
 
-  /** Put a finding's fix in its file. */
-  apply(root: string, id: string): LocalReviewState {
-    const st = this.editable(root);
-    if (this.deps.busy(st.root)) throw new Error('a session works in this folder now – apply when it is done');
+  private finding(st: LocalReviewState, id: string): LocalFinding {
     const f = st.findings.find((x) => x.id === id);
     if (!f) throw new Error('no such finding');
+    return f;
+  }
+
+  /** Put a finding's fix in its file. The work goes on in the review's conversation (`session`): what was applied is written there. */
+  apply(root: string, id: string): LocalReviewState & { session: string } {
+    const st = this.editable(root);
+    if (this.deps.busy(st.root)) throw new Error('a session works in this folder now – apply when it is done');
+    const f = this.finding(st, id);
     this.applyOne(st, f);
+    return this.said(st, [f]);
+  }
+
+  /** what was applied, in the review's conversation – so the agent and the person go on from there */
+  private said(st: LocalReviewState, fixes: LocalFinding[]): LocalReviewState & { session: string } {
+    const list = [...fixes].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line).map((f) => `- \`${f.path}:${f.line}\` ${firstLine(f.body)}`).join('\n');
+    const what = fixes.length === 1 ? 'a fix' : `${fixes.length} fixes`;
+    const { id } = this.deps.tell(st.root, {
+      title: `Local review${st.branch ? ` of ${st.branch}` : ''}`,
+      text: `Apply ${what} of the local review`,
+      answer: `Applied, in the files of your folder:\n\n${list}\n\nCommit and Push are in the Git panel. What else should change, write here.`,
+      note: `[Kurultay] The person applied ${what} of a review of ${this.what(st)}: these files are not as you read them before – read them again:\n${list}`,
+    }, st.session);
+    st.session = id;
+    this.save(st);
+    return { ...st, session: id };
+  }
+
+  private what(st: LocalReviewState): string {
+    return st.scope.kind === 'uncommitted' ? 'the changes not committed yet' : `the branch ${st.branch} against ${st.scope.target}`;
+  }
+
+  /** The person leaves a finding as it is – or takes that back. */
+  skip(root: string, id: string, on: boolean): LocalReviewState {
+    const st = this.editable(root);
+    const f = this.finding(st, id);
+    if (f.state === 'applied') throw new Error('this fix is applied already – Discard puts it back');
+    if (on) f.state = 'skipped';
+    else if (f.state === 'skipped') f.state = 'open';
     this.save(st);
     return st;
   }
 
   /** Every open finding with a fix, in its file – not the unsure ones: those are applied one by one. The ones whose line changed since the review are named. */
-  applyAll(root: string): LocalReviewState & { done: number; skipped: Array<{ id: string; why: string }> } {
+  applyAll(root: string): LocalReviewState & { done: number; skipped: Array<{ id: string; why: string }>; session?: string } {
     const st = this.editable(root);
     if (this.deps.busy(st.root)) throw new Error('a session works in this folder now – apply when it is done');
     const todo = st.findings.filter((f) => f.state === 'open' && f.suggestion !== undefined && !f.unsure);
     if (!todo.length) throw new Error('no open finding has a fix to apply');
     // from the bottom of each file up: a fix never moves the line of the next one
     todo.sort((a, b) => a.path.localeCompare(b.path) || b.line - a.line);
-    let done = 0;
+    const done: LocalFinding[] = [];
     const skipped: Array<{ id: string; why: string }> = [];
     for (const f of todo) {
       try {
         this.applyOne(st, f);
-        done++;
+        done.push(f);
       } catch (e) {
         skipped.push({ id: f.id, why: errorMessage(e) });
       }
     }
-    this.save(st);
-    return { ...st, done, skipped };
+    return { ...(done.length ? this.said(st, done) : st), done: done.length, skipped };
   }
 
   private applyOne(st: LocalReviewState, f: LocalFinding): void {
@@ -605,37 +668,82 @@ export class LocalReviews {
     if (!restored.length && !kept.length) throw new Error('no fix of this review is applied');
     // what stays (changed since) is no longer this review's to put back
     st.applied = undefined;
+    // (the agent of its conversation was told that they are there)
+    if (st.session && restored.length) {
+      const files = restored.map((p) => `- \`${p}\``).join('\n');
+      st.session = this.deps.tell(st.root, { title: `Local review${st.branch ? ` of ${st.branch}` : ''}`, text: 'Discard the applied fixes of the local review', answer: `Put back as before the first fix:\n\n${files}`, note: `[Kurultay] The person put back the applied fixes of the review – these files are as they were before them:\n${files}` }, st.session).id;
+    }
     this.save(st);
     return { ...st, restored, kept };
   }
 
-  /** A finding to the agent: the session of this review's findings (or a new one) gets it as a message. */
+  /** A finding to the agent, in the review's conversation: it weighs it first and changes nothing; what then happens, the person says there. */
   toAgent(root: string, id: string): LocalReviewState & { session: string } {
     const st = this.editable(root);
-    const f = st.findings.find((x) => x.id === id);
-    if (!f) throw new Error('no such finding');
-    const what = st.scope.kind === 'uncommitted' ? 'the changes not committed yet' : `the branch ${st.branch} against ${st.scope.target}`;
+    const f = this.finding(st, id);
+    if (f.state === 'applied') throw new Error('this fix is applied already');
     const text = [
-      `Fix this finding of a review of ${what}:`,
+      `A review of ${this.what(st)} found this:`,
       `${f.path}:${f.line} (${f.severity}) – ${f.body.trim()}`,
       f.suggestion ? `The reviewer suggested for that line:\n\`\`\`\n${f.suggestion}\n\`\`\`` : '',
+      'Weigh it first: look at the code and say in a few sentences whether it is right and what you would change – or why nothing should change. Change nothing yet: I say then what to do.',
       // the finding is in the review's language: so is the answer the user reads
       `Write your answer in ${this.language()}.`,
     ]
       .filter(Boolean)
       .join('\n\n');
+    const at = new Date().toISOString();
     const s = this.deps.toAgent(st.root, text, st.session);
     st.session = s.id;
     f.state = 'sent';
     f.session = s.id;
+    f.sentAt = at;
     this.save(st);
     return { ...st, session: s.id };
+  }
+
+  /** what is left to do of a review: the open findings, and those the agent has but nothing was changed for yet */
+  left(st: Pick<LocalReviewState, 'findings' | 'startedAt'>): number {
+    return st.findings.filter((f) => f.state === 'open' || (f.state === 'sent' && !(f.session && this.deps.fixedSince(f.session, f.sentAt ?? st.startedAt)))).length;
+  }
+
+  /** the review whose findings are worked on in this conversation, and what is left of it */
+  of(root: string, session: string): { root: string; total: number; left: number } | undefined {
+    const key = resolve(root);
+    if (!this.marks.has(key)) this.mark(key, this.state(key));
+    const st = this.marks.get(key);
+    return st?.session === session && st.status !== 'running' && st.findings.length ? { root: key, total: st.findings.length, left: this.left(st) } : undefined;
+  }
+
+  /**
+   * A review that is done: every finding was applied, fixed or skipped, the files of its fixes are committed and those
+   * commits are on the server. It goes (its fixes are commits now). Looked at after a Push and when the review is opened.
+   */
+  async settle(root: string): Promise<boolean> {
+    const key = resolve(root);
+    if (this.running.has(key)) return false;
+    const st = this.state(key);
+    if (!st || !st.findings.length || this.left(st)) return false;
+    const head = (await git(key, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'])).stdout.trim();
+    // committed since the review, on top of what it looked at – not another branch the folder is on now
+    if (!head || head === st.head || (st.head && (await git(key, ['merge-base', '--is-ancestor', st.head, head])).code !== 0)) return false;
+    const files = [...new Set(st.findings.filter((f) => f.state !== 'skipped').map((f) => f.path))];
+    if (files.length && (await git(key, ['status', '--porcelain=v1', '--untracked-files=all', '--', ...files.map((f) => `:(literal)${f}`)])).stdout.trim()) return false;
+    for (const [path, { after }] of Object.entries(st.applied ?? {})) {
+      // the fixes went into those commits: the file is as the last fix left it, or a commit changed it (stashed away: neither)
+      const changed = !st.head || (await git(key, ['diff', '--quiet', st.head, head, '--', `:(literal)${path}`])).code !== 0;
+      if (!changed && textOf(resolve(key, path)) !== after) return false;
+    }
+    if (!(await git(key, ['for-each-ref', '--contains', head, '--count=1', '--format=%(refname)', 'refs/remotes'])).stdout.trim()) return false;
+    this.remove(key);
+    return true;
   }
 
   /** Forget the review of a project (its applied fixes stay in the files). */
   remove(root: string): { ok: boolean } {
     const st = this.editable(root);
     rmSync(this.file(st.root), { force: true });
+    this.mark(st.root, undefined);
     this.deps.changed('local-review', st.root);
     return { ok: true };
   }

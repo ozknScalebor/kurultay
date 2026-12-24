@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { bare, ctl, fake, git, issue, lines, localProject, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, gitOf, issue, lines, localProject, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
  * The Jira work's less common paths: a folder that stopped being a repository, In project going on after its merge
  * request (the folder switched to the issue's branch – or not, when a change of the person's would be lost), a change
  * of many files in the comment and the log, a server that opens the merge request but gives no link, a branch name
- * git cannot make at Create merge request.
+ * git cannot make.
  */
 
 useJiraKit();
@@ -85,7 +85,7 @@ describe('Jira work: the less common paths', () => {
     assert.ok(lines(v.log).some((l) => /merge request opened: branch kurultay\/ABC-92[^ ]* \(the server did not return a merge request link\)/.test(l)), lines(v.log).join('\n'));
   });
 
-  it('Create merge request with a branch name git cannot make (it would sit under a branch already there): the work fails with git\'s reason – nothing pushed – and goes on when written to', async () => {
+  it('a branch name git cannot make (it would sit under a branch already there): said at the commit – nothing committed, nothing pushed – and another name goes on to the merge request', async () => {
     fake.issues.push(issue('ABC-93', 'Bad name', 'Write b.txt.'));
     ctl.script = (user, step) => (/ABC-93: Bad name/.test(user) && step === 0 ? write('b.txt', 'b\n') : undefined);
     await svc.call('jira.run', { key: 'ABC-93', source: src(), mode: 'manual' });
@@ -94,15 +94,16 @@ describe('Jira work: the less common paths', () => {
       const s = await session(sid);
       return !s.running && s.turns.length === 1 ? s : undefined;
     }, 60_000, 'the first turn');
-    const tree = (await session(sid)).project;
+    const g = await gitOf('ABC-93');
     // a branch "team/x" is there: "team" cannot be made beside it
-    git(tree, 'branch', 'team/x');
-    await svc.call('jira.finish', { key: 'ABC-93', branch: 'team', files: ['b.txt'] });
-    await settled('ABC-93');
-    const v = await view('ABC-93');
-    assert.equal(v.row.state, 'failed', lines(v.log).join('\n'));
-    assert.match(v.row.detail, /the branch team could not be made:/);
-    assert.equal(git(bare, 'for-each-ref', 'refs/heads/team'), '', 'nothing pushed');
+    git(g.root, 'branch', 'team/x');
+    await assert.rejects(() => g.commit(['b.txt'], 'feat: b', { name: 'team' }), /^Error: a branch team\/x is there: git cannot have team beside it – give another name$/);
+    const st = await g.status();
+    assert.deepEqual([st.flow.asks, st.files.map((f) => [f.path, f.staged])], [true, [['b.txt', true]]], 'nothing committed, asked again');
+    assert.equal((await g.commit(['b.txt'], 'feat: b', { name: 'team/y' })).ok, true);
+    assert.equal((await g.request()).ok, true);
+    assert.equal((await view('ABC-93')).row.state, 'mr');
+    assert.deepEqual([git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/team'), git(bare, 'show', 'team/y:b.txt')], ['team/y', 'b']);
   });
 
   it('Auto whose agent does not finish (it reaches its limit of steps): no commit, no push, no merge request, nothing on the issue – the reason in the app; Run again goes on from the work tree as it was and hands it all on', async () => {

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { bare, ctl, fake, git, issue, lines, localProject, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, handOn, issue, lines, localProject, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
  * Local work on a Jira issue is done in a work tree of the person's repository (git worktree): what
@@ -85,7 +85,7 @@ describe('Jira, Local: the work tree over time', () => {
     await svc.call('jira.run', { key: 'ABC-31', source: { kind: 'local', dir: local }, mode: 'auto' });
     await settled('ABC-31');
     const v = await view('ABC-31');
-    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    assert.equal(v.row.state, 'done', lines(v.log).join('\n'));
     assert.match(v.row.detail, /\(local, not pushed\)/);
     const branch = branchOf((await treeOf('ABC-31'))!, 'ABC-31');
     assert.deepEqual(git(local, 'show', '--name-only', '--format=', branch).split('\n'), ['src/flag.js'], 'the branch is in the person\'s repository');
@@ -145,8 +145,7 @@ describe('Jira, Local: the work tree over time', () => {
     for (const t of trees) assert.ok(!t.startsWith(local), 'a work tree beside, not in, the folder');
     // the person writes in their folder meanwhile
     writeFileSync(join(local, 'DEV.md'), 'dev – my own unfinished words\n');
-    await Promise.all(['ABC-33', 'ABC-34'].map((k) => svc.call('jira.finish', { key: k })));
-    await Promise.all(['ABC-33', 'ABC-34'].map((k) => settled(k)));
+    await Promise.all(['ABC-33', 'ABC-34'].map((k) => handOn(k)));
     for (const [i, k] of ['ABC-33', 'ABC-34'].entries()) {
       const v = await view(k);
       assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));

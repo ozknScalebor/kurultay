@@ -39,6 +39,10 @@ describe('git: is the branch behind its server', () => {
     assert.equal(failure('remote: HTTP Basic: Access denied\nfatal: Authentication failed for', 'https://git.corp/a.git').auth, 'https');
     assert.equal(failure('git@git.corp: Permission denied (publickey).\nfatal: Could not read from remote repository.', 'git@git.corp:a.git').auth, 'ssh');
     assert.equal(failure('Host key verification failed.\nfatal: Could not read from remote repository.', 'git@git.corp:a.git').hostKey, true);
+    // SSH's own words, not the three lines git adds after them; alone, they are all there is
+    const tail = 'fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n';
+    assert.equal(failure(`git@git.corp: Permission denied (publickey).\r\n${tail}`, 'git@git.corp:a.git').error, 'git@git.corp: Permission denied (publickey).');
+    assert.match(failure(tail, 'git@git.corp:a.git').error, /^fatal: Could not read from remote repository\. Please make sure/);
     const net = failure('fatal: unable to access: Could not resolve host: git.corp', 'https://git.corp/a.git');
     assert.deepEqual([net.auth, net.hostKey], [undefined, undefined]);
   });
