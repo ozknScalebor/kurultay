@@ -392,6 +392,12 @@ describe('Git panel: what it does', () => {
     await gitStage(lone, ['a.txt'], true);
     const c4 = await gitCommit(lone, 'fix: lone');
     assert.deepEqual(await afterCommit(lone, c4.sha), { text: `Committed ${c4.sha} on main – there is no remote to push it to.`, ahead: 0, push: '' });
+    // on no branch, with a remote: the remote is not said to be missing
+    run(root, 'checkout', '-q', '--detach');
+    writeFileSync(join(root, 'a.txt'), 'four\n');
+    await gitStage(root, ['a.txt'], true);
+    const c5 = await gitCommit(root, 'fix: four');
+    assert.deepEqual(await afterCommit(root, c5.sha), { text: `Committed ${c5.sha} – not on a branch yet, and not on the server.`, ahead: 0, push: '' });
   });
 
   it('shared branches: main, master, dev, develop, development and the merge requests\' target – a feature branch is not', () => {

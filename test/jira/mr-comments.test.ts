@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { MR_REVIEW_NOTE } from '../../src/integrations/jira-worker.js';
@@ -154,12 +154,19 @@ describe('Jira: a reviewer\'s comments on the merge request – the badge, Fix w
     await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-86', files: [], answers: [{ id: d1, done: false, why: 5 }] }), /the reason of an answer is text/);
     // with no answers, nothing changed and comments of the run: it may still be handed on (nothing is written)
     assert.equal(fake.review.replies.filter((r) => r.iid === iid).length, 0);
-    // nothing changed: Create merge request still hands on the answers – the developer gives a reason for one
+    // something changed that is not committed: a comment said to be done needs its commit; with none done the answers go alone, and it stays where it is
+    const tree = (await session(sid)).project;
+    writeFileSync(join(tree, 'src/bye.js'), "export var bye = 'Bye!'; // tried\n");
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-86', files: [], answers: [{ id: d1, done: true }, { id: d2, done: false }] }), /no file is checked/);
+    assert.equal(fake.review.replies.filter((r) => r.iid === iid).length, 0);
+    // Create merge request still hands on the answers – the developer gives a reason for one
     await svc.call('jira.finish', { key: 'ABC-86', files: [], answers: [{ id: d1, done: false, why: 'a table is overkill for one word' }, { id: d2, done: false }] });
     await settled('ABC-86');
     assert.equal((await view('ABC-86')).row.state, 'mr', 'still its merge request');
     assert.deepEqual(Object.fromEntries(replies(iid)), { [d1]: `Not changed: a table is overkill for one word${SIGN}` });
     assert.equal(onServer(branch, 'main').commits.length, 1, 'no commit');
+    assert.match(readFileSync(join(tree, 'src/bye.js'), 'utf8'), /tried/, 'what was not committed is still there');
+    writeFileSync(join(tree, 'src/bye.js'), "export var bye = 'Bye';\n");
     await counted('ABC-86', 1);
     // the one not answered: the next Fix with AI hands over only it
     const mark = asked.length;

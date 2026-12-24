@@ -3455,7 +3455,7 @@ export class DesktopService extends EventEmitter {
       const known = new Set(info.files.map((f) => f.path));
       const odd = commit.files.filter((f) => !known.has(f));
       if (odd.length) throw new Error(`not among the changed files: ${odd.slice(0, 5).join(', ')}${odd.length > 5 ? ` (+${odd.length - 5})` : ''}`);
-      if (!commit.files.length && !info.ahead && info.changes) throw new Error('no file is checked – check the files to commit (or All)');
+      if (!commit.files.length && !info.ahead && info.changes && !(commit.answers?.length && commit.answers.every((x) => !x.done))) throw new Error('no file is checked – check the files to commit (or All)');
     }
     if (commit.message !== undefined && !commit.message.trim()) throw new Error('the commit message is empty – write one');
     // the server lets the work in? Asked while the window is still open: with SSH refused, and no way over HTTPS, the
@@ -5041,7 +5041,7 @@ function named(v: string, what: string): string {
 }
 
 /** Create merge request with nothing done yet: said before anything is committed or pushed */
-export const NOTHING_TO_HAND_ON = 'nothing has changed in the work tree yet – there is nothing for a merge request. You do not commit yourself: Kurultay commits what changed. Work on it with the agent (or change the files) first.';
+export const NOTHING_TO_HAND_ON = 'nothing has changed in the work tree yet – there is nothing for a merge request. Work on it with the agent (or change the files) first.';
 
 function setUp(cfg: KurultayConfig, key: string): boolean {
   const at = key.lastIndexOf('@');

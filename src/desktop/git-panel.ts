@@ -408,6 +408,8 @@ export function sharedBranch(branch: string | undefined, target?: string): boole
 export async function afterCommit(root: string, sha: string): Promise<{ text: string; ahead: number; push: string }> {
   const branch = (await git(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim();
   const st = parseStatus((await git(root, ['status', '--porcelain=v2', '-z', '--branch'])).stdout);
+  // no branch is checked out (a Jira work tree before it has one): the remote is there all the same
+  if (!branch && (await git(root, ['remote'])).stdout.trim()) return { text: `Committed ${sha} – not on a branch yet, and not on the server.`, ahead: 0, push: '' };
   let push = 'git push';
   try {
     const r = await remoteOf(root);

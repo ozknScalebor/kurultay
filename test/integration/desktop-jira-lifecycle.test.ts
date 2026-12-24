@@ -104,7 +104,7 @@ describe('Jira Manual: stopped in the middle, run again', () => {
     // nothing done yet: Create merge request says so before anything is committed or pushed – the person need not commit
     const head = onServer('kurultay/ABC-31').commits;
     assert.deepEqual(pick(await svc.call('jira.finishInfo', { key: 'ABC-31' })), { branch: 'kurultay/ABC-31', pushed: true, changes: 0 });
-    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31' }), /nothing has changed in the work tree yet – there is nothing for a merge request\. You do not commit yourself: Kurultay commits what changed/);
+    await assert.rejects(() => svc.call('jira.finish', { key: 'ABC-31' }), /nothing has changed in the work tree yet – there is nothing for a merge request\./);
     assert.deepEqual([(await view('ABC-31')).manual, (await view('ABC-31')).row.state], [true, 'yours'], 'still with the person, not failed');
     assert.deepEqual(onServer('kurultay/ABC-31').commits, head, 'nothing pushed');
     await svc.call('sessions.send', { id: sid, text: 'Add a changelog line' });
