@@ -11,6 +11,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRuntime, agentsInstallRoot, missingAgentText, type PermissionAnswer, type PermissionAsk } from './driver.js';
 import { NetworkFence, withoutProxies } from './fence.js';
+import { abortable } from '../util/async.js';
 import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, windowOf, type GatewayKey, type GatewayPurpose, type KurultayTool } from './gateway.js';
@@ -32,6 +33,8 @@ export interface AgentHostOptions {
   stuckMs?: number;
   /** a running step with no end or word of the agent this long is taken for hung (default 30 min) */
   commandMs?: number;
+  /** how long an agent has to end a stopped turn before its process is ended (default STOP_MS; tests set it short) */
+  stopMs?: number;
   /** a working run idle this long lets another run use its model (the gateway's holdIdleMs; tests set it short) */
   holdIdleMs?: number;
   /** how long a model may say nothing, and the person's time to answer (the gateway's; tests set them short) */
@@ -57,7 +60,12 @@ export interface RunOptions {
   mcpServers?: McpStdio[];
   /** the agent's folder, when it is not the project's (the Check of Settings › Agents) */
   home?: string;
+  /** the person's Stop while the agent still starts: the run is not waited for any longer, and its process is ended */
+  signal?: AbortSignal;
 }
+
+/** an agent process from the moment it is asked for: `end` reaches it while it still starts */
+interface Slot { rt?: AgentRuntime; ended?: boolean }
 
 /**
  * The agent's own folder for a project – its settings, sessions, caches, logs: in Kurultay's folder of
@@ -187,13 +195,15 @@ export class AgentHost {
   private readonly pool = new Map<string, Promise<RunHandle>>();
   /** the processes that started, by scope: whether the next run has to start one */
   private readonly started = new Map<string, RunHandle>();
+  /** the starts by scope, and all that are not over yet */
+  private readonly slots = new Map<string, Slot>();
   /** agent processes being ended (`end` is not waited for by the work it ended) */
-  private readonly ending = new Set<Promise<void>>();
+  private readonly ending = new Map<Promise<void>, string>();
   private routerRef?: Router;
   /** the gateway's and the fence's start, once: every run that asks for the gateway meanwhile waits for it */
   private gatewayUp?: Promise<void>;
 
-  constructor(private readonly opts: AgentHostOptions) {}
+  constructor(readonly opts: AgentHostOptions) {}
 
   /**
    * The gateway, started on first use; its router follows the app's current one. Two runs that start at the same
@@ -232,6 +242,17 @@ export class AgentHost {
    * run in the gateway's events (the usage bars), `unattendedRoot` makes it a run nobody watches.
    */
   async run(agent: AgentId, scope: string, o: RunOptions): Promise<RunHandle> {
+    o.signal?.throwIfAborted();
+    try {
+      return await abortable(this.ready(agent, scope, o), o.signal);
+    } catch (e) {
+      // (up already – the stop came in the same moment –: it serves the next message)
+      if (o.signal?.aborted && !this.alive(agent, scope)) void this.end(agent, scope).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  private async ready(agent: AgentId, scope: string, o: RunOptions): Promise<RunHandle> {
     const id = `${agent}|${scope}`;
     const have = this.pool.get(id);
     if (have) {
@@ -246,9 +267,11 @@ export class AgentHost {
       this.pool.delete(id);
     }
     this.started.delete(id);
-    const p = this.start(agent, o);
+    const slot: Slot = {};
+    const p = this.start(agent, o, slot);
     this.pool.set(id, p);
-    p.then((h) => this.pool.get(id) === p && this.started.set(id, h), () => this.pool.delete(id));
+    this.slots.set(id, slot);
+    p.then((h) => this.pool.get(id) === p && this.started.set(id, h), () => this.pool.get(id) === p && this.pool.delete(id));
     return p;
   }
 
@@ -257,8 +280,9 @@ export class AgentHost {
     return this.started.get(`${agent}|${scope}`)?.rt.alive === true;
   }
 
-  private async start(agent: AgentId, o: RunOptions): Promise<RunHandle> {
+  private async start(agent: AgentId, o: RunOptions, slot: Slot): Promise<RunHandle> {
     const g = await this.gw();
+    if (slot.ended) throw new Error(`${this.spec(agent).title} was stopped before it started`);
     const spec = this.spec(agent);
     const key = g.issueKey({ purpose: o.purpose, label: o.label, ...(o.tools?.length ? { tools: o.tools } : {}), ...(o.onStuck ? { onStuck: o.onStuck } : {}), ...(o.onAnswer ? { onAnswer: o.onAnswer } : {}) });
     // somebody watches: a sub-agent's questions reach them too, with Kurultay's tool where the agent has none for it
@@ -277,11 +301,13 @@ export class AgentHost {
       window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
       ...(this.opts.commandMs !== undefined ? { commandMs: this.opts.commandMs } : {}),
+      ...(this.opts.stopMs !== undefined ? { stopMs: this.opts.stopMs } : {}),
       settings: this.opts.settings?.(agent),
       // agents that take MCP servers only from their settings file find Kurultay's there
       ...(mcp.length ? { mcpServers: mcp } : {}),
       ...(process.versions.electron ? { node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
     });
+    slot.rt = rt;
     if (asks) g.setTools(key, [...(o.tools ?? []), rt.askPersonTool()]);
     rt.on('exit', () => g.revokeKey(key));
     try {
@@ -372,28 +398,42 @@ export class AgentHost {
   /**
    * Stop the agent process of a scope (a Jira issue done, a review done, a project closed). It is out of the pool at
    * once – a new run of the scope starts its own –, so its end need not be waited for (an agent that does not end by
-   * itself is given up to 1.5 s): `close` waits for the ends still going on.
+   * itself is given up to 1.5 s): `close` waits for the ends still going on. One that still starts is ended too, not
+   * waited for until it is up (an agent that hangs in its start took a minute). An end of the scope that goes on already
+   * (its start was stopped) is waited for, too.
    */
   end(agent: AgentId, scope: string): Promise<void> {
     const id = `${agent}|${scope}`;
     const p = this.pool.get(id);
     this.pool.delete(id);
     this.started.delete(id);
+    const slot = this.drop(id);
+    const before = [...this.ending].filter(([, of]) => of === id).map(([x]) => x.catch(() => undefined));
     const done = (async () => {
-      const h = await p?.catch(() => undefined);
-      await h?.rt.close();
+      await slot?.rt?.close();
+      await p?.catch(() => undefined);
+      await Promise.all(before);
     })();
-    this.ending.add(done);
+    this.ending.set(done, id);
     void done.catch(() => undefined).finally(() => this.ending.delete(done));
     return done;
   }
 
+  private drop(id: string): Slot | undefined {
+    const slot = this.slots.get(id);
+    this.slots.delete(id);
+    if (slot) slot.ended = true;
+    return slot;
+  }
+
   async close(): Promise<void> {
+    const ids = [...this.slots.keys()];
     const all = [...this.pool.values()];
     this.pool.clear();
     this.started.clear();
-    await Promise.all(all.map(async (p) => (await p.catch(() => undefined))?.rt.close()));
-    await Promise.all([...this.ending].map((p) => p.catch(() => undefined)));
+    await Promise.all(ids.map(async (id) => this.drop(id)?.rt?.close()));
+    await Promise.all(all.map((p) => p.catch(() => undefined)));
+    await Promise.all([...this.ending.keys()].map((p) => p.catch(() => undefined)));
     // one still starting is closed once it listens (closed before, it would listen after the app closed)
     await this.gatewayUp?.catch(() => undefined);
     await this.gateway?.close();

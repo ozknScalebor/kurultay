@@ -1,7 +1,7 @@
-import { gitAgain } from '../util/git-again.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
-import { execFile } from 'node:child_process';
-import { longPaths, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { anew, pastLocks } from '../util/git-lock.js';
+import { gitProcess, rewrites } from '../util/git-process.js';
+import { longPaths, ownGitDirs, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
 import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
 
 export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
@@ -27,25 +27,27 @@ export interface Upstream {
 
 export type FetchResult = { ok: true } | { ok: false; error: string; auth?: 'https' | 'ssh'; hostKey?: boolean };
 
-type Run = { code: number; stdout: string; stderr: string };
+type Run = { code: number; stdout: string; stderr: string; /** by its time limit, not by itself */ ended?: boolean };
 
 export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
-  const r = await gitAgain(() => gitOnce(root, args, env, timeoutMs, signal));
+  if (rewrites(args)) timeoutMs = Math.max(timeoutMs, REWRITE_MS);
+  const ask = (a: string[]) => pastLocks((again) => gitOnce(root, again ? anew(a) : a, env, timeoutMs, signal), () => ownGitDirs(root), { signal });
+  const r = await ask(args);
   // the server's certificate refused by git's own list: once more with the Windows store (see schannelRetry)
   const again = r.code ? schannelRetry(args, r.stderr) : undefined;
-  return again ? gitOnce(root, again, env, timeoutMs, signal) : r;
+  return again ? ask(again) : r;
 }
 
-function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
-  return new Promise((resolve, reject) => {
-    // a fast-forward checks files out: long paths on Windows as in the Jira work
-    execFile('git', [...longPaths(), ...PLAIN_NAMES, ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeout: timeoutMs, windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
-      if (signal?.aborted) return reject(signal.reason ?? err);
-      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: String(stderr) + (err && (err as { killed?: boolean }).killed ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : '') });
-    });
-  });
+async function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
+  signal?.throwIfAborted();
+  // a fast-forward checks files out: long paths on Windows as in the Jira work
+  const r = await gitProcess([...longPaths(), ...PLAIN_NAMES, ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeoutMs, maxBuffer: 16 * 1024 * 1024, signal });
+  signal?.throwIfAborted();
+  return { code: r.code, stdout: String(r.stdout), stderr: String(r.stderr) + (r.timedOut ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : ''), ...(r.ended ? { ended: true } : {}) };
 }
+
+/** the least time a command has that changes the files of the person's folder: ended in the middle, it left those of two branches */
+const REWRITE_MS = 10 * 60_000;
 
 /** The branch's upstream, or why there is none (not a git repository, a detached HEAD, no upstream). */
 export async function upstreamOf(root: string): Promise<Upstream | { none: string }> {

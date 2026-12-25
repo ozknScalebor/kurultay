@@ -5,8 +5,12 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { endTree } from '../util/process-tree.js';
 
 export const ACP_PROTOCOL_VERSION = 1;
+
+/** how long the end of what an agent started is waited for (the app's own end is waited for 15 s) */
+const TREE_MS = 8000;
 
 export interface AcpContent { type: string; text?: string; [k: string]: unknown }
 
@@ -76,6 +80,7 @@ interface Pending { method: string; resolve: (v: unknown) => void; reject: (e: E
  */
 export class AcpClient extends EventEmitter<AcpClientEvents> {
   private proc?: ChildProcessWithoutNullStreams;
+  private startedAt = 0;
   private buf = '';
   private nextId = 1;
   private pending = new Map<number, Pending>();
@@ -98,6 +103,7 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
 
   start(): void {
     if (this.proc) throw new Error('ACP client already started');
+    this.startedAt = Date.now();
     const p = spawn(this.launch.command, this.launch.args, { cwd: this.launch.cwd, env: this.launch.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.proc = p;
     p.stdout.setEncoding('utf8');
@@ -233,16 +239,43 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
     return this.request('session/set_config_option', { sessionId, configId, value }, 30_000);
   }
 
-  /** stop the agent process (and, on Windows, its child processes) */
+  /** it is being ended with what it started: when all of that is gone (reading the list of the processes takes a while on Windows) */
+  private tree?: Promise<void>;
+  private endAll(pid: number): Promise<void> {
+    return (this.tree ??= Promise.race([endTree(pid, this.startedAt).catch(() => undefined), new Promise<void>((r) => void setTimeout(r, TREE_MS).unref())]));
+  }
+
+  /** stop the agent process, and – when it does not end by itself – what it started */
   async close(graceMs = 1500): Promise<void> {
     const p = this.proc;
-    if (!p || this.exited) return;
+    if (!p || this.exited) return this.tree;
     try { p.stdin.end(); } catch { /* already closed */ }
     const gone = new Promise<void>((r) => p.once('exit', () => r()));
-    const t = setTimeout(() => killTree(p.pid), graceMs);
-    await Promise.race([gone, new Promise<void>((r) => setTimeout(r, graceMs + 3000))]);
+    // it does not end by itself (it hangs): ended, and what it started with it – a build would run on without it
+    const t = setTimeout(() => { if (p.pid) void this.endAll(p.pid); }, graceMs);
+    let last: NodeJS.Timeout | undefined;
+    await Promise.race([gone, new Promise<void>((r) => (last = setTimeout(r, graceMs + 3000)))]);
     clearTimeout(t);
+    clearTimeout(last);
+    // (the app that closes now could not end them any more)
+    await this.tree;
     if (!this.exited) killTree(p.pid, true);
+  }
+
+  /**
+   * End an agent that does not listen (Stop got no answer): at once, with everything it started – its command writes in
+   * the folder until it is gone. Afterwards it counts as ended in any case – also when this computer does not say so
+   * within `waitMs`.
+   */
+  async kill(waitMs = 3000): Promise<void> {
+    const p = this.proc;
+    if (!p || this.exited) return;
+    const gone = new Promise<void>((r) => p.once('exit', () => r()));
+    if (p.pid) await this.endAll(p.pid);
+    let t: NodeJS.Timeout | undefined;
+    await Promise.race([gone, new Promise<void>((r) => (t = setTimeout(r, waitMs)))]);
+    clearTimeout(t);
+    this.onExit(null, 'SIGKILL');
   }
 }
 

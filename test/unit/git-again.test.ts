@@ -119,6 +119,16 @@ describe('every git command of the app is', () => {
     });
   });
 
+  it('the one that reads the contents of many files', async () => {
+    const root = repo({ 'a.txt': 'one\n', 'b.txt': 'two\n' });
+    const { r, refused } = await eachRefusedOnce(async () => {
+      const all: Array<string | undefined> = [];
+      for await (const b of new GitRepo(root).contents('HEAD', ['a.txt', 'gone.txt', 'b.txt'])) all.push(b?.toString());
+      return all;
+    });
+    assert.deepEqual([r, refused.map((c) => c.split(' ').slice(-2).join(' '))], [['one\n', undefined, 'two\n'], ['cat-file --batch']]);
+  });
+
   it('the one that brings submodules', () => withSettings("'protocol.file.allow'='always'", async () => {
     const app = repo({ 'main.c': 'int main;\n' });
     run(app, 'submodule', 'add', '-q', pathToFileURL(repo({ 'util.c': 'int util;\n' })).href, 'ext/lib');

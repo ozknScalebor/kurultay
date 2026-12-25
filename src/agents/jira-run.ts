@@ -5,10 +5,10 @@
  * the agent's own question tool taken away) on the model kept for the issue; the worker after it
  * commits what is left, pushes and opens the merge request.
  */
-import { gitAgain } from '../util/git-again.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { AnswerText } from './answer.js';
-import { execFile } from 'node:child_process';
+import { gitProcess } from '../util/git-process.js';
+import { abortable } from '../util/async.js';
 import type { AgentEvent } from './driver.js';
 import { MIN_AGENT_WINDOW } from './gateway.js';
 import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
@@ -42,11 +42,13 @@ const NOTE_WAIT_MS = 60_000;
 /** the turn was stopped for a note: the agent's request that waited is let go after this at the latest (an agent that waits for it to end its turn) */
 const NOTE_LET_GO_MS = 2_000;
 
-/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, R, ?), Kurultay's own folder left out */
-export async function changedWithStatus(root: string): Promise<Array<{ path: string; status: string }>> {
-  const r = await gitAgain(() => new Promise<{ code: number; stdout: string; stderr: string }>((done) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, stdout, stderr) => done({ code: e ? 1 : 0, stdout, stderr }))));
-  if (r.code) return [];
-  const parts = r.stdout.split('\0').filter(Boolean);
+/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, R, ?), Kurultay's own folder left out. `signal`: ends the look, by its reason */
+export async function changedWithStatus(root: string, signal?: AbortSignal): Promise<Array<{ path: string; status: string }>> {
+  signal?.throwIfAborted();
+  const r = await gitProcess(['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, signal });
+  signal?.throwIfAborted();
+  if (r.err) return [];
+  const parts = String(r.stdout).split('\0').filter(Boolean);
   const files: Array<{ path: string; status: string }> = [];
   for (let i = 0; i < parts.length; i++) {
     const xy = parts[i].slice(0, 2);
@@ -57,7 +59,7 @@ export async function changedWithStatus(root: string): Promise<Array<{ path: str
 }
 
 /** the names of the files changed in a work tree */
-export const changedIn = async (root: string): Promise<string[]> => (await changedWithStatus(root)).map((f) => f.path);
+export const changedIn = async (root: string, signal?: AbortSignal): Promise<string[]> => (await changedWithStatus(root, signal)).map((f) => f.path);
 
 /**
  * Auto's pick: of `ranked` (best first), the one the fewest works use now (`used`: key → the works on it), the better
@@ -100,6 +102,10 @@ export interface JiraAgentRunOptions {
   mcpServers?: McpStdio[];
   /** the agent started: its name and version */
   onStart?(title: string, version: string): void;
+  /** the agent got the issue: until then nothing in the folder is its work */
+  onSent?(): void;
+  /** it did not end when it was stopped, and Kurultay ended its process: the line of the log */
+  onForced?(line: string): void;
   onEvent?(e: AgentEvent, title: string): void;
   /** a note waits for the agent's next step this long at most (NOTE_WAIT_MS) */
   noteWaitMs?: number;
@@ -127,15 +133,13 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
   let h: RunHandle | undefined;
   let sid: string | undefined;
   let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
-  const cancel = () => { if (h && sid) h.rt.cancel(sid); };
-  o.signal.addEventListener('abort', cancel, { once: true });
   try {
-    h = await o.host.run(o.agent, o.label, { cwd: o.root, purpose: 'jira', label: o.label, unattendedRoot: o.root, mcpServers: o.mcpServers });
+    h = await o.host.run(o.agent, o.label, { cwd: o.root, purpose: 'jira', label: o.label, signal: o.signal, unattendedRoot: o.root, mcpServers: o.mcpServers });
     o.host.pin(h, o.model.key);
     o.host.active(h, true);
     const title = h.rt.spec.title;
     o.onStart?.(title, h.rt.init?.agentInfo?.version ?? h.rt.spec.version);
-    sid = (await h.rt.newSession(o.root, h.mcp)).sessionId;
+    sid = (await abortable(h.rt.newSession(o.root, h.mcp), o.signal)).sessionId;
     h.rt.opts.readRoots = o.guidance.readRoots;
     const said = new AnswerText();
     const mine = sid;
@@ -180,7 +184,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       forNote = 0;
       cut = false;
       try {
-        return await h!.rt.prompt(sid!, text);
+        return await h!.rt.prompt(sid!, text, o.signal, o.onSent);
       } finally {
         turning = false;
         o.host.releaseHeld(h!);
@@ -221,7 +225,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       clearInterval(look);
     }
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
-    const changed = await changedIn(o.root);
+    const changed = await changedIn(o.root, o.signal);
     return {
       status: stop === 'end_turn' ? 'completed' : 'failed',
       ...(stop === 'end_turn' ? {} : { error: unfinished(stop, title) }),
@@ -232,7 +236,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       ...(said.text.trim() ? { answer: said.text.trim().slice(-8000) } : {}),
     };
   } finally {
-    o.signal.removeEventListener('abort', cancel);
+    if (h?.rt.forced) o.onForced?.(h.rt.forced);
     if (h && onEvent) h.rt.off('event', onEvent);
     if (h) o.host.active(h, false);
     // the agent's process of this issue ends with the run: the next run of the issue starts it again. Not waited for:

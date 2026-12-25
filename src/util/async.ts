@@ -118,6 +118,73 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Wait for `p`, but no longer than until `signal` aborts: the caller goes on at once (with the signal's reason), what
+ * was asked for comes to its own end unheard. For work that cannot be broken off halfway, or takes no signal.
+ */
+export function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('aborted'));
+    p.then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort);
+        // ended in the same moment: the stop counts
+        if (signal.aborted) onAbort();
+        else resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e as Error);
+      },
+    );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** how long a screen waits for a server or for git when there is something to show already */
+export const SCREEN_MS = 1000;
+
+/**
+ * What a screen shows: `p` – or, when that takes longer than `ms`, what is `known` already; `later` is called when `p`
+ * has come and is something else. (A server that did not answer held the whole screen, for as long as its request may
+ * take – and with it the Stop of the work that waited for the same server.)
+ */
+export async function orKnown<T>(p: Promise<T>, known: T, ms: number, later: () => void): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  let late = false;
+  const r = await Promise.race([p, new Promise<T>((done) => (timer = setTimeout(() => {
+    late = true;
+    done(known);
+  }, ms)))]).finally(() => clearTimeout(timer));
+  if (late) p.then((v) => void (JSON.stringify(v) !== JSON.stringify(known) && later()), () => undefined);
+  return r;
+}
+
+/** A signal that aborts `ms` after `signal` does: what must not be left half done may still come to its end by then. */
+export function abortLater(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const ctrl = new AbortController();
+  const start = () => void setTimeout(() => ctrl.abort(signal!.reason ?? new Error('aborted')), ms).unref?.();
+  if (signal?.aborted) start();
+  else signal?.addEventListener('abort', start, { once: true });
+  return ctrl.signal;
+}
+
+/** `doFetch` whose requests also end when `signal` aborts – beside the limits they have themselves. */
+export function fetchUntil(doFetch: typeof fetch, signal: AbortSignal | undefined): typeof fetch {
+  if (!signal) return doFetch;
+  return (input, init) => {
+    const ctrl = new AbortController();
+    // (with a limit of its own the request's link to the long-lived signal is let go again)
+    for (const s of [abortAfter(signal, 10 * 60_000), init?.signal]) {
+      if (s?.aborted) ctrl.abort(s.reason);
+      else s?.addEventListener('abort', () => ctrl.abort(s.reason), { once: true });
+    }
+    return doFetch(input, { ...init, signal: ctrl.signal });
+  };
+}
+
 /** Run `fn` over items with bounded parallelism, preserving order of results. */
 export async function mapLimit<T, R>(
   items: readonly T[],
@@ -269,13 +336,35 @@ export function httpText(message: string): string {
 export class KeyedQueue {
   private readonly tails = new Map<string, Promise<unknown>>();
 
-  run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  /**
+   * `signal`: the caller waits no longer once it aborts – not for its turn (`fn` is not started then), and not for an
+   * `fn` that runs: that one comes to its own end, and the next in the queue waits for it as before.
+   */
+  run<T>(key: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const before = this.tails.get(key) ?? Promise.resolve();
-    const result = before.then(fn, fn);
+    const go = () => {
+      signal?.throwIfAborted();
+      return fn();
+    };
+    const result = before.then(go, go);
     const tail = result.catch(() => undefined);
     this.tails.set(key, tail);
     void tail.then(() => this.tails.get(key) === tail && this.tails.delete(key));
-    return result;
+    return abortable(result, signal);
+  }
+
+  /**
+   * The same for an `fn` that hears `signal` itself: stopped while it waits for its turn, it is not started and not waited
+   * for; one that runs already is waited for – it ends by itself, and leaves nothing half done.
+   */
+  async turn<T>(key: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    let mine: Promise<T> | undefined;
+    try {
+      return await this.run(key, () => (mine = fn()), signal);
+    } catch (e) {
+      if (mine) return mine;
+      throw e;
+    }
   }
 
   /** keys with work running or waiting */

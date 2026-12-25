@@ -505,10 +505,10 @@ describe('desktop service: no new work while the models are tested', () => {
     assert.ok(Date.now() - t0 < 20_000, 'closing does not wait for the model');
     const q = JSON.parse(readFileSync(join(home, 'jira-queue.json'), 'utf8')) as Queue;
     assert.deepEqual([q.paused, q.items.map((i) => i.key), q.history.length], [false, ['ABC-5'], 0], 'the queue goes on with this issue when the app opens again');
-    // the question says that it was stopped
+    // the question says why it has no answer
     const again = service();
     const thread = (await again.call('ask.get', { id: askId })) as { running?: boolean; turns: Array<{ a?: string; error?: string }> };
-    assert.deepEqual([thread.running, thread.turns[0].a, thread.turns[0].error], [false, undefined, 'stopped']);
+    assert.deepEqual([thread.running, thread.turns[0].a, thread.turns[0].error], [false, undefined, 'Kurultay was closed']);
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
     jiraHeld = undefined;
     workMs = 0;

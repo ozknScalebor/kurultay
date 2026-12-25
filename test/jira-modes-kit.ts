@@ -235,14 +235,14 @@ export let svc: DesktopService;
 export let bare: string;
 export const repoUrl = () => pathToFileURL(bare).href;
 
-export type Row = { key: string; state: string; detail: string; mr?: string; mode?: string; project: string; conv?: boolean };
+export type Row = { key: string; state: string; detail: string; mr?: string; mode?: string; project: string; conv?: boolean; stopping?: boolean };
 export type IssueView = { row: Row; log?: WorkLogSnapshot; mode?: string; session?: string; manual: boolean; source?: { kind: string; repo?: string; dir?: string; target?: string }; details: Array<{ k: string; v: string }>; local?: unknown };
-export const list = async (refresh = false) => (await svc.call('jira.list', { refresh })) as { busy: boolean; issues: Row[] };
+export const list = async (refresh = false) => (await svc.call('jira.list', { refresh })) as { busy: boolean; running?: string; stopping?: boolean; issues: Row[] };
 export const view = (key: string) => svc.call('jira.issue', { key }) as Promise<IssueView>;
 export const idle = () => until(async () => !(await list()).busy, 180_000, 'the Jira work');
 /** an issue worked on with the person runs beside the rest: its own end */
 export const settled = (key: string) => until(async () => ((await view(key)).row.state !== 'running' ? true : undefined), 180_000, `the end of ${key}`);
-export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; pending?: string[]; unsent?: string }>;
+export const session = (id: string) => svc.call('sessions.get', { id }) as Promise<SessionData & { running: boolean; pending?: string[]; unsent?: string; /** what Kurultay does with the issue's work while no turn runs */ doing?: string; stopping?: boolean }>;
 export const lines = (log?: WorkLogSnapshot) => (log?.stages ?? []).flatMap((s) => s.lines.map((l) => `${l.what} ${l.logs.join(' ')}`));
 
 /** what the Git panel shows of a work, and what a button of it answers */
@@ -294,7 +294,7 @@ export async function handOn(key: string, o: { files?: string[]; message?: strin
   return out;
 }
 
-export const SVC_OPTS = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300, noteWaitMs: 1000, issueReadMs: 1500 };
+export const SVC_OPTS: NonNullable<ConstructorParameters<typeof DesktopService>[0]> = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300, noteWaitMs: 1000, issueReadMs: 1500 };
 
 /** the app closed and opened again (its settings, state and conversations stay on disk) */
 export async function restartApp(): Promise<void> {
@@ -314,9 +314,10 @@ export async function useModels(models: string[], edit?: (cfg: Record<string, un
   await svc.call('test.models', { kind: 'quick' });
 }
 
-/** the app with its fakes for the tests of one file: made before them, closed after */
-export function useJiraKit(): void {
+/** the app with its fakes for the tests of one file: made before them, closed after (`opts`: more options of the app) */
+export function useJiraKit(opts: ConstructorParameters<typeof DesktopService>[0] = {}): void {
   before(async () => {
+    Object.assign(SVC_OPTS, opts);
     bare = remote();
     mock = await startMockServer([...DEFAULT_MOCK_MODELS, { id: SECOND, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }, { id: THIRD, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }].map((m) => ({ ...m, handler: (r: MockRequest) => {
       if (r.messages[0]?.content !== 'You are the test agent.') return undefined;

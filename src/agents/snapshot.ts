@@ -8,17 +8,22 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { CheckpointRecorder } from './checkpoint.js';
 import { unifiedDiff } from '../util/diff.js';
 import { keepEncoding } from './encoding-guard.js';
+import { KeyedQueue } from '../util/async.js';
 import { decodeText } from '../util/encoding.js';
+import { gitContents } from '../util/git-contents.js';
+import { LEFT, pastLocks } from '../util/git-lock.js';
 
 const run = promisify(execFile);
 
 /** files larger than this are recorded as changed but their content is not kept for Discard */
 const MAX_FILE = 4 * 1024 * 1024;
+/** and once a turn's changed files have this much content together, the rest of them (one text cannot hold more than 512 MB) */
+const MAX_ALL = 150 * 1024 * 1024;
 /** this many new files at once (a first record, an install) go into one pack instead of a file each */
 const BULK = 200;
 /** the longest the reading of a record keeps the event loop to itself (ms) */
@@ -28,7 +33,8 @@ export const SLICE_MS = 12;
 const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'gc.auto=0', '-c', 'core.untrackedCache=true', ...(process.platform === 'win32' ? ['-c', 'core.fscache=true'] : [])];
 
 export interface SnapshotDiff {
-  files: Array<{ path: string; status: 'added' | 'modified' | 'deleted' }>;
+  /** `unkept`: what was in it is not in the checkpoint (binary, too large, or too much in one turn) – Discard cannot put it back */
+  files: Array<{ path: string; status: 'added' | 'modified' | 'deleted'; unkept?: true }>;
   /** unified diff of the text files */
   diff: string;
   /** Windows-1254 files an agent wrote back as UTF-8: put back in their encoding (and how many characters could not be known again) */
@@ -39,38 +45,89 @@ export class FolderSnapshot {
   constructor(private readonly root: string, private readonly gitDir: string) {}
 
   private async git(args: string[], opts: { maxBuffer?: number } = {}): Promise<string> {
-    const r = await run('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, ...args], { cwd: this.root, maxBuffer: opts.maxBuffer ?? 256 * 1024 * 1024, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+    const once = () => run('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, ...args], { cwd: this.root, maxBuffer: opts.maxBuffer ?? 256 * 1024 * 1024, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+    // (no commit is made in the store: its index lock is never in use for minutes)
+    const r = await pastLocks(() => once().then((x) => ({ ...x, code: 0, failed: undefined }), (failed: { stderr?: string }) => ({ code: 1, stdout: '', stderr: failed.stderr ?? '', failed })), () => [this.gitDir], { left: LEFT });
+    if (r.failed) throw r.failed;
     return r.stdout;
   }
 
-  /** record the folder as it is now; returns the record's id (a git tree) */
-  // one record at a time: git add of two at once would fight over the store's index (the end of a
-  // turn and a look at its changes while it works)
-  private queue: Promise<unknown> = Promise.resolve();
+  // one record at a time in a store, whoever asks: git add of two at once would fight over its index (the end of a
+  // turn, a look at its changes while it works, the next turn after a stopped one)
+  private static readonly stores = new KeyedQueue();
 
-  async take(): Promise<string> {
-    const r = this.queue.then(() => this.record(), () => this.record());
-    this.queue = r.catch(() => undefined);
-    return r;
+  /**
+   * Record the folder as it is now; returns the record's id (a git tree). `signal`: the caller waits no longer once it
+   * aborts; git is not killed (it would leave its lock in the store) – the record comes to its end, the next one waits for it.
+   */
+  async take(signal?: AbortSignal): Promise<string> {
+    return FolderSnapshot.stores.run(this.gitDir, () => this.record(true), signal);
+  }
+
+  /** the folder as it is now, to be compared with a record: with the files that one knows, also those ignored since */
+  private now(): Promise<string> {
+    return FolderSnapshot.stores.run(this.gitDir, () => this.record(false));
   }
 
   /** the changes since a record, as a diff – a look while the work goes on (nothing is kept, no file is touched) */
   async preview(before: string): Promise<string> {
-    const after = await this.take();
+    const after = await this.now();
     return after === before ? '' : this.git(['diff', '--no-renames', before, after]);
   }
 
-  private async record(): Promise<string> {
+  private async record(anew: boolean): Promise<string> {
     if (!existsSync(join(this.gitDir, 'HEAD'))) {
       mkdirSync(this.gitDir, { recursive: true });
       await this.git(['init', '-q']);
     }
     // the store's own exclude file: never the agent's or Kurultay's state, wherever it lives
     mkdirSync(join(this.gitDir, 'info'), { recursive: true });
-    writeFileSync(join(this.gitDir, 'info', 'exclude'), '.git\n.kurultay/\n');
+    writeFileSync(join(this.gitDir, 'info', 'exclude'), `${(await this.projectIgnores()).join('\n')}\n.git\n.kurultay/\n`);
+    if (anew) await this.forget().catch(() => undefined);
     await this.seed().catch(() => undefined);
     await this.git(['add', '-A', '--ignore-errors', '.']).catch(async () => this.git(['add', '-A', '.']));
     return (await this.git(['write-tree'])).trim();
+  }
+
+  /**
+   * What the project's repository ignores by rules that are not in this folder, which git does not look for here: its
+   * own exclude file, and – when the folder is one inside a repository – the .gitignore files above it. (The build
+   * folder of such a project was recorded: a turn in which it was deleted compared each of its files.)
+   */
+  private async projectIgnores(): Promise<string[]> {
+    if (existsSync(join(this.root, '.git'))) {
+      try {
+        return [readFileSync(join(this.root, '.git', 'info', 'exclude'), 'utf8').trimEnd()];
+      } catch {
+        return [];
+      }
+    }
+    let up = dirname(resolve(this.root));
+    while (!existsSync(join(up, '.git'))) {
+      if (dirname(up) === up) return [];
+      up = dirname(up);
+    }
+    try {
+      // git itself says what of the folder is ignored there: the rules above it do not hold here as they are written
+      const r = await run('git', ['-c', 'core.quotepath=off', '-c', 'core.longpaths=true', 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], { cwd: this.root, maxBuffer: 256 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+      // (the whole folder is ignored there: it is worked in all the same)
+      return r.stdout.split('\0').filter((p) => p && p !== './' && !p.includes('\n')).map((p) => `/${p.replace(/[\\*?[\]]/g, '\\$&').replace(/ $/, '\\ ')}`);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Files recorded before the project ignored them: git goes on with what it knows, so they are taken off the record. */
+  private async forget(): Promise<void> {
+    const known = await this.git(['ls-files', '-z', '--cached', '--ignored', '--exclude-standard']);
+    if (!known) return;
+    await new Promise<void>((done, reject) => {
+      const p = spawn('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, 'update-index', '-z', '--force-remove', '--stdin'], { cwd: this.root, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+      p.on('error', reject);
+      p.on('close', () => done());
+      p.stdin.on('error', () => undefined);
+      p.stdin.end(known);
+    });
   }
 
   /**
@@ -103,47 +160,57 @@ export class FolderSnapshot {
   }
 
   /** what changed since the record `before`; writes the turn's checkpoint and diff when given paths */
-  async since(before: string, out?: { checkpoint: string; diff: string; label: string }): Promise<SnapshotDiff> {
-    const after = await this.take();
+  async since(before: string, out?: { checkpoint: string; diff: string; label: string }, maxAll = MAX_ALL): Promise<SnapshotDiff> {
+    const after = await this.now();
     if (after === before) return { files: [], diff: '' };
-    const raw = await this.git(['diff', '--no-renames', '--name-status', '-z', before, after]);
-    const parts = raw.split('\0').filter(Boolean);
+    // (--raw: with the id of each file's old content, so all of them are asked for at once, whatever the names are)
+    const parts = (await this.git(['diff', '--no-renames', '--raw', '--no-abbrev', '-z', before, after])).split('\0');
     const files: SnapshotDiff['files'] = [];
+    const olds: string[] = [];
     for (let i = 0; i + 1 < parts.length; i += 2) {
-      const code = parts[i][0];
-      files.push({ path: parts[i + 1], status: code === 'A' ? 'added' : code === 'D' ? 'deleted' : 'modified' });
+      const [, , old, , code] = parts[i]!.split(' ');
+      files.push({ path: parts[i + 1]!, status: code![0] === 'A' ? 'added' : code![0] === 'D' ? 'deleted' : 'modified' });
+      olds.push(code![0] === 'A' ? '' : old!);
     }
     const rec = new CheckpointRecorder(this.root);
     const chunks: string[] = [];
     const reencoded: NonNullable<SnapshotDiff['reencoded']> = [];
-    for (const f of files) {
-      if (f.status !== 'modified') continue;
-      const abs = join(this.root, f.path);
-      try {
-        const old = await this.raw(before, f.path);
-        const k = old && existsSync(abs) ? keepEncoding(old, readFileSync(abs)) : undefined;
-        if (k) {
-          writeFileSync(abs, k.buf);
-          reencoded.push({ path: f.path, encoding: k.encoding, lost: k.lost });
-        }
-      } catch {
-        /* left as the agent wrote it */
+    let slice = performance.now();
+    let all = 0;
+    let i = 0;
+    for await (const old of gitContents(['--git-dir', this.gitDir, ...GIT_OPTS], this.root, olds, MAX_FILE)) {
+      const f = files[i++]!;
+      if (performance.now() - slice > SLICE_MS) {
+        await new Promise<void>((r) => setImmediate(r));
+        slice = performance.now();
       }
-    }
-    for (const f of files) {
-      const old = f.status === 'added' ? null : await this.raw(before, f.path);
       const abs = join(this.root, f.path);
-      const now = f.status === 'deleted' || !existsSync(abs) ? null : readBytes(abs);
+      if (f.status === 'modified' && old) {
+        try {
+          const k = existsSync(abs) ? keepEncoding(old, readFileSync(abs)) : undefined;
+          if (k) {
+            writeFileSync(abs, k.buf);
+            reencoded.push({ path: f.path, encoding: k.encoding, lost: k.lost });
+          }
+        } catch {
+          /* left as the agent wrote it */
+        }
+      }
+      const now = f.status === 'deleted' ? null : readBytes(abs);
       // binary or too large: listed, not kept
-      if (old === undefined || now === undefined || (old && old.includes(0))) continue;
+      if (old === undefined || now === undefined || (old && old.includes(0)) || (all += (old?.length ?? 0) + (now?.length ?? 0)) > maxAll) {
+        f.unkept = true;
+        continue;
+      }
       // the bytes go to the checkpoint (a Windows-1254 file comes back as it was); the diff shows the text
       rec.record(f.path, old, now);
       chunks.push(unifiedDiff(f.path, old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined));
     }
     const diff = chunks.filter(Boolean).join('');
     if (out) {
-      rec.save(out.checkpoint, out.label);
+      // (the checkpoint last: with it the comparison is whole – cut off before, it is made anew)
       writeFileSync(out.diff, diff);
+      rec.save(out.checkpoint, out.label);
     }
     return { files, diff, ...(reencoded.length ? { reencoded } : {}) };
   }
@@ -157,14 +224,16 @@ export class FolderSnapshot {
       return undefined;
     }
   }
-
-
 }
 
-function readBytes(abs: string): Buffer | undefined {
-  const b = readFileSync(abs);
-  if (b.length > MAX_FILE || b.includes(0)) return undefined;
-  return b;
+/** a file as it is now (null: it is gone – also in this very moment; undefined: binary, too large or not readable) */
+function readBytes(abs: string): Buffer | null | undefined {
+  try {
+    const b = readFileSync(abs);
+    return b.length > MAX_FILE || b.includes(0) ? undefined : b;
+  } catch (e) {
+    return ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '') ? null : undefined;
+  }
 }
 
 /**
