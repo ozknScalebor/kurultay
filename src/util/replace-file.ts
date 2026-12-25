@@ -3,7 +3,8 @@ import { renameSync, rmSync, writeFileSync } from 'node:fs';
 /** codes Windows gives for a moment while another program has the file open (an antivirus, a reader) */
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-const pause = (ms: number): void => {
+/** stand still: for the few steps that cannot wait any other way */
+export const pause = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 

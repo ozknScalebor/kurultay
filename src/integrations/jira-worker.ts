@@ -1,7 +1,6 @@
 import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js';
 import { removeSoon, TRASH } from '../util/remove.js';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { changedIn } from '../agents/jira-run.js';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,6 +17,7 @@ import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
 import { abortAfter, errorMessage, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
+import { gitNow } from '../util/git-again.js';
 import { mainRemote } from '../util/git-remote.js';
 import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
 import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
@@ -266,11 +266,8 @@ export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfi
 /** the address of a local repository's remote (origin, else the first one) – where its branch is pushed and its merge request goes */
 export function remoteOf(dir: string): string | undefined {
   const read = (...args: string[]): string => {
-    try {
-      return execFileSync('git', ['-C', dir, 'remote', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
-    } catch {
-      return '';
-    }
+    const r = gitNow(dir, ['remote', ...args]);
+    return r.code ? '' : String(r.stdout).trim();
   };
   const url = read('get-url', 'origin');
   if (url) return url;
@@ -838,12 +835,9 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`branch\t${branch} made – Auto goes on with the work tree`, 'info');
       }
       if (local && !inPlace) letGo = () => {
-        try {
-          execFileSync('git', ['-C', tree.dir, 'checkout', '--quiet', '--detach'], { stdio: 'ignore', windowsHide: true });
-          this.log(`the work tree let go of ${branch}: you can check it out in your folder (an IDE) – a later run of ${issue.key} takes it again`, 'info');
-        } catch {
-          /* it stays on the branch */
-        }
+        // (it cannot: it stays on the branch)
+        if (gitNow(tree.dir, ['checkout', '--quiet', '--detach']).code) return;
+        this.log(`the work tree let go of ${branch}: you can check it out in your folder (an IDE) – a later run of ${issue.key} takes it again`, 'info');
       };
       // the project folder of the repository: index, analysis, skills and rules – made from the
       // shared clone at the target branch, used by every issue of the repository
@@ -950,13 +944,14 @@ ${mine[0].excerpt.slice(-1500)}
       for (const f of files) {
         try {
           if (!startHead || !existsSync(join(tree.dir, f))) continue;
-          const old = execFileSync('git', ['-C', tree.dir, 'cat-file', 'blob', `${startHead}:${f}`], { stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 8 * 1024 * 1024 });
-          const k = keepEncoding(old, readFileSync(join(tree.dir, f)));
+          // (a new file, or one git cannot show: as the agent wrote it)
+          const old = gitNow(tree.dir, ['cat-file', 'blob', `${startHead}:${f}`]);
+          const k = old.code ? undefined : keepEncoding(old.stdout, readFileSync(join(tree.dir, f)));
           if (!k) continue;
           writeFileSync(join(tree.dir, f), k.buf);
           this.log(`${f}: the agent wrote it as UTF-8 – put back in its encoding (${k.encoding})${k.lost ? `; ${plural(k.lost, 'character')} on the lines it changed could not be known again ("?")` : ''}`, k.lost ? 'warn' : 'info');
         } catch {
-          /* a new file, or one git cannot show: as the agent wrote it */
+          /* it cannot be read or written: as the agent wrote it */
         }
       }
       if (leftovers.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
@@ -1654,14 +1649,9 @@ export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: strin
 export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'oldLine' | 'sha'>): string | undefined {
   const line = d.line ?? d.oldLine;
   if (!d.path || !line) return undefined;
-  let text: string | undefined;
-  if (d.sha && d.line) {
-    try {
-      text = execFileSync('git', ['-C', dir, 'show', `${d.sha}:${d.path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
-    } catch {
-      /* the commit is not here: the file as it is */
-    }
-  }
+  const then = d.sha && d.line ? gitNow(dir, ['show', `${d.sha}:${d.path}`]) : undefined;
+  let text = then?.code === 0 ? String(then.stdout) : undefined;
+  // (the commit is not here: the file as it is)
   if (text === undefined && d.line) {
     try {
       text = readFileSync(join(dir, d.path), 'utf8');

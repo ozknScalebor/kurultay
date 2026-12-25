@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gitAgain } from '../util/git-again.js';
 
 /**
  * Git submodules: code a project uses that lives in other repositories. A project that has them has
@@ -186,7 +187,10 @@ export async function prepareSubmodules(root: string, stateDir: string, opts: { 
     }
     const reasons: string[] = [];
     for (const [owner, paths] of byOwner) {
-      const r = await runGit(owner ? join(root, owner) : root, ['submodule', 'update', '--init', '--recursive', '--', ...paths], opts);
+      const r = await gitAgain(async () => {
+        const g = await runGit(owner ? join(root, owner) : root, ['submodule', 'update', '--init', '--recursive', '--', ...paths], opts);
+        return { ...g, stderr: g.out };
+      });
       opts.signal?.throwIfAborted();
       if (r.code !== 0) reasons.push(gitReason(r.out));
     }

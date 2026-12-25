@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { JiraWorker } from '../../src/integrations/jira-worker.js';
+import { eachRefusedOnce } from '../git-refused.js';
 import { tmpProject } from '../helpers.js';
 import { configFile, fakeServers, git, ok, remote } from './jira-fixtures.js';
 import { jiraMrSuite } from './jira-mr-suite.js';
@@ -64,7 +65,8 @@ describe('Jira: a Turkish (Windows-1254) file the agent writes back as UTF-8', (
         return ok(['Fatura.java']);
       },
     });
-    const r = await worker.pass();
+    // (each git command refused the repository's config once: what the file was before is asked again)
+    const { r } = await eachRefusedOnce(() => worker.pass());
     assert.equal(r.done[0].status, 'merge-request');
     const branch = git(bare, 'for-each-ref', '--format=%(refname:short)', 'refs/heads/kurultay/').trim();
     const committed = execFileSync('git', ['cat-file', 'blob', `${branch}:Fatura.java`], { cwd: bare });

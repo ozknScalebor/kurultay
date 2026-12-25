@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { kurultayHome, stateDirFor } from '../../src/config.js';
 import type { WorkLogSnapshot } from '../../src/desktop/worklog.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import { desktopAgentKit, git, told, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
+import { eachRefusedOnce } from '../git-refused.js';
 
 /**
  * Skills the agent writes when the person asks for them: they belong to Kurultay's skills (of the
@@ -81,6 +82,26 @@ describe('desktop sessions: skills the agent writes go to Kurultay\'s skills, wh
     const listed = (await svc.call('skills.list', { scope: 'project', project: root })) as { skills?: Array<{ name: string }> } | Array<{ name: string }>;
     const names = (Array.isArray(listed) ? listed : listed.skills ?? []).map((s) => s.name);
     for (const n of ['direct', 'build-and-test', 'kod-kurallari']) assert.ok(names.includes(n), `${n} in ${names.join(', ')}`);
+  });
+
+  it('a skill of the repository that comes in during the turn (a pull, a checkout) stays in the project – also when git is refused the config at first', async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const file = '.opencode/skills/team/SKILL.md';
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), '---\nname: team\ndescription: Team\n---\n');
+    git(root, 'checkout', '-q', '-b', 'team');
+    git(root, 'add', '.');
+    git(root, 'commit', '-qm', 'feat: a skill');
+    git(root, 'checkout', '-q', '-');
+    assert.ok(!existsSync(join(root, file)));
+    kit.script = ({ step }) => {
+      if (step === 1) git(root, 'checkout', '-q', 'team', '--', '.opencode');
+      return [write('a.txt', 'A\n'), write('b.txt', 'B\n')][step];
+    };
+    const { r: done } = await eachRefusedOnce(async () => settled(((await svc.call('sessions.start', { project: root, text: 'Bring the skills of the team', mode: 'task' })) as { id: string }).id));
+    assert.equal(done.status, 'done');
+    assert.ok(existsSync(join(root, file)), 'still in the project');
+    assert.ok(!existsSync(join(stateDirFor(root), 'skills', 'team')), 'not taken for one the agent wrote');
   });
 
   it('a write elsewhere outside the project is still asked', async () => {
