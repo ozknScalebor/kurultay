@@ -58,6 +58,28 @@ describe('a stop while submodules are checked out', () => {
     git(app, 'commit', '-qm', 'lib');
     return { inner, lib, app };
   };
+  /** a git server that never answers */
+  const silentServer = async () => {
+    const calls: Socket[] = [];
+    let [over, late] = [false, 0];
+    const server = createServer((c) => {
+      c.on('error', () => undefined);
+      if (!over) return void calls.push(c);
+      late++;
+      c.destroy();
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const end = () => { over = true; for (const c of calls.splice(0)) c.destroy(); };
+    return {
+      port: (server.address() as AddressInfo).port,
+      begin: () => { over = false; },
+      asked: () => calls.length > 0,
+      end,
+      /** the calls that came when all of git had been ended */
+      late: () => late,
+      close: () => { end(); server.close(); },
+    };
+  };
   const LIB = ['.gitattributes', '.gitmodules', 'a.c', 'deps', 'm.slow', 'z.c'];
   const INNER = ['.gitattributes', 'a.c', 'm.slow', 'z.c'];
   const whole = (dir: string) => assert.deepEqual([names(join(dir, 'ext/lib')), names(join(dir, 'ext/lib/deps/inner')), git(dir, 'status', '--porcelain'), git(join(dir, 'ext/lib'), 'status', '--porcelain')], [LIB, INNER, '', '']);
@@ -292,15 +314,13 @@ describe('a stop while submodules are checked out', () => {
 
   it('a server that is silent, and the person puts the library there themselves: neither Stop nor the time limit takes it away', { timeout: 100_000 }, async () => {
     const { lib, app } = program();
-    const calls: Socket[] = [];
-    const silent = createServer((c) => { calls.push(c.on('error', () => undefined)); });
-    await new Promise<void>((ok) => silent.listen(0, '127.0.0.1', ok));
+    const silent = await silentServer();
     try {
       // (another copy of the project, where it is all there)
       const other = tmpProject({}, { prefix: 'k-sub-other-' });
       git(other, 'clone', '-q', '--recurse-submodules', app, '.');
       for (const n of names(join(other, 'ext/lib'))) old(join(other, 'ext/lib', n));
-      const url = `git://127.0.0.1:${(silent.address() as AddressInfo).port}/lib`;
+      const url = `git://127.0.0.1:${silent.port}/lib`;
       git(app, 'config', '-f', '.gitmodules', 'submodule.ext/lib.url', url);
       commit(app, {}, 'moved to another server');
       const kept = (dir: string) => [git(dir, 'log', '-1', '--format=%s %D'), readFileSync(join(dir, 'a.c'), 'utf8')];
@@ -340,10 +360,10 @@ describe('a stop while submodules are checked out', () => {
           commit(lib, { 'z.c': `int ${how.length}0;\n` }, 'newer');
           git(mine, 'update-index', '--cacheinfo', `160000,${git(lib, 'rev-parse', 'HEAD')},ext/lib`);
         }
-        calls.length = 0;
+        silent.begin();
         const ctl = new AbortController();
         const run = prepareSubmodules(mine, tmpProject({}, { prefix: 'k-sub-state-' }), { fetch: true, signal: ctl.signal, ...(how === 'Stop' ? {} : { timeoutMs: 4000 }) }).catch((e: Error) => e);
-        await until(() => calls.length > 0, 'the server');
+        await until(silent.asked, 'the server');
         if (what === 'moved') put(theirs);
         // (git at work there by hand: its lock)
         if (what === 'cloned') { put(theirs); writeFileSync(join(dir, '.git/index.lock'), ''); }
@@ -351,27 +371,25 @@ describe('a stop while submodules are checked out', () => {
         if (what === 'copied' || what === 'emptied') cpSync(join(other, 'ext/lib'), dir, { recursive: true, preserveTimestamps: true });
         if (how === 'Stop') ctl.abort(new Error('stopped by you'));
         await run;
-        calls.forEach((c) => c.destroy());
+        silent.end();
         const at = `${what}, ${how}`;
         if (what === 'copied') assert.deepEqual([names(dir), existsSync(store), git(mine, 'status', '--porcelain')], [LIB, false, ''], at);
         else if (what === 'emptied') assert.deepEqual([names(dir), existsSync(store), git(dir, 'status', '--porcelain')], [LIB, true, ''], at);
         else if (what === 'begun') assert.deepEqual([names(dir), git(dir, 'log', '-1', '--format=%s', 'mine'), git(dir, 'stash', 'list').length > 0], [[], 'mine', true], at);
         else assert.deepEqual([kept(dir), existsSync(store), existsSync(join(dir, '.git/index.lock'))], [['mine HEAD -> mine', 'int changed;\n'], false, what === 'cloned'], at);
       }
+      assert.equal(silent.late(), 0, 'nothing of git goes on after it was stopped');
     } finally {
-      calls.forEach((c) => c.destroy());
       silent.close();
     }
   });
 
   it('the first library is cloned, the server of the second one is silent: what the person puts into the first one stays as they put it, also at the next message', { timeout: 60_000 }, async () => {
     const { lib, app } = program();
-    const calls: Socket[] = [];
-    const silent = createServer((c) => { calls.push(c.on('error', () => undefined)); });
-    await new Promise<void>((ok) => silent.listen(0, '127.0.0.1', ok));
+    const silent = await silentServer();
     try {
       git(app, 'submodule', '--quiet', 'add', pathToFileURL(lib).href, 'ext/two');
-      git(app, 'config', '-f', '.gitmodules', 'submodule.ext/two.url', `git://127.0.0.1:${(silent.address() as AddressInfo).port}/two`);
+      git(app, 'config', '-f', '.gitmodules', 'submodule.ext/two.url', `git://127.0.0.1:${silent.port}/two`);
       commit(app, {}, 'two');
       // (their own copy, with a change: as old as it is, or written just now)
       for (const keeps of [false, true]) {
@@ -383,14 +401,14 @@ describe('a stop while submodules are checked out', () => {
         const dir = join(mine, 'ext/lib');
         const has = () => [names(dir), readFileSync(join(dir, 'a.c'), 'utf8')];
         const stopped = async (then = () => {}) => {
-          calls.length = 0;
+          silent.begin();
           const ctl = new AbortController();
           const run = prepareSubmodules(mine, state, { fetch: true, signal: ctl.signal }).catch((e: Error) => e);
-          await until(() => calls.length > 0, 'the server');
+          await until(silent.asked, 'the server');
           then();
           ctl.abort(new Error('stopped by you'));
           await run;
-          calls.forEach((c) => c.destroy());
+          silent.end();
         };
         await stopped(() => {
           assert.ok(existsSync(join(mine, '.git/modules/ext/lib/packed-refs')), 'the first one is cloned');
@@ -400,8 +418,8 @@ describe('a stop while submodules are checked out', () => {
         await stopped();
         assert.deepEqual(has(), [['a.c', 'mine.c'], 'int changed;\n'], `the next message, ${keeps}`);
       }
+      assert.equal(silent.late(), 0, 'nothing of git goes on after it was stopped');
     } finally {
-      calls.forEach((c) => c.destroy());
       silent.close();
     }
   });

@@ -278,11 +278,14 @@ export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal
       done = true;
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', stop);
+      // (nobody waits for what a program that still has them open would write)
+      child?.stdout?.destroy();
+      child?.stderr?.destroy();
       resolve({ code, out: (out + extra).trim(), ...(ended === undefined ? {} : { ended: true }) });
     };
     // no prompt for a user name or a password: a fetch that needs one fails instead of waiting
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: process.env.GIT_ASKPASS ?? '', SSH_ASKPASS: process.env.SSH_ASKPASS ?? '' };
-    let child: ReturnType<typeof spawn>;
+    let child: ReturnType<typeof spawn> | undefined;
     try {
       child = spawn('git', args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {

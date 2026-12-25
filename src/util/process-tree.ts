@@ -13,9 +13,10 @@ export interface ProcessRow {
 /**
  * The processes below `pid`, a parent always before its children. `at`: when `pid` itself started – with the start times
  * of the list only what began after its parent counts: Windows keeps the parent's id when the parent is gone and gives
- * ids out again, so by id alone a program that has nothing to do with it can look like its child.
+ * ids out again, so by id alone a program that has nothing to do with it can look like its child. (`ended`: when it was
+ * ended – what began after that is the child of another one that was given its id)
  */
-export function descendants(list: ProcessRow[], pid: number, at?: number): number[] {
+export function descendants(list: ProcessRow[], pid: number, at?: number, ended?: number): number[] {
   const out: number[] = [];
   const seen = new Set([pid]);
   let level: ProcessRow[] = [{ pid, ppid: 0, at }];
@@ -25,6 +26,7 @@ export function descendants(list: ProcessRow[], pid: number, at?: number): numbe
       for (const p of list) {
         if (p.ppid !== parent.pid || seen.has(p.pid)) continue;
         if (parent.at !== undefined && p.at !== undefined && p.at < parent.at) continue;
+        if (parent.pid === pid && ended !== undefined && p.at !== undefined && p.at > ended) continue;
         seen.add(p.pid);
         next.push(p);
         out.push(p.pid);
@@ -74,8 +76,21 @@ const GENTLY_MS = 1500;
  */
 export async function endTree(pid: number, at: number, gently = false): Promise<void> {
   if (process.platform === 'win32') {
-    send(pid, 'SIGKILL');
-    for (const p of descendants(await processes(), pid, at)) send(p, 'SIGKILL');
+    // (nothing can be held here: what one of them started while the list was read is in the next one, below a process that is gone)
+    const gone = new Map<number, { from?: number; to: number }>();
+    const end = (p: number, from?: number) => {
+      send(p, 'SIGKILL');
+      gone.set(p, { from, to: Date.now() + 20 });
+    };
+    end(pid, at);
+    for (let more = 1, look = 0; more && look < 10; look++) {
+      const list = await processes();
+      const began = new Map(list.map((p) => [p.pid, p.at]));
+      const left = new Set([...gone].flatMap(([p, t]) => descendants(list, p, t.from, t.to)).filter((p) => !gone.has(p)));
+      for (const p of left) end(p, began.get(p));
+      // (a list that could not be read is asked for once more)
+      more = left.size || (!list.length && !look ? 1 : 0);
+    }
     return;
   }
   // (read before it ends: the children of an ended process are another one's)

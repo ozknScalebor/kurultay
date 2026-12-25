@@ -127,13 +127,16 @@ describe('one run of git, stopped', () => {
     await endTree(p.pid!, at, true);
   });
 
-  it('… also what it starts while the list of the processes is read', { skip: !posix, timeout: 60_000 }, async () => {
-    for (const gently of [false, true]) {
+  it('… also what it, or a child of it, starts while the list of the processes is read', { timeout: 120_000 }, async () => {
+    // (on Windows, where such a list takes a second or more: a child that starts one after another)
+    const js = "setInterval(()=>require('fs').appendFileSync('pids',require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},60000)'],{stdio:'ignore'}).pid+'\\n'),100)";
+    for (const gently of posix ? [false, true] : [false]) {
       const dir = tmpProject({}, { prefix: 'k-git-process-' });
-      const p = spawn('sh', ['-c', 'while :; do sleep 30.7 & echo $! >> pids; done'], { cwd: dir, stdio: 'ignore' });
       const at = Date.now();
+      const p = posix ? spawn('sh', ['-c', 'while :; do sleep 30.7 & echo $! >> pids; done'], { cwd: dir, stdio: 'ignore' })
+        : spawn(process.execPath, ['-e', `require('child_process').spawn(process.execPath,['-e',${JSON.stringify(js)}],{stdio:'ignore'});setInterval(()=>{},1000)`], { cwd: dir, stdio: 'ignore', windowsHide: true });
       const pids = () => (existsSync(join(dir, 'pids')) ? readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').map(Number) : []);
-      await until(() => pids().length > 20, 'its children');
+      await until(() => pids().length > (posix ? 20 : 5), 'its children');
       await endTree(p.pid!, at, gently);
       await wait(300);
       const left = pids().filter(lives);

@@ -55,6 +55,9 @@ describe('the processes below one', () => {
       { pid: 24, ppid: 11 },
     ];
     assert.deepEqual(descendants(list, 10, 1000), [11, 23, 24]);
+    // it was ended at 1050: what began later is the child of the next one with its id
+    assert.deepEqual(descendants(list, 10, 1000, 1050), []);
+    assert.deepEqual(descendants(list, 10, 1000, 1150), [11, 23, 24]);
   });
 });
 
