@@ -5,6 +5,7 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { endTree } from '../util/process-tree.js';
 
 export const ACP_PROTOCOL_VERSION = 1;
 
@@ -76,6 +77,7 @@ interface Pending { method: string; resolve: (v: unknown) => void; reject: (e: E
  */
 export class AcpClient extends EventEmitter<AcpClientEvents> {
   private proc?: ChildProcessWithoutNullStreams;
+  private startedAt = 0;
   private buf = '';
   private nextId = 1;
   private pending = new Map<number, Pending>();
@@ -98,6 +100,7 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
 
   start(): void {
     if (this.proc) throw new Error('ACP client already started');
+    this.startedAt = Date.now();
     const p = spawn(this.launch.command, this.launch.args, { cwd: this.launch.cwd, env: this.launch.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.proc = p;
     p.stdout.setEncoding('utf8');
@@ -240,9 +243,26 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
     try { p.stdin.end(); } catch { /* already closed */ }
     const gone = new Promise<void>((r) => p.once('exit', () => r()));
     const t = setTimeout(() => killTree(p.pid), graceMs);
-    await Promise.race([gone, new Promise<void>((r) => setTimeout(r, graceMs + 3000))]);
+    let last: NodeJS.Timeout | undefined;
+    await Promise.race([gone, new Promise<void>((r) => (last = setTimeout(r, graceMs + 3000)))]);
     clearTimeout(t);
+    clearTimeout(last);
     if (!this.exited) killTree(p.pid, true);
+  }
+
+  /**
+   * End an agent that does not listen (Stop got no answer): at once, with everything it started. Afterwards it counts as
+   * ended in any case – also when this computer does not say so within `waitMs`.
+   */
+  async kill(waitMs = 3000): Promise<void> {
+    const p = this.proc;
+    if (!p || this.exited) return;
+    const gone = new Promise<void>((r) => p.once('exit', () => r()));
+    if (p.pid) await endTree(p.pid, this.startedAt);
+    let t: NodeJS.Timeout | undefined;
+    await Promise.race([gone, new Promise<void>((r) => (t = setTimeout(r, waitMs)))]);
+    clearTimeout(t);
+    this.onExit(null, 'SIGKILL');
   }
 }
 

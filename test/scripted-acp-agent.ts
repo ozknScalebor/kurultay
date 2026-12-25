@@ -14,6 +14,8 @@
  *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
+ *   deaf                         – starts a command and hears nothing any more (its process id is in the step's title: "build in 123")
+ * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load) – as the "deaf" step does in a turn.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -108,9 +110,13 @@ if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) =>
   void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String((e as Error)?.message ?? e) } }); });
 });
 
+/** nothing runs in this process any more: no message is heard, not even the end of its input */
+const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
   const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
+  if (m.method && process.env.TEST_AGENT_DEAF === m.method) goDeaf();
   switch (m.method) {
     case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'test-agent', version: '1.0.0' }, authMethods: [] });
     case 'session/new': {
@@ -149,6 +155,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       sessions.set(s.id, s);
       const text = ((p.prompt as Array<{ text?: string }>) ?? []).map((x) => x.text ?? '').join('');
       s.messages.push({ role: 'user', content: text });
+      // (kept as it comes, as the real ones do: a process that is ended in the middle has it when it is started again)
+      save(s);
       const ctl = new AbortController();
       cancels.set(s.id, ctl);
       try {
@@ -319,6 +327,13 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
   // an agent that hangs: its step fails and it never goes on, not even when asked to stop
   if (c.name === 'hang') {
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'task', kind: 'other', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Task cancelled' } }] });
+    return new Promise<string>(() => undefined);
+  }
+  // an agent that hears nothing any more in the middle of a command (its process id is told): only its end stops it
+  if (c.name === 'deaf') {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300000)'], { stdio: 'ignore', detached: process.platform !== 'win32' });
+    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `build in ${child.pid}`, kind: 'execute', status: 'in_progress' });
+    setTimeout(goDeaf, 50);
     return new Promise<string>(() => undefined);
   }
   // a step that is allowed but never starts (OpenCode: a step it aborted, asked again, then never ran)

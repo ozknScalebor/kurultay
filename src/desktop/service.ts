@@ -18,7 +18,7 @@ import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from './state.js';
-import { connectionText, errorMessage, httpText, sleep } from '../util/async.js';
+import { abortable, abortLater, connectionText, errorMessage, httpText, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
@@ -35,7 +35,7 @@ import { parseReviewId, Reviews, type ReviewState, type Severity } from './revie
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
 import { Updater, type UpdateStatus } from './update.js';
 import type { AskQuestion } from '../agents/ask.js';
-import { isKurultayTool, spanText, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
+import { isKurultayTool, spanText, STOP_MS, type AgentEvent, type PermissionAnswer, type PermissionAsk } from '../agents/driver.js';
 import { FolderSnapshot } from '../agents/snapshot.js';
 import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
@@ -104,6 +104,8 @@ export interface Turn {
     verify?: string;
     /** the changes are in the project folder */
     applied?: boolean;
+    /** the turn was stopped and what it changed is still being compared: `files` follow */
+    comparing?: boolean;
     error?: string;
     diffPath?: string;
     tokens?: number;
@@ -306,6 +308,8 @@ interface LiveTurn {
   asking?: Promise<unknown>;
   /** what was written while the turn runs: the next turn (ACP has no way into a running turn); each message as written, shown as waiting */
   next?: { text: string; mode: Turn['mode']; parts: string[]; weigh?: boolean };
+  /** what was written after Stop was pressed, while the turn still ends: that is meant to be sent – it is the next turn */
+  after?: LiveTurn['next'];
   /** the agent's answer so far (its text) */
   said?: AnswerText;
   /** the step the person rejected last, and how much the agent had said by then */
@@ -406,6 +410,10 @@ export interface DesktopOptions {
   agentPlatform?: NodeJS.Platform;
   /** tests: how long an agent turn may show no sign of work before it is stopped */
   agentStuckMs?: number;
+  /** how long an agent has to end a stopped turn before its process is ended (default 5 s; tests set it short) */
+  agentStopMs?: number;
+  /** the comparison of the folder at the end of a turn is said when it takes longer than this (default 1.5 s) */
+  compareSayMs?: number;
   /** tests: the package whose agents pack is unpacked (default: the app's own) */
   agentsPackage?: string;
   /** a session's agent with no turn this long is ended – the next message starts it again on the same conversation (default 15 min) */
@@ -1687,6 +1695,8 @@ export class DesktopService extends EventEmitter {
         const t = s.turns[s.turns.length - 1];
         if (t && !t.result) t.result = { status: 'stopped', files: [], error: 'Kurultay was closed while it worked' };
         if (t && !t.result?.files.length) this.leftBy(s, t);
+      } else if (s.turns.at(-1)?.result?.comparing) {
+        this.leftBy(s, s.turns.at(-1)!);
       }
       this.sessions.set(s.id, s);
     }
@@ -1728,7 +1738,8 @@ export class DesktopService extends EventEmitter {
     // the conversation the findings of a local review are worked on in: how many are left, and the way back to it
     const local = s.jira || s.mr ? undefined : this.local.of(s.project, s.id);
     const { turns: _turns, ...head } = s;
-    return { ...head, ...(local ? { local } : {}), running: !!live, name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...this.stuckOf(s.id) };
+    const stopping = this.running.get(s.id)?.ctl.signal.aborted || (this.autoTurns.has(s.id) && !!this.jira?.ctl.signal.aborted);
+    return { ...head, ...(local ? { local } : {}), running: !!live, ...(live && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...this.stuckOf(s.id) };
   }
 
   /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
@@ -1743,14 +1754,16 @@ export class DesktopService extends EventEmitter {
 
   /** What the person wrote that waits: for the running turn to end (it is the next turn), or for the issue's work tree */
   private pendingOf(id: string): string[] {
-    return [...(this.early.get(id) ?? []), ...(this.running.get(id)?.next?.parts ?? [])];
+    const live = this.running.get(id);
+    return [...(this.early.get(id) ?? []), ...(live?.next?.parts ?? []), ...(live?.after?.parts ?? [])];
   }
 
   /** A message to wait for the turn that runs: the next turn has all that was written, in order */
   private static queue(live: LiveTurn, text: string, mode: Turn['mode'], weigh = false) {
+    const at = live.ctl.signal.aborted ? 'after' : 'next';
     // (a turn only weighs when everything that waits for it is to be weighed)
-    const was = live.next;
-    live.next = { text: was ? `${was.text}\n\n${text}` : text, mode, parts: [...(was?.parts ?? []), text], ...(weigh && (!was || was.weigh) ? { weigh } : {}) };
+    const was = live[at];
+    live[at] = { text: was ? `${was.text}\n\n${text}` : text, mode, parts: [...(was?.parts ?? []), text], ...(weigh && (!was || was.weigh) ? { weigh } : {}) };
   }
 
   /** What a stopped turn did not send, taken back into the box (once): the box asks for it */
@@ -2086,7 +2099,11 @@ export class DesktopService extends EventEmitter {
     if (this.autoTurns.has(id)) return this.jiraStop(this.sessions.get(id)?.jira?.key);
     const live = this.running.get(id);
     if (!live) return { ok: false };
+    if (live.ctl.signal.aborted) return { ok: true };
     live.ctl.abort(new Error('stopped by you'));
+    // seen at once: the turn may need a few seconds to end (the agent is given 5 s, what it changed is compared)
+    this.changed('session', id);
+    this.changed('projects');
     return { ok: true };
   }
 
@@ -2960,17 +2977,18 @@ export class DesktopService extends EventEmitter {
     }
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
+      const back = (text: string) => {
+        const had = this.unsent.get(s.id);
+        this.unsent.set(s.id, had ? `${had}\n\n${text}` : text);
+      };
       if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
       // stopped: what waited is not sent – it goes back into the box, as it was written
-      else if (live.next) {
-        const had = this.unsent.get(s.id);
-        this.unsent.set(s.id, had ? `${had}\n\n${live.next.text}` : live.next.text);
-      }
+      else if (live.next) back(live.next.text);
       t.log = log.snapshot();
       t.todos = log.todos;
       t.todoOwner = log.todoOwner;
       this.running.delete(s.id);
-        s.question = undefined;
+      s.question = undefined;
       this.save(s);
       this.changed('session', s.id);
       this.changed('projects');
@@ -2979,8 +2997,23 @@ export class DesktopService extends EventEmitter {
         this.changed('jira');
       }
       // a message nothing could read while this turn ran is the next turn (unless it was stopped)
-      if (next) this.turn(s, next.text, next.mode, next.weigh ? { weigh: true } : {});
-      else this.endWhenIdle(s);
+      if (next) return this.turn(s, next.text, next.mode, next.weigh ? { weigh: true } : {});
+      // written after Stop: a message like any other, now that the turn has ended
+      const { after } = live;
+      if (after && !this.closing) {
+        try {
+          if (after.weigh) this.weigh(s, after.text);
+          else this.sendWritten(s.id, after.text, after.mode);
+          return;
+        } catch (e) {
+          log.step('warn', `your message could not be sent: ${errorMessage(e)} – it is in the box again`);
+          t.log = log.snapshot();
+          back(after.text);
+          this.save(s);
+          this.changed('session', s.id);
+        }
+      }
+      this.endWhenIdle(s);
     });
   }
 
@@ -3002,35 +3035,52 @@ export class DesktopService extends EventEmitter {
     this.idleAgents.set(s.id, timer);
   }
 
-  /** the turns that have a folder now, or wait for it: each one's promise ends when it is done */
+  /** the turns that have a folder now, or wait for it: each one's promise ends when it is done – and the ones before it */
   private readonly folderTurns = new Map<string, Promise<void>>();
+  /** folders that something of Kurultay's own still works in after its turn was stopped: what */
+  private readonly folderBusy = new Map<string, string>();
 
   /**
    * The folder for one turn: when another session works in it, this turn says so and waits until it is
    * done (or this one is stopped). Returns what gives the folder to the next one.
    */
   private async takeFolder(key: string, log: WorkLog, signal: AbortSignal): Promise<() => void> {
+    signal.throwIfAborted();
     const before = this.folderTurns.get(key);
     let release!: () => void;
     const mine = new Promise<void>((r) => (release = r));
     const chain = (before ?? Promise.resolve()).then(() => mine);
     this.folderTurns.set(key, chain);
-    const done = () => {
-      release();
+    const last = () => {
       if (this.folderTurns.get(key) === chain) this.folderTurns.delete(key);
     };
-    if (!before) return done;
-    log.step('wait', 'another session works in this folder – this turn starts when it is done');
-    try {
-      await Promise.race([before, new Promise<void>((_, reject) => {
-        if (signal.aborted) reject(signal.reason ?? new Error('stopped'));
-        signal.addEventListener('abort', () => reject(signal.reason ?? new Error('stopped')), { once: true });
-      })]);
-    } catch (e) {
-      done();
-      throw e;
+    if (before) {
+      const busy = this.folderBusy.get(key);
+      log.step('wait', busy ? `${busy} – this turn starts when that is done` : 'another session works in this folder – this turn starts when it is done');
+      try {
+        await abortable(before, signal);
+      } catch (e) {
+        // it waits no longer – but the folder is free only once the one before it is done: a session started now waits
+        // for that one still (it ran beside it)
+        release();
+        void chain.then(last);
+        throw e;
+      }
     }
-    return done;
+    return () => {
+      release();
+      last();
+    };
+  }
+
+  /** Something that goes on in a folder after the turn that began it was stopped: the next turn in it waits for its end. */
+  private holdFolder(key: string, what: string, work: Promise<unknown>): void {
+    const chain: Promise<void> = Promise.all([this.folderTurns.get(key), work.catch(() => undefined)]).then(() => {
+      if (this.folderTurns.get(key) === chain) this.folderTurns.delete(key);
+      if (this.folderBusy.get(key) === what) this.folderBusy.delete(key);
+    });
+    this.folderTurns.set(key, chain);
+    this.folderBusy.set(key, what);
   }
 
   private async runTurn(s: SessionData, t: Turn, live: LiveTurn): Promise<void> {
@@ -3058,17 +3108,36 @@ export class DesktopService extends EventEmitter {
     let snap: FolderSnapshot | undefined;
     let before: string | undefined;
     let skillsBefore: ReturnType<typeof agentSkillsBefore> | undefined;
-    const cancel = () => { if (h && sid) h.rt.cancel(sid); };
-    ctl.signal.addEventListener('abort', cancel, { once: true });
     let releaseFolder: (() => void) | undefined;
+    /** the agent got the message: before that nothing it was told holds, and nothing in the folder is its work */
+    let sent = false;
+    let agentWas: SessionData['agent'];
+    /** the comparison that goes on after the turn has ended */
+    let late: Promise<FileChange[]> | undefined;
+    /** what the turn changed. After Stop it is not waited for without end (a slow disk, a huge folder): the turn ends, and the list follows */
+    const compare = async (): Promise<FileChange[]> => {
+      if (!sent || !snap || !before) return [];
+      const slow = setTimeout(() => log.step('run', 'comparing the folder with how it was before this turn', [], { stage: 'apply' }), this.opts.compareSayMs ?? 1500);
+      const look = this.turnChanges(snap, before, t, log);
+      try {
+        return await abortable(look, abortLater(ctl.signal, this.opts.agentStopMs ?? STOP_MS));
+      } catch (e) {
+        if (!ctl.signal.aborted) throw e;
+        // (the app closes: found from the record when it opens again)
+        if (this.closing) return await look;
+        late = look.catch(() => []);
+        return [];
+      } finally {
+        clearTimeout(slow);
+      }
+    };
     let branchesBefore: string[] | undefined;
     try {
       log.begin('agent');
       // a turn that was queued behind another one may start while the models are tested: it waits
       if (this.modelTest || this.testQueued) {
         log.step('wait', 'waiting for the test of the models to end');
-        await Promise.race([this.whenTested(), new Promise<void>((r) => ctl.signal.addEventListener('abort', () => r(), { once: true }))]);
-        ctl.signal.throwIfAborted();
+        await abortable(this.whenTested(), ctl.signal);
       }
       const cfg = this.userConfig();
       const stateDir = stateDirFor(root);
@@ -3082,13 +3151,16 @@ export class DesktopService extends EventEmitter {
       // Jira work just before – not again before its messages
       if (!s.jira && (first || Date.now() - (this.upstreamAt.get(key) ?? 0) >= (this.opts.upstreamEveryMs ?? 30 * 60_000))) {
         await this.upToDate(s, live, cfg);
+        ctl.signal.throwIfAborted();
         this.upstreamAt.set(key, Date.now());
       }
       if (first && !s.jira) await this.submodules(s, root, stateDir, live, true);
+      ctl.signal.throwIfAborted();
       this.preparedProjects.add(key);
       // one turn at a time in a folder: each turn's changes (and what its Discard puts back) are its own
       releaseFolder = await this.takeFolder(key, log, ctl.signal);
       branchesBefore = await this.backToIssue(s, root, log);
+      ctl.signal.throwIfAborted();
       // the folder is recorded once while the agent starts (the slow part: new and changed files go into the
       // store); the record the turn counts from is taken again just before its message, and is quick then
       const warm = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
@@ -3099,28 +3171,41 @@ export class DesktopService extends EventEmitter {
       const warming = unrecorded ? undefined : warm.take().catch(() => undefined);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-      await this.waitForModel(router, s, log, ctl.signal);
+      await this.waitForModel(router, s, log);
       // the session's agent: the one chosen when it started (Settings › Agent › Sessions for a new one)
       const chosen = agentFor(s.agent?.id ?? this.agentChoice('session'));
       // the chosen agent's program gone from this computer (an antivirus): the work goes on with another one
-      await this.agentsReady();
+      await abortable(this.agentsReady(), ctl.signal);
       const { agent, missing } = this.runnable(chosen);
       if (missing) {
         if (agent === chosen) throw new Error(missing);
         log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
       }
       if (s.agent?.id !== agent) s.agent = { id: agent };
-      const host = await this.agentHost();
+      agentWas = { ...s.agent, ...(s.agent.skills ? { skills: [...s.agent.skills] } : {}) };
+      const host = await abortable(this.agentHost(), ctl.signal);
       // starting the agent's process takes a few seconds (more on Windows): said, so the screen is not silent
       if (!host.alive(agent, `session:${s.id}`)) log.step('run', `starting ${AGENTS[agent].title}`, [], { stage: 'agent' });
-      h = await host.run(agent, `session:${s.id}`, { cwd: root, purpose: 'session', label: s.id, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp(), ...this.stuckAsk(s.id, `${basename(s.project)} – ${s.title}`, log, { s, onModel: (m) => this.setModel(s.id, m) }) });
+      const scope = `session:${s.id}`;
+      h = await host.run(agent, scope, { cwd: root, purpose: 'session', label: s.id, signal: ctl.signal, askPermission: (a) => this.permissionAsk(s, live, a), mcpServers: this.userMcp(), ...this.stuckAsk(s.id, `${basename(s.project)} – ${s.title}`, log, { s, onModel: (m) => this.setModel(s.id, m) }) });
       host.pin(h, this.modelKey(router, s.model));
       host.active(h, true);
       const title = h.rt.spec.title;
+      // stopped while the agent opens the conversation: what state it is in is not known, its process ends
+      const opened = async <T>(p: Promise<T>): Promise<T> => {
+        try {
+          return await abortable(p, ctl.signal);
+        } catch (e) {
+          if (ctl.signal.aborted) void host.end(agent, scope).catch(() => undefined);
+          throw e;
+        }
+      };
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
       if (sid && !h.rt.has(sid)) {
-        if (h.rt.canLoad) await h.rt.loadSession(sid, root, h.mcp).catch((e: unknown) => { log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
+        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp)).catch((e: unknown) => {
+          if (ctl.signal.aborted) throw e;
+          log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
         else sid = undefined;
       }
       let earlier = '';
@@ -3136,7 +3221,7 @@ export class DesktopService extends EventEmitter {
       // a skill the person asks for is written into Kurultay's skills (of this project, or of every project)
       h.rt.opts.writeRoots = [ownSkills, globalSkillsDir()];
       if (!sid) {
-        sid = (await h.rt.newSession(root, h.mcp)).sessionId;
+        sid = (await opened(h.rt.newSession(root, h.mcp))).sessionId;
         s.agent.sessionId = sid;
         // a session that had turns with another agent (or before 0.5): what was said is told once
         if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1), 6000);
@@ -3172,7 +3257,7 @@ export class DesktopService extends EventEmitter {
       t.work = turnWorkDir(stateDir, s.id, t.id);
       mkdirSync(t.work, { recursive: true });
       // (the record that began while the agent started has done the work: this one only looks again)
-      await warming;
+      await abortable(warming ?? Promise.resolve(undefined), ctl.signal);
       snap = warm;
       const notRecorded = (why: string, detail: string[]) => {
         if (this.toldUnrecorded.has(`${s.id}\n${root}`)) return;
@@ -3181,7 +3266,8 @@ export class DesktopService extends EventEmitter {
       };
       before = unrecorded
         ? (notRecorded(unrecorded, []), undefined)
-        : await snap.take().catch((e: unknown) => {
+        : await snap.take(ctl.signal).catch((e: unknown) => {
+          if (ctl.signal.aborted) throw e;
           const msg = errorMessage(e);
           const why = /ENOENT|not recognized as an internal|spawn git/i.test(msg) ? 'git is not installed here (or not on the PATH)' : 'the project folder could not be recorded';
           this.unrecorded.set(root, why);
@@ -3234,28 +3320,30 @@ export class DesktopService extends EventEmitter {
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
       try {
-        stop = await h.rt.prompt(sid, message);
+        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true));
       } finally {
         h.rt.readOnly.delete(sid);
       }
-      s.notes = undefined;
+      if (sent) s.notes = undefined;
       // an agent that ends its turn at a rejected step (OpenCode, Qwen Code do) says nothing about it: it is told
       // once to say it itself – in the person's language – and only when it still says nothing, Kurultay does
       const r = live.refused as LiveTurn['refused'];
       const silent = () => !!r && !said.text.slice(r.at).trim();
       if (silent() && stop !== 'cancelled' && !ctl.signal.aborted) {
         live.refused = undefined;
-        stop = await h.rt.prompt(sid, refusedTell(r!.what));
+        stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal);
       }
       if (said.text.trim()) t.answer = said.text.trim();
-      const stopped = stop === 'cancelled' || ctl.signal.aborted;
-      if (r && !stopped && silent()) {
+      if (h.rt.forced) log.step('warn', h.rt.forced, [], { stage: 'agent' });
+      if (r && stop !== 'cancelled' && !ctl.signal.aborted && silent()) {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
         t.answer = t.answer ? `${t.answer}\n\n${note}` : note;
       }
       await fixing;
-      this.adoptSkills(s, root, stateDir, skillsBefore, log);
-      const files = before ? await this.turnChanges(snap, before, t, log) : [];
+      if (sent) this.adoptSkills(s, root, stateDir, skillsBefore, log);
+      const files = await compare();
+      // (also stopped while the end of the turn was looked at)
+      const stopped = stop === 'cancelled' || ctl.signal.aborted;
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(t.spent?.tokens ? { tokens: t.spent.tokens, requests: t.spent.requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
@@ -3283,19 +3371,31 @@ export class DesktopService extends EventEmitter {
       log.finish('failed');
       t.result = { ...(t.result ?? { files: [] }), status: stopped ? 'stopped' : 'failed', error: why };
       // what the agent had changed by then is in the folder: shown, and Discard puts it back
-      this.adoptSkills(s, root, stateDirFor(root), skillsBefore, log);
-      if (snap && before && t.work && !t.result.files.length) {
-        const files = await this.turnChanges(snap, before, t, log).catch(() => [] as FileChange[]);
+      if (sent) this.adoptSkills(s, root, stateDirFor(root), skillsBefore, log);
+      if (!t.result.files.length) {
+        const files = await compare().catch(() => [] as FileChange[]);
         if (files.length) {
-          t.result = { ...t.result, files, applied: true, diffPath: join(t.work, 'changes.diff') };
+          t.result = { ...t.result, files, applied: true, diffPath: join(t.work!, 'changes.diff') };
           log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
         }
       }
       s.status = stopped ? 'stopped' : 'failed';
     } finally {
+      // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
+      // conversation of the agent) is told with the next one
+      if (!sent && agentWas) s.agent = agentWas;
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
-      releaseFolder?.();
-      ctl.signal.removeEventListener('abort', cancel);
+      if (late && t.result) {
+        const [key, release, what] = [resolve(root), releaseFolder, 'what the stopped turn changed in this folder is still being compared'];
+        log.step('info', `${what} – it is shown here when it is known`, [], { stage: 'apply' });
+        t.result.comparing = true;
+        this.folderBusy.set(key, what);
+        void late.then((files) => {
+          this.folderBusy.delete(key);
+          this.leftFiles(s, t, files);
+          release?.();
+        });
+      } else releaseFolder?.();
       if (h && onEvent) h.rt.off('event', onEvent);
       // its model is free for other work again
       if (h) this.host?.active(h, false);
@@ -3308,15 +3408,20 @@ export class DesktopService extends EventEmitter {
   /** a turn cut off by the app closing: what it left in the folder is found from the record taken before it */
   private async recoverTurn(s: SessionData, t: Turn, before: string): Promise<void> {
     try {
-      const files = await this.turnChanges(new FolderSnapshot(s.project, join(stateDirFor(s.project), 'snapshot.git')), before, t);
-      if (!files.length) return;
-      t.result = { ...(t.result ?? { status: 'stopped' }), files, applied: true, diffPath: join(t.work!, 'changes.diff') };
-      this.save(s);
-      this.changed('session', s.id);
-      this.changed('projects');
+      this.leftFiles(s, t, await this.turnChanges(new FolderSnapshot(s.project, join(stateDirFor(s.project), 'snapshot.git')), before, t));
     } catch {
       /* the record is gone: nothing to show */
     }
+  }
+
+  /** what a turn that has ended left in the folder, known only now: shown, and Discard puts it back */
+  private leftFiles(s: SessionData, t: Turn, files: FileChange[]): void {
+    if (!this.sessions.has(s.id) || (!files.length && !t.result?.comparing)) return;
+    const { comparing: _c, ...result } = t.result ?? { status: 'stopped' as const, files: [] };
+    t.result = { ...result, ...(files.length ? { files, applied: true, diffPath: join(t.work!, 'changes.diff') } : {}) };
+    this.save(s);
+    this.changed('session', s.id);
+    this.changed('projects');
   }
 
   /** the files a turn changed (and its checkpoint and diff for Discard and View diff) */
@@ -3605,7 +3710,7 @@ export class DesktopService extends EventEmitter {
   private async upToDate(s: SessionData, live: LiveTurn, cfg: KurultayConfig): Promise<void> {
     const { log, ctl } = live;
     const root = s.project;
-    const up = await upstreamOf(root);
+    const up = await abortable(upstreamOf(root), ctl.signal);
     if ('none' in up) {
       log.step('info', `git: ${up.none} – not compared with a server`, [], { stage: 'project' });
       return;
@@ -3636,7 +3741,7 @@ export class DesktopService extends EventEmitter {
       }
       log.add(step, [`trying again with what you typed (${r.auth === 'ssh' ? 'the key\'s passphrase' : 'user name and password'})`]);
     }
-    const ab = await aheadBehind(root);
+    const ab = await abortable(aheadBehind(root), ctl.signal);
     if (!ab) return;
     if (!ab.behind) {
       log.step('info', ab.ahead ? `git: ${up.branch} is ${plural(ab.ahead, 'commit')} ahead of ${up.upstream} (not pushed yet)` : `git: ${up.branch} is up to date with ${up.upstream}`, [], { stage: 'project' });
@@ -3650,7 +3755,12 @@ export class DesktopService extends EventEmitter {
         log.step('info', `goes on with ${up.branch} as it is (your choice)`, [], { stage: 'project' });
         return;
       }
-      const err = await fastForward(root);
+      // (git is not killed while it writes files: a stopped turn ends, and the next one in this folder waits for the pull)
+      const pull = fastForward(root);
+      const err = await abortable(pull, ctl.signal).catch((e: unknown) => {
+        this.holdFolder(resolve(root), `the pull of ${up.upstream} is still going on in this folder`, pull);
+        throw e;
+      });
       if (err) log.step('warn', `git: could not pull ${up.upstream} – going on as it is`, [err], { stage: 'project' });
       else log.step('ok', `git: pulled ${plural(ab.behind, 'commit')} – ${up.branch} is up to date with ${up.upstream}`, [], { stage: 'project' });
       return;
@@ -3708,7 +3818,7 @@ export class DesktopService extends EventEmitter {
    * Say which model the work runs on. Auto takes a model no other work uses; a model chosen by name is used even when
    * the Jira work, another session or a review runs on it – so a session never waits for another work.
    */
-  private async waitForModel(router: Router, s: SessionData, log: WorkLog, _signal: AbortSignal): Promise<void> {
+  private async waitForModel(router: Router, s: SessionData, log: WorkLog): Promise<void> {
     const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
     const ready = router.rankForAgents().filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
     // every model that fits is paused (one stopped answering a moment ago): the first back, and when
@@ -3822,7 +3932,7 @@ export class DesktopService extends EventEmitter {
         const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
         if (label) this.runEvents.get(label)?.(e);
       });
-      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions(), ...(this.opts.agentStuckMs !== undefined ? { stuckMs: this.opts.agentStuckMs } : {}), ...(this.opts.agentCommandMs !== undefined ? { commandMs: this.opts.agentCommandMs } : {}), ...(this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {}), ...(this.opts.modelSlowMs !== undefined ? { slowMs: this.opts.modelSlowMs } : {}), ...(this.opts.modelRetryMs !== undefined ? { retryMs: this.opts.modelRetryMs } : {}) });
+      this.host = new AgentHost({ router: () => this.agentRouter(), bus: this.agentBus, clientVersion: this.version(), settings: (a) => this.agentSettings(a), permissions: () => this.agentPermissions(), ...(this.opts.agentStuckMs !== undefined ? { stuckMs: this.opts.agentStuckMs } : {}), ...(this.opts.agentCommandMs !== undefined ? { commandMs: this.opts.agentCommandMs } : {}), ...(this.opts.agentStopMs !== undefined ? { stopMs: this.opts.agentStopMs } : {}), ...(this.opts.holdIdleMs !== undefined ? { holdIdleMs: this.opts.holdIdleMs } : {}), ...(this.opts.modelSlowMs !== undefined ? { slowMs: this.opts.modelSlowMs } : {}), ...(this.opts.modelRetryMs !== undefined ? { retryMs: this.opts.modelRetryMs } : {}) });
     }
     return this.host;
   }

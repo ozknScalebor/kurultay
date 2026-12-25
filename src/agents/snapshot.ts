@@ -13,12 +13,15 @@ import { promisify } from 'node:util';
 import { CheckpointRecorder } from './checkpoint.js';
 import { unifiedDiff } from '../util/diff.js';
 import { keepEncoding } from './encoding-guard.js';
+import { KeyedQueue } from '../util/async.js';
 import { decodeText } from '../util/encoding.js';
 
 const run = promisify(execFile);
 
 /** files larger than this are recorded as changed but their content is not kept for Discard */
 const MAX_FILE = 4 * 1024 * 1024;
+/** and once a turn's changed files have this much content together, the rest of them (one text cannot hold more than 512 MB) */
+const MAX_ALL = 150 * 1024 * 1024;
 /** this many new files at once (a first record, an install) go into one pack instead of a file each */
 const BULK = 200;
 /** the longest the reading of a record keeps the event loop to itself (ms) */
@@ -43,15 +46,16 @@ export class FolderSnapshot {
     return r.stdout;
   }
 
-  /** record the folder as it is now; returns the record's id (a git tree) */
-  // one record at a time: git add of two at once would fight over the store's index (the end of a
-  // turn and a look at its changes while it works)
-  private queue: Promise<unknown> = Promise.resolve();
+  // one record at a time in a store, whoever asks: git add of two at once would fight over its index (the end of a
+  // turn, a look at its changes while it works, the next turn after a stopped one)
+  private static readonly stores = new KeyedQueue();
 
-  async take(): Promise<string> {
-    const r = this.queue.then(() => this.record(), () => this.record());
-    this.queue = r.catch(() => undefined);
-    return r;
+  /**
+   * Record the folder as it is now; returns the record's id (a git tree). `signal`: the caller waits no longer once it
+   * aborts; git is not killed (it would leave its lock in the store) – the record comes to its end, the next one waits for it.
+   */
+  async take(signal?: AbortSignal): Promise<string> {
+    return FolderSnapshot.stores.run(this.gitDir, () => this.record(), signal);
   }
 
   /** the changes since a record, as a diff – a look while the work goes on (nothing is kept, no file is touched) */
@@ -103,39 +107,46 @@ export class FolderSnapshot {
   }
 
   /** what changed since the record `before`; writes the turn's checkpoint and diff when given paths */
-  async since(before: string, out?: { checkpoint: string; diff: string; label: string }): Promise<SnapshotDiff> {
+  async since(before: string, out?: { checkpoint: string; diff: string; label: string }, maxAll = MAX_ALL): Promise<SnapshotDiff> {
     const after = await this.take();
     if (after === before) return { files: [], diff: '' };
-    const raw = await this.git(['diff', '--no-renames', '--name-status', '-z', before, after]);
-    const parts = raw.split('\0').filter(Boolean);
+    // (--raw: with the id of each file's old content, so all of them are asked for at once, whatever the names are)
+    const parts = (await this.git(['diff', '--no-renames', '--raw', '--no-abbrev', '-z', before, after])).split('\0');
     const files: SnapshotDiff['files'] = [];
+    const olds: string[] = [];
     for (let i = 0; i + 1 < parts.length; i += 2) {
-      const code = parts[i][0];
-      files.push({ path: parts[i + 1], status: code === 'A' ? 'added' : code === 'D' ? 'deleted' : 'modified' });
+      const [, , old, , code] = parts[i]!.split(' ');
+      files.push({ path: parts[i + 1]!, status: code![0] === 'A' ? 'added' : code![0] === 'D' ? 'deleted' : 'modified' });
+      olds.push(code![0] === 'A' ? '' : old!);
     }
     const rec = new CheckpointRecorder(this.root);
     const chunks: string[] = [];
     const reencoded: NonNullable<SnapshotDiff['reencoded']> = [];
-    for (const f of files) {
-      if (f.status !== 'modified') continue;
-      const abs = join(this.root, f.path);
-      try {
-        const old = await this.raw(before, f.path);
-        const k = old && existsSync(abs) ? keepEncoding(old, readFileSync(abs)) : undefined;
-        if (k) {
-          writeFileSync(abs, k.buf);
-          reencoded.push({ path: f.path, encoding: k.encoding, lost: k.lost });
-        }
-      } catch {
-        /* left as the agent wrote it */
+    let slice = performance.now();
+    let all = 0;
+    let i = 0;
+    for await (const old of this.contents(olds)) {
+      const f = files[i++]!;
+      if (performance.now() - slice > SLICE_MS) {
+        await new Promise<void>((r) => setImmediate(r));
+        slice = performance.now();
       }
-    }
-    for (const f of files) {
-      const old = f.status === 'added' ? null : await this.raw(before, f.path);
       const abs = join(this.root, f.path);
-      const now = f.status === 'deleted' || !existsSync(abs) ? null : readBytes(abs);
+      if (f.status === 'modified' && old) {
+        try {
+          const k = existsSync(abs) ? keepEncoding(old, readFileSync(abs)) : undefined;
+          if (k) {
+            writeFileSync(abs, k.buf);
+            reencoded.push({ path: f.path, encoding: k.encoding, lost: k.lost });
+          }
+        } catch {
+          /* left as the agent wrote it */
+        }
+      }
+      const now = f.status === 'deleted' ? null : readBytes(abs);
       // binary or too large: listed, not kept
       if (old === undefined || now === undefined || (old && old.includes(0))) continue;
+      if ((all += (old?.length ?? 0) + (now?.length ?? 0)) > maxAll) continue;
       // the bytes go to the checkpoint (a Windows-1254 file comes back as it was); the diff shows the text
       rec.record(f.path, old, now);
       chunks.push(unifiedDiff(f.path, old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined));
@@ -148,6 +159,32 @@ export class FolderSnapshot {
     return { files, diff, ...(reencoded.length ? { reencoded } : {}) };
   }
 
+  /**
+   * The contents with these ids, in their order (null for no id; undefined: not in the store, or too large to keep), read
+   * by ONE git process: a process for each took 40 ms on Windows, and a turn in which a folder of hundreds of files was
+   * deleted did not end for half a minute – Stop seemed to do nothing.
+   */
+  private async *contents(ids: string[]): AsyncGenerator<Buffer | null | undefined> {
+    const asked = ids.filter(Boolean);
+    const p = asked.length ? spawn('git', ['--git-dir', this.gitDir, ...GIT_OPTS, 'cat-file', '--batch'], { cwd: this.root, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) : undefined;
+    // (git that cannot be started, or ends early: the answers that are missing are "not in the store")
+    p?.on('error', () => p.stdout.destroy());
+    p?.stdin.on('error', () => undefined);
+    p?.stdin.end(asked.map((id) => `${id}\n`).join(''));
+    const answers = p ? readBatch(p.stdout) : undefined;
+    try {
+      for (const id of ids) {
+        if (!id) yield null;
+        else {
+          const r = await answers!.next().catch(() => ({ done: true, value: undefined }));
+          yield r.done ? undefined : (r.value as Buffer | undefined);
+        }
+      }
+    } finally {
+      p?.kill();
+    }
+  }
+
   /** a file's bytes in a record */
   async raw(tree: string, path: string): Promise<Buffer | undefined> {
     try {
@@ -157,14 +194,56 @@ export class FolderSnapshot {
       return undefined;
     }
   }
-
-
 }
 
-function readBytes(abs: string): Buffer | undefined {
-  const b = readFileSync(abs);
-  if (b.length > MAX_FILE || b.includes(0)) return undefined;
-  return b;
+/**
+ * What `git cat-file --batch` answers, one content after the other: "<id> blob <size>", the bytes, a new line – or one
+ * line that says there is none ("<id> missing"). A content too large to keep is read over, not held.
+ */
+export async function* readBatch(out: AsyncIterable<Buffer>, max = MAX_FILE): AsyncGenerator<Buffer | undefined> {
+  let head = Buffer.alloc(0);
+  /** the content that is being read: its parts, how much is still to come (with the new line after it) */
+  let body: { parts: Buffer[] | undefined; size: number; left: number } | undefined;
+  for await (const chunk of out) {
+    let rest = chunk;
+    while (rest.length) {
+      if (!body) {
+        const nl = rest.indexOf(10);
+        if (nl < 0) {
+          head = Buffer.concat([head, rest]);
+          break;
+        }
+        const line = Buffer.concat([head, rest.subarray(0, nl)]).toString('utf8');
+        head = Buffer.alloc(0);
+        rest = rest.subarray(nl + 1);
+        const m = /^[0-9a-f]{40,64} (\w+) (\d+)$/.exec(line);
+        if (!m) {
+          yield undefined;
+          continue;
+        }
+        const size = Number(m[2]);
+        body = { parts: m[1] === 'blob' && size <= max ? [] : undefined, size, left: size + 1 };
+      }
+      const part = rest.subarray(0, body.left);
+      rest = rest.subarray(part.length);
+      body.left -= part.length;
+      body.parts?.push(part);
+      if (body.left) continue;
+      const { parts, size } = body;
+      body = undefined;
+      yield parts && Buffer.concat(parts).subarray(0, size);
+    }
+  }
+}
+
+/** a file as it is now (null: it is gone – also in this very moment; undefined: binary, too large or not readable) */
+function readBytes(abs: string): Buffer | null | undefined {
+  try {
+    const b = readFileSync(abs);
+    return b.length > MAX_FILE || b.includes(0) ? undefined : b;
+  } catch (e) {
+    return ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '') ? null : undefined;
+  }
 }
 
 /**

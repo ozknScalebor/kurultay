@@ -84,12 +84,17 @@ export interface RuntimeOptions extends LaunchContext {
   commandMs?: number;
   /** what the agent should have told over ACP by now and did not is taken from its own interface (default LOST_MS; tests set it short) */
   lostMs?: number;
+  /** how long the agent has to end a turn the person stopped before its process is ended (default STOP_MS; tests set it short) */
+  stopMs?: number;
 }
 
 /** how long a turn may show no sign of work before Kurultay takes it for stuck */
 export const STUCK_MS = 10 * 60_000;
 /** how long a running step (a build, the tests) may go on with no word of the agent */
 export const COMMAND_MS = 30 * 60_000;
+
+/** how long an agent has to end a turn the person stopped: both take well under a second; one that hangs does not listen at all */
+export const STOP_MS = 5000;
 
 /** the agent stopped doing anything in a turn: it was stopped and its process ended */
 export class AgentStuckError extends Error {}
@@ -168,6 +173,12 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private personAnswers = new Map<string, string[] | undefined>();
   /** sessions whose running turn was told to stop */
   private stopping = new Set<string>();
+  /** sessions whose turn the person stopped: the clock that ends the agent's process when it does not end the turn itself */
+  private stops = new Map<string, NodeJS.Timeout>();
+  /** the process was ended or is being ended: it is not started any more */
+  private closed = false;
+  /** the agent did not end a stopped turn and its process was ended: the line for the log */
+  forced?: string;
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
   readonly readOnly = new Set<string>();
   /** the virtual model (one per window) each session was told */
@@ -203,7 +214,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         try {
           return await this.launch(side);
         } catch (e) {
-          if (!(e instanceof SideChannelError)) throw e;
+          if (!(e instanceof SideChannelError) || this.closed) throw e;
           // its sub-agents could not be heard (the port taken meanwhile, something on this computer in between):
           // started again without them – one that asks would wait for ever
           const given = this.client;
@@ -217,6 +228,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   private async launch(side?: SideChannel): Promise<AcpInitResult> {
+    if (this.closed) throw new Error(`${this.spec.title} was stopped while it started`);
     const launch = this.spec.prepare({ ...this.opts, ...(side ? { side } : {}) });
     if (!existsSync(launch.command)) throw new Error(missingAgentText(this.spec.title, launch.command));
     // the machine's proxy settings are dropped (the fence's take their place); package managers an agent
@@ -345,11 +357,31 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<void> {
     if (!this.canLoad) throw new Error(`${this.spec.title} cannot resume sessions`);
     this.cwds.set(sessionId, cwd);
-    await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
+    try {
+      await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
+    } catch (e) {
+      // not resumed: the next message must not take it for a session of this process
+      this.cwds.delete(sessionId);
+      throw e;
+    }
   }
 
-  /** one turn; events arrive on 'event' while it runs */
-  async prompt(sessionId: string, text: string): Promise<AcpStopReason> {
+  /**
+   * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
+   * `stopMs`, whatever the agent does (see `stop`). `onSent`: the message went out to the agent (a stop before that: never).
+   */
+  async prompt(sessionId: string, text: string, signal?: AbortSignal, onSent?: () => void): Promise<AcpStopReason> {
+    if (signal?.aborted) return 'cancelled';
+    const onAbort = () => this.stop(sessionId);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      return await this.turn(sessionId, text, onSent);
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  private async turn(sessionId: string, text: string, onSent?: () => void): Promise<AcpStopReason> {
     this.turnsRunning.add(sessionId);
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
@@ -363,7 +395,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       const ended = new Promise<{ stopReason: AcpStopReason }>((resolve, reject) => {
         this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
       });
-      const turn = Promise.race([this.need().prompt(sessionId, text), ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
+      const sent = this.need().prompt(sessionId, text);
+      onSent?.();
+      const turn = Promise.race([sent, ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
       if (!stuckMs) return (await turn).stopReason;
       turn.catch(() => undefined);
       // an agent can hang in a turn (its own step failed and it never went on): when it shows no sign of
@@ -411,9 +445,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         this.cancel(sessionId);
         await this.close().catch(() => undefined);
       }
+      // stopped by the person: how the agent ended it (an error, its process ended) does not matter
+      if (this.stops.has(sessionId)) return 'cancelled';
       throw e;
     } finally {
       clearInterval(timer);
+      clearTimeout(this.stops.get(sessionId));
+      this.stops.delete(sessionId);
       clearTimeout(this.turns.get(sessionId)?.timer);
       this.turns.delete(sessionId);
       for (const k of this.acpAsks.keys()) if (k.startsWith(`${sessionId}:`)) this.acpAsks.delete(k);
@@ -427,6 +465,29 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   cancel(sessionId: string): void {
     if (this.turnsRunning.has(sessionId)) this.stopping.add(sessionId);
     this.client?.cancel(sessionId);
+  }
+
+  /**
+   * The person's Stop: the agent is asked to end the turn. One that hangs does not even hear that (the person had to
+   * close the app): after `stopMs` its process is ended, with the commands it runs. It is the process of this work alone,
+   * and the conversation is on the disk: the next message starts the agent again and goes on with it.
+   */
+  stop(sessionId: string): void {
+    this.cancel(sessionId);
+    if (!this.turnsRunning.has(sessionId) || this.stops.has(sessionId)) return;
+    const ms = this.opts.stopMs ?? STOP_MS;
+    this.stops.set(sessionId, setTimeout(() => {
+      this.forced = `${this.spec.title} did not stop within ${spanText(ms)} – Kurultay ended its process; it starts again when it is needed`;
+      void this.kill().catch(() => undefined);
+    }, ms));
+  }
+
+  /** end the agent's process at once, with everything it started: it does not listen any more */
+  async kill(): Promise<void> {
+    this.closed = true;
+    await this.client?.kill();
+    this.subAgents?.close();
+    this.spec.stopHelpers?.(this.opts.home);
   }
 
   /**
@@ -453,6 +514,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     this.subAgents?.close();
     await this.client?.close();
     this.spec.stopHelpers?.(this.opts.home);

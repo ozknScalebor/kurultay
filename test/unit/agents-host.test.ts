@@ -82,6 +82,55 @@ describe('agent host', () => {
     assert.equal((await run('s')).rt.alive, true);
   });
 
+  it('an agent that hangs in its start: Stop goes on at once and its process is ended, not waited for until its start gives up; the next run starts its own', { timeout: 30_000 }, async () => {
+    const deaf = (ctx: LaunchContext) => ({ command: process.execPath, args: [FAKE], env: { FAKE_DEAF: 'initialize', KEY: ctx.apiKey } });
+    const { host, run, get } = await setup({ prepare: (ctx) => { host.launches.push(ctx); return deaf(ctx); } });
+    const stop = new AbortController();
+    const t0 = Date.now();
+    const first = run('s', { signal: stop.signal });
+    setTimeout(() => stop.abort(new Error('Stop')), 300);
+    await assert.rejects(first, /^Error: Stop$/);
+    assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+    // the next message, before the first process is gone: its own start, which the end of the first does not take away
+    host.over = { prepare: (ctx) => { host.launches.push(ctx); return { command: process.execPath, args: [FAKE], env: {} }; } };
+    const next = await run('s', { signal: new AbortController().signal });
+    assert.equal(host.launches.length, 2);
+    while ((await get(host.launches[0]!.apiKey)).status !== 401) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(Date.now() - t0 < 10_000, 'the hung one was ended');
+    assert.equal(await run('s'), next);
+    assert.equal((await get(next.key)).status, 200);
+    // stopped already: nothing is started
+    await assert.rejects(run('other', { signal: AbortSignal.abort(new Error('Stop')) }), /^Error: Stop$/);
+    assert.equal(host.launches.length, 2);
+  });
+
+  it('the app closes while an agent hangs in its start: not waited for until its start gives up', { timeout: 30_000 }, async () => {
+    const { host, run } = await setup({ prepare: () => ({ command: process.execPath, args: [FAKE], env: { FAKE_DEAF: 'initialize' } }) });
+    const first = run('s').catch((e: Error) => e);
+    await new Promise((r) => setTimeout(r, 200));
+    const t0 = Date.now();
+    await host.close();
+    assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);
+    assert.ok((await first) instanceof Error);
+  });
+
+  it('a hung agent whose turn is stopped ends alone: the others work on, and the next run of its scope starts again', { timeout: 30_000 }, async () => {
+    const { host, run } = await setup();
+    host.opts.stopMs = 300;
+    const [a, b] = [await run('a'), await run('b')];
+    const sa = (await a.rt.newSession(a.rt.opts.cwd)).sessionId;
+    const sb = (await b.rt.newSession(b.rt.opts.cwd)).sessionId;
+    const stop = new AbortController();
+    const turn = a.rt.prompt(sa, 'deaf', stop.signal);
+    setTimeout(() => stop.abort(), 200);
+    assert.equal(await turn, 'cancelled');
+    assert.deepEqual([host.alive('opencode', 'a'), host.alive('opencode', 'b')], [false, true]);
+    assert.equal(await b.rt.prompt(sb, 'hello'), 'end_turn');
+    const again = await run('a');
+    assert.notEqual(again, a);
+    assert.equal(await again.rt.prompt((await again.rt.newSession(again.rt.opts.cwd)).sessionId, 'hello'), 'end_turn');
+  });
+
   it('a working run is told on the model chosen for it, to the others and not to itself', async () => {
     const { host, run } = await setup();
     const h = await run('s');

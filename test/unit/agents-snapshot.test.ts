@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, sy
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { CheckpointRecorder, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
-import { FolderSnapshot, SLICE_MS, streamBlobs } from '../../src/agents/snapshot.js';
+import { FolderSnapshot, readBatch, SLICE_MS, streamBlobs } from '../../src/agents/snapshot.js';
 import { tmpProject } from '../helpers.js';
 
 /** What an agent changed in a turn, from a private record of the folder – the turn's diff and what Discard puts back. */
@@ -161,6 +161,116 @@ describe('folder snapshot', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('a deleted folder with hundreds of files (a build folder): a handful of git processes, not one per file, and Discard puts every one back', async () => {
+    const files: Record<string, string> = { 'src/a.txt': 'a\n', 'src/b.txt': 'b\n' };
+    for (let i = 0; i < 300; i++) files[`build/d${i % 7}/f${i}.js`] = `var n = ${i};\n`.repeat((i % 40) + 1);
+    files['build/empty.js'] = '';
+    files['build/no newline at the end.js'] = 'x';
+    files['build/ş ğ.js'] = 'ş\n';
+    const root = tmpProject(files, { prefix: 'k-snap-gone-' });
+    writeFileSync(join(root, 'build', 'logo.png'), Buffer.from([0x89, 0x50, 0, 0x0a, 0, 1]));
+    writeFileSync(join(root, 'build', 'tr.txt'), Buffer.from([0xd6, 0x64, 0x65, 0xfd, 0x0a]));
+    writeFileSync(join(root, 'build', 'huge.js'), 'y'.repeat(5 * 1024 * 1024));
+    const odd = 'build/two\nlines.js';
+    if (process.platform !== 'win32') writeFileSync(join(root, odd), 'odd\n');
+    const bin = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const snap = new FolderSnapshot(root, bin);
+    const before = await snap.take();
+    rmSync(join(root, 'build'), { recursive: true });
+    writeFileSync(join(root, 'src', 'a.txt'), 'changed\n');
+    const trace = `${bin}-trace`;
+    process.env.GIT_TRACE = trace;
+    let d;
+    try {
+      d = await snap.since(before, { checkpoint: join(bin, 'cp.json'), diff: join(bin, 'd.diff'), label: 'x' });
+    } finally {
+      delete process.env.GIT_TRACE;
+    }
+    const started = readFileSync(trace, 'utf8').split('\n').filter((l) => /trace: built-in: git/.test(l));
+    assert.ok(started.length > 0 && started.length < 20, `${started.length} git processes`);
+    const gone = Object.keys(files).filter((f) => f.startsWith('build/')).concat('build/logo.png', 'build/tr.txt', 'build/huge.js', ...(process.platform !== 'win32' ? [odd] : []));
+    assert.deepEqual(d.files.filter((f) => f.status === 'deleted').map((f) => f.path).sort(), gone.sort());
+    assert.deepEqual(d.files.filter((f) => f.status !== 'deleted'), [{ path: 'src/a.txt', status: 'modified' }]);
+    const cp = readCheckpoint(join(bin, 'cp.json'))!;
+    // a binary file and one that is too large are listed, not kept – and the ones after them are still their own
+    assert.deepEqual(gone.filter((f) => !cp.files[f]).sort(), ['build/huge.js', 'build/logo.png']);
+    const r = rewindCheckpoint(root, join(bin, 'cp.json'));
+    assert.deepEqual([r.skipped, r.failed], [[], []]);
+    for (const [f, text] of Object.entries(files)) assert.equal(readFileSync(join(root, f), 'utf8'), text, f);
+    assert.deepEqual([...readFileSync(join(root, 'build', 'tr.txt'))], [0xd6, 0x64, 0x65, 0xfd, 0x0a], 'byte for byte');
+    if (process.platform !== 'win32') assert.equal(readFileSync(join(root, odd), 'utf8'), 'odd\n');
+  });
+
+  it('more content than one text can hold: what fits is kept, the rest is listed, nothing fails', async () => {
+    const root = tmpProject({ 'a.txt': 'a'.repeat(400), 'b.txt': 'b'.repeat(400), 'c.txt': 'c'.repeat(400) });
+    const store = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const snap = new FolderSnapshot(root, store);
+    const before = await snap.take();
+    for (const f of ['a.txt', 'b.txt', 'c.txt']) rmSync(join(root, f));
+    const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' }, 1000);
+    assert.equal(d.files.length, 3);
+    assert.deepEqual(Object.keys(readCheckpoint(join(store, 'cp.json'))!.files), ['a.txt', 'b.txt']);
+  });
+
+  it('a file that is a folder now, and one that cannot be read as a file: listed, the others are compared as always', async () => {
+    const root = tmpProject({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
+    const store = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const snap = new FolderSnapshot(root, store);
+    const before = await snap.take();
+    rmSync(join(root, 'a.txt'));
+    mkdirSync(join(root, 'a.txt'));
+    writeFileSync(join(root, 'a.txt', 'in.txt'), 'in\n');
+    writeFileSync(join(root, 'b.txt'), 'b2\n');
+    if (process.platform !== 'win32') symlinkSync('a.txt', join(root, 'z'));
+    const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
+    assert.deepEqual(d.files.map((f) => `${f.status} ${f.path}`).sort(), ['added a.txt/in.txt', ...(process.platform !== 'win32' ? ['added z'] : []), 'deleted a.txt', 'modified b.txt']);
+    assert.match(d.diff, /^\+b2$/m);
+  });
+
+  it('git cat-file --batch is read whatever way its answer is cut: contents, none, one too large, the next one still right', async () => {
+    const id = 'a'.repeat(40);
+    const whole = Buffer.from(`${id} blob 3\nabc\n${id} missing\n${id} blob 0\n\n${id} blob 9\n123456789\n${id} tree 4\nxxxx\n${id} blob 5\n${id.slice(0, 1)}\n\n\nb\n`);
+    for (const step of [1, 2, 7, 50, whole.length]) {
+      const out: Array<string | undefined> = [];
+      const cut = async function* () { for (let i = 0; i < whole.length; i += step) yield whole.subarray(i, i + step); };
+      for await (const b of readBatch(cut(), 8)) out.push(b?.toString());
+      assert.deepEqual(out, ['abc', undefined, '', undefined, undefined, 'a\n\n\nb'], `in parts of ${step}`);
+    }
+  });
+
+  it('git that ends in the middle: what it did not give is not kept, the comparison comes to its end', async () => {
+    const root = tmpProject({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
+    const store = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const snap = new FolderSnapshot(root, store);
+    const before = await snap.take();
+    // the content of one file is gone from the store
+    const id = execFileSync('git', ['--git-dir', store, 'rev-parse', `${before}:a.txt`], { encoding: 'utf8' }).trim();
+    rmSync(join(store, 'objects', id.slice(0, 2), id.slice(2)), { force: true });
+    rmSync(join(root, 'a.txt'));
+    rmSync(join(root, 'b.txt'));
+    const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
+    assert.equal(d.files.length, 2);
+    assert.deepEqual(Object.keys(readCheckpoint(join(store, 'cp.json'))!.files), ['b.txt']);
+  });
+
+  it('Stop while the folder is recorded: the caller goes on at once, git is not killed (no lock left behind), and the next record – also by another reader of the store – waits for it and is right', async () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 1500; i++) files[`d${i % 20}/f${i}.txt`] = `${i}\n`;
+    const root = tmpProject(files, { prefix: 'k-snap-stop-' });
+    const store = join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const stop = new AbortController();
+    const first = new FolderSnapshot(root, store).take(stop.signal);
+    setTimeout(() => stop.abort(new Error('Stop')), 5);
+    await assert.rejects(first, /^Error: Stop$/);
+    assert.equal(existsSync(join(store, 'index')), false, 'it did not wait for the record');
+    // (asked for while the stopped one still writes)
+    const again = await new FolderSnapshot(root, store).take();
+    assert.equal(again, tree(root, `${store}-plain`));
+    assert.equal(existsSync(join(store, 'index.lock')), false);
+    // stopped before it began: nothing is recorded for it
+    await assert.rejects(new FolderSnapshot(root, store).take(stop.signal), /Stop/);
   });
 
   it('works in a folder that is not a git repository, and an unchanged folder has no changes', async () => {

@@ -118,6 +118,40 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Wait for `p`, but no longer than until `signal` aborts: the caller goes on at once (with the signal's reason), what
+ * was asked for comes to its own end unheard. For work that cannot be broken off halfway, or takes no signal.
+ */
+export function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('aborted'));
+    p.then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort);
+        // ended in the same moment: the stop counts
+        if (signal.aborted) onAbort();
+        else resolve(v);
+      },
+      (e: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(e as Error);
+      },
+    );
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/** A signal that aborts `ms` after `signal` does: what must not be left half done may still come to its end by then. */
+export function abortLater(signal: AbortSignal | undefined, ms: number): AbortSignal {
+  const ctrl = new AbortController();
+  const start = () => void setTimeout(() => ctrl.abort(signal!.reason ?? new Error('aborted')), ms).unref?.();
+  if (signal?.aborted) start();
+  else signal?.addEventListener('abort', start, { once: true });
+  return ctrl.signal;
+}
+
 /** Run `fn` over items with bounded parallelism, preserving order of results. */
 export async function mapLimit<T, R>(
   items: readonly T[],
@@ -269,13 +303,21 @@ export function httpText(message: string): string {
 export class KeyedQueue {
   private readonly tails = new Map<string, Promise<unknown>>();
 
-  run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  /**
+   * `signal`: the caller waits no longer once it aborts – not for its turn (`fn` is not started then), and not for an
+   * `fn` that runs: that one comes to its own end, and the next in the queue waits for it as before.
+   */
+  run<T>(key: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const before = this.tails.get(key) ?? Promise.resolve();
-    const result = before.then(fn, fn);
+    const go = () => {
+      signal?.throwIfAborted();
+      return fn();
+    };
+    const result = before.then(go, go);
     const tail = result.catch(() => undefined);
     this.tails.set(key, tail);
     void tail.then(() => this.tails.get(key) === tail && this.tails.delete(key));
-    return result;
+    return abortable(result, signal);
   }
 
   /** keys with work running or waiting */
