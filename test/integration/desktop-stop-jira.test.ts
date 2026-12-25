@@ -106,7 +106,7 @@ describe('Stop of a Jira issue\'s work', () => {
   });
 
   it('Run all waiting while Jira does not answer: Stop ends the pass at once, and the list does not wait for Jira either', { timeout: 60_000 }, async () => {
-    await list(true);
+    await add('ABC-4', 'Add a bell');
     const h = hold((_m, u) => u.startsWith('/rest/api/2/search'));
     await svc.call('jira.run', {});
     await until(() => h.waits(), 20_000, 'the question to Jira');
@@ -114,7 +114,7 @@ describe('Stop of a Jira issue\'s work', () => {
     const t0 = Date.now();
     await svc.call('jira.stop', {});
     await idle();
-    assert.ok((await list()).issues.length >= 3, 'the issues as they were read last');
+    assert.ok((await list()).issues.some((i) => i.key === 'ABC-4'), 'the issues as they were read last');
     assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
     h.free();
   });
