@@ -53,7 +53,7 @@ export const ctl: { script: Script } = { script: () => undefined };
 /** every message a turn of the agent started with (the task, a note, a message of the person) */
 export const prompts: string[] = [];
 /** every request of the agent's stand-in: the model it went to and the turn's message */
-export const asked: Array<{ model: string; user: string; /** every message of the request (what the model was given) */ all: string }> = [];
+export const asked: Array<{ model: string; user: string; /** every message of the request (what the model was given) */ all: string; /** the pictures in it (data URLs) */ images: string[] }> = [];
 /** a second model that can use tools (a choice for the Jira work, or a conversation's) */
 export const SECOND = 'mock-coder-second';
 /** a third one (several works at once, each on a model of its own) */
@@ -318,11 +318,11 @@ export async function useModels(models: string[], edit?: (cfg: Record<string, un
 export function useJiraKit(): void {
   before(async () => {
     bare = remote();
-    mock = await startMockServer([...DEFAULT_MOCK_MODELS, { id: SECOND, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }, { id: THIRD, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }].map((m) => ({ ...m, handler: (r: MockRequest) => {
+    mock = await startMockServer([...DEFAULT_MOCK_MODELS, { id: SECOND, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }, { id: THIRD, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }].map((m) => ({ ...m, images: true, handler: (r: MockRequest) => {
       if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
       const at = r.messages.map((x) => x.role).lastIndexOf('user');
       const user = String(r.messages[at]?.content ?? '');
-      asked.push({ model: m.id, user, all: r.messages.map((x) => String(x.content ?? '')).join('\n') });
+      asked.push({ model: m.id, user, all: r.messages.map((x) => String(x.content ?? '')).join('\n'), images: r.images });
       const step = r.messages.slice(at + 1).filter((x) => x.role === 'tool').length;
       if (step === 0 && !r.messages.slice(at + 1).length) prompts.push(user);
       return ctl.script(user, step, String([...r.messages].reverse().find((x) => x.role === 'tool')?.content ?? ''), m.id) ?? { content: 'Done.' };

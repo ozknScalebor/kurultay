@@ -1,4 +1,5 @@
 import { agentContract } from './contract.js';
+import { agentFiles } from './files.js';
 import { agentIdleResume } from './idle-resume.js';
 import { agentWindow } from './window.js';
 import { agentJiraGuard } from './jira-guard.js';
@@ -9,3 +10,4 @@ agentContract('opencode', { mcp: true, modelSwitch: true, questions: true, fence
 agentIdleResume('opencode');
 agentJiraGuard('opencode');
 agentWindow('opencode');
+agentFiles('opencode');

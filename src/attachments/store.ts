@@ -127,7 +127,9 @@ export async function addAttachment(n: NewAttachment, o: { readMs?: number; text
   const dir = dirOf(id);
   mkdirSync(dir, { recursive: true });
   try {
-    const file = safeName(name);
+    // (the names of what is kept beside it are not its own: meta.json, view.png, text.md)
+    const safe = safeName(name);
+    const file = /^(meta\.json|view\.\w+|text\.md)$/i.test(safe) ? `file-${safe}` : safe;
     const at = join(dir, file);
     try {
       if (n.path !== undefined) copyFileSync(n.path, at);
@@ -195,7 +197,7 @@ function keepText(a: Omit<Attachment, 'text'>, r: Extracted, raw: Buffer): Attac
   const lines = wrapLines(text);
   // a text the agent can read as it is needs no second copy
   const same = a.type === 'text' && raw.equals(Buffer.from(lines, 'utf8'));
-  const file = same ? a.file : a.file === 'text.md' ? 'text-of-it.md' : 'text.md';
+  const file = same ? a.file : 'text.md';
   if (!same) writeFileSync(join(dirOf(a.id), file), lines);
   return { ...a, text: { file, chars: text.length, lines: lines.split('\n').length, ...more } };
 }

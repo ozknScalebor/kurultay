@@ -56,7 +56,7 @@ import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitC
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
-import { kindOf, tellModel } from '../attachments/tell.js';
+import { kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
 import type { ChatMessage } from '../llm/types.js';
 
@@ -515,6 +515,11 @@ interface JiraQueue {
   history: Array<{ key: string; title?: string; status: string; at: string; mr?: string; error?: string; review?: string }>;
 }
 const QUEUE_HISTORY = 30;
+/** a note given to a working agent, in the log: its last line, its files' names when it has no words of its own (they stand under Kurultay's line about it) */
+const noteLine = (text: string): string => {
+  const last = wordsOf(text).split('\n').at(-1)!;
+  return last.endsWith(':') && filesIn(text).length ? filesIn(text).map((f) => f.name).join(', ') : last;
+};
 const goalsFile = () => join(kurultayHome(), 'jira-goals.json');
 const askDir = () => join(kurultayHome(), 'ask');
 
@@ -3318,7 +3323,8 @@ export class DesktopService extends EventEmitter {
       const title = h.rt.spec.title;
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
-      if (sid && !h.rt.has(sid)) {
+      const again = !!sid && !h.rt.has(sid);
+      if (sid && again) {
         const over = this.talkOf(s);
         if (h.rt.canLoad) await h.rt.loadSession(sid, root, h.mcp).catch((e: unknown) => { log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
         else sid = undefined;
@@ -3337,6 +3343,7 @@ export class DesktopService extends EventEmitter {
       h.rt.opts.readRoots = guide.readRoots;
       // a skill the person asks for is written into Kurultay's skills (of this project, or of every project)
       h.rt.opts.writeRoots = [ownSkills, globalSkillsDir()];
+      const fresh = !sid;
       if (!sid) {
         sid = (await h.rt.newSession(root, h.mcp)).sessionId;
         s.agent.sessionId = sid;
@@ -3348,6 +3355,12 @@ export class DesktopService extends EventEmitter {
         s.agent.skills = [];
         const gone = readSubmoduleState(stateDir)?.accepted ?? [];
         if (gone.length) told.push(`[Kurultay] The git submodule${gone.length === 1 ? '' : 's'} ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in this folder (${gone.length === 1 ? 'it' : 'they'} could not be fetched): that code is not here and the build may not run. Do not recreate ${gone.length === 1 ? 'it' : 'them'}; say what you could not check because of it.`);
+      }
+      // the pictures of earlier messages: an agent new to the conversation never had them, one started again may not have kept them
+      const pictures = fresh || (again && h.rt.spec.losesPictures) ? picturesAgain(s.turns.slice(0, -1).flatMap((x) => [x.text, ...(x.answered ?? [])]), t.text) : '';
+      if (pictures) {
+        told.push(pictures);
+        log.step('info', 'the pictures of earlier messages are given to the agent again', [], { stage: 'agent' });
       }
       // which agent works on it: said when it is not the one of the session's turn before
       const who = `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`;
@@ -3432,7 +3445,8 @@ export class DesktopService extends EventEmitter {
       };
       h.rt.on('event', onEvent);
       const notes = s.notes ?? [];
-      const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
+      const asked = withWords(t.text);
+      const message = [...told, ...notes, earlier ? withHistory([earlier], asked) : asked].join('\n\n');
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
       try {
@@ -4763,7 +4777,7 @@ export class DesktopService extends EventEmitter {
         // a note (or a change of the issue) while it works: the agent gets it now, in the same conversation
         inbox: ctx.inbox,
         onNote: (texts, cut) => {
-          run.log?.step('change', `handed to the agent now – it goes on with ${texts.length === 1 ? 'it' : `these ${texts.length}`} in the same conversation`, texts.map((t) => t.split('\n').slice(-1)[0].slice(0, 300)), { stage: 'agent' });
+          run.log?.step('change', `handed to the agent now – it goes on with ${texts.length === 1 ? 'it' : `these ${texts.length}`} in the same conversation`, texts.map((t) => noteLine(t).slice(0, 300)), { stage: 'agent' });
           // in the conversation: the turn so far ends – stopped for the note, its work goes on in the next one (not
           // "no change, done") – and the note is the next message. What the turn changed is looked at before the agent
           // goes on (later, the next turn's edits were counted as its own)

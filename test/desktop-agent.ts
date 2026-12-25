@@ -13,6 +13,7 @@ import { kurultayHome, stateDirFor } from '../src/config.js';
 import { DesktopService, type SessionData } from '../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
+import { TEST_NUMBER, TEST_PICTURE } from '../src/probe/test-picture.js';
 import { tmpProject } from './helpers.js';
 
 export const TEST_AGENT = fileURLToPath(new URL('./scripted-acp-agent.js', import.meta.url));
@@ -58,8 +59,9 @@ export interface DesktopAgentKit {
 }
 
 /** call once per test file, before anything reads KURULTAY_HOME */
-export async function desktopAgentKit(prefix: string, given: Array<string | { id: string; ctx: number }> = ['m1']): Promise<DesktopAgentKit> {
+export async function desktopAgentKit(prefix: string, given: Array<string | { id: string; ctx: number; /** it sees pictures */ images?: boolean }> = ['m1']): Promise<DesktopAgentKit> {
   const models = given.map((m) => (typeof m === 'string' ? m : m.id));
+  const sees = (id: string): boolean => given.some((m) => typeof m !== 'string' && m.id === id && m.images === true);
   const ctxOf = (id: string): number => given.map((m) => (typeof m === 'string' ? { id: m, ctx: 65_536 } : m)).find((m) => m.id === id)!.ctx;
   const home = tmpProject({}, { prefix: `${prefix}-home-` });
   process.env.KURULTAY_HOME = home;
@@ -95,8 +97,10 @@ export async function desktopAgentKit(prefix: string, given: Array<string | { id
   };
   const svcs: DesktopService[] = [];
   kit.mock = await startMockServer(models.map((id) => ({
-    id, quality: 'good' as const, tools: true, ctx: ctxOf(id),
+    id, quality: 'good' as const, tools: true, ctx: ctxOf(id), images: sees(id),
     handler: (req: MockRequest) => {
+      // the model test's picture: read by a model that sees, whatever the script says
+      if (req.images.at(-1) === TEST_PICTURE) return say(TEST_NUMBER);
       const msgs = req.messages;
       const lastUserAt = msgs.map((m) => m.role).lastIndexOf('user');
       const turn = msgs.slice(lastUserAt + 1);

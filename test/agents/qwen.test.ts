@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { agentContract } from './contract.js';
+import { agentFiles } from './files.js';
 import { agentIdleResume } from './idle-resume.js';
 import { agentWindow } from './window.js';
 import { agentJiraGuard } from './jira-guard.js';
@@ -24,6 +25,7 @@ agentContract('qwen', {
 agentIdleResume('qwen');
 agentJiraGuard('qwen');
 agentWindow('qwen');
+agentFiles('qwen');
 
 // Windows only (specs.ts): the switch is not a documented one, so a new version of the agent must not lose it unseen
 const chunks = join(process.env.KURULTAY_AGENTS_DIR || fileURLToPath(new URL('../../../vendor/agents', import.meta.url)), 'qwen', 'node_modules', '@qwen-code', 'qwen-code', 'chunks');

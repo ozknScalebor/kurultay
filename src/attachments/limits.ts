@@ -14,6 +14,8 @@ export const LIMITS = {
   inlineAllChars: 24_000,
   /** what stands in the message of a longer one: its beginning */
   previewChars: 1_500,
+  /** pictures of earlier messages given again to an agent that does not have them */
+  picturesAgain: 5,
   /** reading one file */
   readMs: 60_000,
 } as const;

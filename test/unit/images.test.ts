@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import { LlmGateway } from '../../src/agents/gateway.js';
+import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, chatTokens, imageRefusal, messageTokens, wireMessages, withoutImages } from '../../src/llm/images.js';
+import type { ModelCapabilities } from '../../src/llm/models.js';
+import { probeAll } from '../../src/probe/probe.js';
+import { TEST_NUMBER, TEST_PICTURE } from '../../src/probe/test-picture.js';
+import { startMockServer, type MockModel, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { bytesOf } from '../attachment-files.js';
+import { caps, config, recordingBus, routerFor } from '../helpers.js';
+
+/**
+ * Pictures on their way to a model: it gets them as they are when it sees, a line in their place when it does not. No
+ * server's refusal ends the work, and work with a picture goes to a model that sees.
+ */
+const servers: MockServerHandle[] = [];
+const gateways: LlmGateway[] = [];
+after(async () => {
+  await Promise.all(gateways.map((g) => g.close()));
+  await Promise.all(servers.map((s) => s.close()));
+});
+
+const A = `data:image/png;base64,${bytesOf('picture.png').toString('base64')}`;
+const B = `data:image/jpeg;base64,${bytesOf('photo.jpg').toString('base64')}`;
+/** a model that says how many pictures it saw */
+const model = (id: string, images?: MockModel['images'], over: Partial<MockModel> = {}): MockModel => ({ id, quality: 'good', tools: true, ctx: 64_000, images, handler: (r) => ({ content: `${id} saw ${r.images.length}` }), ...over });
+const best = { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 };
+
+async function setup(models: MockModel[], know: Record<string, Partial<ModelCapabilities>> = {}, raw: Record<string, unknown> = {}) {
+  const s = await startMockServer(models);
+  servers.push(s);
+  const bus = recordingBus();
+  const router = routerFor(config({ endpoints: [{ name: 'a', baseUrl: s.url }], ...raw }), models.map((m) => caps(m.id, 'a', { contextWindow: m.ctx, nativeTools: true, ...know[m.id] })), bus);
+  router.speedBand = 0;
+  const g = new LlmGateway(router, bus, {});
+  gateways.push(g);
+  await g.start();
+  const k = g.issueKey({ purpose: 'session' });
+  return {
+    s, bus, router, g, k,
+    /** one request as an agent sends it: the text answered, and the pictures the server was sent */
+    ask: async (messages: unknown[], o: { model?: string; stream?: boolean; key?: string } = {}) => {
+      const n = s.log.length;
+      const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${o.key ?? k}` }, body: JSON.stringify({ model: o.model ?? 'auto', stream: o.stream ?? false, messages }) });
+      const text = await res.text();
+      return { status: res.status, said: o.stream ? text : ((JSON.parse(text) as { choices?: Array<{ message: { content: string } }> }).choices?.[0].message.content ?? text), sent: s.log.slice(n), headers: res.headers };
+    },
+  };
+}
+const user = (text: string, ...urls: string[]): unknown => ({ role: 'user', content: [{ type: 'text', text }, ...urls.map((url) => ({ type: 'image_url', image_url: { url } }))] });
+const textOf = (body: Record<string, unknown>): string => JSON.stringify(body.messages);
+
+describe('pictures in a request', () => {
+  it('Kurultay\'s own: the text, then the pictures; a message without one stays a text', () => {
+    assert.deepEqual(wireMessages([{ role: 'user', content: 'bak', images: [A] }, { role: 'user', content: 'x' }, { role: 'user', content: '', images: [A] }, { role: 'user', content: 'y', images: [] }]), [
+      { role: 'user', content: [{ type: 'text', text: 'bak' }, { type: 'image_url', image_url: { url: A } }] }, { role: 'user', content: 'x' }, { role: 'user', content: [{ type: 'image_url', image_url: { url: A } }] }, { role: 'user', content: 'y' },
+    ]);
+  });
+
+  it('counted as what a picture costs a model, not as the length of its text (a 1 MB screenshot was "350,000 tokens": no model could take it)', () => {
+    const big = `data:image/png;base64,${'A'.repeat(1_400_000)}`;
+    const n = messageTokens([user('bak', big, big)]);
+    assert.ok(n >= 2 * IMAGE_TOKENS && n < 2 * IMAGE_TOKENS + 100, String(n));
+    assert.ok(chatTokens([{ role: 'user', content: 'bak', images: [big] }]) < IMAGE_TOKENS + 20);
+    assert.ok(messageTokens([{ role: 'user', content: 'x'.repeat(4000) }]) > 500, 'a text is counted as before');
+  });
+
+  it('left out: a line stands in the place of each, and only texts left are one text again', () => {
+    assert.deepEqual(withoutImages([user('bak', A, B), { role: 'user', content: 'x' }]), [{ role: 'user', content: `bak\n${NO_EYES}\n${NO_EYES}` }, { role: 'user', content: 'x' }]);
+    assert.deepEqual(withoutImages([user('bak', A, B)], (url) => url === A, 'yok'), [{ role: 'user', content: [{ type: 'text', text: 'bak' }, { type: 'text', text: 'yok' }, { type: 'image_url', image_url: { url: B } }] }]);
+  });
+
+  it('what a server\'s refusal means', () => {
+    const say = (message: string, kind: 'bad_request' | 'server' | 'not_found' | 'network' = 'bad_request', status = 400) => imageRefusal({ message, kind, status });
+    for (const m of [
+      'At most 0 image(s) may be provided in one prompt.', 'this model does not support image input', 'Model is not a multimodal model', 'messages[0].content[1]: unknown variant `image_url`, expected `text`',
+      'Multimodal input is disabled', 'image_url is only supported by certain models', 'content must be a string', 'Input should be a valid string: messages.0.content', 'This is a text-only model, images are unsupported',
+    ]) assert.deepEqual(say(m), { why: 'blind' }, m);
+    assert.deepEqual(say('image input is not supported - hint: provide the mmproj', 'server', 500), { why: 'blind' });
+    assert.deepEqual(say('No endpoints found that support image input', 'not_found', 404), { why: 'blind' });
+    assert.deepEqual(say('At most 4 image(s) may be provided in one prompt.'), { why: 'most', most: 4 });
+    assert.deepEqual(say('Too many images: the maximum is 8 images'), { why: 'most', most: 8 });
+    for (const m of ['cannot identify image file', 'Failed to load image: truncated', 'invalid image: could not be decoded', 'The image data is corrupt']) assert.deepEqual(say(m), { why: 'broken' }, m);
+    for (const m of ['context length exceeded', 'max_tokens must be positive', 'invalid tool schema']) assert.equal(say(m), undefined, m);
+    assert.equal(say('image service unavailable', 'server', 503), undefined, 'a server in trouble says nothing about its eyes');
+    assert.equal(say('model not found', 'not_found', 404), undefined);
+  });
+});
+
+describe('an agent\'s request with pictures', () => {
+  it('reaches a model that sees byte for byte, streamed or not', async () => {
+    const { ask } = await setup([model('sees', true)], { sees: { images: true } });
+    for (const stream of [false, true]) {
+      const r = await ask([user('Bu ne?', A, B)], { stream });
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.sent.map((x) => x.images), [[A, B]]);
+      if (!stream) assert.equal(r.said, 'sees saw 2');
+    }
+  });
+
+  it('Auto: a model that sees is taken, though another is better or already does this work', async () => {
+    const { ask } = await setup([model('best'), model('sees', true)], { best: { roleScores: best, images: false }, sees: { images: true } });
+    assert.equal((await ask([user('yalnız yazı')])).said, 'best saw 0');
+    assert.equal((await ask([user('yalnız yazı'), user('şimdi resim', A)])).said, 'sees saw 1', 'the model Auto took before the picture came is no choice of the person\'s');
+  });
+
+  it('Auto: one nobody asked yet is tried before one that is known to see none; it turns out to see none: remembered, and the next one is asked', async () => {
+    const { ask, router, bus } = await setup([model('no'), model('refuses', 'mmproj'), model('sees', true)], { no: { roleScores: best, images: false }, refuses: { roleScores: best } });
+    const r = await ask([user('bak', A)]);
+    assert.equal(r.status, 200);
+    assert.equal(r.said, 'sees saw 1');
+    assert.deepEqual(r.sent.map((x) => x.model), ['refuses', 'sees']);
+    assert.equal(router.get('refuses@a')!.caps.images, false);
+    assert.equal(bus.ofType('llm.blind')[0].source, 'refuses@a', 'the app marks it');
+    assert.deepEqual((await ask([user('bak', A)])).sent.map((x) => x.model), ['sees'], 'not asked again');
+  });
+
+  it('the model the person chose keeps the work: it is told in words that there is a picture', async () => {
+    const { g, k, ask } = await setup([model('mine'), model('sees', true)], { mine: { images: false }, sees: { images: true, roleScores: best } });
+    g.pin(k, 'mine@a');
+    const r = await ask([user('bak', A)]);
+    assert.equal(r.said, 'mine saw 0');
+    assert.ok(textOf(r.sent[0].body).includes(NO_EYES) && !textOf(r.sent[0].body).includes('base64'));
+    assert.equal((await ask([user('bak', A)], { model: 'mine@a' })).said, 'mine saw 0', 'named in the request');
+  });
+
+  it('every kind of refusal: the turn goes on with a line in the picture\'s place – vLLM, llama.cpp, a server that knows only text', async () => {
+    for (const images of [0, 'mmproj', 'type'] as const) {
+      const { ask, router } = await setup([model('only', images)]);
+      const r = await ask([user('bak', A)]);
+      assert.equal(r.status, 200, String(images));
+      assert.equal(r.said, 'only saw 0');
+      assert.equal(r.sent.length, 2, 'refused once, then without it');
+      assert.equal(router.get('only@a')!.caps.images, false);
+      assert.equal((await ask([user('bak', A)])).sent.length, 1, 'not refused a second time');
+    }
+  });
+
+  it('a server that takes one picture: the newest is shown, the older ones have a line', async () => {
+    const { ask, router } = await setup([model('one', 1)], { one: { images: true } });
+    const r = await ask([user('ilk', A), { role: 'assistant', content: 'gördüm' }, user('ikinci', B)]);
+    assert.equal(r.said, 'one saw 1');
+    assert.deepEqual(r.sent.at(-1)!.images, [B]);
+    assert.ok(textOf(r.sent.at(-1)!.body).includes(LEFT_OUT));
+    assert.equal(router.get('one@a')!.caps.images, true, 'it sees');
+    assert.equal((await ask([user('ilk', A), user('ikinci', B)])).sent.length, 1, 'known from now on');
+  });
+
+  it('a picture the server cannot read: this one is left out, for this work only; the ones before it stay', async () => {
+    const { ask, g } = await setup([model('sees', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) })], { sees: { images: true } });
+    const r = await ask([user('ilk', A), user('ikinci', B)]);
+    assert.equal(r.said, 'saw 1');
+    assert.deepEqual(r.sent.at(-1)!.images, [A]);
+    assert.equal((await ask([user('ilk', A), user('ikinci', B), user('devam')])).sent.length, 1);
+    assert.equal((await ask([user('ikinci', B)], { key: g.issueKey({ purpose: 'session' }) })).sent.length, 2, 'another work tries for itself');
+  });
+
+  it('a refusal about something else is the agent\'s to hear', async () => {
+    const { ask } = await setup([model('m', true, { handler: () => ({ status: 400, error: 'max_tokens must be positive' }) })], { m: { images: true } });
+    const r = await ask([user('bak', A)]);
+    assert.equal(r.status, 400);
+    assert.match(r.said, /max_tokens must be positive/);
+  });
+
+  it('a large picture fits in a small window (its base64 is no text)', async () => {
+    const { ask } = await setup([model('small', true, { ctx: 32_768 })], { small: { images: true } });
+    const big = `data:image/png;base64,${'A'.repeat(1_000_000)}`;
+    const r = await ask([user('bak', big)]);
+    assert.equal(r.said, 'small saw 1');
+  });
+});
+
+describe('Kurultay\'s own requests with pictures (Ask)', () => {
+  it('a model that sees; the chosen one is asked all the same and told in words; a refusal is no failure', async () => {
+    const { router, s } = await setup([model('best', 'mmproj'), model('sees', true)], { best: { roleScores: best }, sees: {} });
+    const req = { messages: [{ role: 'user' as const, content: 'bak', images: [A] }], maxTokens: 50 };
+    const r = await router.chat(req);
+    assert.equal(r.content, 'sees saw 1');
+    assert.equal(router.get('best@a')!.caps.images, false);
+    s.log.length = 0;
+    const own = await router.chat(req, { prefer: ['best@a'] });
+    assert.equal(own.content, 'best saw 0');
+    assert.ok(textOf(s.log[0].body).includes(NO_EYES));
+  });
+
+  it('no model sees: the answer comes all the same', async () => {
+    const { router } = await setup([model('only', 'type')]);
+    assert.equal((await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 })).content, 'only saw 0');
+  });
+});
+
+describe('the test of a model: does it see pictures', () => {
+  const probe = async (m: MockModel) => {
+    const s = await startMockServer([m]);
+    servers.push(s);
+    const file = await probeAll(config({ endpoints: [{ name: 'a', baseUrl: s.url }] }), undefined, { quick: true, twoSteps: true, minimal: true, retryDelayMs: 1, rateLimitDelayMs: 1 });
+    return { c: file.models[0], s };
+  };
+  const plain = (id: string, over: Partial<MockModel> = {}): MockModel => ({ id, quality: 'good', tools: true, ctx: 32_768, ...over });
+
+  it('it is shown a number: read – it sees; refused, or another answer (the picture dropped without a word) – it does not', async () => {
+    const yes = await probe(plain('sees', { images: true }));
+    assert.equal(yes.c.images, true);
+    assert.equal(yes.s.log.filter((l) => l.images.includes(TEST_PICTURE)).length, 1, 'one request');
+    assert.ok(!textOf(yes.s.log.at(-1)!.body).includes(TEST_NUMBER), 'the number is only in the picture');
+    for (const images of [0, 'mmproj', 'type', undefined] as const) {
+      const { c } = await probe(plain('blind', { images }));
+      assert.equal(c.images, false, String(images));
+      assert.ok(c.reachable && c.nativeTools, 'the rest of the test stands');
+    }
+  });
+
+  it('busy, or broken off: not known, and the model is as good as before', async () => {
+    for (const answer of [{ status: 429, error: 'rate limit', retryAfter: '0' }, { status: 503, error: 'overloaded' }]) {
+      const { c } = await probe(plain('busy', { images: true, handler: (r) => (r.images.length ? answer : undefined) }));
+      assert.equal(c.images, undefined);
+      assert.ok(c.reachable && c.nativeTools);
+    }
+  });
+
+  it('a setting of the person\'s wins over the test', async () => {
+    const { router } = await setup([model('m', true)], { m: { images: true } }, { models: { 'm@a': { images: false } } });
+    assert.equal(router.get('m@a')!.caps.images, false);
+  });
+});

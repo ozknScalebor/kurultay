@@ -79,6 +79,8 @@ export interface AgentSpec {
   askPersonTool?: boolean;
   /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
   unixShell?: boolean;
+  /** its records have no picture of a message in them: started again, it knows only that there was one */
+  losesPictures?: boolean;
   /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
   forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
@@ -384,6 +386,7 @@ export const qwen: AgentSpec = {
     return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
   },
   // a conversation is some files named after it: projects/<folder>/chats/<id>.jsonl, <id>.title.json, …
+  losesPictures: true,
   forget: ({ home, id }) => removeNamed(join(home, 'qwen', 'projects'), id, 3),
 };
 

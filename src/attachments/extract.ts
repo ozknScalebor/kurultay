@@ -101,7 +101,8 @@ export async function extract(path: string, type: FileType, max: number = LIMITS
               : { text: '' };
   // (a zero byte ends the text for some programs, the others are for a printer or a terminal)
   const text = r.text.replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b\x0c\x0e-\x1f]/g, '');
-  if (!text.trim()) {
+  // (a picture's place alone says nothing; one that was described does)
+  if (!text.replaceAll('[picture]', '').trim()) {
     throw new FileProblem(type === 'pdf' ? 'there is no text in this PDF, only pictures (a scan) – attach its pages as pictures' : r.pictures ? 'there is no text in it, only pictures – attach the pictures themselves' : 'there is no text in it');
   }
   // (what an Excel file has beside its rows – formulas, comments – may go a little over)
@@ -156,9 +157,10 @@ async function pdfText(path: string, max: number): Promise<Extracted> {
       }
       text = text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       if (!text) { empty.push(n); continue; }
-      if (out.length && left < text.length) { until = `page ${n}`; break; }
-      out.push(`--- page ${n} ---\n${text}`);
-      left -= text.length;
+      const block = `--- page ${n} ---\n${text}`;
+      if (out.length && left < block.length) { until = `page ${n}`; break; }
+      out.push(block);
+      left -= block.length + 2;
     }
   } finally {
     await task.destroy().catch(() => undefined);
