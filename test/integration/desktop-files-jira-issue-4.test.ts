@@ -69,7 +69,8 @@ describe('the work is handed on as something comes to the issue', () => {
   });
 
   it('the app was opened again, and a file and a comment came meanwhile: the merge request is opened, no agent starts by itself, the next Run has both', async () => {
-    await useModels(['mock-coder-strong'], (cfg) => { (cfg.jira as { pollSeconds: number }).pollSeconds = 30; });
+    // (the app that is closed here lives on in this process, with its look at the issue: not while the other tests run)
+    await useModels(['mock-coder-strong'], (cfg) => { (cfg.jira as { pollSeconds: number }).pollSeconds = 600; });
     const { i, sid } = await ready('ABC-459');
     await restartApp();
     fake.files.attach(i, 'sonuc.txt', 'SONUC = 3', TXT);

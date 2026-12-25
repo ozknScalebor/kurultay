@@ -74,9 +74,12 @@ class Long {
 /** how the letters of an older file are written, by the number of its table of letters */
 export function lettersOf(page: number): (b: Uint8Array) => string {
   const name = page >= 1250 && page <= 1258 ? `windows-${page}` : ({ 874: 'windows-874', 866: 'ibm866', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 10_000: 'macintosh', 32_768: 'macintosh' } as Record<number, string>)[page] ?? 'windows-1252';
+  // (Node 20 and some of 22 take the Western table for ISO 8859-1, which has nothing at 0x80 to 0x9f: no €, no “ ”)
+  if (name === 'windows-1252') return (b) => Buffer.from(b).toString('latin1').replace(/[\x80-\x9f]/g, (c) => WESTERN[c.charCodeAt(0) - 0x80]);
   const d = new TextDecoder(name);
   return (b) => d.decode(b);
 }
+const WESTERN = '€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ';
 
 // ---------- a password that is none ----------
 
