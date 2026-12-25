@@ -416,9 +416,9 @@ const FILE_TRIES = 3;
 const saidIn = (issue: JiraIssue): string => [issue.description, ...(issue.comments ?? []).map((c) => c.body)].join('\n');
 
 /** what stands before the files that came while the agent works, or that its conversation does not have */
+export const NEW_FILES = 'Files attached to the issue in Jira that you do not have yet:';
 /** the same, in the task of a later run */
 const FILES_SINCE = 'Files of the issue that the work so far did not have:';
-export const NEW_FILES = 'Files attached to the issue in Jira that you do not have yet:';
 
 /** No model answered for jira.maxWaitMinutes. */
 export class ModelsDownError extends Error {}
