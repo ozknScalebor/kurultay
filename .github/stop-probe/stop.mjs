@@ -135,5 +135,5 @@ const t2 = Date.now();
 await Promise.race([svc.dispose(), sleep(20_000)]);
 out.disposeMs = Date.now() - t2;
 console.log(JSON.stringify(out));
-if (process.env.GITHUB_ACTIONS) console.log(`::notice title=${agent} ${scenario} ${files}${process.env.IGNORE ? ' ignored' : ''}::${JSON.stringify({ ended: out.endedAfterMs, marks, git: out.gitPerFile, changed: out.changed, was: wasRunning, status: out.status, err: out.error, delErr, left: out.buildLeft, next: out.next, close: out.disposeMs })}`);
+if (process.env.GITHUB_ACTIONS) console.log(`::notice title=${agent} ${scenario} ${files}${process.env.IGNORE ? ' ignored' : ''}::${JSON.stringify({ ended: out.endedAfterMs, marks: out.marks, git: out.gitPerFile, changed: out.changed, was: wasRunning, status: out.status, err: out.error, delErr, left: out.buildLeft, next: out.next, close: out.disposeMs })}`);
 process.exit(0);
