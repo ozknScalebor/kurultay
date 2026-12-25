@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { agentHomeFor } from '../../src/agents/host.js';
@@ -34,6 +35,8 @@ describe('files in a session', () => {
     const { id } = (await svc.call('sessions.start', { project, text })) as { id: string };
     return { s: await kit.ended(svc, id), project };
   };
+  /** attached two hours ago */
+  const old = (...l: File[]): void => { for (const f of l) utimesSync(join(attachmentsDir(), f.id), new Date(Date.now() - 2 * 3_600_000), new Date(Date.now() - 2 * 3_600_000)); };
   const there = (f: File): boolean => existsSync(join(attachmentsDir(), f.id));
   /** what the agent keeps of its conversations about a project */
   const records = (project: string, agent: 'opencode' | 'qwen' = 'opencode'): string[] => {
@@ -138,8 +141,7 @@ describe('files in a session', () => {
     kit.script = () => say('ok');
     const { s } = await start(`sakla ${d.mark}`);
     await svc.dispose();
-    const { utimesSync } = await import('node:fs');
-    for (const f of [d, unsent]) utimesSync(join(attachmentsDir(), f.id), new Date(Date.now() - 2 * 3_600_000), new Date(Date.now() - 2 * 3_600_000));
+    old(d, unsent);
     svc = kit.service();
     assert.ok(there(d) && !there(unsent));
     kit.script = reads(() => pathIn(getAttachment(d.id)!));
@@ -149,6 +151,39 @@ describe('files in a session', () => {
     assert.equal(after.turns[1].answer, 'son satır: LIMIT = 4821', JSON.stringify(after.turns[1].result));
     const view = (await svc.call('files.get', { id: d.id, text: true })) as File;
     assert.ok(view.text!.endsWith('LIMIT = 4821\n'));
+  });
+
+  it('only the core stopped, the window is open still: what waits in a box is not swept', async () => {
+    const waiting = await add('kutuda.txt', 'x');
+    old(waiting);
+    await svc.dispose();
+    svc = kit.service({ windowOpen: true });
+    assert.ok(there(waiting));
+    await svc.dispose();
+    svc = kit.service();
+    assert.ok(!there(waiting), 'the app itself was started again');
+  });
+
+  it('a session, a note or a question that cannot be read at the start: nothing is swept then – at the next start, when it can be, only what nothing names', async () => {
+    kit.script = () => say('ok');
+    const [d, nobodys] = [await add('değerli.txt', 'x'), await add('kimsenin.txt', 'y')];
+    const { s } = await start(`sakla ${d.mark}`);
+    old(d, nobodys);
+    await svc.dispose();
+    const at = join(kit.home, 'sessions', `${s.id}.json`);
+    const whole = readFileSync(at, 'utf8');
+    for (const [path, was] of [[at, whole], [join(kit.home, 'reviews', 'notes.json'), undefined], [join(kit.home, 'jira-state.json'), undefined], [join(kit.home, 'ask', 'broken.json'), undefined]] as const) {
+      fs.mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, whole.slice(0, 200));
+      svc = kit.service();
+      assert.ok(there(d) && there(nobodys), path);
+      await svc.dispose();
+      if (was) writeFileSync(path, was); else fs.rmSync(path);
+      old(d, nobodys);
+    }
+    svc = kit.service();
+    assert.ok(there(d) && !there(nobodys));
+    assert.equal((await kit.session(svc, s.id)).turns.length, 1);
   });
 
   it('another agent takes the session over: it is told of the file and reads it; what the first one kept of it is gone', async () => {
@@ -262,6 +297,50 @@ describe('files in a session', () => {
     await until(() => records(project).length === 1, 20_000, 'the record of the second gone');
     await svc.call('sessions.remove', { id: plain.id });
     assert.ok(!existsSync(join(kit.home, 'forget.json')), 'nothing waits to be deleted');
+  });
+
+  it('deleted while another program holds a file of it: the agent\'s record goes all the same, the file at a later start', async () => {
+    const d = await add('tutulan.txt', 'TUTULAN');
+    kit.script = () => say('ok');
+    const { s, project } = await start(`bak ${d.mark}`);
+    assert.equal(records(project).length, 1);
+    const real = fs.rmSync;
+    fs.rmSync = ((p: string, o: object) => {
+      if (String(p).includes(d.id)) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      real(p, o);
+    }) as typeof fs.rmSync;
+    syncBuiltinESMExports();
+    try {
+      assert.deepEqual(await svc.call('sessions.remove', { id: s.id }).then(() => 'ok', String), 'ok');
+    } finally {
+      fs.rmSync = real;
+      syncBuiltinESMExports();
+    }
+    await until(() => records(project).length === 0, 20_000, 'the agent\'s record gone');
+    assert.ok(there(d));
+    await assert.rejects(kit.session(svc, s.id));
+    assert.ok(!existsSync(join(kit.home, 'forget.json')));
+    old(d);
+    await svc.dispose();
+    svc = kit.service();
+    assert.ok(!there(d));
+  });
+
+  it('deleted with a message that Stop gave back to its box: that one\'s file goes too', async () => {
+    const [first, waiting] = [await add('ilk.txt', '1'), await add('bekleyen.txt', '2')];
+    let open = (): void => undefined;
+    const held = new Promise<void>((r) => (open = r));
+    kit.script = () => ({ ...say('ok'), after: held });
+    const { id } = (await svc.call('sessions.start', { project: kit.project({ 'a.txt': 'a\n' }), text: `bak ${first.mark}` })) as { id: string };
+    const n = kit.turns.length;
+    await until(() => kit.turns.length > n || kit.turns.some((r) => JSON.stringify(r.messages).includes('ilk.txt')), 60_000, 'the agent at work');
+    await svc.call('sessions.send', { id, text: `sonra ${waiting.mark}` });
+    await svc.call('sessions.stop', { id });
+    open();
+    await kit.ended(svc, id);
+    assert.ok(there(waiting), 'it is in the box');
+    await svc.call('sessions.remove', { id });
+    assert.ok(!there(first) && !there(waiting));
   });
 
   it('the project leaves Kurultay: the files of all its sessions go, those of other projects stay; the project\'s own files are untouched', async () => {

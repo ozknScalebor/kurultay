@@ -80,6 +80,8 @@ export interface FakeAzure {
   /** what the server took: thread and comment posts, thread updates, pull requests opened */
   posts: Array<{ pr: number; kind: 'thread' | 'comment' | 'update' | 'create'; body: Record<string, unknown> }>;
   hits: string[];
+  /** active pull requests the list leaves out (the token does not see the project in it) */
+  unlisted: Set<number>;
   /** right-side lines the server refuses a thread on (HTTP 400) */
   refuseLines: Set<number>;
   /** every new thread, reply and change of a thread fails with this status */
@@ -158,6 +160,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     builds: [],
     posts: [],
     hits: [],
+    unlisted: new Set(),
     refuseLines: new Set(),
     git,
     commit(branch, files, message, from = 'main') {
@@ -323,7 +326,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     if (failed) return send(failed, { message: `TF: ${failed} failed` });
     if (p === '/_apis/connectionData') return send(200, { deploymentType: 'onPremises', authenticatedUser: { providerDisplayName: identity(me).displayName, properties: { Account: { $value: me } } } });
     if (p === '/_apis/projects') return send(200, { count: 1, value: [{ name: project }] });
-    if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: az.prs.filter((x) => x.status === 'active').map(view) });
+    if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: az.prs.filter((x) => x.status === 'active' && !az.unlisted.has(x.id)).map(view) });
     if (p === '/_apis/git/repositories') return send(200, { count: 1, value: [repository()] });
     if (p === `/_apis/git/repositories/${az.repoId}` || p.toLowerCase() === `/${project}/_apis/git/repositories/${repo}`.toLowerCase()) return send(200, repository());
     if (az.fork && p === `/_apis/git/repositories/${az.fork.id}`) return send(200, { ...repository(), id: az.fork.id, name: `${repo}-ali`, remoteUrl: `${az.repoUrl}-ali`, sshUrl: `ssh://127.0.0.1:22/Coll/${project}/_git/${repo}-ali` });

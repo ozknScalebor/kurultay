@@ -1,7 +1,7 @@
 """Makes the office files, PDFs and pictures the tests of attached files read (test/unit/attachments-*.test.ts).
 
-Run by hand when one has to change: python3 make.py (python-docx, openpyxl, python-pptx, reportlab, Pillow and
-LibreOffice). The files are committed: the tests need none of these programs.
+Run by hand when one has to change: python3 make.py (python-docx, openpyxl, xlsxwriter, python-pptx, reportlab, pypdf, Pillow
+and LibreOffice). The files are committed: the tests need none of these programs.
 """
 import copy, datetime, io, os, shutil, subprocess, sys, tempfile, zipfile
 from docx import Document
@@ -227,6 +227,96 @@ def pdf():
     c.save()
 
 
+def numbered():
+    """chapters numbered in levels by their styles, a) b) i., a list that goes on after a paragraph, one that begins at 5"""
+    d = Document()
+    num = d.part.numbering_part.element
+    def level(i, fmt, text, style=None, start=1):
+        return f'<w:lvl w:ilvl="{i}"><w:start w:val="{start}"/><w:numFmt w:val="{fmt}"/>' + (f'<w:pStyle w:val="{style}"/>' if style else '') + f'<w:lvlText w:val="{text}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="{720*(i+1)}" w:hanging="360"/></w:pPr></w:lvl>'
+    def abstract(k, *levels):
+        first = num.find(qn('w:num'))
+        first.addprevious(parse_xml(f'<w:abstractNum {nsdecls("w")} w:abstractNumId="{k}"><w:multiLevelType w:val="multilevel"/>{"".join(levels)}</w:abstractNum>'))
+    def use(n, k, start=None):
+        num.append(parse_xml(f'<w:num {nsdecls("w")} w:numId="{n}"><w:abstractNumId w:val="{k}"/>' + (f'<w:lvlOverride w:ilvl="0"><w:startOverride w:val="{start}"/></w:lvlOverride>' if start else '') + '</w:num>'))
+    abstract(90, level(0, 'decimal', '%1', 'Heading1'), level(1, 'decimal', '%1.%2', 'Heading2'), level(2, 'decimal', '%1.%2.%3', 'Heading3'))
+    abstract(91, level(0, 'lowerLetter', '%1)'), level(1, 'lowerRoman', '%2.'))
+    abstract(92, level(0, 'decimal', '%1.'))
+    use(90, 90); use(91, 91); use(92, 92); use(93, 92, 5); use(94, 92)
+    for i in (1, 2, 3):
+        p = d.styles[f'Heading {i}'].element.get_or_add_pPr()
+        p.insert(0, parse_xml(f'<w:numPr {nsdecls("w")}>' + (f'<w:ilvl w:val="{i-1}"/>' if i > 1 else '') + '<w:numId w:val="90"/></w:numPr>'))
+    def item(text, n, lvl=0):
+        p = d.add_paragraph(text)
+        p._p.get_or_add_pPr().append(parse_xml(f'<w:numPr {nsdecls("w")}><w:ilvl w:val="{lvl}"/><w:numId w:val="{n}"/></w:numPr>'))
+    d.sections[0].header.paragraphs[0].text = 'Gizli – yalnız ACME'
+    d.sections[0].footer.paragraphs[0].text = 'Belge sürümü v3.2'
+    d.add_heading('Genel', 1)
+    d.add_paragraph('Bölüm 2.1.1, madde (b) geçerlidir.')
+    d.add_heading('Ödeme', 1)
+    d.add_heading('Limitler', 2)
+    d.add_heading('Günlük limit', 3)
+    item('birinci madde', 91); item('ikinci madde', 91); item('alt bir', 91, 1); item('alt iki', 91, 1); item('üçüncü madde', 91)
+    d.add_heading('İadeler', 2)
+    item('Adım A', 92); item('Adım B', 92)
+    d.add_paragraph('Arada bir paragraf.')
+    item('Adım C', 92); item('Adım D', 92)
+    item('beşten başlar', 93); item('altıncı', 93)
+    d.add_heading('Son', 1)
+    d.save('numbered.docx')
+
+
+def drawn():
+    """an Excel sheet with a text box, a chart and a cell of two lines with Windows line ends"""
+    import xlsxwriter
+    b = xlsxwriter.Workbook('drawn.xlsx')
+    w = b.add_worksheet('Özet')
+    w.write_row(0, 0, ['Ay', 'Tutar'])
+    w.write_row(1, 0, ['Ocak', 10])
+    w.write_row(2, 0, ['bir\r\niki', 20])
+    w.insert_textbox(5, 0, 'DİKKAT: ikinci çeyrek tahmindir\nkullanmayın')
+    c = b.add_chart({'type': 'column'})
+    c.add_series({'values': '=Özet!$B$2:$B$3'})
+    w.insert_chart(5, 5, c)
+    b.close()
+
+
+def marked():
+    """PDFs with what a reader wrote on them, a group of round buttons, and Japanese whose font is not in the file"""
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.annotations import FreeText, Highlight, Text
+    from pypdf.generic import ArrayObject, FloatObject, NameObject, TextStringObject
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=A4)
+    c.setFont('T', 12)
+    c.drawString(72, 760, 'Ücret 10 TL.')
+    c.showPage()
+    c.showPage()
+    c.save()
+    w = PdfWriter(clone_from=PdfReader(b))
+    note = Text(rect=(200, 750, 220, 770), text='10 TL yerine 25 TL olsun')
+    note[NameObject('/T')] = TextStringObject('Ayşe')
+    w.add_annotation(0, note)
+    w.add_annotation(0, Highlight(rect=(72, 755, 150, 772), quad_points=ArrayObject([FloatObject(x) for x in (72, 772, 150, 772, 72, 755, 150, 755)])))
+    w.add_annotation(0, FreeText(text='Onaylandı: Ali Veli', rect=(72, 600, 300, 630)))
+    w.add_annotation(1, FreeText(text='bu sayfada yalnız bu var', rect=(72, 600, 300, 630)))
+    w.write('marked.pdf')
+    c = canvas.Canvas('radio.pdf', pagesize=A4)
+    c.drawString(72, 760, 'Form')
+    for i, v in enumerate(('bekar', 'evli', 'dul')):
+        c.acroForm.radio(name='durum', value=v, selected=v == 'evli', x=72 + 40 * i, y=700)
+    c.save()
+    pdfmetrics.registerFont(UnicodeCIDFont('HeiseiMin-W3'))
+    for name, more in (('japanese.pdf', False), ('half-japanese.pdf', True)):
+        c = canvas.Canvas(name, pagesize=A4)
+        if more:
+            c.setFont('T', 12)
+            c.drawString(72, 760, 'Payment spec')
+        c.setFont('HeiseiMin-W3', 12)
+        c.drawString(72, 700, '支払い仕様')
+        c.save()
+
+
 def pictures():
     Image.open(png()).save('photo.jpg', quality=80)
     Image.open(png()).save('photo.webp')
@@ -258,13 +348,15 @@ def office(src, to, out):
         shutil.move(os.path.join(t, os.path.splitext(os.path.basename(src))[0] + '.' + ext), out)
 
 
-word(); excel(); powerpoint(); pdf(); pictures()
+word(); numbered(); excel(); drawn(); powerpoint(); pdf(); marked(); pictures()
 if '--no-office' not in sys.argv:
     # LibreOffice: the same documents as another program writes them (with the values of the formulas)
     office('excel-no-values.xlsx', 'xlsx', 'excel.xlsx')
     office('excel.xlsx', 'ods', 'sheet.ods')
     office('word.docx', 'odt', 'text.odt')
     office('text.odt', 'docx', 'word-libreoffice.docx')
+    office('numbered.docx', 'odt', 'numbered.odt')
+    office('drawn.xlsx', 'ods', 'drawn.ods')
     office('slides.pptx', 'odp', 'slides.odp')
     office('word.docx', 'pdf', 'word.pdf')
     office('word.docx', 'doc', 'old.doc')

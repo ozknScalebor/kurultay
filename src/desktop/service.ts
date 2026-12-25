@@ -23,7 +23,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
 import { gitNow } from '../util/git-again.js';
 import { defaultCapabilities } from '../llm/models.js';
-import { plural, stripThinking } from '../util/text.js';
+import { plural, stripThinking, tokensAtMost } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { accessFormOf, readAgentCore, readSettingsView, saveModels, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
@@ -58,7 +58,8 @@ import { replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
 import { kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
-import type { ChatMessage } from '../llm/types.js';
+import { IMAGE_TOKENS } from '../llm/images.js';
+import { LlmError, type ChatMessage } from '../llm/types.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -184,7 +185,7 @@ const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'bra
 /**
  * The messages of a question of Ask: the thread so far (its last six questions with their answers) and the question.
  * A question that got no answer (it failed, was stopped, or none came) is part of the thread too: it goes with the
- * next question, so the model sees everything that was asked.
+ * next question, so the model sees everything that was asked. `room`: the tokens there are for the files.
  */
 export function askMessages(turns: Array<{ q: string; a?: string }>, room = Infinity): { messages: ChatMessage[]; cut: string[] } {
   // the files of the question asked now come first, the ones asked about before get the room that is left
@@ -192,7 +193,7 @@ export function askMessages(turns: Array<{ q: string; a?: string }>, room = Infi
   let left = room;
   for (let i = turns.length - 1; i >= 0; i--) {
     const t = tellModel(turns[i].q, left);
-    if (t.text !== turns[i].q) left = Math.max(0, left - t.text.length);
+    if (t.text !== turns[i].q) left = Math.max(0, left - tokensAtMost(t.text).tokens - t.images.length * IMAGE_TOKENS);
     told.set(i, t);
   }
   const user = (at: number[]): ChatMessage => {
@@ -427,6 +428,8 @@ export interface ModelTestResult {
 }
 
 export interface DesktopOptions {
+  /** the core stopped and was started again under an open window: what is attached in its boxes is not swept */
+  windowOpen?: boolean;
   fetch?: typeof fetch;
   /** heartbeat of the live logs (default 5 s) */
   heartbeatMs?: number;
@@ -762,8 +765,8 @@ export class DesktopService extends EventEmitter {
     this.loadSessions();
     // what an earlier run was deleting when it closed (Clean, a deleted project): gone in the background
     void sweepTrash(kurultayHome());
-    // files attached and never sent (the window was closed over them)
-    this.sweepFiles();
+    // files attached and never sent (the window was closed over them; it is there still when only the core began again)
+    if (!this.opts.windowOpen) this.sweepFiles();
     this.forgetting.run();
     // the bundled agents of the package: unpacked once into the Kurultay folder (a start of the same ones only looks)
     void this.agentsReady();
@@ -791,7 +794,10 @@ export class DesktopService extends EventEmitter {
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       onEnd: (id, st) => this.reviewEnded(id, st),
-      onClosed: (gone) => this.forgetFiles(this.reviewNotes.dropFiles((key) => key.startsWith('review:') && gone(key.slice('review:'.length)))),
+      filesOn: () => this.reviewNotes.withFiles().filter((key) => key.startsWith('review:')).map((key) => key.slice('review:'.length)),
+      onClosed: (id) => this.forgetFiles(this.reviewNotes.dropFiles((key) => key === `review:${id}`)),
+      // (its agents' folders are not in it, see agentHomeFor)
+      onTreeGone: (dir) => this.forgetting.hold(() => removeTree(join(kurultayHome(), 'agent-homes', projectSlug(dir)))),
       listTtlMs: opts.reviewListTtlMs,
       ...(opts.reviewRemoveTree ? { removeTree: opts.reviewRemoveTree } : {}),
     });
@@ -3097,8 +3103,10 @@ export class DesktopService extends EventEmitter {
     const over = this.talkOf(s);
     this.sessions.delete(s.id);
     rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
-    this.forgetFiles([...this.filesOf(s), this.unsent.get(s.id) ?? '']);
     this.forgetting.add(over);
+    const waiting = this.unsent.get(s.id) ?? '';
+    this.unsent.delete(s.id);
+    this.forgetFiles([...this.filesOf(s), waiting]);
     const state = stateDirFor(s.project);
     rmSync(conversationFile(s), { force: true });
     for (const t of s.turns) {
@@ -4350,6 +4358,8 @@ export class DesktopService extends EventEmitter {
     return {
       key,
       choice: all[key],
+      // the model that works on it ('' or auto: Auto)
+      model: readModel(key) || this.jiraModelChoice() || '',
       sibling,
       fromIssue: fromIssue ? { repo: fromIssue, target: issue ? targetBranchFor(issue, mention) : undefined } : undefined,
       projects,
@@ -4757,7 +4767,7 @@ export class DesktopService extends EventEmitter {
         // the ones the issue or a note asks for (+ puts them in a note as $name); one written since the work began too
         skillsFor: (text) => {
           if (ctx.project) copySharedState(ctx.project.dir, stateDir, ['rules', 'skills']);
-          return turnSkills(text, root, stateDir, this.guidanceOptions(root, agent));
+          return turnSkills(wordsOf(text), root, stateDir, this.guidanceOptions(root, agent));
         },
         onSkills: (names, line) => {
           run.log?.step('info', line, [], { stage: 'agent' });
@@ -4786,7 +4796,8 @@ export class DesktopService extends EventEmitter {
           turnNow = this.autoTurn(s, texts.join('\n\n---\n\n'), root, runStart).then((next) => (cur = next));
           return ended;
         },
-        onOver: (id) => this.forgetTalks([{ agent, root: resolve(root), id }]),
+        onFiles: (id) => this.forgetting.begin({ agent, root: resolve(root), id }),
+        onOver: (id) => this.forgetting.ended({ agent, root: resolve(root), id }),
       });
       await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
       return r;
@@ -5022,6 +5033,9 @@ export class DesktopService extends EventEmitter {
     let h: RunHandle | undefined;
     /** the conversations open in the agent, and what takes their events */
     const talking = new Set<{ rt: RunHandle['rt']; sid: string; onEvent: (id: string, e: AgentEvent) => void }>();
+    // a conversation with a file of the person's notes in it is deleted when the review ends – also when the app does not live to see it
+    const talkIs = (sid: string): OverTalk => ({ agent, root: resolve(r.root), id: sid });
+    const onFiles = (sid: string) => { if ([...talking].some((t) => t.sid === sid)) this.forgetting.begin(talkIs(sid)); };
     let onComment: ReviewRunRequest['onComment'] = r.onComment;
     const cancel = () => { for (const t of talking) t.rt.cancel(t.sid); };
     r.signal.addEventListener('abort', cancel, { once: true });
@@ -5040,6 +5054,7 @@ export class DesktopService extends EventEmitter {
         // the model chosen for this review; none: the best one
         host.pin(run, r.model ? this.modelKey(this.agentRouter(), r.model) : undefined);
         host.active(run, true);
+        run.rt.on('files', onFiles);
       }
       r.signal.throwIfAborted();
       if (!first && again) host.toolsAgain(run);
@@ -5094,14 +5109,14 @@ export class DesktopService extends EventEmitter {
       return { summary: '', status: 'failed', model, steps, error: errorMessage(e) };
     } finally {
       r.signal.removeEventListener('abort', cancel);
-      for (const t of talking) t.rt.off('event', t.onEvent);
+      for (const t of talking) t.rt.off('event', t.onEvent).off('files', onFiles);
       if (h) host.active(h, false);
       this.runEvents.delete(r.label);
       // one process per review: it ends with it – waited for: on Windows its work tree cannot be taken away while the
       // agent runs in it (OpenCode ends in a moment)
       await host.end(agent, r.label).catch(() => undefined);
       // its conversations are never taken up again: those with a file of the person's notes in them go
-      this.forgetTalks([...talking].filter((t) => t.rt.hadFiles(t.sid)).map((t) => ({ agent, root: resolve(r.root), id: t.sid })));
+      for (const t of talking) if (t.rt.hadFiles(t.sid)) this.forgetting.ended(talkIs(t.sid));
     }
   }
 
@@ -5168,10 +5183,16 @@ export class DesktopService extends EventEmitter {
         app.router.pinned = t.model;
         this.pauseSilent(app.router);
         this.addSight(app.router);
-        // as much of the attached files as fits beside the question and the answer (about 3 characters a token)
+        // as much of the attached files as fits beside the question and the answer
         const windows = app.router.list().filter((h) => (t.model ? h.caps.key === t.model || h.caps.model === t.model : h.caps.reachable !== false)).map((h) => h.caps.contextWindow);
-        const { messages, cut } = askMessages(t.turns, Math.max(2000, (Math.max(8192, ...windows) - 6000) * 3 - t.turns.slice(-7).reduce((n, x) => n + wordsOf(x.q).length + (x.a?.length ?? 0), 0)));
-        if (cut.length) turn.note = cut.join('; ');
+        const talk = t.turns.slice(-7).reduce((n, x) => n + tokensAtMost(wordsOf(x.q)).tokens + tokensAtMost(x.a ?? '').tokens, 0);
+        let messages: ChatMessage[] = [];
+        const tell = (share: number) => {
+          const told = askMessages(t.turns, Math.max(700, (Math.max(8192, ...windows) - 6000 - talk) * share));
+          messages = told.messages;
+          if (told.cut.length) turn.note = told.cut.join('; ');
+        };
+        tell(1);
         const ask = (exclude?: string[]) => {
           // what comes is shown as it comes: the answer so far, without the model's thinking
           let raw = '';
@@ -5194,7 +5215,12 @@ export class DesktopService extends EventEmitter {
             { role: 'planner', ...(exclude ? { exclude } : {}) },
           );
         };
-        let r = await ask();
+        let r = await ask().catch((e: unknown) => {
+          // (no estimate knows every tokenizer: once more with half of the files)
+          if (!(e instanceof LlmError && e.kind === 'context_length' && t.turns.some((x) => filesIn(x.q).length))) throw e;
+          tell(0.5);
+          return ask();
+        });
         // no answer – only its thinking, or nothing (a long question; a model that thought until it stopped): another
         // model is asked once; none: it is said, not left as an empty answer
         if (!r.content.trim() && !ctl.signal.aborted) {
@@ -5284,9 +5310,20 @@ export class DesktopService extends EventEmitter {
     for (const id of ids) if (!used.has(id)) removeAttachment(id);
   }
 
+  /** where the texts that name files are kept */
+  private textFiles(): string[] {
+    const all = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => join(dir, f)) : []);
+    return [...all(sessionsDir()), ...all(askDir()), goalsFile(), join(kurultayHome(), 'jira-state.json'), this.reviewNotes.file].filter((f) => existsSync(f));
+  }
+
   private sweepFiles(): void {
     try {
-      if (existsSync(attachmentsDir())) sweepAttachments(this.filesUsed(), 3_600_000);
+      const old = 3_600_000;
+      if (!existsSync(attachmentsDir()) || !sweepAttachments(this.filesUsed(), old, true).length) return;
+      // one that cannot be read now (another program holds it, it is damaged) may name them: nothing is swept then, the
+      // next start looks again
+      for (const f of this.textFiles()) JSON.parse(readFileSync(f, 'utf8'));
+      sweepAttachments(this.filesUsed(), old);
     } catch {
       /* the next start looks again */
     }
@@ -5911,20 +5948,23 @@ function setUp(cfg: KurultayConfig, key: string): boolean {
 
 /**
  * The models the app tests when it opens: the ones that did not answer at the last test (red) and the ones never
- * measured – the others keep their result. An endpoint without a list of models (every model its server reports) is
- * tested whole ("*@name") when one of its models is red or none was measured yet.
+ * measured – or never shown a picture (by a version before that; Auto would give one to a model that does not see) –
+ * the others keep their result. An endpoint without a list of models (every model its server reports) is tested whole
+ * ("*@name") when one of its models is to be tested or none was measured yet.
  */
-export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean }>): Set<string> {
+export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean; images?: boolean; sightOpen?: boolean }>): Set<string> {
   const out = new Set<string>();
+  const told = (key: string): boolean => (cfg.models[key] ?? cfg.models[key.slice(0, key.lastIndexOf('@'))])?.images !== undefined;
+  const open = (r: (typeof rows)[number]): boolean => !r.reachable || (r.images === undefined && !r.sightOpen && !told(r.key));
   for (const e of cfg.endpoints.filter((x) => !x.disabled)) {
     const mine = rows.filter((r) => r.key.endsWith(`@${e.name}`));
     if (!e.models?.length) {
-      if (!mine.length || mine.some((r) => !r.reachable)) out.add(`*@${e.name}`);
+      if (!mine.length || mine.some(open)) out.add(`*@${e.name}`);
       continue;
     }
     for (const m of e.models) {
       const row = mine.find((r) => r.key === `${m}@${e.name}`);
-      if (!row || !row.reachable) out.add(`${m}@${e.name}`);
+      if (!row || open(row)) out.add(`${m}@${e.name}`);
     }
   }
   return out;

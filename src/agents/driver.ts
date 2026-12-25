@@ -159,7 +159,7 @@ const SUB_AGENT_OPTIONS: AcpPermissionRequest['options'] = [
 /** the agent did not come up with its own interface beside ACP */
 class SideChannelError extends Error {}
 
-export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; exit: [code: number | null]; stderr: [string] }> {
+export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; files: [sessionId: string]; exit: [code: number | null]; stderr: [string] }> {
   readonly spec: AgentSpec;
   private client?: AcpClient;
   private subAgents?: SubAgents;
@@ -368,7 +368,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   async prompt(sessionId: string, message: string): Promise<AcpStopReason> {
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
     for (const r of roots) this.given.add(r);
-    if (roots.length) this.withFiles.add(sessionId);
+    if (roots.length && !this.withFiles.has(sessionId)) {
+      this.withFiles.add(sessionId);
+      this.emit('files', sessionId);
+    }
     this.turnsRunning.add(sessionId);
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;

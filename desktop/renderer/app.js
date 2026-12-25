@@ -1333,9 +1333,10 @@ function todoSection(todos, owner) {
 /** A question with OK and Cancel (true / false); `more`: other answers ({label, value}) shown before OK, each resolving to its value. */
 /**
  * A question in a window of its own: OK (or `ok`), Cancel, and `more` buttons. `small`: a short question – a narrow
- * window, Cancel focused (Enter does not do a dangerous thing by mistake).
+ * window, Cancel focused (Enter does not do a dangerous thing by mistake). `go`: what OK does (it gets its button) –
+ * the window closes when that says true.
  */
-function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel', more = [], small = false } = {}) {
+function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel', more = [], small = false, go } = {}) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
     const done = (v) => {
@@ -1347,10 +1348,10 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel',
       setTimeout(leftBoxes);
     };
     const key = (e) => {
-      // (a menu open over the window takes Esc first)
-      if (e.key === 'Escape' && !document.querySelector('.popmenu')) { e.preventDefault(); done(false); }
+      // (a menu or a file open over the window takes Esc first)
+      if (e.key === 'Escape' && !document.querySelector('.popmenu, .fileview')) { e.preventDefault(); done(false); }
     };
-    const yes = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: () => done(true) }, ok);
+    const yes = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, onclick: async () => { if (!go || ((await go(yes)) && back.isConnected)) done(true); } }, ok);
     const no = h('button', { class: 'btn', onclick: () => done(false) }, cancel);
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && done(false) },
       h('div', { class: `modal ask${small ? ' small' : ''}`, role: 'alertdialog', 'aria-modal': 'true', 'aria-label': title },
@@ -1530,9 +1531,13 @@ function filesRow(text) {
   }));
 }
 
-/** A picture large, or the text of a document as the model reads it. */
+/** A picture large, or the text of a document as the model reads it: one at a time (a double click is one look). */
+let looking = false;
 async function showFile(id) {
+  if (looking) return;
+  looking = true;
   const f = await call('files.get', { id, picture: true, text: true }).catch((e) => ({ gone: true, why: e.message }));
+  looking = false;
   if (f.gone) return toast(f.why ?? 'The file is not there any more.', true);
   const prev = document.activeElement;
   const close = () => {
@@ -1547,7 +1552,8 @@ async function showFile(id) {
     close();
   };
   const shut = h('button', { class: 'btn small', onclick: close }, 'Close');
-  const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
+  // (the second click of a double click on the file falls on the backdrop: it is no click beside the view)
+  const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && e.detail < 2 && close() },
     h('div', { class: `modal fileview${f.url ? ' pic' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': f.name },
       h('header', {}, h('b', { class: 'ell', title: f.name }, f.name), h('span', { class: 'muted' }, [f.width ? `${f.width} × ${f.height}` : f.about, sizeText(f.bytes)].join(' · ')), h('span', { class: 'grow' }), shut),
       f.missing ? h('div', { class: 'fmissing' }, `The model reads this text – ${f.missing}.`) : null,
@@ -1583,6 +1589,10 @@ function leftBoxes() {
 function attachments(input, { skills, model } = {}) {
   let items = [];
   let n = 0;
+  /** what is written here is on its way */
+  let sending = false;
+  /** the box is not on the screen any more */
+  let left = false;
   const strip = h('div', { class: 'files', role: 'list', 'aria-label': 'Attached files' });
   const warn = h('div', { class: 'fwarn', role: 'status' });
   const el = h('div', { class: 'attached' }, strip, warn);
@@ -1592,8 +1602,13 @@ function attachments(input, { skills, model } = {}) {
     // (the app keeps one that was sent)
     if (x.f) void call('files.remove', { id: x.f.id }).catch(() => undefined);
   };
-  // (what is on its way is not let go)
-  const box = { el, leave: () => items.filter((x) => !x.going).forEach(letGo) };
+  // (what is on its way is not let go: it is when it did not arrive)
+  const box = { el, leave: () => { left = true; items.filter((x) => !x.going && !x.gone).forEach(letGo); } };
+  const enter = () => {
+    left = false;
+    FILE_BOXES.add(box);
+    leftBoxes();
+  };
   const paint = () => {
     set(strip, items.map((x) => {
       const off = h('button', { class: 'foff', type: 'button', title: 'Remove', 'aria-label': `Remove ${x.name}`, html: ICON.x, onclick: () => remove(x) });
@@ -1643,15 +1658,14 @@ function attachments(input, { skills, model } = {}) {
       items.push(x);
       x.ready = read(x, file);
     }
-    FILE_BOXES.add(box);
-    leftBoxes();
+    enter();
     paint();
   }
   const choose = () => {
     const pick = h('input', { type: 'file', multiple: true, 'data-pick-files': '', style: 'display:none' });
     const end = () => pick.remove();
     pick.addEventListener('change', () => { attach([...pick.files]); end(); input.focus(); });
-    pick.addEventListener('cancel', end);
+    pick.addEventListener('cancel', () => { end(); input.focus(); });
     document.body.append(pick);
     pick.click();
   };
@@ -1673,10 +1687,10 @@ function attachments(input, { skills, model } = {}) {
     /** files dropped on `zone` go with this box (`box`: what is lit while they are over it) */
     dropOn: (zone, box = zone) => {
       const files = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files') && !input.disabled;
-      let over = 0;
       const lit = (on) => box.classList.toggle('dropping', on);
-      zone.addEventListener('dragenter', (e) => { if (files(e)) { over++; lit(true); } });
-      zone.addEventListener('dragleave', (e) => { if (files(e) && --over <= 0) { over = 0; lit(false); } });
+      zone.addEventListener('dragenter', (e) => { if (files(e)) lit(true); });
+      // (what was under the pointer may have been drawn anew: only where it goes to counts)
+      zone.addEventListener('dragleave', (e) => { if (!zone.contains(e.relatedTarget)) lit(false); });
       zone.addEventListener('dragover', (e) => {
         if (!files(e)) return;
         e.preventDefault();
@@ -1687,37 +1701,51 @@ function attachments(input, { skills, model } = {}) {
         if (!files(e)) return;
         e.preventDefault();
         e.stopPropagation();
-        over = 0;
         lit(false);
         attach([...e.dataTransfer.files]);
         input.focus();
       });
     },
-    any: () => items.some((x) => !x.why),
-    /** what is written with its files (each read by now); `sent` once it went: the box is empty again, but for what came meanwhile */
-    take: async () => {
+    /**
+     * Send what is written here with its files, each read by now: `fn` gets the text. What it gives is given back as
+     * { done } and the box is empty again, but for what came meanwhile. When it fails, says false, or a file turns out
+     * unreadable that was being read when Send was pressed, all stays as it was (an error is shown). One at a time: a
+     * second Enter while a file is read does nothing. `empty`: with nothing written, too; `here`: not when the box left
+     * the screen while its files were read (Cancel).
+     */
+    send: async (btn, fn, { empty = false, here = false } = {}) => {
+      if (sending) return undefined;
+      if (!empty && !input.value.trim() && !items.some((x) => !x.why)) return void input.focus();
+      sending = true;
       const mine = [...items];
       const words = input.value;
-      // (their window may close now: they go on being read)
+      const late = mine.filter((x) => !x.f && !x.why);
       for (const x of mine) x.going = true;
-      await Promise.all(mine.map((x) => x.ready));
-      const good = mine.filter((x) => x.f && !x.gone);
-      return {
-        text: [words.trim(), good.map((x) => x.f.mark).join(' ')].filter(Boolean).join('\n\n'),
-        sent: () => {
-          if (input.value === words) input.value = '';
-          input.dispatchEvent(new window.Event('input'));
-          items = items.filter((x) => !mine.includes(x));
-          paint();
-        },
-      };
+      const sent = await act(btn, async () => {
+        await Promise.all(mine.map((x) => x.ready));
+        if (here && !el.isConnected) return undefined;
+        const bad = late.filter((x) => x.why && !x.gone);
+        if (bad.length) throw new Error(`Nothing was sent. ${bad.map((x) => `${x.name}: ${x.why}`).join(' · ')}`);
+        const text = [words.trim(), mine.filter((x) => x.f && !x.gone).map((x) => x.f.mark).join(' ')].filter(Boolean).join('\n\n');
+        if (!text && !empty) return void input.focus();
+        const done = await fn(text);
+        if (done === false) return undefined;
+        if (input.value === words) input.value = '';
+        input.dispatchEvent(new window.Event('input'));
+        items = items.filter((x) => !mine.includes(x));
+        paint();
+        return { done };
+      });
+      sending = false;
+      for (const x of mine) x.going = false;
+      if (left) box.leave();
+      return sent;
     },
     /** a text that comes back into the box: its files are attached again */
     putBack: async (text) => {
       const back = await Promise.all(filesIn(text).map(async ({ id, name }) => ({ name, f: await fileInfo(id).catch(() => undefined) })));
       items = [...back.filter((x) => x.f && !x.f.gone), ...items];
-      if (items.length) FILE_BOXES.add(box);
-      leftBoxes();
+      if (items.length) enter();
       paint();
       return wordsOf(text);
     },
@@ -2312,24 +2340,21 @@ function sessionScreen(id, projectArg, opts = {}) {
   let wasTesting = testingNow();
   async function send() {
     if (asking && !asking.aside) return asking.answer();
-    if (!input.value.trim() && !files.any()) return input.focus();
-    await act(sendBtn, async () => {
-      const { text, sent } = await files.take();
-      if (!text) return input.focus();
-      if (!id) {
-        const project = projSelect.value;
-        if (!project) throw new Error('Open a project folder first.');
-        const r = await call('sessions.start', { project, text, model: chosen, agent: agentChosen });
-        sent();
-        location.hash = `#/s/${encodeURIComponent(r.id)}`;
-        return;
-      }
-      await call('sessions.send', { id, text });
-      sent();
-      // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
-      await refresh();
-      turns.scrollTop = turns.scrollHeight;
+    const sent = await files.send(sendBtn, (text) => {
+      if (id) return call('sessions.send', { id, text });
+      const project = projSelect.value;
+      if (!project) throw new Error('Open a project folder first.');
+      return call('sessions.start', { project, text, model: chosen, agent: agentChosen });
     });
+    if (!sent) return;
+    if (!id) {
+      // (the person may have gone to another screen while a file was read: the session is in its list)
+      if (el.isConnected) location.hash = `#/s/${encodeURIComponent(sent.done.id)}`;
+      return;
+    }
+    // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
+    await refresh();
+    turns.scrollTop = turns.scrollHeight;
   }
 
   function fillProjects() {
@@ -2338,6 +2363,13 @@ function sessionScreen(id, projectArg, opts = {}) {
     const want = [projectArg, projSelect.value].find((x) => x && projects.some((p) => p.path === x)) ?? projects[0]?.path ?? '';
     projSelect.disabled = !projects.length;
     set(projSelect, projects.length ? projects.map((p) => h('option', { value: p.path, selected: p.path === want, title: p.path }, `${p.name}${p.branch ? ` · ${p.branch}` : ''}`)) : h('option', { value: '' }, 'No project yet'));
+  }
+
+  /** a new session drawn before the projects were read: they are in its list once they came */
+  function firstProject() {
+    if (id || projSelect.value) return;
+    fillProjects();
+    lockForTest();
   }
 
   // a question the work waits on (e.g. go on without the submodules that could not be fetched)
@@ -2387,15 +2419,17 @@ function sessionScreen(id, projectArg, opts = {}) {
     const answer = async () => {
       const i = cur();
       if (i < 0) return reply();
-      const { text, sent } = await files.take();
-      // (files with no word of their own go with the chosen options)
-      const value = wordsOf(text).trim() ? text : [[...picked[i]].join(', '), text].filter(Boolean).join('\n\n');
-      if (!value) {
+      const sent = await files.send(undefined, (text) => {
+        // (answered with a click meanwhile)
+        if (cur() !== i) return false;
+        // (files with no word of their own go with the chosen options)
+        const value = wordsOf(text).trim() ? text : [[...picked[i]].join(', '), text].filter(Boolean).join('\n\n');
+        if (value) return value;
         input.focus();
-        return toast(qs[i].options.length ? 'Pick an option, or write your answer.' : 'Write your answer.');
-      }
-      sent();
-      await settle(i, value);
+        toast(qs[i].options.length ? 'Pick an option, or write your answer.' : 'Write your answer.');
+        return false;
+      }, { empty: true });
+      if (sent) await settle(i, sent.done);
     };
     function paint() {
       const at = cur();
@@ -3342,11 +3376,12 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'projects' && !id) fillProjects();
       // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
       // (and a commit may have put the folder on another branch)
-      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; lockForTest(); if (data) paintChip(); }).catch(() => undefined);
+      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; firstProject(); lockForTest(); if (data) paintChip(); }).catch(() => undefined);
     },
     // a model test began or ended: the box and the Implement button follow
     status: () => {
       files.look();
+      firstProject();
       if (wasTesting === testingNow()) return;
       wasTesting = testingNow();
       return refresh();
@@ -3398,7 +3433,7 @@ function keepModel(state, review) {
   state.movedAt = review.startedAt;
   state.model = review.movedTo;
 }
-function modelPicker(state) {
+function modelPicker(state, changed) {
   const sel = h('select', { class: 'inp modelpick', 'aria-label': 'Model for this review', title: 'The model of this one review – Auto takes the best free one; a model chosen here is shared with the works on it' }, h('option', { value: '' }, 'Auto model'));
   void call('models.list').then((d) => set(sel,
     h('option', { value: '', selected: !state.model }, `Auto model${d.best ? ` (${d.best})` : ''}`),
@@ -3406,7 +3441,7 @@ function modelPicker(state) {
       const by = worksOn(m);
       return h('option', { value: m.name, selected: state.model === m.name }, by.length ? `${m.name} – also works for ${by.join(', ')}` : m.name);
     }))).catch(() => undefined);
-  sel.addEventListener('change', () => (state.model = sel.value));
+  sel.addEventListener('change', () => { state.model = sel.value; changed?.(); });
   return sel;
 }
 
@@ -3573,7 +3608,7 @@ async function runDialog(row, agent, opts = {}) {
   branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
-  const noted = noteBox(note, () => issueSkills(row.key, sourceNow()));
+  const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model);
   /** where the work is done, as the window shows it now */
   const sourceNow = () => (where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value });
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
@@ -3606,28 +3641,32 @@ async function runDialog(row, agent, opts = {}) {
       leftBoxes();
     };
     const key = (e) => {
-      // (a menu open over the window takes Esc first)
-      if (e.key === 'Escape' && !document.querySelector('.popmenu')) { e.preventDefault(); close(false); }
+      // (a menu or a file open over the window takes Esc first)
+      if (e.key === 'Escape' && !document.querySelector('.popmenu, .fileview')) { e.preventDefault(); close(false); }
     };
-    const run = h('button', { class: 'btn primary', 'data-run': '', onclick: () => act(run, async () => {
+    const run = h('button', { class: 'btn primary', 'data-run': '', onclick: async () => {
       const source = sourceNow();
-      const { text } = await noted.files.take();
-      try {
-        if (text && opts.queue) await call('goals.add', { key: row.key, text });
-        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(text ? { note: text } : {}), ...(agent ? { agent } : {}) }));
-      } catch (e) {
-        err.textContent = e.message;
-        err.style.display = '';
-        return;
-      }
+      const how = mode;
+      const sent = await noted.files.send(run, async (text) => {
+        try {
+          if (text && opts.queue) await call('goals.add', { key: row.key, text });
+          await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode: how, ...(text ? { note: text } : {}), ...(agent ? { agent } : {}) }));
+        } catch (e) {
+          err.textContent = e.message;
+          err.style.display = '';
+          return false;
+        }
+        return true;
+      }, { empty: true, here: true });
+      if (!sent) return;
       if (opts.queue) {
         toast(`${row.key} is in the queue.`);
         return close(true);
       }
-      toast(`${row.key} is handed over – ${mode === 'manual' ? 'work on it with the agent' : 'the agent does it by itself'}.`);
+      toast(`${row.key} is handed over – ${how === 'manual' ? 'work on it with the agent' : 'the agent does it by itself'}.`);
       close(true);
       location.hash = `#/jira/${encodeURIComponent(row.key)}`;
-    }) }, opts.queue ? 'Queue' : 'Run');
+    } }, opts.queue ? 'Queue' : 'Run');
     const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close(false) },
       h('div', { class: 'modal ask rundlg', role: 'dialog', 'aria-modal': 'true', 'aria-label': `${opts.queue ? 'Queue' : 'Run'} ${row.key}` },
         h('header', {}, h('b', {}, `${opts.queue ? 'Queue' : 'Run'} ${row.key}`)),
@@ -4033,7 +4072,7 @@ function reviewScreen(id) {
   // runs: in its progress, in the middle – as in a session)
   const actions = h('div', { class: 'iacts', role: 'group', 'aria-label': 'The review' });
   const body = h('div', { class: 'page rvpage' });
-  const notes = reviewNotesBox({ id });
+  const notes = reviewNotesBox({ id }, () => pick.model);
   const card = h('div', { class: 'scard' }, h('section', {}, barTop(h('h2', { class: 'cap' }, 'REVIEW')), actions));
   const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, card);
   const middle = h('div', { class: 'issuemid rvmid' }, body, notes.el);
@@ -4073,7 +4112,7 @@ function reviewScreen(id) {
     set(actions,
       running ? h('span', { class: 'muted', style: 'font-size:12px' }, 'Reviewing – Stop is in its progress.') : [
         queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick)),
-        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick)),
+        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => notes.look())),
         h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
         h('div', { class: 'iarow' }, queued
           ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
@@ -4333,6 +4372,7 @@ function reviewScreen(id) {
     try {
       data = await call('reviews.get', { id, refresh: fresh });
       keepModel(pick, data.review);
+      notes.look();
       // a text being edited is not thrown away by a refresh of the screen: a finding being edited,
       // a box being typed in (the summary is saved when it is left) – drawn once the focus moves on
       if (typing()) {
@@ -4368,6 +4408,7 @@ function reviewScreen(id) {
     },
     status: () => {
       work?.v.status?.();
+      notes.look();
       return data && header();
     },
   };
@@ -4377,14 +4418,14 @@ function reviewScreen(id) {
  * The person's notes on a review, under the middle of its screen (Git: the merge request, Local: the project): what
  * to look at, what to leave alone. A review is given them when it starts; one added while it runs reaches the agent
  * when its turn ends, and it reviews again with it. Each note can be deleted. It stays where it is while the screen is
- * read again (a box drawn anew loses what is typed and the click).
+ * read again (a box drawn anew loses what is typed and the click). `model`: the one picked for the next review here.
  */
-function reviewNotesBox(where) {
+function reviewNotesBox(where, model) {
   const key = where.id ? `review:${where.id}` : `local-review:${where.root}`;
   const list = h('div', { class: 'rvnotelist', role: 'list', 'aria-label': 'Notes on this review' });
   const input = h('input', { class: 'goalin', placeholder: 'Add a note for the review – what to look at or leave alone; a review that runs takes it when its turn ends …', 'aria-label': 'Add a note to the review' });
   const btn = h('button', { class: 'btn small primary', onclick: () => add() }, 'Add note');
-  const files = attachments(input);
+  const files = attachments(input, { model });
   input.addEventListener('keydown', (e) => e.key === 'Enter' && void add());
   const el = h('div', { class: 'rvnotes' }, list, h('div', { class: 'goalbox withskill' }, files.el, files.plus, input, btn));
   files.dropOn(el, el.lastChild);
@@ -4398,18 +4439,14 @@ function reviewNotesBox(where) {
       h('button', { class: 'iconbtn', title: 'Delete the note', 'aria-label': `Delete note ${titleOf(n.text).slice(0, 40)}`, onclick: (e) => act(e.currentTarget, async () => paint(await call('reviews.removeNote', { ...where, note: n.id }))) }, icon('x')))));
   }
   async function add() {
-    if (!input.value.trim() && !files.any()) return input.focus();
-    await act(btn, async () => {
-      const { text, sent } = await files.take();
-      if (!text) return input.focus();
-      paint(await call('reviews.addNote', { ...where, text }));
-      sent();
-      toast('The note is added.');
-    });
+    const sent = await files.send(btn, (text) => call('reviews.addNote', { ...where, text }));
+    if (!sent) return;
+    paint(sent.done);
+    toast('The note is added.');
   }
   const refresh = () => call('reviews.notes', where).then(paint).catch(() => undefined);
   void refresh();
-  return { el, refresh: (topic, id) => (topic === 'review-notes' && id === key ? refresh() : undefined) };
+  return { el, look: files.look, refresh: (topic, id) => (topic === 'review-notes' && id === key ? refresh() : undefined) };
 }
 
 /** A local review: one project's change – what is not committed, or the branch against another – its findings under its lines, Apply and Discard. */
@@ -4420,7 +4457,7 @@ function localReviewScreen(root) {
   const sub = h('span', { class: 'rvsub' });
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
   const body = h('div', { class: 'page rvpage' });
-  const notes = reviewNotesBox({ root });
+  const notes = reviewNotesBox({ root }, () => pick.model);
   // nothing above the middle but what is reviewed: Review (with its agent and model) is in the scope card, Stop in the
   // progress
   const el = h('main', { class: 'screen' },
@@ -4477,7 +4514,7 @@ function localReviewScreen(root) {
       h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
         radio('uncommitted', 'What is not committed'),
         h('span', { class: 'lrbranch' }, radio('branch', 'This branch, against'), sel)),
-      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, p.git && !p.running ? modelPicker(pick) : null, start,
+      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, p.git && !p.running ? modelPicker(pick, () => notes.look()) : null, start,
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 
@@ -4581,6 +4618,7 @@ function localReviewScreen(root) {
     try {
       const next = await call('local.get', { root });
       keepModel(pick, next.review);
+      notes.look();
       const sig = JSON.stringify(next);
       data = next;
       if (sig !== shown) {
@@ -4599,7 +4637,7 @@ function localReviewScreen(root) {
     }
   }
   void refresh();
-  return { el, project: () => root, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => data && header() };
+  return { el, project: () => root, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => { notes.look(); return data && header(); } };
 }
 
 function jiraScreen() {
@@ -4786,15 +4824,9 @@ function issueScreen(key) {
   goalFiles.dropOn(goalBox);
   goalIn.addEventListener('keydown', (e) => e.key === 'Enter' && void addGoal());
   async function addGoal() {
-    if (!goalIn.value.trim() && !goalFiles.any()) return goalIn.focus();
-    await act(goalBtn, async () => {
-      const { text, sent } = await goalFiles.take();
-      if (!text) return goalIn.focus();
-      await call('goals.add', { key, text });
-      sent();
-      toast('The note is added.');
-      await refresh();
-    });
+    if (!(await goalFiles.send(goalBtn, (text) => call('goals.add', { key, text })))) return;
+    toast('The note is added.');
+    await refresh();
   }
   const aside = h('aside', { class: 'details', 'aria-label': 'Issue', style: 'width:380px' });
   let conv;
@@ -4955,12 +4987,13 @@ const GOAL_STATE = { waiting: ['Waiting', 's-waiting'], 'in-use': ['In use', 's-
 /** A note for an issue (+ Add note on its row in Jira): asked in a small window. */
 async function addGoalDialog(key) {
   const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Note', placeholder: 'A clarification, or what should be done too …' });
-  const box = noteBox(text, () => issueSkills(key));
+  let model = '';
+  const box = noteBox(text, () => issueSkills(key), () => model);
+  void call('jira.place', { key }).then((p) => { model = p.model; box.files.look(); }).catch(() => undefined);
   const ok = await ask('Add a note', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     h('p', { class: 'muted', style: 'margin:0' }, 'A clarification or an extra goal on top of the description. The agent takes it at its next step when the issue is running; otherwise when it runs.'),
-    h('b', { class: 'mono' }, key), box.el), { ok: 'Add note', focus: text });
+    h('b', { class: 'mono' }, key), box.el), { ok: 'Add note', focus: text, go: (btn) => box.files.send(btn, (t) => call('goals.add', { key, text: t }), { here: true }) });
   if (!ok) return false;
-  await call('goals.add', { key, text: (await box.files.take()).text });
   toast('The note is added.');
   return true;
 }
@@ -5019,15 +5052,11 @@ function askScreen(id) {
     files.look();
   }
   async function send() {
-    if (!input.value.trim() && !files.any()) return input.focus();
-    await act(sendBtn, async () => {
-      const { text, sent } = await files.take();
-      if (!text) return input.focus();
-      const r = await call('ask.send', { id, text, model: chosen });
-      sent();
-      if (!id) location.hash = `#/ask/${encodeURIComponent(r.id)}`;
-      else await refresh();
-    });
+    const sent = await files.send(sendBtn, (text) => call('ask.send', { id, text, model: chosen }));
+    if (!sent) return;
+    if (id) await refresh();
+    // (not when the person went to another screen while a file was read)
+    else if (el.isConnected) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
   }
   async function refresh() {
     if (!id) {

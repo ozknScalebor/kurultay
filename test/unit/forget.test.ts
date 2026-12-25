@@ -93,6 +93,34 @@ describe('conversations on their way out', () => {
     assert.deepEqual(did, ['a', 'b']);
   });
 
+  it('one that is over when its run ends: written down while it goes on, deleted when it ended – at the next start when the app did not live to see that', async () => {
+    const file = at();
+    const did: string[] = [];
+    const f = new ForgetTalks(file, async (t) => { did.push(t.id); });
+    f.begin(talk('review'));
+    f.begin(talk('review'));
+    f.begin(talk('second'));
+    assert.deepEqual(written(file), ['review', 'second'], 'once each');
+    f.add([talk('session')]);
+    f.run();
+    await until(() => f.idle);
+    assert.deepEqual(did, ['session'], 'those that go on are left');
+    assert.deepEqual(written(file), ['review', 'second']);
+    f.ended({ ...talk('review'), agent: 'qwen' });
+    await wait(20);
+    assert.deepEqual(did, ['session'], 'another agent\'s conversation of that name is another one');
+    f.ended(talk('review'));
+    await until(() => f.idle);
+    assert.deepEqual(did, ['session', 'review']);
+    // the app died: nobody said that the second one ended
+    assert.deepEqual(written(file), ['second']);
+    const g = new ForgetTalks(file, async (t) => { did.push(t.id); });
+    g.run();
+    await until(() => g.idle);
+    assert.deepEqual(did, ['session', 'review', 'second']);
+    assert.ok(!existsSync(file));
+  });
+
   it('a broken list is begun again', () => {
     const file = at();
     mkdirSync(join(file, '..'), { recursive: true });

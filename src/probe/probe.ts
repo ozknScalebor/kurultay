@@ -224,7 +224,8 @@ class ModelProber {
       if (!r.content.trim() && r.finishReason === 'length') return;
       c.images = r.content.replace(/[\s.,]/g, '').includes(TEST_NUMBER);
     } catch (e) {
-      if (e instanceof LlmError && imageRefusal(e)?.why === 'blind') c.images = false;
+      // (the same server has just answered texts: whatever it says of this request, it is the picture it does not take)
+      if (e instanceof LlmError && (e.kind === 'bad_request' || imageRefusal(e)?.why === 'blind')) c.images = false;
     }
   }
 

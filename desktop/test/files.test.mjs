@@ -129,6 +129,8 @@ before(async () => {
   w = await app.firstWindow();
   w.on('pageerror', (e) => errors.push(e.message));
   w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  // (with one listener there all the time no chooser of the system ever opens: set on and off for each, a key was faster)
+  w.on('filechooser', () => undefined);
   await w.setViewportSize({ width: 1280, height: 820 });
   await call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['seer', 'reader'], helper: { baseUrl: '', models: [] }, jira: { url: jira.url, token: 'pat', username: '', mention: '' }, ...host.access() } });
   await call('projects.add', { path: project });
@@ -191,6 +193,30 @@ async function dropOn(el, ...paths) {
   await cdp.detach();
   assert.equal(await w.locator('.dropping').count(), 0);
 }
+
+/**
+ * A request of the window that takes long, or fails: held until the returned function is called (`why`: with this error,
+ * and `count` says how many came). Files are read on in the meantime, as with a long document or a slow disk.
+ */
+async function hold(method, why) {
+  await app.evaluate(({ ipcMain }, [m, error]) => {
+    const all = ipcMain._invokeHandlers;
+    globalThis.kReal ??= all.get('call');
+    globalThis.kHeld = { count: 0 };
+    globalThis.kHeld.open = new Promise((r) => (globalThis.kHeld.go = r));
+    all.set('call', async (e, name, params) => {
+      if (name !== m) return globalThis.kReal(e, name, params);
+      globalThis.kHeld.count++;
+      if (error) return { error };
+      await globalThis.kHeld.open;
+      return globalThis.kReal(e, name, params);
+    });
+  }, [method, why]);
+  return () => app.evaluate(({ ipcMain }) => { ipcMain._invokeHandlers.set('call', globalThis.kReal); globalThis.kHeld.go(); return globalThis.kHeld.count; });
+}
+const busy = (area) => until(() => area.locator('.fchip[aria-busy="true"]').count(), 'the file being read');
+/** a moment for what must not happen */
+const moment = (ms = 700) => new Promise((r) => setTimeout(r, ms));
 
 /** the size of a picture the model got */
 const sizeOf = (url) => w.evaluate(async (u) => {
@@ -547,7 +573,7 @@ test('attached and never sent: gone from the disk when one goes on to another sc
   await gone([e.id], 'the file of a cancelled run gone');
 });
 
-test('Add note pressed while its file is still being read: the window closes, the note has the file', async () => {
+test('Add note pressed while its file is still being read: the window closes when it was, the note has the file', async () => {
   await go('#/jira');
   await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
   const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
@@ -561,6 +587,283 @@ test('Add note pressed while its file is still being read: the window closes, th
   assert.ok(id && kept().includes(id), note.text);
   await call('goals.remove', { id: note.id });
   await gone([id], 'the file of the deleted note gone');
+});
+
+/** every box one writes in where a file may still be read: where it is, how it is sent and what it made */
+const boxes = () => [
+  { name: 'new session', open: async () => { await go('#/ask'); await go(`#/new/${encodeURIComponent(project)}`); }, ...composer(), skills: true, enter: 'Enter', count: (t) => (existsSync(join(home, 'sessions')) ? readdirSync(join(home, 'sessions')) : []).filter((f) => f.endsWith('.json') && JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).title === t).length },
+  { name: 'Ask', open: () => go('#/ask'), ...composer(), enter: 'Enter', count: async (t) => (await call('ask.list')).threads.filter((x) => x.title === t).length },
+  { name: 'issue-note', open: () => go('#/jira/ABC-4'), area: w.locator('.goalbox'), input: w.getByLabel('Add a note'), skills: true, enter: 'Enter', count: async (t) => (await call('goals.list', { key: 'ABC-4' })).goals.filter((g) => g.text.startsWith(t)).length },
+  { name: 'review-note', open: () => go(`#/review/${encodeURIComponent(host.id(1))}`), area: w.locator('.rvnotes'), input: w.getByLabel('Add a note to the review'), enter: 'Enter', count: async (t) => (await call('reviews.notes', { id: host.id(1) })).filter((n) => n.text.startsWith(t)).length },
+  { name: 'note-window', open: async () => { await go('#/jira'); await w.getByRole('button', { name: 'Add a note to ABC-4' }).click(); }, area: w.getByRole('alertdialog', { name: 'Add a note' }), input: w.getByRole('alertdialog', { name: 'Add a note' }).getByLabel('Note'), skills: true, button: 'Add note', count: async (t) => (await call('goals.list', { key: 'ABC-4' })).goals.filter((g) => g.text.startsWith(t)).length },
+];
+
+test('sent twice while a file is still being read (Enter, Enter): it goes once – in every box', async () => {
+  for (const b of boxes()) {
+    await b.open();
+    await b.input.waitFor();
+    const text = `Once please, ${b.name}`;
+    await b.input.fill(text);
+    const release = await hold('files.add');
+    await choose(b.area, b.skills, fx('word.docx'));
+    await busy(b.area);
+    const send = () => (b.enter ? b.input.press(b.enter) : b.area.getByRole('button', { name: b.button }).click({ force: true }));
+    await send();
+    await send();
+    await moment(200);
+    await send();
+    assert.equal(await b.count(text), 0, `${b.name}: nothing went before the file was read`);
+    await release();
+    await until(async () => (await b.count(text)) > 0, `${b.name}: it went`);
+    await moment();
+    assert.equal(await b.count(text), 1, `${b.name}: once`);
+  }
+  // in an open session: one message more
+  await go('#/ask');
+  const { id } = await call('sessions.start', { project, text: 'begin here' });
+  await until(async () => !(await call('sessions.get', { id })).running, 'the first turn');
+  await go(`#/s/${encodeURIComponent(id)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await input.fill('and once more');
+  const release = await hold('files.add');
+  await choose(area, true, fx('word.docx'));
+  await busy(area);
+  await input.press('Enter');
+  await input.press('Enter');
+  await release();
+  await asked(/and once more/);
+  await moment();
+  const { turns, waiting } = await call('sessions.get', { id });
+  assert.deepEqual([turns.length, waiting?.length ?? 0], [2, 0], JSON.stringify(turns.map((t) => t.text)));
+  await call('sessions.remove', { id });
+});
+
+test('a file that turns out unreadable after Send was pressed: nothing goes, it is said, and words and files are still there – in every box', async () => {
+  for (const b of boxes()) {
+    await b.open();
+    await b.input.waitFor();
+    const text = `As the contract says, ${b.name}`;
+    await b.input.fill(text);
+    const release = await hold('files.add');
+    await choose(b.area, b.skills, fx('scan.pdf'), fx('word.docx'));
+    await busy(b.area);
+    if (b.enter) await b.input.press(b.enter); else await b.area.getByRole('button', { name: b.button }).click();
+    await release();
+    await w.locator('.toast', { hasText: /^Nothing was sent\. scan\.pdf: / }).first().waitFor();
+    const c = await chips(b.area, 2);
+    assert.deepEqual(c.map((x) => [x.name, x.bad]), [['scan.pdf', true], ['word.docx', false]], b.name);
+    assert.equal(await b.input.inputValue(), text, b.name);
+    await moment(300);
+    assert.equal(await b.count(text), 0, b.name);
+    // seen now: sent again it goes without that one
+    await w.evaluate(() => document.querySelector('.toast')?.remove());
+    if (b.enter) await b.input.press(b.enter); else await b.area.getByRole('button', { name: b.button }).click();
+    await until(async () => (await b.count(text)) === 1, `${b.name}: it went without the scan`);
+  }
+});
+
+test('Cancel while a file is still being read: no note is added, no issue is run, and the file goes', async () => {
+  const before = kept();
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-2' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await dlg.getByLabel('Note').fill('Never mind');
+  let release = await hold('files.add');
+  await choose(dlg, true, fx('word.docx'));
+  await busy(dlg);
+  await dlg.getByRole('button', { name: 'Add note' }).click();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await release();
+  await moment(1500);
+  assert.deepEqual((await call('goals.list', { key: 'ABC-2' })).goals.map((g) => g.text), []);
+  assert.deepEqual(kept().filter((x) => !before.includes(x)), []);
+  await go('#/jira/ABC-2');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.locator('[data-where="local"]').click();
+  await run.locator('[data-mode="manual"]').click();
+  release = await hold('files.add');
+  await choose(run, true, fx('word.docx'));
+  await busy(run);
+  await run.locator('[data-run]').click();
+  await run.getByRole('button', { name: 'Cancel' }).click();
+  await run.waitFor({ state: 'detached' });
+  await release();
+  await moment(1500);
+  const { row, session } = await call('jira.issue', { key: 'ABC-2' });
+  assert.deepEqual([session, /yours|running/.test(row.state)], [undefined, false], JSON.stringify(row));
+  assert.deepEqual(kept().filter((x) => !before.includes(x)), []);
+});
+
+test('on another screen when the file is read: the person stays there with what they wrote; the session and the question are in their lists', async () => {
+  for (const [from, to] of [[boxes()[0], boxes()[1]], [boxes()[1], boxes()[0]]]) {
+    await from.open();
+    await from.input.waitFor();
+    const text = `Left alone, ${from.name}`;
+    await from.input.fill(text);
+    const release = await hold('files.add');
+    await choose(from.area, from.skills, fx('word.docx'));
+    await busy(from.area);
+    await from.input.press('Enter');
+    await go(to.name === 'Ask' ? '#/ask' : `#/new/${encodeURIComponent(project)}`);
+    await (to.name === 'Ask' ? w.getByLabel('Question', { exact: true }) : w.locator('.composer textarea')).waitFor();
+    await until(async () => !(await to.area.locator('.fchip').count()), 'the other screen');
+    await to.input.fill('half written');
+    await release();
+    await until(async () => (await from.count(text)) === 1, `${from.name}: it went`);
+    await moment();
+    assert.equal(await to.input.inputValue(), 'half written', to.name);
+    assert.match(await w.evaluate(() => location.hash), to.name === 'Ask' ? /^#\/ask$/ : /^#\/new\//);
+    await to.input.fill('');
+    await from.open();
+    await w.locator('.side').getByText(text).first().waitFor();
+  }
+});
+
+test('a send that failed: its files stay in the box, and go from the disk when the box is left', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await choose(area, true, fx('picture.png'));
+  const [c] = await chips(area, 1);
+  const release = await hold('sessions.start', 'the folder is not there');
+  await input.press('Enter');
+  await w.locator('.toast', { hasText: 'the folder is not there' }).waitFor();
+  await release();
+  await chips(area, 1);
+  assert.ok(kept().includes(c.id));
+  await go('#/ask');
+  await w.getByLabel('Question', { exact: true }).waitFor();
+  await gone([c.id], 'the file of the failed send gone');
+});
+
+test('a look at a file: Esc closes it and not the window under it, a double click opens it and does not close it again', async () => {
+  const view = w.locator('.modal.fileview');
+  const look = async (area, input, name) => {
+    const chip = area.getByRole('button', { name: `Show ${name}` });
+    await chip.dblclick();
+    await view.waitFor();
+    await moment(400);
+    assert.equal(await view.count(), 1, 'open once, and still');
+    await w.keyboard.press('Escape');
+    await view.waitFor({ state: 'detached' });
+    assert.equal(await input.inputValue(), 'as in the file');
+    await chips(area, 1);
+  };
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await dlg.getByLabel('Note').fill('as in the file');
+  await choose(dlg, true, fx('word.docx'));
+  const [d] = await chips(dlg, 1);
+  await look(dlg, dlg.getByLabel('Note'), 'word.docx');
+  assert.ok(kept().includes(d.id));
+  await w.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
+  await go('#/jira/ABC-4');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.getByLabel('First note').fill('as in the file');
+  await choose(run, true, fx('picture.png'));
+  await chips(run, 1);
+  await look(run, run.getByLabel('First note'), 'picture.png');
+  await w.keyboard.press('Escape');
+  await run.waitFor({ state: 'detached' });
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.fill('as in the file');
+  await choose(area, true, fx('picture.png'));
+  await chips(area, 1);
+  await look(area, input, 'picture.png');
+  // a click beside it closes it
+  await area.getByRole('button', { name: 'Show picture.png' }).click();
+  await view.waitFor();
+  await w.mouse.click(5, 5);
+  await view.waitFor({ state: 'detached' });
+});
+
+test('the model that was chosen sees no pictures: said in Run\'s window, in Add a note, and beside the notes of a review – as soon as it is chosen', async () => {
+  const models = (await call('models.list')).models.map((m) => m.name);
+  const blind = models.find((m) => /reader/.test(m));
+  const SAYS = /^reader.* does not see pictures: it is told that there is one\. Pick another model, or Auto\.$/;
+  const warned = (area) => until(async () => SAYS.test(await area.locator('.fwarn').textContent()), 'the word about the model');
+  await call('jira.setModel', { key: 'ABC-4', model: blind });
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await choose(dlg, true, fx('picture.png'));
+  await chips(dlg, 1);
+  await warned(dlg);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await go('#/jira/ABC-4');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await choose(run, true, fx('picture.png'));
+  await chips(run, 1);
+  await warned(run);
+  await run.getByRole('button', { name: 'Cancel' }).click();
+  await call('jira.setModel', { key: 'ABC-4', model: 'auto' });
+  for (const at of [`#/review/local/${encodeURIComponent(project)}`, `#/review/${encodeURIComponent(host.id(1))}`]) {
+    await go(at);
+    const box = w.locator('.rvnotes');
+    await box.waitFor();
+    const pick = w.getByLabel('Model for this review');
+    await pick.locator(`option[value="${blind}"]`).waitFor({ state: 'attached' });
+    await choose(box, false, fx('picture.png'));
+    await chips(box, 1);
+    assert.equal(await box.locator('.fwarn').textContent(), '', 'Auto takes one that sees');
+    await pick.selectOption(blind);
+    await warned(box);
+    await pick.selectOption('');
+    await until(async () => (await box.locator('.fwarn').textContent()) === '', 'gone with Auto');
+  }
+});
+
+test('a file dragged over a conversation that is drawn anew, and away again: nothing stays lit', async () => {
+  const { id } = await call('ask.send', { text: 'a question to drag over' });
+  await until(async () => !(await call('ask.get', { id })).running, 'the answer');
+  await go(`#/ask/${encodeURIComponent(id)}`);
+  const turn = w.locator('.conv .turn').first();
+  await turn.waitFor();
+  const cdp = await w.context().newCDPSession(w);
+  const data = { items: [], files: [fx('word.docx')], dragOperationsMask: 1 };
+  const b = await turn.boundingBox();
+  const over = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', ...over, data });
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', ...over, data });
+  await until(() => w.locator('.dropping').count(), 'the box lit');
+  // an answer that comes: every node under the pointer is another one
+  await w.evaluate(() => { const t = document.querySelector('.conv .turns'); t.replaceChildren(...[...t.childNodes].map((n) => n.cloneNode(true))); });
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: over.x + 2, y: over.y + 2, data });
+  assert.equal(await w.locator('.dropping').count(), 1, 'still over it');
+  const s = await w.locator('.side').boundingBox();
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: s.x + 20, y: s.y + s.height / 2, data });
+  await until(async () => !(await w.locator('.dropping').count()), 'not lit any more');
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragCancel', x: s.x + 20, y: s.y + s.height / 2, data });
+  await cdp.detach();
+});
+
+test('the chooser closed without a file: one writes on in the box', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.fill('');
+  await area.getByRole('button', { name: 'Add', exact: true }).focus();
+  await w.keyboard.press('Enter');
+  await w.getByRole('menu', { name: 'Add' }).waitFor();
+  await w.keyboard.press('ArrowDown');
+  const chooser = w.waitForEvent('filechooser');
+  await w.keyboard.press('Enter');
+  await chooser;
+  await w.locator('input[data-pick-files]').evaluate((e) => e.dispatchEvent(new window.Event('cancel')));
+  await w.keyboard.type('hello');
+  assert.equal(await input.inputValue(), 'hello');
+  await input.fill('');
+  assert.equal(await w.locator('input[data-pick-files]').count(), 0);
 });
 
 test('the keys: + with Enter, ↓ to File, Enter opens the chooser; → opens the skills, Esc closes one after another; text copied from Word is pasted as text', async () => {

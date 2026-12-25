@@ -112,8 +112,12 @@ export interface ReviewsDeps {
   projects(): string[];
   /** a review ended (the queue goes on) */
   onEnd(id: string, state: ReviewState): void;
-  /** the open merge requests were read: which of the others are gone (merged, closed) */
-  onClosed?(gone: (id: string) => boolean): void;
+  /** the merge requests whose notes have files */
+  filesOn?(): string[];
+  /** the server says of one of them that it is merged or closed */
+  onClosed?(id: string): void;
+  /** the work tree of a closed merge request was taken away */
+  onTreeGone?(dir: string): Promise<void>;
   doFetch?: typeof fetch;
   /** how long a list of merge requests is good for (default 60 s) */
   listTtlMs?: number;
@@ -446,9 +450,8 @@ export class Reviews {
 
   /** The work trees of merge requests that are no longer open are taken away (the review's record stays). */
   private async prune(open: MergeRequestInfo[], more: boolean): Promise<void> {
+    await this.closed(new Set(open.map((m) => m.id)));
     if (more) return;
-    const ids = new Set(open.map((m) => m.id));
-    this.deps.onClosed?.((id) => !ids.has(id) && !this.running.has(id));
     const dir = join(reviewsDir(), 'trees');
     const keep = new Set(open.map((m) => this.treeName(m.project, m.iid)));
     let names: string[] = [];
@@ -459,7 +462,27 @@ export class Reviews {
     }
     for (const n of names) {
       if (keep.has(n) || [...this.running.values()].some((r) => this.treeName(r.state.project, r.state.iid) === n)) continue;
-      await (this.deps.removeTree ?? ((d: string) => rm(d, { recursive: true, force: true })))(join(dir, n)).catch(() => undefined /* in use: the next look takes it */);
+      await (this.deps.removeTree ?? ((d: string) => rm(d, { recursive: true, force: true })))(join(dir, n))
+        .then(() => this.deps.onTreeGone?.(join(dir, n)))
+        .catch(() => undefined /* in use: the next look takes it */);
+    }
+  }
+
+  /**
+   * The files of a note go when its merge request is merged or closed – and cannot be brought back. Not in the list is
+   * not closed: another git server is set now, the token sees fewer projects, or it moved from one page to the other
+   * while they were read. So the server is asked for that one.
+   */
+  private async closed(open: ReadonlySet<string>): Promise<void> {
+    for (const id of this.deps.filesOn?.() ?? []) {
+      if (open.has(id) || this.running.has(id)) continue;
+      try {
+        const { projectId, iid } = Reviews.parse(id);
+        const { state } = await this.client().detail(projectId, iid);
+        if ((state === 'merged' || state === 'closed') && !this.running.has(id)) this.deps.onClosed?.(id);
+      } catch {
+        /* not known: the next look asks again */
+      }
     }
   }
 

@@ -6,6 +6,33 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3.6);
 }
 
+/** the tokens one sign costs, on the high side: `next` is the sign after it */
+function signTokens(c: number, next: number): number {
+  const digit = (x: number): boolean => x >= 48 && x <= 57;
+  // a tokenizer may take each digit alone (Qwen's does), and the space before a number too
+  if (digit(c)) return 1;
+  if (c === 32) return digit(next) ? 1 : 0.25;
+  // plain letters go together, a word is one or a few
+  if ((c >= 97 && c <= 122) || (c >= 65 && c <= 90)) return 0.3;
+  // an emoji is two of these, and two to three tokens
+  if (c >= 0xd800 && c <= 0xdfff) return 1.5;
+  return 1;
+}
+
+/**
+ * The tokens of a text on the high side, for what has to fit into a window: estimateTokens is made for prose and code,
+ * and a table of numbers has three times as many. `end`: how much of the text (its length) `max` tokens hold.
+ */
+export function tokensAtMost(text: string, max = Infinity): { tokens: number; end: number } {
+  let sum = 0;
+  for (let i = 0; i < text.length; i++) {
+    const cost = signTokens(text.charCodeAt(i), text.charCodeAt(i + 1));
+    if (sum + cost > max) return { tokens: Math.ceil(sum), end: i };
+    sum += cost;
+  }
+  return { tokens: Math.ceil(sum), end: text.length };
+}
+
 const HIGH = /[\uD800-\uDBFF]/;
 
 /** The middle of a long text cut out; a cut never splits a surrogate pair (an emoji) in halves. */

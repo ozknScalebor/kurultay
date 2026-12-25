@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { agentHomeFor } from '../../src/agents/host.js';
@@ -67,6 +67,8 @@ describe('files with a Jira issue', () => {
     await svc.call('jira.run', { key: 'ABC-301', source: fromServer(repoUrl(), 'main'), mode: 'auto', note: `Limit belgede ${p.mark} ${d.mark}` });
     // (given while the model writes: the turn stops for it before the agent's next request)
     await until(() => closed, 60_000, 'the document read');
+    // (the app may die now: the next start deletes what the agent keeps of the files)
+    assert.equal((JSON.parse(readFileSync(join(process.env.KURULTAY_HOME!, 'forget.json'), 'utf8')) as unknown[]).length, 1);
     await svc.call('goals.add', { key: 'ABC-301', text: `Bunu da yaz ${later.mark}` });
     open();
     await settled('ABC-301');

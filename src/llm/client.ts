@@ -248,7 +248,7 @@ export function classifyHttp(status: number, text: string, model: string, retryA
   if (status === 429) return new LlmError(msg, 'rate_limit', status, model, ra);
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);
   if (
-    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length/.test(lower)
+    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length|maximum model length|max_model_len|model token limit/.test(lower)
   ) {
     return new LlmError(msg, 'context_length', status, model);
   }

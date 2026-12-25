@@ -24,7 +24,7 @@ export const reviewKey = (o: { id?: string; root?: string }): string => {
 };
 
 export class ReviewNotes {
-  constructor(private readonly file = join(kurultayHome(), 'reviews', 'notes.json')) {}
+  constructor(readonly file = join(kurultayHome(), 'reviews', 'notes.json')) {}
 
   private all(): Record<string, ReviewNote[]> {
     try {
@@ -39,6 +39,11 @@ export class ReviewNotes {
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(v, null, 1));
     replaceFile(tmp, this.file);
+  }
+
+  /** the reviews with a file in a note */
+  withFiles(): string[] {
+    return Object.entries(this.all()).filter(([, notes]) => notes.some((n) => filesIn(n.text).length)).map(([key]) => key);
   }
 
   /** the words of every note */

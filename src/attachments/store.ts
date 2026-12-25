@@ -7,7 +7,7 @@
  * others, given to a work) its files go with it, and what an agent or a model gets is put in at the end (tell.ts).
  */
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { kurultayHome } from '../config.js';
@@ -132,7 +132,11 @@ export async function addAttachment(n: NewAttachment, o: { readMs?: number; text
     const file = /^(meta\.json|view\.\w+|text\.md)$/i.test(safe) ? `file-${safe}` : safe;
     const at = join(dir, file);
     try {
-      if (n.path !== undefined) copyFileSync(n.path, at);
+      if (n.path !== undefined) {
+        copyFileSync(n.path, at);
+        // (a read-only file's copy is one too, and Windows deletes none)
+        chmodSync(at, statSync(at).mode | 0o200);
+      }
       else writeFileSync(at, n.data!);
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
@@ -177,8 +181,9 @@ function keepView(a: Omit<Attachment, 'view'>, b: Buffer, no: (why: string) => F
 /** lines an agent's file tool shows whole (they cut a longer one after about 2000 characters) */
 const LINE = 1500;
 export function wrapLines(text: string): string {
-  if (!/[^\n]{1501}/.test(text)) return text;
-  return text.split('\n').map((l) => {
+  const all = text.split('\n');
+  if (!all.some((l) => l.length > LINE)) return text;
+  return all.map((l) => {
     if (l.length <= LINE) return l;
     const out: string[] = [];
     let rest = l;
@@ -199,7 +204,7 @@ function keepText(a: Omit<Attachment, 'text'>, r: Extracted, raw: Buffer): Attac
   const same = a.type === 'text' && raw.equals(Buffer.from(lines, 'utf8'));
   const file = same ? a.file : 'text.md';
   if (!same) writeFileSync(join(dirOf(a.id), file), lines);
-  return { ...a, text: { file, chars: text.length, lines: lines.split('\n').length, ...more } };
+  return { ...a, text: { file, chars: lines.length, lines: lines.split('\n').length, ...more } };
 }
 
 interface Read { type: FileType; text?: Extracted }
@@ -222,12 +227,18 @@ async function readInWorker(path: string, name: string, o: { readMs?: number; te
   }
 }
 
+/** one that is held now (Windows: another program looks at it) is left: no text names it any more, a later start sweeps it */
 export function removeAttachment(id: string): void {
-  if (ID.test(id)) rmSync(dirOf(id), { recursive: true, force: true });
+  if (!ID.test(id)) return;
+  try {
+    rmSync(dirOf(id), { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  } catch {
+    /* the sweep */
+  }
 }
 
-/** remove what no text names any more: attached and never sent, or its message is gone. `minAgeMs`: a new one may wait in a box to be sent */
-export function sweepAttachments(used: ReadonlySet<string>, minAgeMs: number): string[] {
+/** remove what no text names any more: attached and never sent, or its message is gone. `minAgeMs`: a new one may wait in a box to be sent; `look`: only say which */
+export function sweepAttachments(used: ReadonlySet<string>, minAgeMs: number, look = false): string[] {
   const dir = attachmentsDir();
   if (!existsSync(dir)) return [];
   const gone: string[] = [];
@@ -235,7 +246,7 @@ export function sweepAttachments(used: ReadonlySet<string>, minAgeMs: number): s
     if (!ID.test(id) || used.has(id)) continue;
     try {
       if (Date.now() - statSync(join(dir, id)).mtimeMs < minAgeMs) continue;
-      rmSync(join(dir, id), { recursive: true, force: true });
+      if (!look) rmSync(join(dir, id), { recursive: true, force: true });
       gone.push(id);
     } catch {
       /* in use (Windows): the next time */

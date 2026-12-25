@@ -6,6 +6,8 @@ import { estimateTokens, truncateTokens } from '../util/text.js';
 export interface HistoryTurn {
   text: string;
   mode: 'task' | 'question' | 'plan';
+  /** the files that came with the answers to the agent's questions, as marks */
+  answered?: string[];
   /** the answer of a question, the plan of a plan, the agent's own report of a task */
   answer?: string;
   implemented?: boolean;
@@ -37,7 +39,8 @@ function outcome(t: HistoryTurn): string {
 function full(t: HistoryTurn, n: number, answerTokens: number): string {
   const label = t.mode === 'question' ? 'Answer' : t.mode === 'plan' ? 'The plan' : "The agent's report";
   const answer = t.answer?.trim() ? `\n${label}:\n${truncateTokens(t.answer.trim(), answerTokens)}` : '';
-  return `## ${n}. ${MODE[t.mode]}: ${truncateTokens(tellAgain(t.text.trim()), 800)}\nResult: ${outcome(t)}${answer}`;
+  const later = t.answered?.length ? `\nGiven with the answer to a question of the agent: ${t.answered.map(tellAgain).join(' ')}` : '';
+  return `## ${n}. ${MODE[t.mode]}: ${truncateTokens(tellAgain(t.text.trim()), 800)}${later}\nResult: ${outcome(t)}${answer}`;
 }
 
 /** A turn in one line (an older one, when the budget is spent on the newer ones). */

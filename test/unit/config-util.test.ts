@@ -7,7 +7,7 @@ import { ConfigError, findConfigFile, loadConfig, modelKey, parseConfig } from '
 import { renderCapabilitiesMarkdown } from '../../src/probe/probe.js';
 import { mapLimit, Semaphore, settle, sleep, withTimeout, errorMessage } from '../../src/util/async.js';
 import { EventBus } from '../../src/util/events.js';
-import { estimateTokens, indent, slug, stripThinking, truncateMiddle, truncateTokens, tryExtractJson, extractJson } from '../../src/util/text.js';
+import { estimateTokens, indent, slug, stripThinking, tokensAtMost, truncateMiddle, truncateTokens, tryExtractJson, extractJson } from '../../src/util/text.js';
 import { caps, tmpProject } from '../helpers.js';
 
 describe('config', () => {
@@ -109,6 +109,18 @@ describe('config', () => {
 describe('text utils', () => {
   it('estimates and truncates', () => {
     assert.equal(estimateTokens(''), 0);
+    // on the high side: a tokenizer that takes every digit alone, and the space before a number (a table of numbers)
+    const table = Array.from({ length: 200 }, (_, i) => `| ${i + 2} | ${20_000 + i} | 1${i}.50 | 2026-12-${10 + (i % 20)} |`).join('\n');
+    const least = (s: string): number => (s.match(/\d| (?=\d)| ?[^\s\w]+|\w+?(?=\d|\b)|\n/g) ?? []).length;
+    assert.ok(tokensAtMost(table).tokens >= least(table) && tokensAtMost(table).tokens < least(table) * 1.4, `${tokensAtMost(table).tokens} for ${least(table)}`);
+    assert.ok(estimateTokens(table) < least(table) / 2, 'what the estimate for prose says of it');
+    const prose = 'The service rounds every amount to two places and writes the total on the invoice. '.repeat(20);
+    assert.ok(tokensAtMost(prose).tokens < estimateTokens(prose) * 1.4, `${tokensAtMost(prose).tokens} for ${estimateTokens(prose)}`);
+    // how much of it fits
+    const { end, tokens } = tokensAtMost(table, 500);
+    assert.ok(tokens <= 500 && tokensAtMost(table.slice(0, end)).tokens === tokens && tokensAtMost(table.slice(0, end + 2)).tokens > 499);
+    assert.deepEqual(tokensAtMost('', 5), { tokens: 0, end: 0 });
+    assert.deepEqual(tokensAtMost('abc', 0), { tokens: 0, end: 0 });
     assert.ok(estimateTokens('x'.repeat(360)) === 100);
     const t = truncateMiddle('a'.repeat(1000), 200);
     assert.ok(t.length < 260 && t.includes('characters cut'));

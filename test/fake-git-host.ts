@@ -85,6 +85,8 @@ export interface FakeHost {
   resolve(iid: number, thread: string): void;
   /** the merge request's branch is in a fork: the fork's repository on disk */
   fork(iid: number): string;
+  /** open ones the list of the server leaves out */
+  unlisted: Set<number>;
   /** lines the server refuses a comment on */
   refuseLines: Set<number>;
   /** every comment Kurultay writes fails with this status */
@@ -166,6 +168,7 @@ function gitlabHost(gl: FakeGitLab): FakeHost {
       gl.git(['branch', '-D', mr.branch], gl.bare);
       return bare;
     },
+    unlisted: gl.unlisted,
     get refuseLines() {
       return gl.refuseLines;
     },
@@ -276,6 +279,7 @@ function azureHost(az: FakeAzure): FakeHost {
       // (the pull request's head stays: the fake reads it from its branch)
       return bare;
     },
+    unlisted: az.unlisted,
     get refuseLines() {
       return az.refuseLines;
     },

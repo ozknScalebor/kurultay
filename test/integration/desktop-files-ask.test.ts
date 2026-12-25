@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { attachmentsDir } from '../../src/attachments/store.js';
@@ -81,6 +81,78 @@ describe('files in a question', () => {
     assert.ok(JSON.stringify(seen[0].req.messages).length > said.length * 3, `${JSON.stringify(seen[0].req.messages).length} against ${said.length}`);
     assert.equal(t2.turns[1].a, 'Cevap.');
     await svc.call('ask.remove', { id: t.id });
+  });
+
+  it('a table of numbers: as much of it goes as the model takes, although every digit is a token – and the thread goes on after it', async () => {
+    const rows = Array.from({ length: 12_000 }, (_, i) => `${i};${20_000 + i};${(i * 7919) % 100_000};2026-12-${10 + (i % 20)}`).join('\n');
+    const d = await add('siparisler.csv', rows);
+    const was = kit.script;
+    const least = (r: MockRequest): number => (JSON.stringify(r.messages).match(/\d|[^\d\s]+/g) ?? []).length;
+    const asked: number[] = [];
+    kit.script = (o) => { asked.push(least(o.req)); return least(o.req) > 65_536 ? { status: 400, error: `This model's maximum context length is 65536 tokens. However, you requested ${least(o.req)} tokens` } : was(o); };
+    try {
+      const t = await ask(`Toplam ne? ${d.mark}`, { model: 'eyes' });
+      assert.equal(t.turns[0].a, 'Cevap.', JSON.stringify(t.turns[0]));
+      assert.equal(asked.length, 1, `at once: ${asked}`);
+      assert.ok(asked[0] > 40_000, `what there is room for: ${asked}`);
+      assert.match(t.turns[0].note ?? '', /^siparisler\.csv: only the first \d+% was read/);
+      const t2 = await ask('Pivot tablo nedir?', { id: t.id });
+      assert.equal(t2.turns[1].a, 'Cevap.', JSON.stringify(t2.turns[1]));
+      await svc.call('ask.remove', { id: t.id });
+    } finally {
+      kit.script = was;
+    }
+  });
+
+  it('a model that counts more tokens than thought: asked once more with half of the file; without a file nothing is asked again', async () => {
+    const d = await add('garip.txt', 'bir satır metin daha\n'.repeat(20_000));
+    const was = kit.script;
+    let first = 0;
+    kit.script = (o) => {
+      const n = JSON.stringify(o.req.messages).length;
+      first ||= n;
+      return n > first * 0.8 ? { status: 400, error: "This model's maximum context length is 8192 tokens" } : was(o);
+    };
+    try {
+      const t = await ask(`Özetle ${d.mark}`, { model: 'small' });
+      assert.equal(t.turns[0].a, 'Cevap.', JSON.stringify(t.turns[0]));
+      first = 1;
+      let n = 0;
+      kit.script = () => { n++; return { status: 400, error: "This model's maximum context length is 8192 tokens" }; };
+      const plain = await ask('dosyasız', { model: 'small' });
+      assert.match(plain.turns[0].error ?? '', /maximum context length/);
+      const plainAsked = n;
+      n = 0;
+      const again = await ask(`yine ${d.mark}`, { model: 'small' });
+      assert.match(again.turns[0].error ?? '', /maximum context length/);
+      assert.equal(n, plainAsked * 2, 'twice, and no more');
+      for (const x of [t, plain, again]) await svc.call('ask.remove', { id: x.id });
+    } finally {
+      kit.script = was;
+    }
+  });
+
+  it('models measured by a version that knew nothing of pictures: shown one at the first start, and Auto takes the one that sees', async () => {
+    await svc.dispose();
+    const at = join(kit.home, 'checks.json');
+    const checks = JSON.parse(readFileSync(at, 'utf8')) as { models: { rows: Array<{ images?: boolean }> } };
+    for (const r of checks.models.rows) { assert.equal(typeof r.images, 'boolean'); delete r.images; }
+    writeFileSync(at, JSON.stringify(checks));
+    svc = kit.service();
+    const images = async (): Promise<unknown[]> => ((await svc.call('models.list')) as { models: Array<{ images?: boolean }> }).models.map((m) => m.images);
+    assert.deepEqual(await images(), [undefined, undefined, undefined]);
+    await svc.startupChecks();
+    assert.deepEqual(await images(), [false, true, true]);
+    const p = await add('picture.png');
+    const t = await ask(`Ne görüyorsun? ${p.mark}`);
+    assert.notEqual(seen[0].model, 'blind');
+    await svc.call('ask.remove', { id: t.id });
+    // known now: the next start asks nothing
+    await svc.dispose();
+    svc = kit.service();
+    const n = kit.mock.requests();
+    await svc.startupChecks();
+    assert.equal(kit.mock.requests(), n);
   });
 
   it('eleven files are refused; a question deleted while its answer comes takes its files with it', async () => {

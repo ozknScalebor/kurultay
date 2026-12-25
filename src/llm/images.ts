@@ -81,22 +81,30 @@ export const chatTokens = (messages: ChatMessage[], toolCalls = false): number =
   estimateTokens(messages.map((m) => (m.content ?? '') + (toolCalls && m.tool_calls ? JSON.stringify(m.tool_calls) : '')).join('\n')) + messages.reduce((n, m) => n + (m.images?.length ?? 0), 0) * IMAGE_TOKENS;
 
 /**
- * Why a server refused a request with pictures: the model sees none ('blind'), it takes only so many ('most'), or it
- * could not read one of them ('broken'). Undefined: the refusal is about something else.
+ * Why a server refused a request with pictures: the model sees none ('blind'), it takes only so many ('most'), it could
+ * not take one of them ('broken'), or it does not say what it did not like ('unknown': tried without them, it shows).
+ * Undefined: the refusal is about something else.
  */
-export type ImageRefusal = { why: 'blind' } | { why: 'most'; most: number } | { why: 'broken' };
+export type ImageRefusal = { why: 'blind' } | { why: 'most'; most: number } | { why: 'broken' } | { why: 'unknown' };
 
 export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): ImageRefusal | undefined {
+  // the server's own words: before them stands which model it was, and many are called "vision"
+  const [prefix = '', model = ''] = /^HTTP \d+ \(([^\n]*?)(?:@[^\n@]*?)?\): /.exec(e.message) ?? [];
+  const named = [model, model.split('/').pop()!].filter((m) => /image|vision|modal/i.test(m));
+  const t = named.reduce((x, m) => x.replaceAll(m, ''), e.message.slice(prefix.length)).trim();
+  const none = /not support|no (?:endpoints?|models?|providers?)\b[^\n]{0,40}support|does ?n[o']t support|unsupported|only supported by|text[- ]only|only (?:supports? )?text|not a multi-?modal|multi-?modal[^.\n]{0,30}(?:disabled|not enabled)|unknown variant/i.test(t) && /image|multi-?modal|vision|modalit/i.test(t);
   // (llama.cpp answers "image input is not supported" with 500)
-  if (e.kind !== 'bad_request' && !(e.kind === 'server' && e.status === 500) && !(e.kind === 'not_found' && /image|multi-?modal|vision/i.test(e.message))) return undefined;
-  const t = e.message;
-  if (/not support|does ?n[o']t support|unsupported|text[- ]only|only (?:supports? )?text|not a multi-?modal|multi-?modal[^.\n]{0,30}(?:disabled|not enabled)|unknown variant/i.test(t) && /image|multi-?modal|vision|modalit/i.test(t)) return { why: 'blind' };
-  const most = /at most (\d+) (?:image|picture)/i.exec(t) ?? /(?:maximum|max|limit)\D{0,30}?(\d+) (?:image|picture)/i.exec(t);
-  if (most && Number(most[1]) > 0) return { why: 'most', most: Number(most[1]) };
-  if (most) return { why: 'blind' };
+  const asked = e.kind === 'bad_request';
+  if (!asked && !(e.kind === 'server' && e.status === 500) && !(e.kind === 'not_found' && none)) return undefined;
+  const most = /at most (\d+) (?:image|picture)/i.exec(t) ?? /up to (\d+) (?:image|picture)/i.exec(t) ?? /(?:maximum|max|limit)\D{0,30}?(\d+) (?:image|picture)/i.exec(t)
+    ?? /(?:many|number of) (?:image|picture)s[^\n]{0,40}?\d+\)? ?(?:>|exceeds?|is (?:more|greater|larger) than|is over)\D{0,40}(\d+)/i.exec(t);
+  if (most) return Number(most[1]) > 0 ? { why: 'most', most: Number(most[1]) } : { why: 'blind' };
+  if (/too many (?:image|picture)s/i.test(t)) return { why: 'most', most: 1 };
+  // one of them: its format, its size, what is in it
+  if (/(?:unsupported|invalid|unknown) (?:image|picture)(?:[ _](?:format|type|mime|media|size|file|data))|unsupported image[.:]|following formats|(?:image|picture)[ _](?:format|type|mime|size|dimension)s?\b[^\n]{0,40}not (?:supported|allowed|valid)|(?:image|picture)[^.\n]{0,40}(?:too (?:large|big|small|wide|tall|long)|exceeds)/i.test(t)) return { why: 'broken' };
+  if (none) return { why: 'blind' };
   if (/(?:cannot|could not|can't|failed to|unable to|invalid|corrupt|truncated|broken)[^.\n]{0,40}(?:image|picture)|(?:image|picture)[^.\n]{0,40}(?:invalid|corrupt|truncated|could not be|cannot be (?:read|opened|decoded|identified)|failed to)/i.test(t)) return { why: 'broken' };
-  if (/image|multi-?modal|\bvision\b|modalit/i.test(t)) return { why: 'blind' };
   // servers that know texts only: "content must be a string", "Input should be a valid string"
   if (/content[^\n]{0,80}(?:must be|should be|expected)[^\n]{0,20}(?:a )?(?:valid )?string|(?:valid |a )string[^\n]{0,60}content/i.test(t)) return { why: 'blind' };
-  return undefined;
+  return asked ? { why: 'unknown' } : undefined;
 }

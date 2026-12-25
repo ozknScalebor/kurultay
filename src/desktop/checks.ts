@@ -327,6 +327,8 @@ export interface ModelRow {
   nativeTools?: boolean;
   /** it sees pictures (undefined: not tested, or it gave no answer to it) */
   images?: boolean;
+  /** it was shown one, and it is still not known: not asked again at every start */
+  sightOpen?: true;
   editFormat?: string;
   contextWindow?: number;
   notes: string[];
@@ -369,7 +371,7 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
     reachable: m.reachable,
     ...(m.reachable ? {} : unreachable(m.notes)),
     // a speed that could not be measured (no answer in time, a rate limit) is not shown as 0
-    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, ...(m.images === undefined ? {} : { images: m.images }), editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
+    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, ...(m.images === undefined ? { sightOpen: true as const } : { images: m.images }), editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
     notes: m.notes,
     ...(m.probedAt ? { at: m.probedAt } : {}),
   }));

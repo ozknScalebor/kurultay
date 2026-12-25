@@ -111,6 +111,8 @@ export interface JiraAgentRunOptions {
   skillsFor?(text: string): TurnSkill[];
   /** skills were given with the issue or a note (after onNote): their names, and the line of the log */
   onSkills?(names: string[], log: string): void;
+  /** the first file of the person goes into the run's conversation */
+  onFiles?(sessionId: string): void;
   /** the run is over and its agent has ended: this conversation of its, never taken up again, had files of the person in it */
   onOver?(sessionId: string): void;
 }
@@ -129,6 +131,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
   let h: RunHandle | undefined;
   let sid: string | undefined;
   let onEvent: ((id: string, e: AgentEvent) => void) | undefined;
+  const onFiles = (id: string) => { if (id === sid) o.onFiles?.(id); };
   const cancel = () => { if (h && sid) h.rt.cancel(sid); };
   o.signal.addEventListener('abort', cancel, { once: true });
   try {
@@ -150,6 +153,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       if (e.type === 'refused') refused = { what: e.step.title.split('\n')[0].slice(0, 200), why: e.why, at: said.text.length };
     };
     h.rt.on('event', onEvent);
+    h.rt.on('files', onFiles);
     // a note while a turn runs: the turn is stopped and the note is the next message (ACP has no way into a running turn)
     // It is stopped between two steps: when the agent asks its model next – the answer it gets now is used, and the
     // next request goes to no model (a local model's whole answer was thrown away)
@@ -236,6 +240,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
   } finally {
     o.signal.removeEventListener('abort', cancel);
     if (h && onEvent) h.rt.off('event', onEvent);
+    h?.rt.off('files', onFiles);
     if (h) o.host.active(h, false);
     // the agent's process of this issue ends with the run: the next run of the issue starts it again. Not waited for:
     // the commit, the push and the merge request go on at once (an agent that does not end by itself took 1.5 s)

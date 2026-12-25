@@ -25,7 +25,7 @@ import { caps, config, routerFor } from '../helpers.js';
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const PICTURE = bytesOf('picture.png').toString('base64');
 const PHOTO = bytesOf('photo.jpg').toString('base64');
-type View = { running: boolean; ask?: { questions: Array<{ question: string }> }; agent?: { id: string; sessionId?: string }; turns: Array<{ answer?: string; context?: { used: number; window: number }; result?: { status: string; error?: string } }> };
+type View = { running: boolean; ask?: { questions: Array<{ question: string; options?: Array<{ label: string }> }> }; agent?: { id: string; sessionId?: string }; turns: Array<{ answer?: string; context?: { used: number; window: number }; result?: { status: string; error?: string } }> };
 type File = { id: string; mark: string };
 
 export function agentFiles(id: AgentId): void {
@@ -53,6 +53,11 @@ export function agentFiles(id: AgentId): void {
       if (!tool) return { content: 'A title' };
       seen.push(r);
       const at = r.messages.map((m) => m.role).lastIndexOf('user');
+      const print = /^PRINT (\S+)/m.exec(text(r.messages[at]))?.[1];
+      if (print && r.messages.at(-1)!.role === 'user') {
+        const shell = r.tools!.map((t) => (t as { function: { name: string } }).function.name).find((n) => /^(bash|run_shell_command)$/.test(n))!;
+        return { content: '', toolCall: { name: shell, args: { command: `node "${join(base, 'print.mjs')}" "${print}"`, description: 'prints the document', is_background: false } } };
+      }
       const back = r.messages.slice(at + 1).filter((m) => m.role === 'tool');
       const user = r.messages.slice(0, at + 1).filter((m) => m.role === 'user').map((m) => text(m)).reverse().find((m) => /READ /.test(m)) ?? '';
       const [, path, line] = /READ (\S+)(?: (\d+))?/.exec(user) ?? [];
@@ -77,6 +82,9 @@ export function agentFiles(id: AgentId): void {
     /** the files in Kurultay's folder that have this in them (the agents' records, databases too; the attachments aside) */
     const having = (needle: string): string[] => readdirSync(home, { recursive: true, encoding: 'utf8' })
       .filter((f) => !f.startsWith('attachments') && statSync(join(home, f)).isFile() && readFileSync(join(home, f)).includes(needle));
+    /** the files with outputs that were too long for the model */
+    const outputs = (): string[] => readdirSync(home, { recursive: true, encoding: 'utf8' }).filter((f) => /[\\/]tool-output[\\/]tool_[^\\/]+$|\.output$/.test(f));
+    const until = async (f: () => Promise<boolean>): Promise<void> => { for (const end = Date.now() + 30_000; !(await f()) && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50)); };
     const lines = Array.from({ length: 3000 }, (_, i) => `Bir satır şartname metni, sıra ${i + 1}.`);
     const LONG = `${lines.join('\n')}\nLIMIT = 4821\n`;
     let sid = '';
@@ -85,6 +93,7 @@ export function agentFiles(id: AgentId): void {
     before(async () => {
       for (const d of [work, home, join(base, 'user-home'), join(base, 'outside')]) mkdirSync(d, { recursive: true });
       writeFileSync(outside, 'secret words\n');
+      writeFileSync(join(base, 'print.mjs'), "import { readFileSync } from 'node:fs';\nprocess.stdout.write(readFileSync(process.argv[2], 'utf8'));\n");
       writeFileSync(join(work, 'README.md'), '# files\n');
       execFileSync('git', ['init', '-q'], { cwd: work });
       execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'], { cwd: work });
@@ -153,11 +162,27 @@ export function agentFiles(id: AgentId): void {
       assert.ok(seen[0].images.filter((i) => i.includes(PHOTO)).length >= 1);
     });
 
+    it('a command prints the whole document: the agent keeps what is too long for its model in a file of its own', async () => {
+      await svc.call('sessions.send', { id: sid, text: `PRINT ${place(doc)}` });
+      let v = await turn(sid);
+      while (v.ask) {
+        const yes = v.ask.questions[0].options!.find((o) => /allow|once|yes/i.test(o.label))!.label;
+        await svc.call('sessions.reply', { id: sid, answers: [yes] });
+        await until(async () => { const w = await view(sid); return !w.running || !w.ask; });
+        v = await turn(sid);
+      }
+      assert.match(v.turns.at(-1)!.result?.status ?? '', /^(answered|done)$/, v.turns.at(-1)!.result?.error);
+      assert.ok(outputs().length > 0, 'its file is there');
+    });
+
     it('the session deleted: its picture and the document are in none of the agent\'s records any more; another conversation is left as it is', async () => {
       const other = ((await svc.call('sessions.start', { project: work, text: 'a talk of its own MARKER-OTHER' })) as { id: string }).id;
       await turn(other);
       assert.equal(having(PICTURE.slice(200, 300)).length > 0, !spec.losesPictures, 'the agent keeps the picture');
       assert.ok(having('image/jpeg').length && having('LIMIT = 4821').length, 'and what it read');
+      const kept = outputs();
+      const theirs = join(home, kept[0], '..', id === 'opencode' ? 'tool_other' : 'other.output');
+      writeFileSync(theirs, 'of another conversation');
       const talk = (await view(sid)).agent!.sessionId!;
       await svc.call('sessions.remove', { id: sid });
       const end = Date.now() + 60_000;
@@ -165,6 +190,9 @@ export function agentFiles(id: AgentId): void {
       await svc.dispose();
       // (its record of tokens used: numbers, no words)
       const again = having(talk).filter((f) => !/console\.json|\.log$|usage_record\.jsonl$/.test(f));
+      // its bytes too: a database keeps those of the rows it deleted until something is written over them
+      for (const needle of [PICTURE.slice(200, 300), PHOTO.slice(200, 300), 'LIMIT = 4821', 'Bir satır şartname metni']) assert.deepEqual(having(needle), [], needle);
+      assert.deepEqual(outputs().map((f) => join(home, f)), [theirs]);
       if (id === 'opencode') {
         const { DatabaseSync } = await import('node:sqlite');
         const db = readdirSync(home, { recursive: true, encoding: 'utf8' }).find((f) => f.endsWith('opencode.db'))!;
@@ -172,13 +200,11 @@ export function agentFiles(id: AgentId): void {
         const rows = (sql: string, ...a: string[]): number => (d.prepare(sql).get(...a) as { n: number }).n;
         assert.equal(rows('select count(*) n from session where id = ?', talk), 0);
         assert.equal(rows('select count(*) n from message where session_id = ?', talk), 0);
-        assert.equal(rows('select count(*) n from part where data like ?', '%LIMIT = 4821%'), 0);
-        assert.equal(rows('select count(*) n from part where data like ?', `%${PICTURE.slice(200, 260)}%`), 0);
         assert.ok(rows('select count(*) n from part where data like ?', '%MARKER-OTHER%') > 0, 'the other one is there');
         d.close();
       } else {
         assert.deepEqual(again, []);
-        assert.deepEqual([having('image/jpeg'), having('LIMIT = 4821')], [[], []]);
+        assert.deepEqual(having('image/jpeg'), []);
         assert.ok(having('MARKER-OTHER').length, 'the other one is there');
       }
       svc = service();

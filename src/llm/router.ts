@@ -611,9 +611,12 @@ export class Router {
     const promptEstimate = chatTokens(req.messages, true);
     const limits = this.timeoutsFor(h, promptEstimate);
     let timeouts = 0;
-    const pictures = req.messages.some((m) => m.images?.length);
-    // the server did not take the pictures of this request (too many, one it cannot read), though the model sees
-    let untaken = false;
+    const count = req.messages.reduce((n, m) => n + (m.images?.length ?? 0), 0);
+    const pictures = count > 0;
+    // the server did not take all the pictures of this request (too many, one it cannot read), though the model sees
+    let out: LeftOut = {};
+    let refusals = 0;
+    let first: LlmError | undefined;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (h.health.circuitOpenUntil > Date.now()) {
         throw new LlmError(`${h.caps.key} circuit breaker open`, 'circuit_open', undefined, h.caps.key);
@@ -658,7 +661,7 @@ export class Router {
             h.caps.model,
             {
               ...req,
-              messages: shown(sampling.noThink ? withNoThink(messages) : messages, h, untaken),
+              messages: shown(sampling.noThink ? withNoThink(messages) : messages, h, out),
               timeoutMs: req.timeoutMs ?? limits.timeoutMs,
               firstTokenTimeoutMs: req.firstTokenTimeoutMs ?? limits.firstTokenTimeoutMs,
               idleTimeoutMs: req.idleTimeoutMs ?? limits.idleTimeoutMs,
@@ -685,17 +688,22 @@ export class Router {
       } catch (e) {
         const err = e instanceof LlmError ? e : new LlmError(String(e), 'network', undefined, h.caps.key);
         // server takes no pictures → remember it; a model that may see them is asked before this one answers without
-        const refused = pictures && h.caps.images !== false && !untaken ? imageRefusal(err) : undefined;
+        const refused = pictures && h.caps.images !== false && !out.all && refusals < 4 ? imageRefusal(err) : undefined;
         if (refused) {
-          if (h.caps.images || refused.why !== 'blind') untaken = true;
-          else {
+          refusals++;
+          first ??= err;
+          if (refused.why === 'blind' && !h.caps.images) {
             h.caps.images = false;
             this.bus?.emitEvent('llm.blind', { source: h.caps.key, message: `${h.caps.key} does not take pictures` });
-            if (seeing) throw new LlmError(err.message, 'bad_request', err.status, h.caps.key);
-          }
+            if (seeing) throw new BlindError(err.message, 'bad_request', err.status, h.caps.key);
+          } else if (refused.why === 'most' && refused.most < (out.keep ?? count)) out = { ...out, keep: refused.most };
+          // the newest is the one that was not there before; refused again: none of them
+          else out = out.newest || count === 1 ? { all: true } : { ...out, newest: true };
           attempt--;
           continue;
         }
+        // (refused without the pictures too: they were not what it did not like)
+        if (first && err.kind === 'bad_request') throw first;
         // server rejected the preset's sampling fields (top_k, min_p…) → drop them and retry
         if (err.kind === 'bad_request' && h.preset && !h.presetRejected && req.agentic && /top_k|top_p|min_p|repetition|repeat_penalty|unrecognized|unknown|extra/i.test(err.message)) {
           h.presetRejected = true;
@@ -750,6 +758,8 @@ export class Router {
     const deadline = Date.now() + (opts.recoveryWaitMs ?? this.recoveryWaitMs);
     const tried = new Set<string>();
     let lastErr: LlmError | undefined;
+    // it takes no pictures, which was not known: asked again, with a line in their place, when no other one answers
+    let blind: ModelHandle | undefined;
     let round = 0;
 
     while (true) {
@@ -798,8 +808,15 @@ export class Router {
           lastErr = err;
           if (err.kind === 'aborted') throw err;
           tried.add(h.caps.key);
+          if (err instanceof BlindError) blind ??= h;
           this.bus?.info('router', `${h.caps.key} failed (${err.kind}), trying the next model`);
         }
+      }
+      if (blind) {
+        const h = blind;
+        blind = undefined;
+        tried.delete(h.caps.key);
+        continue;
       }
 
       const connectionTrouble = !lastErr || ['network', 'timeout', 'server', 'rate_limit', 'circuit_open'].includes(lastErr.kind);
@@ -828,14 +845,29 @@ export class Router {
   }
 }
 
+/** the model takes no pictures, which nobody knew, and another one may */
+class BlindError extends LlmError {}
+
+/** the pictures of a request its server did not take: all but the newest `keep`, the newest one, all */
+interface LeftOut { keep?: number; newest?: boolean; all?: boolean }
+
 /** the messages as a model gets them: a line in the place of the pictures it does not see, or its server did not take */
-function shown(messages: ChatMessage[], h: ModelHandle, untaken: boolean): ChatMessage[] {
-  if (h.caps.images !== false && !untaken) return messages;
-  const say = h.caps.images === false ? NO_EYES : LEFT_OUT;
+function shown(messages: ChatMessage[], h: ModelHandle, out: LeftOut): ChatMessage[] {
+  const blind = h.caps.images === false;
+  if (!blind && !Object.keys(out).length) return messages;
+  const say = blind ? NO_EYES : LEFT_OUT;
+  const count = messages.reduce((n, m) => n + (m.images?.length ?? 0), 0);
+  // (the newest ones it can take, of those it can read)
+  const end = out.newest ? count - 1 : count;
+  const from = blind || out.all ? end : end - (out.keep ?? end);
+  let n = 0;
   return messages.map((m) => {
     if (!m.images?.length) return m;
     const { images, ...rest } = m;
-    return { ...rest, content: [m.content ?? '', ...images.map(() => say)].filter(Boolean).join('\n\n') };
+    const kept = images.filter((_url, k) => !blind && !out.all && n + k >= from && n + k < end);
+    n += images.length;
+    if (kept.length === images.length) return m;
+    return { ...rest, ...(kept.length ? { images: kept } : {}), content: [m.content ?? '', ...images.slice(kept.length).map(() => say)].filter(Boolean).join('\n\n') };
   });
 }
 

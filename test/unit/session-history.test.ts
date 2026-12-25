@@ -10,6 +10,12 @@ const turns: HistoryTurn[] = [
 ];
 
 describe('one session history for Ask, Plan and Task', () => {
+  it('the files of a message and of an answer to a question of the agent: an agent that takes over is told both, with their places', () => {
+    const h = sessionHistory([{ text: 'Şema ekte [[file:aaaaaaaaaaaa sema.pdf]]', answered: ['[[file:bbbbbbbbbbbb logo.png]]'], mode: 'task', answer: 'Done.', result: { status: 'done', files: [] } }], 4000);
+    assert.ok(!h.includes('[[file:'), h);
+    assert.match(h, /Şema ekte [^\n]*sema\.pdf[^\n]*\nGiven with the answer to a question of the agent: [^\n]*logo\.png[^\n]*\nResult: done/);
+  });
+
   it('the first turn has none', () => {
     assert.equal(sessionHistory([], 4000), '');
     assert.equal(sessionHistory([{ text: 'x', mode: 'task' }], 4000), '', 'a turn still running is not history');

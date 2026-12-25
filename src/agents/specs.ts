@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { opencodeOutputs, opencodeRewrite, qwenOutputs, removeFiles } from './records.js';
 import type { SideChannel } from './sub-agents.js';
 
 export type AgentId = 'opencode' | 'qwen';
@@ -271,7 +272,10 @@ export const opencode: AgentSpec = {
     return { command: join(ctx.installDir, opencode.bin()), args: ['acp', ...(ctx.side ? ['--port', String(ctx.side.port), '--hostname', '127.0.0.1'] : [])], env };
   },
   async forget({ home, installDir, id }) {
-    if (!existsSync(join(home, 'data', 'opencode'))) return;
+    const data = join(home, 'data', 'opencode');
+    if (!existsSync(data)) return;
+    // (first: when it does not work it is tried again, and only the conversation says which they are)
+    await removeFiles(await opencodeOutputs(data, id));
     // its records are a database: its own command deletes from it (nothing is fetched: no way out of the computer)
     const nowhere = 'http://127.0.0.1:9';
     await new Promise<void>((resolve, reject) => {
@@ -280,6 +284,7 @@ export const opencode: AgentSpec = {
         env: { ...process.env, ...xdg(home), HTTP_PROXY: nowhere, HTTPS_PROXY: nowhere, ALL_PROXY: nowhere, OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1', OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1' },
       }, (e) => (e ? reject(e) : resolve()));
     });
+    await opencodeRewrite(data);
   },
 };
 
@@ -387,7 +392,10 @@ export const qwen: AgentSpec = {
   },
   // a conversation is some files named after it: projects/<folder>/chats/<id>.jsonl, <id>.title.json, …
   losesPictures: true,
-  forget: ({ home, id }) => removeNamed(join(home, 'qwen', 'projects'), id, 3),
+  async forget({ home, id }) {
+    await removeFiles(qwenOutputs(join(home, 'qwen'), id));
+    await removeNamed(join(home, 'qwen', 'projects'), id, 3);
+  },
 };
 
 /** delete every file and folder under `dir` that is named after a conversation (`<id>`, `<id>.…`) */

@@ -118,11 +118,25 @@ describe('what a model without an agent is told (Ask)', () => {
     const [s, l] = [await add('kisa.txt', 'short\n'.repeat(10)), await add('uzun.txt', 'long line\n'.repeat(1000))];
     const all = tellModel(`Ne var? ${markOf(l)} ${markOf(s)}`, 20_000);
     assert.deepEqual(all.cut, []);
-    const t = tellModel(`Ne var? ${markOf(l)} ${markOf(s)}`, 1060);
+    const t = tellModel(`Ne var? ${markOf(l)} ${markOf(s)}`, 375);
     assert.ok(t.text.includes('short\n'.repeat(10)), t.text);
     assert.deepEqual(t.cut, ['uzun.txt: only the first 9% was read – the rest is too long for this model']);
     assert.ok(t.text.includes('(only the first 9% of it is here, the rest did not fit)'), t.text);
     assert.ok(!t.text.includes(pathIn(l)), 'it cannot open a file: no place is named');
+  });
+
+  it('the room is in tokens: of a table of numbers as much goes as a tokenizer makes of it that takes every digit alone; a picture takes its part of it', async () => {
+    const rows = `${Array.from({ length: 4000 }, (_, i) => `| ${i} | ${i * 7919} | 12.50 |`).join('\n')}\n`;
+    const [n, p] = [await add('siparisler.csv', rows), await addAttachment({ name: 'a.png', path: file('picture.png') })];
+    const least = (s: string): number => (s.match(/\d|[^\d\s]+/g) ?? []).length;
+    for (const room of [2_000, 10_000, 30_000]) {
+      const t = tellModel(`Toplam? ${markOf(n)}`, room);
+      assert.ok(least(t.text) < room + 150 && least(t.text) > room / 2, `${least(t.text)} tokens at least, room for ${room}`);
+      assert.equal(t.cut.length, 1);
+      const both = tellModel(`Toplam? ${markOf(n)} ${markOf(p)}`, room + 2_000);
+      assert.ok(Math.abs(both.text.length - t.text.length) < 200 && both.images.length === 1, `${both.text.length} beside a picture, ${t.text.length} alone`);
+    }
+    assert.deepEqual(tellModel(markOf(n), 200_000).cut, []);
   });
 
   it('pictures as data URLs', async () => {

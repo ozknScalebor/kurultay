@@ -13,6 +13,7 @@ import { DEFAULT_MOCK_MODELS, startMockServer } from './mock/server.js';
 import { detectVerifyCommands } from './analyze/verify.js';
 import { renderCapabilitiesMarkdown, writeCapabilities } from './probe/probe.js';
 import { profilePath, runProbe } from './probe/profile.js';
+import { wordsOf } from './attachments/store.js';
 import { startDashboard } from './ui/dashboard.js';
 import { attachTerminal, color, fmtSeconds } from './ui/terminal.js';
 import { EventBus } from './util/events.js';
@@ -317,7 +318,7 @@ async function cmdJira(args: Args) {
           host, agent, root, task, label: 'jira', model, signal: rctx.signal, mcpServers: userMcpServers(cfg.mcp?.servers as never),
           // a Jira issue goes through every step: the skills tagged for one are given in full, and the ones the issue asks for
           guidance: agentGuidance(root, app.stateDir, { ...skills, commands: cfg.verify, steps: WORK_STEPS }),
-          skillsFor: (text) => turnSkills(text, root, app.stateDir, skills),
+          skillsFor: (text) => turnSkills(wordsOf(text), root, app.stateDir, skills),
           onSkills: (_names, log) => out(color.dim(`  · ${log}`)),
           onStart: (title, version) => out(color.dim(`  ${title} ${version} works on it, on ${model.model}`)),
           onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); },

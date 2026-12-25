@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { LlmGateway } from '../../src/agents/gateway.js';
+import { classifyHttp } from '../../src/llm/client.js';
 import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, chatTokens, imageRefusal, messageTokens, wireMessages, withoutImages } from '../../src/llm/images.js';
 import type { ModelCapabilities } from '../../src/llm/models.js';
 import { probeAll } from '../../src/probe/probe.js';
@@ -81,9 +82,28 @@ describe('pictures in a request', () => {
     assert.deepEqual(say('At most 4 image(s) may be provided in one prompt.'), { why: 'most', most: 4 });
     assert.deepEqual(say('Too many images: the maximum is 8 images'), { why: 'most', most: 8 });
     for (const m of ['cannot identify image file', 'Failed to load image: truncated', 'invalid image: could not be decoded', 'The image data is corrupt']) assert.deepEqual(say(m), { why: 'broken' }, m);
-    for (const m of ['context length exceeded', 'max_tokens must be positive', 'invalid tool schema']) assert.equal(say(m), undefined, m);
+    // one picture, not the model's eyes: its format, its size
+    for (const m of ['You uploaded an unsupported image. Please make sure your image has of one the following formats: png, jpeg', 'The image is too large: 9000 x 9000', 'image exceeds 5 MB maximum', 'Unsupported image format: avif', 'The image size is not allowed']) assert.deepEqual(say(m), { why: 'broken' }, m);
+    for (const [m, most] of [['Too many images in request: 3 > 2', 2], ['Too many images provided. This model supports up to 2 images', 2], ['The number of images (5) exceeds the limit of 4', 4], ['Too many images', 1]] as const) assert.deepEqual(say(m), { why: 'most', most }, m);
+    // it does not say what it did not like: without the pictures it shows
+    for (const m of ['max_tokens must be positive', 'invalid tool schema', 'Invalid API parameter, please check the documentation.', "messages.content.type 参数非法，取值范围 ['text']"]) assert.deepEqual(say(m), { why: 'unknown' }, m);
+    assert.equal(say('CUDA out of memory', 'server', 500), undefined);
     assert.equal(say('image service unavailable', 'server', 503), undefined, 'a server in trouble says nothing about its eyes');
     assert.equal(say('model not found', 'not_found', 404), undefined);
+  });
+
+  it('… and not what the model or its server is called', () => {
+    for (const key of ['llama-3.2-11b-vision-instruct@a', 'meta/llama-3.2-11b-vision-instruct@a', 'qwen2.5-vl@vision', 'image-multimodal@images']) {
+      const say = (status: number, text: string) => imageRefusal(classifyHttp(status, text, key))?.why;
+      assert.equal(say(500, 'CUDA out of memory'), undefined, key);
+      assert.equal(say(404, `The model ${key.split('@')[0].split('/').pop()} does not exist`), undefined, key);
+      assert.equal(say(400, `max_tokens is not supported by ${key.split('@')[0]}`), 'unknown', key);
+      assert.equal(say(400, 'image input is not supported'), 'blind', key);
+    }
+    for (const t of ['The decoder prompt (length 9000) is longer than the maximum model length of 8192. Make sure that max_model_len is no smaller than the number of text tokens plus multimodal tokens. For image inputs, …', 'Your request exceeded model token limit: 8192']) {
+      const e = classifyHttp(400, t, 'm@a');
+      assert.deepEqual([e.kind, imageRefusal(e)], ['context_length', undefined]);
+    }
   });
 });
 
@@ -180,11 +200,74 @@ describe('an agent\'s request with pictures', () => {
     assert.equal((await ask([user('ikinci', B)], { key: g.issueKey({ purpose: 'session' }) })).sent.length, 2, 'another work tries for itself');
   });
 
-  it('a refusal about something else is the agent\'s to hear', async () => {
-    const { ask } = await setup([model('m', true, { handler: () => ({ status: 400, error: 'max_tokens must be positive' }) })], { m: { images: true } });
+  it('… and a second one it cannot read later: that one is left out, not the one it saw all the time', async () => {
+    const C = `${A.slice(0, -8)}AAAAAAA=`;
+    const { ask } = await setup([model('sees', true, { handler: (r: MockRequest) => (r.images.some((i) => i === B || i === C) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) })], { sees: { images: true } });
+    assert.equal((await ask([user('ilk', A)])).said, 'saw 1');
+    assert.equal((await ask([user('ilk', A), user('ikinci', B)])).said, 'saw 1');
+    const r = await ask([user('ilk', A), user('ikinci', B), user('üçüncü', C)]);
+    assert.deepEqual([r.said, r.sent.map((x) => x.images.length)], ['saw 1', [2, 1]]);
+    assert.deepEqual(r.sent.at(-1)!.images, [A]);
+  });
+
+  it('a refusal nobody knows the words of: the same request goes on without the picture, and nothing is remembered of the model', async () => {
+    for (const error of ['Invalid API parameter, please check the documentation.', "messages.content.type 参数非法，取值范围 ['text']", 'The image size is not allowed', 'You uploaded an unsupported image. It must have one of the following formats: png']) {
+      const { ask, router } = await setup([model('m', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error } : { content: `saw ${r.images.length}` }) })]);
+      const r = await ask([user('bak', B)]);
+      assert.deepEqual([r.status, r.said], [200, 'saw 0'], error);
+      assert.ok(textOf(r.sent.at(-1)!.body).includes(LEFT_OUT));
+      assert.equal(router.get('m@a')!.caps.images, undefined, error);
+      assert.equal((await ask([user('bak', B), user('devam')])).sent.length, 1, 'not tried again in this work');
+      assert.equal((await ask([user('bak', B), user('bu da', A)])).said, 'saw 1', 'the next good one is seen');
+    }
+  });
+
+  it('a server in trouble, its model called "vision": the next model gets the picture, and the first one still sees', async () => {
+    let n = 0;
+    const { ask, router } = await setup([model('llama-vision', true, { handler: (r: MockRequest) => (n++ ? { content: `saw ${r.images.length}` } : { status: 500, error: 'CUDA out of memory' }) }), model('other', true)], { 'llama-vision': { roleScores: best }, other: { images: true } });
+    const r = await ask([user('bak', A)], { model: 'llama-vision@a' });
+    assert.equal(r.said, 'other saw 1');
+    assert.equal(router.get('llama-vision@a')!.caps.images, undefined);
+  });
+
+  it('a refusal about something else is the agent\'s to hear, in its own words, and the pictures stay', async () => {
+    let ok = false;
+    const { ask } = await setup([model('m', true, { handler: (r: MockRequest) => (ok ? { content: `saw ${r.images.length}` } : { status: 400, error: r.images.length ? 'max_tokens must be positive' : 'no pictures now' }) })], { m: { images: true } });
     const r = await ask([user('bak', A)]);
     assert.equal(r.status, 400);
     assert.match(r.said, /max_tokens must be positive/);
+    ok = true;
+    assert.equal((await ask([user('bak', A)])).said, 'saw 1');
+  });
+
+  it('a model that gets no pictures, or one, is not too small for a message with eight of them', async () => {
+    const eight = user(`${'kelime '.repeat(8000)}`, ...Array.from({ length: 8 }, (_, i) => `${A.slice(0, -8)}AAAAAA${i}=`));
+    for (const [images, over, said] of [['type', { images: false }, 'm saw 0'], [1, { images: true }, 'm saw 1']] as const) {
+      const { ask } = await setup([model('m', images, { ctx: 32_768 })], { m: over });
+      // (it says how many it takes)
+      if (images === 1) assert.equal((await ask([user('iki', A, B)])).said, 'm saw 1');
+      assert.equal((await ask([eight])).said, said);
+    }
+    const { ask } = await setup([model('m', true, { ctx: 32_768 })], { m: { images: true } });
+    assert.equal((await ask([eight])).status, 400, 'one that gets them all is: the agent shortens the conversation');
+  });
+
+  it('a server that takes more pictures now (settings saved, models tested): it gets them', async () => {
+    const m = model('one', 1);
+    const { ask, g, router } = await setup([m], { one: { images: true } });
+    assert.equal((await ask([user('iki', A, B)])).said, 'one saw 1');
+    m.images = 8;
+    assert.equal((await ask([user('iki', A, B)])).said, 'one saw 1');
+    g.setRouter(router);
+    assert.equal((await ask([user('iki', A, B)])).said, 'one saw 2');
+  });
+
+  it('why another model works on it: the best one was never tested for pictures – it is not said to see none', async () => {
+    for (const [images, why] of [[undefined, /not tested/], [false, /does not see/]] as const) {
+      const { ask, bus } = await setup([model('best', true), model('sees', true)], { best: { roleScores: best, images }, sees: { images: true } });
+      assert.equal((await ask([user('bak', A)])).said, 'sees saw 1');
+      assert.match(String(bus.ofType('llm.request').at(-1)!.data?.why), why);
+    }
   });
 
   it('a large picture fits in a small window (its base64 is no text)', async () => {
@@ -206,6 +289,29 @@ describe('Kurultay\'s own requests with pictures (Ask)', () => {
     const own = await router.chat(req, { prefer: ['best@a'] });
     assert.equal(own.content, 'best saw 0');
     assert.ok(textOf(s.log[0].body).includes(NO_EYES));
+  });
+
+  it('a server that takes one picture: the newest is shown; one it cannot read is left out', async () => {
+    const ask = (...pictures: string[][]) => ({ messages: pictures.map((images, i) => ({ role: 'user' as const, content: `soru ${i}`, images })), maxTokens: 50 });
+    for (const images of [undefined, true]) {
+      const { router, s } = await setup([model('one', 1)], { one: { images } });
+      assert.equal((await router.chat(ask([A], [B]))).content, 'one saw 1');
+      assert.deepEqual(s.log.map((l) => l.images), [[A, B], [B]]);
+      assert.ok(textOf(s.log[1].body).includes(LEFT_OUT));
+    }
+    const { router, s } = await setup([model('m', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error: 'Invalid API parameter' } : { content: `saw ${r.images.length}` }) })]);
+    assert.equal((await router.chat(ask([A], [B]))).content, 'saw 1');
+    assert.equal((await router.chat(ask([B, A]))).content, 'saw 0');
+    assert.deepEqual(s.log.map((l) => l.images.length), [2, 1, 2, 1, 0]);
+  });
+
+  it('the one that takes no pictures answers when the others cannot; an error of the request itself is said as it came', async () => {
+    for (const [status, error] of [[401, 'invalid api key'], [404, 'not loaded'], [400, 'bad parameter']] as const) {
+      const { router } = await setup([model('first', 'mmproj'), model('second', true, { handler: () => ({ status, error }) })], { first: { roleScores: best } });
+      assert.equal((await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A] }], maxTokens: 50 })).content, 'first saw 0', error);
+    }
+    const { router } = await setup([model('m', true, { handler: (r: MockRequest) => ({ status: 400, error: r.images.length ? 'max_tokens must be positive' : 'without' }) })]);
+    await assert.rejects(router.chat({ messages: [{ role: 'user', content: 'bak', images: [A] }], maxTokens: 50 }), /max_tokens must be positive/);
   });
 
   it('no model sees: the answer comes all the same', async () => {
@@ -235,9 +341,14 @@ describe('the test of a model: does it see pictures', () => {
     }
   });
 
+  it('refused in words nobody knows, just after it answered texts: it takes none', async () => {
+    const { c } = await probe(plain('m', { images: true, handler: (r) => (r.images.length ? { status: 400, error: 'Invalid API parameter, please check the documentation.' } : undefined) }));
+    assert.deepEqual([c.images, c.reachable], [false, true]);
+  });
+
   it('busy, or broken off: not known, and the model is as good as before', async () => {
-    for (const answer of [{ status: 429, error: 'rate limit', retryAfter: '0' }, { status: 503, error: 'overloaded' }]) {
-      const { c } = await probe(plain('busy', { images: true, handler: (r) => (r.images.length ? answer : undefined) }));
+    for (const answer of [{ status: 429, error: 'rate limit', retryAfter: '0' }, { status: 503, error: 'overloaded' }, { status: 500, error: 'CUDA out of memory' }]) {
+      const { c } = await probe(plain('busy-vision', { images: true, handler: (r) => (r.images.length ? answer : undefined) }));
       assert.equal(c.images, undefined);
       assert.ok(c.reachable && c.nativeTools);
     }

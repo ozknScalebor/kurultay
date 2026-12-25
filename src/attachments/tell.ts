@@ -1,5 +1,7 @@
 /** The files of a message, as an agent and as a model without one get them (see store.ts for the marks). */
 import { readFileSync } from 'node:fs';
+import { IMAGE_TOKENS } from '../llm/images.js';
+import { tokensAtMost } from '../util/text.js';
 import { LIMITS } from './limits.js';
 import { filesIn, getAttachment, markOf, pathIn, pictureUrl, replaceMarks, wordsOf, type Attachment } from './store.js';
 
@@ -15,6 +17,8 @@ const missing = (a: Attachment): string[] => [
   ...(a.text?.notes ?? []),
 ];
 const attr = (s: string): string => s.replace(/["\n]/g, "'");
+/** what is in a file stays in its tag: it cannot close it and go on as if it were said by somebody else */
+const inTag = (s: string): string => s.replace(/<(?=\/?file\b)/gi, '&lt;');
 const textIn = (a: Attachment): string => {
   try {
     return readFileSync(pathIn(a, a.text!.file), 'utf8');
@@ -68,16 +72,16 @@ export function tellAgent(text: string, o: { images?: boolean; /** of the model 
     }
     const t = a.text!;
     const note = missing(a);
-    const say = note.length ? `\n(${note.join('; ')})` : '';
+    const say = note.length ? `\n(${inTag(note.join('; '))})` : '';
     const whole = t.chars <= Math.min(LIMITS.inlineChars, room) ? textIn(a) : '';
     if (whole) {
       room -= whole.length;
-      parts.push(`<file ${head}>\n${whole}${say}\n</file>`);
+      parts.push(`<file ${head}>\n${inTag(whole)}${say}\n</file>`);
       continue;
     }
     const first = start(textIn(a), Math.min(LIMITS.previewChars, Math.max(300, room)));
     room = Math.max(0, room - first.length);
-    parts.push(`<file ${head} text="${attr(pathIn(a, t.file))}">\n(It is too long to stand here: ${count(t.chars)} characters, ${count(t.lines)} lines. Its text is in the file named as text=; search in it and read the parts you need. It begins:)\n${first}\n…${say}\n</file>`);
+    parts.push(`<file ${head} text="${attr(pathIn(a, t.file))}">\n(It is too long to stand here: ${count(t.chars)} characters, ${count(t.lines)} lines. Its text is in the file named as text=; search in it and read the parts you need. It begins:)\n${inTag(first)}\n…${say}\n</file>`);
   }
   return { text: `${said(text)}\n\n${HEAD}\n\n${parts.join('\n\n')}`, images, roots };
 }
@@ -98,7 +102,7 @@ export const tellAgain = (text: string): string => replaceMarks(text, (id, name)
 
 /**
  * A question for a model without an agent (Ask): it cannot open a file, so the texts stand in it – as much as there is
- * `room` for (characters), shared between them. `cut`: what did not fit, for the person.
+ * `room` for (tokens), shared between them. `cut`: what did not fit, for the person.
  */
 export function tellModel(text: string, room: number): { text: string; images: string[]; cut: string[] } {
   const files = filesIn(text).flatMap((f) => { const a = getAttachment(f.id); return a ? [a] : []; });
@@ -107,14 +111,13 @@ export function tellModel(text: string, room: number): { text: string; images: s
   const cut: string[] = [];
   const parts: string[] = [];
   // the short ones whole, what is left for the long ones
-  let left = Math.max(0, room);
-  const share = new Map<string, number>();
-  const docs = files.filter((a) => a.kind === 'text').sort((x, y) => x.text!.chars - y.text!.chars);
-  docs.forEach((a, i) => {
-    const n = Math.min(a.text!.chars, Math.floor(left / (docs.length - i)));
-    share.set(a.id, n);
+  let left = Math.max(0, room - files.filter((a) => a.kind === 'image').length * IMAGE_TOKENS);
+  const docs = files.filter((a) => a.kind === 'text').map((a) => { const body = textIn(a); return { a, body, cost: tokensAtMost(body).tokens }; }).sort((x, y) => x.cost - y.cost);
+  const shares = new Map(docs.map(({ a, body, cost }, i) => {
+    const n = Math.min(cost, Math.floor(left / (docs.length - i)));
     left -= n;
-  });
+    return [a.id, { body, own: n < cost ? start(body, tokensAtMost(body, n).end) : body }];
+  }));
   for (const a of files) {
     if (a.kind === 'image') {
       const url = pictureUrl(a);
@@ -122,15 +125,14 @@ export function tellModel(text: string, room: number): { text: string; images: s
       parts.push(`<file name="${attr(a.name)}" kind="picture">(${url ? `picture ${images.length} of this message` : 'it is not there any more'})</file>`);
       continue;
     }
-    const body = textIn(a);
-    const own = start(body, share.get(a.id)!);
+    const { body, own } = shares.get(a.id)!;
     const note = missing(a);
     if (own.length < body.length) {
       const pct = Math.max(1, Math.floor((own.length / body.length) * 100));
-      note.unshift(`only the first ${pct}% of it is here, the rest did not fit`);
-      cut.push(`${a.name}: only the first ${pct}% was read – the rest is too long for this model`);
+      note.unshift(own ? `only the first ${pct}% of it is here, the rest did not fit` : 'nothing of it is here: it did not fit');
+      cut.push(own ? `${a.name}: only the first ${pct}% was read – the rest is too long for this model` : `${a.name}: it was not read – there is no room for it in this model's window`);
     }
-    parts.push(`<file name="${attr(a.name)}" kind="${attr(kindOf(a))}">\n${own}${note.length ? `\n(${note.join('; ')})` : ''}\n</file>`);
+    parts.push(`<file name="${attr(a.name)}" kind="${attr(kindOf(a))}">\n${inTag(own)}${note.length ? `\n(${inTag(note.join('; '))})` : ''}\n</file>`);
   }
   return { text: `${said(withWords(text))}\n\n${HEAD}\n\n${parts.join('\n\n')}`, images, cut };
 }

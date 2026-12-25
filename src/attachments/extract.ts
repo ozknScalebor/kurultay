@@ -35,7 +35,7 @@ function known(b: Uint8Array, name: string): string | undefined {
   if (head.startsWith('BM') && ext === '.bmp') return 'this BMP picture cannot be read – save it as PNG';
   if (head.startsWith('{\\rtf')) return 'RTF files cannot be read – save it as a Word document (.docx)';
   if (/^(7z\xbc\xaf|Rar!|\x1f\x8b|BZh|\xfd7zXZ)/.test(head)) return 'packed files cannot be read – unpack it and attach what is in it';
-  if (head.startsWith('MZ') || head.startsWith('\x7fELF')) return 'programs cannot be read';
+  if ((head.startsWith('MZ') && b.includes(0)) || head.startsWith('\x7fELF')) return 'programs cannot be read';
   return undefined;
 }
 
@@ -57,10 +57,10 @@ export async function sniff(path: string, name: string): Promise<FileType> {
   const image = imageType(b);
   if (image) return image;
   // (some programs write a few bytes before it)
-  if (ascii(b, 0, 1024).includes('%PDF-')) return 'pdf';
+  if (/(?:^|[\r\n])%PDF-\d/.test(ascii(b, 0, 1024)) || (b.includes(0) && ascii(b, 0, 1024).includes('%PDF-'))) return 'pdf';
   if (b.length > 4 && b.readUInt32BE(0) === 0xd0cf11e0) {
-    // Word and Excel files with a password are packed in the old format, too
-    if (b.includes(Buffer.from('EncryptedPackage', 'utf16le'))) throw new FileProblem('it is protected with a password – save it without one and attach that');
+    // Word and Excel files with a password are packed in the old format, too (the list of what is in it may stand at the end)
+    if (size <= LIMITS.fileBytes && (await readFile(path)).includes(Buffer.from('EncryptedPackage', 'utf16le'))) throw new FileProblem('it is protected with a password – save it without one and attach that');
     const ext = extname(name).slice(1).toLowerCase();
     throw new FileProblem(OLD[ext] ? `the old .${ext} format cannot be read – save it as ${OLD[ext]}` : ext === 'msg' ? 'Outlook messages cannot be read – save it as text or PDF' : 'this old Office format cannot be read – save it as .docx, .xlsx or .pptx');
   }
@@ -120,14 +120,18 @@ function plainText(b: Buffer): string {
 }
 
 interface PdfItem { str?: string; hasEOL?: boolean }
-interface PdfPage { getTextContent(): Promise<{ items: PdfItem[] }>; getAnnotations(): Promise<Array<{ subtype?: string; fieldName?: string; fieldValue?: unknown; url?: string }>>; cleanup(): void }
+interface PdfPage { getTextContent(): Promise<{ items: PdfItem[] }>; getAnnotations(): Promise<Array<{ subtype?: string; fieldName?: string; fieldValue?: unknown; radioButton?: boolean; buttonValue?: unknown; contentsObj?: { str?: string }; titleObj?: { str?: string } }>>; cleanup(): void }
 interface PdfDocument { numPages: number; getPage(n: number): Promise<PdfPage>; getFieldObjects(): Promise<unknown> }
 
 async function pdfText(path: string, max: number): Promise<Extracted> {
   // Mozilla's PDF.js (licenses/pdfjs), put next to this file by the build
   const { getDocument } = (await import(new URL('./pdfjs.mjs', import.meta.url).href)) as { getDocument(o: Record<string, unknown>): { promise: Promise<PdfDocument>; destroy(): Promise<void> } };
   let doc: PdfDocument;
-  const task = getDocument({ data: new Uint8Array(await readFile(path)), verbosity: 0, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, stopAtErrors: false });
+  // Chinese, Japanese and Korean text whose fonts are not in the file is only numbers of letters, and which letter each
+  // one is stands in tables (4 MB) that are not here: such a text is left out, and that is said
+  let foreign = false;
+  class NoTables { fetch(o: { kind: string }): Promise<never> { if (o.kind === 'cMapUrl') foreign = true; return Promise.reject(new Error('not here')); } }
+  const task = getDocument({ BinaryDataFactory: NoTables, useWorkerFetch: false, data: new Uint8Array(await readFile(path)), verbosity: 0, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, stopAtErrors: false });
   try {
     doc = await task.promise;
   } catch (e) {
@@ -146,8 +150,13 @@ async function pdfText(path: string, max: number): Promise<Extracted> {
       try {
         const page = await doc.getPage(n);
         text = (await page.getTextContent()).items.map((i) => (i.str ?? '') + (i.hasEOL ? '\n' : '')).join('');
+        // what was written on the page: words that stand on it, and notes with their author
+        const marks = await page.getAnnotations().catch(() => []);
+        const on = marks.filter((a) => a.contentsObj?.str?.trim() && !['Widget', 'Popup', 'Link'].includes(a.subtype ?? '')).map((a) => (a.subtype === 'FreeText' ? a.contentsObj!.str!.trim() : `[comment${a.titleObj?.str ? ` by ${a.titleObj.str}` : ''}: ${a.contentsObj!.str!.trim()}]`));
+        if (on.length) text += `\n\n${on.join('\n')}`;
         if (form) {
-          const filled = (await page.getAnnotations()).filter((a) => a.subtype === 'Widget' && a.fieldValue && a.fieldValue !== 'Off');
+          // (a group of round buttons has the chosen one's value in each of them)
+          const filled = marks.filter((a) => a.subtype === 'Widget' && a.fieldValue && a.fieldValue !== 'Off' && !(a.radioButton && a.buttonValue !== a.fieldValue));
           if (filled.length) text += `\n\nForm fields: ${filled.map((a) => `${a.fieldName}: ${String(a.fieldValue)}`).join('; ')}`;
         }
         page.cleanup();
@@ -165,8 +174,10 @@ async function pdfText(path: string, max: number): Promise<Extracted> {
   } finally {
     await task.destroy().catch(() => undefined);
   }
+  const lost = 'text in Chinese, Japanese or Korean could not be read: its fonts are not in the file';
+  if (!out.length && foreign) throw new FileProblem(`its ${lost} – save it with its fonts, or attach its pages as pictures`);
   if (!out.length && bad.length) throw new FileProblem('it is damaged or not complete – save it again and attach that one');
   const pages = (l: number[]): string => `page${l.length === 1 ? '' : 's'} ${l.slice(0, 20).join(', ')}${l.length > 20 ? ` and ${l.length - 20} more` : ''}`;
-  const notes = [...(empty.length && out.length ? [`no text on ${pages(empty)} (pictures or empty)`] : []), ...(bad.length ? [`${pages(bad)} could not be read`] : [])];
+  const notes = [...(foreign ? [lost] : []), ...(empty.length && out.length ? [`no text on ${pages(empty)} (pictures or empty)`] : []), ...(bad.length ? [`${pages(bad)} could not be read`] : [])];
   return { text: out.join('\n\n'), size: `${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`, ...(notes.length ? { notes } : {}), ...(until ? { until } : {}) };
 }

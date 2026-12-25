@@ -18,7 +18,8 @@ const network = browserNetwork(net);
 
 const core = await import(pathToFileURL(join(here, 'core', 'dist', 'src', 'desktop', 'service.js')).href);
 // the git server is read in the background every 5 min: the mark at the foot says whether it answers
-const service = new core.DesktopService({ gitLookMs: 5 * 60_000 });
+// (--again: the core stopped by itself and the window is open still)
+const service = new core.DesktopService({ gitLookMs: 5 * 60_000, windowOpen: process.argv.includes('--again') });
 service.on('change', (c) => port.postMessage({ type: 'change', c }));
 service.on('notify', (n) => port.postMessage({ type: 'notify', n }));
 

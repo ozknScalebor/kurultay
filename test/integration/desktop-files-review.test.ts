@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { setTimeout as pause } from 'node:timers/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { attachmentsDir, getAttachment, pathIn } from '../../src/attachments/store.js';
@@ -90,6 +91,8 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       };
       await call('reviews.start', { id });
       await until(() => limit, 60_000, 'the document read');
+      // (the app may die now: the next start deletes what the reviewer keeps of the files)
+      assert.equal((JSON.parse(readFileSync(join(kit.home, 'forget.json'), 'utf8')) as unknown[]).length, 1);
       await call('reviews.addNote', { id, text: `bunu da ${later.mark}` });
       open();
       const r = await ended(() => mr(1));
@@ -109,9 +112,26 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       const mine = all.find((n) => n.text.includes(later.mark))!;
       await call('reviews.removeNote', { id, note: mine.id });
       assert.ok(!there(later) && there(p) && there(d));
+      const inside = (...at: string[]): string[] => (existsSync(join(kit.home, ...at)) ? readdirSync(join(kit.home, ...at)) : []);
+      const [tree] = inside('reviews', 'trees');
+      assert.ok(tree && inside('agent-homes').some((n) => n.startsWith(`${tree}-`)), JSON.stringify([tree, inside('agent-homes')]));
+      // not in the list any more, and open all the same: the token sees fewer projects, another server is set, a page moved
+      host.unlisted.add(1);
+      await call('reviews.list', { refresh: true });
+      await until(() => !inside('reviews', 'trees').includes(tree!), 20_000, 'its work tree gone');
+      await until(() => !inside('agent-homes').some((n) => n.startsWith(`${tree}-`)), 20_000, 'and the reviewer\'s own folder for it');
+      // (nor when the server cannot say)
       host.shut(1);
+      host.fail({ get: { iid: 1, status: 404 } });
+      await call('reviews.list', { refresh: true });
+      await pause(300);
+      assert.ok(there(p) && there(d), 'they cannot be brought back: only when the server says it is over');
+      host.fail(undefined);
+      // the server has more open ones than are read: this one is over all the same
+      if (host.gl) host.gl.endless = true;
       await call('reviews.list', { refresh: true });
       await until(() => !there(p) && !there(d), 20_000, 'the files of a closed merge request gone');
+      if (host.gl) host.gl.endless = false;
       assert.deepEqual((await call<Note[]>('reviews.notes', { id })).map((n) => n.text), ['Ekrana ve kurallara göre bak (attached: picture.png) (attached: kurallar.txt)']);
     });
 

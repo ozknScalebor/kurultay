@@ -49,9 +49,13 @@ describe('Jira work: the skills of its project', () => {
       return undefined;
     };
     const mark = prompts.length;
-    await svc.call('jira.run', { key: 'ABC-60', source: fromServer(repoUrl(), 'main'), mode: 'auto', note: 'Follow $zz-extra' });
+    // the name of a file with a note asks for no skill (its words are not the person's)
+    skill(own, 'zz-cards', 'keywords: [invoice]\n', 'CARDS-BODY');
+    const plan = (await svc.call('files.add', { name: 'invoice cards.md', data: Buffer.from('the plan') })) as { mark: string };
+    await svc.call('jira.run', { key: 'ABC-60', source: fromServer(repoUrl(), 'main'), mode: 'auto', note: `Follow $zz-extra ${plan.mark}` });
     const task = await until(() => prompts.slice(mark).find((p) => /ABC-60/.test(p)), 60_000, 'the task');
     for (const b of ['TESTING-BODY', 'OLD-BODY', 'GLOBAL-BODY', 'DB-BODY', 'EXTRA-BODY']) assert.equal(task.split(b).length, 2, `${b} once, in full`);
+    assert.ok(task.includes('invoice cards.md') && !task.includes('CARDS-BODY'), task);
     assert.ok(!task.includes('OFF-BODY') && !task.includes('zz-off'), 'one switched off is not given');
     // written on the Skills screen while the agent works, and named in a note
     skill(own, 'zz-late', '', 'LATE-BODY');
@@ -68,7 +72,7 @@ describe('Jira work: the skills of its project', () => {
     assert.deepEqual([...turns[0].result!.skills!].sort(), ['db-rules', 'everywhere', 'unit-checks', 'zz-extra', 'zz-old']);
     assert.deepEqual([...turns[1].result!.skills!].sort(), ['zz-extra', 'zz-late']);
     assert.ok(lines(v.log).some((l) => /skills for this message: .*db-rules \(its words\)/.test(l)), lines(v.log).join('\n'));
-    rmSync(join(own, 'zz-late'), { recursive: true });
+    for (const s of ['zz-late', 'zz-cards']) rmSync(join(own, s), { recursive: true });
   });
 
   it('Manual: the same skills from the first message on; one written, changed or deleted meanwhile counts from the next message; a new one is written into the project\'s skills, not the work tree', async () => {
