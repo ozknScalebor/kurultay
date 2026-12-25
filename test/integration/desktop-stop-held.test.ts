@@ -8,6 +8,7 @@ import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, git, nodeCmd, runCmd, say, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
 import { lasting } from '../../src/util/git-process.js';
 import { slowGit } from '../slow-git.js';
+import { TREE_WAIT } from '../helpers.js';
 
 /**
  * What comes after a Stop: the message the agent never read is not lost, nothing touches the folder while the stopped
@@ -120,7 +121,7 @@ describe('After Stop in a session', () => {
     await until(async () => lines(await view(id)).some((l) => /^starting |^Test agent .* works on it/.test(l)), 20_000, 'the start');
     await wait(2000);
     delete process.env.TEST_AGENT_DEAF;
-    s = await stopped(id, STOP_MS + 5000);
+    s = await stopped(id, STOP_MS + 5000 + TREE_WAIT);
     assert.equal(s.turns.at(-1)!.result?.status, 'stopped');
     await svc.call('sessions.send', { id, text: 'go on, please' });
     s = await kit.ended(svc, id);
@@ -133,7 +134,7 @@ describe('After Stop in a session', () => {
     await until(() => heard().at(-1)!.endsWith('remove the third step') || undefined, 20_000, 'the model');
     await wait(500);
     delete process.env.TEST_AGENT_DEAF;
-    await stopped(id, STOP_MS + 5000);
+    await stopped(id, STOP_MS + 5000 + TREE_WAIT);
     await svc.call('sessions.send', { id, text: 'so?' });
     s = await kit.ended(svc, id);
     assert.equal(s.turns.at(-1)!.answer, 'ok: so?');
@@ -230,7 +231,7 @@ describe('After Stop in a session', () => {
       await until(async () => lines(await view(id)).some((l) => /^starting |^Test agent .* works on it/.test(l)), 20_000, 'the start');
       await wait(2000);
       delete process.env.TEST_AGENT_DEAF;
-      await stopped(id, STOP_MS + 5000);
+      await stopped(id, STOP_MS + 5000 + TREE_WAIT);
       await svc.call('sessions.send', { id, text: 'go on' });
       const s = await kit.ended(svc, id);
       assert.equal(s.turns.at(-1)!.answer, 'ok: go on', at);
@@ -292,7 +293,7 @@ describe('After Stop in a session', () => {
       if (how === 'stop') { await app.call('sessions.stop', { id }); await wait(500); }
       const t0 = Date.now();
       await app.dispose();
-      assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
+      assert.ok(Date.now() - t0 < 10_000 + TREE_WAIT, `${Date.now() - t0} ms`);
       app = kit.service({ agentStopMs: 5000 });
       await app.call('sessions.send', { id, text: 'go on' });
       const s = await kit.ended(app, id);

@@ -3,6 +3,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import type { MockReply } from '../../src/mock/server.js';
 import { bare, ctl, fake, git, idle, issue, lines, list, localProject, repoUrl, restartApp, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { slowGit } from '../slow-git.js';
+import { TREE_WAIT } from '../helpers.js';
 
 /**
  * Stop of a Jira issue's work, whatever holds it up at that moment: git, the agent, Jira or the git server. It is shown
@@ -73,7 +74,7 @@ describe('Stop of a Jira issue\'s work', () => {
     assert.deepEqual([r.state, r.stopping, r.detail, l.stopping, s.running, s.stopping], ['running', true, 'stopping …', true, true, true]);
     await idle();
     const took = Date.now() - t0;
-    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 4000, `${took} ms`);
+    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 4000 + TREE_WAIT, `${took} ms`);
     assert.equal((await row('ABC-2')).state, 'paused');
     ctl.script = (_user, step) => (step === 0 ? file('src/more.js') : undefined);
     await run('ABC-2', 'auto');

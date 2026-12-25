@@ -53,6 +53,14 @@ async function processes(): Promise<ProcessRow[]> {
   return rows(await read('ps', ['-A', '-o', 'pid=,ppid='], 5000));
 }
 
+/**
+ * A process may have to be ended in a moment, with what it started: on Windows the first list after the computer was
+ * started takes seconds (8 on a slow one – PowerShell comes from the disk), the next ones a third of a second.
+ */
+export function readySoon(): void {
+  if (process.platform === 'win32') void processes();
+}
+
 const rows = (out: string): ProcessRow[] =>
   out.split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter((n) => n.length >= 2 && n.every((x) => Number.isFinite(x))).map(([pid, ppid, at]) => ({ pid: pid!, ppid: ppid!, ...(at !== undefined ? { at } : {}) }));
 
