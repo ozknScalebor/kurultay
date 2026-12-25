@@ -1,5 +1,6 @@
 // The files of a message in the window: the marks they are in its text (src/attachments/store.ts), and a picture made
 // ready for a model – the size one looks at, in a format every model server takes.
+import { svgParts } from './svg.js';
 
 const MARK = /\[\[file:([a-z0-9]{12}) ([^\]\n]*)\]\]/g;
 
@@ -92,10 +93,15 @@ const dataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
+/** an SVG larger than this, or with more to draw (a second or two), is a text for the model */
+const SVG_BYTES = 10 * 1024 * 1024;
+const SVG_PARTS = 150_000;
 /** an SVG is drawn by an <img>, in a size its lines can be seen in; what it links to is not loaded */
-async function svgPicture(blob) {
+async function svgPicture(bytes) {
+  // (the window stands still while it is drawn)
+  if (bytes.length > SVG_BYTES || svgParts(new TextDecoder().decode(bytes)) > SVG_PARTS) throw new Error('there is too much in it to draw');
   const img = new Image();
-  img.src = await dataUrl(new Blob([blob], { type: 'image/svg+xml' }));
+  img.src = await dataUrl(new Blob([bytes], { type: 'image/svg+xml' }));
   await img.decode();
   const [w, h] = [img.naturalWidth || 300, img.naturalHeight || 150];
   const k = Math.max(1, 1000 / Math.max(w, h));
@@ -103,7 +109,7 @@ async function svgPicture(blob) {
 }
 
 /** a picture opened, or an error: a damaged one is none (an <img> shows what there is of it, or nothing) */
-const openPicture = async (is, bytes) => (is.type === 'svg' ? svgPicture(new Blob([bytes])) : createImageBitmap(new Blob([bytes])).then((img) => ({ img, width: img.width, height: img.height })));
+const openPicture = async (is, bytes) => (is.type === 'svg' ? svgPicture(bytes) : createImageBitmap(new Blob([bytes])).then((img) => ({ img, width: img.width, height: img.height })));
 
 /** a picture as it is, for the window: its address and its size (undefined: it is none, or damaged) */
 export async function wholePicture(bytes, name) {
@@ -175,6 +181,50 @@ export async function smallPicture(url, height = 144) {
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return dataUrl(await canvas.convertToBlob({ type: 'image/png' }));
 }
+
+const le16 = (b, i) => b[i] | (b[i + 1] << 8);
+const le24 = (b, i) => le16(b, i) | (b[i + 2] << 16);
+/** the points of a picture, as its first bytes say (0: they do not) */
+export function pointsOf(b, type) {
+  if (type === 'png') return u32(b, 16) * u32(b, 20);
+  if (type === 'gif') return le16(b, 6) * le16(b, 8);
+  if (type === 'bmp') return b[14] === 12 ? le16(b, 18) * le16(b, 20) : (le24(b, 18) + b[21] * 2 ** 24) * Math.abs((le24(b, 22) + b[25] * 2 ** 24) | 0);
+  if (type === 'webp') {
+    const kind = ascii(b, 12, 16);
+    if (kind === 'VP8X') return (le24(b, 24) + 1) * (le24(b, 27) + 1);
+    if (kind === 'VP8L') return ((le16(b, 21) & 0x3fff) + 1) * (((le24(b, 22) >> 6) & 0x3fff) + 1);
+    return (le16(b, 26) & 0x3fff) * (le16(b, 28) & 0x3fff);
+  }
+  if (type === 'jpeg') {
+    for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+      const m = b[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return u16(b, i + 5) * u16(b, i + 7);
+      i += 2 + u16(b, i + 2);
+    }
+  }
+  if (type === 'avif') {
+    // (it may be made of tiles: each says its size, and the whole does)
+    let most = 0;
+    for (let i = 0; i < Math.min(b.length - 16, 65_536); i++) if (b[i] === 0x69 && ascii(b, i, i + 4) === 'ispe') most = Math.max(most, u32(b, i + 8) * u32(b, i + 12));
+    return most;
+  }
+  return 0;
+}
+
+/** a picture with more points than this (a photo of today's telephones has 12 to 50 million) is opened only by a click */
+const PREVIEW_POINTS = 50_000_000;
+/**
+ * The small picture of a file that nobody asked to see yet. undefined: it is no picture, or one that is opened only by a
+ * click – a very large one, and an SVG, which is a program to draw: who attached it says how long that takes.
+ */
+export async function previewOf(bytes, name) {
+  const is = pictureType(bytes, name);
+  if (!is || is.type === 'svg' || pointsOf(bytes, is.type) > PREVIEW_POINTS) return undefined;
+  const whole = await wholePicture(bytes, name);
+  if (!whole) throw new Error(DAMAGED);
+  return smallPicture(whole.url);
+}
+export const DAMAGED = 'the picture could not be opened – it is damaged or not complete';
 
 /**
  * The files of a paste or a drop. A text copied from Word or Excel brings a picture of itself along: it is pasted as

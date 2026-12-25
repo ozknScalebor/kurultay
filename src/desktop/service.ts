@@ -18,7 +18,7 @@ import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from './state.js';
-import { abortable, abortLater, connectionText, errorMessage, httpText, orKnown, SCREEN_MS, Semaphore, sleep } from '../util/async.js';
+import { abortable, abortLater, connectionText, errorMessage, httpText, orKnown, SCREEN_MS, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
 import { gitNow } from '../util/git-again.js';
@@ -56,7 +56,7 @@ import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } fro
 import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
-import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
+import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, replaceMarks, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
 import { hasPicture, kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
 import { attachmentOf, attachmentsOf, looksLikePicture, noText, type KeptFiles } from '../integrations/jira-files.js';
 import { WindowEyes } from './window-eyes.js';
@@ -1107,7 +1107,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.issue':
         return this.jiraIssue(s('key'), p.own === true);
       case 'jira.file':
-        return this.jiraFile(s('key'), s('id'));
+        return this.jiraFile(s('key'), s('id'), p.text === true);
       case 'ask.list':
         return this.askList();
       case 'ask.get':
@@ -3272,9 +3272,24 @@ export class DesktopService extends EventEmitter {
 
   private async removeSession(id: string) {
     if (this.running.has(id)) throw new Error('the session is working – stop it first');
-    const kept = await this.dropSession(this.get(id));
+    const s = this.get(id);
+    const kept = await this.dropSession(s);
+    if (s.jira) this.issueFilesGo(s.jira.key);
     this.changed('projects');
     return { ok: true, ...(kept ? { kept } : {}) };
+  }
+
+  /** The conversation of an issue's work was deleted: what is attached to the issue goes with it – the next Run asks Jira for it again. */
+  private issueFilesGo(key: string): void {
+    if (this.jira?.key === key || this.manualRuns.has(key) || this.issueSessionOf(key)) return;
+    const all = this.issueState();
+    const st = all.issues[key] as (IssueStateFile['issues'][string] & { requests?: string[] }) | undefined;
+    if (!st?.files) return;
+    const ids = attachmentsOf(st.files);
+    delete st.files;
+    if (st.requests) st.requests = st.requests.map((r) => replaceMarks(r, (id, name) => (ids.includes(id) ? `(attached: ${name})` : markOf({ id, name }))));
+    writeJson(join(kurultayHome(), 'jira-state.json'), all);
+    this.forgetFiles([], ids);
   }
 
   /** a session, its agent process and what its turns left on disk (each turn's run folder in the project's state folder) */
@@ -6308,7 +6323,7 @@ export class DesktopService extends EventEmitter {
    * A file attached to an issue, for the window: as the agent got it, or – not worked on yet – from Jira now. A picture
    * comes as it is (`data`, the window opens it), of a document the text Kurultay reads; nothing of it is kept.
    */
-  private async jiraFile(key: string, id: string) {
+  private async jiraFile(key: string, id: string, text = false) {
     const cfg = this.userConfig();
     const own = attachmentOf(this.issueState().issues[key]?.files, id);
     const here = own ? this.fileView(own, { picture: true, text: true }) : undefined;
@@ -6318,8 +6333,10 @@ export class DesktopService extends EventEmitter {
     if (!f) throw new Error('the file is not attached to the issue any more');
     const no = noText(f);
     if (no) throw new Error(`${f.name}: ${no}`);
-    const data = await this.fileReads.run(() => new JiraClient(cfg.jira!, this.opts.fetch).file(f, FILE_LIMITS.fileBytes));
-    if (isPicture(data, f.name)) return { name: f.name, bytes: data.length, about: 'picture', data };
+    const at = `${cfg.jira.url} ${id}`;
+    const data = await (this.fileReads.get(at) ?? this.fileReads.set(at, new JiraClient(cfg.jira, this.opts.fetch).file(f, FILE_LIMITS.fileBytes).finally(() => this.fileReads.delete(at))).get(at)!);
+    // (`text`: a drawing the window cannot draw is still a text)
+    if (!text && isPicture(data, f.name)) return { name: f.name, bytes: data.length, about: 'picture', data };
     const a = await addAttachment({ name: f.name, data });
     try {
       return { ...this.fileView(a.id, { picture: true, text: true }), id: f.id };
@@ -6327,8 +6344,8 @@ export class DesktopService extends EventEmitter {
       removeAttachment(a.id);
     }
   }
-  /** files of issues read for the window: a few at a time (Jira answers other requests, too) */
-  private readonly fileReads = new Semaphore(3);
+  /** files of issues that are being read for the window: one that is asked for again meanwhile is the same reading */
+  private readonly fileReads = new Map<string, Promise<Uint8Array>>();
 
   /** An issue's screen. `own`: of its log only Kurultay's own steps – the agent's are in the conversation beside them. */
   private async jiraIssue(key: string, own = false) {
@@ -6367,7 +6384,7 @@ export class DesktopService extends EventEmitter {
         const kept = attachmentOf(st?.files, f.id);
         const no = st?.files?.[f.id];
         const why = kept ? undefined : no?.startsWith('!') ? no.slice(1) : noText(f);
-        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : looksLikePicture(f) ? { picture: true } : {}) };
+        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : looksLikePicture(f) && (!kept || getAttachment(kept)?.kind === 'image') ? { picture: true } : {}) };
       }),
       // (Jira did not give it now: what it said before is shown)
       ...(error ? { error } : {}),

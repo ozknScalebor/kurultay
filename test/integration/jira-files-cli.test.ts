@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
@@ -73,8 +73,27 @@ describe('kurultay jira: the files of an issue', () => {
     const again = await cli();
     assert.ok(seen.length, again);
     assert.deepEqual(seen[0].images, [PICTURE]);
-    assert.ok(seen[0].user.includes('1.250,00 TL') && seen[0].user.includes('EK = 7') && !/since then/.test(seen[0].user), seen[0].user.slice(-2500));
+    assert.ok(seen[0].user.includes('1.250,00 TL') && seen[0].user.includes('EK = 7') && !/since then|did not have/.test(seen[0].user), seen[0].user.slice(-2500));
     assert.equal(files.asked(pic), 2);
     assert.deepEqual(existsSync(at) ? readdirSync(at) : [], []);
+    // the desktop app has the same home: the files one of its conversations names are not the command's to delete
+    mkdirSync(at, { recursive: true });
+    const [mine, theirs] = ['aaaaaaaaaaaa', 'bbbbbbbbbbbb'];
+    for (const id of [mine, theirs]) {
+      mkdirSync(join(at, id));
+      writeFileSync(join(at, id, 'file.png'), bytesOf('picture.png'));
+      writeFileSync(join(at, id, 'meta.json'), JSON.stringify({ id, name: 'ekran.png', size: 1, kind: 'image', what: 'picture', file: 'file.png', at: '' }));
+    }
+    mkdirSync(join(home, 'sessions'), { recursive: true });
+    writeFileSync(join(home, 'sessions', 's1.json'), JSON.stringify({ id: 's1', turns: [{ text: `See [[file:${theirs} ekran.png]]` }] }));
+    const state = JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')) as { issues: Record<string, { files?: Record<string, string> }> };
+    const doc = Object.keys(state.issues['CL-1'].files!).find((x) => x !== pic)!;
+    Object.assign(state.issues['CL-1'].files!, { [pic]: theirs, [doc]: mine });
+    writeFileSync(join(home, 'jira-state.json'), JSON.stringify(state));
+    issue.comments = [...issue.comments, { id: '901', body: '@kurultay and more', created: '' }];
+    seen.length = 0;
+    const third = await cli();
+    assert.ok(seen.length, third);
+    assert.deepEqual(readdirSync(at), [theirs], third);
   });
 });

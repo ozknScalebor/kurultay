@@ -31,7 +31,13 @@ export function imageType(b: Uint8Array): FileType | undefined {
 
 /** a picture the app's window can open: these, AVIF, BMP and SVG */
 export const isPicture = (b: Uint8Array, name: string): boolean =>
-  !!imageType(b) || /^ftypavi[fs]/.test(ascii(b, 4, 12)) || (ascii(b, 0, 2) === 'BM' && b.length > 26 && [12, 40, 52, 56, 64, 108, 124].includes(b[14])) || /\.svg$/i.test(name) || /<svg[\s>]/i.test(ascii(b, 0, 4096));
+  !!imageType(b) || /^ftypavi[fs]/.test(ascii(b, 4, 12)) || (ascii(b, 0, 2) === 'BM' && b.length > 26 && [12, 40, 52, 56, 64, 108, 124].includes(b[14])) || isSvg(b, name);
+
+/** a drawing (the window's `pictureType` says the same) – not a page or a source file with one in it */
+const isSvg = (b: Uint8Array, name: string): boolean => {
+  const head = new TextDecoder('utf-8', { ignoreBOM: true }).decode(b.subarray(0, 4096));
+  return /^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE[^>[]*(?:\[[^\]]*\])?[^>]*>\s*)*<svg[\s>]/i.test(head) || (/\.svg$/i.test(name) && /<svg[\s>]/i.test(head));
+};
 
 /** files that are known and not read: what to do instead */
 function known(b: Uint8Array, name: string): string | undefined {

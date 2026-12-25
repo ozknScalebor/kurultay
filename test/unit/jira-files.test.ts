@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { JiraConfig } from '../../src/config.js';
 import { LIMITS } from '../../src/attachments/limits.js';
-import { attachmentsDir, filesIn, getAttachment, pathIn, removeAttachment } from '../../src/attachments/store.js';
+import { attachmentsDir, filesIn, getAttachment, pathIn, removeAttachment, renameAttachment } from '../../src/attachments/store.js';
 import { WindowEyes } from '../../src/desktop/window-eyes.js';
 import { JiraClient, JiraError, type JiraFile } from '../../src/integrations/jira.js';
-import { attachmentsOf, filesText, looksLikePicture, noText, readIssueFiles, type KeptFiles } from '../../src/integrations/jira-files.js';
+import { attachmentsOf, filesText, looksLikePicture, noText, readIssueFiles, withoutFiles, type KeptFiles } from '../../src/integrations/jira-files.js';
 import { bytesOf } from '../attachment-files.js';
 import { jiraFiles, type How } from '../jira-attachments.js';
 
@@ -43,6 +43,7 @@ async function attached(name: string, data: Buffer | string, o: Parameters<typeo
 const client = (cfg: Partial<JiraConfig> = { token: 'pat' }, at = base, doFetch?: typeof fetch): JiraClient => new JiraClient({ url: at, ...cfg } as JiraConfig, doFetch);
 /** a Jira Cloud, which is known by its name: what it is asked goes to the stand-in */
 const cloud = (cfg: Partial<JiraConfig>): JiraClient => client(cfg, 'https://sirket.atlassian.net', (u, i) => fetch(String(u).replace('https://sirket.atlassian.net', base), i));
+const until = async (f: () => boolean): Promise<void> => { while (!f()) await new Promise((r) => setTimeout(r, 5)); };
 const text = (b: Uint8Array): string => Buffer.from(b).toString('utf8');
 const fails = (p: Promise<unknown>): Promise<string> => p.then(() => assert.fail('it was given'), (e: Error) => { assert.ok(e instanceof JiraError, String(e)); return e.message; });
 beforeEach(() => { jira.reads.length = 0; });
@@ -184,6 +185,25 @@ describe('which files of an issue are read', () => {
     assert.deepEqual([three.fresh, names(three.marks), jira.reads.map((r) => r.id).sort()], [[], ['a.txt'], [files[0].id, files[1].id]]);
   });
 
+  it('a new version of one that is here: the old one says from then on that it is older, and is the newest again when the new one is deleted', async () => {
+    const files = await issueWith(['spec.txt', 'V1', { created: '2026-12-19T08:01:00.000+0000' }], ['spec.txt', 'V2'], ['not.txt', 'NOT']);
+    const one = await readIssueFiles({ client: client(), files: files.slice(0, 1) });
+    assert.deepEqual(names(one.marks), ['spec.txt']);
+    // (only those that are asked for are fetched; the others that are not here are left out)
+    const two = await readIssueFiles({ client: client(), files, kept: one.kept, only: (f) => f.id === files[1].id });
+    assert.deepEqual([names(two.marks), names(two.fresh), two.unread], [['spec.txt', 'spec (older, 2026-12-19 08.01).txt'], ['spec.txt'], []]);
+    const old = getAttachment(one.kept[files[0].id])!;
+    assert.deepEqual([old.name, readFileSync(pathIn(old), 'utf8')], ['spec (older, 2026-12-19 08.01).txt', 'V1']);
+    const three = await readIssueFiles({ client: client(), files: files.slice(0, 1), kept: two.kept });
+    assert.deepEqual([names(three.marks), getAttachment(old.id)!.name, three.fresh], [['spec.txt'], 'spec.txt', []]);
+    assert.deepEqual(files.map((f) => jira.asked(f.id)), [1, 1, 0]);
+    // the same name is nothing to write; one that is gone keeps the name it had
+    assert.equal(renameAttachment(getAttachment(old.id)!, 'spec.txt').name, 'spec.txt');
+    const gone = getAttachment(old.id)!;
+    removeAttachment(old.id);
+    assert.equal(renameAttachment(gone, 'x.txt').name, 'spec.txt');
+  });
+
   it('a connection that breaks is tried once more; what Jira does not give now is not kept as unreadable', async () => {
     const files = await issueWith(['kopuk.txt', 'x'.repeat(50), { how: [{ cut: 5 }] }], ['eksik.txt', 'y', { size: 9 }], ['yok.txt', 'z', { how: [{ status: 503 }] }], ['iyi.txt', 'IYI']);
     const r = await readIssueFiles({ client: client(), files });
@@ -223,6 +243,35 @@ describe('which files of an issue are read', () => {
     const ctl = new AbortController();
     await assert.rejects(readIssueFiles({ client: client(), files, signal: ctl.signal, see: () => { ctl.abort(new Error('stopped')); return Promise.resolve(undefined); } }), /stopped/);
     assert.deepEqual(kept(), []);
+  });
+
+  it('a stop does not wait for a window that looks at a picture, nor for a long reading – and what was read before it goes, too', async () => {
+    const files = await issueWith(['b.png', bytesOf('picture.png')], ['a.txt', 'A'], ['c.txt', 'C']);
+    const ctl = new AbortController();
+    let t = 0;
+    const p = readIssueFiles({ client: client(), files, signal: ctl.signal, see: (name) => {
+      if (name !== 'b.png') return Promise.resolve(undefined);
+      // (the two texts are here by then)
+      void until(() => kept().length === 2).then(() => { t = Date.now(); ctl.abort(new Error('stopped')); });
+      return new Promise(() => undefined);
+    } });
+    await assert.rejects(p, /stopped/);
+    assert.ok(t && Date.now() - t < 2000, `${Date.now() - t} ms`);
+    assert.deepEqual(kept(), []);
+    // in the middle of a reading: a sheet with very many cells
+    const long = await issueWith(['a.csv', Array.from({ length: 200_000 }, (_, i) => `${i};${i * 2};x`).join('\n')], ['b.xlsx', bytesOf('excel.xlsx')]);
+    const two = new AbortController();
+    const q = readIssueFiles({ client: client(), files: long, signal: two.signal, see: () => { setTimeout(() => two.abort(new Error('stopped')), 5); return Promise.resolve(undefined); } });
+    await assert.rejects(q, /stopped/);
+    assert.deepEqual(kept(), []);
+    // the next one is read as if nothing had been
+    assert.equal((await readIssueFiles({ client: client(), files })).marks.length, 3);
+  });
+
+  it('a task says which file it wants in words: the names of what is attached to the issue are none of them', () => {
+    const task = `ABC-1: Fix it as in calc.c\n\n${filesText({ marks: ['[[file:aaaaaaaaaaaa repro.py]]'], unread: [{ id: '1', name: 'tmp/x.zip', why: 'packed' }] })}\n\n${filesText({ marks: [], unread: [{ id: '1', name: 'quick_test.zip', why: 'packed' }] })}\nEnd.`;
+    const words = withoutFiles(task);
+    assert.ok(words.includes('calc.c') && words.includes('End.') && !/repro\.py|x\.zip|quick_test/.test(words), words);
   });
 
   it('a name with a path in it, a very long one, one that looks like a mark', async () => {

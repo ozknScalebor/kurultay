@@ -102,6 +102,8 @@ class CoreProcess extends EventEmitter {
         this.emit('change', { topic: 'status' });
         this.emit('change', { topic: 'jira' });
         this.emit('change', { topic: 'projects' });
+        // (the window says to the new core, too, that it is there to look at pictures)
+        this.emit('change', { topic: 'picture' });
       })
       .catch(() => undefined);
   }

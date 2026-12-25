@@ -4,10 +4,10 @@
  * cannot be read is told by its name and why.
  */
 import { extname } from 'node:path';
-import { addAttachment, getAttachment, markOf, type NewAttachment } from '../attachments/store.js';
+import { addAttachment, getAttachment, markOf, removeAttachment, renameAttachment, wordsOf, type NewAttachment } from '../attachments/store.js';
 import { FileProblem } from '../attachments/extract.js';
 import { LIMITS } from '../attachments/limits.js';
-import { errorMessage, mapLimit } from '../util/async.js';
+import { abortable, errorMessage, mapLimit } from '../util/async.js';
 import { JiraError, type JiraClient, type JiraFile } from './jira.js';
 
 /** Kept with the issue's state, by Jira's id of the file: the attachment it is here, or `!` and why it cannot be read. */
@@ -53,40 +53,49 @@ export const attachmentsOf = (kept: KeptFiles | undefined): string[] => Object.v
 
 /**
  * Reads the files of an issue that are not here yet. `text`: what the issue says – the files it names come first.
- * `again`: also try those once more that could not be read (another version of Kurultay may read them).
+ * `again`: also try those once more that could not be read (another version of Kurultay may read them). `only`: the
+ * others that are not here are left out (asked for too often). A stop ends it at once, and nothing it fetched stays.
  */
-export async function readIssueFiles(o: { client: Pick<JiraClient, 'file'>; files: JiraFile[]; kept?: KeptFiles; text?: string; again?: boolean; see?: SeePicture; signal?: AbortSignal }): Promise<ReadFiles> {
+export async function readIssueFiles(o: { client: Pick<JiraClient, 'file'>; files: JiraFile[]; kept?: KeptFiles; text?: string; again?: boolean; only?: (f: JiraFile) => boolean; see?: SeePicture; signal?: AbortSignal }): Promise<ReadFiles> {
   const text = (o.text ?? '').normalize('NFC').toLowerCase();
   const named = (f: JiraFile): boolean => text.includes(f.name.normalize('NFC').toLowerCase());
   // (Jira shows the newest of those with one name)
   const newest = new Map(o.files.map((f) => [f.name, f.id]));
   const order = [...o.files].reverse().sort((a, b) => Number(named(b) && newest.get(b.name) === b.id) - Number(named(a) && newest.get(a.name) === a.id));
   let room = LIMITS.issueBytes;
-  const got = await mapLimit(order, 2, async (f, i): Promise<{ f: JiraFile; mark?: string; id?: string; why?: string; later?: true }> => {
+  const added: string[] = [];
+  const got = (await mapLimit(order, 2, async (f, i): Promise<{ f: JiraFile; mark?: string; id?: string; why?: string; later?: true } | undefined> => {
     const had = o.kept?.[f.id];
     const own = attachmentOf(o.kept, f.id);
     const a = own ? getAttachment(own) : undefined;
-    if (a) return { f, id: a.id, mark: markOf(a) };
+    const ext = extname(f.name);
+    const name = newest.get(f.name) === f.id ? f.name : `${f.name.slice(0, f.name.length - ext.length)} (older, ${f.created.slice(0, 16).replace('T', ' ').replace(':', '.')})${ext}`;
+    // (one that was the newest of its name may be an older one now, and the other way round)
+    if (a) return { f, id: a.id, mark: markOf(renameAttachment(a, name)) };
+    if (o.signal?.aborted) return undefined;
     if (had?.startsWith('!') && !o.again) return { f, why: had.slice(1) };
+    if (o.only && !o.only(f)) return undefined;
     const no = noText(f) ?? (i >= LIMITS.issueFiles ? `the issue has more than ${LIMITS.issueFiles} files` : f.size > room ? `the issue's files are more than ${LIMITS.issueBytes / 1024 / 1024} MB together` : undefined);
     if (no) return { f, why: no };
     room -= f.size;
-    const ext = extname(f.name);
-    const name = newest.get(f.name) === f.id ? f.name : `${f.name.slice(0, f.name.length - ext.length)} (older, ${f.created.slice(0, 16).replace('T', ' ').replace(':', '.')})${ext}`;
     try {
       const data = await twice(() => o.client.file(f, LIMITS.fileBytes, o.signal), o.signal);
-      const seen = await o.see?.(f.name, data);
-      o.signal?.throwIfAborted();
-      const x = await addAttachment({ name, data, ...seen });
+      const seen = o.see ? await abortable(o.see(f.name, data), o.signal) : undefined;
+      const x = await addAttachment({ name, data, ...seen }, { signal: o.signal });
+      added.push(x.id);
       return { f, id: x.id, mark: markOf(x) };
     } catch (e) {
-      o.signal?.throwIfAborted();
+      if (o.signal?.aborted) return undefined;
       const before = `${name.replace(/^.*[\\/]/, '').trim().slice(0, 200)}: `;
       const why = errorMessage(e).startsWith(before) ? errorMessage(e).slice(before.length) : errorMessage(e);
       // (the disk may have room the next time)
       return e instanceof FileProblem && !/no room left/.test(why) ? { f, why } : { f, why: e instanceof JiraError || e instanceof FileProblem ? why : `Jira did not give it (${why.slice(0, 160)})`, later: true };
     }
-  });
+  })).filter((g) => g !== undefined);
+  if (o.signal?.aborted) {
+    added.forEach(removeAttachment);
+    o.signal.throwIfAborted();
+  }
   const kept: KeptFiles = {};
   for (const g of got) if (!g.later) kept[g.f.id] = g.id ?? `!${g.why}`;
   return {
@@ -116,3 +125,6 @@ export function filesText(r: Pick<ReadFiles, 'marks' | 'unread'>, head = 'Files 
     ...(r.unread.length ? [`${r.marks.length ? 'Not read' : `${head}, not read`}: ${r.unread.slice(0, 30).map((u) => `${line(u.name)} (${line(u.why)})`).join('; ')}${r.unread.length > 30 ? `; and ${r.unread.length - 30} more` : ''}`] : []),
   ].join('\n');
 }
+
+/** The words of a task: without its files, and without the names of those that are not read. */
+export const withoutFiles = (task: string): string => wordsOf(task).replace(/^(?:Not read|Files attached to the issue in Jira, not read): .*$/gm, '');

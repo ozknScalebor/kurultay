@@ -152,7 +152,7 @@ describe('the files of a Jira issue, wherever it is worked on', () => {
     await over('ABC-422');
   });
 
-  it('In project, worked on with the person: the files are in no folder of theirs, nothing of them is committed; finished, they stay for the next Run', async () => {
+  it('In project, worked on with the person: the files are in no folder of theirs, nothing of them is committed; finished, they stay for the next Run – until the conversation is deleted', async () => {
     const i = put(issue('ABC-423', 'In my folder', 'x'));
     fake.files.attach(i, 'not.txt', 'NOT = 1', TXT);
     const local = localProject(bare);
@@ -166,8 +166,15 @@ describe('the files of a Jira issue, wherever it is worked on', () => {
     await until(async () => (await view('ABC-423')).row.state !== 'running', 30_000, 'finished');
     assert.equal(onDisk().length, 1);
     await svc.call('sessions.remove', { id: sid });
-    // (the state of the issue names them, too: the next Run has them)
-    assert.equal(onDisk().length, 1);
+    assert.deepEqual([onDisk(), kept('ABC-423')], [[], {}]);
+    // the next Run asks Jira for them again: they are nothing new
+    const from = prompts.length;
+    await svc.call('jira.run', { key: 'ABC-423' });
+    await turnsDone(await conversationOf('ABC-423'), 1);
+    const p = prompts.slice(from).find((x) => /ABC-423/.test(x))!;
+    assert.ok(p.includes('NOT = 1') && !/did not have/.test(p), p.slice(-1500));
+    await svc.call('jira.stop', { key: 'ABC-423' });
+    await until(async () => (await view('ABC-423')).row.state !== 'running', 30_000, 'stopped');
     await over('ABC-423');
   });
 

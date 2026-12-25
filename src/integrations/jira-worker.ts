@@ -26,8 +26,8 @@ import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type Mr
 import { filesIn, markOf, removeAttachment, replaceMarks, spelled, titleOf } from '../attachments/store.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
-import { attachmentsOf, filesText, readIssueFiles, type KeptFiles, type ReadFiles, type SeePicture } from './jira-files.js';
-import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
+import { attachmentsOf, filesText, readIssueFiles, withoutFiles, type KeptFiles, type ReadFiles, type SeePicture } from './jira-files.js';
+import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraFile, type JiraIssue } from './jira.js';
 
 /**
  * `kurultay jira`: the issues assigned to the user whose description mentions @kurultay are
@@ -408,6 +408,9 @@ const NO_PIPELINE_MS = 15 * 60_000;
 /** a file of the issue that Jira does not give is asked for this often in one run */
 const FILE_TRIES = 3;
 
+/** what an issue says, with its comments: the files it names come first */
+const saidIn = (issue: JiraIssue): string => [issue.description, ...(issue.comments ?? []).map((c) => c.body)].join('\n');
+
 /** what stands before the files that came while the agent works, or that its conversation does not have */
 export const NEW_FILES = 'Files attached to the issue in Jira that you do not have yet:';
 
@@ -521,7 +524,7 @@ export class JiraWorker {
     // (Jira says nothing of files where attachments are off)
     if (!issue.files) return { kept: cur.files ?? {}, marks: [], fresh: [], unread: [] };
     if (issue.files.length) this.log(`files\t${plural(issue.files.length, 'file')} attached to the issue – reading …`, 'info');
-    const r = await readIssueFiles({ client: this.client, files: issue.files, kept: cur.files, again: true, text: [issue.description, ...(issue.comments ?? []).map((c) => c.body)].join('\n'), see: this.opts.see, signal: this.opts.signal });
+    const r = await readIssueFiles({ client: this.client, files: issue.files, kept: cur.files, again: true, text: saidIn(issue), see: this.opts.see, signal: this.opts.signal });
     this.sayFiles(r, r.marks);
     return r;
   }
@@ -532,8 +535,16 @@ export class JiraWorker {
   }
 
   /** The files of the issue go with the work – not those a conversation of the desktop app has (it is the same home). */
-  private filesGo(key: string, prev: IssueState | undefined, cur: IssueState, write: (s: Partial<IssueState>) => void): void {
-    const others = new Set(readChoice(key, this.home)?.session ? attachmentsOf(prev?.files) : []);
+  private filesGo(prev: IssueState | undefined, cur: IssueState, write: (s: Partial<IssueState>) => void): void {
+    const had = attachmentsOf(prev?.files);
+    const talks = had.length ? join(this.home, 'sessions') : '';
+    const others = new Set<string>();
+    if (talks && existsSync(talks)) {
+      for (const f of readdirSync(talks).filter((x) => x.endsWith('.json'))) {
+        const said = readFileSync(join(talks, f), 'utf8');
+        for (const id of had) if (said.includes(`[[file:${id} `)) others.add(id);
+      }
+    }
     const gone = new Set(attachmentsOf(cur.files).filter((id) => !others.has(id)));
     if (!gone.size) return;
     if (cur.requests?.length) write({ requests: cur.requests.map((r) => replaceMarks(r, (id, name) => (gone.has(id) ? `(attached: ${name})` : markOf({ id, name })))) });
@@ -906,11 +917,8 @@ ${mine[0].excerpt.slice(-1500)}
       const skills = SkillRegistry.discover(treeDir, { stateDir: treeState, includeUser: false }).visible();
       if (skills.length) this.log(`skills\t${skills.map((x) => x.name).join(', ')}`, 'info');
 
-      const given = await this.readFiles(issue, cur);
-      write({ files: given.kept });
       // what to do: the issue, plus what came since Kurultay last worked on it
       const known = prev?.description !== undefined && continued;
-      if (known && given.fresh.length) cur.requests!.push(`Files attached to the issue in Jira since then:\n${given.fresh.join(' ')}`);
       if (known && prev.description !== issue.description) cur.requests!.push(changeText(prev.description ?? '', issue.description, this.client.mention));
       else if (known && prev.summary !== issue.summary) cur.requests!.push(`The summary is now: ${issue.summary}`);
       const comments = this.newRequests(issue, prev);
@@ -921,9 +929,14 @@ ${mine[0].excerpt.slice(-1500)}
       if (goals.length) this.opts.goals!.take(issue.key);
       if (comments.length) cur.lastComment = comments[comments.length - 1].id;
       else cur.lastComment = (issue.comments ?? []).map((c) => c.id).reduce<string | undefined>((m, id) => (newer(id, m) ? id : m), prev?.lastComment);
+      // (kept before its files are fetched: that can take long, and a Stop in it loses none of them)
+      write({});
+      const given = await this.readFiles(issue, cur);
+      // (no list of them: no agent had this issue with its files, or they went with its merged work – then none is new)
+      if (known && prev.files && given.fresh.length) cur.requests!.push(`Files of the issue that the work so far did not have:\n${given.fresh.join(' ')}`);
+      write({ files: given.kept });
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
       let task = taskText(issue, this.client.mention, { files: filesText(given), followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
-      write({});
       if (resuming && prev?.ciFixRound) this.log(`resume\tfix round ${prev.ciFixRound} for the merge request's failed pipeline`, 'info');
       else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
@@ -991,7 +1004,7 @@ ${mine[0].excerpt.slice(-1500)}
       const own = new Set(hand ? [] : [...report.changedFiles, ...Object.keys(progress?.files ?? {})].filter((f) => !before.has(f) || before.get(f) !== now.get(f)));
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
-      const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
+      const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, withoutFiles(task)));
       const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
       // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
       let nth = 0;
@@ -1112,7 +1125,7 @@ ${mine[0].excerpt.slice(-1500)}
       return finish({ status: 'failed', error });
     } finally {
       working.get(repoKey)?.delete(issue.key);
-      if (this.opts.filesGo) this.filesGo(issue.key, prev, cur, write);
+      if (this.opts.filesGo) this.filesGo(prev, cur, write);
     }
   }
 
@@ -1285,51 +1298,55 @@ ${mine[0].excerpt.slice(-1500)}
     const stop = () => ctl.abort(this.opts.signal?.reason ?? new Error('stopped'));
     this.opts.signal?.addEventListener('abort', stop, { once: true });
     let outage: () => number | undefined = () => undefined;
-    let polling = false;
+    // the look at Jira ends with the run: what it still fetches then comes too late
+    const over = new AbortController();
+    ctl.signal.addEventListener('abort', () => over.abort(ctl.signal.reason), { once: true });
+    let looking: Promise<void> | undefined;
     const progressFile = this.progressPath(issue.key);
     /** files Jira did not give, and how often they were asked for */
     const tried = new Map<string, number>();
-    const poll = async () => {
-      const since = outage();
-      if (since !== undefined && Date.now() - since >= this.maxWaitMs) {
-        ctl.abort(new ModelsDownError(`no model has answered since ${new Date(since).toISOString()}`));
-        return;
-      }
-      if (polling) return;
-      polling = true;
+    const look = async (): Promise<void> => {
       try {
-        const now = await this.client.issue(issue.key);
+        const now = await abortable(this.client.issue(issue.key), over.signal);
         const msgs: string[] = [];
         if (now.description !== cur.description) msgs.push(changeText(cur.description ?? '', now.description, this.client.mention));
         else if (now.summary !== cur.summary) msgs.push(`The summary is now: ${now.summary}`);
         const comments = this.newRequests(now, cur);
         msgs.push(...comments.map((c) => commentText(c, this.client.mention)));
-        let more = '';
-        const others = (now.files ?? []).filter((f) => cur.files?.[f.id] === undefined && (tried.get(f.id) ?? 0) < FILE_TRIES);
-        if (others.length) {
-          const r = await readIssueFiles({ client: this.client, files: others, text: now.description, see: this.opts.see, signal: ctl.signal });
-          for (const u of r.unread) if (u.later) tried.set(u.id, (tried.get(u.id) ?? 0) + 1);
-          write({ files: { ...cur.files, ...r.kept } });
-          files.marks.push(...r.marks);
-          // (said once: the first look may have said it)
-          const known = new Set(files.unread.map((u) => u.id));
-          this.sayFiles({ ...r, unread: r.unread.filter((u) => !known.has(u.id)) }, r.marks);
-          files.unread = [...files.unread.filter((u) => !others.some((f) => f.id === u.id)), ...r.unread];
-          // (a run that goes on with the work later is told of all of them anyway: it is no request to keep)
-          if (r.marks.length) more = `${NEW_FILES}\n${r.marks.join(' ')}`;
-        }
-
-        if (more) inbox.post(more);
-        if (more || msgs.length) this.log(`the issue changed while working – ${[...msgs, ...(more ? [more] : [])].map(firstLine).join(' · ').slice(0, 200)}`, 'change');
+        const tell = (all: string[]): void => {
+          for (const m of all) inbox.post(m);
+          this.log(`the issue changed while working – ${all.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
+        };
         if (msgs.length) {
-          for (const m of msgs) inbox.post(m);
+          tell(msgs);
           write({ description: now.description, summary: now.summary, hash: issueHash(now), requests: [...(cur.requests ?? []), ...msgs], ...(comments.length ? { lastComment: comments[comments.length - 1].id } : {}) });
         }
+        // (its words first: a large file may take minutes)
+        const wanted = (f: JiraFile): boolean => cur.files?.[f.id] === undefined && (tried.get(f.id) ?? 0) < FILE_TRIES;
+        if (now.files?.some(wanted)) {
+          const r = await readIssueFiles({ client: this.client, files: now.files, kept: cur.files, only: wanted, text: saidIn(now), see: this.opts.see, signal: over.signal });
+          for (const u of r.unread) if (u.later) tried.set(u.id, (tried.get(u.id) ?? 0) + 1);
+          write({ files: { ...cur.files, ...r.kept } });
+          // (said once: the first look may have said it)
+          const known = new Set(files.unread.map((u) => u.id));
+          this.sayFiles({ ...r, unread: r.unread.filter((u) => !known.has(u.id)) }, r.fresh);
+          const seen = new Set([...Object.keys(r.kept), ...r.unread.map((u) => u.id)]);
+          files.unread = [...files.unread.filter((u) => !seen.has(u.id)), ...r.unread];
+          files.marks = r.marks;
+          // (a run that goes on with the work later is told of all of them anyway: it is no request to keep)
+          if (r.fresh.length) tell([`${NEW_FILES}\n${r.fresh.join(' ')}`]);
+        }
       } catch (e) {
-        this.log(`could not read the issue (${errorMessage(e)}); trying again in ${Math.round(this.pollMs / 1000)} s`, 'warn');
-      } finally {
-        polling = false;
+        if (!over.signal.aborted) this.log(`could not read the issue (${errorMessage(e)}); trying again in ${Math.round(this.pollMs / 1000)} s`, 'warn');
       }
+    };
+    const poll = async (): Promise<void> => {
+      const since = outage();
+      if (since !== undefined && Date.now() - since >= this.maxWaitMs) {
+        ctl.abort(new ModelsDownError(`no model has answered since ${new Date(since).toISOString()}`));
+        return;
+      }
+      await (looking ??= look().finally(() => (looking = undefined)));
     };
     // a goal added in the app while the agent works: it reads it at its next step (the app
     // nudges at once; the regular look catches it otherwise)
@@ -1370,6 +1387,8 @@ ${mine[0].excerpt.slice(-1500)}
       let report = await this.opts.run(root, task, ctx);
       // changes that came when no agent was running any more: one more run for them (at most 3)
       for (let round = 0; round < 3 && !ctl.signal.aborted; round++) {
+        // (a look that is under way may have begun before the last word)
+        await looking;
         await poll();
         goalCheck();
         const unread = inbox.unread();
@@ -1389,6 +1408,8 @@ ${mine[0].excerpt.slice(-1500)}
       throw ctl.signal.aborted ? (ctl.signal.reason ?? e) : e;
     } finally {
       clearInterval(timer);
+      over.abort(new Error('the run is over'));
+      await looking;
       this.nudgeGoals = undefined;
       this.opts.signal?.removeEventListener('abort', stop);
     }
@@ -1561,7 +1582,7 @@ const listed = (files: string[]) => `${files.slice(0, 8).join(', ')}${files.leng
 /** what a request says in a line (a log, a commit, a comment on the issue): its files by their names */
 const firstLine = (t: string) => {
   const all = spelled(t).split('\n');
-  return (all.find((l) => l.trim() && !/^(The description|Lines|A comment|Files attached)/.test(l)) ?? all[0]).trim().slice(0, 120);
+  return (all.find((l) => l.trim() && !/^(The description|Lines|A comment|Files (attached|of the issue))/.test(l)) ?? all[0]).trim().slice(0, 120);
 };
 
 /** A changed description as a request: what is new, what is gone, the whole text. */

@@ -154,13 +154,13 @@ describe('what is attached to a Jira issue', () => {
     await svc.call('jira.run', { key: 'ABC-403' });
     await settled('ABC-403');
     const p = prompts.slice(from).find((x) => /# Follow-up/.test(x))!;
-    assert.match(p, /Files attached to the issue in Jira since then:\n\[attached: yeni\.txt\]/);
+    assert.match(p, /Files of the issue that the work so far did not have:\n\[attached: yeni\.txt\]/);
     assert.ok(p.includes('ESKI') && p.includes('YENI') && !p.includes('SILINECEK'), p.slice(-1500));
     assert.deepEqual(Object.keys(kept('ABC-403')).sort(), [old, late].sort());
     assert.equal(fake.files.asked(old), 1);
     // what the conversation of the work shows is what was new
     const s = await session((await view('ABC-403')).session!);
-    assert.match(s.turns.at(-1)!.text, /since then/);
+    assert.match(s.turns.at(-1)!.text, /that the work so far did not have/);
     // the one that is gone in Jira stays as long as a message of the conversation names it
     assert.equal(onDisk().length, 3);
     await merge('ABC-403', fake.mrs.at(-1)!.source_branch);

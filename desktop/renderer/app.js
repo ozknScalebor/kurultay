@@ -1,7 +1,7 @@
 // Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
-import { filesIn, filesOf, seePicture, smallPicture, titleOf, wholePicture, wordsOf } from './files.js';
+import { DAMAGED, filesIn, filesOf, pictureType, previewOf, seePicture, smallPicture, titleOf, wholePicture, wordsOf } from './files.js';
 import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
@@ -1583,7 +1583,7 @@ function fileChip(f, more) {
   const say = [f.name, f.gone ? 'it is not there any more' : [f.about, sizeText(f.bytes)].join(', '), f.missing].filter(Boolean).join('\n');
   const body = f.thumb ? h('img', { src: f.thumb, alt: f.name }) : [icon(f.kind === 'image' ? 'file' : 'fileText', 'ficon'), h('span', { class: 'fname' }, h('b', {}, f.name), h('small', {}, f.gone ? 'deleted' : f.about))];
   return h('span', { class: `fchip${f.thumb ? ' pic' : ''}${f.gone ? ' gone' : ''}`, role: 'listitem', 'data-file': f.id, title: say },
-    f.gone ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void showFile(f.id) }, body), more);
+    f.gone ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void showFile(f) }, body), more);
 }
 
 /** The files of a text that was sent: null when it has none. */
@@ -1597,21 +1597,23 @@ function filesRow(text) {
   }));
 }
 
-/** A picture large, or the text of a document as the model reads it: one at a time (a double click is one look). */
-let looking = false;
-const showFile = (id) => viewFile(() => call('files.get', { id, picture: true, text: true }));
-async function viewFile(read) {
-  if (looking) return;
-  looking = true;
-  const f = await read().catch((e) => ({ gone: true, why: e.message }));
-  looking = false;
-  if (f.gone) return toast(f.why ?? 'The file is not there any more.', true);
+/** the file one looks at, or waits for */
+let looking;
+const showFile = (f) => viewFile(f, () => call('files.get', { id: f.id, picture: true, text: true }));
+/** A picture large, or the text of a document as the model reads it: one at a time (`read` may take long: it can be closed meanwhile). */
+async function viewFile({ id, name }, read) {
+  // (a double click is one look)
+  if (looking?.id === id) return;
+  looking?.close();
   const prev = document.activeElement;
   const close = () => {
+    if (looking === me) looking = undefined;
+    clearTimeout(slow);
     back.remove();
     document.removeEventListener('keydown', key, true);
-    prev?.focus?.();
+    if (back.dataset.shown) prev?.focus?.();
   };
+  const me = (looking = { id, close });
   const key = (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
@@ -1619,15 +1621,31 @@ async function viewFile(read) {
     close();
   };
   const shut = h('button', { class: 'btn small', onclick: close }, 'Close');
+  const about = h('span', { class: 'muted' });
+  const inside = h('div', { class: 'modal fileview', role: 'dialog', 'aria-modal': 'true', 'aria-label': name }, h('header', {}, h('b', { class: 'ell', title: name }, name), about, h('span', { class: 'grow' }), shut));
   // (the second click of a double click on the file falls on the backdrop: it is no click beside the view)
-  const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && e.detail < 2 && close() },
-    h('div', { class: `modal fileview${f.url ? ' pic' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': f.name },
-      h('header', {}, h('b', { class: 'ell', title: f.name }, f.name), h('span', { class: 'muted' }, [f.width ? `${f.width} × ${f.height}` : f.about, sizeText(f.bytes)].join(' · ')), h('span', { class: 'grow' }), shut),
-      f.missing ? h('div', { class: 'fmissing' }, `The model reads this text – ${f.missing}.`) : null,
-      f.url ? h('div', { class: 'fbig' }, h('img', { src: f.url, alt: f.name })) : h('pre', { class: 'mono', tabindex: '0' }, f.text, f.chars > f.text.length ? h('span', { class: 'muted' }, `\n… ${(f.chars - f.text.length).toLocaleString('en-US')} characters more`) : null)));
-  document.body.append(back);
-  document.addEventListener('keydown', key, true);
-  shut.focus();
+  const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && e.detail < 2 && close() }, inside);
+  const show = (...parts) => {
+    inside.replaceChildren(inside.firstChild, ...parts.filter(Boolean));
+    if (back.dataset.shown) return;
+    back.dataset.shown = 'yes';
+    document.body.append(back);
+    document.addEventListener('keydown', key, true);
+    shut.focus();
+  };
+  const slow = setTimeout(() => show(h('div', { class: 'freading muted', role: 'status' }, READING)), 200);
+  const f = await read().catch((e) => ({ gone: true, why: e.message }));
+  // (closed, or another file clicked on: nobody waits for it any more)
+  if (looking !== me) return;
+  clearTimeout(slow);
+  if (f.gone) {
+    close();
+    return toast(f.why ?? 'The file is not there any more.', true);
+  }
+  about.textContent = [f.width ? `${f.width} × ${f.height}` : f.about, sizeText(f.bytes)].join(' · ');
+  inside.classList.toggle('pic', !!f.url);
+  show(f.missing && h('div', { class: 'fmissing' }, `The model reads this text – ${f.missing}.`),
+    f.url ? h('div', { class: 'fbig' }, h('img', { src: f.url, alt: name })) : h('pre', { class: 'mono', tabindex: '0' }, f.text, f.chars > f.text.length ? h('span', { class: 'muted' }, `\n… ${(f.chars - f.text.length).toLocaleString('en-US')} characters more`) : null));
 }
 
 /** A file attached to an issue in Jira: as the agent got it, or from Jira. A picture comes as it is and is opened here. */
@@ -1635,8 +1653,10 @@ async function issueFile(key, id) {
   const { data, ...f } = await call('jira.file', { key, id });
   if (!data) return f;
   const picture = await wholePicture(data, f.name);
-  if (!picture) throw new Error(`${f.name}: the picture could not be opened – it is damaged or not complete`);
-  return { ...f, ...picture };
+  if (picture) return { ...f, ...picture };
+  // (a drawing that cannot be drawn is still a text)
+  if (pictureType(data, f.name)?.type === 'svg') return call('jira.file', { key, id, text: true });
+  throw new Error(`${f.name}: ${DAMAGED}`);
 }
 /** the small pictures of the files attached to issues, by Jira's id: each fetched once, two at a time */
 const PREVIEWS = new Map();
@@ -1651,19 +1671,24 @@ function issuePreview(key, f, still) {
       fetching++;
       try {
         // (its screen was left meanwhile: asked for again when it is opened)
-        if (!still()) throw new Error('left');
-        return await smallPicture((await issueFile(key, f.id)).url);
+        if (!still()) throw new Error(LEFT);
+        const { data, url } = await call('jira.file', { key, id: f.id });
+        return data ? await previewOf(data, f.name) : url && (await smallPicture(url));
       } finally {
         fetching--;
         waitingPreviews.shift()?.();
       }
     })();
     PREVIEWS.set(f.id, p);
-    p.catch(() => PREVIEWS.delete(f.id));
+    p.catch(() => PREVIEWS.get(f.id) === p && PREVIEWS.delete(f.id));
   }
-  return PREVIEWS.get(f.id);
+  // (it was left as another screen asked for it, and one is back)
+  return PREVIEWS.get(f.id).catch((e) => {
+    if (e.message !== LEFT || !still()) throw e;
+    return issuePreview(key, f, still);
+  });
 }
-
+const LEFT = 'left';
 const READING = 'Reading …';
 /** What is attached to an issue in Jira, under its description: pictures small, anything else by its name; a click shows it. */
 function issueFiles(key, list, still) {
@@ -1671,14 +1696,15 @@ function issueFiles(key, list, still) {
     const about = [sizeText(f.size), f.by, f.at ? relTime(f.at) : ''].filter(Boolean).join(' · ');
     const body = thumb ? h('img', { src: thumb, alt: f.name }) : [icon(small ? 'file' : 'fileText', 'ficon'), h('span', { class: 'fname' }, h('b', {}, f.name), h('small', {}, small ?? sizeText(f.size)))];
     return h('span', { class: `fchip${thumb ? ' pic' : small && small !== READING ? ' says' : ''}`, role: 'listitem', 'data-issue-file': f.id, title: [f.name, about, f.why ? `The agent does not get it: ${f.why}` : ''].filter(Boolean).join('\n') },
-      f.why ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void viewFile(() => issueFile(key, f.id)) }, body));
+      f.why ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void viewFile(f, () => issueFile(key, f.id)) }, body));
   };
-  const pics = list.filter((f) => f.picture && f.size <= PREVIEW_BYTES);
+  // (a drawing is not drawn by itself: previewOf)
+  const pics = list.filter((f) => f.picture && f.size <= PREVIEW_BYTES && !/svg/i.test(f.type ?? '') && !/\.svg$/i.test(f.name));
   const others = list.filter((f) => !pics.includes(f));
   return [
     pics.length ? h('div', { class: 'files', role: 'list', 'aria-label': 'Pictures' }, pics.map((f) => {
       const wait = chip(f, READING);
-      issuePreview(key, f, still).then((thumb) => wait.replaceWith(chip(f, undefined, thumb)), (e) => wait.replaceWith(chip(f, e.message.replace(`${f.name}: `, ''))));
+      issuePreview(key, f, still).then((thumb) => wait.replaceWith(chip(f, undefined, thumb)), (e) => e.message !== LEFT && wait.replaceWith(chip(f, e.message.replace(`${f.name}: `, ''))));
       return wait;
     })) : null,
     others.length ? h('div', { class: 'files others', role: 'list', 'aria-label': 'Files' }, others.map((f) => chip(f, f.why))) : null,
@@ -6323,6 +6349,8 @@ api.onChange((c) => {
   if (!c.live && ['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'picture') return void lookAtPictures();
+  // (it may be another Jira now, with the same numbers for other files)
+  if (c.topic === 'settings') PREVIEWS.clear();
   if (c.topic === 'update') return void refreshUpdate();
   S.screen?.refresh?.(c.topic, c.id, c.live);
 });
