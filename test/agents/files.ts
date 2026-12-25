@@ -209,5 +209,30 @@ export function agentFiles(id: AgentId): void {
         await host.close();
       }
     });
+
+    it('the smallest window an agent works in (16K), and no other model: two documents of a few pages and a long one – nothing is refused as too long or summed up, the one it needs is read', async () => {
+      const small = await startMockServer([{ id: 'narrow', quality: 'good', tools: true, ctx: 16_384, handler: model }]);
+      const was = readFileSync(join(home, 'config.json'), 'utf8');
+      await svc.dispose();
+      writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'mock', baseUrl: small.url, models: [{ id: 'narrow', contextWindow: 16_384 }] }], skills: { includeUser: false }, agents: { session: id } }));
+      svc = service();
+      try {
+        const page = 'Kısa bir belge satırı, on kelimelik bir cümle gibi.\n'.repeat(220);
+        const files = [await add('kisa-1.txt', page), await add('kisa-2.txt', page), await add('uzun.txt', LONG)];
+        seen.length = 0;
+        const talk = ((await svc.call('sessions.start', { project: work, text: `READ ${place(files[2])} 2999\n\n${files.map((f) => f.mark).join(' ')}` })) as { id: string }).id;
+        const v = await turn(talk);
+        assert.equal(v.turns[0].answer, 'It says: LIMIT = 4821', JSON.stringify(v.turns[0].result));
+        assert.equal(seen.length, 2, 'the question, and the answer after the file was read');
+        const said = seen[0].messages.map((m) => text(m)).join('\n');
+        for (const f of files) assert.ok(said.includes(pathIn(getAttachment(f.id)!)), 'each is named with its place');
+        assert.ok(said.includes('Kısa bir belge satırı') && said.includes('It is too long to stand here'));
+      } finally {
+        await svc.dispose();
+        writeFileSync(join(home, 'config.json'), was);
+        svc = service();
+        await small.close();
+      }
+    });
   });
 }

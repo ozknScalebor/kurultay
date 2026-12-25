@@ -43,7 +43,7 @@ export default tseslint.config(
     // the desktop app's main process, its scripts and its UI test (Node, Electron)
     files: ['desktop/*.mjs', 'desktop/*.cjs', 'desktop/scripts/**/*.mjs', 'desktop/test/**/*.mjs'],
     languageOptions: { globals: { process: 'readonly', console: 'readonly', URL: 'readonly', globalThis: 'readonly', setTimeout: 'readonly', require: 'readonly', // in page.evaluate callbacks of the UI test
-      document: 'readonly', location: 'readonly', window: 'readonly' } },
+      document: 'readonly', location: 'readonly', window: 'readonly', Blob: 'readonly', Image: 'readonly', OffscreenCanvas: 'readonly' } },
   },
   {
     files: ['desktop/*.cjs'],

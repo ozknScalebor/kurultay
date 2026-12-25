@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, describe, it } from 'node:test';
@@ -8,7 +8,7 @@ import { AgentRuntime, type AgentEvent } from '../../src/agents/driver.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
 import { LIMITS } from '../../src/attachments/limits.js';
 import { addAttachment, filesIn, markOf, pathIn, removeAttachment, spelled, titleOf, wordsOf, type Attachment } from '../../src/attachments/store.js';
-import { tellAgain, tellAgent, tellModel, withWords } from '../../src/attachments/tell.js';
+import { roomFor, tellAgain, tellAgent, tellModel, withWords } from '../../src/attachments/tell.js';
 import { sessionHistory } from '../../src/desktop/history.js';
 import { bytesOf, file } from '../attachment-files.js';
 
@@ -66,6 +66,14 @@ describe('what an agent is told', () => {
     assert.equal((t.text.match(/It is too long to stand here/g) ?? []).length, 7);
     assert.ok(t.text.length < 24_000 + 10 * 2500, String(t.text.length));
     assert.equal(t.roots.length, 10);
+  });
+
+  it('a model with a small window: less of them stands in the message, so that the agent\'s own words fit beside it', async () => {
+    assert.deepEqual([undefined, 200_000, 38_000, 32_768, 16_384, 8_192].map((w) => roomFor(w)), [24_000, 24_000, 24_000, 18_768, 2_384, 1_000]);
+    const a = await add('kisa.txt', 'Bir satır.\n'.repeat(1000));
+    assert.ok(!tellAgent(markOf(a), { window: 65_536 }).text.includes('It is too long'));
+    const t = tellAgent(markOf(a), { window: 16_384 }).text;
+    assert.ok(t.includes('It is too long to stand here') && t.includes(pathIn(a, a.text!.file)) && t.length < 2_800, `${t.length}`);
   });
 
   it('pictures go beside the text, in the order they are named; an agent that takes none is told where they are', async () => {
@@ -173,7 +181,9 @@ describe('an agent reads what was attached without asking', () => {
   });
 });
 
-it('the numbers the window and the documentation name are the ones of the code', () => {
-  assert.deepEqual({ ...LIMITS }, { fileBytes: 52_428_800, perMessage: 10, viewBytes: 6_291_456, textChars: 4_000_000, inlineChars: 12_000, inlineAllChars: 24_000, previewChars: 1_500, readMs: 60_000 });
-  writeFileSync(join(dir, 'done'), '');
+it('the limits are the ones the documentation names', () => {
+  const doc = readFileSync(fileURLToPath(new URL('../../../docs/desktop.md', import.meta.url)), 'utf8');
+  const part = doc.slice(doc.indexOf('## Pictures and files'), doc.indexOf('## A plan and its comments'));
+  const n = (x: number): string => x.toLocaleString('en-US');
+  for (const said of [`**${LIMITS.perMessage} files**`, `**${LIMITS.fileBytes / 1024 / 1024} MB**`, `${n(LIMITS.inlineChars)} characters`, `(${n(LIMITS.inlineAllChars)} for all its files`]) assert.ok(part.includes(said), said);
 });

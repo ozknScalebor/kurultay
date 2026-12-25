@@ -20,6 +20,15 @@ Helper programs bundled for an agent:
 |---|---|---|---|---|---|
 | ripgrep | 15.1.0 | MIT or Unlicense (dual) | Copyright (c) 2015 Andrew Gallant | https://github.com/BurntSushi/ripgrep | OpenCode downloads it from the internet when it is missing; offline it must be there |
 
+A library that is part of Kurultay's own code (it reads the text of attached PDF files):
+
+| Library | Version | License | Copyright | Source | Why |
+|---|---|---|---|---|---|
+| unpdf | 3.1.0 | MIT | Copyright (c) 2023-PRESENT Johann Schopplich | https://github.com/unjs/unpdf | its build of PDF.js for use without a browser, one file (`dist/src/attachments/pdfjs.mjs`) |
+| PDF.js | 6.5.438 | Apache License 2.0 | Copyright Mozilla Foundation | https://github.com/mozilla/pdf.js | in that file, unmodified by Kurultay; the licenses of the decoders it carries are beside its own |
+
+Their license texts are in `licenses/pdfjs/`.
+
 ## What the licenses ask, and how Kurultay meets it
 
 - **MIT (OpenCode, ripgrep):** the copyright notice and the permission notice are included
@@ -29,6 +38,8 @@ Helper programs bundled for an agent:
   copyright and attribution notices are kept (4c), and it publishes no NOTICE file (4d).
   The names and trademarks of these projects are used only to say which program is bundled
   (section 6); Kurultay is not endorsed by their publishers.
+- **PDF.js and unpdf:** their license texts and copyright notices are included with every copy
+  (`licenses/pdfjs/`); the file is the one unpdf publishes, unchanged.
 - Kurultay passes configuration to the agents (settings files, environment variables) and does not
   link their code into its own.
 
@@ -37,4 +48,5 @@ Helper programs bundled for an agent:
 Change the version, the npm integrity or download checksum in `agents.lock.json`, refresh the
 license text in `licenses/agents/<agent>/` from the same release and update the table above in the
 same commit. A unit test (`test/unit/agents-licenses.test.ts`) fails when a bundled agent has no
-license text or when this file names another version than the lock file.
+license text or when this file names another version than the lock file – the same for the PDF library
+and `package-lock.json`.

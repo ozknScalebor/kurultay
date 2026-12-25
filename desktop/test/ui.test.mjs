@@ -435,6 +435,14 @@ const issueIn = async (key, states, ms = 180_000) => {
     await new Promise((r) => setTimeout(r, 200));
   }
 };
+/** + of a box, then Skills: the menu of its skills (or of their groups) */
+const skillsOf = async (box) => {
+  await box.getByRole('button', { name: 'Add', exact: true }).click();
+  await w.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: /^Skills/ }).click();
+  const menu = w.getByRole('menu', { name: 'Skills' });
+  await menu.waitFor();
+  return menu;
+};
 /** the tab of the card beside a conversation (Session or Git) */
 const sideTab = async (name) => {
   const tab = w.locator('main aside.details .stabs').getByRole('tab', { name, exact: true });
@@ -2687,14 +2695,13 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.ok(serverPlace, `the repository is a place of skills: ${JSON.stringify(places)}`);
   for (const [t, n] of [[serverPlace.id, 'yy-of-app'], ['global', 'yy-of-all']]) assert.equal((await skillOf(t, n)).error, undefined);
   await dlg.getByLabel('First note').fill('Keep it short, with ');
-  const skillMenu = w.getByRole('menu', { name: 'Skills' });
-  await dlg.getByRole('button', { name: 'Use a skill' }).click();
-  await skillMenu.waitFor();
+  const skillMenu = await skillsOf(dlg);
   await w.keyboard.press('Escape');
   await skillMenu.waitFor({ state: 'detached' });
+  await w.keyboard.press('Escape');
+  await w.locator('.popmenu').waitFor({ state: 'detached' });
   assert.equal(await dlg.isVisible(), true, 'the window stays');
-  await dlg.getByRole('button', { name: 'Use a skill' }).click();
-  await skillMenu.waitFor();
+  await skillsOf(dlg);
   const general = skillMenu.getByRole('menuitem', { name: /^General/ });
   if (await general.count()) await general.click();
   await shot('13-note-skill');
@@ -3164,8 +3171,7 @@ test('notes on an issue, and a question with no project', async () => {
   await go('#/jira/ABC-9');
   // + in front of the note: a skill, where the caret is
   await w.getByLabel('Add a note').fill('Also log the second issue');
-  await w.locator('.goalbox').getByRole('button', { name: 'Use a skill' }).click();
-  await w.getByRole('menu', { name: 'Skills' }).waitFor();
+  await skillsOf(w.locator('.goalbox'));
   const generalSkills = w.getByRole('menu', { name: 'Skills' }).getByRole('menuitem', { name: /^General/ });
   if (await generalSkills.count()) await generalSkills.click();
   await shot('33-note-skill');
@@ -3192,10 +3198,11 @@ test('notes on an issue, and a question with no project', async () => {
   assert.equal(await noteDlg.locator('b.mono').textContent(), 'ABC-9');
   assert.equal(await noteDlg.getByLabel('Issue').count(), 0, 'no issue to pick');
   await noteDlg.getByLabel('Note').fill('From the row');
-  await noteDlg.getByRole('button', { name: 'Use a skill' }).click();
-  await w.getByRole('menu', { name: 'Skills' }).waitFor();
+  await skillsOf(noteDlg);
   await shot('33-note-dialog');
   await w.keyboard.press('Escape');
+  await w.keyboard.press('Escape');
+  await w.locator('.popmenu').waitFor({ state: 'detached' });
   assert.equal(await noteDlg.isVisible(), true, 'Esc closes the menu first');
   await noteDlg.getByRole('button', { name: 'Add note' }).click();
   await toast(/The note is added/);
@@ -4857,11 +4864,10 @@ test('+ in the box: the skills in groups by their step – only the groups that 
   const want = order.filter((t) => all.some((k) => (k.tag ?? 'general') === t));
   assert.ok(want.length > 1 && !want.includes('deliver'), `groups of the skills that are on: ${want}`);
   const box = w.getByLabel('Message');
+  const composer = w.locator('.composer');
   await box.waitFor();
   await box.fill('');
-  await w.getByRole('button', { name: 'Use a skill' }).click();
-  const menu = w.getByRole('menu', { name: 'Skills' });
-  await menu.waitFor();
+  const menu = await skillsOf(composer);
   const rows = await menu.locator(':scope > button').evaluateAll((bs) => bs.map((b) => [b.querySelector('.gname')?.textContent, b.querySelector('.gcount')?.textContent, b.getAttribute('aria-haspopup'), b.getAttribute('aria-expanded')]));
   assert.deepEqual(rows, want.map((t) => [names[t], String(all.filter((k) => (k.tag ?? 'general') === t).length), 'menu', 'false']), 'only the groups that have skills, in the order of the steps, with how many');
   // the pointer on a group: its skills at its right, the first level with it
@@ -4871,25 +4877,28 @@ test('+ in the box: the skills in groups by their step – only the groups that 
   await sub.waitFor();
   assert.deepEqual((await sub.getByRole('menuitem').allTextContents()).sort(), ['$zz-e2e-tests', '$zz-unit-tests']);
   const geo = await w.evaluate(() => {
-    const m = document.querySelector('.popmenu:not(.sub)').getBoundingClientRect();
-    const s = document.querySelector('.popmenu.sub').getBoundingClientRect();
-    const row = [...document.querySelectorAll('.popmenu:not(.sub) .grp')].find((b) => b.textContent.startsWith('Testing'));
-    const first = document.querySelector('.popmenu.sub button').getBoundingClientRect();
-    return { right: s.left >= m.right && s.left - m.right <= 8, level: Math.abs(first.top - row.getBoundingClientRect().top) <= 2, open: row.classList.contains('open') && row.getAttribute('aria-expanded') === 'true', inside: s.right <= window.innerWidth && s.bottom <= window.innerHeight };
+    // the menu of +, the groups beside its Skills, the skills beside their group
+    const menus = [...document.querySelectorAll('.popmenu')];
+    return menus.slice(1).map((el, i) => {
+      const m = menus[i].getBoundingClientRect();
+      const s = el.getBoundingClientRect();
+      const row = [...menus[i].querySelectorAll('.grp')].find((b) => b.textContent.startsWith(el.getAttribute('aria-label')));
+      const first = el.querySelector('button').getBoundingClientRect();
+      return { name: el.getAttribute('aria-label'), right: s.left >= m.right && s.left - m.right <= 8, level: Math.abs(first.top - row.getBoundingClientRect().top) <= 2, open: row.classList.contains('open') && row.getAttribute('aria-expanded') === 'true', inside: s.right <= window.innerWidth && s.bottom <= window.innerHeight };
+    });
   });
-  assert.deepEqual(geo, { right: true, level: true, open: true, inside: true });
+  assert.deepEqual(geo, ['Skills', 'Testing'].map((name) => ({ name, right: true, level: true, open: true, inside: true })));
   // another group under the pointer: its own skills – one menu at a time
   await menu.getByRole('menuitem', { name: /^Planning/ }).hover();
   await w.getByRole('menu', { name: 'Planning' }).waitFor();
-  assert.equal(await w.locator('.popmenu.sub').count(), 1);
+  assert.deepEqual(await w.locator('.popmenu').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Add', 'Skills', 'Planning']);
   assert.deepEqual(await w.getByRole('menu', { name: 'Planning' }).getByRole('menuitem').allTextContents(), ['$zz-roadmap']);
-  // a skill picked: in the message, both menus closed
+  // a skill picked: in the message, all menus closed
   await w.getByRole('menu', { name: 'Planning' }).getByRole('menuitem', { name: '$zz-roadmap' }).click();
   assert.equal(await box.inputValue(), '$zz-roadmap ');
   assert.equal(await w.locator('.popmenu').count(), 0);
-  // the keys: ↓ to a group, → opens it on its first skill, ← back to the group, Esc closes its menu, then the menu
-  await w.getByRole('button', { name: 'Use a skill' }).click();
-  await menu.waitFor();
+  // the keys: ↓ to a group, → opens it on its first skill, ← back to the group, Esc closes its menu, then the one before
+  await skillsOf(composer);
   const at = want.indexOf('testing');
   for (let i = 0; i < at; i++) await w.keyboard.press('ArrowDown');
   assert.match(await w.evaluate(() => document.activeElement.textContent), /^Testing/);
@@ -4907,20 +4916,23 @@ test('+ in the box: the skills in groups by their step – only the groups that 
   assert.equal(await menu.count(), 1, 'Esc closes the group first');
   await w.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
-  // a click outside closes both
-  await w.getByRole('button', { name: 'Use a skill' }).click();
+  assert.match(await w.evaluate(() => document.activeElement.textContent), /^Skills/);
+  await w.keyboard.press('Escape');
+  await w.locator('.popmenu').waitFor({ state: 'detached' });
+  // a click outside closes all
+  await skillsOf(composer);
   await testing.hover();
   await sub.waitFor();
   await w.mouse.click(5, 300);
   await menu.waitFor({ state: 'detached' });
   assert.equal(await w.locator('.popmenu').count(), 0);
-  // all of one step: no groups – the skills themselves
+  // all of one step: no groups – the skills themselves, beside the menu of +
   for (const k of all.filter((x) => x.target === 'global' && x.editable !== false)) assert.equal((await w.evaluate((n) => window.kurultay.call('skills.save', { target: 'global', name: n.name, previous: n.name, body: n.body, enabled: n.enabled !== false, always: !!n.always, keywords: n.keywords ?? [], tag: 'testing' }), k)).error, undefined, k.name);
-  await w.getByRole('button', { name: 'Use a skill' }).click();
-  await menu.waitFor();
+  await skillsOf(composer);
   if (!all.some((k) => k.target !== 'global' && (k.tag ?? 'general') !== 'testing')) assert.equal(await menu.locator('.grp').count(), 0);
   else assert.deepEqual(await menu.locator('.grp .gname').allTextContents(), order.filter((t) => t === 'testing' || all.some((k) => k.target !== 'global' && (k.tag ?? 'general') === t)).map((t) => names[t]));
   if (!(await menu.locator('.grp').count())) assert.ok((await menu.getByRole('menuitem').allTextContents()).includes('$zz-roadmap'));
+  await w.keyboard.press('Escape');
   await w.keyboard.press('Escape');
   await box.fill('');
   assert.deepEqual(errors, []);

@@ -40,8 +40,8 @@ export interface ProbeOptions {
    */
   minimal?: boolean;
   /**
-   * With `minimal`: two requests per model – one streamed answer (does it answer, first token, speed) and a tool
-   * call. JSON mode is not measured. For the quick test, which shows no more than that.
+   * With `minimal`: three requests per model – one streamed answer (does it answer, first token, speed), a tool call and
+   * a small picture. JSON mode is not measured. For the quick test, which shows no more than that.
    */
   twoSteps?: boolean;
   /** base delay between reachability retries while a model is loading (default 1000 ms) */

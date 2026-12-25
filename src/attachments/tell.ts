@@ -45,15 +45,18 @@ export interface Told {
   roots: string[];
 }
 
+/** the characters of all texts that may stand in one message: of what the agent leaves of a small window about a third */
+export const roomFor = (window?: number): number => (window ? Math.max(1_000, Math.min(LIMITS.inlineAllChars, window - LIMITS.agentTokens)) : LIMITS.inlineAllChars);
+
 /** A message for an agent: short texts stand in it, of long ones the beginning and where the rest is – it reads what it needs. */
-export function tellAgent(text: string, o: { images?: boolean } = {}): Told {
+export function tellAgent(text: string, o: { images?: boolean; /** of the model that gets it, in tokens */ window?: number } = {}): Told {
   // (a mark nobody made here – code under review may have one in it – is text)
   const files = filesIn(text).flatMap((f) => { const a = getAttachment(f.id); return a ? [a] : []; });
   if (!files.length) return { text, images: [], roots: [] };
   const images: Told['images'] = [];
   const roots: string[] = [];
   const parts: string[] = [];
-  let room: number = LIMITS.inlineAllChars;
+  let room = roomFor(o.window);
   for (const a of files) {
     roots.push(pathIn(a, ''));
     const head = `name="${attr(a.name)}" kind="${attr(kindOf(a))}" path="${attr(pathIn(a))}"`;

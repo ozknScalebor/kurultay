@@ -124,6 +124,20 @@ describe('an agent\'s request with pictures', () => {
     assert.equal((await ask([user('bak', A)], { model: 'mine@a' })).said, 'mine saw 0', 'named in the request');
   });
 
+  it('the model that works on it stops answering: the backup that sees gets the picture whole; with only blind ones left the work goes on in words', async () => {
+    const down = { handler: () => ({ status: 500, error: 'out of memory' }) };
+    const { ask } = await setup([model('first', true, down), model('blind'), model('second', true)], { first: { images: true, roleScores: best }, blind: { images: false, roleScores: { ...best, coder: 0.9 } }, second: { images: true, roleScores: { ...best, coder: 0.5 } } }, { llm: { retries: 0 } });
+    const r = await ask([user('bak', A, B)]);
+    assert.equal(r.said, 'second saw 2', JSON.stringify(r.sent.map((x) => x.model)));
+    assert.equal(r.sent[0].model, 'first');
+    assert.ok(!r.sent.some((x) => x.model === 'blind'));
+    const { ask: again } = await setup([model('first', true, down), model('blind')], { first: { images: true, roleScores: best }, blind: { images: false } }, { llm: { retries: 0 } });
+    const b = await again([user('bak', A)]);
+    assert.equal(b.status, 200, b.said);
+    assert.equal(b.said, 'blind saw 0');
+    assert.ok(textOf(b.sent.at(-1)!.body).includes(NO_EYES));
+  });
+
   it('every kind of refusal: the turn goes on with a line in the picture\'s place – vLLM, llama.cpp, a server that knows only text', async () => {
     for (const images of [0, 'mmproj', 'type'] as const) {
       const { ask, router } = await setup([model('only', images)]);

@@ -10,8 +10,10 @@ export const LIMITS = {
   textChars: 4_000_000,
   /** a file's text of this length stands in the message itself; a longer one is read by the agent in parts */
   inlineChars: 12_000,
-  /** … and all files of one message together */
+  /** … and all files of one message together; less where the model's window is small (roomFor in tell.ts) */
   inlineAllChars: 24_000,
+  /** tokens of a window the agent's own words and tools take (Qwen Code about 13,000, OpenCode 9,500) */
+  agentTokens: 14_000,
   /** what stands in the message of a longer one: its beginning */
   previewChars: 1_500,
   /** pictures of earlier messages given again to an agent that does not have them */

@@ -366,7 +366,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** one turn; events arrive on 'event' while it runs. The files the text names (attachments/store.ts) go with it. */
   async prompt(sessionId: string, message: string): Promise<AcpStopReason> {
-    const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image });
+    const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
     for (const r of roots) this.given.add(r);
     if (roots.length) this.withFiles.add(sessionId);
     this.turnsRunning.add(sessionId);

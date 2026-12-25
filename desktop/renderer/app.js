@@ -1343,6 +1343,8 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel',
       document.removeEventListener('keydown', key, true);
       prev?.focus?.();
       resolve(v);
+      // (after what the answer starts: a file that goes with it is not let go)
+      setTimeout(leftBoxes);
     };
     const key = (e) => {
       // (a menu open over the window takes Esc first)
@@ -1565,7 +1567,9 @@ const saidEl = (text, cls) => {
 const FILE_BOXES = new Set();
 function leftBoxes() {
   for (const b of FILE_BOXES) {
-    if (b.el.isConnected) continue;
+    // (one that is being made is not on the screen yet)
+    if (b.el.isConnected) b.shown = true;
+    if (b.el.isConnected || !b.shown) continue;
     FILE_BOXES.delete(b);
     b.leave();
   }
@@ -1577,7 +1581,6 @@ function leftBoxes() {
  * `model`: the model picked for what is written here ('' or none: Auto).
  */
 function attachments(input, { skills, model } = {}) {
-  leftBoxes();
   let items = [];
   let n = 0;
   const strip = h('div', { class: 'files', role: 'list', 'aria-label': 'Attached files' });
@@ -1641,6 +1644,7 @@ function attachments(input, { skills, model } = {}) {
       x.ready = read(x, file);
     }
     FILE_BOXES.add(box);
+    leftBoxes();
     paint();
   }
   const choose = () => {
@@ -1694,9 +1698,10 @@ function attachments(input, { skills, model } = {}) {
     take: async () => {
       const mine = [...items];
       const words = input.value;
+      // (their window may close now: they go on being read)
+      for (const x of mine) x.going = true;
       await Promise.all(mine.map((x) => x.ready));
       const good = mine.filter((x) => x.f && !x.gone);
-      for (const x of good) x.going = true;
       return {
         text: [words.trim(), good.map((x) => x.f.mark).join(' ')].filter(Boolean).join('\n\n'),
         sent: () => {
@@ -1712,6 +1717,7 @@ function attachments(input, { skills, model } = {}) {
       const back = await Promise.all(filesIn(text).map(async ({ id, name }) => ({ name, f: await fileInfo(id).catch(() => undefined) })));
       items = [...back.filter((x) => x.f && !x.f.gone), ...items];
       if (items.length) FILE_BOXES.add(box);
+      leftBoxes();
       paint();
       return wordsOf(text);
     },
@@ -5384,7 +5390,7 @@ function settingsScreen(tabArg) {
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports. Once the server is saved, a model added or removed here counts at once, and an added one gets its quick test.')),
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full, stopTest),
     grid,
-    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second) and one native tool call – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
+    h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one small picture (does it see?) – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
     tabFields.models,
   );
   function showModels(rows, at) {
@@ -5933,6 +5939,7 @@ function show() {
   // taking the sidebar off the page and putting it back loses where its list was scrolled to: kept for renderSide
   sideTop = side.querySelector('.scroll')?.scrollTop;
   set(app, side, screen.el);
+  leftBoxes();
   renderSide();
   sideTop = undefined;
   // the panel of questions, skills and reviews reads its list when it opens
