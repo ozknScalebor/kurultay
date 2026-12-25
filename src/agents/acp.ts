@@ -242,7 +242,8 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
     if (!p || this.exited) return;
     try { p.stdin.end(); } catch { /* already closed */ }
     const gone = new Promise<void>((r) => p.once('exit', () => r()));
-    const t = setTimeout(() => killTree(p.pid), graceMs);
+    // it does not end by itself (it hangs): ended, and what it started with it – a build would run on without it
+    const t = setTimeout(() => { if (p.pid) void endTree(p.pid, this.startedAt); }, graceMs);
     let last: NodeJS.Timeout | undefined;
     await Promise.race([gone, new Promise<void>((r) => (last = setTimeout(r, graceMs + 3000)))]);
     clearTimeout(t);

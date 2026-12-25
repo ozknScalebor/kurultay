@@ -762,6 +762,7 @@ export class DesktopService extends EventEmitter {
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       onEnd: (id, st, stopped) => this.reviewEnded(id, st, stopped),
       listTtlMs: opts.reviewListTtlMs,
+      ...(opts.fetch ? { doFetch: opts.fetch } : {}),
       ...(opts.reviewRemoveTree ? { removeTree: opts.reviewRemoveTree } : {}),
     });
     this.local = new LocalReviews({
