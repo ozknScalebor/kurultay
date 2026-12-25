@@ -122,9 +122,12 @@ export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
     child.on('error', (e: NodeJS.ErrnoException) => finish(-1, e.code === 'ENOENT' ? '\ngit is not installed (or not on the PATH)' : `\n${e.message}`));
-    child.on('close', (code) => finish(code ?? -1));
+    // (ended by a stop or its time limit: that is said, whichever is seen first – git gone, or all it started)
+    let ended: string | undefined;
+    child.on('close', (code) => (ended === undefined ? finish(code ?? -1) : finish(-1, ended)));
     // with what it started: git's helper for the network waits on for a server that does not answer
     const end = (why: string) => {
+      ended ??= why;
       if (child.pid === undefined) return finish(-1, why);
       void endTree(child.pid, at, true).catch(() => undefined).then(() => finish(-1, why));
     };

@@ -277,7 +277,7 @@ export class GitRepo {
     const at = join(this.dir, '.git');
     const half = existsSync(at) && !existsSync(join(at, 'worktrees')) && !(await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true })).stdout.trim();
     // (and what is left of one whose .git is gone already: git clones into an empty folder only)
-    if (half || (!existsSync(at) && existsSync(this.dir) && readdirSync(this.dir).length)) await removeSoon(this.dir, kurultayHome());
+    if (this.ours(this.dir) && (half || (!existsSync(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
     if (!existsSync(at)) {
       mkdirSync(this.dir, { recursive: true });
       await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 }).catch(async (e: unknown) => {
