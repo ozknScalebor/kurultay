@@ -6,6 +6,7 @@ import { before, describe, it } from 'node:test';
 import { addAttachment, pathIn, type Attachment } from '../../src/attachments/store.js';
 import { kindOf, tellAgent } from '../../src/attachments/tell.js';
 import { markOf } from '../../src/attachments/store.js';
+import { BUILT_IN, showNumber } from '../../src/attachments/office.js';
 import { bytesOf, file, put } from '../attachment-files.js';
 import { CAME, book, cellAt, change, changedSince, compound, f64, formField, formula, lockedBook, numbered, oldDoc, records, text, u16, u32, u8, withBytes, withChapters, withList, withPart, xls, type OldDoc, type OldSheet, type Rec } from '../old-office-files.js';
 
@@ -285,6 +286,53 @@ describe('.xls: what only Excel writes', () => {
     assert.deepEqual(rows(t), ['| 1 | 2026-12-25 | 12.5% | 1250.5 ₺ | 2026-01-02 14:05 | 36:00:00 | 09:30 | 7 |']);
   });
 
+  it('dates in the formats of the Japanese, Chinese and Korean Excel, which the file does not write down; the same in today\'s format', async () => {
+    const all = [27, 31, 36, 50, 54, 57, 58, 32, 33, 34, 55, 56, 49];
+    const n = (ref: string, v: number, f: number): Rec => [0x203, cellAt(ref, f), f64(v)];
+    const t = (await read('ja.xls', xls(sheet(...all.map((_, i) => n(`${'ABCDEFGHIJKLM'[i]}1`, 37438, i)), n('A2', 0.5625, 9), n('B2', 0.5625, 10), n('C2', 37438.5625, 11), n('D2', 0.5625, 7)), all.map((x): Rec => [0xe0, u16(0, x), Buffer.alloc(16)])))).text;
+    const day = '2002-07-01';
+    assert.deepEqual(rows(t), [`| 1 | ${[...Array<string>(7).fill(day), '00:00', '00:00', day, day, day, '37438'].join(' | ')} |`, `| 2 | 13:30 | 13:30 | ${day} 13:30 | 13:30 |`]);
+    assert.deepEqual([showNumber('37438', BUILT_IN[56]), showNumber('0.25', BUILT_IN[55]), showNumber('', BUILT_IN[55])], [day, '06:00', '']);
+  });
+
+  it('a new line that is a carriage return alone does not cut the row in two', async () => {
+    const t = (await read('cr.xls', xls(sheet([0x204, cellAt('A1'), text('Mavi\rkalem')], [0x203, cellAt('B1'), f64(5)], [0x204, cellAt('A2'), text('bir\r\niki\n\rüç')])))).text;
+    assert.deepEqual(rows(t), ['| 1 | Mavi / kalem | 5 |', '| 2 | bir / iki / üç |']);
+  });
+
+  it('formulas: areas joined to one before a list of values, an array formula in one cell, the functions of Excel 2002', async () => {
+    const s = (...p: Buffer[]): Buffer => Buffer.concat(p);
+    const area = (r1: number, r2: number, c1: number, c2: number): Buffer => s(u8(0x25), u16(r1, r2, c1 | 0xc000, c2 | 0xc000));
+    const joined = s(area(0, 2, 0, 0), area(0, 2, 2, 2), u8(0x10));
+    const values = s(u8(2), u16(0), ...[1, 2, 3].map((n) => s(u8(1), f64(n))));
+    const large = s(u8(0x26), u32(0), u16(joined.length), joined, u8(0x15), u8(0x60), Buffer.alloc(7), u8(0x41), u16(325), u8(0x22, 1), u16(4));
+    const str = (t: string): Buffer => s(u8(0x17), text(t, true));
+    const twice = s(area(1, 3, 0, 0), u8(0x1e), u16(2), u8(5));
+    const t = (await read('dizi.xls', xls(sheet(
+      formula('E1', large, 42, s(u16(2), u16(0, 2, 0, 0), u16(0, 2, 2, 2), values)), formula('E2', large, 42, s(u16(0), values)),
+      formula('B2', s(u8(1), u16(1, 1)), 2), [0x221, u16(1, 3), u8(1, 1), u16(0), u32(0), u16(twice.length), twice], formula('B3', s(u8(1), u16(1, 1)), 4), formula('B4', s(u8(1), u16(1, 1)), 6),
+      formula('C2', s(u8(1), u16(1, 2)), 12), [0x221, u16(1, 1), u8(2, 2), u16(0), u32(0), u16(twice.length + 4), twice, u8(0x22, 1), u16(4)],
+      formula('D1', s(u8(0x24), u16(0, 0xc000), u8(0x41), u16(368)), CAME.text), [0x207, text('หนึ่งบาทถ้วน')], formula('D2', s(str('srv.app'), u8(0x16), str('EUR'), u8(0x42, 3), u16(379)), 2),
+    )))).text;
+    assert.equal(/^Formulas: (.*)$/m.exec(t)![1], ['E1: =SUM(LARGE((A1:A3,C1:C3),{1,2,3}))', 'E2: =SUM(LARGE((A1:A3,C1:C3),{1,2,3}))', 'B2:B4: {=A2:A4*2} (one array formula for all of them)', 'C2: {=SUM(A2:A4*2)}', 'D1: =BAHTTEXT(A1)', 'D2: =RTD("srv.app",,"EUR")'].join('; '));
+    assert.ok(!t.includes('could not be read'), t);
+  });
+
+  it('a data table says once which cells take the values beside it', async () => {
+    const table = (ref: string, r: number, c: number, flags: number, ...cells: number[]): Rec[] => [formula(ref, Buffer.concat([u8(2), u16(r, c)]), 1), [0x236, u16(r, r + 1), u8(c, c + 1), u16(flags), u16(...cells)]];
+    const t = (await read('tablo.xls', xls(sheet(...table('B2', 1, 1, 0x0c, 9, 0, 9, 1), formula('C3', Buffer.concat([u8(2), u16(1, 1)]), 5), ...table('E2', 1, 4, 4, 9, 2, 0, 0), ...table('H2', 1, 7, 0, 9, 3, 0, 0))))).text;
+    assert.equal(/^Formulas: (.*)$/m.exec(t)![1], ['B2:C3: {=TABLE(A10,B10)}', 'E2:F3: {=TABLE(C10,)}', 'H2:I3: {=TABLE(,D10)}'].map((x) => `${x} (one array formula for all of them)`).join('; '));
+    assert.ok(!t.includes('could not be read') && t.includes('| 3 |  |  | 5 |'), t);
+  });
+
+  it('what a disk or another program left behind the last sheet does not count', async () => {
+    const whole = book([{ name: 'S', rows: [[0x203, cellAt('A1'), f64(7)]] }]);
+    for (const left of [Buffer.alloc(600), Buffer.alloc(600, 0xff), Buffer.from('some words of another file '.repeat(20)), Buffer.from([9, 8, 0xff]), Buffer.alloc(2)]) assert.deepEqual(rows((await read('artik.xls', compound({ Workbook: Buffer.concat([whole, left]) }))).text), ['| 1 | 7 |']);
+    for (const how of ['rc4', 'mixed'] as const) assert.deepEqual(rows((await read('kilit.xls', lockedBook([{ name: 'S', rows: [[0x203, cellAt('A1'), f64(7)]] }], [], how, undefined, Buffer.alloc(600, 0xff)))).text), ['| 1 | 7 |']);
+    // Excel 3 with the end sign of old disks behind it
+    assert.deepEqual(rows((await read('uc.xls', Buffer.concat([records([0x209, u16(3, 0x10, 0)], [0x203, cellAt('A1'), f64(7)], [0x0a]), Buffer.alloc(128, 0x1a)]))).text), ['| 1 | 7 |']);
+  });
+
   it('formulas as a person types them: functions, other sheets and files, names, lists of values; one filled over many cells is said once', async () => {
     const ref = (r: number, c: number, abs = false): Buffer => u16(r, abs ? c : c | 0xc000);
     const area = (r1: number, r2: number, c1: number, c2: number): Buffer => u16(r1, r2, c1 | 0xc000, c2 | 0xc000);
@@ -330,7 +378,8 @@ describe('.xls: what only Excel writes', () => {
     ];
     const { text: t } = await read('ff.xls', xls(sheets, all));
     const said = /^Formulas: (.*)$/m.exec(t)![1].split('; ');
-    assert.deepEqual(said, [...f.map(([x], i) => `A${i + 1}: ${x}`), 'A30: =1', 'A31: =1', 'A32: =1', 'A33: =1', 'C1:C5: =B1*2 (written for C1, filled over all of them)', 'D1:D2: =SUM(A1:A2) (written for D1, filled over all of them)']);
+    assert.deepEqual(said, [...f.map(([x], i) => `A${i + 1}: ${x}`), 'A30: =1', 'A31: =1', 'A32: =1', 'A33: =1', 'C1:C5: =B1*2 (written for C1, filled over all of them)', 'D1:D2: {=SUM(A1:A2)} (one array formula for all of them)']);
+    assert.match(t, /^\(3 formulas could not be read; what they come to is in the table\)$/m);
     assert.ok(t.includes('| 20 | 5 |\n| 21 | 6 |\n| 22 | 7 |\n| 30 | sonuç ş |\n| 31 | TRUE |\n| 32 | #N/A |'), t);
     assert.ok(t.includes('| 1 | 1 |  | 2 | 9 |\n| 2 | 1 |  | 4 |'), t);
   });
@@ -381,8 +430,22 @@ describe('.xls: what only Excel writes', () => {
       { name: 'Kur', rows: [] },
     ], [[0x42, u16(1254)], [0x18, u16(0), u8(0, 4), u16(0, 0, 0), u32(0), Buffer.from('ORAN')]], { version: 5 }));
     assert.ok(t.startsWith('## Sheet: Satış\n') && t.includes('| 1 | Şube | İzmir |\n| 2 | 3 | ğ | 1 | 1 |'), t);
-    assert.ok(t.includes('Formulas: A2: =SUM(B1:B5); B2: =Kur!A1&"şı"; D2: =ORAN\n'), t);
+    assert.ok(t.includes('Formulas: A2: =SUM(B1:B5); B2: =Kur!A1&"şı"; D2: =ORAN\n(1 formula could not be read; what it comes to is in the table)\n'), t);
     assert.ok(t.includes(`Comment on A1: ${'uzun not: '.padEnd(60, '-')} sonu`), t);
+  });
+
+  it('Excel 95: a text box has its words in its own record, after its name and its macro, also when it goes on in the next one', async () => {
+    const box = (id: number, said: string, { name = '', macro = 0 } = {}): Buffer => {
+      const [t, n] = [Buffer.from(said, 'latin1'), Buffer.from(name, 'latin1')];
+      const even = (b: Buffer): Buffer => (b.length % 2 ? Buffer.concat([b, u8(0)]) : b);
+      const head = Buffer.concat([u32(1), u16(6, id, 0), Buffer.alloc(16), u16(macro, 0, n.length, 0), Buffer.alloc(10), u16(t.length), Buffer.alloc(24)]);
+      assert.equal(head.length, 70);
+      return Buffer.concat([head, n.length ? even(Buffer.concat([u8(n.length), n])) : u8(), even(Buffer.alloc(macro, 0x41)), even(t), Buffer.alloc(16)]);
+    };
+    const long = box(4, 'uzun '.repeat(200).trim());
+    const t = (await read('kutu.xls', xls([{ name: 'S', rows: [[0x5d, box(1, 'D\xddKKAT:\rtahmindir')], [0x5d, box(2, 'adl\xfd', { name: 'Kutu 2' })], [0x5d, box(3, 'makrolu', { name: 'Kutu', macro: 7 })],
+      [0x5d, long.subarray(0, 480)], [0x3c, long.subarray(480)], [0x5d, u32(1), u16(6, 5, 0), Buffer.alloc(10)], [0x5d, u32(1), u16(2, 6, 0), Buffer.alloc(40)]] }], [[0x42, u16(1254)]], { version: 5 }))).text;
+    assert.deepEqual(t.split('\n').slice(2), ['(empty)', '', 'Text box: DİKKAT: / tahmindir', 'Text box: adlı', 'Text box: makrolu', `Text box: ${'uzun '.repeat(200).trim()}`]);
   });
 
   it('Excel 2 to 4: records that are packed in nothing', async () => {
@@ -393,7 +456,24 @@ describe('.xls: what only Excel writes', () => {
     assert.deepEqual([a.type, kindOf(a)], ['xls', 'Excel workbook, 1 sheet']);
     const four = records([0x409, u16(4, 0x10, 0)], [0x41e, u16(0), u8(7), Buffer.from('General')], [0x41e, u16(0), u8(8), Buffer.from('dd/mm/yy')], [0x443, u8(0, 0), Buffer.alloc(10)], [0x443, u8(0, 1), Buffer.alloc(10)],
       [0x204, cellAt('A1'), u16(2), Buffer.from('ab')], [0x203, cellAt('B1', 1), f64(46381)], [0x406, cellAt('C1'), f64(4), u16(0, 0)], [0x0a]);
-    assert.deepEqual(rows((await read('dort.xls', four)).text), ['| 1 | ab | 2026-12-25 | 4 |']);
+    const fourth = (await read('dort.xls', four)).text;
+    assert.deepEqual(rows(fourth), ['| 1 | ab | 2026-12-25 | 4 |']);
+    assert.ok(fourth.endsWith('(1 formula could not be read; what it comes to is in the table)'), fourth);
+    // more than 63 ways a cell looks: the number stands before the cell
+    const many = records([0x09, u16(2, 0x10)], ...['General', '0.00%', 'dd/mm/yy'].map((f): Rec => [0x1e, u8(f.length), Buffer.from(f)]), ...[...Array<number>(63).fill(0), 1, 2].map((f): Rec => [0x43, u8(0, 0, f, 0)]),
+      [0x03, u16(0, 0), u8(1, 0, 0), f64(5)], [0x44, u16(64)], [0x03, u16(1, 0), u8(63, 2, 0), f64(46381)], [0x44, u16(63)], [0x03, u16(2, 0), u8(0x40 | 63, 0, 0), f64(0.5)], [0x0a]);
+    assert.deepEqual(rows((await read('cok2.xls', many)).text), ['| 1 | 5 |', '| 2 | 2026-12-25 |', '| 3 | 50% |']);
+  });
+
+  it('an Excel 4 workbook: several sheets in one file, each with its own looks of the cells; a chart; a macro sheet', async () => {
+    const part = (kind: number, name: string, ...rows: Rec[]): Rec[] => [[0x8f, u32(0), u8(name.length), Buffer.from(name, 'latin1')], [0x409, u16(4, kind, 0)], ...rows, [0x0a]];
+    const formats = (...l: string[]): Rec[] => l.map((f): Rec => [0x41e, u16(0), u8(f.length), Buffer.from(f)]);
+    const look = (n: number): Rec => [0x443, u8(0, n), Buffer.alloc(10)];
+    const { a, text: t } = await read('kitap.xls', records([0x409, u16(4, 0x100, 0)], [0x42, u16(1254)], ...formats('General', 'dd/mm/yy'), look(0), look(1),
+      ...part(0x10, 'Sat\xfd\xfe', [0x204, cellAt('A1'), u16(4), Buffer.from('\xdeube', 'latin1')], [0x203, cellAt('B1', 1), f64(46381)], [0x409, u16(4, 0x20, 0)], [0x203, cellAt('A9'), f64(9)], [0x0a]),
+      ...part(0x10, 'Kur', ...formats('General', '0%'), look(1), [0x203, cellAt('A1'), f64(0.25)]), ...part(0x20, 'Grafik'), ...part(0x40, 'Makro'), [0x0a]));
+    assert.equal(t, ['## Sheet: Satış', '', '| row | A | B |', '| --- | --- | --- |', '| 1 | Şube | 2026-12-25 |', '', '## Sheet: Kur', '', '| row | A |', '| --- | --- |', '| 1 | 25% |', '', '## Sheet: Grafik', '', '(a chart)', '', '## Sheet: Makro', '', '(not a table)'].join('\n'));
+    assert.equal(kindOf(a), 'Excel workbook, 4 sheets');
   });
 
   it('damaged: cut off, a record longer than the file, none of a workbook\'s in it', async () => {

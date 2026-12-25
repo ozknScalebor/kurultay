@@ -93,7 +93,7 @@ export const broken = <T>(f: () => T): T => {
 const relOf = (n: XmlNode | undefined, name = 'id'): string => n?.a[`r:${name}`] ?? Object.entries(n?.a ?? {}).find(([k]) => k.endsWith(`:${name}`))?.[1] ?? '';
 export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** a cell's text on one line of a table */
-export const cell = (s: string): string => s.trim().replace(/\s*\n\s*/g, ' / ').replaceAll('|', '\\|');
+export const cell = (s: string): string => s.trim().replace(/\s*[\r\n]\s*/g, ' / ').replaceAll('|', '\\|');
 const row = (cells: string[]): string => `| ${cells.map(cell).join(' | ')} |`;
 export const table = (rows: string[][]): string => {
   const wide = Math.max(0, ...rows.map((r) => r.length));
@@ -376,9 +376,14 @@ const colIndex = (ref: string): number => {
   return n - 1;
 };
 
-/** how a cell's number is shown: a date, a time, a percentage, an amount of money */
-export type Shown = 'date' | 'time' | 'datetime' | 'span' | 'percent' | { money: string } | undefined;
-export const BUILT_IN: Record<number, Shown> = { 9: 'percent', 10: 'percent', 14: 'date', 15: 'date', 16: 'date', 17: 'date', 18: 'time', 19: 'time', 20: 'time', 21: 'time', 22: 'datetime', 45: 'time', 46: 'span', 47: 'time' };
+/** how a cell's number is shown: a date, a time, a percentage, an amount of money; 'either' is a date in one country's Excel and a time in another's */
+export type Shown = 'date' | 'time' | 'datetime' | 'span' | 'percent' | 'either' | { money: string } | undefined;
+export const BUILT_IN: Record<number, Shown> = {
+  9: 'percent', 10: 'percent', 14: 'date', 15: 'date', 16: 'date', 17: 'date', 18: 'time', 19: 'time', 20: 'time', 21: 'time', 22: 'datetime', 45: 'time', 46: 'span', 47: 'time',
+  // (what the Japanese, Chinese and Korean ones have besides: the file does not say what they are)
+  ...Object.fromEntries([27, 28, 29, 30, 31, 36, 50, 51, 54, 57, 58].map((n) => [n, 'date' as const])), 32: 'time', 33: 'time',
+  ...Object.fromEntries([34, 35, 52, 53, 55, 56].map((n) => [n, 'either' as const])),
+};
 export function shownAs(code: string): Shown {
   // the part for positive numbers, without its texts, colours and conditions
   // (_€: a gap as wide as the sign; [$-41F]: only a language)
@@ -402,8 +407,9 @@ const DAY = 86_400_000;
 const two = (n: number): string => String(n).padStart(2, '0');
 const tidy = (n: number): string => String(Number(n.toPrecision(15)));
 /** a cell's number as text; dates as 2026-12-25 whatever the cell's own format is */
-export function showNumber(raw: string, as: Shown, from1904 = false): string {
+export function showNumber(raw: string, how: Shown, from1904 = false): string {
   const v = Number(raw);
+  const as = how === 'either' ? (v < 1 ? 'time' : 'date') : how;
   if (!as || raw.trim() === '' || !Number.isFinite(v)) return Number.isFinite(v) && raw.trim() ? tidy(v) : raw;
   if (as === 'percent') return `${tidy(v * 100)}%`;
   if (typeof as === 'object') return `${tidy(v)} ${as.money}`;
@@ -422,12 +428,17 @@ export function showNumber(raw: string, as: Shown, from1904 = false): string {
   return as === 'datetime' || (as === 'date' && v % 1 > 1e-6) ? `${day} ${t}` : day;
 }
 
+/** a formula that belongs to all of its cells together, in the way Excel shows it */
+export const arrayText = (ref: string, over: string, formula: string): string => (over ? `${over}: {=${formula}} (one array formula for all of them)` : `${ref}: {=${formula}}`);
+/** what stands in the cells of a data table, in the way Excel shows it: the cells that take the values of its first row and of its first column */
+export const tableText = (both: boolean, alongRow: boolean, first: string, second: string): string => `TABLE(${both ? `${first},${second}` : alongRow ? `${first},` : `,${first}`})`;
 /** one row of a sheet, with its number */
 export const rowLine = (no: number, cells: string[]): string => `| ${no} | ${Array.from(cells, (c) => cell(c ?? '')).join(' | ')} |`;
 /** a sheet: its rows under the names of the columns, and what stands beside them */
-export function sheetText(title: string, s: { lines: string[]; width: number; formulas: string[]; moreFormulas: number; merged: string[]; more: string[] }): string {
+export function sheetText(title: string, s: { lines: string[]; width: number; formulas: string[]; moreFormulas: number; unread?: number; merged: string[]; more: string[] }): string {
   const beside = [
     ...(s.formulas.length ? [`Formulas: ${s.formulas.join('; ')}${s.moreFormulas ? ` and ${s.moreFormulas} more` : ''}`] : []),
+    ...(s.unread ? [`(${plural(s.unread, 'formula')} could not be read; what ${s.unread === 1 ? 'it comes' : 'they come'} to is in the table)`] : []),
     ...(s.merged.length ? [`Merged cells: ${s.merged.slice(0, 100).join(', ')}${s.merged.length > 100 ? ` and ${s.merged.length - 100} more` : ''}`] : []),
     ...s.more,
   ];
@@ -489,14 +500,16 @@ export async function xlsxText(p: Parts, max: number): Promise<Extracted> {
     let into: 'v' | 'f' | 't' | undefined;
     // one formula filled over many cells is written once, in the first: the others only name it
     let over = '';
+    /** one formula for all of its cells together, typed as {=…}: nothing in it moves along */
+    let array = false;
     let same: string | undefined;
     const filled = new Map<string, string>();
     let moreFormulas = 0;
     broken(() => scanXml(xml, {
       open: (n, attrs) => {
         if (n === 'row') { const a = attrs(); rowNo = Number(a.r) || rowNo + 1; cells = []; at = -1; }
-        else if (n === 'c') { const a = attrs(); ref = a.r ?? ''; type = a.t ?? 'n'; style = Number(a.s ?? 0); at = ref ? colIndex(ref) : at + 1; value = ''; formula = ''; over = ''; same = undefined; }
-        else if (n === 'f') { const a = attrs(); into = n; if (a.t === 'shared') same = a.si ?? ''; if (a.t && a.ref && a.ref !== ref) over = a.ref; }
+        else if (n === 'c') { const a = attrs(); ref = a.r ?? ''; type = a.t ?? 'n'; style = Number(a.s ?? 0); at = ref ? colIndex(ref) : at + 1; value = ''; formula = ''; over = ''; array = false; same = undefined; }
+        else if (n === 'f') { const a = attrs(); into = n; if (a.t === 'shared') same = a.si ?? ''; array = a.t === 'array' || a.t === 'dataTable'; if (a.t && a.ref && a.ref !== ref) over = a.ref; if (a.t === 'dataTable') formula = tableText(a.dt2D === '1' || a.dt2D === 'true', a.dtr === '1' || a.dtr === 'true', a.r1 ?? '', a.r2 ?? ''); }
         else if (n === 'v' || n === 't') into = n;
         else if (n === 'mergeCell') merged.push(attrs().ref ?? '');
         else if (n === 'rPh') return false;
@@ -515,8 +528,8 @@ export async function xlsxText(p: Parts, max: number): Promise<Extracted> {
             if (same !== undefined) filled.set(same, `${formula} (as in ${ref})`);
             // a file made by a program has formulas without what they come to (one that comes to an empty text is empty)
             if (!v && type !== 'str') v = `=${formula}`;
-            if (!v.startsWith('=') || over) {
-              if (formulas.length < 200) formulas.push(over ? `${over}: =${formula} (written for ${ref}, filled over all of them)` : `${ref}: =${formula}`);
+            if (!v.startsWith('=') || over || array) {
+              if (formulas.length < 200) formulas.push(array ? arrayText(ref, over, formula) : over ? `${over}: =${formula} (written for ${ref}, filled over all of them)` : `${ref}: =${formula}`);
               else moreFormulas++;
             }
           } else if (same !== undefined && !v && type !== 'str' && filled.has(same)) v = `=${filled.get(same)}`;

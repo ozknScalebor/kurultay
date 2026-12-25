@@ -102,8 +102,8 @@ export function book(sheets: OldSheet[], all: Rec[] = [], { version = 8, lock }:
 }
 export const xls = (...a: Parameters<typeof book>): Buffer => compound({ [a[2]?.version === 5 ? 'Book' : 'Workbook']: book(...a) });
 
-/** a workbook locked with a word, as Excel does it (`how`: rc4 of Excel 97, the one of 2002, the mixing of Excel 95) */
-export function lockedBook(sheets: OldSheet[], all: Rec[], how: 'rc4' | 'sha1' | 'mixed', word = 'VelvetSweatshop'): Buffer {
+/** a workbook locked with a word, as Excel does it (`how`: rc4 of Excel 97, the one of 2002, the mixing of Excel 95); `left`: what a disk left behind it */
+export function lockedBook(sheets: OldSheet[], all: Rec[], how: 'rc4' | 'sha1' | 'mixed', word = 'VelvetSweatshop', left: Buffer = Buffer.alloc(0)): Buffer {
   const pass = Buffer.from(word, 'utf16le');
   const hash = (kind: string, ...p: Buffer[]): Buffer => createHash(kind).update(Buffer.concat(p)).digest();
   const rc4 = (key: Buffer, b: Buffer): Buffer => {
@@ -145,7 +145,7 @@ export function lockedBook(sheets: OldSheet[], all: Rec[], how: 'rc4' | 'sha1' |
       at += 4 + n;
     }
   }
-  return compound({ [how === 'mixed' ? 'Book' : 'Workbook']: out });
+  return compound({ [how === 'mixed' ? 'Book' : 'Workbook']: Buffer.concat([out, left]) });
 }
 
 // ---------- Word ----------

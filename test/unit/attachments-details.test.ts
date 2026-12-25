@@ -107,8 +107,10 @@ describe('Excel', () => {
     const rows = [row(1, ' t="shared" ref="B1:B3" si="0">A1*2</f>', '2'), row(2, ' t="shared" si="0"/>', '4'), row(3, ' t="shared" si="0"/>', '6'), row(4, '>IF(A4&gt;9,"x","")</f>', '', ' t="str"'), row(5, ' t="array" ref="B5:B6">A5:A6*3</f>', '15')].join('');
     const { text } = await read('shared.xlsx', xlsx({ S: rows }));
     assert.ok(text.includes('| 1 | 1 | 2 |\n| 2 | 2 | 4 |\n| 3 | 3 | 6 |\n| 4 | 4 |'), text);
-    assert.ok(text.includes('B1:B3: =A1*2 (written for B1, filled over all of them)') && text.includes('B5:B6: =A5:A6*3'), text);
+    assert.ok(text.includes('B1:B3: =A1*2 (written for B1, filled over all of them)') && text.includes('B5:B6: {=A5:A6*3} (one array formula for all of them)'), text);
     assert.ok(!/\| 4 \| 4 \| =/.test(text), 'a formula that comes to nothing is no formula without a value');
+    const table = await read('table.xlsx', xlsx({ S: '<row r="2"><c r="B2"><f t="dataTable" ref="B2:C3" dt2D="1" dtr="1" r1="A10" r2="B10"/><v>1</v></c><c r="E2"><f t="dataTable" ref="E2:E4" dt2D="0" dtr="0" r1="D10"/><v>2</v></c></row>' }));
+    assert.ok(table.text.includes('Formulas: B2:C3: {=TABLE(A10,B10)} (one array formula for all of them); E2:E4: {=TABLE(,D10)} (one array formula for all of them)'), table.text);
     // a file a program wrote: no values at all
     const none = await read('novalues.xlsx', xlsx({ S: '<row r="1"><c r="A1"><f t="shared" ref="A1:A2" si="3">B1+1</f></c></row><row r="2"><c r="A2"><f t="shared" si="3"/></c></row>' }));
     assert.ok(none.text.includes('| 1 | =B1+1 |\n| 2 | =B1+1 (as in A1) |'), none.text);

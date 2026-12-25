@@ -28,9 +28,9 @@ The files are kept in Kurultay's own folder (`~/.kurultay/attachments`), never i
 
 **The agent gets everything that is attached to the issue in Jira** – Auto and Manual, and `kurultay jira` on the command line: pictures as pictures, the other files as above, with the issue's text. The files the description or a comment names come first, then the newest; of two with one name the older one says so. One that is attached while the agent works is handed to it within half a minute. A file attached after the work is over starts nothing by itself: the next Run has it, and says that it is new. Up to 50 files and 300 MB of an issue are read. What is not given to the agent – a video, a sound, a packed file, a program, one that cannot be read, one Jira refuses – is told to it, and to you in the log, by its name and why.
 
-The issue's page shows them under the description: **pictures small, other files by their name**. A click opens a picture, or the text as Kurultay reads it; nothing is kept for that. When pictures are attached and the model chosen for the issue sees none, it says so there and in Run's window; *Auto model* takes one that sees, and changes to one when a picture comes later.
+The issue's page shows them under the description: **pictures small, other files by their name** (a drawing, SVG, and a very large picture by their name, too). A click opens a picture, or the text as Kurultay reads it; nothing is kept for that. When pictures are attached and the model chosen for the issue sees none, it says so there and in Run's window; *Auto model* takes one that sees, and changes to one when a picture comes later.
 
-They come from Jira with the sign-in of *Settings › Jira*, only from that address. **A Jira Server before 8.17 gives files to no personal access token**, only its sign-in page: use user name and password there. The files are kept as the others are, until *Clean* or the merge.
+They come from Jira with the sign-in of *Settings › Jira*, only from that address. **A Jira Server before 8.17 gives files to no personal access token**, only its sign-in page: use user name and password there. The files are kept as the others are, until *Clean* or the merge – or until you delete the issue's conversation: the next Run fetches them again.
 
 ## A plan and its comments
 

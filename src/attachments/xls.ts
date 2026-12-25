@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { orElse, type Compound } from './compound.js';
-import { BUILT_IN, DAMAGED, FileProblem, LOCKED, broken, colName, plural, rowLine, joined, sheetText, showNumber, shownAs, type Extracted, type Shown } from './office.js';
+import { BUILT_IN, DAMAGED, FileProblem, LOCKED, arrayText, broken, colName, plural, rowLine, joined, sheetText, showNumber, shownAs, tableText, type Extracted, type Shown } from './office.js';
 import { ERRORS, before, formulaText, type Names } from './xls-formula.js';
 
 const BOF = 0x809;
@@ -24,6 +24,11 @@ function record(b: Buffer, at: number): Rec | undefined {
   if (end > b.length) throw new FileProblem(DAMAGED);
   return { op: b.readUInt16LE(at), at, end, data: b.subarray(at + 4, end) };
 }
+
+/** does a part of the file begin with the record at this place? */
+const begins = (b: Buffer, at: number): boolean => { const op = at + 4 <= b.length ? b.readUInt16LE(at) : 0; return (op & 0xf0ff) === 0x09 && op <= BOF; };
+/** the record after this one; behind the end of the last part may stand anything (what a disk or another program left there) */
+const after = (b: Buffer, r: Rec, deep: number): Rec | undefined => (deep || begins(b, r.end) ? record(b, r.end) : undefined);
 
 /** what is in a record and the ones that go on with it: a text can be cut anywhere, and says anew then how it is written */
 class Long {
@@ -128,7 +133,10 @@ function unlocked(b: Buffer, lock: Rec): Buffer {
   /** the file with what is in its records made readable: what a record is and how long it is always was, and some in full */
   function open(read: (r: Rec, out: Buffer) => void): Buffer {
     const out = Buffer.from(b);
-    for (let r = record(b, 0); r; r = record(b, r.end)) {
+    let deep = 0;
+    for (let r = record(b, 0); r; r = after(b, r, deep)) {
+      if (begins(b, r.at)) deep++;
+      else if (r.op === EOF) deep--;
       if ([BOF, lock.op, 0xe1, 0x138, 0x194, 0x195].includes(r.op)) continue;
       read(r, out);
       if (r.op === 0x85) b.copy(out, r.at + 4, r.at + 4, r.at + 8);
@@ -174,30 +182,46 @@ function sheetsOf(file: Buffer, max: number): Extracted {
   // what is said once for all sheets
   const sheets: Array<{ name: string; at: number; hidden: boolean; kind: number }> = [];
   const strings: string[] = [];
-  const codes = new Map<number, Shown>();
-  const formats: number[] = [];
+  /** how the cells look: the formats by their numbers, and which one each look has */
+  const all = { codes: new Map<number, Shown>(), formats: [] as number[] };
+  let look = all;
   const names: string[] = [];
   const books: Array<{ own: boolean; file: string; sheets: string[]; names: string[] }> = [];
   const places: Array<[number, number, number]> = [];
   let from1904 = false;
   /** where the parts begin: what is said for all, then the sheets */
   const parts: Rec[] = [];
+  /** Excel 4 could keep several sheets in one file, too: they stand in the part for all, each with its own cells' looks */
+  const bound = version === 4 && first.data.readUInt16LE(2) === 0x100;
+  const looks = new Map<number, typeof all>();
+  let called = '';
   let deep = 0;
-  for (let r: Rec | undefined = first; r; r = record(b, r.end)) {
-    if ((r.op & 0xf0ff) === 0x09 && r.op <= BOF) { if (!deep++) parts.push(r); continue; }
+  for (let r: Rec | undefined = first; r; r = after(b, r, deep)) {
+    if (begins(b, r.at)) {
+      if (deep === (bound ? 1 : 0)) {
+        parts.push(r);
+        if (bound) {
+          const kind = r.data.readUInt16LE(2);
+          sheets.push({ name: called, at: r.at, hidden: false, kind: kind === 0x10 ? 0 : kind === 0x20 ? 2 : 1 });
+          looks.set(r.at, look = { codes: new Map(), formats: [] });
+        }
+      }
+      deep++;
+      continue;
+    }
     if (r.op === EOF) { deep--; continue; }
-    if (!deep) break; // (zeros, or what another program left there)
-    if (parts.length > 1) continue;
+    if (bound ? deep > 2 : parts.length > 1) continue;
     const d = r.data;
     if (r.op === 0x2f) { b = unlocked(b, r); r = { ...r, op: 0 }; continue; }
     if (r.op === 0x42) letters = lettersOf(d.readUInt16LE(0));
+    else if (r.op === 0x8f && bound) called = textAt(d, 4, true);
     else if (r.op === 0x22) from1904 = d.readUInt16LE(0) === 1;
     else if (r.op === 0x85 && version >= 5) sheets.push({ at: d.readUInt32LE(0), hidden: !!(d[4] & 3), kind: d[5], name: textAt(d, 6, true) });
-    else if (r.op === 0x41e && version >= 5) codes.set(d.readUInt16LE(0), shownAs(version === 8 ? textAt(d, 2) : textAt(d, 2, true)));
-    else if ((r.op === 0x1e || r.op === 0x41e) && version < 5) codes.set(codes.size, shownAs(textAt(d, version === 4 ? 2 : 0, true)));
-    else if (r.op === 0xe0) formats.push(d.readUInt16LE(2));
-    else if (r.op === 0x43 && version === 2) formats.push(d[2] & 0x3f);
-    else if ((r.op === 0x243 || r.op === 0x443) && version < 5) formats.push(d[1]);
+    else if (r.op === 0x41e && version >= 5) look.codes.set(d.readUInt16LE(0), shownAs(version === 8 ? textAt(d, 2) : textAt(d, 2, true)));
+    else if ((r.op === 0x1e || r.op === 0x41e) && version < 5) look.codes.set(look.codes.size, shownAs(textAt(d, version === 4 ? 2 : 0, true)));
+    else if (r.op === 0xe0) look.formats.push(d.readUInt16LE(2));
+    else if (r.op === 0x43 && version === 2) look.formats.push(d[2] & 0x3f);
+    else if ((r.op === 0x243 || r.op === 0x443) && version < 5) look.formats.push(d[1]);
     else if (r.op === 0xfc) {
       const { long, end } = Long.at(b, r);
       long.skip(4);
@@ -255,9 +279,8 @@ function sheetsOf(file: Buffer, max: number): Extracted {
     },
   };
 
-  if (version < 5) sheets.push({ name: 'Sheet1', at: 0, hidden: false, kind: 0 });
+  if (version < 5 && !bound) sheets.push({ name: 'Sheet1', at: 0, hidden: false, kind: 0 });
   if (!sheets.length) throw new FileProblem('it has no sheets in it – is it really an Excel file?');
-  const shown = (xf: number): Shown => { const id = formats[xf]; return codes.has(id) ? codes.get(id) : BUILT_IN[id]; };
   const starts = new Map((version < 5 ? parts : parts.slice(1)).map((p) => [p.at, p]));
   const inOrder = [...starts.values()];
   const out: string[] = [];
@@ -265,11 +288,13 @@ function sheetsOf(file: Buffer, max: number): Extracted {
   let left = max;
   let until = '';
   for (const [no, s] of sheets.entries()) {
-    const title = version < 5 ? '## Sheet' : `## Sheet: ${s.name}${s.hidden ? ' (hidden)' : ''}`;
+    const title = version < 5 && !bound ? '## Sheet' : `## Sheet: ${s.name}${s.hidden ? ' (hidden)' : ''}`;
     // (some programs do not say where a sheet begins: they stand in their order)
     const start = starts.get(s.at) ?? starts.get(inOrder[no]?.at);
     if (start) starts.delete(start.at);
     if (s.kind || !start) { out.push(`${title}\n\n(${s.kind === 2 ? 'a chart' : 'not a table'})`); continue; }
+    const its = looks.get(start.at)?.formats.length ? looks.get(start.at)! : all;
+    const shown = (xf: number): Shown => { const id = its.formats[xf]; return its.codes.has(id) ? its.codes.get(id) : BUILT_IN[id]; };
     const one = sheetAt(b, start, { version, strings, shown, from1904, textAt, letters, known });
     pictures += one.pictures;
     const lines: string[] = [];
@@ -286,11 +311,11 @@ function sheetsOf(file: Buffer, max: number): Extracted {
 }
 
 interface Around { version: number; strings: string[]; shown: (xf: number) => Shown; from1904: boolean; textAt: (d: Buffer, at: number, short?: boolean) => string; letters: (b: Uint8Array) => string; known: Names }
-interface Sheet { rows: Map<number, string[]>; width: number; formulas: string[]; moreFormulas: number; merged: string[]; more: string[]; pictures: number }
+interface Sheet { rows: Map<number, string[]>; width: number; formulas: string[]; moreFormulas: number; unread: number; merged: string[]; more: string[]; pictures: number }
 
 function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
   const { version, textAt } = a;
-  const s: Sheet = { rows: new Map(), width: 0, formulas: [], moreFormulas: 0, merged: [], more: [], pictures: 0 };
+  const s: Sheet = { rows: new Map(), width: 0, formulas: [], moreFormulas: 0, unread: 0, merged: [], more: [], pictures: 0 };
   const put = (row: number, col: number, v: string): void => {
     if (!v || col >= 16_384) return;
     let r = s.rows.get(row);
@@ -300,7 +325,7 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
   };
   const cellName = (row: number, col: number): string => `${colName(col)}${row + 1}`;
   const number = (v: number, xf: number): string => showNumber(String(v), a.shown(xf), a.from1904);
-  const formula = (said: string | undefined): void => { if (said) { if (s.formulas.length < 200) s.formulas.push(said); else s.moreFormulas++; } };
+  const formula = (said: string | undefined, how: (said: string) => string): void => { if (!said) s.unread++; else if (s.formulas.length < 200) s.formulas.push(how(said)); else s.moreFormulas++; };
   /** the cell whose formula stands in the record after it, for all cells it was filled over */
   let holder: { row: number; col: number } | undefined;
   let waiting: { row: number; col: number } | undefined;
@@ -308,17 +333,20 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
   const drawn = new Map<number, { kind: number; text: string }>();
   let last: { kind: number; text: string } | undefined;
   let charts = 0;
+  /** Excel 2 has 6 bits in a cell for how it looks: 63 says that the number stands in the record before */
+  let wide = 63;
   let deep = 0;
   for (let r: Rec | undefined = start; r; r = record(b, r.end)) {
     const d = r.data;
-    if ((r.op & 0xf0ff) === 0x09 && r.op <= BOF) { deep++; continue; }
+    if (begins(b, r.at)) { deep++; continue; }
     // (a chart that stands on the sheet has the numbers it was drawn from in it once more)
     if (r.op === EOF) { if (!--deep) break; continue; }
     if (deep > 1) continue;
     // before Excel 3 a cell had three bytes for how it looks
-    const xf = (): number => (version === 2 ? d[4] & 0x3f : d.readUInt16LE(4));
+    const xf = (): number => (version !== 2 ? d.readUInt16LE(4) : (d[4] & 0x3f) === 63 ? wide : d[4] & 0x3f);
     const at = version === 2 ? 7 : 6;
     switch (r.op) {
+      case 0x44: if (version === 2) wide = d.readUInt16LE(0); break;
       case 0xfd: put(d.readUInt16LE(0), d.readUInt16LE(2), a.strings[d.readUInt32LE(6)] ?? ''); break;
       case 0x03: case 0x203: put(d.readUInt16LE(0), d.readUInt16LE(2), number(d.readDoubleLE(at), xf())); break;
       case 0x27e: put(d.readUInt16LE(0), d.readUInt16LE(2), number(packed(d.readInt32LE(6)), xf())); break;
@@ -340,13 +368,19 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
         else if (d[at] === 0) waiting = { row, col };
         else if (d[at] === 1) put(row, col, d[at + 2] ? 'TRUE' : 'FALSE');
         else if (d[at] === 2) put(row, col, ERRORS[d[at + 2]] ?? '#N/A');
-        if (version < 5) break;
+        if (version < 5) { s.unread++; break; } // (its steps are of another kind still)
         const n = d.readUInt16LE(20);
         const steps = d.subarray(22, 22 + n);
         holder = { row, col };
-        if (steps[0] === 0x01) break; // (said in the first cell of those it was filled over)
-        const said = formulaText(steps, d.subarray(22 + n), holder, a.known);
-        formula(said && `${cellName(row, col)}: =${said}`);
+        if (steps[0] === 0x01 || steps[0] === 0x02) break; // (said in the first cell of those it was filled over)
+        formula(formulaText(steps, d.subarray(22 + n), holder, a.known), (said) => `${cellName(row, col)}: =${said}`);
+        break;
+      }
+      case 0x236: {
+        // a table of what comes out when one cell or two take the values beside it
+        const [flags, row, col] = [d.readUInt16LE(6), cellName(d.readUInt16LE(8), d.readUInt16LE(10)), cellName(d.readUInt16LE(12), d.readUInt16LE(14))];
+        const [one, all] = [cellName(d.readUInt16LE(0), d[4]), cellName(d.readUInt16LE(2), d[5])];
+        formula(tableText(!!(flags & 8), !!(flags & 4), row, col), (t) => arrayText(one, one === all ? '' : `${one}:${all}`, t));
         break;
       }
       case 0x4bc: case 0x221: {
@@ -356,7 +390,8 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
         const said = formulaText(d.subarray(head + 2, head + 2 + n), d.subarray(head + 2 + n), holder, a.known);
         const [one, all] = [cellName(d.readUInt16LE(0), d[4]), cellName(d.readUInt16LE(2), d[5])];
         const its = cellName(holder.row, holder.col);
-        formula(said && (one === all ? `${its}: =${said}` : `${one}:${all}: =${said} (written for ${its}, filled over all of them)`));
+        const over = one === all ? '' : `${one}:${all}`;
+        formula(said, (t) => (r!.op === 0x221 ? arrayText(its, over, t) : over ? `${over}: =${t} (written for ${its}, filled over all of them)` : `${its}: =${t}`));
         break;
       }
       case 0x07: case 0x207: {
@@ -372,6 +407,16 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
         drawn.set(d.readUInt16LE(6), last);
         if (last.kind === 8) s.pictures++;
         if (last.kind === 5) charts++;
+        if (last.kind !== 6 || version !== 5) break;
+        // Excel 5 and 95 keep what is written in a text box here: after its name and its macro
+        const { parts, end } = Long.at(b, r);
+        const its = Buffer.concat(parts);
+        const even = (n: number): number => n + (n & 1);
+        last.text = orElse(() => {
+          const from = even(even(70 + (its.readUInt16LE(30) ? 1 + its.readUInt8(70) : 0)) + its.readUInt16LE(26));
+          return a.letters(its.subarray(from, from + its.readUInt16LE(44)));
+        }, '');
+        r = { ...r, end };
         break;
       }
       case 0x1b6: {
@@ -399,7 +444,7 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
     }
   }
   for (const x of drawn.values()) {
-    const t = x.text.split('\n').map((l) => l.trim()).filter(Boolean).join(' / ').replace(/\s+/g, ' ');
+    const t = x.text.split(/[\r\n]/).map((l) => l.trim()).filter(Boolean).join(' / ').replace(/\s+/g, ' ');
     if (t && (x.kind <= 6 || x.kind === 0x1e)) s.more.push(`Text box: ${t}`);
   }
   if (charts) s.more.push(charts === 1 ? '[chart]' : `[${charts} charts]`);

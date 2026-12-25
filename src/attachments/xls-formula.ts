@@ -21,7 +21,9 @@ const FUNCTIONS =
   'ODD/1,PERMUT/2,POISSON/3,TDIST/3,WEIBULL/4,SUMXMY2/2,SUMX2MY2/2,SUMX2PY2/2,CHITEST/2,CORREL/2,COVAR/2,FORECAST/3,FTEST/2,INTERCEPT/2,PEARSON/2,RSQ/2,' +
   'STEYX/2,SLOPE/2,TTEST/4,PROB,DEVSQ,GEOMEAN,HARMEAN,SUMSQ,KURT,SKEW,ZTEST,LARGE/2,SMALL/2,QUARTILE/2,PERCENTILE/2,PERCENTRANK,MODE,TRIMMEAN/2,TINV/2,' +
   '336 CONCATENATE,POWER/2,342 RADIANS/1,DEGREES/1,SUBTOTAL,SUMIF,COUNTIF/2,COUNTBLANK/1,350 ISPMT/4,DATEDIF/3,DATESTRING/1,NUMBERSTRING/2,ROMAN,' +
-  '358 GETPIVOTDATA,HYPERLINK,PHONETIC/1,AVERAGEA,MAXA,MINA,STDEVPA,VARPA,STDEVA,VARA';
+  '358 GETPIVOTDATA,HYPERLINK,PHONETIC/1,AVERAGEA,MAXA,MINA,STDEVPA,VARPA,STDEVA,VARA,' +
+  'BAHTTEXT/1,THAIDAYOFWEEK/1,THAIDIGIT/1,THAIMONTHOFYEAR/1,THAINUMSOUND/1,THAINUMSTRING/1,THAISTRINGLENGTH/1,ISTHAIDIGIT/1,ROUNDBAHTDOWN/1,ROUNDBAHTUP/1,' +
+  'THAIYEAR/1,RTD';
 const BY_NUMBER = new Map<number, { name: string; takes?: number }>();
 let no = 0;
 for (const f of FUNCTIONS.split(',')) {
@@ -159,7 +161,9 @@ export function formulaText(steps: Buffer, values: Buffer, at: { row: number; co
         case 0x23: { const n = names.name(u16()); i += old ? 12 : 2; if (!n) return undefined; s.push(n); break; }
         case 0x24: s.push(ref(false)); break;
         case 0x25: s.push(area(false)); break;
-        case 0x26: case 0x27: case 0x28: i += 6; break;
+        // (areas joined to one: which they come to stands among the values, before those of a list)
+        case 0x26: i += 6; if (v + 2 <= values.length) v += 2 + values.readUInt16LE(v) * (old ? 6 : 8); break;
+        case 0x27: case 0x28: i += 6; break;
         case 0x29: i += 2; break;
         case 0x2a: s.push('#REF!'); i += old ? 3 : 4; break;
         case 0x2b: s.push('#REF!'); i += old ? 6 : 8; break;
