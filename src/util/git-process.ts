@@ -3,6 +3,7 @@ import { execFile, type ExecFileException } from 'node:child_process';
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve as resolvePath, sep } from 'node:path';
 import { abortable, sleep } from './async.js';
+import { gitAgain } from './git-again.js';
 import { endTree } from './process-tree.js';
 
 export interface GitOptions {
@@ -39,9 +40,18 @@ const GONE_MS = 4000;
 
 /**
  * Run git to its end. After a stop too it is over only when git is gone, so nothing of it is in the way of what comes
- * next; that it was stopped the caller sees by its signal.
+ * next; that it was stopped the caller sees by its signal. (Asked again when Windows refused it the repository's config.)
  */
-export function gitProcess(args: string[], o: GitOptions): Promise<GitRun> {
+export async function gitProcess(args: string[], o: GitOptions): Promise<GitRun> {
+  let r!: GitRun;
+  await gitAgain(async () => {
+    r = await gitOnce(args, o);
+    return r.ended || o.signal?.aborted ? { code: 0, stderr: '' } : { code: r.code, stderr: r.code ? String(r.stderr) : '' };
+  });
+  return r;
+}
+
+function gitOnce(args: string[], o: GitOptions): Promise<GitRun> {
   return new Promise((resolve) => {
     const at = Date.now();
     const timers: NodeJS.Timeout[] = [];

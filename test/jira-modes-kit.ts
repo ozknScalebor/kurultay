@@ -19,7 +19,16 @@ import { TEST_AGENT } from './desktop-agent.js';
  * dev) and projects of the person cloned from it.
  */
 
-export const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+/** the tests' own git – again when Windows refuses it the config of a repository, which the app may be writing just then */
+export const git = (cwd: string, ...args: string[]): string => {
+  for (let i = 0; ; i++) {
+    try {
+      return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    } catch (e) {
+      if (i === 5 || !/config': Permission denied/.test(String((e as { stderr?: string }).stderr))) throw e;
+    }
+  }
+};
 export const home = tmpProject({}, { prefix: 'k-jira-home-' });
 process.env.KURULTAY_HOME = home;
 process.env.KURULTAY_TEST_AGENT = TEST_AGENT;

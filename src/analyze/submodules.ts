@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises';
 import { uptime } from 'node:os';
 import { join, resolve as resolvePath, sep } from 'node:path';
 import { abortable, abortLater } from '../util/async.js';
+import { gitAgain } from '../util/git-again.js';
 import { absent, clones, dropLocks, gitDirOf, gitStillIn, lasting } from '../util/git-process.js';
 import { endTree } from '../util/process-tree.js';
 
@@ -363,7 +364,10 @@ export async function prepareSubmodules(root: string, stateDir: string, opts: { 
     const reasons: string[] = [];
     for (const [owner, mods] of byOwner) {
       const at = owner ? join(root, owner) : root;
-      const r = await checkOutMissing(at, mods, (args) => runGit(at, args, opts), opts.signal);
+      const r = await checkOutMissing(at, mods, (args) => gitAgain(async () => {
+        const g = await runGit(at, args, opts);
+        return { ...g, stderr: g.out };
+      }), opts.signal);
       opts.signal?.throwIfAborted();
       if (r.code !== 0) reasons.push(gitReason(r.out));
     }

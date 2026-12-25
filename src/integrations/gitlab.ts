@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../analyze/submodules.js';
@@ -96,11 +95,7 @@ export function schannelRetry(args: string[], stderr: string, platform: NodeJS.P
   return [...SCHANNEL, ...args];
 }
 
-function gitConfigCode(args: string[]): Promise<number> {
-  return new Promise((resolve) => {
-    execFile('git', args, { timeout: 10_000 }, (err) => resolve(err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0));
-  });
-}
+const gitConfigCode = async (args: string[]): Promise<number> => (await gitProcess(args, { timeoutMs: 10_000 })).code;
 
 export class GitRepo {
   constructor(
@@ -213,10 +208,9 @@ export class GitRepo {
     const named = args[0] === 'clone' || args[0] === 'ls-remote' ? args.slice(1).find((a) => remoteKind(a) !== 'local') : undefined;
     if (named) return remoteKind(named) === 'ssh' ? { url: named, raw: named } : undefined;
     if (args[0] === 'clone') return undefined;
-    const read = (a: string[]) => this.look(a, cwd);
     const at = await this.remote();
-    const url = await read(['remote', 'get-url', at]);
-    return remoteKind(url) === 'ssh' ? { url, raw: (await read(['config', '--get', `remote.${at}.url`])) || url } : undefined;
+    const url = await this.look(['remote', 'get-url', at], cwd);
+    return remoteKind(url) === 'ssh' ? { url, raw: (await this.look(['config', '--get', `remote.${at}.url`], cwd)) || url } : undefined;
   }
 
   /**
@@ -358,9 +352,12 @@ export class GitRepo {
         throw from(e);
       });
     } else {
+      // (written only when it is not so already: on Windows another git command – the Git panel's look, say – cannot read
+      // the config while it is written, see gitAgain)
+      const has = async (name: string, value: string) => (await this.git(['config', '--local', '--get', name], { allowFail: true })).stdout.trim() === value;
       // a clone of an earlier version: long paths from now on
-      if (longPaths().length) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
-      await this.git(['remote', 'set-url', 'origin', url]);
+      if (longPaths().length && !(await has('core.longpaths', 'true'))) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
+      if (!(await has('remote.origin.url', url))) await this.git(['remote', 'set-url', 'origin', url]);
       await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 }).catch((e: unknown) => {
         throw from(e);
       });

@@ -8,6 +8,7 @@ import { gitPush } from '../../src/desktop/git-panel.js';
 import { GitRepo, useSshPass } from '../../src/integrations/gitlab.js';
 import { overHttps } from '../../src/util/git-remote.js';
 import { gitHttpServer } from '../git-http-server.js';
+import { eachRefusedOnce } from '../git-refused.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -80,6 +81,8 @@ cd '${served}' && eval "$last"
     const no = await push();
     assert.equal(no.sshRefused, 'git@127.0.0.1:app.git');
     assert.match(no.stderr, /Permission denied/);
+    // (also when git was refused the repository's config at first)
+    assert.equal((await eachRefusedOnce(push)).r.sshRefused, 'git@127.0.0.1:app.git');
     useSshPass('git@127.0.0.1:app.git', 'nope');
     assert.equal((await push()).sshRefused, 'git@127.0.0.1:app.git');
     useSshPass('git@127.0.0.1:app.git', PHRASE);

@@ -21,7 +21,7 @@ import { loadState, rememberWorkspace, saveState } from './state.js';
 import { abortable, abortLater, connectionText, errorMessage, httpText, orKnown, SCREEN_MS, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
-import { NO_INDEX_WRITES } from '../util/git-env.js';
+import { gitNow } from '../util/git-again.js';
 import { gitStillIn } from '../util/git-process.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural, stripThinking } from '../util/text.js';
@@ -29,7 +29,6 @@ import { sessionHistory, withHistory } from './history.js';
 import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
 import { accessFormOf, readAgentCore, readSettingsView, saveModels, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
-import { execFileSync, spawnSync } from 'node:child_process';
 import { LocalReviews, type LocalScope } from './local-review.js';
 import { MrFixes, type FixRow, type FixSession, type MrWork } from './mr-fix.js';
 import { parseReviewId, Reviews, type ReviewState, type Severity } from './reviews.js';
@@ -43,7 +42,7 @@ import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW, type StuckAnswer } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
-import { jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
+import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
@@ -689,7 +688,7 @@ export class DesktopService extends EventEmitter {
   private readonly autoSaid = new Map<string, AnswerText>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
-  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the work tree is made and the conversation goes on (until then: it is being made ready) */ ready?: boolean; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; /** the commit the work tree was on when this run began: the person's commits come after it */ start?: string; finish: (end: Pick<IssueRunReport, 'hand' | 'close'>) => Promise<void> } };
+  private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the work tree is made and the conversation goes on (until then: it is being made ready) */ ready?: boolean; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; finish: (end: Pick<IssueRunReport, 'hand' | 'close'>) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
   /**
@@ -2629,9 +2628,9 @@ export class DesktopService extends EventEmitter {
     return refs;
   }
 
-  /** the commit an issue's work started from */
+  /** the commit an issue's work started from (also of one taken up again: what was committed before it was stopped is its work too) */
   private workStart(key: string): string | undefined {
-    return this.manualRuns.get(key)?.manual?.start ?? this.issueRecord(key)?.workStart;
+    return this.issueRecord(key)?.workStart;
   }
 
   /** the branch a new work goes into: the one of Settings › Git, else the server's default one */
@@ -4212,7 +4211,7 @@ export class DesktopService extends EventEmitter {
   private adoptSkills(s: SessionData, root: string, stateDir: string, before: ReturnType<typeof agentSkillsBefore> | undefined, log: WorkLog): void {
     if (!before) return;
     try {
-      const tracked = (p: string) => spawnSync('git', ['ls-files', '--error-unmatch', '--', p], { cwd: root, stdio: 'ignore', windowsHide: true }).status === 0;
+      const tracked = (p: string) => gitNow(root, ['ls-files', '--error-unmatch', '--', p]).code === 0;
       const moved = adoptAgentSkills(root, join((s.jira && this.issueSkillsPlace(s.jira.key)?.state) || stateDir, 'skills'), before, tracked);
       if (!moved.length) return;
       log.step('change', `${plural(moved.length, 'skill')} the agent wrote into the project ${moved.length === 1 ? 'is' : 'are'} in Kurultay's skills of this project now (Skills › Project) – moved whole, with ${moved.length === 1 ? 'its' : 'their'} files`, moved.map((m) => `${m.from} → ${m.name}`), { stage: 'agent' });
@@ -5241,8 +5240,6 @@ export class DesktopService extends EventEmitter {
     else if (text) this.send(sess.id, text, 'task');
     this.changed('jira');
     this.changed('issue', key);
-    // (work taken up again in its work tree: from where it began – the commits made before it was stopped are the work too)
-    const start = (this.issueState().issues[key] as { workStart?: string } | undefined)?.workStart ?? (spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout?.trim() || undefined);
     return new Promise<IssueRunReport>((done, fail) => {
       // a changed description or a new comment while the person works: a message in the conversation
       const look = setInterval(() => {
@@ -5272,7 +5269,6 @@ export class DesktopService extends EventEmitter {
       run.manual = {
         session: sess.id,
         root,
-        ...(start ? { start } : {}),
         finish: async (end) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it');
           stopLooking();
@@ -6213,26 +6209,6 @@ function uiPrefs(v: unknown): UiPrefs | undefined {
 /** a short hash of a text: whether what an agent was told has changed */
 function textHash(text: string): string {
   return createHash('sha1').update(text).digest('hex').slice(0, 12);
-}
-
-/** the changed files of a work tree with git's status letter (M, A, D, R, ?), Kurultay's own folder left out */
-async function changedWithStatus(root: string): Promise<Array<{ path: string; status: string }>> {
-  try {
-    const out = execFileSync('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    const parts = out.split('\0').filter(Boolean);
-    const files: Array<{ path: string; status: string }> = [];
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i];
-      const xy = p.slice(0, 2);
-      if (/^[RC]/.test(xy)) i++; // a rename's old name
-      const path = p.slice(3);
-      if (path === '.kurultay' || path.startsWith('.kurultay/')) continue;
-      files.push({ path, status: xy === '??' ? '?' : (xy.trim()[0] ?? 'M') });
-    }
-    return files;
-  } catch {
-    return [];
-  }
 }
 
 /** a call's name of a thing it needs (an issue, a project, a session): not empty – which one is asked */

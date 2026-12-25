@@ -1,5 +1,7 @@
 /** The contents of many files of a repository, read by ONE git process. */
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessByStdio } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
+import { gitAgain } from './git-again.js';
 
 /**
  * The contents with these names (an object's id, or `<commit>:<path>`), in their order: null for an empty name,
@@ -11,20 +13,32 @@ export async function* gitContents(args: string[], cwd: string, names: string[],
   // (a name is a line: one with a line break in it cannot be asked for)
   const asked = names.map((n) => (n.includes('\n') ? undefined : n));
   const lines = asked.filter(Boolean);
-  const p = lines.length ? spawn('git', [...args, 'cat-file', '--batch'], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) : undefined;
-  // (git that cannot be started, or ends early: the answers that are missing are "not there")
-  p?.on('error', () => p.stdout.destroy());
-  p?.stdin.on('error', () => undefined);
-  p?.stdin.end(lines.map((n) => `${n}\n`).join(''));
-  const answers = p ? readBatch(p.stdout, max) : undefined;
+  let p: ChildProcessByStdio<Writable, Readable, Readable> | undefined;
   const stop = () => void p?.stdout.destroy();
-  if (signal?.aborted) stop();
-  else signal?.addEventListener('abort', stop, { once: true });
+  signal?.addEventListener('abort', stop, { once: true });
+  const start = async () => {
+    const git = (p = spawn('git', [...args, 'cat-file', '--batch'], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }));
+    let stderr = '';
+    git.stderr.on('data', (d: Buffer) => (stderr = (stderr + String(d)).slice(-4000)));
+    const ended = new Promise<number>((r) => git.on('close', (code) => r(code ?? 1)).on('error', () => r(1)));
+    // (git that cannot be started, or ends early: the answers that are missing are "not there")
+    git.on('error', () => git.stdout.destroy());
+    git.stdin.on('error', () => undefined);
+    git.stdin.end(lines.map((n) => `${n}\n`).join(''));
+    if (signal?.aborted) stop();
+    const answers = readBatch(git.stdout, max);
+    const next = () => answers.next().catch(() => ({ done: true, value: undefined }));
+    const first = await next();
+    const code = first.done && !signal?.aborted ? await ended : 0;
+    return { code, stderr, first: first as typeof first | undefined, next };
+  };
   try {
+    const answers = lines.length ? await gitAgain(start) : undefined;
     for (const name of asked) {
       if (!name) yield name === '' ? null : undefined;
       else {
-        const r = await answers!.next().catch(() => ({ done: true, value: undefined }));
+        const r = answers!.first ?? (await answers!.next());
+        answers!.first = undefined;
         signal?.throwIfAborted();
         yield r.done ? undefined : (r.value as Buffer | undefined);
       }

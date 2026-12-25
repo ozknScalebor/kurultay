@@ -28,6 +28,8 @@
 - An issue run again after *Clean*, your folder on its branch still: its merge request goes where the earlier one went, not into the server's default branch.
 - The folder went to another branch while the window was open: nothing is done, and the window asks again as it is now.
 - The line under the message box names the branch a commit has just made. It kept the one before.
+- **Two git commands at once on Windows**: one that starts while another writes the repository's settings cannot read them ("Permission denied"). Kurultay took that for an answer – for a moment the Git tab said that there is no git here, or showed no commits. It asks again now, and no longer writes those settings each time a Jira issue starts.
+- A repository that git refuses to open (another user's folder, say): the Git tab says why, in git's own words. It said "not a git repository".
 
 ## v0.5.38
 

@@ -115,6 +115,15 @@ describe('a stop while submodules are checked out', () => {
     const dir = join(process.env.KURULTAY_HOME!, 'repos', 'program');
     const repo = new GitRepo(dir);
     await repo.sync(app);
+    // stopped while it is written the first time: nothing of it is left, no lock either
+    slowly();
+    const first = new AbortController();
+    const begun = new GitRepo(dir, {}, first.signal).submodules();
+    await waits();
+    first.abort(new Error('stopped by you'));
+    await assert.rejects(begun, /stopped by you/);
+    rmSync(hold, { force: true });
+    assert.deepEqual([names(join(dir, 'ext/lib')), existsSync(join(dir, '.git/modules/ext/lib')), readdirSync(join(dir, '.git')).filter((n) => n.endsWith('.lock'))], [[], false, []]);
     assert.deepEqual(await repo.submodules(), { paths: ['ext/lib'] });
     whole(dir);
     const old = git(join(dir, 'ext/lib'), 'rev-parse', 'HEAD');
