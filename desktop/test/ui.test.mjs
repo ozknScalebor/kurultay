@@ -5796,16 +5796,29 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await two.getByRole('button', { name: /^Remove the comment/ }).click();
     await two.waitFor({ state: 'detached', timeout: 5000 });
     assert.equal(await words(one).inputValue(), 'typed on');
-    // saved, and the next one opened while the server is asked: the words that were saved are shown
-    serverHeld = (m, u) => (m === 'GET' && /merge_requests\/32/.test(u) ? new Promise((r) => setTimeout(r, 900)) : undefined);
+    // saved, and the next one opened before the screen is drawn again (it asks the server): the words that were saved are shown
+    await second.evaluate(() => {
+      const held = new Promise((r) => (globalThis.__freeLooks = r));
+      globalThis.__looks = 0;
+      globalThis.__kurultayHold = (method) => (method === 'reviews.get' ? (globalThis.__looks++, held) : undefined);
+    });
     await one.getByRole('button', { name: 'Save' }).click();
-    await until(async () => (await core('reviews.get', { id: '7!32' })).review.findings.some((f) => f.body === 'typed on'), 'saved');
+    await until(() => second.evaluate(() => globalThis.__looks > 0), 'the look after Save');
+    await w.waitForTimeout(100);
     await three.getByRole('button', { name: 'Edit' }).click();
     assert.match(await one.textContent(), /typed on/);
-    await w.waitForTimeout(1500);
+    await second.evaluate(() => { delete globalThis.__kurultayHold; globalThis.__freeLooks(); });
+    await w.waitForTimeout(500);
     assert.deepEqual([/typed on/.test(await one.textContent()), await words(one).count(), await words(three).count()], [true, 0, 1]);
-    serverHeld = undefined;
-    await three.getByRole('button', { name: 'Cancel' }).click();
+    // (and a press on Save while the screen is drawn anew – another comment changed – is heard)
+    await words(three).fill('pressed slowly');
+    await three.getByRole('button', { name: 'Save' }).hover();
+    await w.mouse.down();
+    await core('reviews.edit', { id: '7!32', finding: await one.getAttribute('data-finding'), body: 'said elsewhere' });
+    await one.getByText('said elsewhere').waitFor({ timeout: 10_000 });
+    await w.mouse.up();
+    await until(async () => (await core('reviews.get', { id: '7!32' })).review.findings.some((f) => f.body === 'pressed slowly'), 'the press on Save');
+    await words(three).waitFor({ state: 'detached', timeout: 10_000 });
 
     // changed, or taken out, after it had got to the merge request: it is said on the page, with the person's words
     let lost;
@@ -5914,6 +5927,8 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await seen('sessions.send');
     await free('sessions.takeUnsent');
     await until(async () => /not to be lost/.test(await box.inputValue()), 'the message comes back');
+    // (the core has it before it hears of the message that is sent, and empties its copy then)
+    await w.waitForTimeout(600);
     await free('sessions.send');
     await second.evaluate(() => { delete globalThis.__kurultayHold; });
     await main.locator('.turn', { hasText: 'and now this' }).waitFor({ timeout: 15_000 });

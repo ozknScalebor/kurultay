@@ -297,11 +297,12 @@ describe('a stop while submodules are checked out', () => {
           commit(lib, { 'z.c': `int ${how.length};\n` }, 'newer');
           git(mine, 'update-index', '--cacheinfo', `160000,${git(lib, 'rev-parse', 'HEAD')},ext/lib`);
         }
-        // (there before: git's store of it, and the person has emptied its folder)
+        // (there before, for long: git's store of it, and the person has emptied its folder)
         if (what === 'emptied') {
           git(mine, 'config', 'submodule.ext/lib.url', pathToFileURL(lib).href);
           git(mine, 'submodule', '--quiet', 'update', '--init', '--recursive');
           names(dir).forEach((n) => rmSync(join(dir, n), { recursive: true }));
+          old(join(store, 'index'));
           for (const at of [mine, dir]) git(at, 'config', at === mine ? 'submodule.ext/lib.url' : 'remote.origin.url', url);
           commit(lib, { 'z.c': `int ${how.length}0;\n` }, 'newer');
           git(mine, 'update-index', '--cacheinfo', `160000,${git(lib, 'rev-parse', 'HEAD')},ext/lib`);
