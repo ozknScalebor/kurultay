@@ -5385,7 +5385,7 @@ export class DesktopService extends EventEmitter {
         if (this.reviews.isPublishing(next.review)) return;
         // a review of the queue is published when it is done; one that runs by hand already is taken over as it is
         this.queuedReview = next.review;
-        // (Kurultay ended without a word while its comments were sent – a crash, the computer: it is reviewed already)
+        // (Kurultay ended while its comments were sent: it is reviewed already – not anew, and everything said twice)
         const had = this.reviews.isRunning(next.review) ? undefined : this.reviews.state(next.review);
         if (had?.mode === 'queue' && (had.endedAt ?? '') > next.added && said(had)) return this.reviewEnded(next.review, had, false);
         if (!this.reviews.toQueue(next.review)) this.reviews.start(next.review, 'queue');
@@ -5429,15 +5429,13 @@ export class DesktopService extends EventEmitter {
   /** A review ended. One of the queue: off the queue, into its history, and the next one starts; stopped by you: the queue waits. */
   private reviewEnded(id: string, st: ReviewState, stopped: boolean): void {
     this.changed('reviews', id);
-    if (this.queuedReview !== id) return;
-    // the app closes: it stays in the queue, and is reviewed when the app opens again – not one whose comments are on
-    // the merge request already, or on their way (it would be reviewed anew, and everything said twice)
-    if (this.closing && !said(st)) return;
+    // the app closes: it stays in the queue, and goes on when the app opens again (pumpQueue)
+    if (this.closing || this.queuedReview !== id) return;
     this.queuedReview = undefined;
     const q = this.queue();
     const item = q.items.find((i) => i.review === id);
     if (item) {
-      if (stopped && !this.closing) q.paused = true;
+      if (stopped) q.paused = true;
       // (stopped while its comments were sent: the review is done – Publish sends the rest, the queue does not review it anew)
       if (st.status !== 'stopped') {
         q.items = q.items.filter((i) => i.review !== id);

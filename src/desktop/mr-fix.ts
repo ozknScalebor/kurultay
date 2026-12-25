@@ -409,7 +409,7 @@ export class MrFixes {
     } catch (e) {
       // stopped: the work tree made for it goes again (one that was there stays as it is)
       const { dir, home } = made;
-      if (signal.aborted && dir && home) await this.deps.alone(home, () => this.away(dir, home)).catch(() => undefined);
+      if (signal.aborted && dir && home) await this.deps.alone(home, () => this.away(dir, home, signal)).catch(() => undefined);
       throw e;
     }
   }
@@ -486,7 +486,7 @@ export class MrFixes {
   /** A work tree of the repository on the branch's commit (no branch of its own: yours can stay checked out). */
   private async tree(r: Awaited<ReturnType<MrFixes['read']>>, home: string, remote: string | undefined, signal: AbortSignal, made: { dir?: string; home?: string }): Promise<{ dir: string; sha: string }> {
     const sha = await this.fetchBranch(home, r.mr, r.source.url, remote, signal);
-    const { dir, there } = await this.room(`${projectSlug(home)}-${r.mr.iid}`, basename(r.target.path) || basename(home), signal);
+    const { dir, there } = await this.room(home, `${projectSlug(home)}-${r.mr.iid}`, basename(r.target.path) || basename(home), signal);
     const repo = new GitRepo(home, {}, signal);
     if (there) {
       // it goes on as it is; brought up to the server's when nothing of it is lost
@@ -508,12 +508,15 @@ export class MrFixes {
    * program had it open when it was taken away) goes first – or stays, as one git does not know any more, and another
    * folder is taken.
    */
-  private async room(of: string, name: string, signal: AbortSignal): Promise<{ dir: string; there: boolean }> {
+  private async room(home: string, of: string, name: string, signal: AbortSignal): Promise<{ dir: string; there: boolean }> {
     for (let n = 1; ; n++) {
       const dir = join(treesDir(), n > 1 ? `${of}-${n}` : of, name);
-      if (existsSync(join(dir, '.git'))) {
+      // (one that was cut off in its making is none: every file git had not written yet would look deleted)
+      const whole = await new GitRepo(home, {}, signal).hasTree(dir).catch(() => undefined);
+      signal.throwIfAborted();
+      if (whole) {
         if (!(await new GitRepo(dir, {}, signal).git(['rev-parse', '--verify', '-q', 'HEAD'], { allowFail: true })).code) return { dir, there: true };
-      } else if (!existsSync(dir) || (await removeSoon(dirname(dir), kurultayHome()).then(() => true, () => false))) return { dir, there: false };
+      } else if (whole === false && (!existsSync(dir) || (await removeSoon(dirname(dir), kurultayHome()).then(() => true, () => false)))) return { dir, there: false };
     }
   }
 
@@ -626,11 +629,11 @@ export class MrFixes {
     return existsSync(s.project) ? s.project : undefined;
   }
 
-  /** a work tree goes, and the repository it is of (`home`) forgets it */
-  private async away(dir: string, home: string): Promise<void> {
+  /** a work tree goes, and the repository it is of (`home`) forgets it (after a stop: when git comes back in a moment) */
+  private async away(dir: string, home: string, signal?: AbortSignal): Promise<void> {
     // (out of the way at once, deleted in the background: Windows takes its time over a large one)
     // (a program has it open: what is left of it is no work tree)
     await removeSoon(dirname(dir), kurultayHome()).catch(() => rm(join(dir, '.git'), { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined));
-    await new GitRepo(home).git(['worktree', 'prune'], { allowFail: true });
+    await new GitRepo(home, {}, signal).forgetTree(dir);
   }
 }

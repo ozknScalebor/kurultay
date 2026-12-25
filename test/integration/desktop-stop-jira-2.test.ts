@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import type { MockReply } from '../../src/mock/server.js';
@@ -149,6 +149,46 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     await settled('ABC-5');
     assert.equal((await row('ABC-5')).state, 'mr', lines((await view('ABC-5')).log).join('\n'));
     assert.deepEqual(git(bare, 'diff', '--name-only', 'dev...kurultay/ABC-5').split('\n'), ['src/clock.js', 'src/clock2.js']);
+  });
+
+  it('In project, Stop while git makes the issue\'s branch: git comes to its end, and the next Run knows where the branch came from – the merge request goes there', { skip: !posix, timeout: 90_000 }, async () => {
+    await add('ABC-8', 'Add a dial');
+    const local = localProject(bare);
+    assert.equal(git(local, 'symbolic-ref', '--short', 'HEAD'), 'dev');
+    ctl.script = (user, step) => (/ABC-8\b/.test(user) && step === 0 ? file('src/dial.js') : undefined);
+    const [hook, ran] = [join(local, '.git', 'hooks', 'post-checkout'), join(local, '.git', 'hook-ran')];
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\n: > '${ran}'\nsleep 6\n`, { mode: 0o755 });
+    const run = () => svc.call('jira.run', { key: 'ABC-8', source: { kind: 'local', dir: local, inPlace: true }, mode: 'auto' });
+    await run();
+    await until(() => existsSync(ran), 20_000, 'the checkout');
+    const t0 = Date.now();
+    await svc.call('jira.stop', { key: 'ABC-8' });
+    await settled('ABC-8');
+    assert.ok(Date.now() - t0 < 7000, `${Date.now() - t0} ms`);
+    rmSync(hook);
+    await run();
+    await settled('ABC-8');
+    assert.equal((await row('ABC-8')).state, 'mr', lines((await view('ABC-8')).log).join('\n'));
+    assert.equal(fake.mrs.at(-1)!.target_branch, 'dev');
+  });
+
+  it('git hangs while the issue\'s work tree is made: Stop does not wait for it', { skip: !posix, timeout: 60_000 }, async () => {
+    await add('ABC-9', 'Add a knob');
+    const local = localProject(bare);
+    ctl.script = (user, step) => (/ABC-9\b/.test(user) && step === 0 ? file('src/knob.js') : undefined);
+    const run = () => svc.call('jira.run', { key: 'ABC-9', source: { kind: 'local', dir: local }, mode: 'auto' });
+    slow!.hold('worktree');
+    await run();
+    await until(() => slow!.waits(), 20_000, 'git');
+    const t0 = Date.now();
+    await svc.call('jira.stop', { key: 'ABC-9' });
+    await settled('ABC-9');
+    assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
+    slow!.free();
+    await run();
+    await settled('ABC-9');
+    assert.equal((await row('ABC-9')).state, 'mr', lines((await view('ABC-9')).log).join('\n'));
   });
 
   it('what is left of a work tree that was cut off in its making does not stand in the way of Run', { timeout: 60_000 }, async () => {

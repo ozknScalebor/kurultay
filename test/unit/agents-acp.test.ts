@@ -191,6 +191,9 @@ describe('agent runtime', () => {
     rt.on('event', (_id, e) => { if (e.type === 'text' && e.text.startsWith('pid:')) pid = Number(e.text.slice(4)); });
     let exits = 0;
     rt.on('exit', () => exits++);
+    let gone = false;
+    const kill = rt.kill.bind(rt);
+    rt.kill = async () => { await kill(); await new Promise((r) => setTimeout(r, 200)); gone = true; };
     const stop = new AbortController();
     const turn = rt.prompt(s.sessionId, 'deaf', stop.signal);
     assert.ok(await until(() => pid > 0, 5000));
@@ -206,6 +209,7 @@ describe('agent runtime', () => {
     assert.match(rt.forced ?? '', /^Fake did not stop within .* – Kurultay ended its process; it starts again when it is needed$/);
     assert.equal(rt.alive, false);
     assert.equal(exits, 1);
+    assert.equal(gone, true, 'the turn is over once what it had started is: what that writes in the folder counts as this turn\'s');
     // (on Windows the list of the processes is read after the agent ended)
     assert.ok(await until(() => !lives(pid), 30_000), 'the command it ran ended too');
     await assert.rejects(rt.prompt(s.sessionId, 'hello'), /Fake is not running/);

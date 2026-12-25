@@ -1132,10 +1132,19 @@ ${mine[0].excerpt.slice(-1500)}
     };
     const work = exists ? branch : await this.startedOn(repo, last);
     const switched = !!work && on !== work;
-    if (switched) await go(['checkout', '--quiet', work, '--'], `could not switch to ${work}`);
-    if (switched) this.log(`branch\tyour folder was on ${on} – switched to ${work}, where the work of this issue is`, 'info');
-    if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
+    // (kept before the folder goes to another branch: a stop does not wait for that, and git comes to its end all the
+    // same – the next run finds the folder on the issue's branch, and nothing said where it came from)
+    this.opts.signal?.throwIfAborted();
     write({ localTarget: target });
+    try {
+      if (switched) await go(['checkout', '--quiet', work, '--'], `could not switch to ${work}`);
+      if (switched) this.log(`branch\tyour folder was on ${on} – switched to ${work}, where the work of this issue is`, 'info');
+      if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
+    } catch (e) {
+      // (git refused: the person may start it from another branch)
+      if (!this.opts.signal?.aborted) write({ localTarget: cur.localTarget });
+      throw e;
+    }
     return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules(), ...(switched ? { switchedFrom: on } : {}) };
   }
 

@@ -129,6 +129,8 @@ describe('The comments of a review are sent, and stopped', () => {
 
   it('the app closes while the comments are sent: opened again, it knows what is on the merge request', { timeout: 60_000 }, async () => {
     await draft(3);
+    const notes = () => host.posts().filter((p) => p.body.includes('Looked at.')).length;
+    const had = notes();
     const h = hold(nth(3), true);
     const sending = (svc.call('reviews.publish', { id: id(3) }) as Promise<ReviewState>).catch((e: Error) => e);
     await until(() => h.seen > 0, 10_000, 'the closing note');
@@ -141,7 +143,7 @@ describe('The comments of a review are sent, and stopped', () => {
     const d = await get(3);
     assert.deepEqual([d.review!.status, d.review!.error, d.review!.findings.map((f) => f.state)], ['draft', 'Kurultay was closed – 2 of 2 comments sent, the summary may have got there; Publish looks first, and sends the rest', ['published', 'published']]);
     assert.equal(((await svc.call('reviews.publish', { id: id(3) })) as ReviewState).status, 'published');
-    assert.deepEqual([count(3), host.posts().filter((p) => p.body.includes('Looked at.')).length], [[1, 1], 3], 'one closing note each');
+    assert.deepEqual([count(3), notes() - had], [[1, 1], 1], 'one closing note');
   });
 
   it('the app closes while a review of the queue is sent: opened again, it is not reviewed anew, and Publish sends the rest', { timeout: 60_000 }, async () => {

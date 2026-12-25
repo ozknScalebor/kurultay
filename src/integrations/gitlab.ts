@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../analyze/submodules.js';
 import { kurultayHome, type GitLabConfig } from '../config.js';
-import { abortable, abortLater } from '../util/async.js';
+import { abortable, abortLater, sleep } from '../util/async.js';
 import { gitContents } from '../util/git-contents.js';
-import { gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
+import { absent, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
@@ -29,6 +30,8 @@ const NETWORK = new Set(['clone', 'fetch', 'pull', 'push', 'ls-remote', 'submodu
 const WRITES = new Set(['add', 'branch', 'clean', 'commit', 'push', 'reset', 'rm', 'update-ref', 'worktree']);
 /** how long that is: as long as an agent has to end a stopped turn */
 const WRITE_MS = 5000;
+/** how long putting away what a stopped command left may still take */
+const CLEAN_MS = 3000;
 
 /** servers that refused SSH and took the token over HTTPS: asked over HTTPS at once from then on (until Kurultay closes) */
 const webHosts = new Set<string>();
@@ -71,6 +74,9 @@ export function longPaths(platform: NodeJS.Platform = process.platform): string[
 
 /** File names as they are: git writes one with letters beyond ASCII as escapes in quotes ("\303\266.txt"), and no file of that name is found. */
 export const PLAIN_NAMES = ['-c', 'core.quotepath=off'];
+
+/** A fetch leaves the submodules alone: what a library needs is fetched when it is checked out, and one whose server is gone does not hold up the others. */
+const NO_SUBMODULES = ['-c', 'fetch.recurseSubmodules=false'];
 
 const SCHANNEL = ['-c', 'http.sslBackend=schannel'];
 const CERT_TROUBLE = /SSL certificate problem|unable to get local issuer certificate|self[- ]signed certificate|certificate verify failed|server certificate verification failed|SSL peer certificate or SSH remote key was not OK/i;
@@ -134,12 +140,12 @@ export class GitRepo {
       const writes = WRITES.has(verbOf(args) ?? '');
       const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000 };
       const r = await (rewrites(args) ? lasting(resolve(cwd), gitProcess(all, o), this.signal && abortLater(this.signal, WRITE_MS)) : gitProcess(all, { ...o, signal: this.signal, ...(writes ? { graceMs: WRITE_MS } : {}) }));
-      if (writes && r.ended) this.unlock(cwd, at);
+      if (r.ended) await this.unlock(cwd, at);
       if (this.signal?.aborted) throw this.signal.reason ?? r.err;
       return { code: r.code, stdout: String(r.stdout), stderr: redact(String(r.stderr), runEnv) };
     };
     const run = async (more: string[] = [], runEnv = env) => {
-      const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...pre, ...more, ...args];
+      const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...NO_SUBMODULES, ...pre, ...more, ...args];
       const r = await once(all, runEnv);
       // the server's certificate refused by git's own list: once more with the Windows store
       const again = r.code ? schannelRetry(all, r.stderr) : undefined;
@@ -156,18 +162,26 @@ export class GitRepo {
    * away itself, but not when it had to be ended hard, as always on Windows – and every later command failed on them.
    * (The person's own repositories are left alone: a lock there can be their git's.)
    */
-  private unlock(cwd: string, since: number): void {
-    const dir = gitDirOf(cwd);
-    if (!dir || !this.ours(cwd)) return;
-    const look = (d: string) => {
-      for (const e of readdirSync(d, { withFileTypes: true })) {
-        const f = join(d, e.name);
-        if (e.isDirectory() && (d !== dir || e.name === 'refs')) look(f);
-        else if (e.isFile() && e.name.endsWith('.lock') && statSync(f).mtimeMs >= since - 2000) rmSync(f, { force: true });
-      }
-    };
+  private async unlock(cwd: string, since: number): Promise<void> {
+    /** the locks taken since then, each with the time it was */
+    const locks = (dir: string, d = dir): Array<[string, number]> => readdirSync(d, { withFileTypes: true }).flatMap((e): Array<[string, number]> => {
+      const f = join(d, e.name);
+      if (e.isDirectory()) return (d === dir ? /^(refs|modules)$/ : /^(?!(objects|logs|hooks)$)/).test(e.name) ? locks(dir, f) : [];
+      const at = e.isFile() && e.name.endsWith('.lock') ? statSync(f).mtimeMs : 0;
+      return at >= since - 2000 ? [[f, at]] : [];
+    });
     try {
-      look(dir);
+      const own = this.ours(cwd) ? gitDirOf(cwd) : undefined;
+      if (!own) return;
+      // (a work tree's branches and packed refs are in the repository it is of: that may be the person's)
+      const shared = existsSync(join(own, 'commondir')) ? resolve(own, readFileSync(join(own, 'commondir'), 'utf8').trim()) : own;
+      const look = () => [own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])].flatMap((d) => locks(d));
+      const left = look();
+      if (!left.length) return;
+      // (another work tree of the same clone commits in the same moment: its locks are gone again)
+      await sleep(300);
+      const now = new Map(look());
+      for (const [f, at] of left) if (now.get(f) === at) rmSync(f, { force: true });
     } catch {
       /* git says so when it needs one */
     }
@@ -179,9 +193,23 @@ export class GitRepo {
     return (this.mainRemote ??= this.git(['remote'], { allowFail: true }).then((r) => mainRemote(r.stdout.split('\n').map((x) => x.trim()).filter(Boolean))));
   }
 
-  /** a folder where Kurultay keeps its clones and work trees – not one of the person's */
-  private ours(dir: string): boolean {
-    return [kurultayHome(), ...(this.cfg.workDir ? [this.cfg.workDir] : [])].some((o) => resolve(dir).startsWith(resolve(o) + sep));
+  /**
+   * A clone or a work tree of Kurultay's own, not a folder of the person's: in Kurultay's home, or in the Clone folder of
+   * the settings where Kurultay names it (`url`: what is cloned there) – the person may keep projects of theirs in it.
+   */
+  private ours(dir: string, url?: string): boolean {
+    const under = (base: string) => (resolve(dir).startsWith(resolve(base) + sep) ? relative(resolve(base), resolve(dir)).split(sep) : undefined);
+    if (under(kurultayHome())) return true;
+    const at = this.cfg.workDir ? under(this.cfg.workDir) : undefined;
+    if (!at) return false;
+    // (see issueWorkPaths and localWorkTree)
+    if (at.length > 1 && at[0]!.endsWith('.issues')) return true;
+    if (at.length > 2 && at[0] === 'local' && /-[0-9a-f]{8}$/.test(at[1]!)) return true;
+    try {
+      return repoSlug(url ?? /^\s*url = (.+)$/m.exec(readFileSync(join(this.cfg.workDir!, at[0]!, '.git', 'config'), 'utf8'))?.[1]?.trim() ?? '') === at[0];
+    } catch {
+      return false;
+    }
   }
 
   /** what git says of its settings (none: nothing) */
@@ -264,8 +292,55 @@ export class GitRepo {
     const paths = await this.submodulePaths();
     if (!paths.length) return { paths };
     await this.git(['submodule', 'sync', '--recursive', '--quiet'], { allowFail: true });
-    const r = await this.git(['submodule', 'update', '--init', '--recursive', '--quiet'], { allowFail: true, timeoutMs: 30 * 60_000 });
-    return { paths, error: r.code ? r.stderr.trim().split('\n').filter(Boolean).slice(-3).join(' ').slice(0, 400) || `exit ${r.code}` : undefined };
+    const [error] = await this.checkOutSubmodules(this.dir);
+    return { paths, ...(error ? { error } : {}) };
+  }
+
+  /**
+   * The submodules of `dir`, and theirs. One that is not here is checked out as a whole or not at all (checkOutMissing).
+   * One that is here goes from its commit to the wanted one in two steps: what the server has to give first – a stop ends
+   * that –, then its files, which is not broken off: it would have files of both. What did not work is returned.
+   */
+  private async checkOutSubmodules(dir: string, depth = 0): Promise<string[]> {
+    const file = join(dir, '.gitmodules');
+    if (depth > 4 || !existsSync(file)) return [];
+    const mods = parseGitmodules(readFileSync(file, 'utf8'));
+    const failed: string[] = [];
+    const run = async (args: string[], cwd = dir) => {
+      const r = await this.git(args, { cwd, allowFail: true, timeoutMs: 30 * 60_000 });
+      if (r.code) failed.push(gitReason(r.stderr));
+      return r;
+    };
+    const st = await this.git(['submodule', 'status'], { cwd: dir, allowFail: true });
+    if (st.code) {
+      await run(['submodule', 'update', '--init', '--recursive', '--quiet']);
+      return failed;
+    }
+    // (" <commit> <path> (<its name>)": "+" another commit than the wanted one is checked out, "U" in conflict)
+    const at = new Map(st.stdout.split('\n').map((l) => /^([ +\-U])[0-9a-f]+ (.+?)(?: \([^()]*\))?$/.exec(l)).filter((m) => !!m).map((m) => [m[2]!, m[1]!]));
+    const gone = new Set(findSubmodules(dir).missing.map((m) => m.path));
+    const missing = mods.filter((m) => at.has(m.path) && at.get(m.path) !== 'U' && (at.get(m.path) === '-' || gone.has(m.path)));
+    if (missing.length) await checkOutMissing(dir, missing, ([, verb, ...args]) => run(['submodule', verb!, '--quiet', ...args]), this.signal);
+    const here = mods.filter((m) => at.has(m.path) && !missing.includes(m));
+    for (const m of here.filter((x) => at.get(x.path) === '+')) {
+      const sub = new GitRepo(join(dir, m.path), this.cfg, this.signal);
+      const want = /^160000 ([0-9a-f]+) 0\t/.exec((await this.git(['ls-files', '-s', '--', m.path], { cwd: dir, allowFail: true })).stdout)?.[1];
+      if (!want) continue;
+      const has = async () => !(await sub.git(['cat-file', '-e', `${want}^{commit}`], { allowFail: true })).code;
+      if (!(await has())) {
+        const from = await sub.remote();
+        const got = await sub.git(['fetch', '--quiet', from], { allowFail: true, timeoutMs: 30 * 60_000 });
+        // (a commit no branch has: some servers give it all the same)
+        const one = (await has()) ? undefined : await sub.git(['fetch', '--quiet', from, want], { allowFail: true, timeoutMs: 30 * 60_000 });
+        if (one && !(await has())) {
+          failed.push(`${m.path}: ${gitReason((got.code ? got : one).stderr)}`);
+          continue;
+        }
+      }
+      await run(['submodule', 'update', '--init', '--no-fetch', '--quiet', '--', m.path]);
+    }
+    for (const m of here) failed.push(...(await this.checkOutSubmodules(join(dir, m.path), depth + 1)));
+    return failed;
   }
 
   /** The shared clone of the repository: cloned once, fetched on every later call. */
@@ -275,9 +350,11 @@ export class GitRepo {
     // a clone that was broken off (Windows ends git as it is; the computer went down): git writes down what to fetch last.
     // A fetch in it brought no branch, and the repository could not be worked on any more
     const at = join(this.dir, '.git');
-    const half = existsSync(at) && !existsSync(join(at, 'worktrees')) && !(await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true })).stdout.trim();
+    const of = existsSync(at) && !existsSync(join(at, 'worktrees')) ? await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true }) : undefined;
+    // (git says 1 and nothing else when it is not there; another failure says nothing about the clone)
+    const half = of?.code === 1 && !of.stdout.trim() && !of.stderr.trim();
     // (and what is left of one whose .git is gone already: git clones into an empty folder only)
-    if (this.ours(this.dir) && (half || (!existsSync(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
+    if (this.ours(this.dir, url) && (half || (absent(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
     if (!existsSync(at)) {
       mkdirSync(this.dir, { recursive: true });
       await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 }).catch(async (e: unknown) => {
@@ -345,10 +422,19 @@ export class GitRepo {
    * where Kurultay keeps its own: git makes no work tree in a folder that has something in it.
    */
   async hasTree(dir: string): Promise<boolean> {
-    const at = gitDirOf(dir);
+    if (absent(join(dir, '.git'))) {
+      if (this.ours(dir) && existsSync(dir) && readdirSync(dir).length) await this.dropTree(dir);
+      return false;
+    }
+    let at: string | undefined;
+    try {
+      at = gitDirOf(dir);
+    } catch {
+      /* it cannot be read now: it is there, with all the work in it */
+    }
     // (git locks a work tree while it makes it, and writes its index when every file is there)
-    if (at && (!existsSync(join(at, 'locked')) || existsSync(join(at, 'index')))) return true;
-    if (at || (this.ours(dir) && existsSync(dir) && readdirSync(dir).length)) await this.dropTree(dir);
+    if (!at || absent(join(at, 'locked')) || !absent(join(at, 'index'))) return true;
+    await this.dropTree(dir);
     return false;
   }
 
@@ -387,11 +473,20 @@ export class GitRepo {
     await this.forgetTree(dir);
   }
 
-  /** git forgets a work tree that is not there (one it was still making is locked: `git worktree prune` leaves it) */
-  private async forgetTree(dir: string): Promise<void> {
-    // (after a stop, too: with git that does not hear it any more)
-    const repo = new GitRepo(this.dir, this.cfg);
-    const all = join(resolve(this.dir, (await repo.git(['rev-parse', '--git-common-dir'], { allowFail: true, timeoutMs: 10_000 })).stdout.trim()), 'worktrees');
+  /**
+   * git forgets a work tree that is not there (one it was still making is locked: `git worktree prune` leaves it). After
+   * a stop too, but for a short time only: git may be what does not come back. (It is asked again before the next one is made.)
+   */
+  async forgetTree(dir: string): Promise<void> {
+    if (!this.signal?.aborted) return this.prune(dir, this);
+    const until = AbortSignal.timeout(CLEAN_MS);
+    await this.prune(dir, new GitRepo(this.dir, this.cfg, until), CLEAN_MS).catch((e: unknown) => {
+      if (!until.aborted) throw e;
+    });
+  }
+
+  private async prune(dir: string, repo: GitRepo, timeoutMs = 60_000): Promise<void> {
+    const all = join(resolve(this.dir, (await repo.git(['rev-parse', '--git-common-dir'], { allowFail: true, timeoutMs })).stdout.trim()), 'worktrees');
     const name = (d: string) => (process.platform === 'win32' ? d.toLowerCase() : d);
     const real = (d: string) => {
       try {
@@ -404,12 +499,14 @@ export class GitRepo {
     for (const e of existsSync(all) ? readdirSync(all) : []) {
       try {
         const of = readFileSync(join(all, e, 'gitdir'), 'utf8').trim();
+        // (the others are not looked at: one on a drive that is not there holds the app)
+        if (name(basename(dirname(of))) !== name(basename(dir))) continue;
         if (name(join(real(dirname(dirname(of))), basename(dirname(of)), '.git')) === at) rmSync(join(all, e, 'locked'), { force: true });
       } catch {
         /* not one of a work tree */
       }
     }
-    await repo.git(['worktree', 'prune'], { allowFail: true, timeoutMs: 60_000 });
+    await repo.git(['worktree', 'prune'], { allowFail: true, timeoutMs });
   }
 
   /**
@@ -509,30 +606,20 @@ export class GitRepo {
   /** Push the branch; `options` are git push options (GitLab creates the merge request from them). */
   async push(branch: string, options: string[] = []): Promise<GitResult> {
     const at = await this.remote();
-    const push = () => this.git(['push', '--force-with-lease', ...options.flatMap((o) => ['-o', o]), '-u', at, branch], { timeoutMs: 30 * 60_000 });
+    const push = (lease = '') => this.git(['push', `--force-with-lease${lease}`, ...options.flatMap((o) => ['-o', o]), '-u', at, branch], { timeoutMs: 30 * 60_000 });
     try {
       return await push();
     } catch (e) {
       // The server has the branch, and this repository does not know as what: a push it took was broken off before it had
       // answered (a stop). What it has is read, and when all of it is in what is pushed, nothing of anybody is lost.
       if (!(e instanceof GitError) || !/stale info/.test(e.message)) throw e;
-      const ref = `refs/remotes/${at}/${branch}`;
-      await this.git(['fetch', '--quiet', at, `+refs/heads/${branch}:${ref}`], { allowFail: true });
-      if ((await this.git(['merge-base', '--is-ancestor', ref, `refs/heads/${branch}`], { allowFail: true })).code) throw e;
-      return push();
+      // (nothing here is told of it but the lease – not the branch as the server has it, either: every push after this
+      // one would take that for known, and go over what somebody else pushed)
+      const got = await this.git(['fetch', '--quiet', '--refmap=', at, `refs/heads/${branch}`], { allowFail: true });
+      const there = got.code ? '' : (await this.git(['rev-parse', '--verify', '--quiet', 'FETCH_HEAD'], { allowFail: true })).stdout.trim();
+      if (!there || (await this.git(['merge-base', '--is-ancestor', there, `refs/heads/${branch}`], { allowFail: true })).code) throw e;
+      return push(`=${branch}:${there}`);
     }
-  }
-}
-
-/** The git folder of a repository or a work tree (its `.git` is a file that names it then). */
-function gitDirOf(dir: string): string | undefined {
-  const at = join(dir, '.git');
-  try {
-    if (statSync(at).isDirectory()) return at;
-    const named = /^gitdir: (.+)$/m.exec(readFileSync(at, 'utf8'))?.[1];
-    return named && resolve(dir, named.trim());
-  } catch {
-    return undefined;
   }
 }
 

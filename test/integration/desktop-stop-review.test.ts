@@ -219,6 +219,20 @@ describe('Stop outside a session', () => {
     assert.equal((await third).session, r.session);
     await kit.ended(svc, r.session);
     assert.ok(existsSync(join(tree, 'src', 'other.js')), 'the tree is whole, and up to date');
+
+    // git hangs for good: neither the start nor its clean-up waits for it
+    await svc.call('reviews.fixStop', { id: id(3), force: true });
+    slow!.hold('worktree');
+    const fourth = svc.call('reviews.fix', { id: id(3) }) as Promise<{ stopped?: true }>;
+    await until(() => slow!.waits(), 20_000, 'git');
+    const t2 = Date.now();
+    assert.deepEqual(await svc.call('reviews.fixCancel', { id: id(3) }), { ok: true });
+    assert.deepEqual(await fourth, { stopped: true });
+    assert.ok(Date.now() - t2 < 14_000, `${Date.now() - t2} ms`);
+    slow!.free();
+    const fifth = (await svc.call('reviews.fix', { id: id(3) })) as { session: string };
+    await kit.ended(svc, fifth.session);
+    assert.ok(existsSync(join((await kit.session(svc, fifth.session)).project, 'src', 'other.js')));
   });
 
   it('Ask: Stop ends the answer – what had come stays, and the next question is answered; before its first word nothing is left but "stopped by you"', { timeout: 60_000 }, async () => {

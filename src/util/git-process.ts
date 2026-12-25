@@ -1,5 +1,7 @@
 /** One run of git, and how it ends when the work it is for is stopped. */
 import { execFile, type ExecFileException } from 'node:child_process';
+import { readFileSync, statSync } from 'node:fs';
+import { join, resolve as resolvePath } from 'node:path';
 import { abortable } from './async.js';
 import { endTree } from './process-tree.js';
 
@@ -85,9 +87,34 @@ export function gitProcess(args: string[], o: GitOptions): Promise<GitRun> {
 /** the command of git's arguments (`-c name=value` and other options come before it) */
 export const verbOf = (args: string[]): string | undefined => args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c');
 
-/** the commands that change the files of a folder from one state to another: broken off, they leave files of both */
+/**
+ * The commands that change the files of a folder from one state to another: broken off, they leave files of both. (Of
+ * the submodules only the update that asks no server: it has an end.)
+ */
 const WHOLE = new Set(['checkout', 'merge', 'switch']);
-export const rewrites = (args: string[]): boolean => WHOLE.has(verbOf(args) ?? '');
+export const rewrites = (args: string[]): boolean => WHOLE.has(verbOf(args) ?? '') || (verbOf(args) === 'submodule' && args.includes('--no-fetch'));
+
+/** there is no such file or folder – not: it cannot be read now (a virus scanner has it, a network drive does not answer) */
+export function absent(path: string): boolean {
+  try {
+    statSync(path);
+    return false;
+  } catch (e) {
+    return /^(ENOENT|ENOTDIR)$/.test((e as NodeJS.ErrnoException).code ?? '');
+  }
+}
+
+/**
+ * The git folder of a repository, a work tree or a submodule (its `.git` is a file that names it then). None: there is
+ * no `.git`, or it names nothing; one that cannot be read is an error.
+ */
+export function gitDirOf(dir: string): string | undefined {
+  const at = join(dir, '.git');
+  if (absent(at)) return undefined;
+  if (statSync(at).isDirectory()) return at;
+  const named = /^gitdir: (.+)$/m.exec(readFileSync(at, 'utf8'))?.[1];
+  return named && resolvePath(dir, named.trim());
+}
 
 /** git that still works in a folder after the work it was for was stopped (see `lasting`), by the folder */
 const still = new Map<string, Promise<void>>();

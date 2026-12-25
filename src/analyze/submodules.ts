@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
+import { join, resolve as resolvePath } from 'node:path';
+import { abortable, abortLater } from '../util/async.js';
+import { absent, gitDirOf, gitStillIn, lasting } from '../util/git-process.js';
 import { endTree } from '../util/process-tree.js';
 
 /**
@@ -61,12 +64,71 @@ export function parseGitmodules(text: string): Submodule[] {
   return out.filter((s) => s.path && !s.path.split('/').includes('..'));
 }
 
-/** Is the code of a submodule folder here? (an empty folder, or one with only its .git, is not) */
+/** Is the code of a submodule folder here? (an empty folder, or one with only its .git, is not – nor one that was checked out in part) */
 function present(dir: string): boolean {
   try {
-    return statSync(dir).isDirectory() && readdirSync(dir).some((n) => n !== '.git');
+    if (!statSync(dir).isDirectory() || !readdirSync(dir).some((n) => n !== '.git')) return false;
   } catch {
     return false;
+  }
+  try {
+    // (git writes the index when every file is there: the computer went down before)
+    const git = gitDirOf(dir);
+    return !git || absent(git) || !absent(join(git, 'index'));
+  } catch {
+    return true;
+  }
+}
+
+/** how long a stop waits for what a broken off checkout of submodules left to be taken away (it goes on after that) */
+const BACK_MS = 5000;
+
+/**
+ * Check out submodules of the repository in `owner` that are not here (`run`: git with these arguments there). A stop
+ * ends it at any time, and nothing half made stays: git takes a submodule for complete when its commit is the wanted
+ * one, also when most of its files were never written – they would look deleted from then on.
+ */
+export async function checkOutMissing<T extends { code: number }>(owner: string, mods: Submodule[], run: (args: string[]) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  const at = Date.now();
+  let git: string | undefined;
+  try {
+    git = gitDirOf(owner);
+  } catch {
+    /* git says so */
+  }
+  const store = (m: Submodule) => git && join(git, 'modules', m.name);
+  // what is there already is not this call's to take away: files (of one the computer's end broke off), git's store of one
+  const files = (dir: string) => existsSync(dir) && readdirSync(dir).some((n) => n !== '.git');
+  const half = mods.filter((m) => files(join(owner, m.path)));
+  const ours = mods.filter((m) => !half.includes(m)).map((m) => ({ ...m, store: store(m), fresh: !!git && !existsSync(store(m)!) }));
+  try {
+    // (over the files of the half one – not over those of a library in it: that one can be whole, with changes of the person's)
+    const made = half.length ? await run(['submodule', 'update', '--init', '--force', '--', ...half.map((m) => m.path)]) : undefined;
+    return made?.code ? made : await run(['submodule', 'update', '--init', '--recursive', '--', ...mods.map((m) => m.path)]);
+  } finally {
+    if (signal?.aborted) await lasting(resolvePath(owner), takeBack(owner, ours, at), abortLater(signal, BACK_MS)).catch(() => undefined);
+  }
+}
+
+/** The submodules that were not checked out to their end since `at` go: their folder is empty again, as it was, and git's store of one is gone when it was new (`fresh`). */
+async function takeBack(owner: string, mods: Array<Submodule & { store?: string; fresh: boolean }>, at: number): Promise<void> {
+  const away = (path: string) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  for (const m of mods) {
+    const dir = join(owner, m.path);
+    try {
+      const git = gitDirOf(dir);
+      const whole = !!git && !absent(join(git, 'index')) && statSync(join(git, 'index')).mtimeMs >= at - 2000 && absent(join(git, 'index.lock'));
+      if (whole) {
+        const file = join(dir, '.gitmodules');
+        if (existsSync(file)) await takeBack(dir, parseGitmodules(readFileSync(file, 'utf8')).map((n) => ({ ...n, store: join(git, 'modules', n.name), fresh: m.fresh })), at);
+        continue;
+      }
+      await away(dir);
+      mkdirSync(dir, { recursive: true });
+      if (m.store) await away(m.fresh ? m.store : join(m.store, 'index.lock'));
+    } catch {
+      /* a program has a file of it open: the next look finds it half made */
+    }
   }
 }
 
@@ -181,16 +243,19 @@ export async function prepareSubmodules(root: string, stateDir: string, opts: { 
   }
   let error = found.missing.length ? opts.error : undefined;
   if (found.missing.length && opts.fetch) {
+    // (git of a work that was stopped still goes on in this folder)
+    await abortable(gitStillIn(resolvePath(root)) ?? Promise.resolve(), opts.signal);
     // only the missing ones, each from the repository that owns it (a nested one from its parent
     // submodule): the submodules that are here keep the commits they are at
-    const byOwner = new Map<string, string[]>();
+    const byOwner = new Map<string, Submodule[]>();
     for (const m of found.missing) {
       const owner = found.all.filter((o) => m.path.startsWith(`${o.path}/`)).sort((x, y) => y.path.length - x.path.length)[0]?.path ?? '';
-      byOwner.set(owner, [...(byOwner.get(owner) ?? []), owner ? m.path.slice(owner.length + 1) : m.path]);
+      byOwner.set(owner, [...(byOwner.get(owner) ?? []), owner ? { ...m, path: m.path.slice(owner.length + 1) } : m]);
     }
     const reasons: string[] = [];
-    for (const [owner, paths] of byOwner) {
-      const r = await runGit(owner ? join(root, owner) : root, ['submodule', 'update', '--init', '--recursive', '--', ...paths], opts);
+    for (const [owner, mods] of byOwner) {
+      const at = owner ? join(root, owner) : root;
+      const r = await checkOutMissing(at, mods, (args) => runGit(at, args, opts), opts.signal);
       opts.signal?.throwIfAborted();
       if (r.code !== 0) reasons.push(gitReason(r.out));
     }

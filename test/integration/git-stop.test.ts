@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { GitRepo } from '../../src/integrations/gitlab.js';
+import { GitRepo, repoSlug } from '../../src/integrations/gitlab.js';
 import { tmpProject } from '../helpers.js';
 import { slowGit } from '../slow-git.js';
 
@@ -159,8 +159,11 @@ describe('git, stopped or cut off', () => {
     git(mate, 'push', '-q');
     forget();
     git(repo.dir, 'commit', '-qm', 'three', '--allow-empty');
-    await assert.rejects(repo.push('work'), /stale info/);
-    assert.equal(git(bare, 'log', '-1', '--format=%s', 'work'), 'theirs');
+    // (nor the next time, nor when what the server has was fetched into the same name before)
+    for (let i = 0; i < 3; i++) {
+      await assert.rejects(repo.push('work'), /stale info/);
+      assert.equal(git(bare, 'log', '-1', '--format=%s', 'work'), 'theirs');
+    }
   });
 
   it('a checkout is never broken off: who stopped goes on after a while, git comes to its end, and the next command there waits for it', { skip: !posix, timeout: 60_000 }, async () => {
@@ -200,10 +203,10 @@ describe('git, stopped or cut off', () => {
     git(mine, 'commit', '-qm', 'init');
     const slow = slowGit();
     try {
-      const stop = async (dir: string) => {
+      const stop = async (dir: string, cfg = {}) => {
         slow.hold('commit');
         const ctl = new AbortController();
-        const run = new GitRepo(dir, {}, ctl.signal).git(['commit', '--allow-empty', '-m', 'x']);
+        const run = new GitRepo(dir, cfg, ctl.signal).git(['commit', '--allow-empty', '-m', 'x']);
         await until(() => slow.waits(), 'git');
         writeFileSync(join(dir, '.git', 'index.lock'), '');
         ctl.abort(new Error('stopped by you'));
@@ -211,10 +214,116 @@ describe('git, stopped or cut off', () => {
         slow.free();
         return existsSync(join(dir, '.git', 'index.lock'));
       };
-      assert.deepEqual(await Promise.all([stop(repo.dir)]), [false]);
+      assert.equal(await stop(repo.dir), false);
       assert.equal(await stop(mine), true);
+      // (also when it is in the Clone folder of the settings, next to Kurultay's own)
+      const work = tmpProject({}, { prefix: 'k-git-stop-work-' });
+      const cfg = { workDir: work };
+      git(work, 'clone', '-q', bare, 'app');
+      assert.equal(await stop(join(work, 'app'), cfg), true);
+      const own = new GitRepo(join(work, repoSlug(bare)), cfg);
+      await own.sync(bare);
+      assert.equal(await stop(own.dir, cfg), false);
     } finally {
       slow.close();
     }
+  });
+
+  it('what a fetch, or a commit in a work tree, left of its locks goes too; a lock of another command stays', { skip: !posix, timeout: 60_000 }, async () => {
+    const repo = await cloned('ref-locks');
+    const mine = tmpProject({}, { prefix: 'k-git-stop-mine-' });
+    git(mine, 'clone', '-q', bare, '.');
+    const [tree, mineTree] = [join(home, 'trees', 'ref-locks'), join(home, 'trees', 'ref-locks-mine')];
+    await repo.addTree(tree, ['-B', 'f/work', tree, 'origin/main']);
+    await new GitRepo(mine).addTree(mineTree, ['-B', 'f/work', mineTree, 'origin/main']);
+    const slow = slowGit();
+    try {
+      const stop = async (dir: string, args: string[], locks: string[], during?: () => void) => {
+        slow.hold(args[0]!);
+        const ctl = new AbortController();
+        const run = new GitRepo(dir, {}, ctl.signal).git(args);
+        await until(() => slow.waits(), 'git');
+        for (const f of locks) { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, ''); }
+        during?.();
+        ctl.abort(new Error('stopped by you'));
+        await assert.rejects(run, /stopped by you/);
+        slow.free();
+        const left = locks.filter((f) => existsSync(f));
+        left.forEach((f) => rmSync(f));
+        return left.length;
+      };
+      const at = (dir: string) => ['refs/remotes/origin/f/x.lock', 'packed-refs.lock', 'modules/lib/index.lock'].map((f) => join(dir, '.git', f));
+      assert.equal(await stop(repo.dir, ['fetch', '--quiet', 'origin'], at(repo.dir)), 0);
+      assert.equal(await stop(mine, ['fetch', '--quiet', 'origin'], at(mine)), 3);
+      const commit = ['commit', '--allow-empty', '-m', 'x'];
+      assert.equal(await stop(tree, commit, [join(repo.dir, '.git/refs/heads/f/work.lock'), join(repo.dir, '.git/worktrees/ref-locks/index.lock')]), 0);
+      // the work tree is Kurultay's, the repository it is of is the person's
+      assert.equal(await stop(mineTree, commit, [join(mine, '.git/refs/heads/f/work.lock')]), 1);
+      // one from before, and one another command takes in this moment
+      const [old, other] = [join(repo.dir, '.git', 'config.lock'), join(repo.dir, '.git', 'refs', 'heads', 'other.lock')];
+      let n = 0;
+      let busy: NodeJS.Timeout | undefined;
+      try {
+        assert.equal(await stop(repo.dir, ['fetch', '--quiet', 'origin'], [old, other], () => {
+          utimesSync(old, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+          busy = setInterval(() => utimesSync(other, new Date(), new Date(Date.now() + ++n)), 50);
+        }), 2);
+      } finally {
+        clearInterval(busy);
+      }
+    } finally {
+      slow.close();
+    }
+  });
+
+  it('git hangs over the work trees: a stop waits a moment for the clean-up, not for git', { skip: !posix, timeout: 60_000 }, async () => {
+    const repo = await cloned('hangs');
+    const slow = slowGit();
+    try {
+      for (const word of ['prune', 'add', '--git-common-dir']) {
+        slow.hold(word);
+        const ctl = new AbortController();
+        const dir = join(home, 'trees', `hangs${word}`);
+        const run = new GitRepo(repo.dir, {}, ctl.signal).addTree(dir, ['-B', `w${word}`, dir, 'origin/main']);
+        await until(() => slow.waits(), `git ${word}`);
+        const t0 = Date.now();
+        ctl.abort(new Error('stopped by you'));
+        await assert.rejects(run, /stopped by you/, word);
+        assert.ok(Date.now() - t0 < 10_000, `${word}: ${Date.now() - t0} ms`);
+        slow.free();
+        await repo.addTree(dir, ['-B', `w${word}`, dir, 'origin/main']);
+        assert.equal(git(dir, 'status', '--porcelain'), '', word);
+      }
+    } finally {
+      slow.close();
+    }
+  });
+
+  it('a work tree or a clone whose .git cannot be read in this moment stays, with everything in it', { skip: !posix }, async () => {
+    const repo = await cloned('unreadable');
+    const dir = join(home, 'trees', 'unreadable');
+    await repo.addTree(dir, ['-B', 'unreadable', dir, 'origin/main']);
+    writeFileSync(join(dir, 'mine.txt'), 'x');
+    const at = join(dir, '.git');
+    const was = readFileSync(at, 'utf8');
+    // (what a virus scanner or a network drive does; a link that leads in a circle is read by nobody, root included)
+    unlinkSync(at);
+    symlinkSync('.git', at);
+    assert.deepEqual([await repo.hasTree(dir), existsSync(join(dir, 'mine.txt'))], [true, true]);
+    unlinkSync(at);
+    writeFileSync(at, '');
+    assert.deepEqual([await repo.hasTree(dir), existsSync(join(dir, 'mine.txt'))], [true, true]);
+    writeFileSync(at, was);
+    assert.equal(git(dir, 'status', '--porcelain'), '?? mine.txt');
+    // the clone: git says why, and not that it is half
+    const clone = await cloned('unreadable-clone');
+    writeFileSync(join(clone.dir, 'mine.txt'), 'x');
+    const config = readFileSync(join(clone.dir, '.git', 'config'), 'utf8');
+    writeFileSync(join(clone.dir, '.git', 'config'), '[remote "origin\n');
+    await assert.rejects(clone.sync(bare));
+    assert.ok(existsSync(join(clone.dir, 'mine.txt')));
+    writeFileSync(join(clone.dir, '.git', 'config'), config);
+    await clone.sync(bare);
+    assert.ok(existsSync(join(clone.dir, 'mine.txt')));
   });
 });
