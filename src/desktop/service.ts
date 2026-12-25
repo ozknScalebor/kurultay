@@ -3519,7 +3519,7 @@ export class DesktopService extends EventEmitter {
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
-        log.step('info', `${COMPARING} – it is shown here when it is known`, [], { stage: 'apply' });
+        log.step('info', 'what it changed in this folder is compared after the stop – shown below when it is known', [], { stage: 'apply' });
         t.result.comparing = true;
         this.folderBusy.set(key, COMPARING);
         void late.then((files) => {

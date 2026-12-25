@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
@@ -69,7 +69,7 @@ describe('The comments of a review are sent, and stopped', () => {
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-publish');
     host = await fakeHost('gitlab', { files: { 'src/math.js': MATH, 'README.md': '# app\n' } });
-    for (const n of [1, 2, 3, 4, 5]) {
+    for (const n of [1, 2, 3, 4, 5, 6]) {
       host.commit(`feat/twice-${n}`, { 'src/math.js': CHANGED }, 'Add twice');
       host.open({ iid: n, title: `Add twice ${n}`, description: 'Doubles a number.', author: 'ali', branch: `feat/twice-${n}` });
     }
@@ -153,7 +153,7 @@ describe('The comments of a review are sent, and stopped', () => {
     await svc.dispose();
     held = undefined;
     svc = service();
-    await svc.call('reviews.list', { refresh: true });
+    svc.resumeWatch();
     const q = await queue();
     assert.deepEqual([q.paused, q.items, q.history[0]?.status], [false, [], 'reviewed – not all comments sent']);
     await new Promise((r) => setTimeout(r, 500));
@@ -162,6 +162,28 @@ describe('The comments of a review are sent, and stopped', () => {
     assert.match(d.review!.error ?? '', /^Kurultay was closed – 1 of 2 comments sent/);
     assert.equal(((await svc.call('reviews.publish', { id: id(4) })) as ReviewState).status, 'published');
     assert.deepEqual(count(4), [1, 1]);
+  });
+
+  it('Kurultay ends without a word while a review of the queue is sent (a crash): opened again, it is not reviewed anew, and Publish sends the rest', { timeout: 60_000 }, async () => {
+    const asked = await draft(6);
+    const h = hold(nth(2), true);
+    await svc.call('reviews.queue', { id: id(6), label: 'team/app!6', title: 'Add twice 6' });
+    await until(() => h.seen > 0, 30_000, 'the second comment');
+    const before = asked();
+    // what a crash leaves on disk: the files as they are now
+    const files = [join(kit.home, 'jira-queue.json'), join(kit.home, 'reviews', 'state', `${id(6).replace(/[^A-Za-z0-9._-]/g, '_')}.json`)];
+    const left = files.map((f) => readFileSync(f, 'utf8'));
+    await svc.dispose();
+    held = undefined;
+    files.forEach((f, i) => writeFileSync(f, left[i]!));
+    svc = service();
+    svc.resumeWatch();
+    const q = await until(async () => { const x = await queue(); return x.items.length ? undefined : x; }, 10_000, 'the queue');
+    assert.deepEqual([q.paused, q.history[0]?.status], [false, 'reviewed – not all comments sent']);
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(asked(), before, 'the models are not asked again');
+    assert.equal(((await svc.call('reviews.publish', { id: id(6) })) as ReviewState).status, 'published');
+    assert.deepEqual(count(6), [1, 1]);
   });
 
   it('the git server does not answer any more while a review runs, and while Fix with AI begins: what is known is shown at once, with the Stop', { timeout: 60_000 }, async () => {

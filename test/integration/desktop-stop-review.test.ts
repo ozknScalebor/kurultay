@@ -198,7 +198,27 @@ describe('Stop outside a session', () => {
     const r = (await svc.call('reviews.fix', { id: id(3) })) as { session: string; comments: number };
     assert.equal(r.comments, 1);
     await kit.ended(svc, r.session);
-    assert.ok(existsSync(join((await kit.session(svc, r.session)).project, 'src', 'math.js')));
+    const tree = (await kit.session(svc, r.session)).project;
+    assert.ok(existsSync(join(tree, 'src', 'math.js')));
+
+    // the branch went on and the work is there already: brought up to it, git does not come back
+    host.commit('feat/twice-3', { 'src/other.js': 'export const other = 1;\n' }, 'Another file');
+    host.say(3, 'ayse', 'why other?', { path: 'src/other.js', line: 1 });
+    slow!.hold('merge');
+    const again = svc.call('reviews.fix', { id: id(3) }) as Promise<{ stopped?: true; session?: string }>;
+    await until(() => slow!.waits(), 20_000, 'git');
+    const t1 = Date.now();
+    assert.deepEqual(await svc.call('reviews.fixCancel', { id: id(3) }), { ok: true });
+    assert.deepEqual(await again, { stopped: true });
+    // (git that writes in the folder has five seconds to come to its end by itself)
+    assert.ok(Date.now() - t1 < 8000, `${Date.now() - t1} ms`);
+    assert.equal((await get(3)).fix!.work?.session, r.session, 'the work stays');
+    assert.equal(existsSync(join(tree, 'src', 'other.js')), false);
+    const third = svc.call('reviews.fix', { id: id(3) }) as Promise<{ session: string }>;
+    setTimeout(() => slow!.free(), 500);
+    assert.equal((await third).session, r.session);
+    await kit.ended(svc, r.session);
+    assert.ok(existsSync(join(tree, 'src', 'other.js')), 'the tree is whole, and up to date');
   });
 
   it('Ask: Stop ends the answer – what had come stays, and the next question is answered; before its first word nothing is left but "stopped by you"', { timeout: 60_000 }, async () => {

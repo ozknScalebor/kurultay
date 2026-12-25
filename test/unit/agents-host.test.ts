@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -102,6 +103,24 @@ describe('agent host', () => {
     // stopped already: nothing is started
     await assert.rejects(run('other', { signal: AbortSignal.abort(new Error('Stop')) }), /^Error: Stop$/);
     assert.equal(host.launches.length, 2);
+  });
+
+  it('the end of a scope waits for its process that was stopped in its start: when it is over, nothing of it is alive', { timeout: 30_000 }, async () => {
+    // (it hears neither the end of its input nor the request to end)
+    const deaf = "require('node:fs').writeFileSync(process.argv[1], String(process.pid)); process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)";
+    const { host, root, run } = await setup();
+    const file = join(root, 'pid');
+    host.over = { prepare: () => ({ command: process.execPath, args: ['-e', deaf, file], env: {} }) };
+    const stop = new AbortController();
+    const first = run('s', { signal: stop.signal }).catch((e: Error) => e);
+    while (!existsSync(file) || !readFileSync(file, 'utf8')) await new Promise((r) => setTimeout(r, 20));
+    const pid = Number(readFileSync(file, 'utf8'));
+    const lives = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    stop.abort(new Error('Stop'));
+    await first;
+    assert.equal(lives(), true, 'Stop does not wait for it');
+    await host.end('opencode', 's');
+    assert.equal(lives(), false);
   });
 
   it('the app closes while an agent hangs in its start: not waited for until its start gives up', { timeout: 30_000 }, async () => {

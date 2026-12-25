@@ -57,6 +57,8 @@ let reviewHeld;
 let localHeld = Promise.resolve();
 /** the GitLab of the test refuses its lists while this is set */
 let gitlabDown = false;
+/** the server of the test answers a request (its method and address) after this – one that hangs */
+let serverHeld;
 /** set by remote(): open a merge request of a new branch, and put a commit on one that is open */
 let openMr;
 let moveMr;
@@ -204,6 +206,7 @@ async function fakeServers() {
     let raw = '';
     for await (const c of req) raw += c;
     const url = req.url ?? '';
+    await serverHeld?.(req.method, url);
     const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
     if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
     if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
@@ -5593,5 +5596,143 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
   } finally {
     await second.close().catch(() => undefined);
     await server.close();
+  }
+});
+
+test('Stop while something does not come back: the comments of a review on their way to the server, a git server that is silent, a stopped turn whose folder is still compared (nothing to discard until it is)', async () => {
+  const posix = process.platform !== 'win32';
+  const slow = posix ? (await import(pathToFileURL(join(repo, 'dist', 'test', 'slow-git.js')).href)).slowGit() : undefined;
+  const own = tmp('k-ui-held-home-');
+  const root = write(tmp('k-ui-held-'), { 'a.txt': 'a\n', 'b.txt': 'b\n', 'logo.bin': Buffer.from([1, 0, 2, 0]) });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  openMr(31, 'feat/two', { 'src/mathutil.js': DONE_CLAMP.replace('Math.min(Math.max', 'Math.max(Math.min') }, 'Clamp, two findings');
+  const gate = () => { let free; const p = new Promise((r) => (free = r)); return { p, free }; };
+  let closing = Promise.resolve();
+  let findings = [[2, 'The name is short.'], [3, 'The limits are swapped.']];
+  const turn = gate();
+  const find = (line, comment) => ({ content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line, severity: 'minor', comment } } });
+  const does = (r) => {
+    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+    const at = r.messages.map((m) => m.role).lastIndexOf('user');
+    const user = String(r.messages[at].content);
+    const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+    if (/You review a merge request/.test(user)) return asAgent([...findings.map((f) => find(...f)), { content: '', toolCall: { name: 'finish', args: { summary: 'Two things.' } }, after: closing }][step]);
+    if (/change b$/.test(user)) return [{ content: '', toolCall: { name: 'write_file', args: { path: 'b.txt', content: 'two\n' } } }][step] ?? { content: 'Done.', after: turn.p };
+    if (/change a$/.test(user)) return [{ content: '', toolCall: { name: 'write_file', args: { path: 'a.txt', content: 'one\n' } } }][step] ?? { content: 'Done.' };
+    return { content: 'ok' };
+  };
+  const server = await startMockServer([{ id: 'one', quality: 'good', tools: true, ctx: 65_536, handler: does }]);
+  write(own, {
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one'] }], gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
+    'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  const hung = gate();
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 860 });
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+    const core = async (method, params) => {
+      const r = await w.evaluate(([m, p]) => window.kurultay.call(m, p), [method, params]);
+      assert.ok(r.ok, `${method}: ${r.error}`);
+      return r.value;
+    };
+    const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+    const until = async (is, what) => { for (let i = 0; i < 600; i++) { if (await is()) return; await w.waitForTimeout(50); } throw new Error(what); };
+    await until(async () => { const st = await core('status.get'); return !st.testing && st.models.length === 1 && st.models[0].ok; }, 'the model');
+
+    // the comments of a review are sent, and the server does not answer the second one
+    const id = '7!31';
+    const here = `#/review/${encodeURIComponent(id)}`;
+    await core('reviews.start', { id });
+    await until(async () => { const d = await core('reviews.get', { id }); return !d.running && d.review?.status === 'draft'; }, 'the draft');
+    await go(here);
+    const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
+    let asked = 0;
+    const first = gate();
+    serverHeld = (m, u) => (m === 'POST' && /\/31\/(discussions|notes)$/.test(u) && ++asked === 2 ? first.p : undefined);
+    const before = mrPosts.length;
+    await draft.getByRole('button', { name: 'Publish 2 comments' }).click();
+    const run = w.getByRole('status', { name: 'Review progress' });
+    await run.locator('.rvphase', { hasText: /Sending the comments · 1 of 2/ }).waitFor({ timeout: 10_000 });
+    await w.locator('.issuehead .pill', { hasText: 'Publishing' }).waitFor();
+    await draft.getByRole('heading', { name: 'Being published' }).waitFor();
+    assert.equal(await draft.getByRole('button', { name: /^(Publish|Discard|Edit)/ }).count(), 0, 'nothing else to press meanwhile');
+    assert.equal(await w.locator('.issuehead, main').getByRole('button', { name: /^Review/ }).count(), 0);
+    await snap('stop-8-publishing');
+    assert.deepEqual(await run.getByRole('button', { name: 'Stop' }).evaluate((b) => { b.click(); return [b.textContent, b.disabled]; }), ['Stopping …', true]);
+    await draft.locator('.rverr', { hasText: 'stopped by you – 1 of 2 comments sent, one may have got there; Publish looks first, and sends the rest' }).waitFor({ timeout: 10_000 });
+    assert.equal(await run.count(), 0);
+    await snap('stop-9-publish-stopped');
+    // it had got there: it is not written again
+    first.free();
+    await until(() => mrPosts.length === before + 2, 'the second comment');
+    serverHeld = undefined;
+    await draft.getByRole('button', { name: 'Publish 1 comment' }).click();
+    await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor({ timeout: 10_000 });
+    assert.deepEqual(mrPosts.slice(before).map((p) => p.kind), ['line', 'line', 'note']);
+
+    // a review runs and the server is silent: opened now, the screen has the progress and its Stop at once
+    const last = gate();
+    closing = last.p;
+    findings = [[4, 'A test is missing.']];
+    await core('reviews.start', { id });
+    await until(async () => (await core('reviews.get', { id })).review.findings.length === 1, 'the finding');
+    await go('#/home');
+    serverHeld = (m, u) => (u.startsWith('/api/v4') ? hung.p : undefined);
+    await go(here);
+    const stop = run.getByRole('button', { name: 'Stop' });
+    await stop.waitFor({ timeout: 2500 });
+    await snap('stop-10-silent-server');
+    assert.deepEqual(await stop.evaluate((b) => { b.click(); return [b.textContent, b.disabled]; }), ['Stopping …', true]);
+    await run.waitFor({ state: 'detached', timeout: 10_000 });
+    await draft.locator('.rverr', { hasText: 'stopped' }).waitFor({ timeout: 5000 });
+    serverHeld = undefined;
+    hung.free();
+    last.free();
+
+    if (slow) {
+      // a stopped turn whose folder git still compares
+      const { id: sid } = await core('sessions.start', { project: root, text: 'change a' });
+      await until(async () => { const s = await core('sessions.get', { id: sid }); return !s.running && s.turns[0].result?.files?.length === 1; }, 'the first turn');
+      await go(`#/s/${sid}`);
+      const main = w.locator('main');
+      await main.getByRole('button', { name: 'Discard', exact: true }).first().waitFor({ timeout: 10_000 });
+      await core('sessions.send', { id: sid, text: 'change b' });
+      await until(() => readFileSync(join(root, 'b.txt'), 'utf8') === 'two\n', 'the file');
+      writeFileSync(join(root, 'logo.bin'), Buffer.from([1, 0, 3, 0]));
+      slow.hold('write-tree');
+      await w.getByRole('status', { name: 'What the agent does now' }).getByRole('button', { name: 'Stop' }).click();
+      const bar = main.locator('.result[data-comparing]', { hasText: 'is still being compared, and is shown here when it is known.' });
+      await bar.waitFor({ timeout: 15_000 });
+      await main.locator('aside [data-comparing]', { hasText: 'what the stopped turn changed is still being compared …' }).waitFor();
+      await main.locator('[data-earlier]', { hasText: 'Still in your folder from an earlier turn: 1 file' }).waitFor();
+      assert.equal(await main.getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'nothing is discarded meanwhile');
+      await snap('stop-11-comparing');
+      slow.free();
+      await main.locator('[data-unkept]', { hasText: 'Discard cannot put 1 file back (binary, or too large to keep): logo.bin' }).waitFor({ timeout: 20_000 });
+      assert.equal(await main.locator('[data-comparing]').count(), 0);
+      await snap('stop-12-compared');
+      await main.getByRole('button', { name: 'Discard', exact: true }).first().click();
+      const dialog = w.getByRole('alertdialog');
+      await dialog.getByText('1 file is put back as it was before the task; files the task made are removed. 1 file cannot be put back: what was in it is not kept (binary, or too large).').waitFor();
+      await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+      await w.locator('.toast', { hasText: 'Discarded: 1 file put back; 1 file could not be put back (binary, or too large).' }).waitFor({ timeout: 10_000 });
+      assert.deepEqual([readFileSync(join(root, 'a.txt'), 'utf8'), readFileSync(join(root, 'b.txt'), 'utf8'), readFileSync(join(root, 'logo.bin'))[2]], ['one\n', 'b\n', 3]);
+      await main.locator('.result', { hasText: /^Discarded – 1 file put back as it was before this task; 1 file could not be put back/ }).waitFor();
+    }
+    assert.deepEqual(wrong, []);
+  } finally {
+    serverHeld = undefined;
+    hung.free();
+    turn.free();
+    slow?.close();
+    await second.close().catch(() => undefined);
+    await server.close();
+    delete MRS[31];
   }
 });

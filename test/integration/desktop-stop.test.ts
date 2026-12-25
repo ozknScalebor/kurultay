@@ -184,7 +184,7 @@ describe('Stop in a session', () => {
     await until(async () => lines(await view(id)).includes('comparing the folder with how it was before this turn'), 30_000, 'the line');
     const s = await stopped(id, STOP_MS + 2000);
     assert.deepEqual([s.status, s.turns[0]!.result?.files, s.turns[0]!.result?.comparing], ['stopped', [], true]);
-    assert.ok(lines(s).includes('what the stopped turn changed in this folder is still being compared – it is shown here when it is known'));
+    assert.ok(lines(s).includes('what it changed in this folder is compared after the stop – shown below when it is known'));
     await svc.call('sessions.send', { id, text: 'second' });
     await until(async () => lines(await view(id)).some((l) => /still being compared – this turn starts when that is done/.test(l)), 30_000, 'the next turn waiting');
     slow!.free();

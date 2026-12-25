@@ -211,7 +211,7 @@ describe('folder snapshot', () => {
     const before = await snap.take();
     for (const f of ['a.txt', 'b.txt', 'c.txt']) rmSync(join(root, f));
     const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' }, 1000);
-    assert.equal(d.files.length, 3);
+    assert.deepEqual(d.files.map((f) => [f.path, f.unkept]), [['a.txt', undefined], ['b.txt', undefined], ['c.txt', true]]);
     assert.deepEqual(Object.keys(readCheckpoint(join(store, 'cp.json'))!.files), ['a.txt', 'b.txt']);
   });
 
@@ -349,7 +349,7 @@ describe('folder snapshot', () => {
     writeFileSync(join(root, 'img.bin'), Buffer.from([0, 1, 2, 0, 255]));
     mkdirSync(join(store, 'w'), { recursive: true });
     const d = await snap.since(t, { checkpoint: join(store, 'w', 'cp.json'), diff: join(store, 'w', 'd.diff'), label: 'x' });
-    assert.deepEqual(d.files, [{ path: 'img.bin', status: 'added' }]);
+    assert.deepEqual(d.files, [{ path: 'img.bin', status: 'added', unkept: true }]);
     assert.deepEqual(Object.keys(readCheckpoint(join(store, 'w', 'cp.json'))!.files), []);
   });
 });
