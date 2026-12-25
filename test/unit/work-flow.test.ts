@@ -31,6 +31,7 @@ describe('work flow: what the buttons do', () => {
     ['its merge request is open, all sent', { branch: 'f', pushed: true, commits: 3, mr }, ['', '', '(Push)', '(create)', HAS]],
     ['its merge request is open, commits to send', { branch: 'f', pushed: true, commits: 3, unsent: 2, mr }, ['', '', 'Push 2', '(create)', HAS]],
     ['its merge request is open, nothing of its own yet', { branch: 'f', pushed: true, mr }, ['', '', '(Push)', '(create)', HAS]],
+    ['a merge request is open from the branch it is on, nobody was asked yet', { pushed: true, commits: 3, unsent: 1, mr }, ['asks', '', 'Push 1', '(create)', HAS]],
     ['stays on dev, nothing committed', { stay: 'dev' }, ['', 'change', '(Push)', '(create)', STAYS]],
     ['stays on dev, commits to send', { stay: 'dev', commits: 1, unsent: 1 }, ['', 'change', 'Push 1', '(create)', STAYS]],
     ['stays on dev, all sent', { stay: 'dev', commits: 1 }, ['', 'change', '(Push)', '(create)', STAYS]],
@@ -57,6 +58,17 @@ describe('work flow: what the buttons do', () => {
     ['only reasons: nothing to commit', { review: review(2) }, ['', '', 'Answer (2)', '', '']],
   ];
   for (const [what, facts, want] of fixes) it(`Fix with AI: ${what}`, () => assert.deepEqual(seen(of({ ...fix, ...facts })), want));
+
+  it('Push says where it goes: to the branch, straight to the shared one, to the merge request – or that it asks first', () => {
+    const says = (f: Partial<WorkFacts>) => of({ commits: 2, unsent: 2, ...f }).push.title;
+    assert.deepEqual([says({}), says({ mr }), says({ at: 'f' })], Array(3).fill('Push 2 commits – you are asked on which branch'));
+    assert.deepEqual([says({ branch: 'f' }), says({ stay: 'dev' }), says({ branch: 'f', mr })], ['Push 2 commits to f', 'Push 2 commits straight to dev', 'Push 2 commits to f: !42 is updated']);
+  });
+
+  it('a work tree that let go of its branch before anybody was asked: asked, and the branch is still said', () => {
+    const f = of({ at: 'f', commits: 1, unsent: 1 });
+    assert.deepEqual([f.at, f.branch, f.asks], ['f', undefined, true]);
+  });
 
   it('Finish is there when the work can be closed – beside every other state – and waits for the merge request being opened', () => {
     for (const [, facts] of table) {

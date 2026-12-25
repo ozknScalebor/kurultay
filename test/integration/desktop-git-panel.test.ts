@@ -451,29 +451,29 @@ describe('Git panel through the service', () => {
     writeFileSync(join(root, 'a.txt'), 'A\n');
     const st = (await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true })) as { ok: boolean; status: GitStatus };
     assert.deepEqual([st.ok, ok(st.status).files[0].staged], [true, true]);
-    // (a repository with no remote: there is nowhere to send it, so no branch is asked for – desktop-flow-*.test.ts)
+    // (the branch is asked – desktop-flow-*.test.ts – and there is no conversation here that keeps the answer)
     const branch = ok(await gitStatus(root)).branch!;
-    const c = (await svc.call('git.commit', { project: root, message: 'fix: upper a' })) as { sha: string; text: string; status: GitStatus };
+    const c = (await svc.call('git.commit', { project: root, message: 'fix: upper a', stay: true })) as { sha: string; text: string; status: GitStatus };
     assert.equal(ok(c.status).commits[0].sha, c.sha);
     assert.equal(c.text, `Committed ${c.sha} on ${branch} – there is no remote to push it to.`);
-    // on a branch of its own: committed at once, and told what pushing it takes
+    // on a branch of its own
     const made = (await svc.call('git.branch', { project: root, name: 'feature/mine' })) as { ok: boolean; branch: string; status: GitStatus };
     assert.deepEqual([made.ok, made.branch, ok(made.status).branch], [true, 'feature/mine', 'feature/mine']);
     await assert.rejects(() => svc.call('git.branch', { project: root, name: 'bad name' }), /cannot be a branch name/);
     writeFileSync(join(root, 'a.txt'), 'B\n');
     await svc.call('git.stage', { project: root, paths: ['a.txt'], on: true });
-    const own = (await svc.call('git.commit', { project: root, message: 'fix: b' })) as { ok: boolean; sha: string };
+    const own = (await svc.call('git.commit', { project: root, message: 'fix: b', stay: true })) as { ok: boolean; sha: string };
     assert.deepEqual([own.ok, typeof own.sha], [true, 'string']);
     await gitCheckout(root, branch);
     await assert.rejects(() => svc.call('git.status', { project: '' }), /which project/);
     await assert.rejects(() => svc.call('git.status', { project: join(root, 'nope') }), /does not exist/);
 
-    // a session works in the folder (it waits for an answer): stage, commit, switch, pull, push wait
+    // a session works in the folder (it waits for an answer): stage, commit, switch, pull, push, Create merge request wait
     kit.script = ({ step }) => (step === 0 ? askUser('Go on?') : say('ok'));
     const { id } = (await svc.call('sessions.start', { project: root, text: 'work' })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
     writeFileSync(join(root, 'a.txt'), 'AA\n');
-    for (const [m, a] of [['git.stage', { paths: ['a.txt'] }], ['git.commit', { message: 'x' }], ['git.branch', { name: 'feature/later' }], ['git.checkout', { branch: 'main' }], ['git.pull', {}], ['git.push', {}]] as const) {
+    for (const [m, a] of [['git.stage', { paths: ['a.txt'] }], ['git.commit', { message: 'x' }], ['git.branch', { name: 'feature/later' }], ['git.checkout', { branch: 'main' }], ['git.pull', {}], ['git.push', {}], ['git.request', {}]] as const) {
       await assert.rejects(() => svc.call(m, { project: root, ...a }), /a session works in this folder now/, m);
     }
     // reading is fine

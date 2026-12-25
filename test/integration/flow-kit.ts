@@ -53,7 +53,7 @@ let base: string | undefined;
 export async function begin(place: Place, ready?: (dir: string, home: string) => void): Promise<Work> {
   const no = n++;
   const key = `ABC-${no}`;
-  // (a project session asks on a branch others share – dev; on a branch of the person's own there is nothing to ask)
+  // (a project session is on a branch others share: dev)
   base ??= tip('dev');
   const home = place === 'project session' ? 'dev' : `dev-${key.slice(4)}`;
   git(bare, 'branch', '-f', home, base);
@@ -87,19 +87,43 @@ export async function begin(place: Place, ready?: (dir: string, home: string) =>
   // (an address of its own: the same change committed in two scenarios within one second would be one commit – with the
   // one of the scenario before it on the server already)
   git(root, 'config', 'user.email', `dev-${no}@example.com`);
-  const jira = place !== 'project session';
-  const who = { project: root, session, ...(jira ? { issue: key } : {}) };
+  return workOf({ place, root, session, home, n: no, ...(place === 'project session' ? {} : { key }) });
+}
+
+/** a work with its panel: the calls the window makes beside its conversation */
+function workOf(at: Pick<Work, 'place' | 'root' | 'session' | 'home' | 'n' | 'key'>): Work {
+  const who = { project: at.root, session: at.session, ...(at.key ? { issue: at.key } : {}) };
   const call = (method: string, p: Record<string, unknown> = {}) => svc.call(method, { ...who, ...p }) as Promise<PanelAnswer>;
   return {
-    place, jira, own: place === 'work tree' || place === 'git clone', root, session, home, n: no, ...(jira ? { key } : {}),
+    ...at, jira: !!at.key, own: at.place === 'work tree' || at.place === 'git clone',
     status: () => svc.call('git.status', who) as Promise<PanelStatus>,
     call,
     commit: async (file, message, pick = {}) => {
-      if (file !== 'src/one.js') writeFileSync(join(root, file), `// ${message}\n`);
+      if (file !== 'src/one.js') writeFileSync(join(at.root, file), `// ${message}\n`);
       await svc.call('git.stage', { ...who, paths: [file] });
       return call('git.commit', { message, ...pick });
     },
   };
+}
+
+/** another session of the same project: a new work, in the same folder */
+export async function another(w: Work): Promise<Work> {
+  const { id } = (await svc.call('sessions.start', { project: w.root, text: 'Write one' })) as { id: string };
+  await turnsDone(id, 1);
+  return workOf({ ...w, session: id });
+}
+
+/** Run again on an issue whose work is over – closed, merged, cleaned – as the window has it: a new work, with the person (Manual) */
+export async function runAgain(w: Work, source?: Record<string, unknown>): Promise<Work> {
+  const at = source ?? (await sourceOf(w));
+  await svc.call('jira.run', { key: w.key, source: at, mode: 'manual' });
+  const session = await until(async () => ((await state(w.key!)) === 'yours' ? (await view(w.key!)).session : undefined), 60_000, `${w.key} run again`).catch(async (e) => {
+    throw new Error(`${(e as Error).message}: ${await state(w.key!)} ${await log(w.key!)}`);
+  });
+  const { project: root } = (await svc.call('sessions.get', { id: session })) as { project: string };
+  git(root, 'config', 'user.name', 'Dev');
+  git(root, 'config', 'user.email', `dev-${w.n}@example.com`);
+  return workOf({ place: w.place, root, session, home: w.home, n: w.n, key: w.key });
 }
 
 export const state = async (key: string) => (await view(key)).row.state;
@@ -146,6 +170,7 @@ export async function toAuto(w: Work, held?: Promise<void>): Promise<() => Promi
 export const onServer = (b: string) => git(bare, 'branch', '--list', b).length > 0;
 export const subjects = (range: string, cwd = bare) => git(cwd, 'log', '--format=%s', range).split('\n').filter(Boolean);
 export const mrOf = (branch: string) => fake.mrs.find((m) => m.source_branch === branch);
+export const iidOf = (branch: string) => fake.mrs.findIndex((m) => m.source_branch === branch) + 1;
 /** the buttons as the panel shows them: on or off, and the reason under them */
 export const buttons = (f: WorkFlow) => ({ push: [f.push.on, f.push.text], create: [f.create?.on, f.create?.text], note: f.note });
 /** the commits' names: a Jira work's get the issue in the text, not in the header */
