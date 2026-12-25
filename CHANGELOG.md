@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.40
 
 - **Pictures and files in every chat and every note.** The **+** of a box opens a menu, *Skills* and *File*; Ctrl+V puts in a copied picture, and files can be dropped on the box: a session, a Jira issue's conversation and its notes, *Fix with AI*, Ask, the notes on a review. Up to 10 files with a message, of up to 50 MB each. Pictures (PNG, JPEG, WebP, AVIF, BMP, GIF, SVG) go to the model as pictures; Word, Excel, PowerPoint, LibreOffice, PDF and text files are read on this computer, and of a long one the agent reads the parts it needs. What cannot be read (.doc and the other old formats, a scanned PDF, a password) says so on the file, before anything is sent.
 - **Which models see pictures is measured**: the models' test shows each one a small picture. *Auto* takes one that sees when there is a picture, a model chosen by name that does not is said before you send, and a server that refuses pictures no longer ends the work. `images` in a model's settings decides it by hand.
