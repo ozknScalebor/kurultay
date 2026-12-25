@@ -11,6 +11,7 @@
 - The line under the message box names the branch a commit has just made. It kept the one before.
 - **Two git commands at once on Windows**: one that starts while another writes the repository's settings cannot read them ("Permission denied"). Kurultay took that for an answer – for a moment the Git tab said that there is no git here, or showed no commits. It asks again now, and no longer writes those settings each time a Jira issue starts.
 - A repository that git refuses to open (another user's folder, say): the Git tab says why, in git's own words. It said "not a git repository".
+- **A lock file git left behind no longer stops a repository's Jira issues.** git that was ended in the middle of its work – with Kurultay, with the computer, or by *Pause* during a push – leaves one, and every later issue of that repository failed ("Unable to create '….lock': File exists") until the file was deleted by hand. It goes by itself now, a minute after git left it, and the work goes on. The same for Kurultay's record of a turn's changes, without which a turn could not be shown or discarded. Only in what Kurultay keeps itself (its clones and work trees): a lock in your own repository is left alone, and git's words are shown as before.
 
 ## v0.5.38
 

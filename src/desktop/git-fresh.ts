@@ -1,7 +1,8 @@
 import { gitAgain } from '../util/git-again.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
+import { anew, pastLocks } from '../util/git-lock.js';
 import { execFile } from 'node:child_process';
-import { longPaths, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { longPaths, ownGitDirs, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
 import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
 
 export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
@@ -30,10 +31,11 @@ export type FetchResult = { ok: true } | { ok: false; error: string; auth?: 'htt
 type Run = { code: number; stdout: string; stderr: string };
 
 export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
-  const r = await gitAgain(() => gitOnce(root, args, env, timeoutMs, signal));
+  const ask = (a: string[]) => pastLocks((again) => gitAgain(() => gitOnce(root, again ? anew(a) : a, env, timeoutMs, signal)), () => ownGitDirs(root), { signal });
+  const r = await ask(args);
   // the server's certificate refused by git's own list: once more with the Windows store (see schannelRetry)
   const again = r.code ? schannelRetry(args, r.stderr) : undefined;
-  return again ? gitOnce(root, again, env, timeoutMs, signal) : r;
+  return again ? ask(again) : r;
 }
 
 function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {

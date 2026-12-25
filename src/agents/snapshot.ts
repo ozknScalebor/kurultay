@@ -14,6 +14,7 @@ import { CheckpointRecorder } from './checkpoint.js';
 import { unifiedDiff } from '../util/diff.js';
 import { keepEncoding } from './encoding-guard.js';
 import { decodeText } from '../util/encoding.js';
+import { LEFT, pastLocks } from '../util/git-lock.js';
 
 const run = promisify(execFile);
 
@@ -39,7 +40,10 @@ export class FolderSnapshot {
   constructor(private readonly root: string, private readonly gitDir: string) {}
 
   private async git(args: string[], opts: { maxBuffer?: number } = {}): Promise<string> {
-    const r = await run('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, ...args], { cwd: this.root, maxBuffer: opts.maxBuffer ?? 256 * 1024 * 1024, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+    const once = () => run('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, ...args], { cwd: this.root, maxBuffer: opts.maxBuffer ?? 256 * 1024 * 1024, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+    // (no commit is made in the store: its index lock is never in use for minutes)
+    const r = await pastLocks(() => once().then((x) => ({ ...x, code: 0, failed: undefined }), (failed: { stderr?: string }) => ({ code: 1, stdout: '', stderr: failed.stderr ?? '', failed })), () => [this.gitDir], { left: LEFT });
+    if (r.failed) throw r.failed;
     return r.stdout;
   }
 

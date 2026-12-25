@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { kurultayHome, type GitLabConfig } from '../config.js';
 import { gitAgain } from '../util/git-again.js';
+import { anew, pastLocks, real } from '../util/git-lock.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
@@ -90,6 +91,25 @@ const setting = async (args: string[], cwd?: string): Promise<string> => {
   return r.code ? '' : r.stdout.trim();
 };
 
+/**
+ * The git folders that are Kurultay's own, of the repository or work tree in `dir`: those of its clones, and what git
+ * keeps for a work tree Kurultay made – also for one of a folder of the person's, whose own git folder is not among them.
+ */
+export function ownGitDirs(dir: string): string[] {
+  const at = join(dir, '.git');
+  const own = statSync(at).isDirectory() ? at : resolve(dir, /^gitdir: (.+)$/m.exec(readFileSync(at, 'utf8'))?.[1]?.trim() ?? '');
+  // (the branches and the settings of a work tree are in the repository it is of)
+  const common = join(own, 'commondir');
+  const shared = existsSync(common) ? resolve(own, readFileSync(common, 'utf8').trim()) : own;
+  const atHome = (d: string) => real(d).startsWith(real(kurultayHome()) + sep);
+  // outside its home – in the Clone folder of the settings, where the person may keep projects of theirs – by the names
+  // Kurultay gives (see issueWorkPaths and localWorkTree)
+  const url = /^\s*url = (.+)$/m.exec(readFileSync(join(shared, 'config'), 'utf8'))?.[1];
+  const clone = atHome(shared) || (!!url && basename(dirname(shared)) === repoSlug(url));
+  const tree = clone || atHome(dir) || (own !== shared && /[\\/]local[\\/][^\\/]+-[0-9a-f]{8}[\\/][^\\/]+$/.test(resolve(dir)));
+  return [...new Set([...(tree ? [own] : []), ...(clone ? [shared] : [])])];
+}
+
 export class GitRepo {
   constructor(
     readonly dir: string,
@@ -117,14 +137,15 @@ export class GitRepo {
     const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
+    const cwd = opts.cwd ?? this.dir;
     const once = (all: string[], runEnv: NodeJS.ProcessEnv) =>
-      gitAgain(() => new Promise<GitResult>((resolve, reject) => {
-        execFile('git', all, { cwd: opts.cwd ?? this.dir, env: runEnv, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
+      pastLocks((again) => gitAgain(() => new Promise<GitResult>((resolve, reject) => {
+        execFile('git', again ? anew(all) : all, { cwd, env: runEnv, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
           if (this.signal?.aborted) return reject(this.signal.reason ?? err);
           const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
           resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), runEnv) });
         });
-      }));
+      })), () => ownGitDirs(cwd), { signal: this.signal });
     const run = async (more: string[] = [], runEnv = env) => {
       const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...pre, ...more, ...args];
       const r = await once(all, runEnv);
