@@ -6,6 +6,7 @@ import { open, readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { decodeText } from '../util/encoding.js';
 import { LIMITS } from './limits.js';
+import { forOlderNode } from './older-node.js';
 import { FileProblem, Parts, docxText, odfText, pptxText, xlsxText, type Extracted } from './office.js';
 
 export { FileProblem } from './office.js';
@@ -125,6 +126,7 @@ interface PdfDocument { numPages: number; getPage(n: number): Promise<PdfPage>; 
 
 async function pdfText(path: string, max: number): Promise<Extracted> {
   // Mozilla's PDF.js (licenses/pdfjs), put next to this file by the build
+  forOlderNode();
   const { getDocument } = (await import(new URL('./pdfjs.mjs', import.meta.url).href)) as { getDocument(o: Record<string, unknown>): { promise: Promise<PdfDocument>; destroy(): Promise<void> } };
   let doc: PdfDocument;
   // Chinese, Japanese and Korean text whose fonts are not in the file is only numbers of letters, and which letter each
