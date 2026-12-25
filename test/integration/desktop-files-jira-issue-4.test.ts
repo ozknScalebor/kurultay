@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 import { attachmentsDir, filesIn, removeAttachment } from '../../src/attachments/store.js';
 import { bytesOf } from '../attachment-files.js';
-import { bare, ctl, fake, git, gitOf, handOn, issue, list, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, useModels, view, type Issue } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, gitOf, handOn, issue, list, localProject, prompts, repoUrl, restartApp, session, settled, svc, until, useJiraKit, useModels, view, type Issue } from '../jira-modes-kit.js';
 import { conversationOf, fromServer, say, turnsDone, write } from '../jira/jira-scenario-kit.js';
 
 /**
@@ -15,7 +15,7 @@ const TXT = { type: 'text/plain' };
 useJiraKit();
 
 const put = (i: Issue): Issue => { fake.issues.push(i); return i; };
-const state = (key: string): { files?: Record<string, string> } => (JSON.parse(readFileSync(join(process.env.KURULTAY_HOME!, 'jira-state.json'), 'utf8')) as { issues: Record<string, { files?: Record<string, string> }> }).issues[key] ?? {};
+const state = (key: string): { files?: Record<string, string>; requests?: string[] } => (JSON.parse(readFileSync(join(process.env.KURULTAY_HOME!, 'jira-state.json'), 'utf8')) as { issues: Record<string, { files?: Record<string, string>; requests?: string[] }> }).issues[key] ?? {};
 const onDisk = (): string[] => (existsSync(attachmentsDir()) ? readdirSync(attachmentsDir()) : []);
 const over = (key: string): Promise<unknown> => until(async () => !(await view(key)).manual, 30_000, 'the end of the work');
 const comment = (i: Issue, id: string, body: string): unknown => i.fields.comment.comments.push({ id, body });
@@ -68,22 +68,52 @@ describe('the work is handed on as something comes to the issue', () => {
     await svc.call('jira.clean', { key: 'ABC-452' });
   });
 
-  it('a comment that came in the second before is not lost: the conversation has it with its next message', async () => {
+  it('the app was opened again, and a file and a comment came meanwhile: the merge request is opened, no agent starts by itself, the next Run has both', async () => {
+    await useModels(['mock-coder-strong'], (cfg) => { (cfg.jira as { pollSeconds: number }).pollSeconds = 30; });
+    const { i, sid } = await ready('ABC-459');
+    await restartApp();
+    fake.files.attach(i, 'sonuc.txt', 'SONUC = 3', TXT);
+    comment(i, '959', '@kurultay başlığı kısalt');
+    const [mrs, from, said] = [fake.mrs.length, prompts.length, fake.comments.length];
+    assert.match(String((await (await gitOf('ABC-459')).request({})).text), /opened/);
+    await over('ABC-459');
+    assert.deepEqual([fake.mrs.length - mrs, prompts.length - from, (await session(sid)).turns.length], [1, 0, 1]);
+    const words = fake.comments.slice(said).map((c) => c.body).join('\n');
+    assert.ok(/opened a merge request/.test(words) && !/kısalt|sonuc/.test(words), `what nobody did is not told as done: ${words}`);
+    // (still there after another start of the app)
+    await restartApp();
+    await svc.call('jira.run', { key: 'ABC-459' });
+    const s = await turnsDone(sid, 2);
+    assert.ok(/başlığı kısalt/.test(s.turns[1].text), s.turns[1].text);
+    assert.deepEqual(filesIn(s.turns[1].text).map((f) => f.name), ['sonuc.txt'], 'told once');
+    // done now, and handed on: it is not said again
+    await (await gitOf('ABC-459')).push();
+    await svc.call('jira.finish', { key: 'ABC-459' });
+    await over('ABC-459');
+    assert.deepEqual(state('ABC-459').requests, []);
+    await svc.call('jira.clean', { key: 'ABC-459' });
+  });
+
+  it('a comment that came in the second before is not lost, and not told as done: the next Run has it', async () => {
     await useModels(['mock-coder-strong'], (cfg) => { (cfg.jira as { pollSeconds: number }).pollSeconds = 0.1; });
     const { i, sid, g } = await ready('ABC-453');
-    await g.push();
     // (the look has it, the conversation takes such words once in a second: the press falls between the two)
-    comment(i, '953', '@kurultay rengi değiştir');
-    await until(() => JSON.stringify(state('ABC-453')).includes('rengi değiştir'), 30_000, 'the comment read');
-    const from = prompts.length;
-    // (it was the agent's already: then it is the agent's turn, and Finish waits for it)
-    await svc.call('jira.finish', { key: 'ABC-453' }).catch(async () => { await turnsDone(sid, 2); await svc.call('jira.finish', { key: 'ABC-453' }); });
+    const run = (svc as unknown as { manualRuns: Map<string, { manual: { finish: (end: unknown) => Promise<void> } }> }).manualRuns.get('ABC-453')!;
+    const finish = run.manual.finish;
+    run.manual.finish = async (end) => {
+      comment(i, '953', '@kurultay rengi değiştir');
+      await until(() => JSON.stringify(state('ABC-453')).includes('rengi değiştir'), 30_000, 'the comment read');
+      return finish(end);
+    };
+    const said = fake.comments.length;
+    assert.match(String((await g.request({})).text), /opened/);
     await over('ABC-453');
-    comment(i, '954', '@kurultay bir de yazıyı');
-    const n = (await session(sid)).turns.length;
+    const words = fake.comments.slice(said).map((c) => c.body).join('\n');
+    assert.ok(/opened a merge request/.test(words) && !words.includes('rengi'), words);
+    assert.equal((await session(sid)).turns.length, 1);
     await svc.call('jira.run', { key: 'ABC-453' });
-    await turnsDone(sid, n + 1);
-    assert.equal(prompts.slice(from).filter((p) => p.includes('rengi değiştir')).length > 0, true, prompts.slice(from).join('\n----\n').slice(-3000));
+    const s = await turnsDone(sid, 2);
+    assert.ok(s.turns[1].text.includes('rengi değiştir'), s.turns[1].text);
     await svc.call('jira.stop', { key: 'ABC-453' });
     await over('ABC-453');
     await svc.call('jira.clean', { key: 'ABC-453' });
@@ -138,6 +168,22 @@ describe('a comment and a file', () => {
     await svc.call('jira.run', { key: 'ABC-455' });
     await settled('ABC-455');
     assert.match(git(bare, 'log', '-1', '--format=%B', fake.mrs.at(-1)!.source_branch), /^Follow-up: .*tek\.txt/m);
+    // asked for in a comment, stopped in the middle, and a file came before it went on: still what was asked
+    comment(i, '956', '@kurultay rengi değiştir');
+    let go = (): void => undefined;
+    const held = new Promise<void>((r) => { go = r; });
+    ctl.script = (user, step) => (/ABC-455/.test(user) ? (step === 0 ? { ...write('d.txt', 'a\n'), after: held } : say('Written.')) : undefined);
+    const at = prompts.length;
+    await svc.call('jira.run', { key: 'ABC-455' });
+    await until(() => prompts.slice(at).some((p) => /rengi değiştir/.test(p)), 30_000, 'the agent at work');
+    await svc.call('jira.stop', { key: 'ABC-455' });
+    go();
+    await settled('ABC-455');
+    fake.files.attach(i, 'son.txt', 'SON', TXT);
+    ctl.script = (user, step) => (/ABC-455/.test(user) ? (step === 0 ? write('e.txt', 'a\n') : say('Written.')) : undefined);
+    await svc.call('jira.run', { key: 'ABC-455' });
+    await settled('ABC-455');
+    assert.match(git(bare, 'log', '-1', '--format=%B', fake.mrs.at(-1)!.source_branch), /^Follow-up: .*rengi değiştir$/m);
     await svc.call('jira.clean', { key: 'ABC-455' });
   });
 });

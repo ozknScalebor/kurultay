@@ -226,6 +226,11 @@ describe('.doc: what only Word writes', () => {
     const level = [numbered(1, { after: '.' }), numbered(2, { after: '.', prev: true }), numbered(3, { format: 4, before: '(', after: ')', prev: true })];
     const all: Array<[string, number]> = [['Kapsam', 0], ['Terim', 1], ['Kural', 1], ['Ek', 2], ['Borç', 0], ['Ödeme', 1], ['Geç', 2]];
     assert.equal(await word({ version: 6, runs: all.map(([t]) => [`${t.replace('ş', '\xfe')}\r`]), paras: Object.fromEntries(all.map(([, l], i) => [i, [0, level[l]]])) }), '1. Kapsam\n  1.1. Terim\n  1.2. Kural\n    1.2.(a) Ek\n2. Borç\n  2.1. Ödeme\n    2.1.(a) Geç');
+    // a list with its own look between chapters: the chapters after it are written as the section says again
+    const list = numbered(1, { after: ')' });
+    const mixed: Array<[string, Buffer]> = [['Kapsam', numbered(1)], ['a', list], ['b', list], ['Borç', numbered(1)], ['Ödeme', numbered(2)]];
+    const s = oldDoc({ version: 6, runs: mixed.map(([t]) => [`${t}\r`]), paras: Object.fromEntries(mixed.map(([, x], i) => [i, [0, x]])) });
+    assert.equal(await read_(withChapters(s, [{ after: '.' }, { after: '.', prev: true }])), '1. Kapsam\n2) a\n3) b\n4. Borç\n  4.1. Ödeme');
   });
 
   it('Word 6 and 95: the words of a numbering are in the letters of its font, or else of the document\'s language', async () => {
@@ -250,8 +255,8 @@ describe('.doc: what only Word writes', () => {
     const font = (n: number): Buffer => change(0x4a4f, u16(n));
     const style = (n: number): Buffer => change(0x4a30, u16(n));
     const styles: Parameters<typeof withStyles>[1] = [[1, u8()], [1, font(1)], [2, font(1)], [2, font(2)]];
-    const s = oldDoc({ fonts, runs: [['\uf06f\uf0d8\r'], ['kutu '], ['\uf06f', style(2)], [' ok '], ['\uf0fc', style(2)], [' açı '], ['\uf061', style(3)], [' ve '], ['\uf061', Buffer.concat([style(2), font(2)])], [' bilinmeyen '], ['\uf061'], ['\r']], paras: { 0: [1] } });
-    assert.equal(await read_(withStyles(s, styles)), '☐➢\n\nkutu ☐ ok ✓ açı α ve α bilinmeyen [sign]');
+    const s = oldDoc({ fonts, runs: [['\uf06f\uf0d8\r'], ['kutu '], ['\uf06f', style(2)], [' ok '], ['\uf0fc', style(2)], [' açı '], ['\uf061', style(3)], [' ve '], ['\uf061', Buffer.concat([style(2), font(2)])], [' bilinmeyen '], ['\uf061'], [' '], ['\uf0b7'], ['\uf0b7', style(2)], ['\r']], paras: { 0: [1] } });
+    assert.equal(await read_(withStyles(s, styles)), '☐➢\n\nkutu ☐ ok ✓ açı α ve α bilinmeyen [sign] •[sign]');
     const hi = Buffer.from('cff0e8e2e5f2', 'hex');
     const six = oldDoc({ version: 6, fonts, runs: [[hi, u8(80, 1, 0)], [' ve '], ['o', u8(80, 2, 0)], ['\r'], [hi], ['\r'], [hi], ['\r']], paras: { 1: [3], 2: [4] } });
     assert.equal(await read_(withStyles(six, [[1, u8()], [2, u8(93, 3, 0)], [2, u8(93, 1, 0)], [1, u8(93, 3, 0), numbered(10, { before: '\xb9', after: ')' })], [1, u8(93, 3, 0), numbered(10).subarray(0, 1)]], true)), 'Привет ve ☐\n\n№1) Привет\n\nПривет');

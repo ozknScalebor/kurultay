@@ -63,10 +63,10 @@ async function drawn(bytes) {
   } finally {
     globalThis.clearTimeout(timer);
     // (`view`, not only its page: with nothing holding it, it goes in the middle of the work)
-    if (!view.webContents?.isDestroyed()) view.webContents.close();
+    if (view.webContents && !view.webContents.isDestroyed()) view.webContents.close();
   }
 }
 
 let before = Promise.resolve();
 /** { png, width, height } – the size it says it has; undefined: it is none, or too much to draw. One after another. */
-export const drawSvg = (bytes) => (before = before.then(() => drawn(bytes)));
+export const drawSvg = (bytes) => (before = before.then(() => drawn(bytes)).catch(() => undefined));

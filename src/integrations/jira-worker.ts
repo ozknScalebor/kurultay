@@ -54,6 +54,8 @@ export interface IssueRunContext {
   signal: AbortSignal;
   /** changes of the issue while the run is going */
   inbox: Inbox;
+  /** what is asked for beside the issue itself: what it said since the work last ended, and says while it goes on */
+  asked: () => string[];
   /** progress after every agent step */
   onCheckpoint: (s: WorkSnapshot) => void;
   /** the run tells how to find out since when no model has answered */
@@ -80,6 +82,8 @@ export interface IssueRunReport {
   noChange?: string;
   /** why the work did not end (an agent that stopped before it was done) */
   error?: string;
+  /** Manual, handed on: what was asked for and the conversation never had – nobody did it; the next Run has it */
+  left?: string[];
   /**
    * Manual, Create merge request: the commits of the work, made by the person, are on this branch (`pushed`: on the
    * server too) – its merge request is opened and written on the issue. `from`: the commit they come after. What is
@@ -412,6 +416,8 @@ const FILE_TRIES = 3;
 const saidIn = (issue: JiraIssue): string => [issue.description, ...(issue.comments ?? []).map((c) => c.body)].join('\n');
 
 /** what stands before the files that came while the agent works, or that its conversation does not have */
+/** the same, in the task of a later run */
+const FILES_SINCE = 'Files of the issue that the work so far did not have:';
 export const NEW_FILES = 'Files attached to the issue in Jira that you do not have yet:';
 
 /** No model answered for jira.maxWaitMinutes. */
@@ -710,7 +716,7 @@ ${mine[0].excerpt.slice(-1500)}
     }
     // a fix round on the same branch: the run goes on with the failure as its request
     const issue = await this.client.issue(key);
-    this.save(key, { ...st, status: 'working', ci: undefined, ciFixRound: ci.round + 1, requests: [ciFixRequest(p, mine)] });
+    this.save(key, { ...st, status: 'working', ci: undefined, ciFixRound: ci.round + 1, requests: [...(st.requests ?? []), ciFixRequest(p, mine)] });
     this.log(`pipeline\tthe failure is the change's – fix round ${ci.round + 1} of ${rounds}`, 'warn');
     return this.doIssue(issue);
   }
@@ -782,7 +788,8 @@ ${mine[0].excerpt.slice(-1500)}
       description: issue.description,
       summary: issue.summary,
       own: prev?.own ?? [],
-      requests: resuming ? [...(prev.requests ?? [])] : [],
+      // (what the work was handed on without, too: `left`)
+      requests: resuming || prev?.status === 'merge-request' || prev?.status === 'no-change' ? [...(prev.requests ?? [])] : [],
       // worked on again after its merge request was merged: a new piece of work
       merged: undefined,
     };
@@ -791,13 +798,14 @@ ${mine[0].excerpt.slice(-1500)}
       this.save(issue.key, cur);
     };
     let letGo: (() => void) | undefined;
+    let undone: string[] = [];
     const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error' | 'pushed' | 'told'>) => {
       // a work tree of the person's folder lets go of the branch: they can check it out there (an IDE) – a later
       // run takes it again
       if (letGo && s.status === 'merge-request') letGo();
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (s.status !== 'failed') this.opts.goals?.done(issue.key);
-      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : [], stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined, workStart: undefined }) });
+      write({ pushed: undefined, ...s, requests: s.status === 'failed' ? cur.requests : undone, stopped: undefined, notified: s.status === 'failed' ? cur.notified : false, ciFixRound: undefined, ...(s.status === 'failed' ? {} : { unfinished: undefined, workStart: undefined }) });
       return s;
     };
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
@@ -939,8 +947,7 @@ ${mine[0].excerpt.slice(-1500)}
       write({});
       const given = await this.readFiles(issue, cur);
       // (no list of them: no agent had this issue with its files, or they went with its merged work – then none is new)
-      // (before what was asked since then: the last of the requests is what the commit names)
-      if (known && prev.files && given.fresh.length) cur.requests!.splice(since, 0, `Files of the issue that the work so far did not have:\n${given.fresh.join(' ')}`);
+      if (known && prev.files && given.fresh.length) cur.requests!.splice(since, 0, `${FILES_SINCE}\n${given.fresh.join(' ')}`);
       write({ files: given.kept });
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
       let task = taskText(issue, this.client.mention, { files: filesText(given), followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
@@ -971,6 +978,10 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`not handed on – ${why}; nothing was committed, pushed or written on the issue – Run goes on from the work tree as it is`, 'fail');
         write({ unfinished: true });
         return finish({ status: 'failed', error: `the agent did not finish: ${why}` });
+      }
+      if (report.left?.length) {
+        undone = report.left;
+        this.log(`not done – ${undone.map(firstLine).join(' · ').slice(0, 300)}: it was asked for after the conversation's last turn, the next Run has it`, 'info');
       }
       // Manual, Finish: closed as it stands, with a comment that says where it is
       if (report.close) {
@@ -1031,7 +1042,8 @@ ${mine[0].excerpt.slice(-1500)}
       if (leftovers.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
-      const asked = cur.requests!.length ? cur.requests! : undefined;
+      const done = cur.requests!.filter((r) => !undone.includes(r));
+      const asked = done.length ? done : undefined;
       if (!files.length && committed.length) {
         // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
         this.log(hand ? 'the commits made in the work tree go to the merge request' : 'nothing left uncommitted – the agent committed its work itself', 'info');
@@ -1059,7 +1071,7 @@ ${mine[0].excerpt.slice(-1500)}
       // the person committed it all themselves (Manual): the merge request is named by their (first) commit
       const theirs = hand ? (await tree.git(['log', '--reverse', '--no-merges', '--format=%s', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n')[0]?.trim() : '';
       const header = theirs || commitHeader(issue.summary, work);
-      const message = `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked[asked.length - 1])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
+      const message = `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked.filter((r) => !r.startsWith(FILES_SINCE)).at(-1) ?? asked[0])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
       if (files.length) await tree.commit(message, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
       const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
@@ -1381,6 +1393,7 @@ ${mine[0].excerpt.slice(-1500)}
     const ctx: IssueRunContext = {
       signal: ctl.signal,
       inbox,
+      asked: () => cur.requests ?? [],
       key: issue.key,
       onCheckpoint: (snap) => {
         try {

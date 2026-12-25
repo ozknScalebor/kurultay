@@ -773,7 +773,7 @@ export class DesktopService extends EventEmitter {
   private best?: { at: number; ranked: Array<{ key: string; model: string }> };
   private readonly jiraLogs = new Map<string, WorkLog>();
   /** Manual issues made ready again because the person wrote in their conversation: what they wrote is the next turn */
-  private readonly reopened = new Set<string>();
+  private readonly reopened = new Map<string, 'written' | 'handed'>();
   /** what was written in a Manual issue's conversation while its work tree is made ready again: it waits (by session) */
   private readonly early = new Map<string, { parts: string[]; weigh: boolean }>();
   /** what waited for the next turn of a turn that was stopped: not sent – it goes back into the box it was written in (by session) */
@@ -2102,9 +2102,12 @@ export class DesktopService extends EventEmitter {
     return { queued: true, next: false };
   }
 
-  /** The work of a Manual issue is taken up again: its work tree is made ready, nothing is said in its conversation by it */
-  private reopen(key: string): void {
-    this.reopened.add(key);
+  /**
+   * The work of a Manual issue is taken up again: its work tree is made ready. The person `written` in it: what is new on
+   * the issue goes along – or it is only to be `handed` on: nothing is said in it.
+   */
+  private reopen(key: string, why: 'written' | 'handed' = 'written'): void {
+    this.reopened.set(key, why);
     try {
       this.jiraRun(key);
     } catch (e) {
@@ -3174,7 +3177,7 @@ export class DesktopService extends EventEmitter {
     const has = this.manualRuns.get(key);
     // (stopped, and still ending: taken up again after it)
     if (has?.ctl.signal.aborted) await has.done;
-    if (!this.manualRuns.has(key)) this.reopen(key);
+    if (!this.manualRuns.has(key)) this.reopen(key, 'handed');
     const run = this.manualRuns.get(key);
     while (run && !run.manual && !run.result) await sleep(100);
     if (!run?.manual) throw new Error(run?.result?.status === 'stopped' ? 'stopped by you' : run?.result?.error ?? `the work of ${key} could not be taken up again – its log says why`);
@@ -5439,14 +5442,15 @@ export class DesktopService extends EventEmitter {
     // nothing is new but the agent's last turn did not end well (stopped, failed, the app closed), Run goes on with it
     const lastTurn = sess.turns.at(-1);
     const broke = !lastTurn || (lastTurn.result && ['failed', 'stopped'].includes(lastTurn.result.status)) || !lastTurn.result;
-    const written = this.reopened.delete(key);
+    const again = this.reopened.get(key);
+    this.reopened.delete(key);
     if (ctx.switchedFrom && !first) (sess.notes ??= []).push(otherWorkNote(key, ctx.switchedFrom, branchOf(root) ?? ''));
     const fresh = newPart(task);
     // files of the issue that the conversation never got (attached just before the app was closed)
     const has = new Set([...sess.turns.map((t) => t.text), fresh].flatMap((t) => filesIn(t)).map((f) => f.id));
     const lost = first ? [] : filesIn(task).filter((f) => !has.has(f.id));
     const news = [fresh, ...(lost.length ? [`${NEW_FILES}\n${lost.map(markOf).join(' ')}`] : [])].filter(Boolean).join('\n\n');
-    const text = first ? task : news || (!written && !this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
+    const text = first ? task : again === 'handed' ? '' : news || (!again && !this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
     // what the conversation already has (the run goes on after a Stop or a restart): not said again
     const said = !!text && !first && sess.turns.some((t) => t.text === text);
     if (said) run.log?.step('info', 'the conversation goes on where it was – what it was told is not sent again', [], { stage: 'agent' });
@@ -5486,14 +5490,11 @@ export class DesktopService extends EventEmitter {
         finish: async (end) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it');
           stopLooking();
-          // (what came in this moment: the conversation is told with its next message – files, with the next Run)
-          const late = ctx.inbox.unread().filter((u) => !u.startsWith(NEW_FILES));
-          if (late.length) {
-            (sess.notes ??= []).push(`[Kurultay] The issue changed as the work was handed on:\n\n${late.join('\n\n---\n\n')}`);
-            this.save(sess);
-          }
+          // what was asked for on the issue and never got into the conversation (it came in this moment, or while the app
+          // was closed): not done – it waits for the next Run (as files do)
+          const left = ctx.asked().filter((r) => !sess.turns.some((t) => t.text.includes(r.trim())));
           this.changed('session', sess.id);
-          done({ status: 'completed', changedFiles: [], finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...end });
+          done({ status: 'completed', changedFiles: [], finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...(left.length ? { left } : {}), ...end });
         },
       };
       this.changed('issue', key);

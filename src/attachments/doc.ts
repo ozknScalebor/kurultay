@@ -54,8 +54,8 @@ interface Look { deleted?: boolean; raised?: string; sign?: [number, number]; da
  * one cell of a row to the next. Its words are kept as they stand in the file: which letters they are says a font
  */
 interface Numbering { format: number; before: Buffer; after: Buffer; start: number; prev: boolean; font: number; across?: boolean }
-/** how far a story's numbers are, or those of a column in a table; `how`: what the paragraphs said of each level */
-interface Count { list?: number; levels: number[]; how: Numbering[] }
+/** how far a story's numbers are, or those of a column in a table; `how`: what the last paragraph of each level said of it */
+interface Count { list?: number; levels: number[]; how: Array<Numbering | undefined> }
 /** the text itself, or a table that is open: its rows, and the cells of the one that is read */
 interface Level { out: string[]; listed: boolean; cells: string[]; rows: Array<{ cells: string[]; edges?: number[] }>; counts: Count[] }
 interface Para { style: number; numbered?: number; numbering?: Numbering; level?: number; list?: number; deep?: number; cells: number; cellEnd?: boolean; rowEnd?: boolean; edges?: number[] }
@@ -584,7 +584,7 @@ export class Doc {
     const levels = this.outlines.find((x) => x.to > at)?.levels ?? [];
     // (the levels over it: as the paragraphs of that level said it, or as the section does)
     const how = (l: number): Numbering | undefined => (l === kind - 1 ? own : c.how[l]) ?? levels[l];
-    if (own) c.how[kind - 1] = own;
+    c.how[kind - 1] = own;
     c.levels.length = Math.min(c.levels.length, kind);
     for (let l = 0; l < kind - 1; l++) c.levels[l] ??= how(l)?.start ?? 1;
     c.levels[kind - 1] = c.levels[kind - 1] === undefined ? (how(kind - 1)?.start ?? 1) : c.levels[kind - 1] + 1;

@@ -132,6 +132,8 @@ const SIGNS: Record<string, Record<number, string>> = {
 export const sign = (font: string, code: number): string => {
   const own = SIGNS[font.trim().toLowerCase()];
   const low = code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code;
+  // (a bullet that was pasted from a PDF into a text: the letter came along, its font did not)
+  if (code === 0xf0b7 && !own && !/webdings|wingdings/i.test(font)) return '•';
   return own?.[low] ?? (code >= 0xe000 && code <= 0xf8ff || own || /webdings|wingdings/i.test(font) || !(code > 31) ? '[sign]' : String.fromCodePoint(code));
 };
 

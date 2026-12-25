@@ -7,6 +7,7 @@
 - They are deleted with the work, as other files are (*Clean*, merged), or with the issue's conversation when it has one. A Jira Server before 8.17 gives files to a user name and password only, not to a personal access token: then the log says what to do.
 - **The old Word and Excel files (.doc, .xls) are read**, wherever a file can be put in: Word 6 to 2003 and Excel 2 to 2003, with headings, numbered lists, tables, notes and comments, every sheet with its formulas. The old .ppt still says to save it as .pptx.
 - In .docx, a numbered list begins again where Word begins it again; in .xlsx, an array formula and a data table are said as what they are, and the date formats of the Japanese, Chinese and Korean Excel are dates.
+- *Create merge request* and *Finish* do what was pressed, also when something new was asked for on the issue while the app was closed: they no longer start the agent for it. The next Run has it, and the issue is not told that it was done.
 - The app no longer asks the internet for a spelling dictionary when it opens.
 
 ## v0.5.40
