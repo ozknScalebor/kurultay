@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { it as test } from 'node:test';
 import type { WorkFlow } from '../../src/desktop/work-flow.js';
 import { tmpProject } from '../helpers.js';
-import { bare, ctl, fake, git, home, issue, lines, localProject, repoUrl, session, svc, until, view, type PanelAnswer, type PanelStatus } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, home, idle, issue, lines, localProject, repoUrl, session, svc, until, view, type PanelAnswer, type PanelStatus } from '../jira-modes-kit.js';
 import { conversationOf, fromServer, say, turnsDone, write } from '../jira/jira-scenario-kit.js';
 
 /** somebody else's commit on a branch of the server (made from `from` when it is not there) */
@@ -96,7 +96,11 @@ function workOf(at: Pick<Work, 'place' | 'root' | 'session' | 'home' | 'n' | 'ke
   const call = (method: string, p: Record<string, unknown> = {}) => svc.call(method, { ...who, ...p }) as Promise<PanelAnswer>;
   return {
     ...at, jira: !!at.key, own: at.place === 'work tree' || at.place === 'git clone',
-    status: () => svc.call('git.status', who) as Promise<PanelStatus>,
+    status: async () => {
+      const st = (await svc.call('git.status', who)) as PanelStatus | { repo: false; why: string };
+      if (!st.repo) throw new Error(`no git here: ${st.why}`);
+      return st;
+    },
     call,
     commit: async (file, message, pick = {}) => {
       if (file !== 'src/one.js') writeFileSync(join(at.root, file), `// ${message}\n`);
@@ -183,7 +187,17 @@ export const branch = (w: Work, words: string) => (w.jira ? `kurultay/${w.key}` 
 export function spread(part: number, files: number) {
   let n = 0;
   const it = (name: string, fn: () => Promise<void>): void => {
-    if (n++ % files === part) test(name, fn);
+    if (n++ % files !== part) return;
+    test(name, async () => {
+      try {
+        await fn();
+      } catch (e) {
+        // (Auto works on one issue at a time: what this scenario left at work is not the next one's trouble)
+        await svc.call('jira.stop');
+        await idle();
+        throw e;
+      }
+    });
   };
   const everywhere = (name: string, fn: (w: Work) => Promise<void>): void => {
     for (const place of PLACES) it(`${place}: ${name}`, async () => fn(await begin(place)));

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { decodeText } from '../util/encoding.js';
+import { gitAgain } from '../util/git-again.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import type { FileDiff } from './diff.js';
 import { outline, skeleton, type Block, type Outline } from './outline.js';
@@ -74,14 +75,14 @@ export function generated(path: string, text: string): string | undefined {
 const MAX_FILE = 2_000_000;
 
 function run(root: string, args: string[], signal?: AbortSignal, input?: string, env: Record<string, string> = {}): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((done) => {
+  return gitAgain(() => new Promise((done) => {
     const p = execFile('git', ['-c', 'core.quotepath=false', '-c', 'grep.lineNumber=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', signal, windowsHide: true }, (err, stdout, stderr) => {
       const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 128) : 0;
       done({ code, stdout: stdout?.toString('utf8') ?? '', stderr: stderr?.toString('utf8') || String(err?.message ?? '') });
     });
     p.stdin?.on('error', () => undefined);
     p.stdin?.end(input ?? '');
-  });
+  }));
 }
 
 /** The files of the project that have one of the names as a whole word (git's own search: tracked files and new ones, not the ignored). */

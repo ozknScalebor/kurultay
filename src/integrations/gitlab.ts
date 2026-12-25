@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { kurultayHome, type GitLabConfig } from '../config.js';
+import { gitAgain } from '../util/git-again.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
@@ -79,11 +80,15 @@ export function schannelRetry(args: string[], stderr: string, platform: NodeJS.P
   return [...SCHANNEL, ...args];
 }
 
-function gitConfigCode(args: string[]): Promise<number> {
-  return new Promise((resolve) => {
-    execFile('git', args, { timeout: 10_000 }, (err) => resolve(err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as { code: number }).code : 1) : 0));
-  });
-}
+/** what Kurultay itself asks git about its settings */
+const ask = (args: string[], cwd?: string): Promise<GitResult> =>
+  gitAgain(() => new Promise((resolve) => execFile('git', args, { cwd, timeout: 10_000, windowsHide: true }, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, stdout: String(stdout), stderr: String(stderr) }))));
+const gitConfigCode = async (args: string[]): Promise<number> => (await ask(args)).code;
+/** what git knows of a repository's settings, in one line ('': nothing) */
+const setting = async (args: string[], cwd?: string): Promise<string> => {
+  const r = await ask(args, cwd);
+  return r.code ? '' : r.stdout.trim();
+};
 
 export class GitRepo {
   constructor(
@@ -113,13 +118,13 @@ export class GitRepo {
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
     const once = (all: string[], runEnv: NodeJS.ProcessEnv) =>
-      new Promise<GitResult>((resolve, reject) => {
+      gitAgain(() => new Promise<GitResult>((resolve, reject) => {
         execFile('git', all, { cwd: opts.cwd ?? this.dir, env: runEnv, maxBuffer: 64 * 1024 * 1024, timeout: opts.timeoutMs ?? 10 * 60_000, signal: this.signal }, (err, stdout, stderr) => {
           if (this.signal?.aborted) return reject(this.signal.reason ?? err);
           const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
           resolve({ code, stdout: String(stdout), stderr: redact(String(stderr), runEnv) });
         });
-      });
+      }));
     const run = async (more: string[] = [], runEnv = env) => {
       const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...pre, ...more, ...args];
       const r = await once(all, runEnv);
@@ -144,10 +149,9 @@ export class GitRepo {
     const named = args[0] === 'clone' || args[0] === 'ls-remote' ? args.slice(1).find((a) => remoteKind(a) !== 'local') : undefined;
     if (named) return remoteKind(named) === 'ssh' ? { url: named, raw: named } : undefined;
     if (args[0] === 'clone') return undefined;
-    const read = (a: string[]) => new Promise<string>((resolve) => execFile('git', a, { cwd, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim())));
     const at = await this.remote();
-    const url = await read(['remote', 'get-url', at]);
-    return remoteKind(url) === 'ssh' ? { url, raw: (await read(['config', '--get', `remote.${at}.url`])) || url } : undefined;
+    const url = await setting(['remote', 'get-url', at], cwd);
+    return remoteKind(url) === 'ssh' ? { url, raw: (await setting(['config', '--get', `remote.${at}.url`], cwd)) || url } : undefined;
   }
 
   /**
@@ -165,7 +169,7 @@ export class GitRepo {
     const pass = sshPasses.get(sshName(ssh.url));
     let sshEnv = env;
     if (pass !== undefined) {
-      const own = await new Promise<string>((resolve) => execFile('git', ['config', '--get', 'core.sshCommand'], { cwd: existsSync(this.dir) ? this.dir : undefined, timeout: 10_000, windowsHide: true }, (err, out) => resolve(err ? '' : String(out).trim())));
+      const own = await setting(['config', '--get', 'core.sshCommand'], existsSync(this.dir) ? this.dir : undefined);
       sshEnv = { ...env, ...sshPassEnv(env.GIT_SSH_COMMAND || own || 'ssh', pass, join(kurultayHome(), 'bin')) };
     }
     const r = await run([], sshEnv);
@@ -226,9 +230,12 @@ export class GitRepo {
         throw from(e);
       });
     } else {
+      // (written only when it is not so already: on Windows another git command – the Git panel's look, say – cannot read
+      // the config while it is written, see gitAgain)
+      const has = async (name: string, value: string) => (await this.git(['config', '--local', '--get', name], { allowFail: true })).stdout.trim() === value;
       // a clone of an earlier version: long paths from now on
-      if (longPaths().length) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
-      await this.git(['remote', 'set-url', 'origin', url]);
+      if (longPaths().length && !(await has('core.longpaths', 'true'))) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
+      if (!(await has('remote.origin.url', url))) await this.git(['remote', 'set-url', 'origin', url]);
       await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 }).catch((e: unknown) => {
         throw from(e);
       });
