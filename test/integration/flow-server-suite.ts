@@ -4,8 +4,9 @@ import { dirname, join } from 'node:path';
 import { describe } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { gitHttpServer } from '../git-http-server.js';
-import { bare, fake, git, restartApp, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
-import { begin, branch, buttons, mrOf, onServer, PLACES, spread, subjects, tip, type Work } from './flow-kit.js';
+import { tmpProject } from '../helpers.js';
+import { bare, fake, git, restartApp, session, svc, until, useJiraKit, useModels, view } from '../jira-modes-kit.js';
+import { begin, branch, buttons, iidOf, mrOf, onServer, PLACES, spread, subjects, tip, type Work } from './flow-kit.js';
 
 /**
  * The one flow (flow-kit.ts) and what the server says to it: a push or a merge request it refuses, no token, a
@@ -28,7 +29,6 @@ const onWeb = (place: (typeof PLACES)[number], url: string) => begin(place, (dir
   git(dir, 'config', 'credential.helper', '!f() { echo username=me; echo password=mine; }; f');
   git(dir, 'remote', 'set-url', 'origin', `${url}/app.git`);
 });
-const iidOf = (name: string) => fake.mrs.findIndex((m) => m.source_branch === name) + 1;
 
 /** `part`: 0 to 3 – the scenarios are spread over 4 files */
 export function flowServerSuite(part: number): void {
@@ -138,17 +138,48 @@ export function flowServerSuite(part: number): void {
   });
 
   describe('one flow: where the repository is', () => {
-    it('a project with no remote: Commit asks nothing, on main neither; Push and Create merge request are off and say why', async () => {
-      const w = await begin('project session', (dir) => git(dir, 'remote', 'remove', 'origin'));
-      let st = await w.status();
-      const none = { push: [false, 'Push'], create: [false, 'Create merge request'], note: 'This repository has no remote: there is nowhere to push to.' };
-      assert.deepEqual([buttons(st.flow), st.flow.asks], [none, false]);
-      const c = await w.commit('src/one.js', 'feat: one');
-      assert.deepEqual([c.ok, c.ask], [true, undefined], c.error);
-      st = await w.status();
-      assert.deepEqual([st.branch, st.commits[0].subject, buttons(st.flow)], [w.home, 'feat: one', none]);
-      await assert.rejects(() => w.call('git.push'), /no remote/);
-      await assert.rejects(() => w.call('git.request'), /no remote/);
+    it('a project with no remote: Commit asks as anywhere, once; Push and Create merge request are off and say why', async () => {
+      for (const stay of [true, false]) {
+        const w = await begin('project session', (dir) => git(dir, 'remote', 'remove', 'origin'));
+        let st = await w.status();
+        const none = { push: [false, 'Push'], create: [false, 'Create merge request'], note: 'This repository has no remote: there is nowhere to push to.' };
+        assert.deepEqual([buttons(st.flow), st.flow.asks], [none, true]);
+        const { ask } = await w.commit('src/one.js', 'feat: one');
+        assert.deepEqual([ask?.on, ask?.onlyNew, ask?.stays, ask?.local], [w.home, undefined, undefined, true]);
+        const name = stay ? w.home : `feature/lone-${w.n}`;
+        const c = await w.commit('src/one.js', 'feat: one', { ...(stay ? { stay } : { name }), on: w.home });
+        assert.deepEqual([c.ok, c.status.flow.stay, c.status.flow.branch, (await w.commit('two.js', 'feat: two')).ask], [true, stay ? w.home : undefined, stay ? undefined : name, undefined], c.error);
+        st = await w.status();
+        assert.deepEqual([st.branch, st.commits[0].subject, st.flow.asks, buttons(st.flow)], [name, 'feat: two', false, none]);
+        await assert.rejects(() => w.call('git.push'), /no remote/);
+        await assert.rejects(() => w.call('git.request'), /no remote/);
+      }
+    });
+
+    it('a repository with no commit yet: Commit asks as anywhere, staying is chosen already, and Push puts the branch on the server; given a new one, Change takes the commit back', async () => {
+      const server = tmpProject({}, { prefix: 'k-first-' });
+      git(server, 'init', '-q', '--bare', '-b', 'main');
+      const first = () => begin('project session', (dir) => {
+        rmSync(join(dir, '.git'), { recursive: true, force: true });
+        git(dir, 'init', '-q', '-b', 'main');
+        git(dir, 'remote', 'add', 'origin', server);
+      });
+      const w = await first();
+      const st = await w.status();
+      assert.deepEqual([st.empty, st.branch, st.flow.asks, buttons(st.flow)], [true, 'main', true, { push: [false, 'Push'], create: [false, 'Create merge request'], note: 'Commit first, then Push or Create merge request.' }]);
+      const { ask } = await w.commit('src/one.js', 'feat: one');
+      assert.deepEqual([ask?.on, ask?.stays, ask?.own, ask?.about, ask?.name], ['main', true, undefined, undefined, 'feat/one']);
+      const c = await w.commit('src/one.js', 'feat: one', { stay: true, on: 'main' });
+      assert.deepEqual([c.ok, c.status.branch, c.status.flow.stay, c.status.flow.asks], [true, 'main', 'main', false], c.error);
+      assert.equal((await w.call('git.push')).ok, true);
+      assert.deepEqual(subjects('main', server), ['feat: one']);
+      const next = await first();
+      const here = () => git(next.root, 'branch', '--format=%(refname:short)');
+      const name = `feature/first-${next.n}`;
+      const n = await next.commit('src/one.js', 'feat: one', { name, on: 'main' });
+      assert.deepEqual([n.ok, n.status.branch, n.status.flow.branch, here()], [true, name, name, name], n.error);
+      const back = await next.call('git.where', { stay: true, on: 'main' });
+      assert.deepEqual([back.ok, back.status.branch, back.status.flow.stay, here(), subjects('main', next.root)], [true, 'main', 'main', 'main', ['feat: one']], back.error);
     });
 
     it('a project on no branch (an older commit checked out): Commit says so, and nothing is left behind by switching to one', async () => {
@@ -228,12 +259,22 @@ export function flowServerSuite(part: number): void {
         await w.commit('src/one.js', 'feat: one', { name });
         assert.equal((await w.call('git.request')).ok, true);
         fake.review[end].add(iidOf(name));
+        const was = (await session(w.session)).updatedAt;
         await restartApp();
         const st = await until(async () => {
           const x = await w.status();
           return x.flow.mr ? undefined : x;
         }, 20_000, 'the merge request gone from the panel');
-        assert.deepEqual([st.flow.branch, st.flow.create?.on], [name, true]);
+        // (a new work from here on: its branch is asked, and the session stands where it stood in the list)
+        assert.deepEqual([st.branch, st.flow.asks, st.flow.create?.on], [name, true, true]);
+        assert.equal((await session(w.session)).updatedAt, was);
+        const { ask } = await w.commit('two.js', 'feat: two');
+        assert.deepEqual([ask?.on, ask?.stays, ask?.onMr], [name, true, undefined]);
+        const next = `feature/next-${w.n}`;
+        const c = await w.commit('two.js', 'feat: two', { name: next, on: name });
+        assert.deepEqual([c.ok, c.status.flow.branch, c.status.flow.into, c.status.flow.asks], [true, next, w.home, false], c.error);
+        const m = await w.call('git.request');
+        assert.deepEqual([m.ok, mrOf(next)?.target_branch, tip(name)], [true, w.home, tip(`${next}~1`)], m.error);
       });
     }
   });

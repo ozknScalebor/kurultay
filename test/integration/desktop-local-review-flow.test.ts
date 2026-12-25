@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
@@ -9,16 +9,17 @@ import { desktopAgentKit, git, reviewerTurn, say, until, write, type DesktopAgen
 import { tmpProject } from '../helpers.js';
 
 /**
- * What becomes of a local review: Apply and Fix with the agent go on in one conversation of the project, in the
- * person's folder and on its branch; the agent weighs a finding before anything changes; Commit and Push are those of
- * the Git panel. Once every finding was applied, fixed or skipped and all of it is on the server, the review goes – and
- * never before: not with a finding open, a fix not committed, a commit not pushed or a fix lying in a stash.
+ * What becomes of a local review: Apply and Fix with AI go on in the conversation that made the change – in one of the
+ * review's own when the person made it by hand – in the person's folder and on its branch; the agent weighs a finding
+ * before anything changes; Commit and Push are those of the Git panel. Once every finding was applied, fixed or skipped
+ * and all of it is on the server, the review goes – and never before: not with a finding open, a fix not committed, a
+ * commit not pushed or a fix lying in a stash. (The conversation of a Jira issue: desktop-flow-review.test.ts.)
  */
 
 type Finding = LocalReviewState['findings'][number];
 type Answer = LocalReviewState & { session: string; done?: number };
 type Look = Session & { local?: { root: string; total: number; left: number }; title: string; project: string };
-type Pushed = { ok: boolean; text?: string; ask?: { name: string } };
+type Pushed = { ok: boolean; text?: string; ask?: { name: string; on?: string } };
 
 const APP = 'export const min = (a, b) => (a < b ? b : a);\nexport const max = (a, b) => (a > b ? b : a);\nexport const sum = (a, b) => a - b;\n';
 const text = (p: string) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
@@ -35,15 +36,16 @@ describe('a local review, from its findings to the server', () => {
   const ended = async (id: string) => (await kit.ended(svc, id)) as Look;
   const finding = (path: string, line: number, comment: string, suggestion?: string): MockReply => ({ content: '', toolCall: { name: 'review_comment', args: { path, line, severity: 'minor', comment, ...(suggestion === undefined ? {} : { suggestion }) } } });
   const finish: MockReply = { content: '', toolCall: { name: 'finish', args: { summary: 'read' } } };
-  /** a review with these findings, to its end */
-  const reviewed = async (...found: MockReply[]) => {
+  /** a review with these findings, to its end (`scope`: of the branch against another one; else of what is not committed) */
+  const reviewedIn = async (scope: { scope?: string; target?: string }, ...found: MockReply[]) => {
     review = (step) => [...found, finish][step];
-    await call('local.start', { root });
+    await call('local.start', { root, ...scope });
     await until(async () => (await get())?.status !== 'running' || undefined, 60_000, 'the review');
     const st = await get();
     assert.equal(st?.findings.length, found.length, JSON.stringify(st?.error));
     return st!;
   };
+  const reviewed = (...found: MockReply[]) => reviewedIn({}, ...found);
   const states = async () => (await get())?.findings.map((f: Finding) => f.state);
   const commit = async (who: Record<string, unknown>, pick: Record<string, unknown> = {}) => {
     await call('git.stage', { project: root, ...who, paths: git(root, 'status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean).map((l) => l.slice(3)), on: true });
@@ -77,14 +79,73 @@ describe('a local review, from its findings to the server', () => {
     await call('projects.add', { path: root });
   });
 
+  /** a session of the project whose agent writes this file (none: it only answers) */
+  const worked = async (path?: string, content = `${path}\n`) => {
+    kit.script = ({ step, req }) => reviewerTurn(req, /You review a change in a project/, (n) => review(n)) ?? (path && step === 0 ? write(path, content) : say('Written.'));
+    const { id } = await call<{ id: string }>('sessions.start', { project: root, text: `Work on ${path ?? 'nothing'}` });
+    await ended(id);
+    return id;
+  };
+
+  it('what a session of the project made: Apply and Fix with AI go on in that session, Commit there asks for the branch as in the project, once, and the push ends the review', async () => {
+    git(root, 'checkout', '-q', '--', '.');
+    const id = await worked('app.js', APP);
+    // (neither one that changed something else – its file is gone again – nor one that only talked)
+    await worked('other.js');
+    rmSync(join(root, 'other.js'));
+    await worked();
+    const st = await reviewed(FIX_MIN, FIX_MAX, NO_FIX);
+    assert.equal(st.session, id);
+    assert.deepEqual([(await call<Answer>('local.apply', { root, finding: 'f1' })).session, (await call<Answer>('local.applyAll', { root })).session, (await call<Answer>('local.toAgent', { root, finding: 'f3' })).session], [id, id, id]);
+    const s = await ended(id);
+    assert.deepEqual([s.title, s.turns.map((t) => [t.text.split('\n')[0], !!t.told, !!t.weigh])], ['Work on app.js', [['Work on app.js', false, false], ['Apply a fix of the local review', true, false], ['Apply a fix of the local review', true, false], ['A review of the changes not committed yet found this:', false, true]]]);
+    assert.deepEqual(s.local, { root, total: 3, left: 1 }, 'the way back to the review');
+    await call('local.skip', { root, finding: 'f3' });
+    const who = { session: id };
+    assert.deepEqual([(await commit(who)).ask?.on, (await commit(who, { name: 'fix/both', on: 'dev' })).ok], ['dev', true]);
+    assert.match((await push(who)).text ?? '', /The local review is done\.$/);
+    // the next review of the same work: still there, and nothing is asked again
+    kit.script = ({ step, req }) => reviewerTurn(req, /You review a change in a project/, (n) => review(n)) ?? (step === 0 ? write('app.js', `${text(join(root, 'app.js'))}// more\n`) : say('Written.'));
+    await call('sessions.send', { id, text: 'more' });
+    await ended(id);
+    assert.equal((await reviewed(NO_FIX)).session, id);
+    const c = await commit(who);
+    assert.deepEqual([c.ok, c.ask], [true, undefined]);
+  });
+
+  it('two sessions changed what is reviewed: the last one goes on; its change discarded, the other', async () => {
+    git(root, 'checkout', '-q', '--', '.');
+    const one = await worked('app.js', APP);
+    const two = await worked('app.js', `${APP}// two\n`);
+    assert.equal((await reviewed(FIX_MIN)).session, two);
+    await call('sessions.discard', { id: two });
+    assert.equal(text(join(root, 'app.js')), APP);
+    assert.equal((await reviewed(FIX_MIN)).session, one);
+  });
+
+  it('a change made by hand after the work of a session was committed: a conversation of the review\'s own; the branch against another one: the session that made it', async () => {
+    git(root, 'checkout', '-q', '--', '.');
+    git(root, 'checkout', '-q', '-b', 'mine/app');
+    const id = await worked('app.js', APP);
+    git(root, 'commit', '-qam', 'feat: app', `--date=@${Math.ceil(Date.now() / 1000) + 1} +0000`);
+    writeFileSync(join(root, 'app.js'), `${APP}// by hand\n`);
+    assert.equal((await reviewed(FIX_MIN)).session, undefined);
+    const own = await call<Answer>('local.apply', { root, finding: 'f1' });
+    assert.notEqual(own.session, id);
+    assert.equal((await look(own.session)).title, 'Local review of mine/app');
+    assert.equal((await reviewed(FIX_MAX)).session, own.session, 'the next review by hand: the same one');
+    assert.equal((await reviewedIn({ scope: 'branch', target: 'dev' }, FIX_MAX)).session, id);
+  });
+
   it('Apply goes on in a conversation of the project: what was applied is written there, the agent hears of it; committed and pushed, the review goes', async () => {
     await reviewed(FIX_MIN, FIX_MAX);
+    const asked = kit.turns.length;
     const a = await call<Answer>('local.apply', { root, finding: 'f1' });
     const s = await look(a.session);
     assert.deepEqual([s.project, s.title, s.running, s.status], [root, 'Local review of dev', false, 'done']);
     assert.deepEqual(s.turns.map((t) => [t.text, t.answer, t.told]), [['Apply a fix of the local review', 'Applied, in the files of your folder:\n\n- `app.js:1` min gives the larger one.\n\nCommit and Push are in the Git panel. What else should change, write here.', true]]);
     assert.deepEqual(s.local, { root, total: 2, left: 1 }, 'the way back: one finding is left');
-    assert.equal(kit.turns.filter((t) => !/You review a change|You check the/.test(JSON.stringify(t.messages))).length, 0, 'no model was asked for it');
+    assert.equal(kit.turns.length, asked, 'no model was asked for it');
     // the next one: the same conversation
     assert.equal((await call<Answer>('local.apply', { root, finding: 'f2' })).session, a.session);
     assert.deepEqual((await look(a.session)).local, { root, total: 2, left: 0 });
@@ -136,7 +197,7 @@ describe('a local review, from its findings to the server', () => {
     assert.equal(await get(), null, 'the last one skipped, the rest is on the server');
   });
 
-  it('Fix with the agent: it weighs the finding and can change nothing in that turn; the fix comes when the person says so – only then does the push end the review', async () => {
+  it('Fix with AI: it weighs the finding and can change nothing in that turn; the fix comes when the person says so – only then does the push end the review', async () => {
     await reviewed(FIX_MIN, NO_FIX);
     kit.script = ({ step, user, req }) => reviewerTurn(req, /You review a change in a project/, (n) => review(n))
       ?? (/A review of the changes not committed yet found this:/.test(user) ? (step === 0 ? write('app.js', 'too early\n') : say('It is right: sum should add.'))
@@ -245,7 +306,7 @@ describe('a local review, from its findings to the server', () => {
     await call('projects.add', { path: root });
     await reviewed(FIX_MIN);
     const a = await call<Answer>('local.apply', { root, finding: 'f1' });
-    await commit({ session: a.session });
+    assert.equal((await commit({ session: a.session }, { stay: true })).ok, true);
     assert.deepEqual(await states(), ['applied']);
     assert.match((await push({ session: a.session })).text ?? '', /The local review is done\.$/);
     assert.equal(await get(), null);

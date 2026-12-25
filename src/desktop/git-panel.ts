@@ -594,6 +594,12 @@ export async function gitRenameBranch(root: string, from: string, to: string): P
   await must(root, ['branch', '-m', from, to], `could not name the branch ${to}`);
 }
 
+/** How many commits something here has that a branch does not, here or on the server. (Not known, or that branch is nowhere: none.) */
+export async function commitsOn(root: string, ref: string | undefined, branch: string, remote: string): Promise<number> {
+  const not = (await git(root, ['for-each-ref', '--format=%(refname)', `refs/heads/${branch}`, `refs/remotes/${remote}/${branch}`])).stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+  return ref && not.length ? Number((await git(root, ['rev-list', '--count', ref, '--not', ...not])).stdout.trim()) || 0 : 0;
+}
+
 /**
  * The commits of a branch that was never pushed go to the branch it was made from: that one is brought up to them and
  * checked out, and the other name goes. A work tree stands on the commits with no branch (`detached`): the branch they
@@ -602,7 +608,8 @@ export async function gitRenameBranch(root: string, from: string, to: string): P
 export async function gitStayOn(root: string, from: string, onto: string, detached: boolean): Promise<void> {
   if (detached) await must(root, ['switch', '--quiet', '--detach'], `could not leave the branch ${from}`);
   else {
-    if ((await git(root, ['merge-base', '--is-ancestor', `refs/heads/${onto}`, 'HEAD'])).code) throw new Error(`${onto} has commits ${from} does not have – merge them first, or keep the branch`);
+    // (another answer than no: `onto` is not there – the branch it was made from had no commit yet)
+    if ((await git(root, ['merge-base', '--is-ancestor', `refs/heads/${onto}`, 'HEAD'])).code === 1) throw new Error(`${onto} has commits ${from} does not have – merge them first, or keep the branch`);
     await must(root, ['branch', '--quiet', '-f', onto, 'HEAD'], `could not bring ${onto} up to ${from}`);
     await must(root, ['switch', '--quiet', onto], `could not switch to ${onto}`);
   }

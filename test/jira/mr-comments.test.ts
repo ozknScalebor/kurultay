@@ -100,19 +100,22 @@ describe('Jira: a reviewer\'s comments on the merge request', () => {
     await assert.rejects(() => svc.call('reviews.fix', { id: item.id }), /no comment waits on the merge request/);
   });
 
-  it('taken up again after it, by the person: the work has the fix in it, and its next commits go on top', async () => {
+  it('taken up again after it, by the person: the work has the fix in it; Auto made its branch, so Commit asks – staying is chosen already – and the commits go on top', async () => {
     const { source_branch: branch } = fake.mrs[iidOf('ABC-85') - 1]!;
     const fix = git(bare, 'rev-parse', branch);
     await svc.call('jira.run', { key: 'ABC-85', source: fromServer(repoUrl(), 'main'), mode: 'manual' });
     await until(async () => ((await view('ABC-85')).row.state === 'yours' ? true : undefined), 60_000, 'with the person');
     const g = await gitOf('ABC-85');
     assert.equal(readFileSync(join(g.root, 'src/greet.js'), 'utf8').trim(), 'export const greet = (n) => `Hello ${n}`;');
-    assert.deepEqual([(await g.status()).flow.branch, (await g.status()).flow.asks, (await g.status()).flow.push.on], [branch, false, false]);
+    const st = await g.status();
+    assert.deepEqual([st.branch, st.flow.branch, st.flow.asks, st.flow.push.on], [branch, undefined, true, false]);
     await svc.call('sessions.send', { id: (await view('ABC-85')).session, text: 'ABC-85: once more' });
     await until(async () => (!(await session((await view('ABC-85')).session!)).running ? true : undefined), 60_000, 'its turn');
     writeFileSync(join(g.root, 'src/bye.js'), "export const bye = 'Bye';\n");
     git(g.root, 'checkout', '-q', '--', 'src/greet.js');
-    assert.equal((await g.commit(['src/bye.js'], 'feat: bye')).ok, true);
+    const { ask } = await g.commit(['src/bye.js'], 'feat: bye');
+    assert.deepEqual([ask?.on, ask?.stays, ask?.onMr], [branch, true, `!${iidOf('ABC-85')}`]);
+    assert.equal((await g.commit(['src/bye.js'], 'feat: bye', { stay: true, on: branch })).ok, true);
     const p = await g.push();
     assert.equal(p.ok, true, p.error);
     assert.equal(git(bare, 'rev-parse', `${branch}~1`), fix, 'on top of the fix');

@@ -254,7 +254,7 @@ export class GitRepo {
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
    * on), otherwise it is reset to where the branch is on the server. `detached`: no branch yet (Manual work – the
-   * person is asked for it at the first commit), unless the server has it already.
+   * person is asked for it at the first commit), unless it is there already.
    */
   async issueTree(dir: string, branch: string, keep: boolean, detached = false): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
@@ -275,7 +275,10 @@ export class GitRepo {
       await this.git(['checkout', '--quiet', '--detach'], { allowFail: true });
       await this.git(['worktree', 'prune']);
       mkdirSync(join(dir, '..'), { recursive: true });
-      await this.git(noBranch ? ['worktree', 'add', '--quiet', '--force', '--detach', dir, start] : ['worktree', 'add', '--quiet', '--force', '-B', branch, dir, start]);
+      // (Manual: a branch of earlier work that is here goes on as it is, with what was never sent)
+      const here = detached && (await this.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
+      await this.git(here ? ['worktree', 'add', '--quiet', '--force', dir, branch] : noBranch ? ['worktree', 'add', '--quiet', '--force', '--detach', dir, start] : ['worktree', 'add', '--quiet', '--force', '-B', branch, dir, start]);
+      if (here) await tree.upTo(branch);
     }
     return { tree, target, continued, kept, submodules: await tree.submodules() };
   }

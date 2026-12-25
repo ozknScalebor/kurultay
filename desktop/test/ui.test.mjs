@@ -91,6 +91,8 @@ const localScript = (step) => [
 ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
 const DONE_CLAMP = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n';
+/** … as the local reviewer finds it: its upper bound is wrong */
+const WRONG_CLAMP = DONE_CLAMP.replace('min), max)', 'min), min)');
 /** the "model" behind the bundled agent's stand-in (test/scripted-acp-agent.ts): what it does for each message of the tests */
 function agentScript(r) {
   const msgs = r.messages;
@@ -123,6 +125,7 @@ function agentScript(r) {
   if (/Nobody is watching this work/.test(user)) return [/ABC-9/.test(user) ? call('write_file', { path: 'second.log', content: 'second issue\n' }) : call('write_file', { path: 'src/mathutil.js', content: DONE_CLAMP })][step] ?? say('Done; the tests pass.');
   // a Jira issue worked on with the person (Manual): it asks first, then writes; a message of theirs adds a line
   if (/ABC-12: Direct issue/.test(user)) return [call('write_file', { path: 'src/direct.js', content: 'export const direct = true;\n' })][step] ?? say('src/direct.js is written.');
+  if (/ABC-23: Reviewed issue/.test(user)) return [call('write_file', { path: 'src/mathutil.js', content: WRONG_CLAMP }), call('write_file', { path: 'src/extra.js', content: 'export const extra = 1;\n' })][step] ?? say('clamp is written.');
   if (/ABC-21: Folder issue/.test(user)) return [call('write_file', { path: 'src/folder.js', content: 'export const folder = 1;\n' })][step] ?? say('src/folder.js is written.');
   if (/ABC-11: Manual issue/.test(user)) return [call('ask_user', { question: 'Should the helper keep the case?' }), call('write_file', { path: 'src/helper.js', content: 'export const helper = (s) => s;\n' })][step] ?? say('The helper is written.');
   if (/^Add a line about it to README\.md$/m.test(user)) return [call('write_file', { path: 'README.md', content: '# app\n\nhelper(s) keeps s.\n' })][step] ?? say('README.md has the line.');
@@ -1697,6 +1700,12 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on main: 1 commit not on the server yet – push to share it \(Push runs git push\)\.$/ }).waitFor();
   assert.equal(await goes(), 'Straight to main · Change');
   assert.deepEqual([(await pushBtn.textContent()).trim(), await pushBtn.isDisabled(), await create.isDisabled(), await note()], ['Push 1', false, true, 'Commits go straight to main: no merge request.']);
+  await gp.locator('[data-goes]').getByRole('button', { name: 'Change' }).click();
+  const where = w.getByRole('alertdialog', { name: 'The branch of this work' });
+  await where.waitFor();
+  assert.deepEqual([await where.locator('[data-to="stay"]').isChecked(), await where.locator('footer button').allTextContents()], [true, ['Cancel', 'Change']]);
+  await shot('09g2-change-branch');
+  await where.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(git(gproj, 'log', '-1', '--format=%s').trim(), 'docs: add the notes');
   assert.equal(await gp.getByLabel('Commit text', { exact: true }).inputValue(), '', 'the message box is empty again');
   assert.ok(await gp.getByLabel('Commit text', { exact: true }).evaluate((t) => parseFloat(window.getComputedStyle(t).borderTopLeftRadius) >= 8 && window.getComputedStyle(t).borderTopWidth === '0px'), 'the commit text box is the rounded field of the app');
@@ -1783,15 +1792,23 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   assert.match(await gp.locator('.gbranch').first().textContent(), /^feature\/ui-new▾$/);
   assert.equal(await gp.locator('.gbranchbtn').getAttribute('data-against'), 'no upstream');
   assert.equal(await gp.getByRole('button', { name: 'Branch: feature/ui-new' }).count(), 1, 'the branch button follows at once');
-  // on a branch of its own: committed at once, and told which push puts it on the server
-  assert.equal(await goes(), 'Goes into main · Change');
+  // on a branch of your own: asked there, too – staying is chosen already, Enter commits
+  const asks = 'The first commit asks: a new branch, or this one';
+  assert.equal(await goes(), asks);
   writeFileSync(join(gproj, 'NEW.md'), 'new\n');
   await gp.getByRole('button', { name: 'Refresh' }).click();
   await gp.getByLabel('Stage NEW.md').check();
   await gp.getByLabel('Commit text', { exact: true }).fill('docs: new');
   await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  await onMain.waitFor();
+  assert.deepEqual([await onMain.locator('[data-to="stay"]').isChecked(), await onMain.getByLabel('Branch', { exact: true }).isDisabled(), await onMain.getByLabel('Branch', { exact: true }).inputValue()], [true, true, 'docs/new']);
+  assert.match(await onMain.textContent(), /Stay on feature\/ui-new – Push sends it there, its merge request goes into main/);
+  assert.equal(await onMain.locator('[data-about]').count(), 0, 'no commit of its own yet: nothing comes along');
+  assert.equal(await w.evaluate(() => document.activeElement?.textContent), 'Commit');
+  await shot('09g1-commit-own-branch');
+  await w.keyboard.press('Enter');
   await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on feature\/ui-new: feature\/ui-new is not on the server yet – push to share them \(Push runs git push -u origin feature\/ui-new\)\.$/ }).waitFor();
-  assert.equal(await w.getByRole('alertdialog').count(), 0, 'not asked on a branch of its own');
+  assert.equal(await goes(), 'Goes into main · Change');
   assert.deepEqual([(await pushBtn.textContent()).trim(), await create.isDisabled(), await note()], ['Push 1', false, '']);
   await gp.getByRole('button', { name: /^Push( \d+)?$/ }).click();
   await gp.getByRole('status').filter({ hasText: 'pushed feature/ui-new to origin/feature/ui-new with git push -u origin feature/ui-new (it was not on the server) – its upstream from now on' }).waitFor();
@@ -1831,26 +1848,32 @@ test('the Git panel beside a session: the branch against its server, stage, a me
   // back on main – switched outside the app: the branch button follows by itself
   git(gproj, 'switch', '-q', 'main');
   await gp.getByRole('button', { name: 'Branch: main' }).waitFor({ timeout: 10_000 });
-  // the answer of this session holds there (it stays on main) – Change gives the work a branch of its own after all
+  // the last answer was for another branch: asked again here
   writeFileSync(join(gproj, 'MAIN.md'), 'main\n');
   await gp.getByRole('button', { name: 'Refresh' }).click();
   await gp.getByLabel('Stage MAIN.md').check();
   await gp.getByLabel('Commit text', { exact: true }).fill('docs: main');
-  assert.equal(await goes(), 'Straight to main · Change');
-  await gp.locator('[data-goes]').getByRole('button', { name: 'Change' }).click();
-  const where = w.getByRole('alertdialog', { name: 'The branch of this work' });
-  await where.waitFor();
-  assert.deepEqual(await where.locator('footer button').allTextContents(), ['Cancel', 'Change']);
-  await where.locator('[data-to="branch"]').check();
-  await where.getByLabel('Branch', { exact: true }).fill('feature/from-main');
-  await shot('09g2-change-branch');
-  await where.getByRole('button', { name: 'Change' }).click();
-  await gp.getByRole('button', { name: 'Branch: feature/from-main' }).waitFor();
-  assert.equal(await goes(), 'Goes into main · Change');
-  assert.equal(git(gproj, 'diff', '--cached', '--name-only').trim(), 'MAIN.md', 'the staged change came along');
-  await gp.getByRole('button', { name: 'Commit 1 file' }).click();
+  assert.equal(await goes(), asks);
+  const commitMain = gp.getByRole('button', { name: 'Commit 1 file' });
+  await commitMain.click();
+  await onMain.waitFor();
+  // the folder goes to another branch while the window is open: nothing is done, it says so and asks as it is now
+  git(gproj, 'switch', '-q', 'feature/y');
+  await onMain.getByLabel('Branch', { exact: true }).fill('feature/from-main');
+  await onMain.getByLabel('Branch', { exact: true }).press('Enter');
+  await onMain.getByRole('alert').getByText('the work is on feature/y now, not on main any more – nothing was done: look at the answer again').waitFor();
+  assert.match(await onMain.textContent(), /Stay on feature\/y – /);
+  await onMain.getByRole('button', { name: 'Cancel' }).click();
+  git(gproj, 'switch', '-q', 'main');
+  await gp.getByRole('button', { name: 'Branch: main' }).waitFor({ timeout: 10_000 });
+  // once more: a new branch, and the commit goes on it
+  await commitMain.click();
+  await onMain.getByLabel('Branch', { exact: true }).fill('feature/from-main');
+  await onMain.getByRole('button', { name: 'Commit' }).click();
   await gp.getByRole('status').filter({ hasText: /^Committed [0-9a-f]+ on feature\/from-main/ }).waitFor();
-  assert.equal(await w.getByRole('alertdialog').count(), 0, 'nothing asked: the branch is known');
+  await gp.getByRole('button', { name: 'Branch: feature/from-main' }).waitFor();
+  await w.locator('.composer .projchip').filter({ hasText: / · feature\/from-main$/ }).waitFor();
+  assert.equal(await goes(), 'Goes into main · Change');
   assert.equal(git(gproj, 'log', '-1', '--format=%s', 'main').trim(), 'docs: add the notes', 'main has nothing new');
   // the command window beside Search opens in this session's project
   await w.getByRole('button', { name: 'Open a command window' }).click();
@@ -2991,6 +3014,7 @@ test('a Jira issue done In project: the first Commit asks on which branch – th
   git(dir, 'config', 'user.name', 'Person');
   git(dir, 'config', 'user.email', 'p@p');
   git(dir, 'switch', '-q', '-c', 'mine/start');
+  git(dir, 'commit', '-q', '--allow-empty', '-m', 'feat: mine, from before');
   t.after(async () => {
     await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-22' })).catch(() => undefined);
     fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-22'), 1);
@@ -3028,7 +3052,7 @@ test('a Jira issue done In project: the first Commit asks on which branch – th
   await card.getByRole('button', { name: 'Commit 1 file' }).click();
   await box.waitFor();
   assert.match(await box.textContent(), /Stay on mine\/start – Push sends it there, its merge request goes into main/);
-  assert.equal(await box.getByLabel('Branch', { exact: true }).inputValue(), 'kurultay/ABC-22');
+  assert.deepEqual([await box.locator('[data-to="stay"]').isChecked(), await box.getByLabel('Branch', { exact: true }).inputValue(), await box.locator('[data-about]').textContent()], [true, 'kurultay/ABC-22', 'A new branch starts from mine/start, with its 1 commit.']);
   await shot('15f-jira-in-project-commit-asks');
   await box.getByRole('button', { name: 'Cancel' }).click();
   assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), from, 'cancelled: nothing committed');
@@ -3836,7 +3860,7 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   assert.deepEqual(errors, []);
 });
 
-test('review, Local: a project open here – what is not committed, its findings under the lines; Apply and Fix with the agent go on in the project; Discard, Skip; committed and pushed, the review is done', async () => {
+test('review, Local: a project open here – what is not committed, its findings under the lines; Apply and Fix with AI go on in the project; Discard, Skip; committed and pushed, the review is done', async () => {
   // a git project with work not committed: a changed file and a new one
   const lp = write(tmp('k-ui-local-'), { 'src/mathutil.js': '// math utilities\nexport function clamp(value, min, max) {\n  return value;\n}\n', 'test.js': 'console.log("ok");\n' });
   git(lp, 'init', '-q', '-b', 'dev');
@@ -3849,8 +3873,7 @@ test('review, Local: a project open here – what is not committed, its findings
   git(lp, 'remote', 'add', 'origin', lserver);
   git(lp, 'push', '-q', '-u', 'origin', 'dev');
   git(lp, 'checkout', '-q', '-b', 'feature/x');
-  const broken = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), min);\n}\n';
-  writeFileSync(join(lp, 'src/mathutil.js'), broken);
+  writeFileSync(join(lp, 'src/mathutil.js'), WRONG_CLAMP);
   writeFileSync(join(lp, 'src/extra.js'), 'export const extra = 1;\n');
   await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), lp);
   const name = lp.split(/[\\/]/).pop();
@@ -3904,8 +3927,8 @@ test('review, Local: a project open here – what is not committed, its findings
   assert.match(await f1.locator('.rvsug pre, .rvsug code').first().evaluate((e) => e.ownerDocument.defaultView.getComputedStyle(e).fontFamily), /JetBrains Mono/);
   // code is shown as written: no ligatures (=> is not ⇒, === is not ≡) – in the diff too
   assert.deepEqual(await w.evaluate(() => [...document.querySelectorAll('.rvsug pre, .rvsug code, .lrdiff .dl')].slice(0, 6).map((e) => window.getComputedStyle(e).fontVariantLigatures).filter((x, i, a) => a.indexOf(x) === i)), ['none']);
-  await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with the agent' }).waitFor();
-  assert.equal(await f1.getByRole('button', { name: 'Fix with the agent' }).count(), 0, 'a finding with a fix is applied, not sent');
+  await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with AI' }).waitFor();
+  assert.equal(await f1.getByRole('button', { name: 'Fix with AI' }).count(), 0, 'a finding with a fix is applied, not sent');
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
   // one the second look could not settle: apart under the files, with its question and its lines, not under the change
   const f3 = w.locator('.lrf[data-finding="f3"]');
@@ -3958,7 +3981,7 @@ test('review, Local: a project open here – what is not committed, its findings
   await w.getByRole('alertdialog', { name: 'Put the applied fixes back?' }).getByRole('button', { name: 'Discard' }).click();
   await toast(/^Put back: 1 file\.$/);
   await f1.getByRole('button', { name: 'Apply', exact: true }).waitFor();
-  assert.equal(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), broken);
+  assert.equal(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), WRONG_CLAMP);
   // Apply all: the same way
   await w.getByRole('button', { name: 'Apply all (1)' }).click();
   await toast(/^Applied 1 fix\.$/);
@@ -3967,7 +3990,7 @@ test('review, Local: a project open here – what is not committed, its findings
   await lrPart.getByRole('link', { name: 'Back to the review' }).click();
   // a finding without a fix: to the agent, in the same conversation of the project – weighed first, nothing changes
   const f2 = w.locator('.lrf[data-finding="f2"]');
-  await f2.getByRole('button', { name: 'Fix with the agent' }).click();
+  await f2.getByRole('button', { name: 'Fix with AI' }).click();
   await toast(/The agent weighs the finding first\./);
   await w.waitForFunction(() => location.hash.startsWith('#/s/'), undefined, { timeout: 20_000 });
   await w.locator('.turn .bubble', { hasText: 'A review of the changes not committed yet found this' }).waitFor();
@@ -3993,8 +4016,12 @@ test('review, Local: a project open here – what is not committed, its findings
   await gp.getByRole('button', { name: 'Stage all' }).click();
   await gp.getByLabel('Commit text', { exact: true }).fill('fix: clamp to max');
   await gp.getByRole('button', { name: 'Commit 2 files' }).click();
+  // asked as in any session of the project
+  const onX = w.getByRole('alertdialog', { name: 'Commit 2 files: on which branch?' });
+  await onX.waitFor();
+  assert.match(await onX.textContent(), /Stay on feature\/x/);
+  await onX.getByRole('button', { name: 'Commit' }).click();
   await gp.locator('.gcommit', { hasText: 'fix: clamp to max' }).waitFor({ timeout: 20_000 });
-  assert.equal(await w.getByRole('alertdialog').count(), 0, 'feature/x is its branch: nothing asked');
   await gp.locator('[data-git-act="git.push"]').click();
   await gp.getByRole('status').filter({ hasText: /pushed feature\/x .*The local review is done\.$/ }).waitFor({ timeout: 30_000 });
   await lrPart.waitFor({ state: 'detached' });
@@ -4008,6 +4035,57 @@ test('review, Local: a project open here – what is not committed, its findings
   await side.locator('.rvfilter').waitFor();
   await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), lp);
   assert.deepEqual(errors, []);
+});
+
+test('review, Local, of what the agent of a Jira issue wrote In project: Apply goes back to the issue\'s conversation; Commit asks there as always, and the push ends the review', async (t) => {
+  const dir = join(tmp('k-ui-local-jira-'), 'store');
+  git(tmpdir(), 'clone', '-q', '-b', 'main', pathToFileURL(bare).href, dir);
+  git(dir, 'config', 'user.name', 'Person');
+  git(dir, 'config', 'user.email', 'p@p');
+  t.after(async () => {
+    // (the next test counts what is in work: seen there, then gone)
+    const row = w.locator('.side .wk[data-kind="jira"]', { hasText: 'ABC-23' });
+    await go('#/new');
+    await row.waitFor({ timeout: 10_000 }).catch(() => undefined);
+    await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-23' })).catch(() => undefined);
+    await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), dir);
+    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-23'), 1);
+    await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+    await row.waitFor({ state: 'detached', timeout: 30_000 });
+  });
+  fake.issues.push({ key: 'ABC-23', fields: { summary: 'Reviewed issue', description: 'Write clamp.', status: { name: 'To Do' }, updated: '2026-12-25', project: { key: 'ABC' }, comment: { comments: [] } } });
+  await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+  await w.evaluate((p) => window.kurultay.call('projects.add', { path: p }), dir);
+  await w.evaluate((d) => window.kurultay.call('jira.run', { key: 'ABC-23', source: { kind: 'local', dir: d, inPlace: true }, mode: 'manual' }), dir);
+  await issueIn('ABC-23', ['yours'], 60_000);
+  const conv = await (await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-23' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1 && d.session; }, undefined, { timeout: 60_000 })).jsonValue();
+  await go(`#/review/local/${encodeURIComponent(dir)}`);
+  await w.getByRole('button', { name: 'Review', exact: true }).click();
+  await w.locator('.lrf[data-finding="f1"]').getByRole('button', { name: 'Apply', exact: true }).click({ timeout: 60_000 });
+  await w.waitForFunction((id) => location.hash === `#/s/${encodeURIComponent(id)}`, conv, { timeout: 20_000 });
+  await w.locator('.side .proj', { hasText: 'store' }).waitFor({ timeout: 20_000 });
+  await w.locator('.turn .bubble', { hasText: 'Apply a fix of the local review' }).waitFor();
+  const lrPart = w.locator('aside.details [data-local-review]');
+  assert.match(await lrPart.textContent(), /Back to the review · 2 of 3 findings left/);
+  await w.evaluate(async (root) => { for (const finding of ['f2', 'f3']) await window.kurultay.call('local.skip', { root, finding }); }, dir);
+  await lrPart.getByText('every finding is handled: once it is pushed, the review is done').waitFor({ timeout: 20_000 });
+  const gp = w.locator('aside.details [data-git]');
+  await gp.getByRole('button', { name: 'Branch: main' }).waitFor({ timeout: 20_000 });
+  await gp.getByRole('button', { name: 'Stage all' }).click();
+  await gp.getByLabel('Commit text', { exact: true }).fill('feat: clamp');
+  await gp.getByRole('button', { name: 'Commit 2 files' }).click();
+  const box = w.getByRole('alertdialog', { name: 'Commit 2 files: on which branch?' });
+  await box.waitFor();
+  assert.match(await box.textContent(), /Stay on main – no merge request, Push sends it straight there/);
+  assert.equal(await box.getByLabel('Branch', { exact: true }).inputValue(), 'kurultay/ABC-23');
+  await shot('49f-local-review-of-an-issue');
+  await box.getByRole('button', { name: 'Commit' }).click();
+  await gp.getByRole('button', { name: 'Branch: kurultay/ABC-23' }).waitFor({ timeout: 20_000 });
+  await gp.locator('[data-git-act="git.push"]').click();
+  await gp.getByRole('status').filter({ hasText: /The local review is done\.$/ }).waitFor({ timeout: 30_000 });
+  await lrPart.waitFor({ state: 'detached' });
+  assert.equal(git(bare, 'show', 'kurultay/ABC-23:src/mathutil.js'), DONE_CLAMP);
+  await sideTab('Session');
 });
 
 test('the work list: what is in work stands under its kind – Jira issues, merge request reviews, local reviews, project sessions; each leaves it when it ends', async () => {

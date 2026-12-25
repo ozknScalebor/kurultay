@@ -100,6 +100,23 @@ describe('one flow: the server refuses the SSH key', { skip: process.platform ==
       assert.deepEqual([mrOf(name)?.target_branch, subjects(`${w.home}..${name}`)], [w.home, ['feat: by hand']]);
       assert.equal(fake.posts.filter((x) => x.source_branch === name).length, 1);
     });
+
+    it(`${place}: staying on a branch of one's own: the same answer comes with the passphrase – the commits are where they were, and go there`, async () => {
+      fakeSsh();
+      const w = await reached(place, `stay${i}`);
+      const name = `mine/ssh-${w.n}`;
+      assert.equal((await w.call('git.branch', { name })).ok, true);
+      git(w.root, 'add', 'src/one.js');
+      git(w.root, 'commit', '-qm', 'feat: by hand');
+      const [mine, from] = [tip(w.home, w.root), tip(w.home)];
+      assert.equal((await w.call('git.push')).ask?.on, name, 'the branch first');
+      const answer = { stay: true, on: name };
+      refused(await w.call('git.push', answer));
+      refused(await w.call('git.push', { ...answer, pass: 'nope' }));
+      const p = await w.call('git.push', { ...answer, pass: 'my key phrase' });
+      assert.deepEqual([p.ok, p.status.branch, p.status.flow.branch], [true, name, name], p.error);
+      assert.deepEqual([subjects(`${w.home}..${name}`), tip(w.home), tip(w.home, w.root)], [['feat: by hand'], from, mine]);
+    });
   }
 
   it('the token of Settings › Git over HTTPS in its place, in every place: nothing asked, the merge request opened, the repository\'s address stays; SSH is not tried again', async () => {

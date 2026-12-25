@@ -13,7 +13,7 @@ import { tmpProject } from '../helpers.js';
  * A local review, every path: a branch with no commit yet, a branch with no commit in common with its target, a
  * detached HEAD; the reviewer's comments that cannot stand (a file not in the change, a binary or deleted file, a line
  * not changed, the same comment twice) – each answered so it can put it right; a reviewer that stops with findings
- * (kept) and without; Apply of a finding with no fix; Discard while a session works; Fix with the agent of a finding
+ * (kept) and without; Apply of a finding with no fix; Discard while a session works; Fix with AI of a finding
  * that is not there, and of one with a suggestion.
  */
 
@@ -171,7 +171,7 @@ describe('a local review, every path', () => {
     assert.ok(r.error && !/findings so far/.test(r.error), r.error);
   });
 
-  it('a fix applied, then Discard while a session works in the folder: refused – the fix stays; after the session: put back. Fix with the agent hands the reviewer\'s suggestion on', async () => {
+  it('a fix applied, then Discard while a session works in the folder: refused – the fix stays; after the session: put back. Fix with AI hands the reviewer\'s suggestion on', async () => {
     const p = project({ 'm.js': 'export const max = (a, b) => (a > b ? b : a);\n' });
     g(p, 'add', '.');
     g(p, 'commit', '-qm', 'one');
@@ -195,7 +195,7 @@ describe('a local review, every path', () => {
     await until(async () => !((await svc.call('sessions.get', { id })) as { running: boolean }).running || undefined, 60_000, 'the session ends');
     await svc.call('local.discard', { root: p });
     assert.match(readFileSync(join(p, 'm.js'), 'utf8'), /a < b \? b : a/, 'put back');
-    // Fix with the agent: the finding and the reviewer's suggestion go to a session of the project
+    // Fix with AI: the finding and the reviewer's suggestion go to a session of the project
     const sent = (await svc.call('local.toAgent', { root: p, finding: f.id })) as { session: string };
     const s = await until(async () => {
       const x = (await svc.call('sessions.get', { id: sent.session })) as { turns: Array<{ text: string }> };
