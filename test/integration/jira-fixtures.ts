@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { after } from 'node:test';
 import type { JiraIssue } from '../../src/integrations/jira.js';
 import { tmpProject } from '../helpers.js';
+import type { jiraFiles } from '../jira-attachments.js';
 export const closers: Array<() => void> = [];
 after(() => closers.forEach((c) => c()));
 
@@ -35,10 +36,10 @@ export interface Call {
   body?: unknown;
 }
 
-export type FakeIssue = Partial<JiraIssue> & { key: string; broken?: boolean };
+export type FakeIssue = Partial<JiraIssue> & { key: string; broken?: boolean; /** what is attached to it (jiraFiles) */ attachment?: unknown[] };
 
 /** Fake Jira (search, issue, comment, transitions) and GitLab merge request API on one port. The issues can be changed while it runs. */
-export async function fakeServers(issues: FakeIssue[], gitlab?: (method: string, url: string, body?: unknown) => { code: number; body: unknown } | undefined) {
+export async function fakeServers(issues: FakeIssue[], gitlab?: (method: string, url: string, body?: unknown) => { code: number; body: unknown } | undefined, files?: ReturnType<typeof jiraFiles>) {
   const calls: Call[] = [];
   let nextComment = 100;
   const body = async (req: IncomingMessage) => {
@@ -56,9 +57,11 @@ export async function fakeServers(issues: FakeIssue[], gitlab?: (method: string,
       updated: '2026-11-24',
       project: { key: i.key.split('-')[0] },
       comment: { comments: (i.comments ?? []).map((c) => ({ id: c.id, body: c.body, created: c.created, author: { displayName: c.author ?? 'Oz' } })) },
+      ...(i.attachment ? { attachment: i.attachment } : {}),
     },
   });
   const server = createServer(async (req, res) => {
+    if (files?.answer(req, res)) return;
     const b = await body(req);
     calls.push({ method: req.method ?? '', url: req.url ?? '', auth: (req.headers.authorization as string) ?? (req.headers['private-token'] as string), body: b });
     const json = (code: number, v: unknown) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));

@@ -398,13 +398,14 @@ test('Jira: what is attached to an issue stands under its description – pictur
   const big = made('ekran 4K.png', png(3840, 2160, { stripe: true }));
   const pics = { 'ekran 4K.png': attach('ekran 4K.png', readFileSync(big), 'image/png'), 'old.bmp': attach('old.bmp', readFileSync(fx('old.bmp')), 'image/bmp'), 'picture.avif': attach('picture.avif', readFileSync(fx('picture.avif')), 'image/avif'), 'çizim.svg': attach('çizim.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#1f6feb"/></svg>', 'image/svg+xml') };
   attach('word.docx', readFileSync(fx('word.docx')), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  attach('eski.doc', readFileSync(fx('old.doc')), 'application/msword');
   attach('kayıt.mp4', Buffer.alloc(3000), 'video/mp4');
   attach('gizli.pdf', readFileSync(fx('password.pdf')), 'application/pdf');
   const broken = attach('yarım.png', Buffer.concat([readFileSync(fx('picture.png')).subarray(0, 60), Buffer.alloc(900, 7)]), 'image/png');
   await call('jira.list', { refresh: true });
   await go('#/jira/ABC-5');
   const box = w.locator('[data-issue-part="files"]');
-  await box.getByText('ATTACHMENTS · 8').waitFor();
+  await box.getByText('ATTACHMENTS · 9').waitFor();
   const thumbs = () => box.locator('.fchip.pic img').evaluateAll((l) => l.map((i) => ({ name: i.alt, w: i.naturalWidth, h: i.getBoundingClientRect().height })));
   const l = await until(async () => { const t = await thumbs(); return t.length === 4 && t; }, 'the small pictures').catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await thumbs())} ${await box.innerText()}`, { cause: e }); });
   assert.deepEqual(l.map((t) => t.name), Object.keys(pics));
@@ -414,9 +415,9 @@ test('Jira: what is attached to an issue stands under its description – pictur
   assert.equal(parts.indexOf('files'), parts.indexOf('description') + 1, parts.join(', '));
   // others by their name; one that cannot be read says why, and is no button
   const others = await box.locator('.others .fchip').evaluateAll((x) => x.map((e) => [e.querySelector('b').textContent, !!e.querySelector('button'), e.querySelector('small').textContent]));
-  assert.deepEqual(others.map((x) => x.slice(0, 2)), [['word.docx', true], ['kayıt.mp4', false], ['gizli.pdf', true]]);
+  assert.deepEqual(others.map((x) => x.slice(0, 2)), [['word.docx', true], ['eski.doc', true], ['kayıt.mp4', false], ['gizli.pdf', true]]);
   assert.match(others[0][2], /^\d+ KB$/);
-  assert.equal(others[1][2], 'a video');
+  assert.equal(others[2][2], 'a video');
   await until(async () => /could not be opened/.test(await box.locator(`[data-issue-file="${broken}"] small`).textContent()), 'the damaged one says so');
   await shot('jira-attachments');
   // a click: the picture as it is, a document's text
@@ -431,6 +432,11 @@ test('Jira: what is attached to an issue stands under its description – pictur
   await view.waitFor();
   assert.match(await view.locator('pre').textContent(), /# Ödeme Servisi Şartnamesi/);
   await shot('jira-attachment-open');
+  await w.keyboard.press('Escape');
+  await view.waitFor({ state: 'detached' });
+  await box.getByRole('button', { name: 'Show eski.doc' }).click();
+  await view.waitFor();
+  assert.match(await view.locator('pre').textContent(), /# Ödeme Servisi Şartnamesi/);
   await w.keyboard.press('Escape');
   await view.waitFor({ state: 'detached' });
   await box.getByRole('button', { name: 'Show gizli.pdf' }).click();
@@ -458,10 +464,10 @@ test('Jira: what is attached to an issue stands under its description – pictur
   assert.match(r.text, /# Ödeme Servisi Şartnamesi/);
   // now the window shows what the agent got, and why it did not get the rest
   await until(async () => /could not be opened/.test((await call('jira.issue', { key: 'ABC-5' })).files.find((f) => f.id === broken).why ?? ''), 'why it is not read');
-  await until(async () => (await w.locator('.issuemid .turn .bubble .fchip').count()) === 5, 'the files in the first message');
+  await until(async () => (await w.locator('.issuemid .turn .bubble .fchip').count()) === 6, 'the files in the first message');
   await until(async () => !(await call('sessions.get', { id: (await call('jira.issue', { key: 'ABC-5' })).session })).running, 'the turn');
   await shot('jira-attachments-running');
-  assert.equal(kept().length, 5);
+  assert.equal(kept().length, 6);
   await call('jira.clean', { key: 'ABC-5' });
   assert.deepEqual(kept(), []);
   await call('goals.remove', { id: (await call('goals.list', { key: 'ABC-5' })).goals[0].id });
@@ -571,7 +577,30 @@ test('every kind of picture as the model gets it: a camera\'s turn, see-through,
   }
 });
 
-test('what cannot be taken says why on its chip and is not sent: a folder, an old Word file, a scan, an empty file, one that is too large; the eleventh is left out', async () => {
+test('Word and Excel files of before 2007 (.doc, .xls): taken like the new ones, shown as the model reads them', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await dropOn(input, fx('old.doc'), fx('old.xls'));
+  const c = await chips(area, 2);
+  assert.deepEqual(c.map((x) => [x.name, x.small, x.bad]), [['old.doc', 'Word document', false], ['old.xls', 'Excel workbook, 4 sheets', false]]);
+  await area.getByRole('button', { name: 'Show old.doc' }).click();
+  await w.getByRole('dialog', { name: 'old.doc' }).locator('pre', { hasText: '# Ödeme Servisi Şartnamesi' }).waitFor();
+  await w.keyboard.press('Escape');
+  await input.fill('the old ones');
+  await w.getByLabel('Send').click();
+  const r = await asked(/the old ones/);
+  assert.match(r.text, /<file name="old\.doc" kind="Word document"/);
+  assert.match(r.text, /<file name="old\.xls" kind="Excel workbook, 4 sheets"/);
+  assert.ok(r.text.includes('1.250,00 TL') && r.text.includes('| 5 | Toplam |'), r.text.slice(-3000));
+  await w.waitForFunction(() => location.hash.startsWith('#/s/'));
+  const id = decodeURIComponent((await w.evaluate(() => location.hash)).split('/').at(-1));
+  await until(async () => !(await call('sessions.get', { id })).running, 'the turn');
+  await call('sessions.remove', { id });
+  await gone(c.map((x) => x.id), 'the files of the deleted session gone');
+});
+
+test('what cannot be taken says why on its chip and is not sent: a folder, an old PowerPoint file, a scan, an empty file, one that is too large; the eleventh is left out', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const { area, input } = composer();
   await input.waitFor();

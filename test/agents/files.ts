@@ -13,10 +13,12 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AgentEvent } from '../../src/agents/driver.js';
 import { AgentHost, forgetConversation } from '../../src/agents/host.js';
-import { jiraAgentRun } from '../../src/agents/jira-run.js';
+import { jiraAgentRun, seeingModel } from '../../src/agents/jira-run.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { getAttachment, pathIn } from '../../src/attachments/store.js';
+import { hasPicture } from '../../src/attachments/tell.js';
 import { DesktopService } from '../../src/desktop/service.js';
+import { Inbox } from '../../src/integrations/inbox.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { bytesOf, file } from '../attachment-files.js';
@@ -234,6 +236,35 @@ export function agentFiles(id: AgentId): void {
       } finally {
         await host.close();
       }
+    });
+
+    it('a picture attached to the issue while a model that sees none works on it: handed over at once, and one that sees goes on in the same conversation; an old Word and Excel file are read', async () => {
+      const inbox = new Inbox();
+      const [doc97, sheet97, p] = [await add('old.doc'), await add('old.xls'), await add('picture.png')];
+      const asked: Array<{ model: string; r: MockRequest }> = [];
+      const two = await startMockServer(['blind', 'eyes'].map((m) => ({ id: m, quality: 'good' as const, tools: true, ctx: 200_000, images: m === 'eyes', handler: (r: MockRequest): MockReply => {
+        if (r.tools?.length) {
+          if (!asked.length) inbox.post(`Files attached to the issue in Jira that you do not have yet:\n${p.mark}`);
+          asked.push({ model: m, r });
+        }
+        return model(r);
+      } })));
+      const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: two.url, apiKey: 'K' }] }), [caps('blind', 'mock', { contextWindow: 200_000, images: false }), caps('eyes', 'mock', { contextWindow: 200_000, images: true })]);
+      const host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+      const on = { key: 'blind@mock', model: 'blind', images: false };
+      try {
+        const r = await jiraAgentRun({ host, agent: id, root: work, task: `READ ${join(work, 'README.md')}\n\n${doc97.mark} ${sheet97.mark}`, label: 'jira:F-2', model: on, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(90_000), inbox, modelFor: (t) => (hasPicture(t) ? seeingModel(router, on, undefined) : undefined) });
+        assert.equal(r.status, 'completed', JSON.stringify(r));
+      } finally {
+        await host.close();
+        await two.close();
+      }
+      const first = asked[0].r.messages.map((m) => text(m)).join('\n');
+      for (const x of ['1.250,00 TL', 'kind="Excel workbook, 4 sheets"', '| 5 | Toplam |']) assert.ok(first.includes(x), x);
+      const then = asked.filter((a) => a.model === 'eyes');
+      assert.ok(asked[0].model === 'blind' && then.length, asked.map((a) => a.model).join());
+      assert.deepEqual(then[0].r.images, [`data:image/png;base64,${PICTURE}`]);
+      assert.ok(then[0].r.messages.map((m) => text(m)).join('\n').includes('1.250,00 TL'), 'the same conversation');
     });
 
     it('the smallest window an agent works in (16K), and no other model: two documents of a few pages and a long one – nothing is refused as too long or summed up, the one it needs is read', async () => {
