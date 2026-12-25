@@ -317,7 +317,7 @@ describe('After Stop in a session', () => {
     Object.assign(process.env, env);
     try {
       const id = await start(root, 'go on');
-      const said = /^what was fetched of the submodules before the stop is still taken away – this turn goes on when that is done$/;
+      const said = /^git of the work that was stopped is still busy in this folder – this turn goes on when that is done$/;
       await until(async () => lines(await view(id)).some((l) => said.test(l)), 10_000, 'the wait');
       // (Stop is heard in it)
       await stopped(id, 1500);

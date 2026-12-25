@@ -3290,7 +3290,7 @@ export class DesktopService extends EventEmitter {
   private async takeFolder(key: string, log: WorkLog, signal: AbortSignal): Promise<() => void> {
     signal.throwIfAborted();
     const held = () => {
-      const git = gitStillIn(key);
+      const git = gitStillIn(key, true);
       if (git && !this.folderHeld.has(key)) this.holdFolder(key, 'git still changes the branch in this folder', git);
       return this.folderHeld.get(key);
     };
@@ -3798,10 +3798,11 @@ export class DesktopService extends EventEmitter {
    */
   private async submodules(s: SessionData, root: string, stateDir: string, live: { ctl: AbortController; log: WorkLog; answer?: (yes: boolean) => void }, ask = true): Promise<void> {
     const { log, ctl } = live;
-    // (a turn that was stopped while they were fetched: what is half there is still taken away, and looks like code that is here)
-    const still = gitStillIn(resolve(root));
+    // (a turn that was stopped while they were fetched: what is half there is still taken away, and looks like code that is
+    // here – or git still changes the branch, for a work of this folder that was stopped)
+    const still = gitStillIn(resolve(root), true);
     if (still) {
-      log.step('wait', 'what was fetched of the submodules before the stop is still taken away – this turn goes on when that is done', [], { stage: 'project' });
+      log.step('wait', 'git of the work that was stopped is still busy in this folder – this turn goes on when that is done', [], { stage: 'project' });
       await abortable(still, ctl.signal);
     }
     const found = findSubmodules(root);

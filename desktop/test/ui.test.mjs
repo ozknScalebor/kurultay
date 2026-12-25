@@ -5677,7 +5677,7 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
   }
 });
 
-test('Stop pressed, and texts typed, while the screen is drawn anew: the press is heard, no comment of a review is lost or sent unsaved, and a message that came back is not taken for an answer', { timeout: 170_000 }, async () => {
+test('Stop pressed, and texts typed, while the screen is drawn anew: the press is heard, no comment of a review is lost or sent unsaved, and a message that came back is not taken for an answer', { timeout: 200_000 }, async () => {
   const own = tmp('k-ui-anew-home-');
   const root = write(tmp('k-ui-anew-'), { 'a.txt': 'a\n' });
   git(root, 'init', '-q');
@@ -5693,10 +5693,10 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     const at = r.messages.map((m) => m.role).lastIndexOf('user');
     const user = String(r.messages[at].content);
     const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
-    if (/You review a merge request/.test(user)) return asAgent([...Array.from({ length: N }, (_, k) => comment(k + 1, `${round} ${k + 1}`)), { content: '', toolCall: { name: 'finish', args: { summary: 'Many things.' } } }][step]);
+    if (/You review a merge request/.test(user)) return round === 'nothing' ? { content: '' } : asAgent([...Array.from({ length: N }, (_, k) => comment(k + 1, `${round} ${k + 1}`)), { content: '', toolCall: { name: 'finish', args: { summary: 'Many things.' } } }][step]);
     if (/hear nothing$/.test(user)) return { content: '', toolCall: { name: 'deaf', args: {} } };
     if (/ask me$/.test(user)) return [{ content: '', toolCall: { name: 'ask_user', args: { question: 'May I?' } } }, { content: '', toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: 'red' }, { label: 'Green', description: 'green' }] }] } } }][step] ?? { content: `Done: ${String(r.messages.at(-1).content).split('\n').at(-1)}` };
-    return { content: 'ok' };
+    return { content: round === 'nothing' ? '' : 'ok' };
   };
   const server = await startMockServer([{ id: 'one', quality: 'good', tools: true, ctx: 65_536, handler: does }]);
   write(own, {
@@ -5820,6 +5820,50 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await until(async () => (await core('reviews.get', { id: '7!32' })).review.findings.some((f) => f.body === 'pressed slowly'), 'the press on Save');
     await words(three).waitFor({ state: 'detached', timeout: 10_000 });
 
+    // what is pressed right after a text was typed has its click, whatever changed meanwhile: the comment itself, another one
+    const click = async (button) => {
+      await button.hover();
+      await w.mouse.down();
+      await w.waitForTimeout(150);
+      await w.mouse.up();
+    };
+    const elsewhere = async (c, severity) => {
+      await core('reviews.edit', { id: '7!32', finding: await c.getAttribute('data-finding'), severity });
+      await w.waitForTimeout(400);
+    };
+    const says = (text) => until(async () => (await core('reviews.get', { id: '7!32' })).review.findings.some((f) => f.body === text), `saved: ${text}`);
+    await one.getByRole('button', { name: 'Edit' }).click();
+    await words(one).fill('graver than that');
+    await elsewhere(one, 'blocker');
+    await click(one.getByRole('button', { name: 'Save' }));
+    await says('graver than that');
+    await one.getByRole('button', { name: 'Edit' }).click();
+    await words(one).fill('not this');
+    await elsewhere(three, 'major');
+    await click(draft.getByRole('button', { name: 'Discard' }));
+    await w.getByRole('alertdialog', { name: 'Throw this draft away?' }).getByRole('button', { name: 'Cancel' }).click();
+    await one.getByRole('button', { name: 'Cancel' }).click();
+    // beside the work on the comments the draft stands under what else is there: as a whole, also the second time
+    const cards = await draft.locator('.rvf').count();
+    for (const time of ['first', 'second']) {
+      await w.locator('[data-fix-ai]').click({ timeout: 30_000 });
+      const also = w.locator('.fixrest');
+      await also.waitFor({ timeout: 60_000 });
+      if (!(await also.evaluate((d) => d.open))) await also.locator('summary').click();
+      assert.deepEqual([await also.locator('.rvf').count(), await also.getByRole('button', { name: /^Publish/ }).count()], [cards, 1], `the ${time} time`);
+      const stopFixing = w.locator('[data-fix-stop]:not([disabled])');
+      await stopFixing.waitFor({ timeout: 30_000 });
+      await one.getByRole('button', { name: 'Edit' }).click();
+      await words(one).fill(`beside it, the ${time} time`);
+      await elsewhere(three, time === 'first' ? 'minor' : 'major');
+      await click(one.getByRole('button', { name: 'Save' }));
+      await says(`beside it, the ${time} time`);
+      if (time === 'first') await snap('stop-18-beside-the-fixes');
+      await stopFixing.click();
+      await w.getByRole('alertdialog', { name: 'Stop fixing?' }).getByRole('button', { name: 'Stop fixing' }).click();
+      await w.locator('[data-fix-ai]').waitFor({ timeout: 30_000 });
+    }
+
     // changed, or taken out, after it had got to the merge request: it is said on the page, with the person's words
     let lost;
     const before = posted(32).length;
@@ -5851,6 +5895,24 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     assert.equal(posted(32).filter((p) => /second 2(?!\d)/.test(JSON.stringify(p))).length, 1);
     await mine.getByRole('button', { name: 'Done' }).click();
     await mine.waitFor({ state: 'detached', timeout: 10_000 });
+
+    // one is on its way and taken out, and the review anew fails: nothing is offered that could only fail
+    round = 'third';
+    await review(32);
+    let way;
+    serverHeld = (m, u) => (m === 'POST' && /\/32\/(discussions|notes)$/.test(u) ? new Promise((r) => (way = r)) : undefined);
+    await draft.getByRole('button', { name: `Publish ${N} comments` }).click({ timeout: 15_000 });
+    await until(() => !!way, 'a comment on its way');
+    await run.getByRole('button', { name: 'Stop' }).click();
+    await draft.locator('.rverr', { hasText: 'one may have got there' }).waitFor({ timeout: 15_000 });
+    await draft.getByRole('button', { name: 'Remove the comment on src/many.js:1', exact: true }).click();
+    await until(async () => (await core('reviews.get', { id: '7!32' })).review.takenOut?.length === 1, 'taken out');
+    round = 'nothing';
+    await w.locator('main').getByRole('button', { name: 'Review again' }).click();
+    await draft.getByRole('heading', { name: 'The review failed' }).waitFor({ timeout: 60_000 });
+    assert.equal((await core('reviews.get', { id: '7!32' })).review.takenOut?.length, 1);
+    assert.equal(await draft.getByRole('button', { name: /^(Publish|Look on|Discard)/ }).count(), 0);
+    way();
 
     // the Queue: its list is made anew at every step of a work – a press on Stop is heard all the same
     round = 'queued';

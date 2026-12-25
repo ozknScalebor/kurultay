@@ -5,7 +5,7 @@ import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../
 import { kurultayHome, type GitLabConfig } from '../config.js';
 import { abortable, abortLater } from '../util/async.js';
 import { gitContents } from '../util/git-contents.js';
-import { absent, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
+import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
@@ -142,7 +142,8 @@ export class GitRepo {
       const writes = WRITES.has(verbOf(args) ?? '');
       const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000 };
       const r = await (rewrites(args) ? lasting(resolve(cwd), gitProcess(all, o), this.signal && abortLater(this.signal, WRITE_MS)) : gitProcess(all, { ...o, signal: this.signal, ...(writes ? { graceMs: WRITE_MS } : {}) }));
-      if (r.ended) await this.unlock(cwd, at);
+      // (the locks in a submodule's store say how far its checkout had come: checkOutMissing looks at them)
+      if (r.ended) await this.unlock(cwd, at, !clones(args));
       if (this.signal?.aborted) throw this.signal.reason ?? r.err;
       return { code: r.code, stdout: String(r.stdout), stderr: redact(String(r.stderr), runEnv), ...(r.ended ? { ended: true } : {}) };
     };
@@ -163,13 +164,13 @@ export class GitRepo {
    * The lock files of a command that was ended in a repository of Kurultay's own (a clone, a work tree). (The person's own
    * repositories are left alone: a lock there can be their git's.)
    */
-  private async unlock(cwd: string, since: number): Promise<void> {
+  private async unlock(cwd: string, since: number, inner = true): Promise<void> {
     try {
       const own = this.ours(cwd) ? gitDirOf(cwd) : undefined;
       if (!own) return;
       // (a work tree's branches and packed refs are in the repository it is of: that may be the person's)
       const shared = existsSync(join(own, 'commondir')) ? resolve(own, readFileSync(join(own, 'commondir'), 'utf8').trim()) : own;
-      await dropLocks([own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])], since);
+      await dropLocks([own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])], since, inner);
     } catch {
       /* git says so when it needs one */
     }
@@ -304,7 +305,8 @@ export class GitRepo {
     const known = new Set((await this.git(['config', '--name-only', '--get-regexp', '^submodule\\..*\\.url$'], { cwd: dir, allowFail: true })).stdout.split('\n').map((l) => l.slice('submodule.'.length, -'.url'.length)));
     const st = await this.git(['submodule', 'status'], { cwd: dir, allowFail: true });
     if (st.code) {
-      await run(['submodule', 'update', '--init', '--recursive', '--quiet']);
+      const since = Date.now();
+      await run(['submodule', 'update', '--init', '--recursive', '--quiet']).finally(() => this.unlock(dir, since));
       return failed;
     }
     // (" <commit> <path> (<its name>)": "+" another commit than the wanted one is checked out, "U" in conflict)

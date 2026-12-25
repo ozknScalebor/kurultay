@@ -97,9 +97,9 @@ export const rewrites = (args: string[]): boolean => WHOLE.has(verbOf(args) ?? '
 
 /**
  * git that fetches submodules is ended hard: asked to end, its clone empties the folder it was to fill – with everything
- * the person put there meanwhile.
+ * the person put there meanwhile. (With --no-fetch it clones nothing, and gives its locks back when it is asked to end.)
  */
-export const clones = (args: string[]): boolean => verbOf(args) === 'submodule' && args.includes('update');
+export const clones = (args: string[]): boolean => verbOf(args) === 'submodule' && args.includes('update') && !args.includes('--no-fetch');
 
 /** there is no such file or folder – not: it cannot be read now (a virus scanner has it, a network drive does not answer) */
 export function absent(path: string): boolean {
@@ -126,13 +126,14 @@ export function gitDirOf(dir: string): string | undefined {
 /**
  * The lock files a git that was ended left in these git folders: git takes them away itself, but not when it had to be
  * ended hard, as always on Windows – and every later command failed on them. Those taken since `since` (a time in ms)
- * that nobody gives back: another git that commits there in the same moment is done a little later.
+ * that nobody gives back: another git that commits there in the same moment is done a little later. (`inner`: also those of
+ * its submodules' stores)
  */
-export async function dropLocks(dirs: string[], since: number): Promise<void> {
+export async function dropLocks(dirs: string[], since: number, inner = true): Promise<void> {
   /** each with the time it was taken */
   const locks = (dir: string, d = dir): Array<[string, number]> => readdirSync(d, { withFileTypes: true }).flatMap((e): Array<[string, number]> => {
     const f = join(d, e.name);
-    if (e.isDirectory()) return (d === dir ? /^(refs|modules)$/ : /^(?!(objects|logs|hooks)$)/).test(e.name) ? locks(dir, f) : [];
+    if (e.isDirectory()) return (d === dir ? (inner ? /^(refs|modules)$/ : /^refs$/) : /^(?!(objects|logs|hooks)$)/).test(e.name) ? locks(dir, f) : [];
     const at = e.isFile() && e.name.endsWith('.lock') ? statSync(f).mtimeMs : 0;
     return at >= since - 2000 ? [[f, at]] : [];
   });
@@ -146,9 +147,9 @@ export async function dropLocks(dirs: string[], since: number): Promise<void> {
 /** git that still works in a folder after the work it was for was stopped (see `lasting`), by the folder */
 const still = new Map<string, Promise<void>>();
 
-/** git goes on in this folder after a stop, or in a repository inside it (a submodule): its end. */
-export function gitStillIn(dir: string): Promise<void> | undefined {
-  const there = [...still].filter(([d]) => d === dir || d.startsWith(dir + sep)).map(([, end]) => end);
+/** git goes on in this folder after a stop (`inner`: or in a repository inside it, a submodule): its end. */
+export function gitStillIn(dir: string, inner = false): Promise<void> | undefined {
+  const there = [...still].filter(([d]) => d === dir || (inner && d.startsWith(dir + sep))).map(([, end]) => end);
   return there.length ? Promise.all(there).then(() => undefined) : undefined;
 }
 

@@ -4,7 +4,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { orKnown } from '../../src/util/async.js';
-import { gitProcess, gitStillIn, lasting } from '../../src/util/git-process.js';
+import { clones, gitProcess, gitStillIn, lasting } from '../../src/util/git-process.js';
 import { endTree } from '../../src/util/process-tree.js';
 import { tmpProject } from '../helpers.js';
 
@@ -79,27 +79,30 @@ describe('one run of git, stopped', () => {
   });
 
   it('a command that is never broken off: who waited goes on after a stop, and what comes next in the folder waits for its end', async () => {
+    const at = join('/k', 'a');
     let done!: () => void;
     const work = new Promise<string>((r) => (done = () => r('ok')));
-    assert.equal(await lasting('/k/a', Promise.resolve('quick'), undefined), 'quick');
-    assert.equal(gitStillIn('/k/a'), undefined);
+    assert.equal(await lasting(at, Promise.resolve('quick'), undefined), 'quick');
+    assert.equal(gitStillIn(at), undefined);
     const ctl = new AbortController();
-    const waiting = lasting('/k/a', work, ctl.signal);
-    assert.equal(gitStillIn('/k/a'), undefined, 'nothing is left behind yet');
+    const waiting = lasting(at, work, ctl.signal);
+    assert.equal(gitStillIn(at), undefined, 'nothing is left behind yet');
     ctl.abort(new Error('stopped by you'));
     await assert.rejects(waiting, /stopped by you/);
-    const rest = gitStillIn('/k/a');
+    const rest = gitStillIn(at);
     assert.ok(rest);
     assert.equal(gitStillIn('/k/b'), undefined);
+    // (a folder it is in is another matter: only who looks at everything below asks for that)
+    assert.deepEqual([gitStillIn('/k'), !!gitStillIn('/k', true)], [undefined, true]);
     // a second one in the same folder, that ends first: the folder is free when both have ended
-    await assert.rejects(lasting('/k/a', Promise.reject(new Error('git failed')), ctl.signal), /./);
+    await assert.rejects(lasting(at, Promise.reject(new Error('git failed')), ctl.signal), /./);
     let free = false;
-    void gitStillIn('/k/a')!.then(() => (free = true));
+    void gitStillIn(at)!.then(() => (free = true));
     await wait(30);
     assert.equal(free, false);
     done();
     await wait(10);
-    assert.deepEqual([free, gitStillIn('/k/a')], [true, undefined]);
+    assert.deepEqual([free, gitStillIn(at)], [true, undefined]);
   });
 
   it('a process and everything below it: over when all of them are ended', { timeout: 60_000 }, async () => {
@@ -114,16 +117,22 @@ describe('one run of git, stopped', () => {
   });
 
   it('… also what it starts while the list of the processes is read', { skip: !posix, timeout: 60_000 }, async () => {
-    const dir = tmpProject({}, { prefix: 'k-git-process-' });
-    const p = spawn('sh', ['-c', 'while :; do sleep 30.7 & echo $! >> pids; done'], { cwd: dir, stdio: 'ignore' });
-    const at = Date.now();
-    const pids = () => (existsSync(join(dir, 'pids')) ? readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').map(Number) : []);
-    await until(() => pids().length > 20, 'its children');
-    await endTree(p.pid!, at);
-    await wait(300);
-    const left = pids().filter(lives);
-    for (const pid of left) process.kill(pid, 'SIGKILL');
-    assert.deepEqual(left, []);
+    for (const gently of [false, true]) {
+      const dir = tmpProject({}, { prefix: 'k-git-process-' });
+      const p = spawn('sh', ['-c', 'while :; do sleep 30.7 & echo $! >> pids; done'], { cwd: dir, stdio: 'ignore' });
+      const at = Date.now();
+      const pids = () => (existsSync(join(dir, 'pids')) ? readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').map(Number) : []);
+      await until(() => pids().length > 20, 'its children');
+      await endTree(p.pid!, at, gently);
+      await wait(300);
+      const left = pids().filter(lives);
+      for (const pid of left) process.kill(pid, 'SIGKILL');
+      assert.deepEqual(left, [], `asked first: ${gently}`);
+    }
+  });
+
+  it('only what fetches submodules clones', () => {
+    assert.deepEqual([['submodule', 'update', '--init'], ['-c', 'a=b', 'submodule', '--quiet', 'update'], ['submodule', 'update', '--init', '--no-fetch'], ['submodule', 'init'], ['fetch']].map(clones), [true, true, false, false, false]);
   });
 
   it('an update of submodules is ended at once: asked to end, git would empty the folder it clones into', { skip: !posix, timeout: 30_000 }, async () => {

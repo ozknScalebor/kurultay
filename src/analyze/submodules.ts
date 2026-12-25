@@ -195,17 +195,11 @@ function unborn(git: string): boolean {
   return !existsSync(heads) || !readdirSync(heads, { withFileTypes: true, recursive: true }).some((e) => e.isFile());
 }
 
-/** Did the clone of a store come to its end? git writes its branches last, and files into the submodule's folder only after that. */
-function cloned(store: string): boolean {
-  const remotes = join(store, 'refs', 'remotes');
-  return ['packed-refs', 'reftable'].some((n) => existsSync(join(store, n))) || !unborn(store) || (existsSync(remotes) && readdirSync(remotes).length > 0);
-}
-
 /**
  * The submodules that were not checked out to their end since `at` go: their folder is empty again, as it was, and git's
  * store of one is gone when it was new. What was there before stays, and what the person put there meanwhile: their own
- * repository, and files that were there before git could write any, or that are older than what it wrote. (`owner`: the
- * git folder of the repository they belong to)
+ * repository, and files that came before git wrote its first one, or that are older than that. (`owner`: the git folder of
+ * the repository they belong to)
  */
 async function takeBack(owner: string | undefined, parts: Part[], at: number, there: Set<string>): Promise<void> {
   const away = (path: string) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -223,12 +217,17 @@ async function takeBack(owner: string | undefined, parts: Part[], at: number, th
         continue;
       }
       if (git && !m.had) {
-        const files = filesIn(m.dir).map((n) => join(m.dir, n));
-        const written = !absent(git) && cloned(git);
-        if (written && !files.every(since)) continue;
+        // (git locks the index before it writes the first file, and could not give that lock back: it was ended hard)
+        const lock = join(git, 'index.lock');
+        const begun = !absent(lock) && since(lock);
+        const files = begun ? filesIn(m.dir).map((n) => join(m.dir, n)) : [];
+        if (!files.every(since)) {
+          await dropLocks([git], at);
+          continue;
+        }
         // (its .git goes last: as long as it is there the folder is seen to be half of one, also when the app is ended here)
-        for (const f of written ? files : []) await away(f);
-        await away(join(m.dir, '.git'));
+        for (const f of files) await away(f);
+        if (begun || !m.repo || m.fresh) await away(join(m.dir, '.git'));
       }
       if (m.store && !m.had && m.fresh) await away(m.store);
       // (in a repository that came meanwhile it is a lock of the person's git)
@@ -346,7 +345,7 @@ export function writeSubmoduleState(stateDir: string, state: SubmoduleState | un
  */
 export async function prepareSubmodules(root: string, stateDir: string, opts: { fetch?: boolean; signal?: AbortSignal; timeoutMs?: number; error?: string } = {}): Promise<SubmoduleState | undefined> {
   // (git of a work that was stopped still goes on in this folder: what it takes away looks like code that is here)
-  await abortable(gitStillIn(resolvePath(root)) ?? Promise.resolve(), opts.signal);
+  await abortable(gitStillIn(resolvePath(root), true) ?? Promise.resolve(), opts.signal);
   let found = findSubmodules(root);
   if (!found.all.length) {
     writeSubmoduleState(stateDir, undefined);

@@ -1159,8 +1159,9 @@ ${mine[0].excerpt.slice(-1500)}
       if (switched) this.log(`branch\tyour folder was on ${on} – switched to ${work}, where the work of this issue is`, 'info');
       if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
     } catch (e) {
-      // (git refused: the person may start it from another branch)
-      if (!this.opts.signal?.aborted) write({ localTarget: was });
+      // (git refused: the person may start it from another branch. A hook of theirs that fails is an error of git's too, and
+      // the folder is on the other branch all the same: where it came from is still to be known)
+      if (!this.opts.signal?.aborted && (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === on) write({ localTarget: was });
       throw e;
     }
     return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules(), ...(switched ? { switchedFrom: on } : {}) };

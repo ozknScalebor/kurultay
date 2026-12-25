@@ -737,7 +737,17 @@ window.addEventListener('pointerdown', (e) => {
   pressed = true;
   pressedInSearch = !!e.target.closest?.('.sfindrow');
 }, true);
-for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (pressed = false), true);
+const RELEASED = ['pointerup', 'pointercancel'];
+for (const end of RELEASED) window.addEventListener(end, () => (pressed = false), true);
+/** `draw`, once no mouse button is down: what was pressed has had its click then */
+function whenReleased(draw) {
+  const done = () => {
+    for (const end of RELEASED) window.removeEventListener(end, done, true);
+    setTimeout(draw, 0);
+  };
+  if (!pressed) done();
+  else for (const end of RELEASED) window.addEventListener(end, done, true);
+}
 // a click elsewhere closes the search, once the click has done its own work (its button opens and closes it itself)
 window.addEventListener('click', (e) => {
   const inside = pressedInSearch || e.target.closest?.('.sfindrow, [data-search]');
@@ -1088,14 +1098,7 @@ function renderSide() {
       at.addEventListener('blur', () => {
         sideWaits = false;
         // drawn once the focus has moved on (the click that took it may itself redraw), and the click is done
-        const draw = () => setTimeout(() => renderSide(), 0);
-        if (!pressed) return draw();
-        const ends = ['pointerup', 'pointercancel'];
-        const done = () => {
-          for (const end of ends) window.removeEventListener(end, done, true);
-          draw();
-        };
-        for (const end of ends) window.addEventListener(end, done, true);
+        whenReleased(() => renderSide());
       }, { once: true });
     }
     return;
@@ -4063,7 +4066,8 @@ function reviewScreen(id) {
     const unsure = open.filter((f) => f.unsure);
     const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing.has(f.id)]), () => finding(f, review, canEdit));
     const canEdit = !busyHere();
-    const waiting = open.length > 0 || !!review.takenOut?.length || (!review.summaryPublished && review.status !== 'failed');
+    // (a review that failed with nothing to say has nothing to publish: a comment taken out of the one before it waits for the next)
+    const waiting = open.length > 0 || (!!review.takenOut?.length && (review.status !== 'failed' || review.findings.length > 0)) || (!review.summaryPublished && review.status !== 'failed');
     const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
@@ -4147,9 +4151,12 @@ function reviewScreen(id) {
         h('button', { class: 'btn small primary', type: 'button', 'data-fix-do': '', disabled: busy || !w.todo, title: busy ? 'The agent is working – wait for it to finish, or stop it' : w.todo ? 'The agent does the comments on Do it, and leaves the others' : 'No comment on Do it is left to do', onclick: (e) => run(e.currentTarget, () => call('reviews.fixDo', { id })) }, w.todo ? `Do what I chose (${w.todo})` : 'Do what I chose'))),
       w.rows.map((c) => part(`fix ${c.id}`, JSON.stringify([c, busy, data.discussions.find((d) => d.id === c.id)]), () => fixRow(c, busy))),
       // what else is on the merge request, and Kurultay's own review of it
-      others ? part('rest', JSON.stringify([rest, r, data.running, data.publishing, [...editing]]), () => h('details', { class: 'fixrest', open: restOpen || undefined, ontoggle: (e) => (restOpen = e.currentTarget.open) }, h('summary', {}, `Also on the ${requestWord()}`), r && showsDraft(r) ? draft(r) : null, rest.length ? conversation(rest) : null)) : null);
+      // (one place that stays, as the draft in it does)
+      others ? setInPlace(part('rest', '', () => h('details', { class: 'fixrest' })),
+        part('resthead', '', () => h('summary', {}, `Also on the ${requestWord()}`)),
+        r && showsDraft(r) ? draft(r) : null,
+        rest.length ? part('resttalk', JSON.stringify([rest, data.jira, data.fix]), () => conversation(rest)) : null) : null);
   }
-  let restOpen = false;
 
   /** the work on the comments: its conversation in the middle, its Git panel on the right (made once per conversation) */
   function showWork() {
@@ -4278,7 +4285,8 @@ function reviewScreen(id) {
         drawDoing();
         if (!waitsForBlur) {
           waitsForBlur = true;
-          document.activeElement.addEventListener('blur', () => { waitsForBlur = false; setTimeout(() => void refresh(), 0); }, { once: true });
+          // (what took the focus is most often a button, pressed just now: it is drawn anew once it has its click)
+          document.activeElement.addEventListener('blur', () => { waitsForBlur = false; whenReleased(() => void refresh()); }, { once: true });
         }
       } else render();
     } catch (e) {
