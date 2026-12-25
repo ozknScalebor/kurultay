@@ -62,8 +62,8 @@ class CoreProcess extends EventEmitter {
     this.stopping = false;
   }
 
-  start() {
-    this.child = utilityProcess.fork(join(here, 'core-host.mjs'), [], { serviceName: 'Kurultay core', stdio: 'inherit' });
+  start(again = false) {
+    this.child = utilityProcess.fork(join(here, 'core-host.mjs'), again ? ['--again'] : [], { serviceName: 'Kurultay core', stdio: 'inherit' });
     this.ready = new Promise((resolve, reject) => {
       this.child.on('message', (m) => {
         if (m?.type === 'ready') resolve();
@@ -96,7 +96,7 @@ class CoreProcess extends EventEmitter {
       return;
     }
     this.restarts.push(now);
-    this.start()
+    this.start(true)
       .then(() => {
         this.child.postMessage({ type: 'resumeWatch' });
         this.emit('change', { topic: 'status' });

@@ -11,7 +11,7 @@
   "scripts": {
     "prepare-core": "node scripts/prepare.mjs",
     "start": "node scripts/prepare.mjs && electron .",
-    "test": "node scripts/prepare.mjs && node test/ui.test.mjs",
+    "test": "node scripts/prepare.mjs && node test/ui.test.mjs && node test/files.test.mjs",
     "dist": "node scripts/build.mjs"
   },
   "devDependencies": {

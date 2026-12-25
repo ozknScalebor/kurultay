@@ -9,6 +9,8 @@ export interface ToolCall {
 export interface ChatMessage {
   role: ChatRole;
   content: string | null;
+  /** pictures that belong to the text, as data URLs (see images.ts) */
+  images?: string[];
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   name?: string;

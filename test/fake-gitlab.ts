@@ -59,6 +59,10 @@ export interface FakeGitLab {
   hits: string[];
   /** the token the server takes (anything else: 401) */
   token: string;
+  /** open merge requests the list leaves out (the token does not see the project in it, it moved between two pages) */
+  unlisted: Set<number>;
+  /** the server has more open merge requests than are read: 21 pages, all but the first empty here */
+  endless?: boolean;
   /** new_line numbers the server refuses a comment on (HTTP 400, as for a line that is not in the diff) */
   refuseLines: Set<number>;
   /** every POST is refused with this status while set */
@@ -135,6 +139,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     replies: [],
     hits: [],
     token: opts.token ?? 'glpat-test',
+    unlisted: new Set(),
     refuseLines: new Set(),
     git,
     commit(branch, files, message, from = 'main') {
@@ -229,7 +234,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       const failed = g.fail?.(req.method ?? 'GET', p);
       if (failed) return send(failed, { message: `${failed} failed` });
       if (p === '/user') return send(200, { id: 5, ...user(opts.me ?? 'ozkan') });
-      if (p === '/merge_requests') return send(200, g.mrs.filter((x) => !x.merged).map(view), { 'x-next-page': '' });
+      if (p === '/merge_requests') return send(200, g.endless && url.searchParams.get('page') !== '1' ? [] : g.mrs.filter((x) => !x.merged && !g.unlisted.has(x.iid)).map(view), { 'x-next-page': '', ...(g.endless ? { 'x-total-pages': '21' } : {}) });
       if (p === `/projects/${g.projectId}`) return send(200, { path_with_namespace: project, http_url_to_repo: bare, ssh_url_to_repo: bare });
       if (g.fork && p === `/projects/${g.fork.id}`) return send(200, { path_with_namespace: 'ali/app', http_url_to_repo: g.fork.bare, ssh_url_to_repo: g.fork.bare });
       const an = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)/discussions/([^/]+)/notes$`).exec(p);

@@ -51,6 +51,8 @@ export interface ModelOverride {
   maxOutputTokens?: number;
   /** force-enable / disable native tool calling */
   nativeTools?: boolean;
+  /** it sees pictures, or not, whatever the test found */
+  images?: boolean;
   /** pin roles instead of using probe scores */
   roles?: Role[];
   /** use this model ONLY for its `roles` (other work goes to other models; it is a last resort when no other model is up) */

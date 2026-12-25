@@ -120,13 +120,13 @@ describe('Ask', () => {
   });
 
   it('askMessages: answered questions in turn, the ones with no answer go with the next; the last six answered kept', () => {
-    const sys = (m: ReturnType<typeof askMessages>) => m.slice(1).map((x) => [x.role, x.content]);
+    const sys = (r: ReturnType<typeof askMessages>) => r.messages.slice(1).map((x) => [x.role, x.content]);
     assert.deepEqual(sys(askMessages([{ q: 'a' }])), [['user', 'a']]);
     assert.deepEqual(sys(askMessages([{ q: 'a', a: 'A' }, { q: 'b' }])), [['user', 'a'], ['assistant', 'A'], ['user', 'b']]);
     assert.deepEqual(sys(askMessages([{ q: 'a' }, { q: 'b' }, { q: 'c' }])), [['user', '(Asked before, with no answer:)\na\n\n(Asked before, with no answer:)\nb\n\nc']]);
     assert.deepEqual(sys(askMessages([{ q: 'a' }, { q: 'b', a: 'B' }, { q: 'c' }])), [['user', '(Asked before, with no answer:)\na\n\nb'], ['assistant', 'B'], ['user', 'c']]);
     const many = Array.from({ length: 9 }, (_, i) => ({ q: `q${i}`, a: `a${i}` }));
-    const m = askMessages([...many, { q: 'now' }]);
+    const m = askMessages([...many, { q: 'now' }]).messages;
     assert.equal(m[0].role, 'system');
     assert.deepEqual(m.slice(1).map((x) => x.content), ['q3', 'a3', 'q4', 'a4', 'q5', 'a5', 'q6', 'a6', 'q7', 'a7', 'q8', 'a8', 'now']);
   });

@@ -184,15 +184,15 @@ describe('desktop service: the quick test of the models – a silent or crawling
     }
   });
 
-  it('a model that thinks before it answers, longer than the silence allowed, is green with its speed: two requests, both streamed', async () => {
+  it('a model that thinks before it answers, longer than the silence allowed, is green with its speed: three requests (an answer, a tool call, a picture), all streamed', async () => {
     // its answer in one piece would be silent for 2 s; streamed, its thinking comes at once
-    const asked: Array<{ stream?: boolean; tools?: unknown }> = [];
+    const asked: Array<{ stream?: boolean; tools?: unknown; messages: unknown }> = [];
     const own = createServer((req, res) => {
       let raw = '';
       req.on('data', (d) => (raw += String(d)));
       req.on('end', () => {
         if (req.method === 'GET') return void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'thinker' }] }));
-        const body = JSON.parse(raw) as { stream?: boolean; tools?: unknown };
+        const body = JSON.parse(raw) as { stream?: boolean; tools?: unknown; messages: unknown };
         asked.push(body);
         void (async () => {
           if (!body.stream) {
@@ -219,7 +219,7 @@ describe('desktop service: the quick test of the models – a silent or crawling
       assert.equal(r.rows[0].reachable, true, r.rows[0].error);
       assert.ok(r.rows[0].tokensPerSec! > 0);
       assert.equal(r.rows[0].nativeTools, true);
-      assert.deepEqual(asked.map((b) => [b.stream, !!b.tools]), [[true, false], [true, true]]);
+      assert.deepEqual(asked.map((b) => [b.stream, !!b.tools, /image_url/.test(JSON.stringify(b.messages))]), [[true, false, false], [true, true, false], [true, false, true]]);
     } finally {
       own.closeAllConnections();
       own.close();

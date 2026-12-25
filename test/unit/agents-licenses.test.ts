@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -35,4 +35,21 @@ describe('third-party agent licenses', () => {
       }
     });
   }
+
+  it('the library that reads PDFs: its license texts, the version of the package, and the file that ships is the published one', () => {
+    const pkg = join(ROOT, 'node_modules', 'unpdf');
+    const lock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version?: string }> };
+    const row = (name: string) => notices.split('\n').find((l) => l.startsWith(`| ${name} |`)) ?? '';
+    assert.ok(row('unpdf').includes(`| ${lock.packages['node_modules/unpdf']?.version} |`), row('unpdf'));
+    const version = /"pdfjs-dist": "~?([\d.]+)"/.exec(readFileSync(join(pkg, 'package.json'), 'utf8'))?.[1];
+    assert.ok(version && row('PDF.js').includes(`| ${version} |`), `PDF.js ${version}: ${row('PDF.js')}`);
+    const ours = join(ROOT, 'licenses', 'pdfjs');
+    // (git on Windows may give text files other line ends)
+    const text = (...at: string[]) => readFileSync(join(...at), 'utf8').replace(/\r/g, '');
+    assert.equal(text(ours, 'LICENSE_UNPDF'), text(pkg, 'LICENSE'));
+    const theirs = readdirSync(join(pkg, 'dist', 'licenses'));
+    assert.ok(theirs.includes('LICENSE_PDFJS'), theirs.join());
+    for (const f of theirs) assert.equal(text(ours, f), text(pkg, 'dist', 'licenses', f), f);
+    assert.ok(readFileSync(join(ROOT, 'dist', 'src', 'attachments', 'pdfjs.mjs')).equals(readFileSync(join(pkg, 'dist', 'pdfjs.mjs'))), 'unchanged');
+  });
 });

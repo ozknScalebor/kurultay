@@ -1,9 +1,13 @@
+import { titleOf } from '../attachments/store.js';
+import { tellAgain } from '../attachments/tell.js';
 import { estimateTokens, truncateTokens } from '../util/text.js';
 
 /** What a turn of a session left for the turns after it (the part of a desktop Turn this reads). */
 export interface HistoryTurn {
   text: string;
   mode: 'task' | 'question' | 'plan';
+  /** the files that came with the answers to the agent's questions, as marks */
+  answered?: string[];
   /** the answer of a question, the plan of a plan, the agent's own report of a task */
   answer?: string;
   implemented?: boolean;
@@ -35,12 +39,13 @@ function outcome(t: HistoryTurn): string {
 function full(t: HistoryTurn, n: number, answerTokens: number): string {
   const label = t.mode === 'question' ? 'Answer' : t.mode === 'plan' ? 'The plan' : "The agent's report";
   const answer = t.answer?.trim() ? `\n${label}:\n${truncateTokens(t.answer.trim(), answerTokens)}` : '';
-  return `## ${n}. ${MODE[t.mode]}: ${truncateTokens(t.text.trim(), 800)}\nResult: ${outcome(t)}${answer}`;
+  const later = t.answered?.length ? `\nGiven with the answer to a question of the agent: ${t.answered.map(tellAgain).join(' ')}` : '';
+  return `## ${n}. ${MODE[t.mode]}: ${truncateTokens(tellAgain(t.text.trim()), 800)}${later}\nResult: ${outcome(t)}${answer}`;
 }
 
 /** A turn in one line (an older one, when the budget is spent on the newer ones). */
 function short(t: HistoryTurn, n: number): string {
-  const first = t.text.trim().split('\n')[0].slice(0, 160);
+  const first = titleOf(t.text).trim().split('\n')[0].slice(0, 160);
   // a discarded change says so first: the line is cut, and that is the part that must not be lost
   const r = t.result;
   const gone = t.mode === 'task' && r?.discarded && r.files.length ? `${r.status}; DISCARDED by the user afterwards – not in the project; it had changed ${r.files.map((f) => f.path).join(', ')}` : undefined;

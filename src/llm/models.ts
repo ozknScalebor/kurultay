@@ -12,6 +12,8 @@ export interface ModelCapabilities {
   maxOutputTokens: number;
   nativeTools: boolean;
   jsonMode: boolean;
+  /** it sees pictures (the test showed it one); undefined = not known yet */
+  images?: boolean;
   /** response_format json_schema (constrained decoding) works; undefined = not known yet */
   jsonSchema?: boolean;
   streaming: boolean;

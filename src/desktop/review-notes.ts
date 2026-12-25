@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
+import { filesIn, spelled } from '../attachments/store.js';
 import { kurultayHome } from '../config.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -23,7 +24,7 @@ export const reviewKey = (o: { id?: string; root?: string }): string => {
 };
 
 export class ReviewNotes {
-  constructor(private readonly file = join(kurultayHome(), 'reviews', 'notes.json')) {}
+  constructor(readonly file = join(kurultayHome(), 'reviews', 'notes.json')) {}
 
   private all(): Record<string, ReviewNote[]> {
     try {
@@ -38,6 +39,32 @@ export class ReviewNotes {
     const tmp = `${this.file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(v, null, 1));
     replaceFile(tmp, this.file);
+  }
+
+  /** the reviews with a file in a note */
+  withFiles(): string[] {
+    return Object.entries(this.all()).filter(([, notes]) => notes.some((n) => filesIn(n.text).length)).map(([key]) => key);
+  }
+
+  /** the words of every note */
+  texts(): string[] {
+    return Object.values(this.all()).flat().map((n) => n.text);
+  }
+
+  /** the files of these reviews' notes are let go: the notes name them in words from now on. Returns the notes as they were */
+  dropFiles(of: (key: string) => boolean): string[] {
+    const v = this.all();
+    const had: string[] = [];
+    for (const [key, notes] of Object.entries(v)) {
+      if (!of(key)) continue;
+      for (const n of notes) {
+        if (!filesIn(n.text).length) continue;
+        had.push(n.text);
+        n.text = spelled(n.text);
+      }
+    }
+    if (had.length) this.write(v);
+    return had;
   }
 
   list(key: string): ReviewNote[] {

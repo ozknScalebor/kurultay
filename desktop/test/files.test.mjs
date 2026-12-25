@@ -1,0 +1,1014 @@
+// Files in the real window: + (Skills, File), Ctrl+V, a drop and × on every screen one writes in – a session's chat, a
+// Jira issue's (Manual), Fix with AI's, Ask, the first note of Run's window, the note under an issue, the window of Add
+// note, and the notes on a review (Git and Local) – what the model gets of each picture, and what is left of a file when
+// what it was with is deleted. Run after ui.test.mjs, not beside it (they share the display and the clipboard).
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { deflateSync } from 'node:zlib';
+import { _electron } from 'playwright-core';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = join(here, '..', '..');
+const { startMockServer } = await import(pathToFileURL(join(repo, 'dist', 'src', 'mock', 'server.js')).href);
+const { fakeHost } = await import(pathToFileURL(join(repo, 'dist', 'test', 'fake-git-host.js')).href);
+const FX = join(repo, 'test', 'fixtures', 'attachments');
+const shots = process.env.KURULTAY_UI_SHOTS ? join(here, '..', 'test-output') : undefined;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const home = tmp('k-uif-home-');
+const drops = tmp('k-uif-files-');
+const project = tmp('k-uif-proj-');
+const errors = [];
+let app;
+let w;
+let mock;
+let host;
+let jira;
+/** every request of an agent's turn and of Ask: the last message and the pictures of the request */
+const seen = [];
+/** the turn "HOLD ON" works until this lets go */
+let held = Promise.resolve();
+
+/** a PNG of this size in one colour (or with a stripe down its middle) */
+function png(width, height, { stripe = false } = {}) {
+  const line = Buffer.alloc(1 + width * 3, 0xee);
+  line[0] = 0;
+  if (stripe) for (let x = Math.floor(width / 2); x < width; x++) line.fill(0x22, 1 + x * 3, 4 + x * 3);
+  const table = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(line)))), chunk('IEND', Buffer.alloc(0))]);
+}
+const made = (name, data) => { const p = join(drops, name); writeFileSync(p, data); return p; };
+const fx = (name) => join(FX, name);
+
+/** a Jira with these issues: enough of it for the list, an issue and its comments */
+async function fakeJira() {
+  const issues = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4'].map((key) => ({ key, fields: { summary: `Issue ${key}`, description: 'Do it as the files say.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } }));
+  const comments = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => (raw += d));
+    req.on('end', () => {
+      const json = (code, v) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+      const url = req.url ?? '';
+      if (url.startsWith('/rest/api/2/search')) return json(200, { issues });
+      if (url === '/rest/api/2/serverInfo') return json(200, { version: '8.20.4', deploymentType: 'Server' });
+      if (url === '/rest/api/2/myself') return json(200, { name: 'oz', displayName: 'Test User' });
+      if (url.startsWith('/rest/api/2/mypermissions')) return json(200, { permissions: { ADD_COMMENTS: { havePermission: true } } });
+      const m = /^\/rest\/api\/2\/issue\/([A-Z]+-\d+)(\/comment)?/.exec(url);
+      const it = m && issues.find((i) => i.key === m[1]);
+      if (!it) return json(404, {});
+      if (!m[2]) return json(200, it);
+      comments.push(JSON.parse(raw).body);
+      return json(201, { id: String(100 + comments.length) });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, close: () => { server.closeAllConnections?.(); server.close(); } };
+}
+
+const FILES = { 'src/math.js': 'export const add = (a, b) => a + b;\n', 'README.md': '# app\n' };
+
+before(async () => {
+  for (const [p, c] of Object.entries(FILES)) {
+    mkdirSync(dirname(join(project, p)), { recursive: true });
+    writeFileSync(join(project, p), c);
+  }
+  git(project, 'init', '-q', '-b', 'main');
+  git(project, 'add', '-A');
+  git(project, 'commit', '-qm', 'init');
+  writeFileSync(join(project, 'src/math.js'), `${FILES['src/math.js']}export const one = 1;\n`);
+  const answer = (r) => {
+    const last = String(r.messages.at(-1)?.content ?? '');
+    const agent = r.messages[0]?.content === 'You are the test agent.';
+    if (!agent && !/^Answer the question clearly/.test(String(r.messages[0]?.content ?? ''))) return undefined;
+    seen.push({ model: r.model, text: String(r.messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''), images: r.images, all: JSON.stringify(r.messages) });
+    if (/HOLD ON/.test(last)) return { content: 'Held.', after: held };
+    if (/ASK ME$/.test(last)) return { toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Blue', description: '' }, { label: 'Red', description: '' }], multiSelect: false }] } } };
+    if (/# Review comments on the merge request/.test(last)) return { content: 'Comment 1: do – as it says' };
+    return { content: `I see ${r.images.length} picture${r.images.length === 1 ? '' : 's'}.` };
+  };
+  mock = await startMockServer([{ id: 'seer', images: true }, { id: 'reader' }].map((m) => ({ ...m, quality: 'good', tools: true, ctx: 65_536, handler: answer })));
+  host = await fakeHost('gitlab', { files: FILES, me: 'ozkan' });
+  host.commit('feat/twice', { 'src/math.js': `${FILES['src/math.js']}export var twice = (a) => a * 2;\n` }, 'Add twice');
+  host.open({ iid: 1, title: 'Add twice', description: 'Doubles.', author: 'ali', branch: 'feat/twice' });
+  host.say(1, 'ayse', 'var → const', { path: 'src/math.js', line: 2 });
+  jira = await fakeJira();
+  // two groups of skills, so that Skills opens a panel of groups
+  for (const [name, tag] of [['zz-plan', 'planning'], ['zz-test', 'testing']]) {
+    mkdirSync(join(home, 'skills', name), { recursive: true });
+    writeFileSync(join(home, 'skills', name, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name}\ntag: ${tag}\n---\n# ${name}\n`);
+  }
+  const packaged = process.env.KURULTAY_APP_EXE;
+  app = await _electron.launch({
+    executablePath: packaged ?? (await import('electron')).default,
+    args: [...(packaged ? [] : [join(here, '..')]), `--user-data-dir=${join(home, 'browser-data')}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
+    // (a file's name with other letters is not found by Chromium where no language is set: a bare Linux machine)
+    env: { ...process.env, ...(process.platform === 'linux' ? { LC_ALL: 'C.UTF-8' } : {}), KURULTAY_HOME: home, KURULTAY_DESKTOP_TEST: '1', KURULTAY_TEST_AGENT: join(repo, 'dist', 'test', 'scripted-acp-agent.js') },
+  });
+  w = await app.firstWindow();
+  w.on('pageerror', (e) => errors.push(e.message));
+  w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  // (with one listener there all the time no chooser of the system ever opens: set on and off for each, a key was faster)
+  w.on('filechooser', () => undefined);
+  await w.setViewportSize({ width: 1280, height: 820 });
+  await call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['seer', 'reader'], helper: { baseUrl: '', models: [] }, jira: { url: jira.url, token: 'pat', username: '', mention: '' }, ...host.access() } });
+  await call('projects.add', { path: project });
+  await call('test.models', { kind: 'quick' });
+});
+after(async () => {
+  await app?.close().catch(() => undefined);
+  await mock?.close();
+  await host?.close();
+  jira?.close();
+});
+
+async function call(method, params = {}) {
+  const r = await w.evaluate(([m, p]) => window.kurultay.call(m, p), [method, params]);
+  if (r.error !== undefined) throw new Error(`${method}: ${r.error}`);
+  return r.value;
+}
+const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+const shot = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+/** the files the app keeps, by their folder */
+const kept = () => { const d = join(home, 'attachments'); return existsSync(d) ? readdirSync(d) : []; };
+async function until(fn, what, ms = 30_000) {
+  for (const end = Date.now() + ms; ; ) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+/** the chips in a box, read (none is still being read) */
+const chips = async (area, n) => {
+  let c;
+  const read = async () => {
+    c = await area.locator('.attached .fchip').evaluateAll((els) => els.map((e) => ({ id: e.dataset.file, busy: e.getAttribute('aria-busy') === 'true', bad: e.classList.contains('bad'), pic: e.classList.contains('pic'), name: e.querySelector('img')?.alt ?? e.querySelector('b')?.textContent, small: e.querySelector('small')?.textContent })));
+    return c.length === n && c.every((x) => !x.busy) ? c : undefined;
+  };
+  return until(read, `${n} files in the box`).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(c)}`, { cause: e }); });
+};
+/** the + of a box, and File in it: these files chosen */
+async function choose(area, skills, ...paths) {
+  const chooser = w.waitForEvent('filechooser');
+  if (skills) {
+    await area.getByRole('button', { name: 'Add', exact: true }).click();
+    await w.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: /^File/ }).click();
+  } else await area.getByRole('button', { name: 'Add a file' }).click();
+  await (await chooser).setFiles(paths);
+}
+/** a picture (and a text) on the computer's clipboard, as a screenshot tool puts it there */
+const copy = (o) => app.evaluate(async ({ clipboard, ClipboardItem }, { text, picture }) => clipboard.write([new ClipboardItem({ ...(picture ? { 'image/png': new Blob([Buffer.from(picture, 'base64')], { type: 'image/png' }) } : {}), ...(text ? { 'text/plain': text } : {}) })]), { ...o, picture: o.picture && readFileSync(o.picture).toString('base64') });
+/** files dropped from outside on an element, as the file manager gives them (with their places on the disk) */
+async function dropOn(el, ...paths) {
+  const b = await el.boundingBox();
+  const at = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const cdp = await w.context().newCDPSession(w);
+  const data = { items: [], files: paths, dragOperationsMask: 1 };
+  for (const type of ['dragEnter', 'dragOver', 'drop']) {
+    await cdp.send('Input.dispatchDragEvent', { type, ...at, data });
+    if (type === 'dragOver') await until(() => w.locator('.dropping').count(), 'the box lit while the files are over it');
+  }
+  await cdp.detach();
+  assert.equal(await w.locator('.dropping').count(), 0);
+}
+
+/**
+ * A request of the window that takes long, or fails: held until the returned function is called (`why`: with this error,
+ * and `count` says how many came). Files are read on in the meantime, as with a long document or a slow disk.
+ */
+async function hold(method, why) {
+  await app.evaluate(({ ipcMain }, [m, error]) => {
+    const all = ipcMain._invokeHandlers;
+    globalThis.kReal ??= all.get('call');
+    globalThis.kHeld = { count: 0 };
+    globalThis.kHeld.open = new Promise((r) => (globalThis.kHeld.go = r));
+    all.set('call', async (e, name, params) => {
+      if (name !== m) return globalThis.kReal(e, name, params);
+      globalThis.kHeld.count++;
+      if (error) return { error };
+      await globalThis.kHeld.open;
+      return globalThis.kReal(e, name, params);
+    });
+  }, [method, why]);
+  return () => app.evaluate(({ ipcMain }) => { ipcMain._invokeHandlers.set('call', globalThis.kReal); globalThis.kHeld.go(); return globalThis.kHeld.count; });
+}
+const busy = (area) => until(() => area.locator('.fchip[aria-busy="true"]').count(), 'the file being read');
+/** a moment for what must not happen */
+const moment = (ms = 700) => new Promise((r) => setTimeout(r, ms));
+
+/** the size of a picture the model got */
+const sizeOf = (url) => w.evaluate(async (u) => {
+  const i = new Image();
+  i.src = u;
+  await i.decode();
+  const c = new OffscreenCanvas(i.naturalWidth, i.naturalHeight);
+  const x = c.getContext('2d');
+  x.drawImage(i, 0, 0);
+  const px = (a, b) => [...x.getImageData(Math.floor(a * (i.naturalWidth - 1)), Math.floor(b * (i.naturalHeight - 1)), 1, 1).data];
+  return { w: i.naturalWidth, h: i.naturalHeight, corner: px(0, 0), middle: px(0.5, 0.5), topRight: px(1, 0), bottomLeft: px(0, 1), type: /^data:([^;]+)/.exec(u)[1] };
+}, url);
+
+/**
+ * One screen: the menu of its +, a file from it, a picture pasted, a file dropped, one taken out again (gone from the
+ * disk), and all of it sent: the box is empty, what was sent shows its files.
+ */
+async function screen(name, o) {
+  const { area, input, skills, send, sent, drop = input } = o;
+  await input.waitFor();
+  const before = kept();
+  await input.fill('');
+  if (skills) {
+    await area.getByRole('button', { name: 'Add', exact: true }).click();
+    const menu = w.getByRole('menu', { name: 'Add' });
+    await menu.waitFor();
+    assert.deepEqual(await menu.locator('.gname').allTextContents(), ['Skills', 'File'], `${name}: what + has`);
+    assert.doesNotMatch(await menu.textContent(), /image|picture|resim/i, name);
+    await menu.getByRole('menuitem', { name: /^Skills/ }).hover();
+    const groups = w.getByRole('menu', { name: 'Skills' });
+    await groups.waitFor();
+    assert.ok((await groups.locator('.gname').allTextContents()).includes('Testing'), `${name}: the groups of skills beside it`);
+    await shot(`files-${name}-menu`);
+    await groups.getByRole('menuitem', { name: /^Testing/ }).hover();
+    await w.getByRole('menuitem', { name: /^\$zz-test/ }).click();
+    assert.match(await input.inputValue(), /^\$zz-test $/, `${name}: a skill in the text`);
+  } else assert.equal(await area.getByRole('button', { name: 'Add', exact: true }).count(), 0, `${name}: no skills there, + is the file chooser`);
+  await input.fill(`From ${name}`);
+  await choose(area, skills, fx('excel.xlsx'));
+  await chips(area, 1);
+  await copy({ picture: fx('picture.png') });
+  await input.focus();
+  await w.keyboard.press('Control+V');
+  await chips(area, 2);
+  assert.equal(await input.inputValue(), `From ${name}`, 'the picture is not pasted into the text');
+  await dropOn(drop, fx('word.docx'), fx('three-pages.pdf'));
+  const c = await chips(area, 4);
+  assert.deepEqual(c.map((x) => [x.name, x.small, x.pic, x.bad]), [['excel.xlsx', 'Excel workbook, 4 sheets', false, false], ['Pasted picture 1.png', undefined, true, false], ['word.docx', 'Word document', false, false], ['three-pages.pdf', 'PDF, 3 pages', false, false]], name);
+  // × takes one out: from the box and from the disk
+  await area.getByRole('button', { name: 'Remove three-pages.pdf' }).click();
+  await chips(area, 3);
+  await until(() => !kept().includes(c[3].id), `${name}: the file taken out is gone from the disk`);
+  await shot(`files-${name}`);
+  const flat = await w.evaluate(() => ({ wide: document.documentElement.scrollWidth <= window.innerWidth, out: [...document.querySelectorAll('.attached .fchip')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > window.innerWidth || r.left < 0; }).length }));
+  assert.deepEqual(flat, { wide: true, out: 0 }, `${name}: nothing sticks out`);
+  await send();
+  const row = sent();
+  await until(async () => (await row.locator('.files.sent .fchip[data-file]').count()) === 3, `${name}: the files under what was sent`);
+  assert.deepEqual(await row.locator('.files.sent .fchip').evaluateAll((els) => els.map((e) => e.querySelector('img')?.alt ?? e.querySelector('b')?.textContent)), ['excel.xlsx', 'Pasted picture 1.png', 'word.docx'], name);
+  assert.doesNotMatch(await w.locator('body').innerText(), /\[\[file:/, `${name}: no mark is seen`);
+  if (!o.closes) {
+    await chips(area, 0);
+    assert.equal(await input.inputValue(), '', `${name}: the box is empty`);
+  }
+  await shot(`files-${name}-sent`);
+  const ids = kept().filter((x) => !before.includes(x));
+  assert.equal(ids.length, 3, `${name}: three files are kept`);
+  return ids;
+}
+const gone = (ids, what) => until(() => ids.every((x) => !kept().includes(x)), what);
+/** the agent's (or the model's) request with these words in its last message */
+const asked = (re) => until(() => seen.findLast((x) => re.test(x.text)), `the request ${re}`, 60_000);
+const composer = () => ({ area: w.locator('.composer'), input: w.locator('.composer textarea') });
+
+let sid = '';
+test('a session: the first message and the next; the model gets the picture, the texts and no mark; the title is the words; the session deleted, the files are gone', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const first = await screen('new-session', {
+    ...composer(), skills: true,
+    send: async () => { await w.getByLabel('Send').click(); await w.waitForFunction(() => location.hash.startsWith('#/s/')); },
+    sent: () => w.locator('.turn .bubble').first(),
+  });
+  const r = await asked(/From new-session/);
+  assert.equal(r.images.length, 1);
+  assert.match(r.text, /<file name="excel\.xlsx" kind="Excel workbook, 4 sheets"/);
+  assert.match(r.text, /<file name="word\.docx" kind="Word document"/);
+  assert.doesNotMatch(r.all, /\[\[file:/);
+  sid = decodeURIComponent((await w.evaluate(() => location.hash)).split('/').at(-1));
+  await until(async () => !(await call('sessions.get', { id: sid })).running, 'the first turn');
+  assert.equal(await w.locator('.sessionhead h1, .sessionhead .titles').first().innerText().then((t) => t.split('\n')[0]), 'From new-session');
+  const second = await screen('session', { ...composer(), skills: true, send: () => w.getByLabel('Send').click(), sent: () => w.locator('.turn .bubble').nth(1) });
+  assert.equal((await asked(/From session/)).images.length, 2, 'the picture of the first message is still in the conversation');
+  await until(async () => !(await call('sessions.get', { id: sid })).running, 'the second turn');
+  assert.equal(git(project, 'status', '--porcelain').trim(), 'M src/math.js', 'nothing in the project');
+  // a click on a file shows it: the picture, the text as the model reads it; Esc closes
+  await w.locator('.turn .bubble').first().getByRole('button', { name: 'Show Pasted picture 1.png' }).click();
+  const view = w.getByRole('dialog', { name: 'Pasted picture 1.png' });
+  await view.locator('img').waitFor();
+  await shot('files-view-picture');
+  await w.keyboard.press('Escape');
+  await view.waitFor({ state: 'detached' });
+  await w.locator('.turn .bubble').first().getByRole('button', { name: 'Show excel.xlsx' }).click();
+  await w.getByRole('dialog', { name: 'excel.xlsx' }).locator('pre', { hasText: 'Toplam' }).waitFor();
+  await shot('files-view-document');
+  await w.keyboard.press('Escape');
+  await call('sessions.remove', { id: sid });
+  await gone([...first, ...second], 'the files of a deleted session gone');
+});
+
+test('Ask: + opens the file chooser at once; the files go to the model; the question deleted in its screen, they are gone', async () => {
+  await go('#/ask');
+  const ids = await screen('ask', {
+    ...composer(), skills: false,
+    send: async () => { await w.getByLabel('Send').click(); await w.waitForFunction(() => /^#\/ask\/./.test(location.hash)); },
+    sent: () => w.locator('main .conv').first(),
+  });
+  const r = await asked(/From ask/);
+  assert.equal(r.images.length, 1);
+  assert.match(r.text, /Toplam/);
+  await w.locator('main').getByText('I see 1 picture.').waitFor();
+  await w.getByRole('button', { name: 'Delete', exact: true }).click();
+  await w.getByRole('alertdialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await gone(ids, 'the files of a deleted question gone');
+});
+
+test('Jira: the note under an issue, the window of Add note, the first note of Run\'s window and the chat of Manual; a note deleted takes its files, Clean the work\'s', async () => {
+  await go('#/jira');
+  await w.getByText('Issue ABC-1').first().waitFor();
+  // the note under an issue
+  await go('#/jira/ABC-1');
+  const line = w.locator('.goalbox');
+  const one = await screen('issue-note', { area: line, input: w.getByLabel('Add a note'), skills: true, drop: line, send: () => w.getByRole('button', { name: 'Add note', exact: true }).click(), sent: () => w.locator('aside .goal', { hasText: 'From issue-note' }) });
+  await w.locator('aside .goal', { hasText: 'From issue-note' }).getByRole('button', { name: /Delete note/ }).click();
+  await gone(one, 'the files of a deleted note gone');
+  // + Add note on a row
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-2' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  const two = await screen('note-window', {
+    area: dlg, input: dlg.getByLabel('Note'), skills: true, closes: true,
+    send: async () => { await dlg.getByRole('button', { name: 'Add note' }).click(); await dlg.waitFor({ state: 'detached' }); await go('#/jira/ABC-2'); },
+    sent: () => w.locator('aside .goal', { hasText: 'From note-window' }),
+  });
+  await call('goals.remove', { id: (await call('goals.list', { key: 'ABC-2' })).goals[0].id });
+  await gone(two, 'the files of the note of the window gone');
+  // Run's window: Local, Manual
+  await go('#/jira/ABC-3');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.locator('[data-where="local"]').click();
+  await run.locator('[data-mode="manual"]').click();
+  const three = await screen('run-window', {
+    area: run, input: run.getByLabel('First note'), skills: true, closes: true,
+    send: async () => { await run.locator('[data-run]').click(); await run.waitFor({ state: 'detached' }); },
+    sent: () => w.locator('.issuemid .turn .bubble').first(),
+  });
+  const r = await asked(/From run-window/);
+  assert.equal(r.images.length, 1);
+  assert.match(r.text, /Toplam/);
+  const issue = () => call('jira.issue', { key: 'ABC-3' });
+  await until(async () => { const s = (await issue()).session; return s && !(await call('sessions.get', { id: s })).running; }, 'the first turn of the issue');
+  const four = await screen('jira-chat', { ...composer(), skills: true, send: () => w.locator('.composer').getByLabel('Send').click(), sent: () => w.locator('.issuemid .turn .bubble').nth(1) });
+  assert.equal((await asked(/From jira-chat/)).images.length, 2);
+  await until(async () => !(await call('sessions.get', { id: (await issue()).session })).running, 'the second turn of the issue');
+  assert.equal(git(project, 'status', '--porcelain').trim(), 'M src/math.js', 'nothing in the person\'s folder');
+  await call('jira.clean', { key: 'ABC-3' });
+  await gone([...three, ...four], 'the files of a cleaned work gone');
+  assert.doesNotMatch(JSON.stringify(jira.comments), /\[\[file:/);
+});
+
+test('Review: the notes of a merge request and of the project\'s own changes, and the chat of Fix with AI', async () => {
+  await go('#/review');
+  await w.getByText('Add twice').first().waitFor();
+  await go(`#/review/${encodeURIComponent(host.id(1))}`);
+  const box = w.locator('.rvnotes');
+  const note = (name) => ({ area: box, input: w.getByLabel('Add a note to the review'), skills: false, drop: box.locator('.goalbox'), send: () => box.getByRole('button', { name: 'Add note' }).click(), sent: () => w.locator('.rvpnote', { hasText: `From ${name}` }) });
+  const one = await screen('review-note', note('review-note'));
+  await w.locator('.rvpnote', { hasText: 'From review-note' }).getByRole('button', { name: /Delete note/ }).click();
+  await gone(one, 'the files of a review\'s note gone');
+  // Fix with AI: the chat under the comments
+  await call('reviews.fix', { id: host.id(1) });
+  await w.locator('.composer textarea').waitFor();
+  const fix = async () => (await call('reviews.get', { id: host.id(1) })).fix.work.session;
+  await until(async () => !(await call('sessions.get', { id: await fix() })).running, 'the comments weighed');
+  const two = await screen('fix-chat', { ...composer(), skills: true, send: () => w.locator('.composer').getByLabel('Send').click(), sent: () => w.locator('.turn .bubble', { hasText: 'From fix-chat' }) });
+  assert.equal((await asked(/From fix-chat/)).images.length, 1);
+  await until(async () => !(await call('sessions.get', { id: await fix() })).running, 'the turn of the chat');
+  await call('sessions.remove', { id: await fix() });
+  await gone(two, 'the files of the chat gone');
+  // the project's own changes
+  await go(`#/review/local/${encodeURIComponent(project)}`);
+  const three = await screen('local-note', note('local-note'));
+  for (const n of await call('reviews.notes', { root: project })) await call('reviews.removeNote', { root: project, note: n.id });
+  await gone(three, 'the files of a local review\'s note gone');
+});
+
+test('every kind of picture as the model gets it: a camera\'s turn, see-through, 16 bits, print colours, a moving one; AVIF, BMP and SVG; the sizes', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  const svg = made('logo.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="20" height="20" fill="#c00"/></svg>');
+  const cases = [
+    // name, what the model gets
+    [fx('picture.png'), (p, same) => assert.ok(same, 'as it is')],
+    [fx('photo.jpg'), (p, same) => assert.ok(same, 'as it is')],
+    [fx('turned.jpg'), (p, same) => assert.ok(!same && p.type === 'image/jpeg')],
+    [fx('cmyk.jpg'), (p, same) => assert.ok(!same && p.type === 'image/jpeg')],
+    [fx('photo.webp'), (p) => assert.match(p.type, /^image\/(png|jpeg)$/)],
+    [fx('picture.avif'), (p) => assert.match(p.type, /^image\/(png|jpeg)$/)],
+    [fx('old.bmp'), (p) => assert.equal(p.type, 'image/png')],
+    [fx('moving.gif'), (p) => assert.equal(p.type, 'image/png')],
+    [svg, (p) => { assert.deepEqual([p.type, p.w, p.h], ['image/png', 1000, 500]); assert.deepEqual(p.corner.slice(0, 3), [204, 0, 0]); assert.deepEqual(p.topRight.slice(0, 3), [255, 255, 255], 'white where it was see-through'); }],
+    [made('screen.png', png(1920, 1080)), (p, same) => assert.ok(same, 'a full screen as it is')],
+    [made('large.png', png(8000, 6000, { stripe: true })), (p) => { assert.ok(p.w * p.h <= 1920 * 1200 * 1.001 && Math.abs(p.w / p.h - 4 / 3) < 0.01 && p.w > 1700, `${p.w} x ${p.h}`); assert.ok(p.corner[0] > 200 && p.topRight[0] < 60); }],
+    [made('dot.png', png(1, 1)), (p) => assert.deepEqual([p.w, p.h], [32, 32])],
+    [made('tall.png', png(40, 12_000)), (p) => assert.ok(p.h / p.w <= 100 && p.w >= 32, `${p.w} x ${p.h}`)],
+  ];
+  for (let i = 0; i < cases.length; i += 7) {
+    const part = cases.slice(i, i + 7);
+    await choose(area, true, ...part.map(([p]) => p));
+    const c = await chips(area, part.length);
+    assert.ok(c.every((x) => x.pic && !x.bad), JSON.stringify(c));
+    if (!i) await shot('files-pictures');
+    await input.fill(`pictures ${i}`);
+    await w.getByLabel('Send').click();
+    await w.waitForFunction(() => location.hash.startsWith('#/s/'));
+    const r = await asked(new RegExp(`pictures ${i}`));
+    assert.equal(r.images.length, part.length);
+    for (const [k, [path, check]] of part.entries()) {
+      const size = await sizeOf(r.images[k]);
+      try {
+        check(size, r.images[k].endsWith(readFileSync(path).toString('base64')));
+      } catch (e) {
+        throw new Error(`${path}: ${e.message} (${JSON.stringify(size)})`, { cause: e });
+      }
+    }
+    const id = decodeURIComponent((await w.evaluate(() => location.hash)).split('/').at(-1));
+    await until(async () => !(await call('sessions.get', { id })).running, 'the turn');
+    await call('sessions.remove', { id });
+    await go(`#/new/${encodeURIComponent(project)}`);
+    await input.waitFor();
+    await chips(area, 0);
+  }
+});
+
+test('what cannot be taken says why on its chip and is not sent: a folder, an old Word file, a scan, an empty file, one that is too large; the eleventh is left out', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  const folder = join(drops, 'a folder');
+  mkdirSync(folder, { recursive: true });
+  const large = join(drops, 'large.bin');
+  writeFileSync(large, Buffer.alloc(50 * 1024 * 1024 + 1, 65));
+  await dropOn(input, folder, fx('old.doc'), fx('scan.pdf'), made('empty.txt', ''), large, made('ok.txt', 'OK CONTENT'));
+  const c = await chips(area, 6);
+  assert.deepEqual(c.map((x) => x.bad), [true, true, true, true, true, false], JSON.stringify(c));
+  assert.match(c[0].small, /a folder cannot be attached – attach the files in it/);
+  assert.match(c[1].small, /the old \.doc format cannot be read – save it as a Word document/);
+  assert.match(c[2].small, /scan|picture/i);
+  assert.match(c[3].small, /it is empty/);
+  assert.match(c[4].small, /50 MB/);
+  await shot('files-refused');
+  // ten may go: the ones that could not be read do not count
+  await choose(area, true, ...Array.from({ length: 10 }, (_, i) => made(`more-${i}.txt`, `more ${i}`)));
+  await w.locator('.toast', { hasText: 'A message takes 10 files at most – 1 file left out.' }).waitFor();
+  await chips(area, 15);
+  await input.fill('ten of them');
+  await w.getByLabel('Send').click();
+  const r = await asked(/ten of them/);
+  assert.equal(r.text.match(/<file /g).length, 10);
+  assert.ok(r.text.includes('OK CONTENT') && r.text.includes('more 8') && !r.text.includes('more 9'));
+  await w.waitForFunction(() => location.hash.startsWith('#/s/'));
+});
+
+test('a model picked by hand that sees no pictures: said before it is sent, gone with Auto; files alone, with no word, can be sent', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await choose(area, true, fx('picture.png'));
+  await chips(area, 1);
+  const warn = area.locator('.fwarn');
+  assert.equal(await warn.textContent(), '');
+  const model = async (name) => {
+    await area.getByRole('button', { name: /Model/ }).click();
+    await w.locator(`.pickrow[data-model="${name}"]`).click();
+    await w.locator('.modal[aria-label="Choose the model"]').waitFor({ state: 'detached' });
+  };
+  const blind = (await call('models.list')).models.find((m) => /reader/.test(m.name)).name;
+  await model(blind);
+  assert.match(await warn.textContent(), /^reader.* does not see pictures: it is told that there is one\. Pick another model, or Auto\.$/);
+  await shot('files-blind-model');
+  await model('auto');
+  assert.equal(await warn.textContent(), '');
+  await w.getByLabel('Send').click();
+  const r = await asked(/sent this without a word/);
+  assert.deepEqual([r.model, r.images.length], ['seer', 1], 'Auto takes the one that sees');
+  await w.waitForFunction(() => location.hash.startsWith('#/s/'));
+  await w.locator('.side').getByText('picture.png').first().waitFor();
+});
+
+test('written while the agent works: the waiting message has its files, Stop brings it back into the box with them, sent again they arrive', async () => {
+  let open;
+  held = new Promise((r) => (open = r));
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.fill('HOLD ON');
+  await w.getByLabel('Send').click();
+  await w.waitForFunction(() => location.hash.startsWith('#/s/'));
+  await asked(/HOLD ON/);
+  await choose(area, true, fx('picture.png'), made('waits.txt', 'WAITING CONTENT'));
+  await chips(area, 2);
+  await input.fill('and this');
+  await area.getByLabel('Send').click();
+  await until(async () => (await w.locator('.conv .files.sent .fchip[data-file]').count()) === 2, 'the waiting message with its files');
+  await chips(area, 0);
+  await shot('files-waiting');
+  await w.getByRole('button', { name: 'Stop', exact: true }).first().click();
+  open();
+  const back = await chips(area, 2);
+  assert.deepEqual(back.map((x) => x.name), ['picture.png', 'waits.txt']);
+  assert.equal(await input.inputValue(), 'and this');
+  // it stays there with its files, on another screen too – one taken out goes, one attached to it stays with it
+  const here = await w.evaluate(() => location.hash);
+  const awayAndBack = async (n) => {
+    await go('#/ask');
+    await w.getByLabel('Question', { exact: true }).waitFor();
+    await moment(300);
+    await go(here);
+    const c = await chips(area, n);
+    assert.equal(await input.inputValue(), 'and this');
+    assert.ok(c.every((x) => kept().includes(x.id)));
+    return c;
+  };
+  await awayAndBack(2);
+  await area.getByRole('button', { name: 'Remove picture.png' }).click();
+  await gone([back[0].id], 'the file taken out of it');
+  await awayAndBack(1);
+  await choose(area, true, fx('picture.png'));
+  await chips(area, 2);
+  assert.deepEqual((await awayAndBack(2)).map((x) => x.name), ['waits.txt', 'picture.png']);
+  await area.getByLabel('Send').click();
+  const r = await asked(/and this/);
+  assert.ok(r.images.length === 1 && r.text.includes('WAITING CONTENT'));
+  await chips(area, 0);
+});
+
+test('a message that could not be sent comes back into the box with its files and is kept; while the agent asks something it is put aside: its files do not go with the answer', async () => {
+  const { id } = await call('sessions.start', { project, text: 'hello there' });
+  await go(`#/s/${id}`);
+  const { area, input } = composer();
+  await w.locator('.turn .meta').first().waitFor();
+  await until(async () => !(await call('sessions.get', { id })).running, 'its answer');
+  await choose(area, true, fx('picture.png'), made('later.txt', 'FOR LATER'));
+  const files = await chips(area, 2);
+  await input.fill('do it like this');
+  const release = await hold('sessions.send', 'the disk is full');
+  await area.getByLabel('Send').click();
+  await w.locator('.toast', { hasText: 'the disk is full' }).waitFor();
+  await release();
+  await chips(area, 2);
+  assert.equal(await input.inputValue(), 'do it like this');
+  await go('#/ask');
+  await w.getByLabel('Question', { exact: true }).waitFor();
+  await moment(300);
+  assert.ok(files.every((x) => kept().includes(x.id)), 'kept with the message');
+  await go(`#/s/${id}`);
+  await chips(area, 2);
+  // the agent works again (a note, another window …) and asks: the box is for the answer
+  const text = (await call('sessions.takeUnsent', { id, all: true })).text;
+  await call('sessions.send', { id, text: 'ASK ME' });
+  await call('sessions.box', { id, text });
+  await w.locator('.composer.answering').waitFor();
+  await chips(area, 0);
+  assert.equal(await input.inputValue(), '');
+  await shot('files-aside');
+  await input.fill('Green');
+  await input.press('Enter');
+  const got = await until(() => seen.findLast((x) => x.all.includes('Which colour?') && x.all.includes('Green')), 'the answer');
+  assert.ok(!got.images.length && !got.all.includes('FOR LATER') && !got.all.includes('later.txt'), got.all.slice(-800));
+  await until(async () => !(await call('sessions.get', { id })).running, 'the end of the turn');
+  assert.deepEqual((await chips(area, 2)).map((x) => x.name), ['picture.png', 'later.txt']);
+  assert.equal(await input.inputValue(), 'do it like this');
+  await area.getByLabel('Send').click();
+  const r = await asked(/do it like this/);
+  assert.ok(r.images.length === 1 && r.text.includes('FOR LATER'), `${r.images.length} ${r.model} ${r.text}`);
+  await until(async () => !(await call('sessions.get', { id })).running, 'the end of it');
+  await call('sessions.remove', { id });
+  await gone(files.map((x) => x.id), 'the files of the deleted session');
+});
+
+test('attached and never sent: gone from the disk when one goes on to another screen; one of a closed window too', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await choose(area, true, fx('picture.png'));
+  const [c] = await chips(area, 1);
+  assert.ok(kept().includes(c.id));
+  await go('#/ask');
+  await w.getByLabel('Question', { exact: true }).waitFor();
+  await gone([c.id], 'the picture that was not sent gone');
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await choose(dlg, true, fx('word.docx'));
+  const [d] = await chips(dlg, 1);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await gone([d.id], 'the file of a cancelled note gone');
+  // Run's window, cancelled with Esc
+  await go('#/jira/ABC-4');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await choose(run, true, fx('excel.xlsx'));
+  const [e] = await chips(run, 1);
+  await w.keyboard.press('Escape');
+  await run.waitFor({ state: 'detached' });
+  await gone([e.id], 'the file of a cancelled run gone');
+});
+
+test('Add note pressed while its file is still being read: the window closes when it was, the note has the file', async () => {
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await dlg.getByLabel('Note').fill('Look at the plan');
+  await choose(dlg, true, made('plan.png', png(8000, 6000, { stripe: true })));
+  assert.equal(await dlg.locator('.fchip[aria-busy="true"]').count(), 1, 'it is being read');
+  await dlg.getByRole('button', { name: 'Add note' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  const note = await until(async () => (await call('goals.list', { key: 'ABC-4' })).goals[0], 'the note');
+  const id = /\[\[file:(\S+) plan\.png\]\]/.exec(note.text)?.[1];
+  assert.ok(id && kept().includes(id), note.text);
+  await call('goals.remove', { id: note.id });
+  await gone([id], 'the file of the deleted note gone');
+});
+
+/** every box one writes in where a file may still be read: where it is, how it is sent and what it made */
+const boxes = () => [
+  { name: 'new session', open: async () => { await go('#/ask'); await go(`#/new/${encodeURIComponent(project)}`); }, ...composer(), skills: true, enter: 'Enter', count: (t) => (existsSync(join(home, 'sessions')) ? readdirSync(join(home, 'sessions')) : []).filter((f) => f.endsWith('.json') && JSON.parse(readFileSync(join(home, 'sessions', f), 'utf8')).title === t).length },
+  { name: 'Ask', open: () => go('#/ask'), ...composer(), enter: 'Enter', count: async (t) => (await call('ask.list')).threads.filter((x) => x.title === t).length },
+  { name: 'issue-note', open: () => go('#/jira/ABC-4'), area: w.locator('.goalbox'), input: w.getByLabel('Add a note'), skills: true, enter: 'Enter', count: async (t) => (await call('goals.list', { key: 'ABC-4' })).goals.filter((g) => g.text.startsWith(t)).length },
+  { name: 'review-note', open: () => go(`#/review/${encodeURIComponent(host.id(1))}`), area: w.locator('.rvnotes'), input: w.getByLabel('Add a note to the review'), enter: 'Enter', count: async (t) => (await call('reviews.notes', { id: host.id(1) })).filter((n) => n.text.startsWith(t)).length },
+  { name: 'note-window', open: async () => { await go('#/jira'); await w.getByRole('button', { name: 'Add a note to ABC-4' }).click(); }, area: w.getByRole('alertdialog', { name: 'Add a note' }), input: w.getByRole('alertdialog', { name: 'Add a note' }).getByLabel('Note'), skills: true, button: 'Add note', count: async (t) => (await call('goals.list', { key: 'ABC-4' })).goals.filter((g) => g.text.startsWith(t)).length },
+];
+
+test('sent twice while a file is still being read (Enter, Enter): it goes once – in every box', async () => {
+  for (const b of boxes()) {
+    await b.open();
+    await b.input.waitFor();
+    const text = `Once please, ${b.name}`;
+    await b.input.fill(text);
+    const release = await hold('files.add');
+    await choose(b.area, b.skills, fx('word.docx'));
+    await busy(b.area);
+    const send = () => (b.enter ? b.input.press(b.enter) : b.area.getByRole('button', { name: b.button }).click({ force: true }));
+    await send();
+    await send();
+    await moment(200);
+    await send();
+    assert.equal(await b.count(text), 0, `${b.name}: nothing went before the file was read`);
+    await release();
+    await until(async () => (await b.count(text)) > 0, `${b.name}: it went`);
+    await moment();
+    assert.equal(await b.count(text), 1, `${b.name}: once`);
+  }
+  // in an open session: one message more
+  await go('#/ask');
+  const { id } = await call('sessions.start', { project, text: 'begin here' });
+  await until(async () => !(await call('sessions.get', { id })).running, 'the first turn');
+  await go(`#/s/${encodeURIComponent(id)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await input.fill('and once more');
+  const release = await hold('files.add');
+  await choose(area, true, fx('word.docx'));
+  await busy(area);
+  await input.press('Enter');
+  await input.press('Enter');
+  await release();
+  await asked(/and once more/);
+  await moment();
+  const { turns, waiting } = await call('sessions.get', { id });
+  assert.deepEqual([turns.length, waiting?.length ?? 0], [2, 0], JSON.stringify(turns.map((t) => t.text)));
+  await call('sessions.remove', { id });
+});
+
+test('a file that turns out unreadable after Send was pressed: nothing goes, it is said, and words and files are still there – in every box', async () => {
+  for (const b of boxes()) {
+    await b.open();
+    await b.input.waitFor();
+    const text = `As the contract says, ${b.name}`;
+    await b.input.fill(text);
+    const release = await hold('files.add');
+    await choose(b.area, b.skills, fx('scan.pdf'), fx('word.docx'));
+    await busy(b.area);
+    if (b.enter) await b.input.press(b.enter); else await b.area.getByRole('button', { name: b.button }).click();
+    await release();
+    await w.locator('.toast', { hasText: /^Nothing was sent\. scan\.pdf: / }).first().waitFor();
+    const c = await chips(b.area, 2);
+    assert.deepEqual(c.map((x) => [x.name, x.bad]), [['scan.pdf', true], ['word.docx', false]], b.name);
+    assert.equal(await b.input.inputValue(), text, b.name);
+    await moment(300);
+    assert.equal(await b.count(text), 0, b.name);
+    // seen now: sent again it goes without that one
+    await w.evaluate(() => document.querySelector('.toast')?.remove());
+    if (b.enter) await b.input.press(b.enter); else await b.area.getByRole('button', { name: b.button }).click();
+    await until(async () => (await b.count(text)) === 1, `${b.name}: it went without the scan`);
+  }
+});
+
+test('Cancel while a file is still being read: no note is added, no issue is run, and the file goes', async () => {
+  const before = kept();
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-2' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await dlg.getByLabel('Note').fill('Never mind');
+  let release = await hold('files.add');
+  await choose(dlg, true, fx('word.docx'));
+  await busy(dlg);
+  await dlg.getByRole('button', { name: 'Add note' }).click();
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await release();
+  await moment(1500);
+  assert.deepEqual((await call('goals.list', { key: 'ABC-2' })).goals.map((g) => g.text), []);
+  assert.deepEqual(kept().filter((x) => !before.includes(x)), []);
+  await go('#/jira/ABC-2');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.locator('[data-where="local"]').click();
+  await run.locator('[data-mode="manual"]').click();
+  release = await hold('files.add');
+  await choose(run, true, fx('word.docx'));
+  await busy(run);
+  await run.locator('[data-run]').click();
+  await run.getByRole('button', { name: 'Cancel' }).click();
+  await run.waitFor({ state: 'detached' });
+  await release();
+  await moment(1500);
+  const { row, session } = await call('jira.issue', { key: 'ABC-2' });
+  assert.deepEqual([session, /yours|running/.test(row.state)], [undefined, false], JSON.stringify(row));
+  assert.deepEqual(kept().filter((x) => !before.includes(x)), []);
+});
+
+test('on another screen when the file is read: the person stays there with what they wrote; the session and the question are in their lists', async () => {
+  for (const [from, to] of [[boxes()[0], boxes()[1]], [boxes()[1], boxes()[0]]]) {
+    await from.open();
+    await from.input.waitFor();
+    const text = `Left alone, ${from.name}`;
+    await from.input.fill(text);
+    const release = await hold('files.add');
+    await choose(from.area, from.skills, fx('word.docx'));
+    await busy(from.area);
+    await from.input.press('Enter');
+    await go(to.name === 'Ask' ? '#/ask' : `#/new/${encodeURIComponent(project)}`);
+    await (to.name === 'Ask' ? w.getByLabel('Question', { exact: true }) : w.locator('.composer textarea')).waitFor();
+    await until(async () => !(await to.area.locator('.fchip').count()), 'the other screen');
+    await to.input.fill('half written');
+    await release();
+    await until(async () => (await from.count(text)) === 1, `${from.name}: it went`);
+    await moment();
+    assert.equal(await to.input.inputValue(), 'half written', to.name);
+    assert.match(await w.evaluate(() => location.hash), to.name === 'Ask' ? /^#\/ask$/ : /^#\/new\//);
+    await to.input.fill('');
+    await from.open();
+    await w.locator('.side').getByText(text).first().waitFor();
+  }
+});
+
+test('a send that failed: its files stay in the box, and go from the disk when the box is left', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await choose(area, true, fx('picture.png'));
+  const [c] = await chips(area, 1);
+  const release = await hold('sessions.start', 'the folder is not there');
+  await input.press('Enter');
+  await w.locator('.toast', { hasText: 'the folder is not there' }).waitFor();
+  await release();
+  await chips(area, 1);
+  assert.ok(kept().includes(c.id));
+  await go('#/ask');
+  await w.getByLabel('Question', { exact: true }).waitFor();
+  await gone([c.id], 'the file of the failed send gone');
+});
+
+test('a look at a file: Esc closes it and not the window under it, a double click opens it and does not close it again', async () => {
+  const view = w.locator('.modal.fileview');
+  const look = async (area, input, name) => {
+    const chip = area.getByRole('button', { name: `Show ${name}` });
+    await chip.dblclick();
+    await view.waitFor();
+    await moment(400);
+    assert.equal(await view.count(), 1, 'open once, and still');
+    await w.keyboard.press('Escape');
+    await view.waitFor({ state: 'detached' });
+    assert.equal(await input.inputValue(), 'as in the file');
+    await chips(area, 1);
+  };
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await dlg.getByLabel('Note').fill('as in the file');
+  await choose(dlg, true, fx('word.docx'));
+  const [d] = await chips(dlg, 1);
+  await look(dlg, dlg.getByLabel('Note'), 'word.docx');
+  assert.ok(kept().includes(d.id));
+  await w.keyboard.press('Escape');
+  await dlg.waitFor({ state: 'detached' });
+  await go('#/jira/ABC-4');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await run.getByLabel('First note').fill('as in the file');
+  await choose(run, true, fx('picture.png'));
+  await chips(run, 1);
+  await look(run, run.getByLabel('First note'), 'picture.png');
+  await w.keyboard.press('Escape');
+  await run.waitFor({ state: 'detached' });
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.fill('as in the file');
+  await choose(area, true, fx('picture.png'));
+  await chips(area, 1);
+  await look(area, input, 'picture.png');
+  // a click beside it closes it
+  await area.getByRole('button', { name: 'Show picture.png' }).click();
+  await view.waitFor();
+  await w.mouse.click(5, 5);
+  await view.waitFor({ state: 'detached' });
+});
+
+test('the model that was chosen sees no pictures: said in Run\'s window, in Add a note, and beside the notes of a review – as soon as it is chosen', async () => {
+  const models = (await call('models.list')).models.map((m) => m.name);
+  const blind = models.find((m) => /reader/.test(m));
+  const SAYS = /^reader.* does not see pictures: it is told that there is one\. Pick another model, or Auto\.$/;
+  const warned = (area) => until(async () => SAYS.test(await area.locator('.fwarn').textContent()), 'the word about the model');
+  await call('jira.setModel', { key: 'ABC-4', model: blind });
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await choose(dlg, true, fx('picture.png'));
+  await chips(dlg, 1);
+  await warned(dlg);
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await go('#/jira/ABC-4');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await choose(run, true, fx('picture.png'));
+  await chips(run, 1);
+  await warned(run);
+  await run.getByRole('button', { name: 'Cancel' }).click();
+  await call('jira.setModel', { key: 'ABC-4', model: 'auto' });
+  for (const at of [`#/review/local/${encodeURIComponent(project)}`, `#/review/${encodeURIComponent(host.id(1))}`]) {
+    await go(at);
+    const box = w.locator('.rvnotes');
+    await box.waitFor();
+    const pick = w.getByLabel('Model for this review');
+    await pick.locator(`option[value="${blind}"]`).waitFor({ state: 'attached' });
+    await choose(box, false, fx('picture.png'));
+    await chips(box, 1);
+    assert.equal(await box.locator('.fwarn').textContent(), '', 'Auto takes one that sees');
+    await pick.selectOption(blind);
+    await warned(box);
+    await pick.selectOption('');
+    await until(async () => (await box.locator('.fwarn').textContent()) === '', 'gone with Auto');
+  }
+});
+
+test('a file dragged over a conversation that is drawn anew, and away again: nothing stays lit', async () => {
+  const { id } = await call('ask.send', { text: 'a question to drag over' });
+  await until(async () => !(await call('ask.get', { id })).running, 'the answer');
+  await go(`#/ask/${encodeURIComponent(id)}`);
+  const turn = w.locator('.conv .turn').first();
+  await turn.waitFor();
+  const cdp = await w.context().newCDPSession(w);
+  const data = { items: [], files: [fx('word.docx')], dragOperationsMask: 1 };
+  const b = await turn.boundingBox();
+  const over = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', ...over, data });
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', ...over, data });
+  await until(() => w.locator('.dropping').count(), 'the box lit');
+  // an answer that comes: every node under the pointer is another one
+  await w.evaluate(() => { const t = document.querySelector('.conv .turns'); t.replaceChildren(...[...t.childNodes].map((n) => n.cloneNode(true))); });
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: over.x + 2, y: over.y + 2, data });
+  assert.equal(await w.locator('.dropping').count(), 1, 'still over it');
+  const s = await w.locator('.side').boundingBox();
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x: s.x + 20, y: s.y + s.height / 2, data });
+  await until(async () => !(await w.locator('.dropping').count()), 'not lit any more');
+  await cdp.send('Input.dispatchDragEvent', { type: 'dragCancel', x: s.x + 20, y: s.y + s.height / 2, data });
+  await cdp.detach();
+});
+
+test('the chooser closed without a file: one writes on in the box', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.fill('');
+  await area.getByRole('button', { name: 'Add', exact: true }).focus();
+  await w.keyboard.press('Enter');
+  await w.getByRole('menu', { name: 'Add' }).waitFor();
+  await w.keyboard.press('ArrowDown');
+  const chooser = w.waitForEvent('filechooser');
+  await w.keyboard.press('Enter');
+  await chooser;
+  await w.locator('input[data-pick-files]').evaluate((e) => e.dispatchEvent(new window.Event('cancel')));
+  await w.keyboard.type('hello');
+  assert.equal(await input.inputValue(), 'hello');
+  await input.fill('');
+  assert.equal(await w.locator('input[data-pick-files]').count(), 0);
+});
+
+test('the keys: + with Enter, ↓ to File, Enter opens the chooser; → opens the skills, Esc closes one after another; text copied from Word is pasted as text', async () => {
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await area.getByRole('button', { name: 'Add', exact: true }).focus();
+  await w.keyboard.press('Enter');
+  const menu = w.getByRole('menu', { name: 'Add' });
+  await menu.waitFor();
+  assert.match(await w.evaluate(() => document.activeElement.textContent), /^Skills/);
+  await w.keyboard.press('ArrowRight');
+  await w.getByRole('menu', { name: 'Skills' }).waitFor();
+  await w.keyboard.press('Escape');
+  await w.getByRole('menu', { name: 'Skills' }).waitFor({ state: 'detached' });
+  await w.keyboard.press('ArrowDown');
+  assert.match(await w.evaluate(() => document.activeElement.textContent), /^File/);
+  const chooser = w.waitForEvent('filechooser');
+  await w.keyboard.press('Enter');
+  await (await chooser).setFiles([fx('three-pages.pdf')]);
+  await chips(area, 1);
+  assert.equal(await w.evaluate(() => document.activeElement.tagName), 'TEXTAREA', 'the caret is in the box again');
+  // Word and Excel put a picture of the text beside it
+  await copy({ text: 'words of Word', picture: fx('picture.png') });
+  await w.keyboard.press('Control+V');
+  await until(async () => (await input.inputValue()) === 'words of Word', 'the text pasted');
+  await chips(area, 1);
+  await area.getByRole('button', { name: 'Remove three-pages.pdf' }).focus();
+  await w.keyboard.press('Enter');
+  await chips(area, 0);
+});
+
+test('a narrow window: the menus and the files stay inside it', async () => {
+  await w.setViewportSize({ width: 820, height: 620 });
+  try {
+    await go(`#/new/${encodeURIComponent(project)}`);
+    const { area, input } = composer();
+    await input.waitFor();
+    const long = made('Bir çok uzun adı olan ödeme servisi gereksinimleri belgesi (son hali, düzeltilmiş) 😀.txt', 'x');
+    await choose(area, true, long, fx('picture.png'), fx('word.docx'), fx('excel.xlsx'), fx('slides.pptx'));
+    const c = await chips(area, 5);
+    assert.ok(c.every((x) => !x.bad), JSON.stringify(c));
+    await area.getByRole('button', { name: 'Add', exact: true }).click();
+    await w.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: /^Skills/ }).click();
+    await w.getByRole('menu', { name: 'Skills' }).getByRole('menuitem', { name: /^Testing/ }).click();
+    await w.getByRole('menu', { name: 'Testing' }).waitFor();
+    await shot('files-narrow');
+    const out = await w.evaluate(() => [...document.querySelectorAll('.popmenu, .attached .fchip, .composer')].filter((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > window.innerWidth + 0.5 || r.bottom > window.innerHeight + 0.5; }).map((e) => `${e.className} ${JSON.stringify(e.getBoundingClientRect())}`));
+    assert.deepEqual(out, []);
+    await w.keyboard.press('Escape');
+    await w.keyboard.press('Escape');
+    await w.keyboard.press('Escape');
+    assert.equal(await w.locator('.popmenu').count(), 0);
+  } finally {
+    await w.setViewportSize({ width: 1280, height: 820 });
+  }
+});
+
+test('one group of skills: Skills has them at once, no groups; a file renamed after it was attached stays as it was', async () => {
+  for (const n of ['zz-plan']) await call('skills.save', { target: 'global', name: n, previous: n, body: `---\nname: ${n}\ndescription: ${n}\n---\n# ${n}\n`, enabled: true, always: false, keywords: [], tag: 'testing' });
+  await go('#/ask');
+  await go(`#/new/${encodeURIComponent(project)}`);
+  const { area, input } = composer();
+  await input.waitFor();
+  await area.getByRole('button', { name: 'Add', exact: true }).click();
+  await w.getByRole('menu', { name: 'Add' }).getByRole('menuitem', { name: /^Skills/ }).hover();
+  const skills = w.getByRole('menu', { name: 'Skills' });
+  await skills.waitFor();
+  assert.equal(await skills.locator('.grp').count(), 0);
+  assert.deepEqual((await skills.getByRole('menuitem').allTextContents()).filter((t) => /zz-/.test(t)).sort(), ['$zz-plan', '$zz-test']);
+  await w.keyboard.press('Escape');
+  await w.keyboard.press('Escape');
+  const p = made('plan.txt', 'FIRST VERSION');
+  await choose(area, true, p);
+  await chips(area, 1);
+  writeFileSync(p, 'SECOND VERSION');
+  await input.fill('which version');
+  await w.getByLabel('Send').click();
+  assert.ok((await asked(/which version/)).text.includes('FIRST VERSION'));
+  copyFileSync(p, join(drops, 'plan-2.txt'));
+});
+
+test('nothing went wrong in the window', () => assert.deepEqual(errors, []));

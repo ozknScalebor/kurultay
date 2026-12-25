@@ -1,5 +1,5 @@
 // The only door between the window and Kurultay: a few named requests, nothing else.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('kurultay', {
   call: (method, params) => ipcRenderer.invoke('call', method, params),
@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('kurultay', {
     ipcRenderer.on('change', listener);
     return () => ipcRenderer.removeListener('change', listener);
   },
+  // where a file is that was chosen, dropped or copied in the file manager ('': it is none on the disk, a picture from the clipboard)
+  pathOf: (file) => webUtils.getPathForFile(file),
   pickFolder: () => ipcRenderer.invoke('pickFolder'),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),
   openTerminal: (path) => ipcRenderer.invoke('openTerminal', path),

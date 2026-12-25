@@ -1,0 +1,2 @@
+# the files the tests attach stay byte by byte what they are, also in a checkout on Windows
+attachments/* -text

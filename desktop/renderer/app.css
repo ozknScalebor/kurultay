@@ -744,7 +744,7 @@ select.modelsel:hover { background: var(--chip); color: var(--text); }
 .rvpnote { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 12px; border-radius: var(--r); background: var(--panel2); font-size: 13px; }
 .rvpnote .txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rvpnote small { font-size: 11.5px; white-space: nowrap; }
-.goalbox { display: flex; align-items: center; gap: 10px; margin: 0 24px 18px; padding: 8px 8px 8px 14px; border: 1px solid var(--input-line); border-radius: var(--rc); background: var(--panel); }
+.goalbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 24px 18px; padding: 8px 8px 8px 14px; border: 1px solid var(--input-line); border-radius: var(--rc); background: var(--panel); }
 /* + (a skill) in front of the text */
 .goalbox.withskill { padding-left: 8px; }
 /* a note in a window: the text and, under it, + – one box */
@@ -979,6 +979,51 @@ select.lrtarget:disabled { opacity: 0.55; }
 .popmenu .mi.grp .gchev { display: inline-flex; color: var(--muted); }
 .popmenu .mi.grp.open { background: var(--chip); }
 .popmenu.sub { z-index: 56; }
+.popmenu .mi.grp .gicon { display: inline-flex; color: var(--muted); }
+.popmenu .mi.grp .gicon svg { width: 16px; height: 16px; }
+
+/* files with a message or a note: a picture small, anything else by its name */
+.attached { display: none; flex-direction: column; gap: 6px; min-width: 0; }
+.attached.has { display: flex; }
+.files { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; --fh: 48px; }
+.fchip { position: relative; display: inline-flex; align-items: center; min-width: 0; max-width: min(260px, 100%); height: var(--fh); border-radius: var(--r); background: var(--chip); box-shadow: inset 0 0 0 1px var(--edge, var(--line)); font-size: 13px; line-height: 1.35; }
+.fchip[aria-busy], .fchip.bad { gap: 8px; padding: 0 10px; }
+.fchip .fopen { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 12px 0 10px; border-radius: inherit; }
+.fchip button.fopen { cursor: pointer; }
+.fchip button.fopen:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.fchip button.fopen:focus-visible, .fchip .foff:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.fchip.pic .fopen { padding: 0; }
+.fchip.pic img { display: block; height: 100%; min-width: 32px; max-width: 144px; object-fit: cover; border-radius: inherit; }
+.fchip .ficon { flex: none; color: var(--muted); }
+.fchip .fname { display: flex; flex-direction: column; min-width: 0; }
+.fchip .fname b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fchip .fname small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fchip.gone { opacity: .6; }
+.fchip.bad { height: auto; min-height: var(--fh); max-width: min(420px, 100%); padding-block: 6px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 55%, transparent); }
+.fchip.bad .ficon { color: var(--red); }
+.fchip.bad .fname small { color: var(--text2); white-space: normal; overflow-wrap: anywhere; }
+.fchip .foff { all: unset; cursor: pointer; position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--panel); color: var(--text2); box-shadow: 0 0 0 1px var(--line); }
+.fchip .foff:hover { color: var(--text); background: var(--chip); }
+.fchip .foff svg { width: 11px; height: 11px; }
+.fwarn { font-size: 12.5px; line-height: 1.45; color: var(--yellow); }
+.fwarn:empty { display: none; }
+.bubble.withfiles { display: flex; flex-direction: column; gap: 8px; }
+.bubble.withfiles > * { margin: 0; }
+.goalbox .attached { flex: 1 0 100%; padding: 6px 6px 0; }
+.goalbox .files, .goal .files, .rvpnote .files { --fh: 36px; }
+.goal .gt, .rvpnote .txt { display: flex; flex-direction: column; gap: 6px; }
+.goal .fchip .fname small, .rvpnote .fchip .fname small { display: none; }
+.notebox .attached { padding: 12px 12px 0; }
+.dropping { outline: 2px dashed var(--primary); outline-offset: -2px; }
+.modal.fileview { width: min(980px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }
+.modal.fileview.pic { width: auto; max-width: 94vw; }
+.fileview header { display: flex; align-items: center; justify-content: flex-start; gap: 10px; min-width: 0; }
+.fileview header .ell { flex: 0 1 auto; }
+.fileview header .grow { flex: 1; }
+.fileview .fbig { min-height: 0; overflow: auto; padding: 16px; display: flex; justify-content: center; }
+.fileview .fbig img { max-width: 100%; max-height: calc(90vh - 90px); object-fit: contain; border-radius: var(--r); }
+.fileview pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 14px 18px 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.55; color: var(--text2); user-select: text; -webkit-user-select: text; }
+.fileview .fmissing { padding: 10px 18px; font-size: 12.5px; color: var(--text2); border-bottom: 1px solid var(--line); }
 .pill { border-radius: 999px; }
 .s-running { background: transparent; color: var(--orange); }
 /* a short window: the list keeps its room – the model bars give theirs up (their marks stay in Settings and the strip) */

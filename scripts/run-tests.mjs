@@ -51,7 +51,8 @@ if (flags.coverage) {
   nodeArgs.push('--experimental-test-coverage');
   const thresholdsSupported = major > 22 || (major === 22 && minor >= 8);
   if (thresholdsSupported) {
-    nodeArgs.push('--test-coverage-include=dist/src/**', '--test-coverage-exclude=dist/src/mock/**');
+    // PDF.js is copied there as it is published: not our code
+    nodeArgs.push('--test-coverage-include=dist/src/**', '--test-coverage-exclude=dist/src/mock/**', '--test-coverage-exclude=dist/src/attachments/pdfjs.mjs');
     for (const k of ['lines', 'branches', 'functions']) if (flags[`min-${k}`]) nodeArgs.push(`--test-coverage-${k}=${flags[`min-${k}`]}`);
   } else if (flags['min-lines'] || flags['min-branches'] || flags['min-functions']) {
     console.warn(`Warning: coverage thresholds are not supported on Node ${process.versions.node} – skipped.`);

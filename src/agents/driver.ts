@@ -6,6 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
@@ -166,7 +167,7 @@ const SUB_AGENT_OPTIONS: AcpPermissionRequest['options'] = [
 /** the agent did not come up with its own interface beside ACP */
 class SideChannelError extends Error {}
 
-export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; exit: [code: number | null]; stderr: [string] }> {
+export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: AgentEvent]; files: [sessionId: string]; exit: [code: number | null]; stderr: [string] }> {
   readonly spec: AgentSpec;
   private client?: AcpClient;
   private subAgents?: SubAgents;
@@ -373,16 +374,37 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
+  /** the folders of the files the person attached to what this agent was told: it reads them without asking */
+  private readonly given = new Set<string>();
+  /** the conversations that were told a file */
+  private readonly withFiles = new Set<string>();
+
+  /** the files these messages name may be read without asking: they were said before this process started, or to another agent */
+  mayRead(messages: string[]): void {
+    for (const m of messages) for (const r of tellAgent(m, { images: false }).roots) this.given.add(r);
+  }
+
+  /** was a file of the person in this conversation? */
+  hadFiles(sessionId: string): boolean {
+    return this.withFiles.has(sessionId);
+  }
+
   /**
    * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
-   * `stopMs`, whatever the agent does (see `stop`). `onSent`: the message went out to the agent (a stop before that: never).
+   * `stopMs`, whatever the agent does (see `stop`). The files the text names (attachments/store.ts) go with it. `onSent`: the message went out to the agent (a stop before that: never).
    */
-  async prompt(sessionId: string, text: string, signal?: AbortSignal, onSent?: () => void): Promise<AcpStopReason> {
+  async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void): Promise<AcpStopReason> {
     if (signal?.aborted) return 'cancelled';
+    const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
+    for (const r of roots) this.given.add(r);
+    if (roots.length && !this.withFiles.has(sessionId)) {
+      this.withFiles.add(sessionId);
+      this.emit('files', sessionId);
+    }
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      return await this.turn(sessionId, text, onSent);
+      return await this.turn(sessionId, text, images, onSent);
     } finally {
       signal?.removeEventListener('abort', onAbort);
       // (a command of the ended agent writes in the folder until it is gone: what the turn changed is looked at after that)
@@ -390,7 +412,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
-  private async turn(sessionId: string, text: string, onSent?: () => void): Promise<AcpStopReason> {
+  private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void): Promise<AcpStopReason> {
     this.turnsRunning.add(sessionId);
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
@@ -405,7 +427,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
       });
       this.answered.delete(sessionId);
-      const sent = this.need().prompt(sessionId, text);
+      const sent = this.need().prompt(sessionId, text, images);
       onSent?.();
       // (an error it answers with, too – not: its process ended)
       const answer = () => void this.answered.add(sessionId);
@@ -583,7 +605,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private async askPerson(sessionId: string, questions: AskQuestion[], step: ToolStep): Promise<string[] | undefined> {
     if (!this.opts.askPermission || this.opts.unattendedRoot || this.readOnly.has(sessionId) || this.opts.permissions === 'read-only') return undefined;
     const answer = await this.opts.askPermission({ sessionId, step, options: SUB_AGENT_OPTIONS.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
-    return typeof answer === 'object' ? answer.answers : undefined;
+    return typeof answer === 'object' && answer.answers ? this.answersFor(answer.answers) : undefined;
+  }
+
+  /** the answers as the agent gets them: a file in one is named with its place – a picture too, it opens it itself */
+  private answersFor(answers: string[]): string[] {
+    return answers.map((a) => {
+      const { text, roots } = tellAgent(a, { images: false });
+      for (const r of roots) this.given.add(r);
+      return text;
+    });
   }
 
   /**
@@ -658,7 +689,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
       if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
-      return { ...pick('allow_once'), answers: Object.fromEntries(answer.answers.map((a, i) => [String(i), a])) };
+      return { ...pick('allow_once'), answers: Object.fromEntries(this.answersFor(answer.answers).map((a, i) => [String(i), a])) };
     }
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
@@ -666,6 +697,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (isMcpTool(req, 'kurultay') || isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
+    // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
+    // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
+    const reads = (k: string): boolean => k === 'read' || k === 'search';
+    if (this.given.size && (reads(step.kind) || (step.kind === 'other' && !!known && reads(known.kind))) && step.paths.length && step.paths.every((p) => [...this.given].some((r) => isInside(p, r)))) return pick('allow_once');
     // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
     // question about a folder outside the project (external_directory, a step of kind "other")
     if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');

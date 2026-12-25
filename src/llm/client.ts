@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { errorMessage, withTimeout } from '../util/async.js';
+import { wireMessages } from './images.js';
 import { stripThinking } from '../util/text.js';
 import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from './repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
@@ -94,7 +95,7 @@ export class OpenAICompatClient {
     const stream = req.stream !== false;
     const body: Record<string, unknown> = {
       model,
-      messages: req.messages,
+      messages: wireMessages(req.messages),
       stream,
       ...(stream ? { stream_options: { include_usage: true } } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
@@ -247,7 +248,7 @@ export function classifyHttp(status: number, text: string, model: string, retryA
   if (status === 429) return new LlmError(msg, 'rate_limit', status, model, ra);
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);
   if (
-    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length/.test(lower)
+    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length|maximum model length|max_model_len|model token limit/.test(lower)
   ) {
     return new LlmError(msg, 'context_length', status, model);
   }

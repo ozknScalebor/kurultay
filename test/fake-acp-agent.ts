@@ -4,6 +4,7 @@
  *   "hello"       → one text chunk, end_turn
  *   "tool"        → a tool call (edit, with a location) + update + text
  *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp|mcp-args), reports the chosen option
+ *   "ask-step <JSON>" → asks permission for the step given (see below), reports the chosen option
  *   "ask-person <questions JSON>" → asks to allow Kurultay's ask_person tool with these questions
  *   "slow"        → waits until session/cancel, then stopReason cancelled
  *   "late"        → waits until session/cancel, then ends with an error instead of a stop reason
@@ -61,6 +62,14 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         update(sid, { sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'write', kind: 'edit', status: 'pending', locations: [{ path: '/w/a.txt' }], rawInput: { filePath: '/w/a.txt' } });
         update(sid, { sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Wrote file' } }] });
         text(sid, 'done');
+        return reply({ stopReason: 'end_turn' });
+      }
+      // a step of its own making: { report?: the step told before the asking, call: what is asked about }
+      if (t.startsWith('ask-step ')) {
+        const o = JSON.parse(t.slice(9).split('\n')[0]) as { report?: Record<string, unknown>; call: Record<string, unknown> };
+        if (o.report) update(sid, { sessionUpdate: 'tool_call', status: 'pending', ...o.report });
+        const r = await ask('session/request_permission', { sessionId: sid, toolCall: o.call, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
+        text(sid, `chose:${(r.result as { outcome: { optionId?: string } }).outcome.optionId}`);
         return reply({ stopReason: 'end_turn' });
       }
       if (t.startsWith('ask ')) {

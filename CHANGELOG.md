@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.5.40
+
+- **Pictures and files in every chat and every note.** The **+** of a box opens a menu, *Skills* and *File*; Ctrl+V puts in a copied picture, and files can be dropped on the box: a session, a Jira issue's conversation and its notes, *Fix with AI*, Ask, the notes on a review. Up to 10 files with a message, of up to 50 MB each. Pictures (PNG, JPEG, WebP, AVIF, BMP, GIF, SVG) go to the model as pictures; Word, Excel, PowerPoint, LibreOffice, PDF and text files are read on this computer, and of a long one the agent reads the parts it needs. What cannot be read (.doc and the other old formats, a scanned PDF, a password) says so on the file, before anything is sent.
+- **Which models see pictures is measured**: the models' test shows each one a small picture. *Auto* takes one that sees when there is a picture, a model chosen by name that does not is said before you send, and a server that refuses pictures no longer ends the work. `images` in a model's settings decides it by hand.
+- **Files are deleted with what they belong to**: the session, the question, the note, the Jira work (*Clean*, merged), *Fix with AI*, or the project when it is removed – and with them the conversation the agent kept on this computer, which stayed there until now.
+- **+ › Skills** opens the skills beside the menu, as groups when they are of more than one step.
+
 ## v0.5.39
 
 - **Stop ends the work, whatever holds it up – one press is enough.** Kurultay told the agent to stop and waited for it, for 10 minutes and more when it did not answer. An agent that has not ended its turn after 5 seconds is ended now, with the command it runs – only that work's agent. The conversation stays, and the next message goes on with it. The same in a project session, a Jira issue (Auto and Manual), a review, a local review and Fix with AI.

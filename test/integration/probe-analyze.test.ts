@@ -46,7 +46,7 @@ describe('probe – edge cases', () => {
     assert.equal(by['kimi-k3-tiny'].contextWindow, 16_384, 'a measured smaller window wins over the family value');
   });
 
-  it('minimal probe: four requests per model, window from the family table or 32k', async () => {
+  it('minimal probe: five requests per model, window from the family table or 32k', async () => {
     const s = await mock([
       { id: 'kimi-k3.1-pro', quality: 'good', tools: true, ctx: 300_000, hideCtx: true },
       { id: 'house-model', quality: 'good', tools: true, ctx: 100_000, hideCtx: true },
@@ -58,7 +58,8 @@ describe('probe – edge cases', () => {
     assert.ok(by['house-model'].notes.some((n) => /minimal probe/.test(n)));
     assert.ok(by['house-model'].nativeTools);
     const chats = s.log.filter((l) => (l.body as { model?: string }).model === 'house-model').length;
-    assert.equal(chats, 4, 'four requests – no parallel ones');
+    assert.equal(chats, 5, 'five requests (one with a picture) – no parallel ones');
+    assert.equal(by['house-model'].images, false, 'the stand-in drops the picture: it did not name the number');
     assert.equal(by['house-model'].maxConcurrency, 1, 'one at a time until a full probe measures it');
   });
 
