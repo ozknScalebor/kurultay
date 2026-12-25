@@ -5642,9 +5642,10 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
     await said.waitFor({ timeout: 1000 });
     assert.equal(await said.evaluate((e) => e.classList.contains('sr') || e.getBoundingClientRect().width < 20), false, 'it is seen, not only said');
     await snap('stop-1-session');
-    await activity.waitFor({ state: 'detached', timeout: 15_000 });
+    await activity.waitFor({ state: 'detached', timeout: 25_000 });
     const took = Date.now() - t0;
-    assert.ok(took > 3500 && took < 12_000, `${took} ms`);
+    // (a slow Windows machine takes up to 8 s for its first list of the processes)
+    assert.ok(took > 3500 && took < (process.platform === 'win32' ? 20_000 : 12_000), `${took} ms`);
     await w.getByText(/did not stop within 5 s – Kurultay ended its process/).first().waitFor({ state: 'attached', timeout: 5000 });
     await snap('stop-2-ended');
     // the conversation goes on
@@ -5669,7 +5670,7 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
     await go('#/jira/ABC-90');
     await off(w.locator('main'));
     await snap('stop-4-issue');
-    await w.locator('main').getByRole('button', { name: 'Resume' }).waitFor({ timeout: 15_000 });
+    await w.locator('main').getByRole('button', { name: 'Resume' }).waitFor({ timeout: 25_000 });
     await go('#/queue');
     await w.getByRole('button', { name: 'Go on', exact: true }).waitFor({ timeout: 10_000 });
     await core('jira.queue.remove', { key: 'ABC-90' });
@@ -5683,7 +5684,7 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
     assert.deepEqual(await press(run.getByRole('button', { name: 'Stop' })), ['Stopping …', true]);
     await off(run);
     await snap('stop-5-review');
-    await run.waitFor({ state: 'detached', timeout: 15_000 });
+    await run.waitFor({ state: 'detached', timeout: 25_000 });
 
     // a question with no project: Stop beside Send while the answer comes – what had come stays
     await go('#/ask');

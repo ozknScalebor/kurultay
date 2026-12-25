@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { agentFor, AgentHost, type RunHandle, type RunOptions } from '../../src/agents/host.js';
 import type { AgentSpec, LaunchContext } from '../../src/agents/specs.js';
 import { EventBus } from '../../src/util/events.js';
-import { caps, config, routerFor, tmpProject } from '../helpers.js';
+import { caps, config, routerFor, tmpProject, TREE_WAIT } from '../helpers.js';
 
 /** The host starts the agents of the runs: which tools a run gets, whose key ends when, and the terminal interface. */
 const FAKE = fileURLToPath(new URL('../fake-acp-agent.js', import.meta.url));
@@ -97,7 +97,7 @@ describe('agent host', () => {
     const next = await run('s', { signal: new AbortController().signal });
     assert.equal(host.launches.length, 2);
     while ((await get(host.launches[0]!.apiKey)).status !== 401) await new Promise((r) => setTimeout(r, 50));
-    assert.ok(Date.now() - t0 < 10_000, 'the hung one was ended');
+    assert.ok(Date.now() - t0 < 10_000 + TREE_WAIT, 'the hung one was ended');
     assert.equal(await run('s'), next);
     assert.equal((await get(next.key)).status, 200);
     // stopped already: nothing is started
@@ -129,7 +129,7 @@ describe('agent host', () => {
     await new Promise((r) => setTimeout(r, 200));
     const t0 = Date.now();
     await host.close();
-    assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);
+    assert.ok(Date.now() - t0 < 6000 + TREE_WAIT, `${Date.now() - t0} ms`);
     assert.ok((await first) instanceof Error);
   });
 

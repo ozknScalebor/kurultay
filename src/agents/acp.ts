@@ -10,7 +10,7 @@ import { endTree } from '../util/process-tree.js';
 export const ACP_PROTOCOL_VERSION = 1;
 
 /** how long the end of what an agent started is waited for (the app's own end is waited for 15 s) */
-const TREE_MS = 8000;
+export const TREE_MS = 8000;
 
 export interface AcpContent { type: string; text?: string; [k: string]: unknown }
 

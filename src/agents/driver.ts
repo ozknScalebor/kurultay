@@ -11,6 +11,7 @@ import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
+import { readySoon } from '../util/process-tree.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
@@ -96,6 +97,8 @@ export const COMMAND_MS = 30 * 60_000;
 
 /** how long an agent has to end a turn the person stopped: both take well under a second; one that hangs does not listen at all */
 export const STOP_MS = 5000;
+/** one that listens has done it by then: from here on Kurultay gets ready to end it */
+const ANSWER_MS = 1000;
 
 /** the agent stopped doing anything in a turn: it was stopped and its process ended */
 export class AgentStuckError extends Error {}
@@ -508,10 +511,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     this.cancel(sessionId);
     if (!this.turnsRunning.has(sessionId) || this.stops.has(sessionId)) return;
     const ms = this.opts.stopMs ?? STOP_MS;
+    const early = Math.min(ANSWER_MS, ms / 2);
     this.stops.set(sessionId, setTimeout(() => {
-      this.forced = `${this.spec.title} did not stop within ${spanText(ms)} – Kurultay ended its process; it starts again when it is needed`;
-      this.ending = this.kill().catch(() => undefined);
-    }, ms));
+      readySoon();
+      this.stops.set(sessionId, setTimeout(() => {
+        this.forced = `${this.spec.title} did not stop within ${spanText(ms)} – Kurultay ended its process; it starts again when it is needed`;
+        this.ending = this.kill().catch(() => undefined);
+      }, ms - early));
+    }, early));
   }
 
   /** end the agent's process at once, with everything it started: it does not listen any more */
