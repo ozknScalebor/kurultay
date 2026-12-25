@@ -23,9 +23,10 @@ import { replaceFile } from '../util/replace-file.js';
  * or the branch against a target branch. The reviewer reads the project in its folder and cannot
  * change it; its findings stay here, under the lines of the change. A finding with a fix is applied
  * to the file with one click (Apply, or Apply all), and every applied fix can be put back
- * (Discard); one without a fix goes to the agent, which weighs it first. Both go on in one conversation of
- * the project – the same folder, the same branch – and are committed and pushed there as any work. Once every
- * finding was applied, fixed or skipped and all of it is on the server, the review is done and goes.
+ * (Discard); one without a fix goes to the agent, which weighs it first. Both go on in the project, in the
+ * conversation that made the change (one of the review's own when the person made it by hand) – the same folder,
+ * the same branch – and are committed and pushed there as any work. Once every finding was applied, fixed or
+ * skipped and all of it is on the server, the review is done and goes.
  */
 
 export type LocalScope = { kind: 'uncommitted' } | { kind: 'branch'; target: string };
@@ -154,6 +155,11 @@ export interface LocalReviewsDeps {
   fixedSince(session: string, at: string): boolean;
   /** how long a look of git at a project may take (default LOOK_MS) */
   lookMs?: number;
+  /**
+   * the conversation the findings go to: the last one of the folder whose agent changed one of these files after the
+   * commit the change is measured from did – made by hand: that of the review before (`had`), when it goes on; its id
+   */
+  madeIn(root: string, files: string[], base: string, had?: string, stop?: AbortSignal): Promise<string | undefined>;
 }
 
 /** the tree of an empty repository */
@@ -518,6 +524,7 @@ export class LocalReviews {
     });
     st.added = files.reduce((n, f) => n + f.added, 0);
     st.removed = files.reduce((n, f) => n + f.removed, 0);
+    st.session = await abortable(this.deps.madeIn(st.root, files.flatMap((f) => [f.path, f.oldPath]), ch.base, st.session, signal), signal);
     if (!files.length) {
       st.status = 'done';
       st.summary = st.scope.kind === 'uncommitted' ? 'Nothing is changed that is not committed.' : `This branch changes nothing against ${st.scope.target}.`;

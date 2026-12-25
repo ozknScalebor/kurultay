@@ -19,13 +19,15 @@ export function flowEdgesSuite(part: number): void {
   useJiraKit();
 
   describe('one flow: a branch made beside the buttons', () => {
-    everywhere('in the branch menu: it is the work\'s – Commit does not ask, Create merge request is of it', async (w) => {
+    everywhere('in the branch menu: the first Commit asks there, too – staying is chosen already; then Create merge request is of it', async (w) => {
       const from = tip(w.home);
       const name = `mine/menu-${w.n}`;
       const b = await w.call('git.branch', { name });
-      assert.deepEqual([b.ok, b.status.flow.branch, b.status.flow.asks, b.status.flow.into], [true, name, false, w.home], b.error);
-      const c = await w.commit('src/one.js', 'feat: one');
-      assert.deepEqual([c.ok, c.ask], [true, undefined], c.error);
+      assert.deepEqual([b.ok, b.status.branch, b.status.flow.asks, b.status.flow.branch], [true, name, true, undefined], b.error);
+      const { ask } = await w.commit('src/one.js', 'feat: one');
+      assert.deepEqual([ask?.for, ask?.on, ask?.stays, ask?.own, ask?.onInto, ask?.onlyNew, ask?.about, ask?.name], ['commit', name, true, true, w.home, undefined, undefined, branch(w, 'x').replace('feature/x', 'feat/one')]);
+      const c = await w.commit('src/one.js', 'feat: one', { stay: true, on: name });
+      assert.deepEqual([c.ok, c.status.flow.branch, c.status.flow.stay, c.status.flow.into, c.status.flow.asks], [true, name, undefined, w.home, false], c.error);
       const m = await w.call('git.request');
       assert.equal(m.ok, true, m.error);
       assert.deepEqual([mrOf(name)?.target_branch, subjects(`${w.home}..${name}`), tip(w.home)], [w.home, ['feat: one'], from]);
@@ -232,9 +234,11 @@ export function flowEdgesSuite(part: number): void {
         await w.commit('src/one.js', 'feat: one', { name });
         assert.equal((await w.call('git.request')).ok, true);
         const b = await w.call('git.branch', { name: `more/${w.n}` });
-        assert.deepEqual([b.status.flow.branch, b.status.flow.mr], [`more/${w.n}`, undefined], 'the open one is not of this branch');
-        const c = await w.commit('two.js', 'feat: two');
-        assert.deepEqual([c.ask, c.status.flow.create?.on], [undefined, true]);
+        assert.deepEqual([b.status.branch, b.status.flow.asks, b.status.flow.mr], [`more/${w.n}`, true, undefined], 'the open one is not of this branch');
+        const { ask } = await w.commit('two.js', 'feat: two');
+        assert.deepEqual([ask?.on, ask?.stays, ask?.onInto, ask?.onMr], [`more/${w.n}`, true, w.home, undefined]);
+        const c = await w.commit('two.js', 'feat: two', { stay: true });
+        assert.deepEqual([c.ask, c.status.flow.branch, c.status.flow.create?.on], [undefined, `more/${w.n}`, true]);
         const m = await w.call('git.request');
         assert.equal(m.ok, true, m.error);
         assert.deepEqual([mrOf(`more/${w.n}`)?.target_branch, m.status.flow.mr?.label], [w.home, m.mr!.label]);
@@ -274,7 +278,7 @@ export function flowEdgesSuite(part: number): void {
         const [name, taken, other] = [branch(w, `named-${w.n}`), `taken/${w.n}`, `rel-${w.n}`];
         if (!w.jira) {
           git(w.root, 'switch', '-q', '--no-track', '-c', 'mine/plain');
-          assert.equal((await w.status()).flow.into, w.home, 'the server\'s default branch');
+          assert.equal((await w.commit('src/one.js', 'feat: one')).ask?.onInto, w.home, 'the server\'s default branch');
           git(w.root, 'switch', '-q', w.home);
         }
         for (const b of [taken, other]) git(bare, 'branch', b, w.home);

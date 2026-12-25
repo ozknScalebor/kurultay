@@ -5,6 +5,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import type { MockReply } from '../../src/mock/server.js';
 import { bare, ctl, fake, git, idle, issue, lines, list, localProject, prompts, repoUrl, restartApp, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { slowGit } from '../slow-git.js';
+import { secondLook } from '../desktop-agent.js';
 
 /**
  * Stop of a Jira issue's work, and what is left when it was stopped or cut off: the next Run goes on, the person's
@@ -153,6 +154,38 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     s = await until(async () => { const x = await session(sid); return x.turns.length === 3 && !x.running ? x : undefined; }, 30_000, 'the next turn');
     assert.equal(s.turns[2]!.answer, 'heard: make it red');
     assert.equal(git(local, 'symbolic-ref', '--short', 'HEAD'), 'kurultay/ABC-3');
+  });
+
+  it('In project, a finding of a local review goes to the agent after the app opened again, and git does not come back while the folder is made ready: Stop, and the agent is not given it', { skip: !posix, timeout: 90_000 }, async () => {
+    await add('ABC-31', 'Add a dial');
+    const local = localProject(bare);
+    const found = (comment: string): MockReply => ({ content: '', toolCall: { name: 'kurultay_review_comment', args: { path: 'src/dial.js', line: 1, severity: 'minor', comment } } });
+    ctl.script = (user, step) => (/You review a change in a project/.test(user) ? [found('Say what it is for.'), found('An export is missing.')][step] ?? { content: 'Read.' } : /ABC-31: /.test(user) && step === 0 ? file('src/dial.js') : secondLook(user) ?? { content: 'heard' });
+    await svc.call('jira.run', { key: 'ABC-31', source: { kind: 'local', dir: local, inPlace: true }, mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-31')).session, 30_000, 'its conversation');
+    await until(async () => { const x = await session(sid); return x.turns.length === 1 && !x.running; }, 30_000, 'its first turn');
+    await svc.call('local.start', { root: local });
+    const review = async () => ((await svc.call('local.get', { root: local })) as { review: { status: string; session?: string; findings: Array<{ id: string }> } | null }).review;
+    const st = await until(async () => { const r = await review(); return r && r.status !== 'running' ? r : undefined; }, 60_000, 'the review');
+    assert.deepEqual([st.session, st.findings.length], [sid, 2]);
+    await restartApp();
+    await list(true);
+    slow!.hold('--abbrev-ref');
+    const [f1, f2] = st.findings.map((f) => f.id);
+    assert.equal(((await svc.call('local.toAgent', { root: local, finding: f1 })) as { session: string }).session, sid);
+    await until(() => slow!.waits(), 20_000, 'git');
+    let s = await session(sid);
+    assert.deepEqual([s.running, s.doing, s.pending?.length], [false, 'Getting the work tree ready', 1]);
+    await svc.call('sessions.stop', { id: sid });
+    s = await until(async () => { const x = await session(sid); return !x.doing ? x : undefined; }, 5000, 'the end');
+    slow!.free();
+    await wait(1000);
+    s = await session(sid);
+    assert.deepEqual([s.turns.length, s.running, s.pending, /found this:/.test(s.unsent ?? '')], [1, false, undefined, true]);
+    // the next one is given to it, to weigh only
+    await svc.call('local.toAgent', { root: local, finding: f2 });
+    s = await until(async () => { const x = await session(sid); return x.turns.length === 2 && !x.running ? x : undefined; }, 30_000, 'the next turn');
+    assert.deepEqual([(s.turns[1] as { weigh?: boolean }).weigh, (s.turns[1] as { answer?: string }).answer], [true, 'heard']);
   });
 
   it('In project, a turn of another session waits for the folder while git switches the branch, and the turn is stopped: the other one starts when git is through', { skip: !posix, timeout: 90_000 }, async () => {

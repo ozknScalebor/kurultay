@@ -127,7 +127,10 @@ describe('one flow: Azure DevOps Server', () => {
     prOf(w.name)!.status = 'completed';
     await w.commit('two.js', 'feat: two');
     await until(async () => ((await w.status()).flow.create?.on ? true : undefined), 20_000, 'the panel hears that it was completed');
-    assert.equal((await w.act('git.request')).ok, true);
+    // (a new work from here on: asked again, staying is chosen already)
+    const { ask } = await w.act('git.request');
+    assert.deepEqual([ask?.for, ask?.on, ask?.stays, ask?.onMr], ['create', w.name, true, undefined]);
+    assert.equal((await w.act('git.request', { stay: true, on: w.name })).ok, true);
     assert.deepEqual(host.az!.prs.filter((x) => x.branch === w.name).map((x) => x.status), ['completed', 'active']);
   });
 

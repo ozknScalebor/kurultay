@@ -21,6 +21,13 @@
 - **A session that waits for a folder and is stopped no longer lets the next one in** beside the session that still works there – two agents could write into the same files.
 - *Stop* in Settings › Models also ends a full probe that waits for the quick test.
 - Closing the app ends its works side by side, and a command that a hanging agent had started does not run on.
+- **The first Commit of a work always asks on which branch** – a new one, its name ready in the box, or the one you are on. Before, a project session asked only on branches others share (main, dev) and only with a remote, and a Manual Jira issue did not ask when its branch was there already: one an earlier run left, one the agent or you had made. On a branch others share the new one is chosen already, on any other one staying. The answer holds for the whole work, as before; on another branch, and in a work begun after the merge request was merged or closed, it is asked again. Auto asks nothing, nor does *Fix with AI* in Review: it goes to the merge request's branch.
+- **A new branch starts from the one the work is on and leaves that one as it was.** The window says how many commits come along.
+- **Local review goes back to the session that made the change**: *Apply* and *Fix with AI* (it was *Fix with the agent*) go on there, also in the conversation of a Jira issue done *In project*, and Commit asks there as always. They opened a session of their own. For a change you made by hand they still do.
+- **A Jira issue done *In project* and run again** after it was closed on the branch it started from, or after its merge request was merged: the Git tab said that your folder is on another branch, and nothing could be committed.
+- An issue run again after *Clean*, your folder on its branch still: its merge request goes where the earlier one went, not into the server's default branch.
+- The folder went to another branch while the window was open: nothing is done, and the window asks again as it is now.
+- The line under the message box names the branch a commit has just made. It kept the one before.
 
 ## v0.5.38
 

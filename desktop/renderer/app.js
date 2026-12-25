@@ -2684,9 +2684,12 @@ function sessionScreen(id, projectArg, opts = {}) {
             q = r.ask;
             said = '';
           } catch (e) {
-            // the name was refused: said in the window. The branch is there and something else failed: said in the panel
+            // the name was refused, or the folder went to another branch meanwhile: said in the window, asked as it is now.
+            // The branch is there and something else failed: said in the panel
             G.status = await call('git.status', whose());
             if (method !== 'git.where' && !G.status.flow?.asks) throw e;
+            q = (await go(args)).ask;
+            if (!q) throw e;
             said = e.message;
           }
         }
@@ -2784,7 +2787,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // the work's branch, once it is known – else the one checked out now (a work tree has none before the first commit); its menu – Update project, New branch from it, then the branches to switch to
     // where it stands against its server: in its tooltip – nothing written beside or under it (Push says what is ahead)
     const against = st.upstream ? `↑${st.ahead} ↓${st.behind} ${st.upstream}` : st.empty ? 'no commit yet' : 'no upstream';
-    const on = st.branch ?? flow?.stay ?? flow?.branch ?? (flow?.asks ? 'No branch yet' : `detached at ${st.detached ?? '?'}`);
+    const on = st.branch ?? flow?.stay ?? flow?.branch ?? flow?.at ?? (flow?.asks ? 'No branch yet' : `detached at ${st.detached ?? '?'}`);
     const branchBtn = data.mr ? h('span', { class: 'mono gbname', 'data-mr-branch': '' }, data.mr.branch)
       : h('button', { class: 'btn small gbranchbtn', type: 'button', 'aria-haspopup': 'menu', 'aria-label': `Branch: ${on}`, 'data-against': against, title: `${on} · ${against}${st.upstream ? ' (as last fetched)' : ''}\nUpdate the project, a new branch from this one, or another branch`, disabled: st.empty ? true : undefined, onclick: (e) => branchMenu(e.currentTarget, st, busy) },
         h('span', { class: 'mono gbname' }, on), h('span', { class: 'chev', 'aria-hidden': 'true' }, '▾'));
@@ -3080,8 +3083,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       else void loadGit();
     }
     G.wasRunning = !!data.running;
-    const proj = (S.projects ?? []).find((x) => x.path === data.project);
-    paintChip(proj);
+    paintChip();
     paintPill();
     chosen = data.model ?? '';
     showChoice();
@@ -3112,8 +3114,9 @@ function sessionScreen(id, projectArg, opts = {}) {
   function branchHere(p) {
     return data?.jira?.key ? workBranch : (data?.mr?.branch ?? p?.branch);
   }
-  function paintChip(p) {
-    projChip.textContent = `${data.name}${branchHere(p) ? ` · ${branchHere(p)}` : ''}`;
+  function paintChip() {
+    const branch = branchHere((S.projects ?? []).find((x) => x.path === data.project));
+    projChip.textContent = `${data.name}${branch ? ` · ${branch}` : ''}`;
     projChip.title = data.project;
   }
   /** the turn was stopped before what waited was sent: it comes back into the box, before what is written there now */
@@ -3213,7 +3216,8 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (topic === 'stream' && cid === id) return stream();
       if (topic === 'projects' && !id) fillProjects();
       // the list is kept: a later look at it (after the turn's own refresh) must not see the analysis still running
-      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; lockForTest(); }).catch(() => undefined);
+      // (and a commit may have put the folder on another branch)
+      if (topic === 'projects') void call('projects.list').then((p) => { S.projects = p; lockForTest(); if (data) paintChip(); }).catch(() => undefined);
     },
     // a model test began or ended: the box and the Implement button follow
     status: () => {
@@ -3880,7 +3884,7 @@ function reviewScreen(id) {
       h('header', { class: 'topbar' }, h('h1', {}, 'Review – local')),
       h('div', { class: 'page' },
         h('p', { class: 'lead' }, 'A review of a project open here, on this computer – nothing goes to the git server. Choose a project on the left: the models read what is not committed yet, or the branch against another one, in the project – with the review skills of its language – and write their findings under the lines of the change.'),
-        h('p', { class: 'lead' }, 'A finding with a fix is applied to its file with Apply (or all of them with Apply all), and Discard puts the files back. A finding without a fix goes to the agent with Fix with the agent: it weighs it with you first. Both go on in the project, where you commit and push. Once every finding is applied, fixed or skipped and all of it is pushed, the review is done and cleared.')));
+        h('p', { class: 'lead' }, 'A finding with a fix is applied to its file with Apply (or all of them with Apply all), and Discard puts the files back. A finding without a fix goes to the agent with Fix with AI: it weighs it with you first. Both go on in the project, where you commit and push. Once every finding is applied, fixed or skipped and all of it is pushed, the review is done and cleared.')));
     return { el, refresh: (topic) => (topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined) };
   }
   if (!id) {
@@ -4408,7 +4412,7 @@ function localReviewScreen(root) {
     else if (f.state === 'skipped') btns.push(h('span', { class: 'pill s-stopped' }, h('i'), 'Skipped'), h('button', { class: 'btn small', disabled: busy, onclick: (e) => run(e.currentTarget, () => call('local.skip', { root, finding: f.id, on: false })) }, 'Take back'));
     else if (f.state === 'sent') btns.push(h('span', { class: 'pill s-running' }, h('i'), 'Sent to the agent'), f.session ? h('a', { class: 'btn small', href: `#/s/${encodeURIComponent(f.session)}` }, 'Open the session') : null);
     else if (f.suggestion !== undefined) btns.push(h('button', { class: 'btn small green', disabled: busy, title: 'Put this fix in the file and go on in the project: commit and push there', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.apply', { root, finding: f.id }); toast(`Applied in ${f.path}.`); toProject(r.session, 'git'); }) }, 'Apply'));
-    else btns.push(h('button', { class: 'btn small', disabled: busy, title: 'The agent weighs it first and changes nothing; you go on with it in the project', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.toAgent', { root, finding: f.id }); toast('The agent weighs the finding first.'); toProject(r.session); }) }, 'Fix with the agent'));
+    else btns.push(h('button', { class: 'btn small', disabled: busy, title: 'The agent weighs it first and changes nothing; you go on with it in the project', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.toAgent', { root, finding: f.id }); toast('The agent weighs the finding first.'); toProject(r.session); }) }, 'Fix with AI'));
     // (also one the agent weighed: it may say that nothing should change)
     if (f.state === 'open' || f.state === 'sent') btns.push(h('button', { class: 'btn small', disabled: busy, title: 'Leave it as it is', onclick: (e) => run(e.currentTarget, () => call('local.skip', { root, finding: f.id })) }, 'Skip'));
     return h('article', { class: `rvf lrf sev-${f.severity}`, 'data-finding': f.id, 'data-state': f.state },
@@ -4571,8 +4575,9 @@ function mentionRe(mention) {
 
 /**
  * On which branch? The one question about a work's branch, the same from Commit, Push, Create merge request and Change:
- * a branch of its own (a ready name, chosen already) or the one it started from. `said`: why the last answer was
- * refused – `last`, that answer, is still in it. Undefined: cancelled.
+ * a new one (a ready name) or the one it is on. On a branch others work on, too, the new one is chosen already, on one
+ * of your own staying there. `said`: why the last answer was refused – `last`, that answer, is still in it. Undefined:
+ * cancelled.
  */
 async function branchWindow(q, said = '', last = {}) {
   const word = requestWord();
@@ -4585,7 +4590,7 @@ async function branchWindow(q, said = '', last = {}) {
   const sync = () => {
     name.disabled = !!q.fixed || stay.checked;
     if (!into) return;
-    into.disabled = stay.checked && !q.onInto;
+    into.disabled = stay.checked && !q.own;
     // (a branch does not go into itself)
     if (stay.checked && q.onInto && into.value === q.on) into.value = q.onInto;
   };
@@ -4601,24 +4606,26 @@ async function branchWindow(q, said = '', last = {}) {
   };
   name.onkeydown = okOnEnter;
   const once = q.for === 'change' ? (q.fixed ? `${q.name} is on the server already: its name stays.` : '')
-    : q.local ? 'Asked once: every commit of this work goes on this branch. The repository has no remote, so nothing is pushed.' : `Asked once: Push and Create ${word} use this branch. You can change it until the first push.`;
+    : q.local ? 'Asked once: every commit of this work goes on this branch. The repository has no remote, so nothing is pushed.' : `Asked once: Push and Create ${word} use this branch.${q.onMr ? '' : ' You can change it until the first push.'}`;
   const staying = q.onlyNew ? ` – ${q.onlyNew}` : q.local ? ''
-    : q.onInto ? ` – Push sends it there${into ? '' : `, its ${word} goes into ${q.onInto}`}` : ` – no ${word}, Push sends it straight there`;
+    : q.onMr ? ` – Push updates ${q.onMr}`
+    : q.own ? ` – Push sends it there${into || !q.onInto ? '' : `, its ${word} goes into ${q.onInto}`}` : ` – no ${word}, Push sends it straight there`;
   // (the branch a merge request goes into: of the new branch only – or of both, when the other can have one too)
-  const target = into ? h('label', { class: q.onInto ? 'field' : 'pickin field' }, h('span', {}, `Its ${word} goes into`), into) : null;
+  const target = into ? h('label', { class: q.own ? 'field' : 'pickin field' }, h('span', {}, `Its ${word} goes into`), into) : null;
   const go = ask(q.title, [
     h('div', { class: 'pickway', role: 'radiogroup', 'aria-label': 'Branch of the work' },
       h('label', { class: 'pick' }, own, h('span', {}, q.has ? 'A branch of its own' : 'A new branch')),
       h('div', { class: 'pickin', onclick: wantsName }, name),
-      q.onInto ? null : target,
+      q.own ? null : target,
       q.on ? h('label', { class: 'pick' }, stay, h('span', {}, 'Stay on ', h('b', { class: 'mono' }, q.on), h('span', { class: 'muted' }, staying))) : null,
-      q.onInto ? target : null),
+      q.own ? target : null),
+    q.about ? h('p', { class: 'muted', 'data-about': '' }, q.about) : null,
     once ? h('p', { class: 'muted', 'data-once': '' }, once) : null,
     said ? h('div', { class: 'note', style: 'color:var(--red)', role: 'alert' }, said) : null,
   ], { ok: { commit: 'Commit', push: 'Push', create: `Create ${word}`, change: 'Change' }[q.for], focus: name.disabled ? undefined : name });
   document.querySelector('.modal.ask')?.classList.add('branchask');
   if (!(await go)) return undefined;
-  return { ...(stay.checked ? { stay: true } : { name: name.value.trim() }), ...(into && !into.disabled ? { into: into.value } : {}) };
+  return { ...(stay.checked ? { stay: true } : { name: name.value.trim() }), ...(q.on ? { on: q.on } : {}), ...(into && !into.disabled ? { into: into.value } : {}) };
 }
 
 /**

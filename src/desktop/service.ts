@@ -53,7 +53,7 @@ import { reviewFlow, type Talk } from './review-flow.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { mainRemote, onServer, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
-import { afterCommit, commitMessageOf, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
+import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -159,6 +159,12 @@ export function branchOf(root: string): string | undefined {
   }
 }
 
+/** a new work on an issue: what the person said of the branch of the one before goes (In project it is still the branch the folder goes back to) */
+function withoutBranch(c: IssueChoice): IssueChoice {
+  const { named: _n, from: _f, stay: _s, into: _i, on, ...rest } = c;
+  return { ...rest, ...(on && c.source.kind === 'local' && c.source.inPlace ? { on } : {}) };
+}
+
 /** What a session's last turn left, in a word for the list: its changes (+/−) while they are in the folder, or that it answered. */
 export function sessionTag(s: Pick<SessionData, 'turns'>): string | undefined {
   const t = [...s.turns].reverse().find((x) => x.result);
@@ -219,7 +225,7 @@ const owner = (p: Record<string, unknown>): WorkOwner => ({ ...(typeof p.issue =
 /** what the person said in the window that asks for the branch (none: nothing said) */
 const branchPick = (p: Record<string, unknown>): BranchPick | undefined => {
   const pick: BranchPick = { ...(typeof p.name === 'string' ? { name: p.name } : {}), ...(p.stay === true ? { stay: true } : {}), ...(typeof p.into === 'string' && p.into ? { into: p.into } : {}) };
-  return Object.keys(pick).length ? pick : undefined;
+  return Object.keys(pick).length ? { ...pick, ...(typeof p.on === 'string' && p.on ? { on: p.on } : {}) } : undefined;
 };
 const typedSecret = (p: Record<string, unknown>): GitSecret | undefined => (typeof p.pass === 'string' && p.pass ? { user: typeof p.user === 'string' && p.user ? p.user : undefined, pass: p.pass } : undefined);
 
@@ -251,14 +257,18 @@ interface Work {
   tree: boolean;
   /** the repository's remote, by name: where its branch and its merge request go */
   remote: string;
-  /** its branch; none: not chosen yet */
+  /** its branch; none: the person was not asked yet */
   branch?: string;
-  /** the commits stay on this branch */
+  /** the commits stay on this branch, which others work on, too: they go straight to it */
   stay?: string;
-  /** the branch it started from: the commits could stay there */
+  /** the branch the commits can stay on: the one it is on until the person was asked, then the one its branch was made from */
   home?: string;
-  /** staying on that branch makes it the work's own, and its merge request goes into this one (In project, on a branch others do not share) */
+  /** nobody else works on that branch: staying there makes it the work's own … */
+  homeOwn?: boolean;
+  /** … and its merge request goes into this one */
   homeInto?: string;
+  /** … a Jira issue's: not the one the work started from – an earlier run left it, or it was made since */
+  homeMade?: boolean;
   into?: string;
   start?: string;
   mr?: { label: string; url: string; id?: string };
@@ -367,7 +377,9 @@ export interface SessionData {
   jira?: { key: string };
   /** the merge request whose comments this session works on (Fix with AI in Review) */
   mr?: MrWork;
-  /** the shared branch the person said the commits of this session stay on (asked at the first one) */
+  /** the branch the person gave the commits of this session (asked at the first one), and the one it was made from – none: they stay on the one that was checked out */
+  branch?: { name: string; from?: string };
+  /** (v0.5.38 and before kept only a branch others share that they stay on) */
   stay?: string;
 }
 
@@ -718,7 +730,7 @@ export class DesktopService extends EventEmitter {
   /** Manual issues made ready again because the person wrote in their conversation: what they wrote is the next turn */
   private readonly reopened = new Set<string>();
   /** what was written in a Manual issue's conversation while its work tree is made ready again: it waits (by session) */
-  private readonly early = new Map<string, string[]>();
+  private readonly early = new Map<string, { parts: string[]; weigh: boolean }>();
   /** what waited for the next turn of a turn that was stopped: not sent – it goes back into the box it was written in (by session) */
   private readonly unsent = new Map<string, string>();
   /** the issues worked on with the person (Manual): several at once, beside the one running by itself (this.jira) */
@@ -799,6 +811,7 @@ export class DesktopService extends EventEmitter {
       toAgent: (root, text, session) => ({ id: this.weigh(this.sessionIn(root, session) ?? this.newSession(root, text.split('\n').find((l) => l.includes(' – ')) ?? text), text) }),
       tell: (root, o, session) => ({ id: this.told(this.sessionIn(root, session) ?? this.newSession(root, o.title), o) }),
       fixedSince: (id, at) => !!this.sessions.get(id)?.turns.some((t) => !t.weigh && t.at >= at && t.result?.applied && t.result.files.length > 0 && !t.result.discarded),
+      madeIn: (root, files, base, last, stop) => this.madeIn(root, files, base, last, stop),
     });
     this.mrFixes = new MrFixes({
       config: () => this.userConfig(),
@@ -1007,6 +1020,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.list':
         return this.jiraList(p.refresh === true);
       case 'jira.run':
+        this.beginAnew(s('key'));
         return this.jiraRun(s('key') || undefined, this.agentArg(s('agent')), this.handOver(s('key'), p));
       case 'jira.setModel':
         return this.setIssueModel(named(s('key'), 'issue'), s('model').trim());
@@ -1047,6 +1061,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.queue':
         return this.queueView();
       case 'jira.queue.add': {
+        this.beginAnew(s('key'));
         // with a place chosen in Run's window (Queue): kept for the issue, done by itself
         const hand = p.source ? this.handOver(s('key'), { source: p.source, mode: 'auto' }) : undefined;
         if (hand?.choice) {
@@ -1800,7 +1815,7 @@ export class DesktopService extends EventEmitter {
     const pending = this.pendingOf(s.id);
     const unsent = this.unsent.get(s.id);
     // the conversation the findings of a local review are worked on in: how many are left, and the way back to it
-    const local = s.jira || s.mr ? undefined : this.local.of(s.project, s.id);
+    const local = s.mr ? undefined : this.local.of(s.project, s.id);
     const { turns: _turns, box, ...head } = s;
     // no turn runs, and Kurultay is at the issue's work itself: what it does (Stop is there too)
     const own = live ? undefined : this.atIt(s.jira?.key);
@@ -1821,7 +1836,7 @@ export class DesktopService extends EventEmitter {
   /** What the person wrote that waits: for the running turn to end (it is the next turn), or for the issue's work tree */
   private pendingOf(id: string): string[] {
     const live = this.running.get(id);
-    return [...(this.early.get(id) ?? []), ...(live?.next?.parts ?? []), ...(live?.after?.parts ?? [])];
+    return [...(this.early.get(id)?.parts ?? []), ...(live?.next?.parts ?? []), ...(live?.after?.parts ?? [])];
   }
 
   /** A message to wait for the turn that runs: the next turn has all that was written, in order */
@@ -1889,18 +1904,36 @@ export class DesktopService extends EventEmitter {
     return s;
   }
 
-  /** a session that is there still and works in this folder */
+  /** a session that is there still and works in this folder – one of a Jira issue: while the person works on it */
   private sessionIn(root: string, id: string | undefined): SessionData | undefined {
     const s = id ? this.sessions.get(id) : undefined;
-    return s && resolve(s.project) === resolve(root) ? s : undefined;
+    if (!s || resolve(s.project) !== resolve(root)) return undefined;
+    return !s.jira || (readChoice(s.jira.key)?.mode === 'manual' && !this.workOver(s.jira.key)) ? s : undefined;
+  }
+
+  /**
+   * The conversation the findings of a review of a folder go to: the one its change was made in – the last one whose
+   * agent changed one of these files after `base` did (what it made before is in that commit) – else that of the review
+   * before (`had`). One of a Jira issue only while the folder is on the issue's branch.
+   */
+  private async madeIn(root: string, files: string[], base: string, had?: string, stop?: AbortSignal): Promise<string | undefined> {
+    const goesOn = async (id?: string): Promise<boolean> => {
+      const s = this.sessionIn(root, id);
+      return !!s && (!s.jira || [undefined, branchOf(root)].includes(await this.issueBranch(s.jira.key, root)));
+    };
+    const of = new Set(files);
+    const turns = [...this.sessions.values()].filter((s) => !s.mr && resolve(s.project) === resolve(root)).flatMap((s) => s.turns.map((t) => ({ id: s.id, at: t.at, files: t.result?.applied && !t.result.discarded ? t.result.files.map((f) => f.path.replaceAll('\\', '/')).filter((f) => of.has(f)) : [] })));
+    for (const t of turns.filter((x) => x.files.length).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 10)) {
+      const last = (await new GitRepo(root, {}, stop).git(['log', '-1', '--format=%at', base, '--', ...t.files.slice(0, 200)], { allowFail: true })).stdout.trim();
+      if (Date.parse(t.at) >= Number(last) * 1000 && (await goesOn(t.id))) return t.id;
+    }
+    return (await goesOn(had)) ? had : undefined;
   }
 
   /** Something for the agent to weigh: it only reads in that turn. While it works, it waits as any message. */
   private weigh(s: SessionData, text: string): string {
     this.notTesting('write');
-    const live = this.running.get(s.id);
-    if (live) DesktopService.queue(live, text, 'task', true);
-    else this.turn(s, text, 'task', { weigh: true });
+    this.sendWritten(s.id, text, 'task', undefined, undefined, true);
     this.changed('session', s.id);
     this.changed('projects');
     return s.id;
@@ -1918,7 +1951,8 @@ export class DesktopService extends EventEmitter {
     return s.id;
   }
 
-  private send(id: string, text: string, mode: Turn['mode'], model?: string, agent?: string) {
+  /** `weigh`: the agent only reads in that turn */
+  private send(id: string, text: string, mode: Turn['mode'], model?: string, agent?: string, weigh = false) {
     const s = this.get(id);
     if (!text.trim()) throw new Error('write what to do');
     if (agent && agent !== (s.agent?.id ?? agentFor(this.agentChoice('session')))) this.setAgent(id, agent);
@@ -1926,12 +1960,12 @@ export class DesktopService extends EventEmitter {
     const live = this.running.get(id);
     if (live) {
       // the agent cannot read it in the turn that runs (ACP has no way in): it is the next turn – shown as waiting till then
-      DesktopService.queue(live, text.trim(), mode);
+      DesktopService.queue(live, text.trim(), mode, weigh);
       this.changed('session', id);
       return { queued: true, next: true };
     }
     this.notTesting('write');
-    this.turn(s, text.trim(), mode);
+    this.turn(s, text.trim(), mode, weigh ? { weigh } : {});
     return { queued: false };
   }
 
@@ -1940,22 +1974,23 @@ export class DesktopService extends EventEmitter {
    * opened again, a merge request opened or failed): writing in it is how it goes on – its work tree is made ready
    * again (as Run did) and the message is sent then, so Create merge request is there once more.
    */
-  private sendWritten(id: string, text: string, mode: Turn['mode'], model?: string, agent?: string) {
+  private sendWritten(id: string, text: string, mode: Turn['mode'], model?: string, agent?: string, weigh = false) {
     const s = this.get(id);
     const key = s.jira?.key;
     // written again while the work tree is made ready: it waits with the first one (not a turn of its own before it)
     const early = this.early.get(id);
     if (early && text.trim()) {
-      early.push(text.trim());
+      early.parts.push(text.trim());
+      early.weigh &&= weigh;
       this.changed('session', id);
       return { queued: true, next: false };
     }
     const live = key ? this.manualRuns.get(key) : undefined;
     // (one that was stopped is not with the person any more: it is taken up again once it has ended)
     const ending = live?.ctl.signal.aborted ? live : undefined;
-    if (!key || this.running.has(id) || !text.trim() || readChoice(key)?.mode !== 'manual' || (live && !ending) || this.jira?.key === key) return this.send(id, text, mode, model, agent);
+    if (!key || this.running.has(id) || !text.trim() || readChoice(key)?.mode !== 'manual' || (live && !ending) || this.jira?.key === key) return this.send(id, text, mode, model, agent, weigh);
     if (!ending) this.reopen(key);
-    const waiting = [text.trim()];
+    const waiting = { parts: [text.trim()], weigh };
     this.early.set(id, waiting);
     this.changed('session', id);
     void (async () => {
@@ -1974,13 +2009,13 @@ export class DesktopService extends EventEmitter {
       this.early.delete(id);
       const busy = this.running.get(id);
       if (busy) {
-        for (const part of waiting) DesktopService.queue(busy, part, mode);
+        for (const part of waiting.parts) DesktopService.queue(busy, part, mode, waiting.weigh);
         this.changed('session', id);
-      } else this.send(id, waiting.join('\n\n'), mode, model, agent);
+      } else this.send(id, waiting.parts.join('\n\n'), mode, model, agent, waiting.weigh);
     })().catch(() => {
       // (it could not be sent – the models are being tested, say: what was written is not lost)
       if (this.early.get(id) === waiting) this.early.delete(id);
-      this.intoBox(id, waiting.join('\n\n'));
+      this.intoBox(id, waiting.parts.join('\n\n'));
     });
     return { queued: true, next: false };
   }
@@ -2014,7 +2049,7 @@ export class DesktopService extends EventEmitter {
     const waiting = this.early.get(id);
     if (!waiting) return;
     this.early.delete(id);
-    this.intoBox(id, waiting.join('\n\n'));
+    this.intoBox(id, waiting.parts.join('\n\n'));
   }
 
   /** The run of a Manual issue while Kurultay itself is at it: its work tree is made ready, or the work is handed on */
@@ -2253,7 +2288,7 @@ export class DesktopService extends EventEmitter {
     const s = this.get(id);
     if (this.running.has(id)) throw new Error('the session is working – stop it first');
     // (the turn that was stopped last is not known yet: the one before it would go, and be counted as its change)
-    this.folderFree(s.project);
+    this.notCompared(s.project);
     const t = this.discardable(s);
     if (!t?.work) throw new Error('there are no changes to discard');
     const file = this.checkpointOf(t);
@@ -2368,8 +2403,9 @@ export class DesktopService extends EventEmitter {
 
   /**
    * The branch of an issue worked on In project – in the person's folder, which they switch to other branches for other
-   * work: the issue's own once it is made, else the one the work was last done on, else the one it started on. None for
-   * a work tree (nobody else's work is in it), and while its agent works (a branch may be made just now).
+   * work: the one the work was last done on, the one they gave it, the issue's own once it is made, else the one it
+   * started on. None for a work tree (nobody else's work is in it), and while its agent works (a branch may be made just
+   * now).
    */
   private async issueBranch(key: string, root: string, refs = new Refs(root)): Promise<string | undefined> {
     const file = this.issueState();
@@ -2382,11 +2418,18 @@ export class DesktopService extends EventEmitter {
 
   private async branchOfWork(key: string, root: string, refs = new Refs(root)): Promise<string | undefined> {
     const file = this.issueState();
-    const st = file.issues[key] as (IssueStateFile['issues'][string] & { localTarget?: string }) | undefined;
-    // (the name is planned before the branch is made – with a merge request it was there, also when it is deleted now)
-    if (st?.branch && (st.mr || (await refs.has(`refs/heads/${st.branch}`)))) return st.branch;
-    const on = file.choices?.[key]?.on;
-    return on && (await refs.has(`refs/heads/${on}`)) ? on : st?.localTarget;
+    const st = file.issues[key] as (IssueStateFile['issues'][string] & { localTarget?: string; pushed?: unknown }) | undefined;
+    const choice = file.choices?.[key];
+    const here = async (b?: string) => (b && (await refs.has(`refs/heads/${b}`)) ? b : undefined);
+    // (the name is planned before the branch is made – a work that ended with a merge request had it, also when it is
+    // deleted now; the merge request of an earlier work says nothing of the one that goes on)
+    const ended = !!st?.mr && !st.pushed && (st.status === 'merge-request' || st.status === 'merged');
+    const [on, given, own] = [await here(choice?.on), await here(choice?.named), ended ? st.branch : await here(st?.branch)];
+    if (choice?.mode !== 'manual') return own ?? on ?? st?.localTarget;
+    // the folder is on one of them: the work goes on there. Else the last one – the branch it started from, or one others
+    // share, only when nothing else is known
+    const now = branchOf(root);
+    return [on, given, own].find((b) => b && b === now) ?? (sharedBranch(on, st?.localTarget) ? undefined : on) ?? given ?? own ?? on ?? st?.localTarget;
   }
 
   /** In project: the branch the folder is on now is the one the issue is worked on (an agent or the person made it for it) */
@@ -2426,15 +2469,20 @@ export class DesktopService extends EventEmitter {
   }
 
   /** Nothing of a stopped turn goes on in the folder: what is changed there meanwhile would be counted as that turn's work. */
-  private folderFree(root: string): void {
+  private notCompared(root: string): void {
     const busy = this.folderBusy.get(resolve(root));
     if (busy) throw new Error(`${busy} – try again in a moment`);
   }
 
-  /** a change of the repository: not while a session works in the folder (its agent writes there) */
+  /** nothing changes a repository while a session works in its folder (its agent writes there), or its stopped turn is still compared */
+  private folderFree(root: string): void {
+    if (this.worksIn(root)) throw new Error('a session works in this folder now – wait until it is done');
+    this.notCompared(root);
+  }
+
+  /** a change of the repository */
   private async gitRun<T>(project: string, fn: (root: string) => Promise<T>, who: WorkOwner = {}): Promise<T> {
     const root = this.gitRoot(project);
-    if (this.worksIn(root)) throw new Error('a session works in this folder now – wait until it is done');
     this.folderFree(root);
     const r = await fn(root);
     // a branch made or chosen beside an issue: the issue is worked on there from now on
@@ -2477,13 +2525,14 @@ export class DesktopService extends EventEmitter {
     const remote = mainRemote(st.remotes);
     const from = st.url;
     const noServer = this.foreign(from, !!key);
-    const make = async (w: Omit<Work, 'root' | 'st' | 'remote' | 'flow' | 'commits' | 'unsent' | 'pushed'>, more: Partial<WorkFacts> = {}): Promise<{ st: GitStatus; work: Work }> => {
-      // (on the person's own branch, nothing said yet: where the merge request goes comes of the answer, too)
+    // `at`: the branch whose commits count, when the person was not asked yet
+    const make = async (w: Omit<Work, 'root' | 'st' | 'remote' | 'flow' | 'commits' | 'unsent' | 'pushed'>, more: Partial<WorkFacts> = {}, at?: string): Promise<{ st: GitStatus; work: Work }> => {
+      // (not asked yet, and it can stay on a branch of its own: where the merge request goes comes of the answer, too)
       const either = !w.branch && !w.stay ? w.homeInto : undefined;
-      const c = w.fix ? await this.mrFixes.counts(root, w.fix) : await workCounts(root, st, { branch: w.branch, into: either ?? w.stay ?? w.into, stay: !!w.stay, start: w.start, home: w.home }, refs);
+      const c = w.fix ? await this.mrFixes.counts(root, w.fix) : await workCounts(root, st, { branch: w.branch ?? at, into: either ?? w.stay ?? w.into, stay: !!w.stay, start: w.start, home: w.home === at ? undefined : w.home }, refs);
       const facts: WorkFacts = {
         word, remote: st.remotes.length > 0, pushed: c.pushed, commits: c.commits, unsent: c.unsent,
-        ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.into && !either ? { into: w.into } : {}), ...(w.mr ? { mr: w.mr } : {}),
+        ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.into && (!either || w.mr) ? { into: either ?? w.into } : {}), ...(w.mr ? { mr: w.mr } : {}),
         ...(this.handing.has(root) ? { opening: true } : {}), ...(noServer ? { noServer } : {}), ...more,
       };
       return { st, work: { root, st, remote, ...w, commits: c.commits, unsent: c.unsent, pushed: c.pushed, flow: flowOf(facts) } };
@@ -2497,43 +2546,64 @@ export class DesktopService extends EventEmitter {
       const choice = readChoice(key);
       const src = choice?.source;
       const tree = !(src?.kind === 'local' && src.inPlace);
-      // the branch the work started from: the commits can stay on it – or on another one others share, switched to since
+      const manual = choice?.mode === 'manual';
+      // the branch the work started from
       const began = tree ? is?.target ?? (src?.kind === 'git' ? src.target : undefined) ?? is?.localTarget : is?.localTarget;
-      const home = on && on !== began && sharedBranch(on) ? on : began;
       // its merge request is of its branch: a work tree on another one now goes on without it
       const open = this.openMr(key) && (!on || on === is?.branch);
+      // where the work is: on the branch checked out – a work tree that let go of its own (its merge request was opened)
+      // still has it – else on none yet, at the commit it started from
+      const letGo = !on && tree && is?.branch && (open || (!(choice?.stay === began && choice?.named === began) && (await refs.has(`refs/heads/${is.branch}`)))) ? is.branch : undefined;
+      const at = on ?? letGo ?? began;
+      // the branch it started from, or another one others share: not its own
+      const base = !at || at === began || sharedBranch(at);
       // begun on a branch that others do not share: a merge request goes from it, not only into it – In project, where the
       // person has it, staying on it makes it the work's branch
       // (a clone starts from a branch of the server)
-      const usual = src?.kind === 'local' && home && st.remotes.length && !sharedBranch(home) ? await this.usualTarget(refs, remote) : undefined;
-      const beyond = usual !== home ? usual : undefined;
-      const homeInto = tree ? undefined : beyond;
-      const stays = !!home && choice?.stay === home;
-      const stayed = !!homeInto && (stays || (open && is?.branch === home));
-      // on a branch of its own; a work tree that let go of it (its merge request was opened) still has it
-      const branch = on && (on !== home || stayed) ? on : !on && tree && is?.branch && (open || (await refs.has(`refs/heads/${is.branch}`))) ? is.branch : undefined;
-      const stay = !branch && stays ? home : undefined;
+      const usual = src?.kind === 'local' && st.remotes.length && [at, began].some((b) => b && !sharedBranch(b)) ? await this.usualTarget(refs, remote) : undefined;
+      const beyond = (b?: string) => (b && !sharedBranch(b) && usual !== b ? usual : undefined);
+      // (a branch that is not on the server takes no merge request)
+      const goes = async (b?: string) => choice?.into ?? (beyond(b) && !(await refs.has(`refs/remotes/${remote}/${b}`)) ? beyond(b) : b);
+      const homeOf = async (b?: string): Promise<Pick<Work, 'home' | 'homeOwn' | 'homeInto' | 'homeMade'>> => {
+        if (b && b !== began && !sharedBranch(b)) return { home: b, homeOwn: true, homeInto: await goes(began), homeMade: true };
+        return { home: b, ...(!tree && beyond(b) ? { homeOwn: true, homeInto: beyond(b) } : {}) };
+      };
+      // the person was asked: the commits stay where they are, or go on a branch of their own (Auto makes one by itself;
+      // v0.5.38 kept the one given to a work tree as `on`)
+      const chosen = base ? !!at && choice?.stay === at : !manual || (choice.named ?? (tree ? choice.on : undefined)) === at;
+      const home = await homeOf(base || !chosen ? at : choice?.named === at ? choice?.from ?? at : began);
+      const stayed = base && !!home.homeOwn && (chosen || (open && is?.branch === at));
+      const branch = stayed || (!base && chosen) ? at : undefined;
+      const stay = base && chosen && !stayed ? at : undefined;
       const live = this.manualRuns.get(key);
-      const begun = choice?.mode === 'manual' && (!!live?.manual || (!live && !!is && ['working', 'waiting', 'failed'].includes(is.status)));
+      const begun = manual && (!!live?.manual || (!live && !!is && ['working', 'waiting', 'failed'].includes(is.status)));
       const start = this.workStart(key);
       // (also one somebody opened on the server, from the Review list: Finish writes its link on the issue)
-      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr! } : branch && !noServer ? this.openRequestOf(root, from, branch) : undefined;
-      // (a branch that is not on the server takes no merge request)
-      const into = stay ?? choice?.into ?? (beyond && (branch === home || !(await refs.has(`refs/remotes/${remote}/${home}`))) ? beyond : home);
-      return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, home, into, ...(homeInto ? { homeInto } : {}), ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
+      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr! } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at) : undefined;
+      const into = stay ?? (stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began));
+      return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, ...home, into, ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
         ...(!on && !tree ? { nowhere: true } : {}),
         ...(choice?.mode !== 'manual' ? { auto: true } : {}),
         ...(begun ? { finish: true } : {}),
-      });
+        ...(letGo && !branch ? { at: letGo } : {}),
+      }, base ? undefined : at);
     }
     const usual = await this.usualTarget(refs, st.remotes.find((r) => st.upstream?.startsWith(`${r}/`)) ?? remote);
-    // a branch others share is nobody's own: asked at the first commit (not in a repository with no commit yet)
-    // (nor in one with no remote: it is nowhere shared)
-    const shared = !!on && !st.empty && st.remotes.length > 0 && sharedBranch(on, usual);
-    const branch = on && !shared ? on : undefined;
-    const note = branch ? branchNote(root, branch) : {};
-    const mr = branch && !noServer ? this.openRequestOf(root, from, branch, note) : undefined;
-    return make({ ...(s ? { session: s } : {}), tree: false, branch, home: shared ? on : note.into, ...(shared && s?.stay === on ? { stay: on } : {}), into: shared ? on : note.into ?? (usual === on ? undefined : usual), ...(mr ? { mr } : {}) }, !on && !st.empty ? { nowhere: true } : {});
+    // a branch others share is nobody's own; on any branch the person is asked at the first commit of the session – on
+    // another one again
+    const shared = !!on && sharedBranch(on, usual);
+    const given = s?.branch ?? (s?.stay ? { name: s.stay } : undefined);
+    const chosen = !!on && given?.name === on;
+    const note = on && !shared ? branchNote(root, on) : {};
+    const goes = shared ? on : note.into ?? (usual === on ? undefined : usual);
+    const mr = on && !shared && !noServer ? this.openRequestOf(root, from, on, note) : undefined;
+    // (the branch it was made from in the window: the commits can go back to it)
+    const home = (chosen && !shared && given?.from) || on;
+    const homeInto = !home || sharedBranch(home, usual) ? undefined : home === on ? goes : branchNote(root, home).into ?? usual;
+    return make({
+      ...(s ? { session: s } : {}), tree: false, ...(chosen ? (shared ? { stay: on } : { branch: on }) : {}), ...(home ? { home, ...(sharedBranch(home, usual) ? {} : { homeOwn: true }) } : {}),
+      ...(homeInto && homeInto !== home ? { homeInto } : {}), into: goes, ...(mr ? { mr } : {}),
+    }, on ? {} : { nowhere: true }, chosen || shared ? undefined : on);
   }
 
   /**
@@ -2545,7 +2615,7 @@ export class DesktopService extends EventEmitter {
     const on = branchOf(root);
     const is = key ? this.issueRecord(key) : undefined;
     const choice = key ? readChoice(key) : undefined;
-    const names = key ? [is?.branch, is?.target, is?.localTarget, choice?.on, choice?.into, choice?.source.kind === 'git' ? choice.source.target : undefined] : [on ? branchNote(root, on).into : undefined];
+    const names = key ? [is?.branch, is?.target, is?.localTarget, choice?.named, choice?.from, choice?.on, choice?.into, choice?.source.kind === 'git' ? choice.source.target : undefined] : [on ? branchNote(root, on).into : undefined];
     refs.read(refsOf('origin', [on, this.gitServer().cfg.targetBranch?.trim(), ...names]));
     const start = key ? this.workStart(key) : undefined;
     if (start) void refs.knows(start);
@@ -2606,6 +2676,11 @@ export class DesktopService extends EventEmitter {
           if (!m.state || m.state === 'opened') return;
           const now = branchNote(root, branch);
           if (now.mr?.url === url) noteBranch(root, branch, { ...now, mr: undefined });
+          // what comes next is a new work: its branch is asked (nothing was done in the conversation: it keeps its place in the list)
+          for (const s of [...this.sessions.values()].filter((x) => x.branch?.name === branch && resolve(x.project) === resolve(root))) {
+            delete s.branch;
+            writeJson(join(sessionsDir(), `${safe(s.id)}.json`), s);
+          }
           // (the list of Review, read a while ago, would still have it as open)
           return this.reviews.list(true).catch(() => undefined).then(() => this.changed('projects'));
         }).catch(() => undefined);
@@ -2640,16 +2715,21 @@ export class DesktopService extends EventEmitter {
     const word = requestName(kind);
     const n = w.st.files.filter((f) => f.staged).length;
     const title = { commit: `Commit ${plural(n, 'file')}: on which branch?`, push: `Push ${plural(w.unsent, 'commit')}: on which branch?`, create: `Create ${word}: on which branch?`, change: 'The branch of this work' }[for_];
-    // (a work that stays on the branch it began on has no name of its own yet)
+    // (a work that stays on the branch it is on has no name of its own yet)
     const own = w.branch === w.home ? undefined : w.branch;
-    const stays = for_ === 'change' && (!!w.stay || (!!w.branch && !own));
+    // staying is chosen already on a branch of one's own, and for the first commit of a repository – with Change, what was said before
+    const stays = for_ === 'change' && (w.stay || w.branch) ? !own : !!w.homeOwn || w.st.empty;
     const name = own ?? (await this.freeName(w.root, w.key ? this.issueRecord(w.key)?.branch ?? branchName(w.key, cfg.branchPrefix) : branchFor(message || (w.commits ? w.st.commits[0]?.subject ?? '' : ''), w.session?.title), w.remote));
     const local = !w.st.remotes.length;
-    const only = for_ === 'create' && !w.homeInto ? `a ${word} needs a branch of its own` : own && w.pushed ? `${own} is on the server already` : local && w.tree ? NO_REMOTE : undefined;
+    const only = for_ === 'create' && !w.homeOwn ? `a ${word} needs a branch of its own` : own && w.pushed ? `${own} is on the server already` : local && w.tree && !w.homeOwn ? NO_REMOTE : undefined;
+    // what is on a branch of one's own from before the work goes along to a new one
+    const before = !own && w.homeOwn && w.homeInto ? await commitsOn(w.root, w.key ? w.start : 'HEAD', w.homeInto, w.remote) : 0;
+    const about = before ? `A new branch starts from ${w.home}, with its ${plural(before, 'commit')}.` : '';
     const targets = for_ === 'change' && !local ? (await remoteBranches(w.root, w.remote)).filter((b) => b !== w.branch) : undefined;
     const ask: BranchQuestion = {
       for: for_, title, name,
-      ...(w.home ? { on: w.home } : {}), ...(only ? { onlyNew: only } : {}), ...(w.homeInto ? { onInto: w.homeInto } : {}), ...(stays ? { stays } : {}), ...(own ? { has: true } : {}), ...(own && w.pushed ? { fixed: true } : {}),
+      ...(w.home ? { on: w.home } : {}), ...(only ? { onlyNew: only } : {}), ...(w.homeOwn ? { own: true } : {}), ...(w.homeInto ? { onInto: w.homeInto } : {}), ...(w.mr && !own ? { onMr: w.mr.label } : {}), ...(stays ? { stays } : {}),
+      ...(about ? { about } : {}), ...(own ? { has: true } : {}), ...(own && w.pushed ? { fixed: true } : {}),
       ...(w.into ? { into: w.into } : {}), ...(targets?.length ? { targets } : {}), ...(local ? { local } : {}),
     };
     return { ok: false, ask, status: { ...w.st, flow: w.flow } };
@@ -2658,52 +2738,59 @@ export class DesktopService extends EventEmitter {
   /** The person's answer: the branch is made (or renamed), or the commits stay where they are – kept for this work. */
   private async settle(w: Work, pick: BranchPick, who: WorkOwner): Promise<Work> {
     const { root, key } = w;
-    const keep = (stay: boolean, into?: string) => {
+    // (the branch the work is on keeps its name, and stays where it is: a new one is made from it)
+    const own = w.branch === w.home ? undefined : w.branch;
+    const name = pick.name?.trim();
+    const keep = (branch: string, stays: boolean, into?: string) => {
+      const from = stays ? undefined : w.home;
       if (key) {
         const c = readChoice(key);
-        if (c) saveChoice(key, { ...c, stay: stay ? w.home : undefined, into: into ?? (stay ? undefined : c.into) });
+        // (`stay`: on the one the work started from – one made for it since is its own)
+        const stay = stays && !w.homeMade ? branch : undefined;
+        if (c) saveChoice(key, { ...c, named: branch, from, stay, into: into ?? (stay ? undefined : c.into) });
       } else if (w.session) {
-        w.session.stay = stay ? w.home : undefined;
+        w.session.branch = { name: branch, ...(from ? { from } : {}) };
+        delete w.session.stay;
         this.save(w.session);
       }
     };
-    // (the person's own branch the work began on keeps its name, and stays where it is: a new one is made from it)
-    const own = w.branch === w.home ? undefined : w.branch;
-    if (pick.stay) {
+    // (asked again with the same answer – the server wanted a password: made already)
+    const same = !pick.stay && (name === undefined || name === w.branch);
+    // (the window was open, and the folder went to another branch)
+    if (!same && pick.on && pick.on !== w.home) throw new Error(`the work is on ${w.st.branch ?? w.home} now, not on ${pick.on} any more – nothing was done: look at the answer again`);
+    if (same) {
+      if (pick.into && pick.into !== w.into && w.branch) {
+        const c = key ? readChoice(key) : undefined;
+        if (key && c) saveChoice(key, { ...c, into: pick.into });
+        else if (!key) noteBranch(root, w.branch, { ...branchNote(root, w.branch), into: pick.into });
+      }
+    } else if (pick.stay || (name === w.home && w.homeOwn && !own)) {
       if (!w.home) throw new Error('the branch the work started from is not known – give the work a branch of its own');
-      if (w.tree && !w.st.remotes.length) throw new Error(`${NO_REMOTE} – give the work a branch of its own`);
+      if (w.tree && !w.st.remotes.length && !w.homeOwn) throw new Error(`${NO_REMOTE} – give the work a branch of its own`);
       if (own) {
         if (w.pushed) throw new Error(`${own} is on the server already – the work stays on it`);
-        await this.gitRun(root, (r) => gitStayOn(r, own, w.home!, w.tree), who);
+        await this.gitRun(root, (r) => gitStayOn(r, own, w.home!, w.tree && !w.homeOwn), who);
         if (!key) noteBranch(root, own, {});
       }
-      keep(true, w.homeInto && pick.into && pick.into !== w.home ? pick.into : w.homeInto);
-      return this.need(root, who);
-    }
-    const name = pick.name?.trim();
-    // (asked again with the same answer – the server wanted a password: made already)
-    if (name !== undefined && name !== w.branch) {
+      const into = pick.into && pick.into !== w.home ? pick.into : undefined;
+      if (!key && w.homeOwn && into) noteBranch(root, w.home, { ...branchNote(root, w.home), into });
+      keep(w.home, true, into ?? (w.homeMade ? undefined : w.homeInto));
+    } else {
       if (own && w.pushed) throw new Error(`${own} is on the server already – its name stays`);
-      await this.freeBranch(root, name, w.remote, own);
+      await this.freeBranch(root, name!, w.remote, own);
       const into = pick.into ?? w.into;
-      await this.gitRun(root, async (r) => void (own ? await gitRenameBranch(r, own, name) : await gitCreateBranch(r, name)), who);
+      await this.gitRun(root, async (r) => void (own ? await gitRenameBranch(r, own, name!) : await gitCreateBranch(r, name!)), who);
       if (!key) {
         if (own) noteBranch(root, own, {});
-        noteBranch(root, name, into ? { into } : {});
-      } else {
-        const c = readChoice(key);
-        if (c) saveChoice(key, { ...c, on: name });
+        noteBranch(root, name!, into ? { into } : {});
       }
       // (all of it on the branch it began on already, on the server too: a merge request into that one would be empty)
-      keep(false, pick.into ?? (w.homeInto && !w.branch && w.commits && !w.unsent ? w.homeInto : undefined));
-    } else if (pick.into && pick.into !== w.into) {
-      if (key) keep(!!w.branch && !own, pick.into);
-      else if (w.branch) noteBranch(root, w.branch, { ...branchNote(root, w.branch), into: pick.into });
+      keep(name!, false, pick.into ?? (w.homeInto && !w.branch && w.commits && !w.unsent ? w.homeInto : undefined));
     }
     return this.need(root, who);
   }
 
-  /** has the work no branch yet, and the person said nothing of it: the button asks */
+  /** the person was not asked for the branch of the work yet, and says nothing of it: the button asks */
   private static asks(w: Work, pick?: BranchPick): boolean {
     return w.flow.asks && !(pick?.stay || pick?.name !== undefined);
   }
@@ -2724,7 +2811,7 @@ export class DesktopService extends EventEmitter {
     const w = await this.need(project, who);
     if (w.fix) throw new Error(`the work goes to ${w.fix.branch}, the branch of !${w.fix.iid}`);
     if (!pick) return this.askBranch(w, 'change');
-    if (w.mr) throw new Error(`${w.mr.label} is open already: ${w.branch} goes into ${w.into}`);
+    if (w.mr) throw new Error(`${w.mr.label} is open already: ${w.branch ?? w.home} goes into ${w.into}`);
     const now = await this.settle(w, pick, who);
     return { ok: true, text: '', status: { ...now.st, flow: now.flow } };
   }
@@ -2732,6 +2819,8 @@ export class DesktopService extends EventEmitter {
   /** Commit what is staged. The first commit of a work asks on which branch: a new one, or the one the folder is on. */
   private async workCommit(project: string, message: string, who: WorkOwner, pick?: BranchPick) {
     let w = await this.need(project, who);
+    // (said before the branch is asked, not after it was answered)
+    this.folderFree(w.root);
     if (DesktopService.asks(w, pick)) {
       if (!message.trim()) throw new Error('write the commit message');
       if (!w.st.files.some((f) => f.staged)) throw new Error('nothing is staged – tick the files to commit');
@@ -2753,6 +2842,7 @@ export class DesktopService extends EventEmitter {
   private async workPush(project: string, who: WorkOwner, o: { pick?: BranchPick; typed?: GitSecret; force?: boolean; answers?: MrAnswer[] } = {}) {
     let w = await this.need(project, who);
     if (w.fix) return this.fixPush(w, who, o);
+    this.folderFree(w.root);
     if (DesktopService.asks(w, o.pick)) {
       if (!w.unsent || !w.commits) throw new Error(w.commits ? 'everything is on the server already' : NOTHING_COMMITTED);
       return this.askBranch(w, 'push');
@@ -2883,6 +2973,7 @@ export class DesktopService extends EventEmitter {
     let w = await this.need(project, who);
     const { kind, cfg } = this.gitServer();
     const word = requestName(kind);
+    this.folderFree(w.root);
     if (w.fix || w.mr) throw new Error(`there is a ${word} already (${w.mr?.label ?? `!${w.fix!.iid}`}) – Push updates it`);
     if (this.handing.has(w.root)) throw new Error(`the ${word} is being opened already`);
     if (!w.st.remotes.length) throw new Error(NO_REMOTE);
@@ -2892,7 +2983,7 @@ export class DesktopService extends EventEmitter {
     const foreign = this.foreign(w.st.url, !!w.key);
     if (foreign) throw new Error(foreign);
     if (DesktopService.asks(w, o.pick)) return this.askBranch(w, 'create');
-    if (o.pick?.stay && !w.homeInto) throw new Error(`a ${word} needs a branch of its own`);
+    if (o.pick?.stay && !w.homeOwn) throw new Error(`a ${word} needs a branch of its own`);
     if (o.pick) w = await this.settle(w, o.pick, who);
     this.handing.add(w.root);
     this.changed('projects');
@@ -2994,7 +3085,7 @@ export class DesktopService extends EventEmitter {
     if (w.commits && w.unsent && w.st.remotes.length) throw new Error(`${plural(w.unsent, 'commit')} ${w.unsent === 1 ? 'is' : 'are'} not on the server yet – Push first, then Finish`);
     const run = await this.awake(key);
     const from = await this.workBegan(w);
-    await run.manual!.finish({ close: { ...(from ? { from } : {}), ...(w.branch ? { branch: w.branch } : {}), ...(w.home ? { home: w.home } : {}), ...(w.stay ? { stay: true } : {}), ...(w.into ? { target: w.into } : {}), ...(w.mr ? { mr: w.mr.url } : {}) } });
+    await run.manual!.finish({ close: { ...(from ? { from } : {}), ...(w.branch ?? w.homeMade ? { branch: w.branch ?? w.home } : {}), ...(w.home ? { home: w.home } : {}), ...(w.stay ? { stay: true } : {}), ...(w.into ? { target: w.into } : {}), ...(w.mr ? { mr: w.mr.url } : {}) } });
     await run.done;
     if (run.result?.status === 'failed') throw new Error(run.result.error ?? `${key} could not be closed – its log says why`);
     return { ok: true, status: await this.gitView(root, { issue: key }) };
@@ -4474,8 +4565,24 @@ export class DesktopService extends EventEmitter {
     // no place chosen now: the one chosen before (the mode may change)
     source ??= prev?.source;
     if (!source && mode === 'manual') throw new Error('choose where the work is done (Local or Git) – manual work needs a place');
-    const same = !!prev && !!source && JSON.stringify(prev.source) === JSON.stringify(source);
-    return { ...(source ? { choice: { source, mode, at: new Date().toISOString(), ...(same && prev?.session ? { session: prev.session } : {}), ...(same && prev?.on ? { on: prev.on } : {}), ...(same && prev?.stay ? { stay: prev.stay } : {}), ...(same && prev?.into ? { into: prev.into } : {}) } } : {}), ...(note ? { note } : {}) };
+    // (the same place: with its conversation, and where the person said the commits go)
+    const had = prev && source && JSON.stringify(prev.source) === JSON.stringify(source) ? prev : undefined;
+    return { ...(source ? { choice: { ...had, source, mode, at: new Date().toISOString() } } : {}), ...(note ? { note } : {}) };
+  }
+
+  /**
+   * Run on an issue whose work is over – closed, merged, cleaned – begins a new work: where its commits go is asked
+   * again. A work that was stopped or failed goes on, and so does one whose merge request is open.
+   */
+  private beginAnew(key: string): void {
+    const c = readChoice(key);
+    if (c && this.workOver(key)) saveChoice(key, withoutBranch(c));
+  }
+
+  /** the work on an issue is over: closed, merged, cleaned – and not begun again */
+  private workOver(key: string): boolean {
+    const st = this.issueRecord(key)?.status ?? '';
+    return !this.manualRuns.has(key) && (['merged', 'cleaned', 'no-change'].includes(st) || (st === 'merge-request' && !this.openMr(key)));
   }
 
   /** What Run's window starts from: the place chosen before, what the issue says, the open projects, the git server. */
@@ -4633,6 +4740,7 @@ export class DesktopService extends EventEmitter {
       // worked on again meanwhile: its state is its new work's
       if (!prev || prev.status !== 'merge-request') return;
       const { mrNotes: _n, ci: _c, ciFixRound: _f, requests: _q, stopped: _s, unfinished: _u, ...rest } = prev;
+      if (all.choices?.[key]) all.choices[key] = withoutBranch(all.choices[key]);
       all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
       writeJson(file, all);
       this.mrWaiting.delete(key);
@@ -5731,13 +5839,13 @@ export class DesktopService extends EventEmitter {
     const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(copy!.url, key, activeGit(this.userConfig()).cfg);
     // its saved progress goes with it (a local folder's too – cleanIssueWork removes the server copy's)
     rmSync(progressFile(key), { force: true });
-    // the issue starts again from the start (Run): its branch name, merge request and the
+    // the issue starts again from the start (Run): its branch name and where it went, its merge request and the
     // comments already read are kept; its old work log goes
     const file = join(kurultayHome(), 'jira-state.json');
     const all = this.issueState();
     const prev = all.issues[key];
     if (prev) {
-      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr']) } as IssueStateFile['issues'][string];
+      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
@@ -5873,7 +5981,7 @@ export class DesktopService extends EventEmitter {
     let branch = '';
     try {
       // (worked on with the person: the branch they chose, before the merge request says it)
-      const own = choice?.mode === 'manual' && !opened ? (choice.stay ?? (choice.on !== (st as IssueRecord | undefined)?.localTarget && !sharedBranch(choice.on) ? choice.on : undefined)) : undefined;
+      const own = choice?.mode === 'manual' && !opened ? (choice.stay ?? choice.named ?? (choice.on !== (st as IssueRecord | undefined)?.localTarget && !sharedBranch(choice.on) ? choice.on : undefined)) : undefined;
       branch = own ?? st?.branch ?? `${branchName(key, activeGit(cfg).cfg.branchPrefix)}${cfg.jira.describeBranch === true ? '-<words of the work>' : ''}`;
     } catch (e) {
       branch = errorMessage(e);
