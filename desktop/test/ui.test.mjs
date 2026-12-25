@@ -4043,10 +4043,15 @@ test('review, Local, of what the agent of a Jira issue wrote In project: Apply g
   git(dir, 'config', 'user.name', 'Person');
   git(dir, 'config', 'user.email', 'p@p');
   t.after(async () => {
+    // (the next test counts what is in work: seen there, then gone)
+    const row = w.locator('.side .wk[data-kind="jira"]', { hasText: 'ABC-23' });
+    await go('#/new');
+    await row.waitFor({ timeout: 10_000 }).catch(() => undefined);
     await w.evaluate(() => window.kurultay.call('jira.stop', { key: 'ABC-23' })).catch(() => undefined);
     await w.evaluate((p) => window.kurultay.call('projects.remove', { path: p }), dir);
     fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-23'), 1);
     await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
+    await row.waitFor({ state: 'detached', timeout: 30_000 });
   });
   fake.issues.push({ key: 'ABC-23', fields: { summary: 'Reviewed issue', description: 'Write clamp.', status: { name: 'To Do' }, updated: '2026-12-25', project: { key: 'ABC' }, comment: { comments: [] } } });
   await w.evaluate(async () => window.kurultay.call('jira.list', { refresh: true }));
