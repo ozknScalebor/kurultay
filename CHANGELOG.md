@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.0
 
 - **What is attached to a Jira issue goes to the agent**, everything: pictures as pictures, documents and texts as Kurultay reads them, in Auto, in Manual and in `kurultay jira`. A file attached while the agent works is handed to it within half a minute. What it does not get – a video, a packed file, one with a password, one that is too large – is told by its name and why. Up to 50 files and 300 MB of an issue.
 - **The issue's page shows them** under the description: pictures small, other files by their name; a click opens the picture, or the text the agent gets. When the model chosen for the issue sees no pictures it says so, there and in Run's window; *Auto model* takes one that sees.
