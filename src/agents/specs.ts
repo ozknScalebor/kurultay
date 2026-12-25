@@ -3,7 +3,9 @@
  * gateway and kept offline. Everything an agent writes (settings, sessions, caches) lives under
  * its own folder in ~/.kurultay/agents/<id>; nothing is written into the project.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SideChannel } from './sub-agents.js';
@@ -77,6 +79,8 @@ export interface AgentSpec {
   askPersonTool?: boolean;
   /** its commands run in a shell of its own with the Unix tools built in, on Windows too */
   unixShell?: boolean;
+  /** delete a conversation from the agent's own records (its messages, and the files that were in them) */
+  forget?(o: { home: string; installDir: string; id: string }): Promise<void>;
 }
 
 /** where an agent's hook asks Kurultay's gateway about a sub-agent it is about to start, an edit or a command */
@@ -213,7 +217,8 @@ export const opencode: AgentSpec = {
     const perm = ctx.permissions === 'auto' ? { edit: 'allow', bash: ctx.unattended ? 'ask' : 'allow' } : ctx.permissions === 'read-only' ? { edit: 'deny', bash: 'deny' } : ctx.permissions === 'ask-all' ? { edit: 'ask', bash: 'ask' } : { edit: 'allow', bash: 'ask' };
     const sub = !!ctx.side;
     const asks = sub && !ctx.unattended && ctx.permissions !== 'read-only';
-    const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, limit: { context: m.context, output: m.output } }]));
+    // pictures go to the gateway as they are, which knows which model sees (undeclared, OpenCode leaves them out itself)
+    const models = Object.fromEntries(ctx.models.map((m) => [m.id, { name: m.name ?? m.id, tool_call: m.tools, attachment: true, modalities: { input: ['text', 'image'], output: ['text'] }, limit: { context: m.context, output: m.output } }]));
     const locked = {
       $schema: 'https://opencode.ai/config.json',
       autoupdate: false,
@@ -263,6 +268,17 @@ export const opencode: AgentSpec = {
     if (asks) env.OPENCODE_ENABLE_QUESTION_TOOL = '1';
     return { command: join(ctx.installDir, opencode.bin()), args: ['acp', ...(ctx.side ? ['--port', String(ctx.side.port), '--hostname', '127.0.0.1'] : [])], env };
   },
+  async forget({ home, installDir, id }) {
+    if (!existsSync(join(home, 'data', 'opencode'))) return;
+    // its records are a database: its own command deletes from it (nothing is fetched: no way out of the computer)
+    const nowhere = 'http://127.0.0.1:9';
+    await new Promise<void>((resolve, reject) => {
+      execFile(join(installDir, opencode.bin()), ['session', 'delete', id], {
+        cwd: home, timeout: 60_000, windowsHide: true,
+        env: { ...process.env, ...xdg(home), HTTP_PROXY: nowhere, HTTPS_PROXY: nowhere, ALL_PROXY: nowhere, OPENCODE_DISABLE_AUTOUPDATE: '1', OPENCODE_DISABLE_LSP_DOWNLOAD: '1', OPENCODE_DISABLE_MODELS_FETCH: '1', OPENCODE_DISABLE_DEFAULT_PLUGINS: '1' },
+      }, (e) => (e ? reject(e) : resolve()));
+    });
+  },
 };
 
 /** Qwen Code's own time limits, off: Kurultay's gateway decides when a model is late (120 s for an answer to begin, 240 s between two pieces, 30 min in all) */
@@ -301,7 +317,7 @@ export const qwen: AgentSpec = {
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
-      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context, ...NO_LIMITS } })) },
+      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context, /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
       // the tools the model seldom needs stand behind Qwen Code's tool_search, as when it runs alone: all of them in every
       // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
       // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
@@ -367,7 +383,18 @@ export const qwen: AgentSpec = {
     }
     return nodeLaunch(ctx, join(ctx.installDir, qwen.bin()), ['--acp'], env);
   },
+  // a conversation is some files named after it: projects/<folder>/chats/<id>.jsonl, <id>.title.json, …
+  forget: ({ home, id }) => removeNamed(join(home, 'qwen', 'projects'), id, 3),
 };
+
+/** delete every file and folder under `dir` that is named after a conversation (`<id>`, `<id>.…`) */
+export async function removeNamed(dir: string, id: string, depth: number): Promise<void> {
+  if (!depth || !existsSync(dir)) return;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === id || e.name.startsWith(`${id}.`)) await rm(join(dir, e.name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    else if (e.isDirectory()) await removeNamed(join(dir, e.name), id, depth - 1);
+  }
+}
 
 export const AGENTS: Record<AgentId, AgentSpec> = { opencode, qwen };
 

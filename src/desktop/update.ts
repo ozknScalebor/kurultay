@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { errorMessage } from '../util/async.js';
-import { extractEntry, pickEntry, zipEntries } from './unzip.js';
+import { extractEntry, pickEntry, zipEntries } from '../util/unzip.js';
 
 /**
  * Updates of the desktop app (the portable Kurultay.exe). A small JSON file next to the exe on

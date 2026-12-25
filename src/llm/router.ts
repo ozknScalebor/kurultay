@@ -1,8 +1,8 @@
 import { ALL_ROLES, DEFAULT_CONFIG, primaryModelOf, type KurultayConfig, type LlmConfig, type ModelOverride, type Role } from '../config.js';
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
-import { estimateTokens } from '../util/text.js';
 import { OpenAICompatClient, clientFor } from './client.js';
+import { NO_EYES, LEFT_OUT, chatTokens, imageRefusal, sight } from './images.js';
 import type { ModelStats } from './stats.js';
 import { defaultCapabilities, NON_CHAT_MODEL, type ModelCapabilities } from './models.js';
 import { knownContextWindow } from './known-windows.js';
@@ -126,6 +126,7 @@ export class Router {
         contextWindow: override.contextWindow ?? c.contextWindow,
         maxOutputTokens: override.maxOutputTokens ?? c.maxOutputTokens,
         nativeTools: override.nativeTools ?? c.nativeTools,
+        images: override.images ?? c.images,
         roleScores: override.roles
           ? (Object.fromEntries(ALL_ROLES.map((r) => [r, override.roles!.includes(r) ? 1 : Math.min(0.2, c.roleScores[r])])) as Record<Role, number>)
           : c.roleScores,
@@ -267,7 +268,7 @@ export class Router {
     const s = this.slotsFor(h.caps.endpoint);
     const load = withLoad ? (s.inUse + s.queued) / Math.max(1, s.limit) : 0;
     const reliability = (h.health.successes + 1) / (h.health.successes + h.health.failures + 2);
-    const pinned = this.pinned && (h.caps.key === this.pinned || h.caps.model === this.pinned) ? 100 : 1;
+    const pinned = this.isPinned(h) ? 100 : 1;
     return base * (0.55 + 0.45 * reliability) * (1 / (1 + 0.6 * load)) * (this.isPrimary(h) && role && PRIMARY_ROLES.has(role) ? 1.6 : 1) * pinned;
   }
 
@@ -334,6 +335,11 @@ export class Router {
     const a = this.msPerToken(h);
     const b = ref && this.msPerToken(ref);
     return !a || !b || a <= this.speedBand * b || (a - b) * TYPICAL_ANSWER_TOKENS < BAND_MIN_GAP_MS;
+  }
+
+  /** the model the person chose for this work */
+  private isPinned(h: ModelHandle): boolean {
+    return !!this.pinned && (h.caps.key === this.pinned || h.caps.model === this.pinned);
   }
 
   /** May this model take work of this role? (rolesOnly restricts it to its pinned roles) */
@@ -562,7 +568,7 @@ export class Router {
    * this a cut-off JSON plan looks like a "bad model" and triggers failover.
    */
   private async recoverTruncation(h: ModelHandle, req: ChatRequest, first: ChatResult, maxTokens: number, send: (tokens: number, messages?: ChatRequest['messages']) => Promise<ChatResult>): Promise<ChatResult> {
-    const promptTokens = estimateTokens(req.messages.map((m) => (m.content ?? '') + (m.tool_calls ? JSON.stringify(m.tool_calls) : '')).join('\n'));
+    const promptTokens = chatTokens(req.messages, true);
     const room = h.caps.contextWindow - promptTokens - 256;
     const ceiling = Math.min(room, Math.max(h.override.maxOutputTokens ?? h.caps.maxOutputTokens, 16_384));
     const structured = !!req.jsonMode || !!req.tools?.length || first.toolCalls.length > 0 || !first.content.trim();
@@ -599,12 +605,15 @@ export class Router {
   }
 
   /** Call one specific model with retries (no fallback). */
-  async callModel(h: ModelHandle, req: ChatRequest, attempts = 3, retryBaseMs = 1000): Promise<ChatResult> {
+  async callModel(h: ModelHandle, req: ChatRequest, attempts = 3, retryBaseMs = 1000, /** another model may see the pictures of the request */ seeing = false): Promise<ChatResult> {
     const slots = this.slotsFor(h.caps.endpoint);
     let lastErr: LlmError | undefined;
-    const promptEstimate = estimateTokens(req.messages.map((m) => (m.content ?? '') + (m.tool_calls ? JSON.stringify(m.tool_calls) : '')).join('\n'));
+    const promptEstimate = chatTokens(req.messages, true);
     const limits = this.timeoutsFor(h, promptEstimate);
     let timeouts = 0;
+    const pictures = req.messages.some((m) => m.images?.length);
+    // the server did not take the pictures of this request (too many, one it cannot read), though the model sees
+    let untaken = false;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (h.health.circuitOpenUntil > Date.now()) {
         throw new LlmError(`${h.caps.key} circuit breaker open`, 'circuit_open', undefined, h.caps.key);
@@ -642,14 +651,14 @@ export class Router {
       try {
         const send = async (tokens: number, messages = req.messages): Promise<ChatResult> => {
           // prompt estimate + window: the console shows how full each model's context is while it works
-          const prompt = messages === req.messages ? promptEstimate : estimateTokens(messages.map((m) => m.content ?? '').join('\n'));
+          const prompt = messages === req.messages ? promptEstimate : chatTokens(messages);
           this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: req.purpose, attempt, prompt, window: h.caps.contextWindow, maxTokens: tokens, ...(req.promptParts ? { parts: req.promptParts } : {}) } });
           const sampling = this.samplingFor(h, req);
           const res = await h.client.chat(
             h.caps.model,
             {
               ...req,
-              messages: sampling.noThink ? withNoThink(messages) : messages,
+              messages: shown(sampling.noThink ? withNoThink(messages) : messages, h, untaken),
               timeoutMs: req.timeoutMs ?? limits.timeoutMs,
               firstTokenTimeoutMs: req.firstTokenTimeoutMs ?? limits.firstTokenTimeoutMs,
               idleTimeoutMs: req.idleTimeoutMs ?? limits.idleTimeoutMs,
@@ -675,6 +684,18 @@ export class Router {
         return r;
       } catch (e) {
         const err = e instanceof LlmError ? e : new LlmError(String(e), 'network', undefined, h.caps.key);
+        // server takes no pictures → remember it; a model that may see them is asked before this one answers without
+        const refused = pictures && h.caps.images !== false && !untaken ? imageRefusal(err) : undefined;
+        if (refused) {
+          if (h.caps.images || refused.why !== 'blind') untaken = true;
+          else {
+            h.caps.images = false;
+            this.bus?.emitEvent('llm.blind', { source: h.caps.key, message: `${h.caps.key} does not take pictures` });
+            if (seeing) throw new LlmError(err.message, 'bad_request', err.status, h.caps.key);
+          }
+          attempt--;
+          continue;
+        }
         // server rejected the preset's sampling fields (top_k, min_p…) → drop them and retry
         if (err.kind === 'bad_request' && h.preset && !h.presetRejected && req.agentic && /top_k|top_p|min_p|repetition|repeat_penalty|unrecognized|unknown|extra/i.test(err.message)) {
           h.presetRejected = true;
@@ -725,7 +746,7 @@ export class Router {
    */
   async chat(req: ChatRequest, opts: RouteOptions = {}): Promise<ChatResult> {
     if (this.models.size === 0) throw new LlmError('No registered model – check the endpoint configuration and the output of "kurultay probe"', 'not_found');
-    const promptTokens = estimateTokens(req.messages.map((m) => m.content ?? '').join('\n')) + 512;
+    const promptTokens = chatTokens(req.messages) + 512;
     const deadline = Date.now() + (opts.recoveryWaitMs ?? this.recoveryWaitMs);
     const tried = new Set<string>();
     let lastErr: LlmError | undefined;
@@ -759,10 +780,17 @@ export class Router {
         throw new LlmError('No model matches the requested constraints', 'not_found');
       }
 
-      for (const h of candidates) {
+      // a picture goes to a model that sees; the one the person chose is asked first all the same
+      if (req.messages.some((m) => m.images?.length)) {
+        const chosen = (h: ModelHandle): number => (this.isPinned(h) || opts.prefer?.includes(h.caps.key) ? 0 : 1);
+        candidates.sort((a, b) => chosen(a) - chosen(b) || sight(a.caps) - sight(b.caps));
+      }
+
+      for (const h of [...candidates]) {
         if (req.signal?.aborted) throw new LlmError('aborted', 'aborted');
         try {
-          const r = await this.callModel(h, req, opts.attemptsPerModel ?? 3, opts.retryBaseMs ?? 1000);
+          const others = !this.isPinned(h) && candidates.some((x) => x !== h && !tried.has(x.caps.key) && x.caps.images !== false);
+          const r = await this.callModel(h, req, opts.attemptsPerModel ?? 3, opts.retryBaseMs ?? 1000, others);
           this.outageSince = undefined;
           return r;
         } catch (e) {
@@ -798,6 +826,17 @@ export class Router {
     }
     throw lastErr ?? new LlmError('No suitable model found', 'not_found');
   }
+}
+
+/** the messages as a model gets them: a line in the place of the pictures it does not see, or its server did not take */
+function shown(messages: ChatMessage[], h: ModelHandle, untaken: boolean): ChatMessage[] {
+  if (h.caps.images !== false && !untaken) return messages;
+  const say = h.caps.images === false ? NO_EYES : LEFT_OUT;
+  return messages.map((m) => {
+    if (!m.images?.length) return m;
+    const { images, ...rest } = m;
+    return { ...rest, content: [m.content ?? '', ...images.map(() => say)].filter(Boolean).join('\n\n') };
+  });
 }
 
 /** Qwen3 hybrid models: the /no_think soft switch at the end of the system prompt turns reasoning off. */

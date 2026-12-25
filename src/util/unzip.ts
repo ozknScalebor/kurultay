@@ -1,7 +1,7 @@
 import { createReadStream, createWriteStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
-import { createInflateRaw } from 'node:zlib';
+import { createInflateRaw, inflateRawSync } from 'node:zlib';
 
 /**
  * Reading one file out of a zip – the update that comes in parts is a zip (made by the release, or
@@ -96,6 +96,22 @@ export function pickEntry(entries: ZipEntry[], want: string): ZipEntry | undefin
   const lower = want.toLowerCase();
   const base = (n: string) => n.split('/').pop()!.toLowerCase();
   return files.find((e) => e.name.toLowerCase() === lower) ?? files.find((e) => base(e.name) === lower) ?? (files.filter((e) => /\.exe$/i.test(e.name)).length === 1 ? files.find((e) => /\.exe$/i.test(e.name)) : undefined);
+}
+
+/** One entry of the zip, whole: not more than `max` bytes, whatever its directory says (a zip bomb says less). */
+export async function readEntry(zip: string, e: ZipEntry, max: number): Promise<Buffer> {
+  if (e.method !== 0 && e.method !== 8) throw new Error(`${e.name} is packed in a way Kurultay cannot unpack (method ${e.method})`);
+  const fd = await open(zip, 'r');
+  try {
+    const h = await readAt(fd, e.offset, 30);
+    if (h.length < 30 || h.readUInt32LE(0) !== LOC) throw new Error(`a broken zip: no header of ${e.name}`);
+    if (e.size > max || e.compressedSize > max) throw new RangeError(`${e.name} is larger than ${max} bytes`);
+    const data = await readAt(fd, e.offset + 30 + h.readUInt16LE(26) + h.readUInt16LE(28), e.compressedSize);
+    if (data.length < e.compressedSize) throw new Error(`a broken zip: ${e.name} ends in the middle`);
+    return e.method === 0 || !data.length ? data : inflateRawSync(data, { maxOutputLength: max });
+  } finally {
+    await fd.close();
+  }
 }
 
 /** Write one entry of the zip to `dest`. */

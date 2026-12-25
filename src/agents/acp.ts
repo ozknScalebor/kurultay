@@ -221,8 +221,8 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
   }
 
   /** a turn: resolves when the agent is done (or was cancelled) */
-  prompt(sessionId: string, text: string): Promise<{ stopReason: AcpStopReason }> {
-    return this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, 0);
+  prompt(sessionId: string, text: string, images: Array<{ mimeType: string; data: string }> = []): Promise<{ stopReason: AcpStopReason }> {
+    return this.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }, ...images.map((i) => ({ type: 'image', ...i }))] }, 0);
   }
 
   cancel(sessionId: string): void {

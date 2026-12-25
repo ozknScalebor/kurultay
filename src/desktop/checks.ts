@@ -325,6 +325,8 @@ export interface ModelRow {
   ttftMs?: number;
   tokensPerSec?: number;
   nativeTools?: boolean;
+  /** it sees pictures (undefined: not tested, or it gave no answer to it) */
+  images?: boolean;
   editFormat?: string;
   contextWindow?: number;
   notes: string[];
@@ -346,7 +348,7 @@ export function currentRow(key: string, profile: ModelRow[], quick: { at?: strin
   if ((Date.parse(quick?.at ?? '') || 0) < (Date.parse(p.at ?? '') || 0)) return p;
   // the quick test is newer: it says whether the model answers; the probe's measurements stay
   const { error: _e, detail: _d, ...base } = p;
-  return { ...base, ...(q.reachable ? {} : { error: q.error, detail: q.detail }), reachable: q.reachable, ...(p.reachable ? {} : { ttftMs: q.ttftMs, tokensPerSec: q.tokensPerSec, nativeTools: q.nativeTools, editFormat: q.editFormat, contextWindow: q.contextWindow }) };
+  return { ...base, ...(q.reachable ? {} : { error: q.error, detail: q.detail }), reachable: q.reachable, ...(p.reachable ? {} : { ttftMs: q.ttftMs, tokensPerSec: q.tokensPerSec, nativeTools: q.nativeTools, editFormat: q.editFormat, contextWindow: q.contextWindow }), ...(q.images === undefined ? {} : { images: q.images }) };
 }
 
 /** The role a model has in the screen: the first model is the primary one, the helper server's are helpers. */
@@ -367,7 +369,7 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
     reachable: m.reachable,
     ...(m.reachable ? {} : unreachable(m.notes)),
     // a speed that could not be measured (no answer in time, a rate limit) is not shown as 0
-    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
+    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, ...(m.images === undefined ? {} : { images: m.images }), editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
     notes: m.notes,
     ...(m.probedAt ? { at: m.probedAt } : {}),
   }));

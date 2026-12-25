@@ -110,6 +110,8 @@ export interface JiraAgentRunOptions {
   skillsFor?(text: string): TurnSkill[];
   /** skills were given with the issue or a note (after onNote): their names, and the line of the log */
   onSkills?(names: string[], log: string): void;
+  /** the run is over and its agent has ended: this conversation of its, never taken up again, had files of the person in it */
+  onOver?(sessionId: string): void;
 }
 
 export interface JiraAgentResult {
@@ -236,7 +238,8 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     if (h) o.host.active(h, false);
     // the agent's process of this issue ends with the run: the next run of the issue starts it again. Not waited for:
     // the commit, the push and the merge request go on at once (an agent that does not end by itself took 1.5 s)
-    void o.host.end(o.agent, o.label).catch(() => undefined);
+    const over = h && sid && h.rt.hadFiles(sid) ? sid : undefined;
+    void o.host.end(o.agent, o.label).catch(() => undefined).then(() => { if (over) o.onOver?.(over); });
   }
 }
 

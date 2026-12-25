@@ -30,6 +30,7 @@ import { accessFormOf, readAgentCore, readSettingsView, saveModels, saveSettings
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { LocalReviews, type LocalScope } from './local-review.js';
+import { ForgetTalks, type OverTalk } from './forget.js';
 import { MrFixes, type FixRow, type FixSession, type MrWork } from './mr-fix.js';
 import { parseReviewId, Reviews, type ReviewState, type Severity } from './reviews.js';
 import { WorkLog, type WorkLogSnapshot } from './worklog.js';
@@ -44,7 +45,7 @@ import { MIN_AGENT_WINDOW, type StuckAnswer } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
-import { AgentHost, agentAvailable, agentFor, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
+import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, reviewTool, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
@@ -55,6 +56,10 @@ import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } fro
 import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
+import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
+import { kindOf, tellModel } from '../attachments/tell.js';
+import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
+import type { ChatMessage } from '../llm/types.js';
 
 /**
  * Everything the desktop app does, behind one call(method, params): the Electron window asks,
@@ -87,6 +92,8 @@ export interface Turn {
   /** the context of the agent's last request: the prompt's tokens and the model's window */
   context?: { used: number; window: number };
   answer?: string;
+  /** the files in the person's answers to the agent's questions (their marks, attachments/store.ts) */
+  answered?: string[];
   /** the agent only reads in this turn (it weighs a review's comments with the person before anything changes) */
   weigh?: boolean;
   /** no agent worked in it: what the person did elsewhere is written here (fixes of a local review applied) */
@@ -165,6 +172,13 @@ export function sessionTag(s: Pick<SessionData, 'turns'>): string | undefined {
   return undefined;
 }
 
+/** A message, a note or an answer with more files than one may have is not taken. */
+function fewFiles(text: string): string {
+  const n = filesIn(text).length;
+  if (n > FILE_LIMITS.perMessage) throw new Error(`${n} files are attached, and a message takes ${FILE_LIMITS.perMessage} at most – remove ${n - FILE_LIMITS.perMessage}`);
+  return text;
+}
+
 /** What a local review looks at: what is not committed (the default), or the branch against a target. */
 const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'branch' ? { kind: 'branch', target: typeof p.target === 'string' ? p.target : '' } : { kind: 'uncommitted' });
 
@@ -173,24 +187,38 @@ const localScope = (p: Record<string, unknown>): LocalScope => (p.scope === 'bra
  * A question that got no answer (it failed, was stopped, or none came) is part of the thread too: it goes with the
  * next question, so the model sees everything that was asked.
  */
-export function askMessages(turns: Array<{ q: string; a?: string }>): Array<{ role: 'system' | 'user' | 'assistant'; content: string }> {
-  // a question with the ones before it that got no answer
-  const joined = (qs: string[]) => [...qs.slice(0, -1).map((q) => `(Asked before, with no answer:)\n${q}`), qs.at(-1)].join('\n\n');
-  const out: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-  let waiting: string[] = [];
-  for (const x of turns) {
-    waiting.push(x.q);
-    if (!x.a) continue;
-    out.push({ role: 'user', content: joined(waiting) }, { role: 'assistant', content: x.a });
-    waiting = [];
+export function askMessages(turns: Array<{ q: string; a?: string }>, room = Infinity): { messages: ChatMessage[]; cut: string[] } {
+  // the files of the question asked now come first, the ones asked about before get the room that is left
+  const told = new Map<number, ReturnType<typeof tellModel>>();
+  let left = room;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const t = tellModel(turns[i].q, left);
+    if (t.text !== turns[i].q) left = Math.max(0, left - t.text.length);
+    told.set(i, t);
   }
-  // the question asked now (the last, not answered yet)
-  const now = waiting.length ? joined(waiting) : '';
-  return [
-    { role: 'system', content: 'Answer the question clearly and correctly, in the language it is asked in. Use Markdown; code in fenced blocks. No project or files are available: answer from what you know, and say so when you are not sure.' },
-    ...out.slice(-12),
-    ...(now ? [{ role: 'user' as const, content: now }] : []),
-  ];
+  const user = (at: number[]): ChatMessage => {
+    // a question with the ones before it that got no answer
+    const qs = at.map((i) => told.get(i)!.text);
+    const images = at.flatMap((i) => told.get(i)!.images);
+    return { role: 'user', content: [...qs.slice(0, -1).map((q) => `(Asked before, with no answer:)\n${q}`), qs.at(-1)].join('\n\n'), ...(images.length ? { images } : {}) };
+  };
+  const out: ChatMessage[] = [];
+  let waiting: number[] = [];
+  turns.forEach((x, i) => {
+    waiting.push(i);
+    if (!x.a) return;
+    out.push(user(waiting), { role: 'assistant', content: x.a });
+    waiting = [];
+  });
+  return {
+    messages: [
+      { role: 'system', content: 'Answer the question clearly and correctly, in the language it is asked in. Use Markdown; code in fenced blocks. No project is available, and no files but the ones that come with a question: answer from them and from what you know, and say so when you are not sure.' },
+      ...out.slice(-12),
+      // the question asked now (the last, not answered yet)
+      ...(waiting.length ? [user(waiting)] : []),
+    ],
+    cut: told.get(turns.length - 1)?.cut ?? [],
+  };
 }
 
 /** the answer of a running turn is sent to the window as it comes – at most this often (ms) */
@@ -497,7 +525,8 @@ interface AskThread {
   title: string;
   at: string;
   model?: string;
-  turns: Array<{ q: string; a?: string; error?: string; model?: string; ms?: number; at: string }>;
+  /** note: what the person should know of the answer (a file that did not fit) */
+  turns: Array<{ q: string; a?: string; error?: string; note?: string; model?: string; ms?: number; at: string }>;
 }
 
 /** A goal the user adds to a Jira issue on top of its description. */
@@ -629,7 +658,7 @@ function gitlabSecret(cfg: KurultayConfig, url: string): GitSecret | undefined {
  */
 export function discardNote(n: number, text: string, restored: string[], kept: string[]): string {
   const files = (l: string[]) => l.slice(0, 20).join(', ') + (l.length > 20 ? ` and ${l.length - 20} more` : '');
-  return `[Kurultay] The user DISCARDED the changes of message ${n} ("${text.trim().split('\n')[0].slice(0, 120)}") after it: ${restored.length ? `${files(restored)} ${restored.length === 1 ? 'is' : 'are'} back as before that message` : 'its files are back as before it'}${kept.length ? `; ${files(kept)} ${kept.length === 1 ? 'was' : 'were'} edited by the user afterwards and kept as ${kept.length === 1 ? 'it is' : 'they are'}` : ''}. That change is NOT in the project any more – what the conversation above says about it no longer holds: read the files again and do not build on it.`;
+  return `[Kurultay] The user DISCARDED the changes of message ${n} ("${titleOf(text).trim().split('\n')[0].slice(0, 120)}") after it: ${restored.length ? `${files(restored)} ${restored.length === 1 ? 'is' : 'are'} back as before that message` : 'its files are back as before it'}${kept.length ? `; ${files(kept)} ${kept.length === 1 ? 'was' : 'were'} edited by the user afterwards and kept as ${kept.length === 1 ? 'it is' : 'they are'}` : ''}. That change is NOT in the project any more – what the conversation above says about it no longer holds: read the files again and do not build on it.`;
 }
 
 /** Where a session's conversation is kept: in the project's state folder, beside the runs of its turns. */
@@ -720,6 +749,8 @@ export class DesktopService extends EventEmitter {
   /** the model test that runs: a second request for it waits for the same one */
   private modelTest?: { kind: 'quick' | 'full'; only?: ReadonlySet<string>; ctl: AbortController; done: Promise<ModelTestResult>; step?: string; ended?: Map<string, { reachable: boolean; tps?: number; error?: string }> };
   private disposed = false;
+  /** ended conversations with files in them, on their way out of the agents' own records */
+  private readonly forgetting = new ForgetTalks(join(kurultayHome(), 'forget.json'), (t) => forgetConversation(t.agent, t.root, t.id));
 
   constructor(private readonly opts: DesktopOptions = {}) {
     super();
@@ -727,6 +758,9 @@ export class DesktopService extends EventEmitter {
     this.loadSessions();
     // what an earlier run was deleting when it closed (Clean, a deleted project): gone in the background
     void sweepTrash(kurultayHome());
+    // files attached and never sent (the window was closed over them)
+    this.sweepFiles();
+    this.forgetting.run();
     // the bundled agents of the package: unpacked once into the Kurultay folder (a start of the same ones only looks)
     void this.agentsReady();
     if (this.opts.gitLookMs) {
@@ -753,6 +787,7 @@ export class DesktopService extends EventEmitter {
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       onEnd: (id, st) => this.reviewEnded(id, st),
+      onClosed: (gone) => this.forgetFiles(this.reviewNotes.dropFiles((key) => key.startsWith('review:') && gone(key.slice('review:'.length)))),
       listTtlMs: opts.reviewListTtlMs,
       ...(opts.reviewRemoveTree ? { removeTree: opts.reviewRemoveTree } : {}),
     });
@@ -891,9 +926,9 @@ export class DesktopService extends EventEmitter {
       case 'projects.remove':
         return this.removeProject(named(s('path'), 'project'));
       case 'sessions.start':
-        return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'), s('agent'));
+        return this.startSession(s('project'), fewFiles(s('text')), modeOf(s('mode')), s('model'), s('agent'));
       case 'sessions.send':
-        return this.sendWritten(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
+        return this.sendWritten(s('id'), fewFiles(s('text')), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
       case 'sessions.setAgent':
         return this.setAgent(s('id'), s('agent'));
       case 'sessions.setModel':
@@ -902,6 +937,15 @@ export class DesktopService extends EventEmitter {
         return this.session(s('id'));
       case 'sessions.live':
         return this.sessionLive(s('id'), { uid: p.log, rev: p.rev });
+      // a file attached to a message, a note or a question: kept, looked at, taken away before it is sent
+      case 'files.add':
+        return this.addFile(p);
+      case 'files.get':
+        return this.fileView(s('id'), { picture: p.picture === true, text: p.text === true });
+      case 'files.remove':
+        // (not one that was sent)
+        if (!this.filesUsed().has(s('id'))) removeAttachment(s('id'));
+        return { ok: true };
       case 'sessions.takeUnsent':
         return this.takeUnsent(s('id'));
       case 'sessions.stream':
@@ -992,7 +1036,7 @@ export class DesktopService extends EventEmitter {
       case 'ask.get':
         return this.askGet(s('id'));
       case 'ask.send':
-        return this.askSend(s('id') || undefined, s('text'), typeof p.model === 'string' ? (p.model as string) : undefined);
+        return this.askSend(s('id') || undefined, fewFiles(s('text')), typeof p.model === 'string' ? (p.model as string) : undefined);
       case 'ask.stream': {
         // the answer of the question being answered, as it comes (no thread: an error, as for ask.get)
         this.askFile(s('id'));
@@ -1004,7 +1048,7 @@ export class DesktopService extends EventEmitter {
       case 'goals.list':
         return this.goalsView(s('key') || undefined);
       case 'goals.add':
-        return this.addGoal(s('key'), s('text'));
+        return this.addGoal(s('key'), fewFiles(s('text')));
       case 'goals.remove':
         return this.removeGoal(s('id'));
       case 'jira.queue':
@@ -1088,13 +1132,15 @@ export class DesktopService extends EventEmitter {
         return this.reviewNotes.list(reviewKey({ id: s('id'), root: s('root') }));
       case 'reviews.addNote': {
         const key = reviewKey({ id: s('id'), root: s('root') });
-        const l = this.reviewNotes.add(key, s('text'));
+        const l = this.reviewNotes.add(key, fewFiles(s('text')));
         this.changed('review-notes', key);
         return l;
       }
       case 'reviews.removeNote': {
         const key = reviewKey({ id: s('id'), root: s('root') });
+        const had = this.reviewNotes.list(key).filter((n) => n.id === s('note')).map((n) => n.text);
         const l = this.reviewNotes.remove(key, s('note'));
+        this.forgetFiles(had);
         this.changed('review-notes', key);
         return l;
       }
@@ -1206,6 +1252,7 @@ export class DesktopService extends EventEmitter {
     await this.reviews.dispose();
     await this.local.dispose();
     await this.host?.close().catch(() => undefined);
+    await this.forgetting.close();
     for (const t of this.pendingChange.values()) clearTimeout(t);
     this.disposed = true;
     this.removeAllListeners();
@@ -1351,9 +1398,9 @@ export class DesktopService extends EventEmitter {
       const ok = ended ? ended.reachable : waits ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
       const error = ended ? ended.error : seen ? seen.error : known && !known.reachable ? known.error : undefined;
       const alias = cfg?.models[key]?.alias?.trim();
-      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), tps: ended?.tps ? Math.round(ended.tps) : r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
+      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), images: cfg ? this.sees(cfg, key, r) : undefined, tps: ended?.tps ? Math.round(ended.tps) : r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
-    return { models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: gitName, gitOk: gitName ? this.gitOk(git) : undefined };
+    return { fileLimits: { bytes: FILE_LIMITS.fileBytes, perMessage: FILE_LIMITS.perMessage }, models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: gitName, gitOk: gitName ? this.gitOk(git) : undefined };
   }
 
   private saveSettings(p: Record<string, unknown>) {
@@ -1660,16 +1707,19 @@ export class DesktopService extends EventEmitter {
     // its conversation and its diffs)
     // (a folder Kurultay made goes whole, and its sessions with it)
     const issues = ours ? [] : sessions.filter((x) => x.jira);
-    for (const x of sessions.filter((y) => !issues.includes(y))) await this.dropSession(x);
     const failed: string[] = [];
-    if (existsSync(p) && !issues.length) {
+    await this.forgetting.hold(async () => {
+      for (const x of sessions.filter((y) => !issues.includes(y))) await this.dropSession(x);
+      if (!existsSync(p) || issues.length) return;
       const target = ours ? p : stateDirFor(p);
       try {
         if (existsSync(target)) await removeTree(target);
       } catch (e) {
         failed.push(`${target} (${errorMessage(e).split('\n')[0].slice(0, 160)})`);
       }
-    }
+    });
+    // the files of the notes on its own reviews; what the notes say stays, as before
+    this.forgetFiles(this.reviewNotes.dropFiles((key) => key === `local-review:${p}`));
     const st = loadState();
     st.recent = st.recent.filter((r) => r.path !== path && r.path !== p);
     saveState(st);
@@ -1804,7 +1854,7 @@ export class DesktopService extends EventEmitter {
   private newSession(project: string, title: string, more: Partial<SessionData> = {}): SessionData {
     const root = resolve(project);
     const now = new Date().toISOString();
-    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: title.trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...more };
+    const s: SessionData = { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${randomUUID().slice(0, 6)}`, project: root, title: titleOf(title).trim().split('\n')[0].slice(0, 80), createdAt: now, updatedAt: now, status: 'running', turns: [], ...more };
     this.sessions.set(s.id, s);
     const st = loadState();
     rememberWorkspace(st, root);
@@ -1946,7 +1996,8 @@ export class DesktopService extends EventEmitter {
     if (next === now) return { agent: next };
     if (this.running.has(id)) throw new Error('the agent can be changed when the turn ends – or stop it first');
     // the other agent's process of this session is not needed any more (a different agent: nothing waits for it)
-    if (s.agent && isAgentId(s.agent.id)) void this.host?.end(s.agent.id, `session:${s.id}`).catch(() => undefined);
+    const over = this.talkOf(s);
+    if (s.agent && isAgentId(s.agent.id)) void (this.host?.end(s.agent.id, `session:${s.id}`) ?? Promise.resolve()).catch(() => undefined).then(() => this.forgetTalks(over));
     s.agent = { id: next };
     this.save(s);
     this.changed('session', id);
@@ -1970,6 +2021,7 @@ export class DesktopService extends EventEmitter {
   /** Count the model requests of one owner (a session, the Jira work, a test) for the usage bars. */
   private track(owner: string, label: string | (() => string), kind: 'jira' | 'session' | 'test'): (e: KEvent) => void {
     return (e) => {
+      if (e.source && e.type === 'llm.blind') this.noteBlind(e.source);
       if (!e.source || (e.type !== 'llm.request' && e.type !== 'llm.response' && e.type !== 'llm.error')) return;
       let u = this.usage.get(owner);
       const name = typeof label === 'function' ? label() : label;
@@ -2117,9 +2169,30 @@ export class DesktopService extends EventEmitter {
       .map((key) => {
         const r = currentRow(key, rows, quick);
         const name = short(key);
-        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: held.get(key)!.map((w) => this.workName(w)) } : {}) };
+        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, images: this.sees(cfg, key, r), editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: held.get(key)!.map((w) => this.workName(w)) } : {}) };
       });
     return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel(held) };
+  }
+
+  /** does a model see pictures: the settings say so, else the test – undefined: nobody knows yet */
+  private sees(cfg: KurultayConfig, key: string, row = currentRow(key, this.profileRows(), this.checks().models)): boolean | undefined {
+    return (cfg.models[key] ?? cfg.models[short(key)])?.images ?? row?.images;
+  }
+
+  /** what the tests found about seeing, for a router made from the settings and the full test alone */
+  private addSight(router: Router): void {
+    const [rows, quick] = [this.profileRows(), this.checks().models];
+    for (const h of router.list()) h.caps.images = h.override.images ?? currentRow(h.caps.key, rows, quick)?.images ?? h.caps.images;
+  }
+
+  /** a model's server refused a picture, and no test had asked it: known from now on (the next test looks again) */
+  private noteBlind(key: string): void {
+    const c = this.checks();
+    const row = c.models?.rows.find((r) => r.key === key);
+    if (!row || row.images !== undefined) return;
+    row.images = false;
+    writeJson(checksFile(), c);
+    this.changed('status');
   }
 
   private stopSession(id: string) {
@@ -2157,7 +2230,7 @@ export class DesktopService extends EventEmitter {
     t.result!.discarded = { at: new Date().toISOString(), restored: r.restored.length, kept: r.skipped };
     // the agent hears of it with the next message: the conversation still shows the change being made
     const n = s.turns.indexOf(t) + 1;
-    s.notes = [...(s.notes ?? []), discardNote(n, t.text, r.restored, r.skipped)];
+    s.notes = [...(s.notes ?? []), discardNote(n, spelled(t.text), r.restored, r.skipped)];
     t.result!.applied = false;
     const log = WorkLog.from(t.log);
     log.step('warn', `discarded – ${plural(r.restored.length, 'file')} put back as ${r.restored.length === 1 ? 'it was' : 'they were'} before this task`, [...r.restored, ...r.skipped.map((p) => `! ${p} – left as it is: you changed it after the task`)], { stage: 'apply' });
@@ -3017,8 +3090,11 @@ export class DesktopService extends EventEmitter {
   private async dropSession(s: SessionData, force = false): Promise<string | undefined> {
     // its agent ends first: on Windows a process that still runs keeps what it has open
     if (s.agent && isAgentId(s.agent.id)) await this.host?.end(s.agent.id, `session:${s.id}`).catch(() => undefined);
+    const over = this.talkOf(s);
     this.sessions.delete(s.id);
     rmSync(join(sessionsDir(), `${safe(s.id)}.json`), { force: true });
+    this.forgetFiles([...this.filesOf(s), this.unsent.get(s.id) ?? '']);
+    this.forgetting.add(over);
     const state = stateDirFor(s.project);
     rmSync(conversationFile(s), { force: true });
     for (const t of s.turns) {
@@ -3028,10 +3104,34 @@ export class DesktopService extends EventEmitter {
         if (dir && isInside(dir, state) && resolve(dir) !== resolve(state)) rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
       }
     }
+    if (!s.mr) {
+      this.forgetting.run();
+      return undefined;
+    }
     // its work tree of a merge request (kept when it has work that is on no server: its path)
-    if (!s.mr) return undefined;
     this.changed('reviews', s.mr.id);
-    return this.mrFixes.drop(s, force);
+    return this.forgetting.hold(async () => {
+      const kept = await this.mrFixes.drop(s, force);
+      // (its agents' folders are not in it, see agentHomeFor)
+      if (!kept) await removeTree(join(kurultayHome(), 'agent-homes', projectSlug(s.project))).catch(() => undefined);
+      return kept;
+    });
+  }
+
+  /** what the person wrote in a session that can name a file: the messages, and the answers to the agent's questions */
+  private filesOf(s: SessionData): string[] {
+    return s.turns.flatMap((t) => [t.text, ...(t.answered ?? [])]).filter((t) => filesIn(t).length);
+  }
+
+  /** the agent's own conversation of a session, when files were in it */
+  private talkOf(s: SessionData): OverTalk[] {
+    return s.agent?.sessionId && isAgentId(s.agent.id) && this.filesOf(s).length ? [{ agent: s.agent.id, root: resolve(s.project), id: s.agent.sessionId }] : [];
+  }
+
+  /** conversations that are over and had files in them: they go from the agent's own records too (in the background) */
+  private forgetTalks(talks: OverTalk[]): void {
+    this.forgetting.add(talks);
+    this.forgetting.run();
   }
 
   private turn(s: SessionData, text: string, mode: Turn['mode'], extra: Partial<Turn> = {}): void {
@@ -3057,7 +3157,7 @@ export class DesktopService extends EventEmitter {
     }
     void this.runTurn(s, t, live).finally(() => {
       const next = live.next && !ctl.signal.aborted ? live.next : undefined;
-      if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${next.text.split('\n')[0].slice(0, 160)}`);
+      if (next) log.step('info', `you wrote while this turn ended – it is the next turn: ${titleOf(next.text).split('\n')[0].slice(0, 160)}`);
       // stopped: what waited is not sent – it goes back into the box, as it was written
       else if (live.next) {
         const had = this.unsent.get(s.id);
@@ -3206,7 +3306,10 @@ export class DesktopService extends EventEmitter {
         if (agent === chosen) throw new Error(missing);
         log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
       }
-      if (s.agent?.id !== agent) s.agent = { id: agent };
+      if (s.agent?.id !== agent) {
+        this.forgetTalks(this.talkOf(s));
+        s.agent = { id: agent };
+      }
       const host = await this.agentHost();
       // starting the agent's process takes a few seconds (more on Windows): said, so the screen is not silent
       if (!host.alive(agent, `session:${s.id}`)) log.step('run', `starting ${AGENTS[agent].title}`, [], { stage: 'agent' });
@@ -3217,9 +3320,12 @@ export class DesktopService extends EventEmitter {
       // the agent keeps the conversation: an earlier session of this one is resumed, a new one opened
       sid = s.agent.sessionId;
       if (sid && !h.rt.has(sid)) {
+        const over = this.talkOf(s);
         if (h.rt.canLoad) await h.rt.loadSession(sid, root, h.mcp).catch((e: unknown) => { log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
         else sid = undefined;
+        if (!sid) this.forgetTalks(over);
       }
+      h.rt.mayRead(this.filesOf(s));
       let earlier = '';
       const told: string[] = [];
       // the skills and rules written in Kurultay: told to a new agent session, readable without asking
@@ -3255,7 +3361,7 @@ export class DesktopService extends EventEmitter {
         log.step('info', 'the rules or skills changed – the agent is told them again', [], { stage: 'agent' });
       }
       // the skills this message asks for (named with $, their words or name, its step): given in full, not left to the agent
-      const picked = turnSkills(t.text, root, stateDir, this.guidanceOptions(root, agent)).filter((x) => !guide.skills.includes(x.skill.name));
+      const picked = turnSkills(wordsOf(t.text), root, stateDir, this.guidanceOptions(root, agent)).filter((x) => !guide.skills.includes(x.skill.name));
       if (picked.length) {
         const say = tellSkills(picked, (s.agent.skills ??= []));
         told.push(say.text);
@@ -3418,7 +3524,7 @@ export class DesktopService extends EventEmitter {
 
   /** the files a turn changed (and its checkpoint and diff for Discard and View diff) */
   private async turnChanges(snap: FolderSnapshot, before: string, t: Turn, log?: WorkLog): Promise<FileChange[]> {
-    const d = await snap.since(before, { checkpoint: join(t.work!, 'checkpoint.json'), diff: join(t.work!, 'changes.diff'), label: `${basename(t.work!)}: ${t.text.split('\n')[0].slice(0, 120)}` });
+    const d = await snap.since(before, { checkpoint: join(t.work!, 'checkpoint.json'), diff: join(t.work!, 'changes.diff'), label: `${basename(t.work!)}: ${titleOf(t.text).split('\n')[0].slice(0, 120)}` });
     // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding
     for (const r of d.reencoded ?? []) log?.step(r.lost ? 'warn' : 'info', `${r.path}: the agent wrote it as UTF-8 – put back in its encoding (${r.encoding})${r.lost ? `; ${plural(r.lost, 'character')} on the lines it changed could not be known again and are "?" – look at them` : ''}`);
     if (!d.files.length) return [];
@@ -3638,6 +3744,11 @@ export class DesktopService extends EventEmitter {
     const s = this.get(id);
     const n = s.ask?.questions.length ?? 0;
     if (answers.length !== n || answers.some((a) => !a.trim())) throw new Error(`answer every question (${n})`);
+    answers.forEach(fewFiles);
+    // (the files in the answers go with the session)
+    const files = answers.flatMap((a) => filesIn(a).map(markOf));
+    const turn = s.turns.at(-1);
+    if (files.length && turn) turn.answered = [...(turn.answered ?? []), ...files];
     live.reply(answers.map((a) => a.trim()));
     return { ok: true };
   }
@@ -3678,7 +3789,7 @@ export class DesktopService extends EventEmitter {
       this.save(s);
       this.changed('session', s.id);
     });
-    q.questions.forEach((x, i) => log.step('change', `you answered: ${(answers[i] ?? '').split('\n')[0].slice(0, 160)}`, [x.question], { stage: 'agent' }));
+    q.questions.forEach((x, i) => log.step('change', `you answered: ${titleOf(answers[i] ?? '').split('\n')[0].slice(0, 160)}`, [x.question], { stage: 'agent' }));
     return answers;
   }
 
@@ -3952,6 +4063,7 @@ export class DesktopService extends EventEmitter {
       return { ...c, ...(r.nativeTools !== undefined ? { nativeTools: r.nativeTools } : {}), ...(r.contextWindow ? { contextWindow: r.contextWindow } : {}), ...(r.tokensPerSec ? { tokensPerSec: r.tokensPerSec, ttftMs: r.ttftMs ?? 0 } : {}) };
     });
     router.register([...profile, ...fresh]);
+    this.addSight(router);
     this.pauseSilent(router);
     this.routerCache = { at: Date.now(), router, sig };
     return router;
@@ -4166,7 +4278,7 @@ export class DesktopService extends EventEmitter {
    */
   private handOver(key: string, p: Record<string, unknown>): { choice?: IssueChoice; note?: string } | undefined {
     const src = p.source as Record<string, unknown> | undefined;
-    const note = typeof p.note === 'string' && p.note.trim() ? p.note.trim() : undefined;
+    const note = typeof p.note === 'string' && p.note.trim() ? fewFiles(p.note.trim()) : undefined;
     if (!src && !note && p.mode === undefined) return undefined;
     if (!key) throw new Error('which issue?');
     const mode = p.mode === 'manual' ? 'manual' : p.mode === undefined || p.mode === 'auto' ? 'auto' : undefined;
@@ -4342,11 +4454,13 @@ export class DesktopService extends EventEmitter {
       if (tree && existsSync(tree)) kept = await this.notMerged(new GitRepo(tree, cfg), m, mrApi(kind, cfg).headRef(m.iid));
       const failed: string[] = [];
       if (!kept && !inPlace) {
-        // its conversation first (an agent working in the tree keeps it on Windows); one In project stays
-        for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && tree && resolve(y.project) === resolve(tree))) await this.dropSession(x);
-        const choice = readChoice(key);
-        if (choice?.session && !this.sessions.has(choice.session)) saveChoice(key, { ...choice, session: undefined });
-        const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(repoUrl, key, cfg, kurultayHome(), { keepShared: true });
+        const r = await this.forgetting.hold(async () => {
+          // its conversation first (an agent working in the tree keeps it on Windows); one In project stays
+          for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && tree && resolve(y.project) === resolve(tree))) await this.dropSession(x);
+          const choice = readChoice(key);
+          if (choice?.session && !this.sessions.has(choice.session)) saveChoice(key, { ...choice, session: undefined });
+          return src?.kind === 'local' ? this.cleanLocalTree(src.dir, key) : cleanIssueWork(repoUrl, key, cfg, kurultayHome(), { keepShared: true });
+        });
         failed.push(...r.failed);
         // the issue's branch where the work tree was made: everything on it is in what was merged
         if (failed.length) kept = `it could not all be deleted: ${failed.join('; ').slice(0, 300)}`;
@@ -4366,6 +4480,7 @@ export class DesktopService extends EventEmitter {
       if (all.choices?.[key]) all.choices[key] = withoutBranch(all.choices[key]);
       all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
       writeJson(file, all);
+      if (!kept) this.notesOver(key, prev);
       this.mrWaiting.delete(key);
       this.emit('notify', { title: `Kurultay: ${key} merged`, body: kept ? `its work tree is kept – ${kept}` : (note ?? 'its work tree was removed') });
       this.changed('issue', key);
@@ -4658,6 +4773,7 @@ export class DesktopService extends EventEmitter {
           turnNow = this.autoTurn(s, texts.join('\n\n---\n\n'), root, runStart).then((next) => (cur = next));
           return ended;
         },
+        onOver: (id) => this.forgetTalks([{ agent, root: resolve(root), id }]),
       });
       await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
       return r;
@@ -4974,6 +5090,8 @@ export class DesktopService extends EventEmitter {
       // one process per review: it ends with it – waited for: on Windows its work tree cannot be taken away while the
       // agent runs in it (OpenCode ends in a moment)
       await host.end(agent, r.label).catch(() => undefined);
+      // its conversations are never taken up again: those with a file of the person's notes in them go
+      this.forgetTalks([...talking].filter((t) => t.rt.hadFiles(t.sid)).map((t) => ({ agent, root: resolve(r.root), id: t.sid })));
     }
   }
 
@@ -5007,7 +5125,9 @@ export class DesktopService extends EventEmitter {
 
   private askRemove(id: string) {
     this.asking.get(id)?.abort();
+    const had = readJson<AskThread>(this.askFile(id))?.turns.map((t) => t.q) ?? [];
     rmSync(this.askFile(id), { force: true });
+    this.forgetFiles(had);
     this.changed('ask');
     return { ok: true };
   }
@@ -5017,7 +5137,7 @@ export class DesktopService extends EventEmitter {
     if (!text.trim()) throw new Error('write the question first');
     this.notTesting('ask');
     const now = new Date().toISOString();
-    const t: AskThread = id ? (readJson<AskThread>(this.askFile(id)) ?? (() => { throw new Error('no such question'); })()) : { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${Math.random().toString(36).slice(2, 8)}`, title: text.trim().split('\n')[0].slice(0, 120), at: now, turns: [] };
+    const t: AskThread = id ? (readJson<AskThread>(this.askFile(id)) ?? (() => { throw new Error('no such question'); })()) : { id: `${now.replace(/[:.]/g, '-').slice(0, 19)}-${Math.random().toString(36).slice(2, 8)}`, title: titleOf(text).trim().split('\n')[0].slice(0, 120), at: now, turns: [] };
     if (this.asking.has(t.id)) throw new Error('the answer to the last question is still coming');
     if (model !== undefined) t.model = model || undefined;
     const turn: AskThread['turns'][number] = { q: text.trim(), at: now };
@@ -5037,7 +5157,11 @@ export class DesktopService extends EventEmitter {
         const app = await createApp({ root: join(askDir(), 'work'), bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false });
         app.router.pinned = t.model;
         this.pauseSilent(app.router);
-        const messages = askMessages(t.turns);
+        this.addSight(app.router);
+        // as much of the attached files as fits beside the question and the answer (about 3 characters a token)
+        const windows = app.router.list().filter((h) => (t.model ? h.caps.key === t.model || h.caps.model === t.model : h.caps.reachable !== false)).map((h) => h.caps.contextWindow);
+        const { messages, cut } = askMessages(t.turns, Math.max(2000, (Math.max(8192, ...windows) - 6000) * 3 - t.turns.slice(-7).reduce((n, x) => n + wordsOf(x.q).length + (x.a?.length ?? 0), 0)));
+        if (cut.length) turn.note = cut.join('; ');
         const ask = (exclude?: string[]) => {
           // what comes is shown as it comes: the answer so far, without the model's thinking
           let raw = '';
@@ -5088,6 +5212,76 @@ export class DesktopService extends EventEmitter {
     return { id: t.id };
   }
 
+  // ---------- files attached to a message, a note, a question (attachments/store.ts) ----------
+
+  /** keep a file the person attached; the window gets what it shows of it */
+  private async addFile(p: Record<string, unknown>) {
+    const num = (v: unknown): number | undefined => (typeof v === 'number' && v > 0 ? v : undefined);
+    const a = await addAttachment({
+      name: typeof p.name === 'string' ? p.name : '',
+      ...(typeof p.path === 'string' && p.path ? { path: p.path } : {}),
+      ...(p.data instanceof Uint8Array ? { data: p.data } : {}),
+      ...(typeof p.view === 'string' && p.view ? { view: p.view } : {}),
+      width: num(p.width),
+      height: num(p.height),
+      unseen: p.unseen === true,
+      bytes: num(p.bytes),
+    });
+    return this.fileView(a.id);
+  }
+
+  /** what the window shows of an attached file; `picture`: with the picture itself, `text`: with (the beginning of) its text */
+  private fileView(id: string, o: { picture?: boolean; text?: boolean } = {}) {
+    const a = getAttachment(id);
+    if (!a) return { id, gone: true as const };
+    const what = [...(a.text?.until ? [`only up to ${a.text.until}`] : []), ...(a.text?.pictures ? [`${plural(a.text.pictures, 'picture')} in it not read`] : []), ...(a.text?.notes ?? [])];
+    return {
+      id: a.id,
+      mark: markOf(a),
+      name: a.name,
+      kind: a.kind,
+      type: a.type,
+      bytes: a.bytes,
+      about: kindOf(a),
+      ...(a.text ? { chars: a.text.chars } : {}),
+      ...(what.length ? { missing: what.join('; ') } : {}),
+      ...(a.view ? { width: a.view.width, height: a.view.height } : {}),
+      ...(o.picture && a.view ? { url: pictureUrl(a) } : {}),
+      ...(o.text && a.text ? { text: readFileSync(pathIn(a, a.text.file), 'utf8').slice(0, 200_000) } : {}),
+    };
+  }
+
+  /** every attached file a message, a note or a question still names */
+  private filesUsed(): Set<string> {
+    const used = new Set<string>();
+    const look = (text: string | undefined): void => { for (const f of filesIn(text ?? '')) used.add(f.id); };
+    for (const s of this.sessions.values()) for (const t of s.turns) [t.text, ...(t.answered ?? [])].forEach(look);
+    for (const t of this.unsent.values()) look(t);
+    for (const l of this.early.values()) l.forEach(look);
+    for (const r of this.running.values()) look(r.next?.text);
+    for (const g of this.goals()) look(g.text);
+    this.reviewNotes.texts().forEach(look);
+    for (const i of Object.values(this.issueState().issues)) (i as { requests?: string[] }).requests?.forEach(look);
+    if (existsSync(askDir())) for (const f of readdirSync(askDir())) if (f.endsWith('.json')) readJson<AskThread>(join(askDir(), f))?.turns?.forEach((t) => look(t.q));
+    return used;
+  }
+
+  /** the files of texts that are gone go with them – not one that another message names too */
+  private forgetFiles(texts: string[]): void {
+    const ids = texts.flatMap((t) => filesIn(t).map((f) => f.id));
+    if (!ids.length) return;
+    const used = this.filesUsed();
+    for (const id of ids) if (!used.has(id)) removeAttachment(id);
+  }
+
+  private sweepFiles(): void {
+    try {
+      if (existsSync(attachmentsDir())) sweepAttachments(this.filesUsed(), 3_600_000);
+    } catch {
+      /* the next start looks again */
+    }
+  }
+
   // ---------- goals: what the user adds to an issue on top of its description ----------
 
   private goals(): JiraGoal[] {
@@ -5115,7 +5309,7 @@ export class DesktopService extends EventEmitter {
   private addGoal(key: string, text: string) {
     if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(key ? `not a Jira issue key: ${key}` : 'which issue?');
     if (!text.trim()) throw new Error('write the note first');
-    this.editGoals((g) => g.push({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, key, text: text.trim().slice(0, 4000), added: new Date().toISOString(), state: 'waiting' }));
+    this.editGoals((g) => g.push({ id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, key, text: [wordsOf(text).trim().slice(0, 4000), ...filesIn(text).map(markOf)].filter(Boolean).join('\n\n'), added: new Date().toISOString(), state: 'waiting' }));
     // the issue being worked on takes it at once
     if (this.jira?.key === key) this.jira.worker?.nudge();
     return this.goalsView(key);
@@ -5126,6 +5320,7 @@ export class DesktopService extends EventEmitter {
     if (!g) throw new Error('no such note');
     if (g.state === 'in-use' && this.jira?.key === g.key) throw new Error('the agent is working on this note – it can be deleted when the work ends');
     this.editGoals((gs) => gs.splice(gs.findIndex((x) => x.id === id), 1));
+    this.forgetFiles([g.text]);
     return this.goalsView();
   }
 
@@ -5376,9 +5571,11 @@ export class DesktopService extends EventEmitter {
     if (!copy && src?.kind !== 'local') throw new Error(`no repository is known for ${key}`);
     // its conversation goes first: its agent ends – on Windows a process that runs in the work tree keeps it
     // from being deleted (Clean after Stop left the tree, and Run could not start again)
-    for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && !this.running.has(y.id))) await this.dropSession(x);
-    // a local repository's work tree for the issue: git lets it go, its folder goes; the branch stays in the repository
-    const r = src?.kind === 'local' ? await this.cleanLocalTree(src.dir, key) : await cleanIssueWork(copy!.url, key, activeGit(this.userConfig()).cfg);
+    const r = await this.forgetting.hold(async () => {
+      for (const x of [...this.sessions.values()].filter((y) => y.jira?.key === key && !this.running.has(y.id))) await this.dropSession(x);
+      // a local repository's work tree for the issue: git lets it go, its folder goes; the branch stays in the repository
+      return src?.kind === 'local' ? this.cleanLocalTree(src.dir, key) : cleanIssueWork(copy!.url, key, activeGit(this.userConfig()).cfg);
+    });
     // its saved progress goes with it (a local folder's too – cleanIssueWork removes the server copy's)
     rmSync(progressFile(key), { force: true });
     // the issue starts again from the start (Run): its branch name and where it went, its merge request and the
@@ -5390,6 +5587,7 @@ export class DesktopService extends EventEmitter {
       all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
+    this.notesOver(key, prev);
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
     const choice = readChoice(key);
     if (choice?.session) saveChoice(key, { ...choice, session: undefined });
@@ -5398,9 +5596,21 @@ export class DesktopService extends EventEmitter {
     return r;
   }
 
+  /** The work of an issue is over (Clean, its merge request merged): the files of its notes go, the notes say what they were. A note that waits for the next run keeps its own. */
+  private notesOver(key: string, was: object | undefined): void {
+    const had = (was as { requests?: string[] } | undefined)?.requests ?? [];
+    const notes = this.goals().filter((g) => g.key === key && g.state !== 'waiting' && filesIn(g.text).length);
+    if (notes.length) this.editGoals((gs) => gs.forEach((g) => { if (notes.some((n) => n.id === g.id)) g.text = spelled(g.text); }));
+    this.forgetFiles([...had, ...notes.map((g) => g.text)]);
+  }
+
   private async cleanLocalTree(dir: string, key: string): Promise<{ removed: string[]; failed: string[] }> {
     const tree = localWorkTree(dir, key, activeGit(this.userConfig()).cfg);
-    if (!existsSync(tree)) return { removed: [], failed: [] };
+    if (!existsSync(tree)) {
+      // (deleted by hand: the agents' folders for it are still there)
+      await removeTree(join(kurultayHome(), 'agent-homes', projectSlug(tree))).catch(() => undefined);
+      return { removed: [], failed: [] };
+    }
     const repo = new GitRepo(dir);
     await repo.git(['worktree', 'remove', '--force', tree], { allowFail: true });
     try {

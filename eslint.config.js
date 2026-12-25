@@ -37,7 +37,7 @@ export default tseslint.config(
   {
     // the desktop window: a browser page (no Node), talking to the app through window.kurultay
     files: ['desktop/renderer/**/*.js'],
-    languageOptions: { sourceType: 'module', globals: { window: 'readonly', document: 'readonly', location: 'readonly', history: 'readonly', Node: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', console: 'readonly' } },
+    languageOptions: { sourceType: 'module', globals: { window: 'readonly', document: 'readonly', location: 'readonly', history: 'readonly', Node: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', console: 'readonly', Blob: 'readonly', FileReader: 'readonly', Image: 'readonly', OffscreenCanvas: 'readonly', TextDecoder: 'readonly', createImageBitmap: 'readonly' } },
   },
   {
     // the desktop app's main process, its scripts and its UI test (Node, Electron)

@@ -10,7 +10,7 @@
  *   exit_plan_mode {plan}        – asks to stop planning as Qwen Code does (step ExitPlanMode, the plan as content, its four answers); says the option chosen
  *   ask_user_question {questions} – asks the person as Qwen Code 0.29 does: a request to allow "Ask user N question(s)" (Submit/Cancel) with
  *                                  the questions in _meta.qwenQuestions; says what came back as Qwen does ("User has provided the following answers" …)
- *   read_file {path}             – asks permission (kind read), then reads it
+ *   read_file {path}             – asks permission (kind read), then reads it (a .png or .jpg: as a picture)
  *   <server>_<tool> {…}          – a tool of an MCP server the session was given (stdio), asked like any other step
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
@@ -20,7 +20,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-interface Msg { role: string; content: string | null; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
+type Part = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
+interface Msg { role: string; content: string | null | Part[]; tool_calls?: Array<{ id: string; type: 'function'; function: { name: string; arguments: string } }>; tool_call_id?: string }
 interface Session { id: string; cwd: string; model: string; messages: Msg[]; always?: string[]; endNow?: boolean }
 interface McpServerSpec { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
 interface McpTool { full: string; server: McpClient; name: string; description?: string; inputSchema?: unknown }
@@ -80,6 +81,8 @@ async function connectMcp(sessionId: string, specs: unknown, registerMs = 0): Pr
 }
 const toolsOf = (s: Session) => [...TOOLS, ...(mcpTools.get(s.id) ?? []).map((t) => ({ type: 'function', function: { name: t.full, description: t.description ?? '', parameters: t.inputSchema ?? { type: 'object' } } }))];
 
+const picture = (mime: string, data: string): Part => ({ type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } });
+const textOf = (m: Msg): string => (Array.isArray(m.content) ? m.content.map((x) => (x.type === 'text' ? x.text : '')).join('') : m.content ?? '');
 const out = (m: unknown): void => { process.stdout.write(JSON.stringify(m) + '\n'); };
 const update = (sessionId: string, u: Record<string, unknown>): void => out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: u } });
 const ask = (method: string, params: unknown): Promise<{ result?: unknown; error?: unknown }> => { const id = nextId++; out({ jsonrpc: '2.0', id, method, params }); return new Promise((r) => waiting.set(id, r)); };
@@ -112,7 +115,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
   const p = m.params ?? {};
   const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
   switch (m.method) {
-    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'test-agent', version: '1.0.0' }, authMethods: [] });
+    case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true, promptCapabilities: { image: !process.env.TEST_AGENT_NO_IMAGES } }, agentInfo: { name: 'test-agent', version: '1.0.0' }, authMethods: [] });
     case 'session/new': {
       const s: Session = { id: `ts-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, cwd: String(p.cwd), model: process.env.TEST_AGENT_MODEL ?? 'auto', messages: [{ role: 'system', content: 'You are the test agent.' }] };
       sessions.set(s.id, s);
@@ -132,8 +135,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       sessions.set(s.id, s);
       await connectMcp(s.id, p.mcpServers);
       for (const x of s.messages) {
-        if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: x.content ?? '' } });
-        else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: x.content } });
+        if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: textOf(x) } });
+        else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: textOf(x) } });
       }
       return reply(null);
     }
@@ -147,8 +150,10 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       const s = sessions.get(String(p.sessionId)) ?? load(String(p.sessionId));
       if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
       sessions.set(s.id, s);
-      const text = ((p.prompt as Array<{ text?: string }>) ?? []).map((x) => x.text ?? '').join('');
-      s.messages.push({ role: 'user', content: text });
+      const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
+      const text = parts.map((x) => x.text ?? '').join('');
+      const pictures = parts.filter((x) => x.type === 'image');
+      s.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map((x) => picture(x.mimeType!, x.data!))] : text });
       const ctl = new AbortController();
       cancels.set(s.id, ctl);
       try {
@@ -229,7 +234,7 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
   return 'max_turn_requests';
 }
 
-async function tool(s: Session, c: { id: string; name: string; args: string }, signal: AbortSignal): Promise<string> {
+async function tool(s: Session, c: { id: string; name: string; args: string }, signal: AbortSignal): Promise<string | Part[]> {
   let a: Record<string, unknown> = {};
   try { a = JSON.parse(c.args || '{}') as Record<string, unknown>; } catch { return 'bad arguments'; }
   const abs = (p: string): string => (isAbsolute(p) ? p : join(s.cwd, p));
@@ -298,6 +303,12 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
     const path = abs(String(a.path));
     update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `read ${String(a.path)}`, kind: 'read', status: 'pending', locations: [{ path }], rawInput: a });
     if (!(await permission(s, c.id, `read ${String(a.path)}`, 'read', [path]))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
+    // a picture is shown to the model, as the real agents do
+    const mime = /\.png$/i.test(path) ? 'image/png' : /\.jpe?g$/i.test(path) ? 'image/jpeg' : undefined;
+    if (mime && existsSync(path)) {
+      update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed' });
+      return [{ type: 'text', text: 'the picture:' }, picture(mime, readFileSync(path).toString('base64'))];
+    }
     const text = existsSync(path) ? readFileSync(path, 'utf8') : 'no such file';
     update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'completed', content: [{ type: 'content', content: { type: 'text', text: text.slice(0, 2000) } }] });
     return text;

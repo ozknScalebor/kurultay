@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { applyUpdate, cleanupUpdate, compareVersions, notApplied, updateLog, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_LAUNCHER, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
-import { extractEntry, pickEntry, zipEntries } from '../../src/desktop/unzip.js';
+import { extractEntry, pickEntry, zipEntries } from '../../src/util/unzip.js';
 import { deflateRawSync } from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import { tmpProject } from '../helpers.js';

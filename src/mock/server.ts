@@ -7,6 +7,7 @@
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { TEST_NUMBER, TEST_PICTURE } from '../probe/test-picture.js';
 
 export interface MockModel {
   id: string;
@@ -36,6 +37,12 @@ export interface MockModel {
   rejectTemplateKwargs?: boolean;
   /** like Ollama's /v1 endpoint: silently drop the start of a prompt longer than ctx instead of failing */
   truncateCtx?: boolean;
+  /**
+   * pictures: true – it sees them; a number – at most so many in a request (vLLM's refusal); 'mmproj' – refused as
+   * llama.cpp does without the picture part of the model; 'type' – refused as a server that knows only text parts;
+   * none – dropped without a word
+   */
+  images?: boolean | number | 'mmproj' | 'type';
   /** an embedding model: served on POST /embeddings (deterministic vectors), not a chat model */
   embedding?: boolean;
   /**
@@ -52,6 +59,8 @@ export interface MockRequest {
   /** 1-based count of chat requests this model has received */
   n: number;
   body: Record<string, unknown>;
+  /** the pictures of the request, as they came (data URLs) */
+  images: string[];
 }
 
 export type MockReply =
@@ -326,7 +335,8 @@ export interface MockServerHandle {
   /** chat requests the client hung up on before their answer ended (a model's answer thrown away) */
   aborted: () => number;
   /** every chat request body received, in order (for assertions) */
-  log: Array<{ model: string; body: Record<string, unknown>; auth?: string }>;
+  /** the requests as they came; images: the pictures in one (data URLs) */
+  log: Array<{ model: string; body: Record<string, unknown>; auth?: string; images: string[] }>;
   /** batch sizes of POST /embeddings calls */
   embedCalls: number[];
   close: () => Promise<void>;
@@ -371,11 +381,13 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     res.once('close', () => { if (!res.writableFinished) aborted++; });
     const body = JSON.parse(raw) as { model: string; messages: Msg[]; stream?: boolean; tools?: unknown[]; max_tokens?: number };
     // OpenAI also allows content as an array of parts ([{type:"text",text}]) – flatten for the scripted replies
+    const images: string[] = [];
+    for (const m of body.messages ?? []) if (Array.isArray(m.content)) for (const p of m.content as Array<{ type?: string; image_url?: { url?: string } }>) if (p?.type === 'image_url') images.push(p.image_url?.url ?? '');
     body.messages = (body.messages ?? []).map((m) => {
       const c = m.content as unknown;
       return Array.isArray(c) ? { ...m, content: c.map((p: { text?: string }) => (typeof p?.text === 'string' ? p.text : '')).join('') } : m;
     });
-    log.push({ model: body.model, body: body as unknown as Record<string, unknown>, auth: req.headers.authorization });
+    log.push({ model: body.model, body: body as unknown as Record<string, unknown>, auth: req.headers.authorization, images });
     const model = models.find((m) => m.id === body.model);
     if (!model) {
       res.writeHead(404, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: `model ${body.model} not found` } }));
@@ -387,8 +399,14 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: '"tools" is not supported by this server' } }));
       return;
     }
+    const refuse = (code: number, message: string): void => void res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message } }));
+    if (typeof model.images === 'number' && images.length > model.images) return refuse(400, `At most ${model.images} image(s) may be provided in one prompt.`);
+    if (model.images === 'mmproj' && images.length) return refuse(500, 'image input is not supported - hint: if this is unexpected, you may need to provide the mmproj');
+    if (model.images === 'type' && images.length) return refuse(400, "messages[1].content[1]: unknown variant `image_url`, expected `text`");
     let custom: MockReply | undefined;
-    if (model.handler) custom = model.handler({ model: model.id, messages: body.messages, tools: body.tools, n: nth, body: body as unknown as Record<string, unknown> });
+    if (model.handler) custom = model.handler({ model: model.id, messages: body.messages, tools: body.tools, n: nth, body: body as unknown as Record<string, unknown>, images: model.images ? images : [] });
+    // the model test's picture (probe/test-picture.ts): a model that sees reads its number
+    if (!custom && model.images && images.at(-1) === TEST_PICTURE) custom = { content: TEST_NUMBER };
     if (custom && 'status' in custom) {
       res.writeHead(custom.status, { 'content-type': 'application/json', ...(custom.retryAfter ? { 'retry-after': custom.retryAfter } : {}) }).end(JSON.stringify({ error: { message: custom.error } }));
       return;

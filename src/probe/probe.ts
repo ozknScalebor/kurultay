@@ -4,7 +4,9 @@ import type { EndpointConfig, KurultayConfig } from '../config.js';
 import { OpenAICompatClient, clientFor } from '../llm/client.js';
 import { knownContextWindow } from '../llm/known-windows.js';
 import { computeRoleScores, defaultCapabilities, NON_CHAT_MODEL, type CapabilitiesFile, type ModelCapabilities } from '../llm/models.js';
+import { imageRefusal } from '../llm/images.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
+import { TEST_NUMBER, TEST_PICTURE } from './test-picture.js';
 import { RateLimiter, abortAfter, errorMessage, mapLimit, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { tryExtractJson } from '../util/text.js';
@@ -94,9 +96,9 @@ class ModelProber {
   ) {}
 
   private steps(): string[] {
-    if (this.opts.twoSteps) return ['answer and speed', 'tool calling'];
-    if (this.opts.minimal) return ['connect', 'speed', 'tool calling', 'JSON'];
-    const s = ['connect', 'speed', 'tool calling', 'JSON', 'instructions', 'context window'];
+    if (this.opts.twoSteps) return ['answer and speed', 'tool calling', 'pictures'];
+    if (this.opts.minimal) return ['connect', 'speed', 'tool calling', 'pictures', 'JSON'];
+    const s = ['connect', 'speed', 'tool calling', 'pictures', 'JSON', 'instructions', 'context window'];
     if (!this.opts.quick) s.push('coding', 'editing');
     return s;
   }
@@ -205,6 +207,27 @@ class ModelProber {
     if (!/PONG/i.test(r.content)) c.notes.push('did not follow the PONG instruction');
   }
 
+  /**
+   * Does it see pictures? It is shown a number. A server that refuses the picture, or an answer without the number (some
+   * servers drop pictures without a word), is a no; no answer – busy, too slow, the time over – leaves it open, and takes
+   * nothing from the model: it did answer the rest.
+   */
+  private async testPicture(): Promise<void> {
+    const c = this.caps;
+    this.step('pictures');
+    delete c.images;
+    try {
+      await this.opts.limiter?.take(this.opts.signal);
+      const req: ChatRequest = { messages: [{ role: 'user', content: 'Which number is written in this picture? Answer with the number only.', images: [TEST_PICTURE] }], maxTokens: this.budget(300) };
+      const r = await this.client.chat(c.model, { ...this.clocks(req), signal: this.opts.signal, temperature: 0, ...req });
+      // (it was cut before it said anything: it was still thinking)
+      if (!r.content.trim() && r.finishReason === 'length') return;
+      c.images = r.content.replace(/[\s.,]/g, '').includes(TEST_NUMBER);
+    } catch (e) {
+      if (e instanceof LlmError && imageRefusal(e)?.why === 'blind') c.images = false;
+    }
+  }
+
   async run(): Promise<ModelCapabilities> {
     const c = this.caps;
     c.notes = [];
@@ -296,6 +319,8 @@ class ModelProber {
       c.notes.push(cut ? 'tool calling not tested – the time was over; assumed to work, the next full test checks it' : busy(e) ? `tool calling not tested – the server stayed busy (${errorMessage(e)}); assumed to work, the next full test checks it` : `tool calling error: ${errorMessage(e)}`);
     }
     if (this.silent) return this.stoppedAnswering();
+
+    await this.testPicture();
 
     if (two) {
       this.assumeWindow();

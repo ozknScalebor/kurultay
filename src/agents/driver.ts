@@ -6,6 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
@@ -348,8 +349,26 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
   }
 
-  /** one turn; events arrive on 'event' while it runs */
-  async prompt(sessionId: string, text: string): Promise<AcpStopReason> {
+  /** the folders of the files the person attached to what this agent was told: it reads them without asking */
+  private readonly given = new Set<string>();
+  /** the conversations that were told a file */
+  private readonly withFiles = new Set<string>();
+
+  /** the files these messages name may be read without asking: they were said before this process started, or to another agent */
+  mayRead(messages: string[]): void {
+    for (const m of messages) for (const r of tellAgent(m, { images: false }).roots) this.given.add(r);
+  }
+
+  /** was a file of the person in this conversation? */
+  hadFiles(sessionId: string): boolean {
+    return this.withFiles.has(sessionId);
+  }
+
+  /** one turn; events arrive on 'event' while it runs. The files the text names (attachments/store.ts) go with it. */
+  async prompt(sessionId: string, message: string): Promise<AcpStopReason> {
+    const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image });
+    for (const r of roots) this.given.add(r);
+    if (roots.length) this.withFiles.add(sessionId);
     this.turnsRunning.add(sessionId);
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
@@ -363,7 +382,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       const ended = new Promise<{ stopReason: AcpStopReason }>((resolve, reject) => {
         this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
       });
-      const turn = Promise.race([this.need().prompt(sessionId, text), ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
+      const turn = Promise.race([this.need().prompt(sessionId, text, images), ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
       if (!stuckMs) return (await turn).stopReason;
       turn.catch(() => undefined);
       // an agent can hang in a turn (its own step failed and it never went on): when it shows no sign of
@@ -504,7 +523,16 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private async askPerson(sessionId: string, questions: AskQuestion[], step: ToolStep): Promise<string[] | undefined> {
     if (!this.opts.askPermission || this.opts.unattendedRoot || this.readOnly.has(sessionId) || this.opts.permissions === 'read-only') return undefined;
     const answer = await this.opts.askPermission({ sessionId, step, options: SUB_AGENT_OPTIONS.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
-    return typeof answer === 'object' ? answer.answers : undefined;
+    return typeof answer === 'object' && answer.answers ? this.answersFor(answer.answers) : undefined;
+  }
+
+  /** the answers as the agent gets them: a file in one is named with its place – a picture too, it opens it itself */
+  private answersFor(answers: string[]): string[] {
+    return answers.map((a) => {
+      const { text, roots } = tellAgent(a, { images: false });
+      for (const r of roots) this.given.add(r);
+      return text;
+    });
   }
 
   /**
@@ -579,7 +607,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       if (!ask || this.opts.unattendedRoot || policy === 'read-only') return pick('reject_once');
       const answer = await ask({ sessionId: req.sessionId, step, options: req.options.map((o) => ({ id: o.optionId, label: o.name, kind: o.kind })), questions });
       if (typeof answer !== 'object' || !answer.answers) return pick('reject_once');
-      return { ...pick('allow_once'), answers: Object.fromEntries(answer.answers.map((a, i) => [String(i), a])) };
+      return { ...pick('allow_once'), answers: Object.fromEntries(this.answersFor(answer.answers).map((a, i) => [String(i), a])) };
     }
     // starting a sub-agent does nothing by itself: what the sub-agent then does is asked step by step, under the same rules
     if (isSubAgentStart(req)) return pick('allow_once');
@@ -587,6 +615,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (isMcpTool(req, 'kurultay') || isKurultayTool(step.title) || (known && isKurultayTool(known.title))) return pick('allow_once');
     // reading the skills Kurultay pointed the agent at
     if ((step.kind === 'read' || step.kind === 'search') && step.paths.length && step.paths.every((p) => [...(this.opts.readRoots ?? []), ...(this.opts.writeRoots ?? [])].some((r) => isInside(p, r)))) return pick('allow_once');
+    // reading a file the person attached – also OpenCode's question about its folder, which is outside the project
+    // (external_directory, a step of kind "other": asked for an edit and a command, too, and those are not answered here)
+    const reads = (k: string): boolean => k === 'read' || k === 'search';
+    if (this.given.size && (reads(step.kind) || (step.kind === 'other' && !!known && reads(known.kind))) && step.paths.length && step.paths.every((p) => [...this.given].some((r) => isInside(p, r)))) return pick('allow_once');
     // writing a skill into Kurultay's skills (not in a review or a run nobody watches) – also OpenCode's
     // question about a folder outside the project (external_directory, a step of kind "other")
     if (step.kind !== 'execute' && policy !== 'read-only' && !this.opts.unattendedRoot && step.paths.length && step.paths.every((p) => (this.opts.writeRoots ?? []).some((r) => isInside(p, r)))) return pick('allow_once');

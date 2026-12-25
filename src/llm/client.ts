@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { errorMessage, withTimeout } from '../util/async.js';
+import { wireMessages } from './images.js';
 import { stripThinking } from '../util/text.js';
 import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from './repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
@@ -94,7 +95,7 @@ export class OpenAICompatClient {
     const stream = req.stream !== false;
     const body: Record<string, unknown> = {
       model,
-      messages: req.messages,
+      messages: wireMessages(req.messages),
       stream,
       ...(stream ? { stream_options: { include_usage: true } } : {}),
       ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),

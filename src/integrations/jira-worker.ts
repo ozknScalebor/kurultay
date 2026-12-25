@@ -23,6 +23,7 @@ import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWo
 import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
 import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
+import { titleOf } from '../attachments/store.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
@@ -1260,7 +1261,7 @@ ${mine[0].excerpt.slice(-1500)}
       this.opts.goals!.take(issue.key);
       const msgs = goals.map(goalText);
       for (const m of msgs) inbox.post(m);
-      this.log(`new note while working – ${goals.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
+      this.log(`new note while working – ${goals.map((g) => firstLine(titleOf(g))).join(' · ').slice(0, 200)}`, 'change');
       write({ requests: [...(cur.requests ?? []), ...msgs] });
     };
     this.nudgeGoals = goalCheck;

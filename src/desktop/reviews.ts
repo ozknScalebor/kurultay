@@ -112,6 +112,8 @@ export interface ReviewsDeps {
   projects(): string[];
   /** a review ended (the queue goes on) */
   onEnd(id: string, state: ReviewState): void;
+  /** the open merge requests were read: which of the others are gone (merged, closed) */
+  onClosed?(gone: (id: string) => boolean): void;
   doFetch?: typeof fetch;
   /** how long a list of merge requests is good for (default 60 s) */
   listTtlMs?: number;
@@ -445,6 +447,8 @@ export class Reviews {
   /** The work trees of merge requests that are no longer open are taken away (the review's record stays). */
   private async prune(open: MergeRequestInfo[], more: boolean): Promise<void> {
     if (more) return;
+    const ids = new Set(open.map((m) => m.id));
+    this.deps.onClosed?.((id) => !ids.has(id) && !this.running.has(id));
     const dir = join(reviewsDir(), 'trees');
     const keep = new Set(open.map((m) => this.treeName(m.project, m.iid)));
     let names: string[] = [];

@@ -1,6 +1,7 @@
 // Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
+import { filesIn, filesOf, seePicture, smallPicture, titleOf, wordsOf } from './files.js';
 import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
@@ -266,6 +267,8 @@ const ICON = {
   lock: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   clock: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
   comment: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></svg>',
+  file: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>',
+  fileText: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>',
   attach: '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></svg>',
 };
 const icon = (name, cls) => h('span', { class: cls, html: ICON[name], style: 'display:inline-flex' });
@@ -1359,111 +1362,124 @@ function ask(title, body, { ok = 'OK', danger = false, focus, cancel = 'Cancel',
 }
 
 /**
- * A small menu under a button; Esc, a click outside or a choice closes it. An item is [text, fn, cls] – or a group,
- * { text, count, items }, that opens its own menu at its right (pointer, click, →; ← or Esc closes it again).
+ * A small menu under a button; Esc, a click outside or a choice closes it. An item is [text, fn, cls, { icon, hint }] –
+ * or a group, { text, count, icon, items }, that opens its own menu at its right (pointer, click, →; ← or Esc closes it
+ * again), and so may a group in that one.
  */
+let closeMenu;
 function popMenu(btn, label, items) {
-  document.querySelector('.popmenu')?.remove();
-  for (const x of document.querySelectorAll('.popmenu.sub')) x.remove();
-  let sub;
-  const closeSub = () => {
-    sub?.el.remove();
-    sub?.from.classList.remove('open');
-    sub?.from.setAttribute('aria-expanded', 'false');
-    sub = undefined;
+  closeMenu?.();
+  for (const x of document.querySelectorAll('.popmenu')) x.remove();
+  // the open menus, each with the row it came from (the first: the button)
+  const menus = [];
+  const cut = (n) => {
+    while (menus.length > n) {
+      const { el, from } = menus.pop();
+      el.remove();
+      if (!menus.length) continue;
+      from.classList.remove('open');
+      from.setAttribute('aria-expanded', 'false');
+    }
   };
   const close = () => {
-    closeSub();
-    menu.remove();
+    cut(0);
+    closeMenu = undefined;
     document.removeEventListener('mousedown', outside, true);
     document.removeEventListener('keydown', esc, true);
   };
-  const outside = (e) => !menu.contains(e.target) && !sub?.el.contains(e.target) && e.target !== btn && close();
+  const outside = (e) => !menus.some((m) => m.el.contains(e.target)) && !btn.contains(e.target) && close();
+  /** the last menu closes: its row has the focus again */
+  const back = () => {
+    const { from } = menus.at(-1);
+    if (menus.length > 1) cut(menus.length - 1);
+    else close();
+    from.focus();
+  };
   const esc = (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    if (sub) {
-      const from = sub.from;
-      closeSub();
-      from.focus();
-      return;
-    }
-    close();
-    btn.focus();
+    back();
   };
-  // ↑ ↓ go through the items of a menu
-  const arrows = (list) => list.addEventListener('keydown', (e) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const all = [...list.querySelectorAll(':scope > button')];
-    const i = all.indexOf(document.activeElement);
-    all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
-    e.preventDefault();
-  });
-  const leaf = ([text, fn, cls]) => h('button', { class: `mi${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } }, text);
-  const openSub = (row, g, focus) => {
-    if (sub?.from === row) {
-      if (focus) sub.el.querySelector('button')?.focus();
-      return;
-    }
-    closeSub();
-    const el = h('div', { class: 'popmenu sub', role: 'menu', 'aria-label': g.text }, g.items.map(leaf));
-    el.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft') return;
-      e.preventDefault();
-      closeSub();
-      row.focus();
-    });
-    arrows(el);
-    document.body.append(el);
-    sub = { el, from: row };
-    row.classList.add('open');
-    row.setAttribute('aria-expanded', 'true');
-    // at the right of its row, its first item level with it; at the left when there is no room
-    const at = row.getBoundingClientRect();
-    const box = menu.getBoundingClientRect();
-    const w = el.offsetWidth;
-    const hgt = el.offsetHeight;
-    el.style.left = `${box.right + 4 + w <= window.innerWidth - 8 ? box.right + 4 : Math.max(8, box.left - w - 4)}px`;
-    el.style.top = `${Math.max(8, Math.min(at.top - 5, window.innerHeight - hgt - 8))}px`;
-    if (focus) el.querySelector('button')?.focus();
+  const leaf = ([text, fn, cls, more]) => {
+    const row = h('button', { class: `mi${more?.icon ? ' grp' : ''}${cls ? ` ${cls}` : ''}`, type: 'button', role: 'menuitem', onclick: () => { close(); void fn(); } });
+    if (more?.icon) row.append(icon(more.icon, 'gicon'), h('span', { class: 'gname' }, text), more.hint ? h('span', { class: 'gcount' }, more.hint) : '');
+    else row.textContent = text;
+    return row;
   };
-  const group = (g) => {
+  const group = (g, depth) => {
     const row = h('button', { class: 'mi grp', type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
-      h('span', { class: 'gname' }, g.text), h('span', { class: 'gcount' }, String(g.count ?? g.items.length)), h('span', { class: 'gchev', html: ICON.right }));
-    row.addEventListener('mouseenter', () => openSub(row, g, false));
-    row.addEventListener('click', () => openSub(row, g, true));
+      g.icon ? icon(g.icon, 'gicon') : null, h('span', { class: 'gname' }, g.text), h('span', { class: 'gcount' }, String(g.count ?? (g.icon ? '' : g.items.length))), h('span', { class: 'gchev', html: ICON.right }));
+    const show = (focus) => {
+      if (menus[depth + 1]?.from !== row) {
+        cut(depth + 1);
+        open(g.text, g.items, row);
+      }
+      if (focus) menus[depth + 1].el.querySelector('button')?.focus();
+    };
+    row.addEventListener('mouseenter', () => show(false));
+    row.addEventListener('click', () => show(true));
     row.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      openSub(row, g, true);
+      show(true);
     });
     return row;
   };
-  const menu = h('div', { class: 'popmenu', role: 'menu', 'aria-label': label },
-    items.length ? items.map((x) => (Array.isArray(x) ? leaf(x) : group(x))) : h('div', { class: 'mi none' }, 'Nothing here'));
-  // the pointer on a plain item of the menu: an open group's menu closes
-  menu.addEventListener('mouseover', (e) => {
-    const b = e.target.closest?.('button.mi');
-    if (b && !b.classList.contains('grp')) closeSub();
-  });
-  arrows(menu);
-  const at = btn.getBoundingClientRect();
-  document.body.append(menu);
-  const w = menu.offsetWidth;
-  const hgt = menu.offsetHeight;
-  menu.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - w - 8))}px`;
-  menu.style.top = `${Math.max(8, at.bottom + 6 + hgt > window.innerHeight ? at.top - hgt - 6 : at.bottom + 6)}px`;
+  function open(name, list, from) {
+    const depth = menus.length;
+    const el = h('div', { class: `popmenu${depth ? ' sub' : ''}`, role: 'menu', 'aria-label': name },
+      list.length ? list.map((x) => (Array.isArray(x) ? leaf(x) : group(x, depth))) : h('div', { class: 'mi none' }, 'Nothing here'));
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' && depth) {
+        e.preventDefault();
+        cut(depth + 1);
+        return back();
+      }
+      // ↑ ↓ go through the items of a menu
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const all = [...el.querySelectorAll(':scope > button')];
+      const i = all.indexOf(document.activeElement);
+      all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
+      e.preventDefault();
+    });
+    // the pointer on a plain item: what is open beside this menu closes
+    el.addEventListener('mouseover', (e) => {
+      const b = e.target.closest?.('button.mi');
+      if (b && !b.hasAttribute('aria-haspopup')) cut(depth + 1);
+    });
+    document.body.append(el);
+    menus.push({ el, from });
+    const at = from.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const hgt = el.offsetHeight;
+    if (!depth) {
+      el.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - w - 8))}px`;
+      el.style.top = `${Math.max(8, at.bottom + 6 + hgt > window.innerHeight ? at.top - hgt - 6 : at.bottom + 6)}px`;
+      return;
+    }
+    from.classList.add('open');
+    from.setAttribute('aria-expanded', 'true');
+    // at the right of its row, its first item level with it; at the left when there is no room – and over the menus
+    // when there is none on either side (a narrow window)
+    const box = menus[depth - 1].el.getBoundingClientRect();
+    const first = menus[0].el.getBoundingClientRect();
+    const right = box.right + 4 + w <= window.innerWidth - 8;
+    const left = Math.min(box.left, first.left) - w - 4;
+    el.style.left = `${right ? box.right + 4 : left >= 8 ? left : Math.max(8, window.innerWidth - w - 8)}px`;
+    el.style.top = `${Math.max(8, Math.min(right || left >= 8 ? at.top - 5 : at.bottom + 2, window.innerHeight - hgt - 8))}px`;
+  }
+  open(label, items, btn);
+  closeMenu = close;
   document.addEventListener('mousedown', outside, true);
   document.addEventListener('keydown', esc, true);
-  menu.querySelector('button')?.focus();
+  menus[0].el.querySelector('button')?.focus();
 }
 
 /**
- * + beside a box one writes in: a skill put in its text as $name, where the caret is. `read` gives the skills that
- * apply there. In groups by the step they are for – only the groups that have skills, each opening its skills at its
- * right – when they are of more than one step; else the skills themselves.
+ * The skills of a box's menu: one put in its text as $name, where the caret is. In groups by the step they are for –
+ * only the groups that have skills – when they are of more than one step; else the skills themselves.
  */
-function skillButton(input, read) {
+function skillItems(input, all) {
   const put = (k) => [`$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`, () => {
     const at = input.selectionStart ?? input.value.length;
     const before = input.value.slice(0, at);
@@ -1472,19 +1488,250 @@ function skillButton(input, read) {
     input.focus();
     input.selectionStart = input.selectionEnd = at + add.length;
   }];
-  const open = async (btn) => {
-    const all = await read().catch(() => []);
-    const byTag = Object.keys(TAG_NAMES).map((t) => [t, all.filter((k) => (TAG_NAMES[k.tag] ? k.tag : 'general') === t)]).filter(([, ks]) => ks.length);
-    popMenu(btn, 'Skills', byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put));
-  };
-  return h('button', { class: 'iconbtn ghost', type: 'button', title: 'Use a skill', 'aria-label': 'Use a skill', 'aria-haspopup': 'menu', onclick: (e) => void open(e.currentTarget) }, icon('attach'));
+  const byTag = Object.keys(TAG_NAMES).map((t) => [t, all.filter((k) => (TAG_NAMES[k.tag] ? k.tag : 'general') === t)]).filter(([, ks]) => ks.length);
+  return byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put);
 }
 
 /** The skills of an issue's work: its project's and every project's (`source`: the place Run's window shows now). */
 const issueSkills = async (key, source) => (await call('skills.issue', { key, ...(source ? { source } : {}) })).skills;
 
-/** A note's box in a window: the text, with + (a skill) under it. */
-const noteBox = (text, read) => h('div', { class: 'notebox' }, text, h('div', { class: 'row' }, skillButton(text, read)));
+// ---------- files with a message, a note or a question (they are marks in its text: files.js) ----------
+
+/** what is attached, by id: { name, kind, about, thumb, … } – read once (a file does not change) */
+const FILES = new Map();
+function fileInfo(id) {
+  if (!FILES.has(id)) {
+    FILES.set(id, call('files.get', { id, picture: true }).then(async ({ url, ...f }) => ({ ...f, ...(url ? { thumb: await smallPicture(url).catch(() => undefined) } : {}) })));
+    FILES.get(id).then((f) => f.gone && FILES.delete(id), () => FILES.delete(id));
+  }
+  return FILES.get(id);
+}
+const sizeText = (n) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/** One file, as it is shown in a box and in a message: a picture small, anything else by its name; a click shows it. */
+function fileChip(f, more) {
+  if (!f) return h('span', { class: 'fchip', role: 'listitem', 'aria-busy': 'true' }, icon('file', 'ficon'), more);
+  const say = [f.name, f.gone ? 'it is not there any more' : [f.about, sizeText(f.bytes)].join(', '), f.missing].filter(Boolean).join('\n');
+  const body = f.thumb ? h('img', { src: f.thumb, alt: f.name }) : [icon(f.kind === 'image' ? 'file' : 'fileText', 'ficon'), h('span', { class: 'fname' }, h('b', {}, f.name), h('small', {}, f.gone ? 'deleted' : f.about))];
+  return h('span', { class: `fchip${f.thumb ? ' pic' : ''}${f.gone ? ' gone' : ''}`, role: 'listitem', 'data-file': f.id, title: say },
+    f.gone ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void showFile(f.id) }, body), more);
+}
+
+/** The files of a text that was sent: null when it has none. */
+function filesRow(text) {
+  const list = filesIn(text);
+  if (!list.length) return null;
+  return h('span', { class: 'files sent', role: 'list', 'aria-label': 'Files' }, list.map(({ id, name }) => {
+    const wait = fileChip(undefined, h('span', { class: 'fname' }, h('b', {}, name)));
+    fileInfo(id).then((f) => wait.replaceWith(fileChip({ ...f, name: f.name ?? name })), () => undefined);
+    return wait;
+  }));
+}
+
+/** A picture large, or the text of a document as the model reads it. */
+async function showFile(id) {
+  const f = await call('files.get', { id, picture: true, text: true }).catch((e) => ({ gone: true, why: e.message }));
+  if (f.gone) return toast(f.why ?? 'The file is not there any more.', true);
+  const prev = document.activeElement;
+  const close = () => {
+    back.remove();
+    document.removeEventListener('keydown', key, true);
+    prev?.focus?.();
+  };
+  const key = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+  const shut = h('button', { class: 'btn small', onclick: close }, 'Close');
+  const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && close() },
+    h('div', { class: `modal fileview${f.url ? ' pic' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': f.name },
+      h('header', {}, h('b', { class: 'ell', title: f.name }, f.name), h('span', { class: 'muted' }, [f.width ? `${f.width} × ${f.height}` : f.about, sizeText(f.bytes)].join(' · ')), h('span', { class: 'grow' }), shut),
+      f.missing ? h('div', { class: 'fmissing' }, `The model reads this text – ${f.missing}.`) : null,
+      f.url ? h('div', { class: 'fbig' }, h('img', { src: f.url, alt: f.name })) : h('pre', { class: 'mono', tabindex: '0' }, f.text, f.chars > f.text.length ? h('span', { class: 'muted' }, `\n… ${(f.chars - f.text.length).toLocaleString('en-US')} characters more`) : null)));
+  document.body.append(back);
+  document.addEventListener('keydown', key, true);
+  shut.focus();
+}
+
+/** The person's own words in a message with its files under them. */
+const saidEl = (text, cls) => {
+  const files = filesRow(text);
+  return files ? h('div', { class: `${cls} withfiles` }, blocksEl(parseMarkdown(wordsOf(text))), files) : markdownEl(text, cls);
+};
+
+/** the boxes files were attached in: a box that left the screen lets go of what was attached there and not sent */
+const FILE_BOXES = new Set();
+function leftBoxes() {
+  for (const b of FILE_BOXES) {
+    if (b.el.isConnected) continue;
+    FILE_BOXES.delete(b);
+    b.leave();
+  }
+}
+
+/**
+ * What goes with a box one writes in: + (Skills, File – the file chooser at once where no skill applies), a file pasted
+ * into the box or dropped on `zone`, and what is attached so far above the text. `skills`: reads the skills that apply;
+ * `model`: the model picked for what is written here ('' or none: Auto).
+ */
+function attachments(input, { skills, model } = {}) {
+  leftBoxes();
+  let items = [];
+  let n = 0;
+  const strip = h('div', { class: 'files', role: 'list', 'aria-label': 'Attached files' });
+  const warn = h('div', { class: 'fwarn', role: 'status' });
+  const el = h('div', { class: 'attached' }, strip, warn);
+  const most = () => S.status?.fileLimits?.perMessage ?? 10;
+  const letGo = (x) => {
+    x.gone = true;
+    // (the app keeps one that was sent)
+    if (x.f) void call('files.remove', { id: x.f.id }).catch(() => undefined);
+  };
+  // (what is on its way is not let go)
+  const box = { el, leave: () => items.filter((x) => !x.going).forEach(letGo) };
+  const paint = () => {
+    set(strip, items.map((x) => {
+      const off = h('button', { class: 'foff', type: 'button', title: 'Remove', 'aria-label': `Remove ${x.name}`, html: ICON.x, onclick: () => remove(x) });
+      if (x.why) return h('span', { class: 'fchip bad', role: 'listitem', title: x.why }, icon('file', 'ficon'), h('span', { class: 'fname' }, h('b', {}, x.name), h('small', {}, x.why)), off);
+      if (!x.f) return h('span', { class: 'fchip', role: 'listitem', 'aria-busy': 'true' }, mark('running', 'reading'), h('span', { class: 'fname' }, h('b', {}, x.name), h('small', {}, 'Reading …')), off);
+      return fileChip(x.f, off);
+    }));
+    look();
+  };
+  /** a model that sees no pictures is told of before anything is sent */
+  function look() {
+    const all = S.status?.models ?? [];
+    const own = [model?.()].find((m) => m && m !== 'auto') ?? '';
+    const picked = own && all.find((m) => m.name === own || m.key === own);
+    const blind = items.some((x) => x.f?.kind === 'image') && (own ? picked?.images === false : all.length > 0 && all.every((m) => m.images === false));
+    warn.textContent = !blind ? '' : own ? `${modelLabel(own)} does not see pictures: it is told that there is one. Pick another model, or Auto.` : 'None of your models sees pictures: the model is told that there is one.';
+    el.classList.toggle('has', items.length > 0);
+  }
+  const remove = (x) => {
+    items = items.filter((y) => y !== x);
+    letGo(x);
+    paint();
+    input.focus();
+  };
+  async function read(x, file) {
+    const path = api.pathOf(file) || undefined;
+    try {
+      const limit = S.status?.fileLimits?.bytes ?? Infinity;
+      // (a folder, or a file that went: the app says what it is)
+      const pic = file.size > limit ? undefined : await seePicture(file).catch((e) => { if (!path) throw e; return undefined; });
+      const data = path || file.size > limit ? {} : { data: new Uint8Array(await file.arrayBuffer()) };
+      const f = await call('files.add', { name: x.name, ...(path ? { path } : { bytes: file.size, ...data }), ...pic });
+      if (x.gone) return void call('files.remove', { id: f.id }).catch(() => undefined);
+      x.f = await fileInfo(f.id);
+    } catch (e) {
+      // (its name is on the chip)
+      x.why = String(e.message || e).replace(`${x.name}: `, '');
+    }
+    if (!x.gone) paint();
+  }
+  function attach(files) {
+    const room = Math.max(0, most() - items.filter((x) => !x.why).length);
+    if (files.length > room) toast(`A message takes ${most()} files at most – ${plural(files.length - room, 'file')} left out.`, true);
+    for (const file of files.slice(0, room)) {
+      // (a picture from the clipboard is always called image.png)
+      const x = { name: !api.pathOf(file) && /^image\.\w+$/.test(file.name) ? `Pasted picture ${++n}${/\.\w+$/.exec(file.name)[0]}` : file.name || 'file' };
+      items.push(x);
+      x.ready = read(x, file);
+    }
+    FILE_BOXES.add(box);
+    paint();
+  }
+  const choose = () => {
+    const pick = h('input', { type: 'file', multiple: true, 'data-pick-files': '', style: 'display:none' });
+    const end = () => pick.remove();
+    pick.addEventListener('change', () => { attach([...pick.files]); end(); input.focus(); });
+    pick.addEventListener('cancel', end);
+    document.body.append(pick);
+    pick.click();
+  };
+  const plus = h('button', { class: 'iconbtn ghost plusbtn', type: 'button', title: skills ? 'Add a skill or a file' : 'Add a file', 'aria-label': skills ? 'Add' : 'Add a file', ...(skills ? { 'aria-haspopup': 'menu' } : {}), onclick: async (e) => {
+    const btn = e.currentTarget;
+    if (!skills) return choose();
+    const all = await skills().catch(() => []);
+    popMenu(btn, 'Add', [{ text: 'Skills', icon: 'skills', items: skillItems(input, all) }, ['File', choose, '', { icon: 'file', hint: 'Ctrl+V' }]]);
+  } }, icon('attach'));
+  input.addEventListener('paste', (e) => {
+    const files = filesOf(e.clipboardData, api.pathOf);
+    if (!files.length || input.disabled) return;
+    e.preventDefault();
+    attach(files);
+  });
+  return {
+    el,
+    plus,
+    /** files dropped on `zone` go with this box (`box`: what is lit while they are over it) */
+    dropOn: (zone, box = zone) => {
+      const files = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files') && !input.disabled;
+      let over = 0;
+      const lit = (on) => box.classList.toggle('dropping', on);
+      zone.addEventListener('dragenter', (e) => { if (files(e)) { over++; lit(true); } });
+      zone.addEventListener('dragleave', (e) => { if (files(e) && --over <= 0) { over = 0; lit(false); } });
+      zone.addEventListener('dragover', (e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+      });
+      zone.addEventListener('drop', (e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        over = 0;
+        lit(false);
+        attach([...e.dataTransfer.files]);
+        input.focus();
+      });
+    },
+    any: () => items.some((x) => !x.why),
+    /** what is written with its files (each read by now); `sent` once it went: the box is empty again, but for what came meanwhile */
+    take: async () => {
+      const mine = [...items];
+      const words = input.value;
+      await Promise.all(mine.map((x) => x.ready));
+      const good = mine.filter((x) => x.f && !x.gone);
+      for (const x of good) x.going = true;
+      return {
+        text: [words.trim(), good.map((x) => x.f.mark).join(' ')].filter(Boolean).join('\n\n'),
+        sent: () => {
+          if (input.value === words) input.value = '';
+          input.dispatchEvent(new window.Event('input'));
+          items = items.filter((x) => !mine.includes(x));
+          paint();
+        },
+      };
+    },
+    /** a text that comes back into the box: its files are attached again */
+    putBack: async (text) => {
+      const back = await Promise.all(filesIn(text).map(async ({ id, name }) => ({ name, f: await fileInfo(id).catch(() => undefined) })));
+      items = [...back.filter((x) => x.f && !x.f.gone), ...items];
+      if (items.length) FILE_BOXES.add(box);
+      paint();
+      return wordsOf(text);
+    },
+    look,
+  };
+}
+// a file dropped beside the boxes does nothing (the window would open it)
+for (const type of ['dragover', 'drop']) window.addEventListener(type, (e) => {
+  if (![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'none';
+});
+
+/** A note's box in a window: the files, the text, with + (Skills, File) under it. */
+function noteBox(text, skills, model) {
+  const files = attachments(text, { skills, model });
+  const el = h('div', { class: 'notebox' }, files.el, text, h('div', { class: 'row' }, files.plus));
+  files.dropOn(el);
+  return { el, files };
+}
 
 function workLog(maxHeight) {
   const follow = h('input', { type: 'checkbox', checked: true, style: 'width:14px;height:14px' });
@@ -1929,18 +2176,21 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
     agentChosen = next;
   }));
-  // + : a skill of the project or every project, put in the message as $name
+  // + : a skill of the project or every project, put in the message as $name, or a file
   // (an issue's conversation: the skills of its project – its work tree is no project of the Skills screen)
-  const attachBtn = skillButton(input, async () => {
-    if (data?.jira?.key) return issueSkills(data.jira.key);
-    const root = rootOf();
-    return (await call('skills.all')).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
+  const files = attachments(input, {
+    skills: async () => {
+      if (data?.jira?.key) return issueSkills(data.jira.key);
+      const root = rootOf();
+      return (await call('skills.all')).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
+    },
+    model: () => chosen,
   });
   // where the session works: the project and its branch (a new session picks the project here)
   const projChip = h('span', { class: 'projchip mono' });
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
   const answering = h('div', { class: 'answering', style: 'display:none' });
-  const composer = h('div', { class: 'composer' }, answering, input);
+  const composer = h('div', { class: 'composer' }, answering, files.el, input);
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
   // a model test closes the box – unless an agent works here: what is written goes to it
   const lockForTest = () => {
@@ -1966,7 +2216,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   openBtn.setAttribute('aria-label', 'Open project folder');
   openBtn.className = 'iconbtn ghost';
   const where = id || fixedProject ? projChip : h('span', { class: 'where' }, icon('folder'), projSelect, openBtn);
-  composer.append(h('div', { class: 'row' }, attachBtn, hint, h('span', { class: 'grow' }), where, agentSel, modelBtn, sendBtn));
+  composer.append(h('div', { class: 'row' }, files.plus, hint, h('span', { class: 'grow' }), where, agentSel, modelBtn, sendBtn));
   if (fixedProject) {
     titleEl.textContent = fixedProject.name;
     titleEl.title = fixedProject.path;
@@ -1987,6 +2237,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       if (id) await call('sessions.setModel', { id, model: name });
       chosen = name;
       showChoice();
+      files.look();
       close();
       if (id) toast(`From the next task on: ${name || 'Auto'}.`);
     };
@@ -2047,25 +2298,28 @@ function sessionScreen(id, projectArg, opts = {}) {
   // read only (a Jira issue's Auto work): the agent decides by itself – nothing to write here, the issue's note box is under it
   const conv = h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Conversation' }, turns, opts.readOnly ? null : h('div', { class: 'box' }, composer));
   projSelect.addEventListener('change', () => lockForTest());
+  // a file dropped anywhere on the conversation goes into its box
+  if (!opts.readOnly) files.dropOn(conv, composer);
   // embedded (a Jira issue worked on with the person): the conversation only – the issue's screen has the head and the side
   const el = opts.embed ? conv : h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   let wasTesting = testingNow();
   async function send() {
     if (asking && !asking.aside) return asking.answer();
-    const text = input.value.trim();
-    if (!text) return input.focus();
+    if (!input.value.trim() && !files.any()) return input.focus();
     await act(sendBtn, async () => {
+      const { text, sent } = await files.take();
+      if (!text) return input.focus();
       if (!id) {
         const project = projSelect.value;
         if (!project) throw new Error('Open a project folder first.');
         const r = await call('sessions.start', { project, text, model: chosen, agent: agentChosen });
-        input.value = '';
+        sent();
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
       }
       await call('sessions.send', { id, text });
-      input.value = '';
+      sent();
       // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
       await refresh();
       turns.scrollTop = turns.scrollHeight;
@@ -2127,11 +2381,14 @@ function sessionScreen(id, projectArg, opts = {}) {
     const answer = async () => {
       const i = cur();
       if (i < 0) return reply();
-      const value = input.value.trim() || [...picked[i]].join(', ');
+      const { text, sent } = await files.take();
+      // (files with no word of their own go with the chosen options)
+      const value = wordsOf(text).trim() ? text : [[...picked[i]].join(', '), text].filter(Boolean).join('\n\n');
       if (!value) {
         input.focus();
         return toast(qs[i].options.length ? 'Pick an option, or write your answer.' : 'Write your answer.');
       }
+      sent();
       await settle(i, value);
     };
     function paint() {
@@ -2149,7 +2406,7 @@ function sessionScreen(id, projectArg, opts = {}) {
                 answers[i] = undefined;
                 paint();
                 syncComposer();
-              } }, icon('check'), h('span', {}, answers[i]))
+              } }, icon('check'), h('span', {}, titleOf(answers[i])))
               : x.options.length ? h('div', { class: 'opts' }, ...x.options.map((o) =>
                 h('button', { class: 'opt', type: 'button', 'aria-pressed': String(picked[i].has(o.label)), title: o.description, onclick: () => {
                   if (x.multiSelect) {
@@ -2865,7 +3122,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       // the message; the steps with each edit where it happened (one flow); the reply; what waits for an answer, at the bottom; what it does now; what changed; the model and the time
       return setInPlace(v.el,
         // (beside the comments in Review: what was handed to the agent is folded – it is the list above)
-        v.part('text', t.text, () => (opts.fix && (t.weigh || /^# What I chose\n/.test(t.text)) ? h('details', { class: 'bubble md handed' }, h('summary', {}, t.weigh ? 'Weigh the comments' : 'Do what I chose'), markdownEl(t.text, 'md')) : markdownEl(asWritten(t.text), 'bubble md'))),
+        v.part('text', t.text, () => (opts.fix && (t.weigh || /^# What I chose\n/.test(t.text)) ? h('details', { class: 'bubble md handed' }, h('summary', {}, t.weigh ? 'Weigh the comments' : 'Do what I chose'), markdownEl(t.text, 'md')) : saidEl(asWritten(t.text), 'bubble md'))),
         // (what Kurultay did itself – a fix of the local review applied – has no steps)
         q || t.told ? null : v.wl.el,
         reply,
@@ -2876,7 +3133,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     });
     // what the person wrote while the turn runs: under it, as written, until the next turn takes it
     if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify(data.pending), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
-      ...data.pending.map((p) => markdownEl(p, 'bubble md')),
+      ...data.pending.map((p) => saidEl(p, 'bubble md')),
       h('div', { class: 'pwait', title: 'Sent when the agent ends this turn' }, 'Waiting'))));
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
@@ -2985,6 +3242,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     paintPill();
     chosen = data.model ?? '';
     showChoice();
+    files.look();
     if (data.agent?.id) agentChosen = data.agent.id;
     showAgent();
     renderTurns();
@@ -3023,8 +3281,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     try {
       const r = await call('sessions.takeUnsent', { id }).catch(() => undefined);
       if (!r?.text || !el.isConnected) return;
+      const text = await files.putBack(r.text);
       const now = input.value.trim();
-      input.value = now ? `${r.text}\n\n${now}` : r.text;
+      input.value = now && text ? `${text}\n\n${now}` : text || now;
       input.dispatchEvent(new window.Event('input'));
       input.focus();
     } finally {
@@ -3069,6 +3328,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     refresh: (topic, cid, live) => {
       if (topic === 'usage' && picker && document.querySelector('.picker')) return picker();
       if (topic === 'usage' || topic === 'status') showChoice();
+      if (topic === 'status') files.look();
       if (topic === 'session' && cid === id) return refresh(live);
       // the local review worked on here: a finding handled, or the review done
       if (topic === 'local-review' && data?.local && cid === data.local.root) return refresh();
@@ -3080,6 +3340,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     },
     // a model test began or ended: the box and the Implement button follow
     status: () => {
+      files.look();
       if (wasTesting === testingNow()) return;
       wasTesting = testingNow();
       return refresh();
@@ -3306,6 +3567,7 @@ async function runDialog(row, agent, opts = {}) {
   branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
+  const noted = noteBox(note, () => issueSkills(row.key, sourceNow()));
   /** where the work is done, as the window shows it now */
   const sourceNow = () => (where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value });
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
@@ -3326,7 +3588,7 @@ async function runDialog(row, agent, opts = {}) {
     paneHost,
     modeSeg,
     modeInfo,
-    noteBox(note, () => issueSkills(row.key, sourceNow())),
+    noted.el,
     err);
   return new Promise((resolve) => {
     const prev = document.activeElement;
@@ -3342,9 +3604,10 @@ async function runDialog(row, agent, opts = {}) {
     };
     const run = h('button', { class: 'btn primary', 'data-run': '', onclick: () => act(run, async () => {
       const source = sourceNow();
+      const { text } = await noted.files.take();
       try {
-        if (note.value.trim() && opts.queue) await call('goals.add', { key: row.key, text: note.value });
-        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(note.value.trim() ? { note: note.value } : {}), ...(agent ? { agent } : {}) }));
+        if (text && opts.queue) await call('goals.add', { key: row.key, text });
+        await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode, ...(text ? { note: text } : {}), ...(agent ? { agent } : {}) }));
       } catch (e) {
         err.textContent = e.message;
         err.style.display = '';
@@ -4114,22 +4377,26 @@ function reviewNotesBox(where) {
   const list = h('div', { class: 'rvnotelist', role: 'list', 'aria-label': 'Notes on this review' });
   const input = h('input', { class: 'goalin', placeholder: 'Add a note for the review – what to look at or leave alone; a review that runs takes it when its turn ends …', 'aria-label': 'Add a note to the review' });
   const btn = h('button', { class: 'btn small primary', onclick: () => add() }, 'Add note');
+  const files = attachments(input);
   input.addEventListener('keydown', (e) => e.key === 'Enter' && void add());
-  const el = h('div', { class: 'rvnotes' }, list, h('div', { class: 'goalbox' }, input, btn));
+  const el = h('div', { class: 'rvnotes' }, list, h('div', { class: 'goalbox withskill' }, files.el, files.plus, input, btn));
+  files.dropOn(el, el.lastChild);
   let shown = '';
   function paint(notes) {
     const sig = JSON.stringify(notes);
     if (sig === shown) return;
     shown = sig;
     set(list, notes.map((n) => h('div', { class: 'rvpnote', role: 'listitem', 'data-note': n.id },
-      h('span', { class: 'txt' }, n.text), h('small', { class: 'muted' }, relTime(n.at)),
-      h('button', { class: 'iconbtn', title: 'Delete the note', 'aria-label': `Delete note ${n.text.slice(0, 40)}`, onclick: (e) => act(e.currentTarget, async () => paint(await call('reviews.removeNote', { ...where, note: n.id }))) }, icon('x')))));
+      h('span', { class: 'txt' }, wordsOf(n.text), filesRow(n.text)), h('small', { class: 'muted' }, relTime(n.at)),
+      h('button', { class: 'iconbtn', title: 'Delete the note', 'aria-label': `Delete note ${titleOf(n.text).slice(0, 40)}`, onclick: (e) => act(e.currentTarget, async () => paint(await call('reviews.removeNote', { ...where, note: n.id }))) }, icon('x')))));
   }
   async function add() {
-    if (!input.value.trim()) return input.focus();
+    if (!input.value.trim() && !files.any()) return input.focus();
     await act(btn, async () => {
-      paint(await call('reviews.addNote', { ...where, text: input.value }));
-      input.value = '';
+      const { text, sent } = await files.take();
+      if (!text) return input.focus();
+      paint(await call('reviews.addNote', { ...where, text }));
+      sent();
       toast('The note is added.');
     });
   }
@@ -4505,13 +4772,19 @@ function issueScreen(key) {
   // a goal on top of the description: the running agent reads it at its next step
   const goalIn = h('input', { class: 'goalin', placeholder: 'Add a note for the agent – a clarification or an extra goal; it takes it at its next step …', 'aria-label': 'Add a note' });
   const goalBtn = h('button', { class: 'btn small primary', onclick: () => addGoal() }, 'Add note');
-  const goalBox = h('div', { class: 'goalbox withskill' }, skillButton(goalIn, () => issueSkills(key)), goalIn, goalBtn);
+  // the model that works on it ('' or auto: Auto)
+  let issueModel = '';
+  const goalFiles = attachments(goalIn, { skills: () => issueSkills(key), model: () => issueModel });
+  const goalBox = h('div', { class: 'goalbox withskill' }, goalFiles.el, goalFiles.plus, goalIn, goalBtn);
+  goalFiles.dropOn(goalBox);
   goalIn.addEventListener('keydown', (e) => e.key === 'Enter' && void addGoal());
   async function addGoal() {
-    if (!goalIn.value.trim()) return goalIn.focus();
+    if (!goalIn.value.trim() && !goalFiles.any()) return goalIn.focus();
     await act(goalBtn, async () => {
-      await call('goals.add', { key, text: goalIn.value });
-      goalIn.value = '';
+      const { text, sent } = await goalFiles.take();
+      if (!text) return goalIn.focus();
+      await call('goals.add', { key, text });
+      sent();
       toast('The note is added.');
       await refresh();
     });
@@ -4561,6 +4834,8 @@ function issueScreen(key) {
     }
     mention = S.jira?.mention ?? mention;
     title.textContent = d.issue.summary;
+    issueModel = d.model || d.settingsModel || '';
+    goalFiles.look();
     // Clean: the local copy of the repository goes (asked first); the branch and the merge request on the server stay
     // (Manual with you: Clean ends it first – not while the agent works)
     const clean = d.local && (!d.running || (d.manual && !d.busy))
@@ -4659,7 +4934,10 @@ function issueScreen(key) {
       conv?.v.refresh(topic, id, live);
       return (topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined;
     },
-    status: () => conv?.v.status?.(),
+    status: () => {
+      goalFiles.look();
+      return conv?.v.status?.();
+    },
   };
 }
 
@@ -4670,11 +4948,12 @@ const GOAL_STATE = { waiting: ['Waiting', 's-waiting'], 'in-use': ['In use', 's-
 /** A note for an issue (+ Add note on its row in Jira): asked in a small window. */
 async function addGoalDialog(key) {
   const text = h('textarea', { class: 'inp area', rows: '4', 'aria-label': 'Note', placeholder: 'A clarification, or what should be done too …' });
+  const box = noteBox(text, () => issueSkills(key));
   const ok = await ask('Add a note', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
     h('p', { class: 'muted', style: 'margin:0' }, 'A clarification or an extra goal on top of the description. The agent takes it at its next step when the issue is running; otherwise when it runs.'),
-    h('b', { class: 'mono' }, key), noteBox(text, () => issueSkills(key))), { ok: 'Add note', focus: text });
+    h('b', { class: 'mono' }, key), box.el), { ok: 'Add note', focus: text });
   if (!ok) return false;
-  await call('goals.add', { key, text: text.value });
+  await call('goals.add', { key, text: (await box.files.take()).text });
   toast('The note is added.');
   return true;
 }
@@ -4688,8 +4967,8 @@ function goalsSection(goals, after) {
 function goalRow(g, after) {
   const locked = g.state === 'in-use' && g.running;
   const st = GOAL_STATE[g.state] ?? GOAL_STATE.waiting;
-  const del = h('button', { class: 'iconbtn', title: locked ? 'The agent is working on it – it can be deleted when the work ends' : 'Delete the note', 'aria-label': locked ? 'In use – cannot delete' : `Delete note ${g.text.slice(0, 40)}`, disabled: locked, onclick: (e) => act(e.currentTarget, async () => { await call('goals.remove', { id: g.id }); await after?.(); }) }, icon('x'));
-  return h('div', { class: 'goal', 'data-goal': g.state }, h('span', { class: `pill ${st[1]}` }, h('i'), st[0]), h('span', { class: 'gt' }, g.text), del);
+  const del = h('button', { class: 'iconbtn', title: locked ? 'The agent is working on it – it can be deleted when the work ends' : 'Delete the note', 'aria-label': locked ? 'In use – cannot delete' : `Delete note ${titleOf(g.text).slice(0, 40)}`, disabled: locked, onclick: (e) => act(e.currentTarget, async () => { await call('goals.remove', { id: g.id }); await after?.(); }) }, icon('x'));
+  return h('div', { class: 'goal', 'data-goal': g.state }, h('span', { class: `pill ${st[1]}` }, h('i'), st[0]), h('span', { class: 'gt' }, wordsOf(g.text), filesRow(g.text)), del);
 }
 
 // ---------- ask: questions with no project ----------
@@ -4701,12 +4980,13 @@ function askScreen(id) {
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
   let chosen = '';
   // Auto: the best model; or one picked here (kept with the question)
-  const modelBtn = h('select', { class: 'modelsel', 'aria-label': 'Model', onchange: () => (chosen = modelBtn.value) }, h('option', { value: '' }, 'Model: Auto'));
+  const modelBtn = h('select', { class: 'modelsel', 'aria-label': 'Model', onchange: () => { chosen = modelBtn.value; files.look(); } }, h('option', { value: '' }, 'Model: Auto'));
   call('models.list').then((d) => {
     add(modelBtn, d.models.map((m) => h('option', { value: m.name }, `Model: ${m.name}`)));
     modelBtn.value = chosen;
   }).catch(() => undefined);
-  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, sendBtn));
+  const files = attachments(input, { model: () => chosen });
+  const composer = h('div', { class: 'composer' }, files.el, input, h('div', { class: 'row' }, files.plus, h('span', { class: 'muted hint', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, sendBtn));
   input.addEventListener('keydown', (e) => {
     if (isSendKey(e)) {
       e.preventDefault();
@@ -4721,6 +5001,7 @@ function askScreen(id) {
   const el = h('main', { class: 'screen' },
     h('header', { class: 'sessionhead' }, h('div', { class: 'titles' }, titleEl), h('span', { class: 'muted', style: 'font-size:12px' }, 'no project · nothing is read or changed'), del),
     h('section', { class: `conv${id ? '' : ' fresh'}`, 'aria-label': 'Questions and answers' }, turns, h('div', { class: 'box' }, composer)));
+  files.dropOn(el.lastChild, composer);
   const ASK = input.placeholder;
   let askRunning = false;
   /** the box is closed while the models are tested, the button also while an answer comes */
@@ -4728,13 +5009,15 @@ function askScreen(id) {
     input.disabled = testingNow();
     input.placeholder = testingNow() ? WAIT_TEST : ASK;
     sendBtn.disabled = askRunning || testingNow();
+    files.look();
   }
   async function send() {
-    const text = input.value.trim();
-    if (!text) return input.focus();
+    if (!input.value.trim() && !files.any()) return input.focus();
     await act(sendBtn, async () => {
+      const { text, sent } = await files.take();
+      if (!text) return input.focus();
       const r = await call('ask.send', { id, text, model: chosen });
-      input.value = '';
+      sent();
       if (!id) location.hash = `#/ask/${encodeURIComponent(r.id)}`;
       else await refresh();
     });
@@ -4761,8 +5044,9 @@ function askScreen(id) {
     const last = t.turns.at(-1);
     if (so.text && last && so.at === last.at) askStream = { at: so.at, text: so.text };
     set(turns, t.turns.map((x, i) => h('div', { class: 'turn', 'data-at': x.at },
-      markdownEl(x.q, 'bubble md'),
+      saidEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode', title: x.model }, modelLabel(x.model)) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
+      x.note ? h('div', { class: 'fwarn' }, x.note) : null,
       x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? null : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
     const live = turns.querySelector('[data-ask-live]:empty');
     if (live) streamInto(live, askStream.text);

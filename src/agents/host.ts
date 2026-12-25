@@ -14,7 +14,7 @@ import { NetworkFence, withoutProxies } from './fence.js';
 import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, windowOf, type GatewayKey, type GatewayPurpose, type KurultayTool } from './gateway.js';
-import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
+import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, removeNamed, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
 import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
@@ -126,7 +126,14 @@ export function testAgentSpec(id: AgentId, script: string): AgentSpec {
       env: { ...ctx.fenceEnv, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}), TEST_AGENT_BASE_URL: ctx.baseUrl, TEST_AGENT_KEY: ctx.apiKey, TEST_AGENT_HOME: join(ctx.home, 'test-agent'), TEST_AGENT_MODEL: 'auto' },
     }),
     interactive: (args) => [...args, '--interactive'],
+    forget: ({ home, id: conversation }) => removeNamed(join(home, 'test-agent', 'sessions'), conversation, 1),
   };
+}
+
+/** A conversation that is over goes from the agent's own records (its folder for `cwd`): what was said in it, and the files that were attached */
+export async function forgetConversation(agent: AgentId, cwd: string, id: string): Promise<void> {
+  const home = agentHomeFor(cwd, agent);
+  if (/^[\w-]{6,}$/.test(id) && existsSync(home)) await specFor(agent).forget?.({ home, installDir: join(agentsInstallRoot(PKG_ROOT), agent), id });
 }
 
 /** the spec of an agent as the app runs it (the tests' stand-in under KURULTAY_TEST_AGENT) */
