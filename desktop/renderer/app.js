@@ -349,13 +349,27 @@ async function act(btn, fn) {
  */
 const STOPPING = 'Stopping …';
 function stopBtn(stopping, fn, { label = 'Stop', ...attrs } = {}) {
-  return h('button', { class: 'btn small danger', type: 'button', ...attrs, disabled: stopping || undefined, onclick: async (e) => {
-    e.stopPropagation();
-    const b = e.currentTarget;
+  const press = async () => {
     b.textContent = STOPPING;
     await act(b, fn);
     b.textContent = label;
+  };
+  const b = h('button', { class: 'btn small danger', type: 'button', ...attrs, disabled: stopping || undefined, onclick: (e) => {
+    e.stopPropagation();
+    void press();
   } }, stopping ? STOPPING : label);
+  // a work that goes on draws its screen anew, also between the press and the release of the mouse: the browser makes no
+  // click of that, and Stop was not heard
+  b.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    const at = b.getBoundingClientRect();
+    const over = new window.AbortController();
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, (u) => {
+      over.abort();
+      if (end === 'pointerup' && !b.isConnected && u.clientX >= at.left && u.clientX <= at.right && u.clientY >= at.top && u.clientY <= at.bottom) void press();
+    }, { capture: true, signal: over.signal });
+  });
+  return b;
 }
 
 const debounce = (fn, ms) => {
@@ -425,6 +439,26 @@ function partsOf() {
     return node;
   };
 }
+
+/**
+ * The progress of a review, or of its comments being sent, with its Stop: one place that stays while the work goes on.
+ * Its words are written anew at every step; Stop – pressed just now, or with the focus on it – is the same button.
+ */
+function runProgress(stop) {
+  const part = partsOf();
+  return ({ what, title, notes, activity, stopping, publishing }) => {
+    const card = part('card', '', () => h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' }));
+    card.toggleAttribute('data-publishing', !!publishing);
+    return setInPlace(card,
+      setInPlace(part('head', '', () => h('div', { class: 'rvphase' })),
+        part('mark', what, () => mark('running', what)), part('title', title, () => h('b', {}, title)),
+        part('notes', notes.join(''), () => h('small', {}, notes.map((n) => ` · ${n}`))),
+        part('grow', '', () => h('span', { class: 'grow' })), part('stop', String(!!stopping), () => stopBtn(stopping, stop))),
+      activity?.length ? part('activity', JSON.stringify(activity), () => h('div', { class: 'rvact mono' }, activity.map((a) => h('div', {}, a)))) : null);
+  };
+}
+/** … of a review as it goes on (`rv`: what it has so far) */
+const reviewNotes = (rv) => [rv.steps ? plural(rv.steps, 'step') : '', rv.findings.length ? `${plural(rv.findings.length, 'finding')} so far` : ''].filter(Boolean);
 
 /** set the text of an element, only when it is another one */
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -2154,9 +2188,13 @@ function sessionScreen(id, projectArg, opts = {}) {
         toast(e.message, true);
       }
     };
-    const settle = async (i, value) => {
+    const settle = async (i, value, typed) => {
       answers[i] = value;
-      input.value = '';
+      // (a chosen option leaves what is in the box: it is not the answer)
+      if (typed) {
+        input.value = '';
+        input.dispatchEvent(new window.Event('input'));
+      }
       paint();
       syncComposer();
       await reply();
@@ -2169,7 +2207,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         input.focus();
         return toast(qs[i].options.length ? 'Pick an option, or write your answer.' : 'Write your answer.');
       }
-      await settle(i, value);
+      await settle(i, value, !!input.value.trim());
     };
     function paint() {
       const at = cur();
@@ -2212,6 +2250,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   function syncComposer() {
     if (asking && !data?.ask) asking = undefined;
     const c = asking && !asking.aside ? asking.current() : undefined;
+    if (!!c !== composer.classList.contains('answering')) setAside(!!c);
     composer.classList.toggle('answering', !!c);
     if (c) {
       answering.style.display = '';
@@ -2220,7 +2259,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         syncComposer();
         input.focus();
       } }, 'Write to the agent instead'));
-      input.placeholder = c.picked ? 'Write your own answer – or press Enter to send the chosen options …' : 'Write your answer …';
+      input.placeholder = `${c.picked ? 'Write your own answer – or press Enter to send the chosen options …' : 'Write your answer …'}${held === undefined ? '' : ' Your message is in the box again after this.'}`;
       input.setAttribute('aria-label', 'Your answer');
       hint.textContent = 'Enter answers · Shift+Enter new line';
       return;
@@ -3082,18 +3121,37 @@ function sessionScreen(id, projectArg, opts = {}) {
   let boxRead = false;
   /** … and Kurultay keeps it until it is sent, or taken out of the box: it is told what the box holds of it */
   let kept = false;
+  /** … and put aside while the box is for an answer to the agent */
+  let held;
+  let typedAt = 0;
+  function setAside(answers) {
+    if (answers && kept && held === undefined && input.value.trim() && Date.now() - typedAt > 1500) {
+      held = input.value;
+      input.value = '';
+    } else if (!answers && held !== undefined) {
+      input.value = [held, input.value.trim()].filter(Boolean).join('\n\n');
+      held = undefined;
+      // (the message as a whole, for the next question)
+      typedAt = 0;
+      input.dispatchEvent(new window.Event('input'));
+    }
+  }
   let telling;
   const tellBox = () => {
     window.clearTimeout(telling);
     if (!kept) return;
-    kept = !!input.value.trim();
-    void call('sessions.box', { id, text: input.value }).catch(() => undefined);
+    const text = held ?? input.value;
+    kept = !!text.trim();
+    void call('sessions.box', { id, text }).catch(() => undefined);
   };
   // (a moment after the last key: another screen may be opened, or the app closed, from here)
-  input.addEventListener('input', () => {
+  input.addEventListener('input', (e) => {
+    if (e.isTrusted) typedAt = Date.now();
     window.clearTimeout(telling);
     if (kept) telling = window.setTimeout(tellBox, input.value.trim() ? 400 : 0);
   });
+  // … at once when this one is left: the next one may be of the same session, and reads it
+  window.addEventListener('screenleave', tellBox, { once: true });
   async function takeBack(all) {
     if (taking) return;
     taking = true;
@@ -3101,8 +3159,10 @@ function sessionScreen(id, projectArg, opts = {}) {
       const r = await call('sessions.takeUnsent', { id, all }).catch(() => undefined);
       if (!r?.text || !el.isConnected) return;
       kept = true;
-      const now = input.value.trim();
-      input.value = now ? `${r.text}\n\n${now}` : r.text;
+      const [now, answers] = [held ?? input.value.trim(), composer.classList.contains('answering')];
+      const text = now && (held !== undefined || !answers) ? `${r.text}\n\n${now}` : r.text;
+      if (answers) held = text;
+      else input.value = text;
       input.dispatchEvent(new window.Event('input'));
       input.focus();
     } finally {
@@ -3863,7 +3923,8 @@ function reviewScreen(id) {
   // what Push said when it closed the work: shown until the screen is left or the changes are reviewed
   let ended = '';
   let data;
-  let editing = null;
+  /** the findings whose editor is open: another Edit leaves one open in which something was typed */
+  const editing = new Set();
 
   const run = (btn, fn) => act(btn, async () => {
     await fn();
@@ -3876,12 +3937,21 @@ function reviewScreen(id) {
   /** its progress with Stop: a place of its own, drawn also while the rest waits for a text that is being typed */
   const doing = h('div', { style: 'display:contents' });
   let drawnBusy = false;
-  const drawDoing = () => set(doing, busyHere() ? progress(data.review ?? { phase: 'starting', findings: [] }) : null);
+  const drawDoing = () => setInPlace(doing, busyHere() ? progress(data.review ?? { phase: 'starting', findings: [] }) : null);
   /** what was typed in the editor of a finding and is not saved: its editor is drawn again with it */
   const typed = new Map();
-  const closeEditor = () => {
-    typed.delete(editing);
-    editing = null;
+  /** the review they are of (each counts its findings from the first) */
+  let typedOf;
+  let closed = false;
+  const closeEditor = (f) => {
+    typed.delete(f);
+    editing.delete(f);
+    closed = true;
+  };
+  const openEditor = (f) => {
+    for (const x of [...editing]) if (!typed.has(x)) editing.delete(x);
+    editing.add(f);
+    render();
   };
   function header() {
     const { mr, review, running, publishing } = data;
@@ -3914,15 +3984,10 @@ function reviewScreen(id) {
     ended = '';
   };
 
-  function progress(review) {
-    const stop = () => stopBtn(data.stopping, () => run(null, () => call('reviews.stop', { id })));
-    if (data.publishing) return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress', 'data-publishing': '' },
-      h('div', { class: 'rvphase' }, mark('running', 'publishing'), h('b', {}, 'Sending the comments'), review.findings.length ? h('small', {}, ` · ${review.findings.filter((f) => f.state === 'published').length} of ${review.findings.length}`) : null, h('span', { class: 'grow' }), stop()));
-    return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
-      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(review.phase ?? 'working')), review.steps ? h('small', {}, ` · ${plural(review.steps, 'step')}`) : null, review.findings.length ? h('small', {}, ` · ${plural(review.findings.length, 'finding')} so far`) : null,
-        h('span', { class: 'grow' }), stop()),
-      review.activity?.length ? h('div', { class: 'rvact mono' }, review.activity.map((a) => h('div', {}, a))) : null);
-  }
+  const drawProgress = runProgress(() => run(null, () => call('reviews.stop', { id })));
+  const progress = (review) => drawProgress(data.publishing
+    ? { what: 'publishing', title: 'Sending the comments', notes: review.findings.length ? [`${review.findings.filter((f) => f.state === 'published').length} of ${review.findings.length}`] : [], stopping: data.stopping, publishing: true }
+    : { what: 'reviewing', title: capital(review.phase ?? 'working'), notes: reviewNotes(review), activity: review.activity, stopping: data.stopping });
 
   function facts(review) {
     const chips = [
@@ -3938,7 +4003,7 @@ function reviewScreen(id) {
 
   function finding(f, review, canEdit) {
     // (while the comments are sent, or a review runs, it is closed: it opens again with what was typed)
-    const editingThis = editing === f.id && canEdit;
+    const editingThis = editing.has(f.id) && canEdit;
     const sev = h('select', { class: 'rvsev', 'aria-label': 'Severity', disabled: !canEdit }, SEVERITIES.map(([v, l]) => h('option', { value: v, selected: f.severity === v }, l)));
     sev.addEventListener('change', () => run(null, () => call('reviews.edit', { id, finding: f.id, severity: sev.value })));
     const text = h('textarea', { class: 'inp area', 'aria-label': 'Comment', rows: '4' });
@@ -3953,18 +4018,26 @@ function reviewScreen(id) {
         f.asked ? h('small', { title: `the reviewer named line ${f.asked}, which is not part of the change` }, ` (near line ${f.asked})`) : null,
         h('span', { class: 'grow' }),
         f.state === 'published' ? h('span', { class: 'pill s-done' }, h('i'), f.general ? 'Sent as a general comment' : 'Published') : sev,
-        canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => { editing = f.id; render(); } }, 'Edit') : null,
+        canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => openEditor(f.id) }, 'Edit') : null,
         copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f)),
         canEdit ? h('button', { class: 'iconbtn', title: 'Take this comment out', 'aria-label': `Remove the comment on ${f.path}:${f.line}`, onclick: (e) => run(e.currentTarget, () => call('reviews.edit', { id, finding: f.id, remove: true })) }, icon('trash')) : null),
       f.code?.length ? codeLines(f.code, f.path, f.line) : null,
       editingThis
         ? h('div', { class: 'rvedit' }, text, sug,
             h('div', { class: 'toolbar' }, h('span', { class: 'grow' }),
-              h('button', { class: 'btn small', onclick: () => { closeEditor(); render(); } }, 'Cancel'),
-              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); closeEditor(); }) }, 'Save')))
+              h('button', { class: 'btn small', onclick: () => { closeEditor(f.id); render(); } }, 'Cancel'),
+              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); closeEditor(f.id); }) }, 'Save')))
         : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
+
+  /** What the person changed or took out after it had got to the merge request: it is put right there by hand, with their own words. */
+  const byHand = () => (data.review?.byHand?.length ? part('byhand', JSON.stringify([data.review.byHand, busyHere()]), () => h('section', { class: 'rvsection', 'aria-label': `To put right on the ${requestWord()}`, 'data-by-hand': '' },
+    h('div', { class: 'toolbar' }, h('h2', {}, `To put right on the ${requestWord()}`), h('span', { class: 'grow' }),
+      h('button', { class: 'btn small', type: 'button', disabled: busyHere() || undefined, title: 'It is put right there: these lines go', onclick: (e) => run(e.currentTarget, () => call('reviews.byHandDone', { id })) }, 'Done')),
+    data.review.byHand.map((x) => h('article', { class: 'rvd' },
+      h('div', { class: 'rvfhead' }, h('span', { class: 'mono rvloc' }, x.at), h('small', {}, x.text ? 'It had got there before you changed it. Your words:' : 'It had got there before you took it out: delete it there.')),
+      x.text ? codeBlock(x.text, 'markdown') : null)))) : null);
 
   const mrReviewText = (review, summary = review.summary) => reviewText(`${data.mr.project}!${data.mr.iid} – ${data.mr.title}`, summary, review.findings, review.gaps);
 
@@ -3972,9 +4045,9 @@ function reviewScreen(id) {
     const open = review.findings.filter((f) => f.state !== 'published');
     const done = review.findings.filter((f) => f.state === 'published');
     const unsure = open.filter((f) => f.unsure);
-    const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing === f.id]), () => finding(f, review, canEdit));
+    const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing.has(f.id)]), () => finding(f, review, canEdit));
     const canEdit = !busyHere();
-    const waiting = open.length > 0 || (!review.summaryPublished && review.status !== 'failed');
+    const waiting = open.length > 0 || !!review.takenOut?.length || (!review.summaryPublished && review.status !== 'failed');
     const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
@@ -3985,7 +4058,7 @@ function reviewScreen(id) {
         copyReviewBtn(review, () => mrReviewText(review, summary.value)),
         canEdit && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
         // (a comment open in its editor: what was typed there would not be sent)
-        canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing || undefined, title: editing ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
+        canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
       facts(review),
       review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
@@ -4051,12 +4124,13 @@ function reviewScreen(id) {
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
       doing,
+      byHand(),
       part('fixhead', JSON.stringify([w.rows.length, busy, w.todo, data.fix.phase, data.fix.stopping, data.fix.waiting.length]), () => h('div', { class: 'toolbar' }, h('h2', {}, `Comments · ${w.rows.length}`), h('span', { class: 'grow' }),
         fixBtn(data.fix.waiting.length, 'Give it the new ones'),
         h('button', { class: 'btn small primary', type: 'button', 'data-fix-do': '', disabled: busy || !w.todo, title: busy ? 'The agent is working – wait for it to finish, or stop it' : w.todo ? 'The agent does the comments on Do it, and leaves the others' : 'No comment on Do it is left to do', onclick: (e) => run(e.currentTarget, () => call('reviews.fixDo', { id })) }, w.todo ? `Do what I chose (${w.todo})` : 'Do what I chose'))),
       w.rows.map((c) => part(`fix ${c.id}`, JSON.stringify([c, busy, data.discussions.find((d) => d.id === c.id)]), () => fixRow(c, busy))),
       // what else is on the merge request, and Kurultay's own review of it
-      others ? part('rest', JSON.stringify([rest, r, data.running, data.publishing, editing]), () => h('details', { class: 'fixrest', open: restOpen || undefined, ontoggle: (e) => (restOpen = e.currentTarget.open) }, h('summary', {}, `Also on the ${requestWord()}`), r && showsDraft(r) ? draft(r) : null, rest.length ? conversation(rest) : null)) : null);
+      others ? part('rest', JSON.stringify([rest, r, data.running, data.publishing, [...editing]]), () => h('details', { class: 'fixrest', open: restOpen || undefined, ontoggle: (e) => (restOpen = e.currentTarget.open) }, h('summary', {}, `Also on the ${requestWord()}`), r && showsDraft(r) ? draft(r) : null, rest.length ? conversation(rest) : null)) : null);
   }
   let restOpen = false;
 
@@ -4143,6 +4217,7 @@ function reviewScreen(id) {
     header();
     drawDoing();
     drawnBusy = busyHere();
+    closed = false;
     if (data.fix?.work) return showWork();
     hideWork();
     const r = data.review;
@@ -4152,6 +4227,7 @@ function reviewScreen(id) {
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
       doing,
+      byHand(),
       data.reading ? h('div', { class: 'note', style: 'padding:0', role: 'status' }, 'The comments on it are being read …') : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
@@ -4179,7 +4255,9 @@ function reviewScreen(id) {
       keepModel(pick, data.review);
       // a text being edited is not thrown away by a refresh of the screen: a finding being edited, a box being typed
       // in (the summary is saved when it is left) – drawn once the focus moves on; what runs, and its Stop, all the same
-      if (editing && !data.review?.findings.some((f) => f.id === editing)) closeEditor();
+      const of = data.review?.startedAt;
+      for (const f of [...editing, ...typed.keys()]) if (of !== typedOf || !data.review?.findings.some((x) => x.id === f)) closeEditor(f);
+      typedOf = of;
       if (typing()) {
         header();
         drawDoing();
@@ -4187,7 +4265,7 @@ function reviewScreen(id) {
           waitsForBlur = true;
           document.activeElement.addEventListener('blur', () => { waitsForBlur = false; setTimeout(() => void refresh(), 0); }, { once: true });
         }
-      } else if (!editing || busyHere() || drawnBusy) render();
+      } else if (!editing.size || closed || busyHere() || drawnBusy) render();
       // (the rest waits until the finding is saved: its Save, drawn anew under the pointer, would lose the click)
       else header();
     } catch (e) {
@@ -4314,12 +4392,8 @@ function localReviewScreen(root) {
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 
-  function progress(rv) {
-    return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
-      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(rv.phase ?? 'working')), rv.steps ? h('small', {}, ` · ${plural(rv.steps, 'step')}`) : null, rv.findings.length ? h('small', {}, ` · ${plural(rv.findings.length, 'finding')} so far`) : null,
-        h('span', { class: 'grow' }), stopBtn(data.project.stopping, () => run(null, () => call('local.stop', { root })))),
-      rv.activity?.length ? h('div', { class: 'rvact mono' }, rv.activity.map((a) => h('div', {}, a))) : null);
-  }
+  const drawProgress = runProgress(() => run(null, () => call('local.stop', { root })));
+  const progress = (rv) => drawProgress({ what: 'reviewing', title: capital(rv.phase ?? 'working'), notes: reviewNotes(rv), activity: rv.activity, stopping: data.project.stopping });
 
   /** the work goes on in the project: the review's conversation there, with its Git panel (its way back leads here) */
   function toProject(session, tab) {
@@ -4725,9 +4799,9 @@ function issueScreen(key) {
       // why the last run failed (its fetch, work tree, commit, push or merge request): said here
       d.row.state === 'failed' ? h('div', { class: 'banner fail', 'data-issue-failed': '' }, h('span', {}, `Failed: ${d.row.detail}`)) : null,
       // Jira did not give it at the last look: what it said before is shown, and why
-      d.error ? h('div', { class: 'banner warn', 'data-issue-error': '' }, h('span', {}, `Jira did not give the issue now – this is what it said before. ${d.error}`)) : null,
+      d.error ? h('div', { class: 'banner warn', 'data-issue-error': '' }, h('span', {}, `Jira did not give the issue now${d.issue.status ? ' – this is what it said before' : ''}. ${d.error}`)) : null,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
-      h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, d.reading ? 'Jira is being asked for it …' : '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
       // with a conversation, its own card shows the plan (once, below)
       inConv ? null : todoSection(d.todos, d.todoOwner),
@@ -5745,6 +5819,7 @@ function show() {
     renderSide();
     return;
   }
+  window.dispatchEvent(new window.Event('screenleave'));
   const screen =
     r.name === 's' ? sessionScreen(r.arg) :
     r.name === 'new' ? sessionScreen(undefined, r.arg) :

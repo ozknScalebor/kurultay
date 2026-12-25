@@ -5599,6 +5599,208 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
   }
 });
 
+test('Stop pressed, and texts typed, while the screen is drawn anew: the press is heard, no comment of a review is lost or sent unsaved, and a message that came back is not taken for an answer', { timeout: 170_000 }, async () => {
+  const own = tmp('k-ui-anew-home-');
+  const root = write(tmp('k-ui-anew-'), { 'a.txt': 'a\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  const N = 12;
+  const many = `${Array.from({ length: N }, (_, k) => `export const v${k} = ${k};`).join('\n')}\n`;
+  for (const n of [32, 33]) openMr(n, `feat/many-${n}`, { 'src/many.js': many }, `Many ${n}`);
+  const comment = (line, text) => ({ content: '', toolCall: { name: 'review_comment', args: { path: 'src/many.js', line, severity: 'minor', comment: text } } });
+  let round = 'first';
+  const does = (r) => {
+    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+    const at = r.messages.map((m) => m.role).lastIndexOf('user');
+    const user = String(r.messages[at].content);
+    const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+    if (/You review a merge request/.test(user)) return asAgent([...Array.from({ length: N }, (_, k) => comment(k + 1, `${round} ${k + 1}`)), { content: '', toolCall: { name: 'finish', args: { summary: 'Many things.' } } }][step]);
+    if (/hear nothing$/.test(user)) return { content: '', toolCall: { name: 'deaf', args: {} } };
+    if (/ask me$/.test(user)) return [{ content: '', toolCall: { name: 'ask_user', args: { question: 'May I?' } } }, { content: '', toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Red', description: 'red' }, { label: 'Green', description: 'green' }] }] } } }][step] ?? { content: `Done: ${String(r.messages.at(-1).content).split('\n').at(-1)}` };
+    return { content: 'ok' };
+  };
+  const server = await startMockServer([{ id: 'one', quality: 'good', tools: true, ctx: 65_536, handler: does }]);
+  write(own, {
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one'] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
+    'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 860 });
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+    const core = async (method, params) => {
+      const r = await w.evaluate(([m, p]) => window.kurultay.call(m, p), [method, params]);
+      assert.ok(r.ok, `${method}: ${r.error}`);
+      return r.value;
+    };
+    const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+    const until = async (is, what) => { for (let i = 0; i < 600; i++) { if (await is()) return; await w.waitForTimeout(50); } throw new Error(what); };
+    await until(async () => { const st = await core('status.get'); return !st.testing && st.models.length === 1 && st.models[0].ok; }, 'the model');
+    const review = async (n) => {
+      await core('reviews.start', { id: `7!${n}` });
+      await until(async () => { const d = await core('reviews.get', { id: `7!${n}` }); return !d.running && d.review?.status === 'draft' && d.review.findings.length === N; }, 'the draft');
+    };
+    const slowly = () => (serverHeld = (m, u) => (m === 'POST' && /\/(discussions|notes)$/.test(u) ? new Promise((r) => setTimeout(r, 250)) : undefined));
+    const posted = (n) => mrPosts.filter((p) => p.iid === n);
+    /** the mouse goes down on Stop, the screen is drawn anew a few times, and the mouse is let go */
+    const press = async (stop, redrawn) => {
+      const b = await stop.boundingBox();
+      await w.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      const node = await stop.elementHandle();
+      await w.mouse.down();
+      await redrawn(node);
+      await w.mouse.up();
+    };
+
+    // the comments of a review are sent, four a second: Stop is the same button all the time
+    await review(32);
+    await go(`#/review/${encodeURIComponent('7!32')}`);
+    const draft = w.locator('.rvsection[aria-label="Kurultay review"]');
+    const run = w.getByRole('status', { name: 'Review progress' });
+    slowly();
+    await draft.getByRole('button', { name: `Publish ${N} comments` }).click();
+    const sentNow = async () => Number(/ (\d+) of /.exec(await run.locator('.rvphase').textContent())?.[1] ?? 0);
+    await until(async () => (await sentNow()) >= 1, 'the first comment');
+    const at = await sentNow();
+    const stop = run.getByRole('button', { name: 'Stop' });
+    await press(stop, async (n) => {
+      await until(async () => (await sentNow()) >= at + 2, 'two more');
+      assert.equal(await n.evaluate((b) => b.isConnected), true, 'the button that was pressed is still there');
+    });
+    await draft.locator('.rverr', { hasText: 'stopped by you' }).waitFor({ timeout: 10_000 });
+    const done = posted(32).length;
+    assert.ok(done < N, `${done} sent`);
+    await w.waitForTimeout(700);
+    assert.equal(posted(32).length, done);
+
+    // what is typed in one comment stays while another one is opened, and nothing is published before it is saved
+    const card = (text) => draft.locator('.rvf', { hasText: text });
+    const open = (await core('reviews.get', { id: '7!32' })).review.findings.filter((f) => f.state !== 'published');
+    const [one, two, three] = open.slice(-3).map((f) => draft.locator(`.rvf[data-finding="${f.id}"]`));
+    const words = (c) => c.getByLabel('Comment', { exact: true });
+    const publish = draft.getByRole('button', { name: /^Publish \d+ comments$/ });
+    await one.getByRole('button', { name: 'Edit' }).click();
+    await words(one).fill('mine, one');
+    await two.getByRole('button', { name: 'Edit' }).click();
+    await three.getByRole('button', { name: 'Edit' }).click();
+    assert.deepEqual([await words(one).inputValue(), await words(two).count(), await words(three).count()], ['mine, one', 0, 1], 'an editor in which nothing was typed closes');
+    await words(three).fill('mine, three');
+    await snap('stop-14-two-editors');
+    await three.getByRole('button', { name: 'Save' }).click();
+    await card('mine, three').waitFor({ timeout: 10_000 });
+    assert.deepEqual([await words(one).inputValue(), await words(three).count(), await publish.isDisabled()], ['mine, one', 0, true]);
+    // another review: its comments have the same numbers, and are not the ones that were typed in
+    // (the screen sees nothing of it before it is done)
+    round = 'second';
+    await second.evaluate(() => {
+      const held = new Promise((r) => (globalThis.__freeLooks = r));
+      globalThis.__kurultayHold = (method) => (method === 'reviews.get' ? held : undefined);
+    });
+    const pressed = new Date().toISOString();
+    await w.locator('main').getByRole('button', { name: 'Review again' }).click();
+    await until(async () => (await core('reviews.list')).items.some((m) => m.iid === 32 && !m.running && m.review?.status === 'draft' && m.review.at > pressed), 'the new review');
+    await second.evaluate(() => { delete globalThis.__kurultayHold; globalThis.__freeLooks(); });
+    await card('second 12').waitFor({ timeout: 30_000 });
+    await until(async () => (await publish.count()) === 1 && !(await publish.isDisabled()), 'the new draft');
+    for (const f of open.slice(-3)) {
+      const c = draft.locator(`.rvf[data-finding="${f.id}"]`);
+      await c.getByRole('button', { name: 'Edit' }).click();
+      assert.match(await words(c).inputValue(), /^second \d+$/);
+      await c.getByRole('button', { name: 'Cancel' }).click();
+    }
+
+    // changed, or taken out, after it had got to the merge request: it is said on the page, with the person's words
+    let lost;
+    const before = posted(32).length;
+    serverHeld = (m, u) => (m === 'POST' && /\/32\/(discussions|notes)$/.test(u) && posted(32).length >= before + 1 ? new Promise((r) => (lost = r)) : undefined);
+    await publish.click();
+    await until(() => !!lost, 'the second comment');
+    await run.getByRole('button', { name: 'Stop' }).click();
+    await draft.locator('.rverr', { hasText: 'one may have got there' }).waitFor({ timeout: 15_000 });
+    lost();
+    await until(() => posted(32).length === before + 2, 'the second comment');
+    serverHeld = undefined;
+    await card('second 2').first().getByRole('button', { name: 'Edit' }).click();
+    const changing = draft.locator('.rvf', { has: w.getByLabel('Comment', { exact: true }) });
+    await words(changing).fill('said in my words');
+    await changing.getByRole('button', { name: 'Save' }).click();
+    await card('said in my words').waitFor({ timeout: 10_000 });
+    await draft.getByRole('button', { name: `Publish ${N - 1} comments` }).click();
+    const mine = w.locator('[data-by-hand]');
+    await mine.getByText('It had got there before you changed it. Your words:').waitFor({ timeout: 20_000 });
+    assert.match(await mine.locator('pre').textContent(), /said in my words/);
+    await snap('stop-15-by-hand');
+    assert.equal(posted(32).filter((p) => /second 2(?!\d)/.test(JSON.stringify(p))).length, 1);
+    await mine.getByRole('button', { name: 'Done' }).click();
+    await mine.waitFor({ state: 'detached', timeout: 10_000 });
+
+    // the Queue: its list is made anew at every step of a work – a press on Stop is heard all the same
+    round = 'queued';
+    slowly();
+    await go('#/queue');
+    await core('reviews.queue', { id: '7!33', label: 'team/app!33', title: 'Many 33' });
+    await until(() => posted(33).length > 1, 'its comments');
+    await press(w.locator('.qrow.live').getByRole('button', { name: 'Stop' }), (n) => until(() => n.evaluate((b) => !b.isConnected), 'the list drawn anew'));
+    await until(async () => (await core('jira.queue')).paused, 'the queue waits');
+    await until(async () => !(await core('reviews.get', { id: '7!33' })).publishing, 'the end');
+    assert.ok(posted(33).length < N, `${posted(33).length} sent`);
+    serverHeld = undefined;
+
+    // a message that came back into the box after Stop, and the agent asks something: the box is for the answer, and the
+    // message is in it again after that – kept until it is sent
+    const { id: sid } = await core('sessions.start', { project: root, text: 'hear nothing' });
+    await go(`#/s/${sid}`);
+    const main = w.locator('main');
+    await until(async () => (await core('sessions.get', { id: sid })).turns[0].log.stages.some((x) => x.id === 'agent' && x.lines.length > 1), 'the agent');
+    await core('sessions.send', { id: sid, text: 'long and dear' });
+    await w.getByRole('status', { name: 'What the agent does now' }).getByRole('button', { name: 'Stop' }).click();
+    const box = main.locator('.composer textarea');
+    await until(async () => (await box.inputValue()) === 'long and dear', 'the message comes back');
+    // (the work goes on without it, as with Run of an issue)
+    await core('sessions.send', { id: sid, text: 'ask me' });
+    const asks = main.locator('.qmsg');
+    await asks.getByText('May I?').waitFor({ timeout: 30_000 });
+    await until(async () => (await box.getAttribute('aria-label')) === 'Your answer', 'the box for the answer');
+    await until(async () => (await core('sessions.takeUnsent', { id: sid, all: true })).text === 'long and dear', 'the message is kept');
+    await until(async () => (await box.inputValue()) === '', 'the box is empty');
+    assert.match(await box.getAttribute('placeholder'), /^Write your answer … Your message is in the box again after this\.$/);
+    await snap('stop-16-answering');
+    // (an option is chosen: that is the answer, and what was typed is not)
+    await box.pressSequentially('and more');
+    await asks.getByRole('button', { name: 'Allow', exact: true }).click();
+    await asks.getByText('Which colour?').waitFor({ timeout: 10_000 });
+    await until(async () => (await box.getAttribute('aria-label')) === 'Your answer' && (await box.inputValue()) === '', 'the box for the next answer');
+    // (also in a screen that is opened anew)
+    await go('#/queue');
+    await box.waitFor({ state: 'detached' });
+    await go(`#/s/${sid}`);
+    await asks.getByText('Which colour?').waitFor({ timeout: 10_000 });
+    await w.waitForTimeout(600);
+    assert.deepEqual([await box.getAttribute('aria-label'), await box.inputValue()], ['Your answer', '']);
+    await box.pressSequentially('blue, please');
+    await w.waitForTimeout(600);
+    assert.equal((await core('sessions.takeUnsent', { id: sid, all: true })).text, 'long and dear\n\nand more');
+    await box.press('Enter');
+    await main.getByText('Done: **Colour**: blue, please').or(main.getByText(/Done:.*blue, please/)).first().waitFor({ timeout: 10_000 });
+    await until(async () => (await box.inputValue()) === 'long and dear\n\nand more' && (await box.getAttribute('aria-label')) === 'Message', 'the message is back');
+    await w.waitForTimeout(600);
+    assert.equal((await core('sessions.takeUnsent', { id: sid, all: true })).text, 'long and dear\n\nand more');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await main.locator('.turn', { hasText: 'long and dear' }).waitFor({ timeout: 10_000 });
+    await until(async () => (await core('sessions.takeUnsent', { id: sid, all: true })).text === '', 'sent');
+    assert.deepEqual(wrong, []);
+  } finally {
+    serverHeld = undefined;
+    await second.close().catch(() => undefined);
+    await server.close();
+    for (const n of [32, 33]) delete MRS[n];
+  }
+});
+
 test('Stop while something does not come back: a Jira that is silent when the app opens, the comments of a review on their way to the server, a git server that is silent, a stopped turn whose folder is still compared (nothing to discard until it is)', async () => {
   const posix = process.platform !== 'win32';
   const slow = posix ? (await import(pathToFileURL(join(repo, 'dist', 'test', 'slow-git.js')).href)).slowGit() : undefined;
