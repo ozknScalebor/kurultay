@@ -325,7 +325,8 @@ export const WINDOWS_UPDATE_SCRIPT = [
   '$src = $env:KURULTAY_UPD_SRC',
   '$dst = $env:KURULTAY_UPD_DST',
   '$log = "$dst.update.log"',
-  "function Say([string]$m) { try { Add-Content -LiteralPath $log -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 } catch {} }",
+  // (tried again for a second: while something reads the log – a virus scanner, the app – it cannot be written, and the line was lost)
+  "function Say([string]$m) { for ($i = 0; $i -lt 20; $i++) { try { Add-Content -LiteralPath $log -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8; return } catch { Start-Sleep -Milliseconds 50 } } }",
   "Say 'waiting for the exe to be free'",
   '$until = (Get-Date).AddMinutes(15)',
   '$n = 0',

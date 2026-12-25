@@ -4,6 +4,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { orKnown } from '../../src/util/async.js';
+import { pastLocks } from '../../src/util/git-lock.js';
 import { clones, gitProcess, gitStillIn, lasting } from '../../src/util/git-process.js';
 import { endTree } from '../../src/util/process-tree.js';
 import { tmpProject } from '../helpers.js';
@@ -76,6 +77,16 @@ describe('one run of git, stopped', () => {
     const t0 = Date.now();
     await gitProcess(['status'], { ...git('sleep 60'), signal: AbortSignal.abort() });
     assert.ok(Date.now() - t0 < 3000);
+  });
+
+  it('one that was ended is not asked again, whatever it had said: not for a lock, not for the config', { skip: !posix, timeout: 30_000 }, async () => {
+    const g = git(`echo x >> asked; echo "warning: unable to access '$PWD/config': Permission denied" >&2; echo "fatal: Unable to create '$PWD/index.lock': File exists." >&2; : > index.lock; sleep 30`);
+    const r = await pastLocks(async () => {
+      const one = await gitProcess(['fetch'], { ...g, timeoutMs: 700 });
+      return { ...one, stderr: String(one.stderr) };
+    }, () => [g.cwd], { left: 0 });
+    assert.deepEqual([r.ended, g.file('asked')], [true, 'x']);
+    assert.match(r.stderr, /index\.lock/);
   });
 
   it('a command that is never broken off: who waited goes on after a stop, and what comes next in the folder waits for its end', async () => {

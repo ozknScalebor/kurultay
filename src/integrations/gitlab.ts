@@ -1,9 +1,10 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../analyze/submodules.js';
 import { kurultayHome, type GitLabConfig } from '../config.js';
 import { abortable, abortLater } from '../util/async.js';
 import { gitContents } from '../util/git-contents.js';
+import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
@@ -97,6 +98,25 @@ export function schannelRetry(args: string[], stderr: string, platform: NodeJS.P
 
 const gitConfigCode = async (args: string[]): Promise<number> => (await gitProcess(args, { timeoutMs: 10_000 })).code;
 
+/**
+ * The git folders that are Kurultay's own, of the repository or work tree in `dir`: those of its clones, and what git
+ * keeps for a work tree Kurultay made – also for one of a folder of the person's, whose own git folder is not among them.
+ */
+export function ownGitDirs(dir: string): string[] {
+  const at = join(dir, '.git');
+  const own = statSync(at).isDirectory() ? at : resolve(dir, /^gitdir: (.+)$/m.exec(readFileSync(at, 'utf8'))?.[1]?.trim() ?? '');
+  // (the branches and the settings of a work tree are in the repository it is of)
+  const common = join(own, 'commondir');
+  const shared = existsSync(common) ? resolve(own, readFileSync(common, 'utf8').trim()) : own;
+  const atHome = (d: string) => real(d).startsWith(real(kurultayHome()) + sep);
+  // outside its home – in the Clone folder of the settings, where the person may keep projects of theirs – by the names
+  // Kurultay gives (see issueWorkPaths and localWorkTree)
+  const url = /^\s*url = (.+)$/m.exec(readFileSync(join(shared, 'config'), 'utf8'))?.[1];
+  const clone = atHome(shared) || (!!url && basename(dirname(shared)) === repoSlug(url));
+  const tree = clone || atHome(dir) || (own !== shared && /[\\/]local[\\/][^\\/]+-[0-9a-f]{8}[\\/][^\\/]+$/.test(resolve(dir)));
+  return [...new Set([...(tree ? [own] : []), ...(clone ? [shared] : [])])];
+}
+
 export class GitRepo {
   constructor(
     readonly dir: string,
@@ -132,7 +152,8 @@ export class GitRepo {
     this.signal?.throwIfAborted();
     // a command of a work that was stopped still goes on in this folder
     await abortable(gitStillIn(resolve(cwd)) ?? Promise.resolve(), this.signal);
-    const once = async (all: string[], runEnv: NodeJS.ProcessEnv): Promise<GitResult> => {
+    const once = (asked: string[], runEnv: NodeJS.ProcessEnv): Promise<GitResult> => pastLocks(async (again) => {
+      const all = again ? anew(asked) : asked;
       const at = Date.now();
       const writes = WRITES.has(verbOf(args) ?? '');
       const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000 };
@@ -141,7 +162,7 @@ export class GitRepo {
       if (r.ended) await this.unlock(cwd, at, !clones(args));
       if (this.signal?.aborted) throw this.signal.reason ?? r.err;
       return { code: r.code, stdout: String(r.stdout), stderr: redact(String(r.stderr), runEnv), ...(r.ended ? { ended: true } : {}) };
-    };
+    }, () => [...ownGitDirs(cwd), ...this.gitDirs(cwd)], { signal: this.signal });
     const run = async (more: string[] = [], runEnv = env) => {
       const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...NO_SUBMODULES, ...pre, ...more, ...args];
       const r = await once(all, runEnv);
@@ -161,14 +182,19 @@ export class GitRepo {
    */
   private async unlock(cwd: string, since: number, inner = true): Promise<void> {
     try {
-      const own = this.ours(cwd) ? gitDirOf(cwd) : undefined;
-      if (!own) return;
-      // (a work tree's branches and packed refs are in the repository it is of: that may be the person's)
-      const shared = existsSync(join(own, 'commondir')) ? resolve(own, readFileSync(join(own, 'commondir'), 'utf8').trim()) : own;
-      await dropLocks([own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])], since, inner);
+      await dropLocks(this.gitDirs(cwd), since, inner);
     } catch {
       /* git says so when it needs one */
     }
+  }
+
+  /** the git folders of a repository, a work tree or a submodule in it, as far as they are Kurultay's */
+  private gitDirs(cwd: string): string[] {
+    const own = this.ours(cwd) ? gitDirOf(cwd) : undefined;
+    if (!own) return [];
+    // (a work tree's branches and packed refs are in the repository it is of: that may be the person's)
+    const shared = existsSync(join(own, 'commondir')) ? resolve(own, readFileSync(join(own, 'commondir'), 'utf8').trim()) : own;
+    return [own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])];
   }
 
   private mainRemote?: Promise<string>;

@@ -1,6 +1,7 @@
 import { NO_INDEX_WRITES } from '../util/git-env.js';
+import { anew, pastLocks } from '../util/git-lock.js';
 import { gitProcess, rewrites } from '../util/git-process.js';
-import { longPaths, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { longPaths, ownGitDirs, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
 import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
 
 export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
@@ -26,14 +27,15 @@ export interface Upstream {
 
 export type FetchResult = { ok: true } | { ok: false; error: string; auth?: 'https' | 'ssh'; hostKey?: boolean };
 
-type Run = { code: number; stdout: string; stderr: string };
+type Run = { code: number; stdout: string; stderr: string; /** by its time limit, not by itself */ ended?: boolean };
 
 export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = process.env, timeoutMs = 20_000, signal?: AbortSignal): Promise<Run> {
   if (rewrites(args)) timeoutMs = Math.max(timeoutMs, REWRITE_MS);
-  const r = await gitOnce(root, args, env, timeoutMs, signal);
+  const ask = (a: string[]) => pastLocks((again) => gitOnce(root, again ? anew(a) : a, env, timeoutMs, signal), () => ownGitDirs(root), { signal });
+  const r = await ask(args);
   // the server's certificate refused by git's own list: once more with the Windows store (see schannelRetry)
   const again = r.code ? schannelRetry(args, r.stderr) : undefined;
-  return again ? gitOnce(root, again, env, timeoutMs, signal) : r;
+  return again ? ask(again) : r;
 }
 
 async function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal): Promise<Run> {
@@ -41,7 +43,7 @@ async function gitOnce(root: string, args: string[], env: NodeJS.ProcessEnv, tim
   // a fast-forward checks files out: long paths on Windows as in the Jira work
   const r = await gitProcess([...longPaths(), ...PLAIN_NAMES, ...args], { cwd: root, env: { ...env, ...NO_INDEX_WRITES }, timeoutMs, maxBuffer: 16 * 1024 * 1024, signal });
   signal?.throwIfAborted();
-  return { code: r.code, stdout: String(r.stdout), stderr: String(r.stderr) + (r.timedOut ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : '') };
+  return { code: r.code, stdout: String(r.stdout), stderr: String(r.stderr) + (r.timedOut ? `\ngit took more than ${Math.round(timeoutMs / 1000)} s` : ''), ...(r.ended ? { ended: true } : {}) };
 }
 
 /** the least time a command has that changes the files of the person's folder: ended in the middle, it left those of two branches */

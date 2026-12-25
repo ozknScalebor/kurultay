@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { findSubmodules, prepareSubmodules } from '../../src/analyze/submodules.js';
-import { GitRepo } from '../../src/integrations/gitlab.js';
+import { GitRepo, repoSlug } from '../../src/integrations/gitlab.js';
 import { lasting } from '../../src/util/git-process.js';
 import { tmpProject } from '../helpers.js';
 
@@ -167,6 +167,29 @@ describe('a stop while submodules are checked out', () => {
   /** `git` in a folder, what it reads given */
   const fed = (cwd: string, input: Buffer | string, ...args: string[]) => execFileSync('git', args, { cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
   const old = (path: string) => utimesSync(path, new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+
+  it('in a clone in the Clone folder of the settings: locks a crash left in the libraries do not hold them at their old commits', { timeout: 60_000 }, async () => {
+    const { inner, lib, app } = program();
+    const work = tmpProject({}, { prefix: 'k-sub-work-' });
+    const url = pathToFileURL(app).href;
+    const dir = join(work, repoSlug(url));
+    const repo = new GitRepo(dir, { workDir: work });
+    await repo.prepare(url, 'one');
+    whole(dir);
+    commit(inner, { 'z.c': 'int newer;\n' }, 'newer');
+    for (const [d, of] of [[lib, 'deps/inner'], [app, 'ext/lib']] as const) {
+      git(join(d, of), 'pull', '-q', 'origin', 'main');
+      git(d, 'commit', '-qam', 'newer');
+    }
+    const locks = ['', '/modules/deps/inner'].map((m) => join(dir, '.git/modules/ext/lib' + m, 'index.lock'));
+    for (const lock of locks) {
+      writeFileSync(lock, '');
+      utimesSync(lock, new Date(Date.now() - 300_000), new Date(Date.now() - 300_000));
+    }
+    await repo.prepare(url, 'two');
+    assert.deepEqual([locks.map((l) => existsSync(l)), readFileSync(join(dir, 'ext/lib/deps/inner/z.c'), 'utf8').trim()], [[false, false], 'int newer;']);
+    whole(dir);
+  });
 
   it('a library the person cloned by hand keeps what they changed in it, and nothing of a time limit or a crash stays in the way', { timeout: 100_000 }, async () => {
     const { lib, app } = program();
