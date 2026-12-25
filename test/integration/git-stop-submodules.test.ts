@@ -296,7 +296,7 @@ describe('a stop while submodules are checked out', () => {
         git(mine, 'clone', '-q', app, '.');
         const [dir, store] = [join(mine, 'ext/lib'), join(mine, '.git/modules/ext/lib')];
         const theirs = own();
-        const put = (from: string, by = renameSync as (a: string, b: string) => void) => { rmSync(dir, { recursive: true, force: true }); by(from, dir); };
+        const put = (from: string) => { rmSync(dir, { recursive: true, force: true }); renameSync(from, dir); };
         // (there before: their repository, and no file of it checked out yet)
         if (what === 'begun') {
           git(theirs, 'stash', '-q');
@@ -324,8 +324,8 @@ describe('a stop while submodules are checked out', () => {
         if (what === 'moved') put(theirs);
         // (git at work there by hand: its lock)
         if (what === 'cloned') { put(theirs); writeFileSync(join(dir, '.git/index.lock'), ''); }
-        // (as it is in the other copy: its .git names the store git is just making here)
-        if (what === 'copied' || what === 'emptied') put(join(other, 'ext/lib'), (a, b) => cpSync(a, b, { recursive: true, preserveTimestamps: true }));
+        // (as it is in the other copy: its .git names the store git is just making here. Into the folder as it is: git works in it, and Windows does not let go of it)
+        if (what === 'copied' || what === 'emptied') cpSync(join(other, 'ext/lib'), dir, { recursive: true, preserveTimestamps: true });
         if (how === 'Stop') ctl.abort(new Error('stopped by you'));
         await run;
         calls.forEach((c) => c.destroy());
@@ -484,7 +484,7 @@ describe('a stop while submodules are checked out', () => {
     assert.deepEqual([names(join(dir, 'ext/lib')), git(join(dir, 'ext/lib'), 'status', '--porcelain')], [LIB, '']);
     renameSync(away, lib);
     assert.deepEqual(await repo.submodules(), { paths: ['ext/lib'] });
-    assert.deepEqual([git(join(dir, 'ext/lib'), 'rev-parse', 'HEAD'), readFileSync(join(dir, 'ext/lib/new.c'), 'utf8'), git(dir, 'status', '--porcelain')], [want, 'int n;\n', '']);
+    assert.deepEqual([git(join(dir, 'ext/lib'), 'rev-parse', 'HEAD'), readFileSync(join(dir, 'ext/lib/new.c'), 'utf8').trim(), git(dir, 'status', '--porcelain')], [want, 'int n;', '']);
 
     // a second library, left out by `submodule.active`; the first has a .gitmodules that names a folder of its own files
     const [big, main] = ['big', 'main'].map((n) => { const d = tmpProject({}, { prefix: `k-sub-${n}-` }); git(d, 'init', '-q', '-b', 'main'); return d; }) as [string, string];

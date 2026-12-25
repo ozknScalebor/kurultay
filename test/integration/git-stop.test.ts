@@ -104,7 +104,7 @@ describe('git, stopped or cut off', () => {
     unlinkSync(hook);
     assert.equal(await repo.hasTree(dir), false);
     await repo.addTree(dir, ['-B', 'work', dir, 'origin/main']);
-    assert.deepEqual([await repo.hasTree(dir), readFileSync(join(dir, 'a.txt'), 'utf8')], [true, 'a\n']);
+    assert.deepEqual([await repo.hasTree(dir), readFileSync(join(dir, 'a.txt'), 'utf8').trim()], [true, 'a']);
   });
 
   it('a work tree that was cut off in its making – git keeps it locked – is made anew; one that is whole stays, locked or not', async () => {
