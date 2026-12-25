@@ -155,6 +155,8 @@ export interface LocalReviewsDeps {
   fixedSince(session: string, at: string): boolean;
   /** how long a look of git at a project may take (default LOOK_MS) */
   lookMs?: number;
+  /** … and its count of what changed there (default COUNT_MS) */
+  countMs?: number;
   /**
    * the conversation the findings go to: the last one of the folder whose agent changed one of these files after the
    * commit the change is measured from did – made by hand: that of the review before (`had`), when it goes on; its id
@@ -351,7 +353,7 @@ export class LocalReviews {
 
   /** `tell`: nobody waits for it – what it finds is told when it is news */
   private look(key: string, running: boolean, tell = false): Look {
-    const [limit, countMs] = [this.deps.lookMs ?? LOOK_MS, this.deps.lookMs ?? COUNT_MS];
+    const [limit, countMs] = [this.deps.lookMs ?? LOOK_MS, this.deps.countMs ?? COUNT_MS];
     const late = (ms: number) => ({ error: `git did not answer in ${Math.round(ms / 1000)} s` });
     const at = Date.now();
     // (what can go wrong is only the time)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { after, before, describe, it } from 'node:test';
+import { after, afterEach, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { findSubmodules, prepareSubmodules } from '../../src/analyze/submodules.js';
 import { GitRepo } from '../../src/integrations/gitlab.js';
@@ -28,11 +28,11 @@ const names = (dir: string) => (existsSync(dir) ? readdirSync(dir).filter((n) =>
 describe('a stop while submodules are checked out', () => {
   let hold: string;
   const env: Record<string, string | undefined> = {};
-  /** files with this in their name are written slowly: git waits in the middle of its checkout as long as `hold` is there */
+  /** files with this in their name are written slowly: git waits in the middle of its checkout as long as `hold` is there (with a word in it: of the files that have it) */
   before(() => {
     const dir = tmpProject({}, { prefix: 'k-sub-hold-' }).replace(/\\/g, '/');
     hold = `${dir}/hold`;
-    writeFileSync(`${dir}/slow.sh`, `cat\nif [ -f '${hold}' ]; then : > '${hold}.waits'; while [ -f '${hold}' ]; do sleep 0.05; done; fi\n`);
+    writeFileSync(`${dir}/slow.sh`, `t=$(cat)\nprintf '%s\\n' "$t"\nif [ -f '${hold}' ]; then\nw=$(cat '${hold}')\ncase "$t" in *"$w"*) : > '${hold}.waits'; while [ -f '${hold}' ]; do sleep 0.05; done;; esac\nfi\n`);
     const set = { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always', GIT_CONFIG_KEY_1: 'filter.slow.smudge', GIT_CONFIG_VALUE_1: `sh '${dir}/slow.sh'`, KURULTAY_HOME: tmpProject({}, { prefix: 'k-sub-home-' }) };
     for (const [k, v] of Object.entries(set)) { env[k] = process.env[k]; process.env[k] = v; }
   });
@@ -40,13 +40,14 @@ describe('a stop while submodules are checked out', () => {
     rmSync(hold, { force: true });
     for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   });
-  const slowly = () => { rmSync(`${hold}.waits`, { force: true }); writeFileSync(hold, ''); };
+  afterEach(() => rmSync(hold, { force: true }));
+  const slowly = (word = '') => { rmSync(`${hold}.waits`, { force: true }); writeFileSync(hold, word); };
   const waits = () => until(() => existsSync(`${hold}.waits`), 'the checkout');
 
   /** a program with the library `lib`, which has the library `inner` */
   const program = () => {
     const [inner, lib, app] = ['inner', 'lib', 'app'].map((n) => { const d = tmpProject({}, { prefix: `k-sub-${n}-` }); git(d, 'init', '-q', '-b', 'main'); return d; }) as [string, string, string];
-    commit(inner, { 'a.c': 'int a;\n', 'm.slow': 'm\n', 'z.c': 'int z;\n', '.gitattributes': '*.slow filter=slow\n' }, 'inner');
+    commit(inner, { 'a.c': 'int a;\n', 'm.slow': 'inner\n', 'z.c': 'int z;\n', '.gitattributes': '*.slow filter=slow\n' }, 'inner');
     commit(lib, { 'a.c': 'int a;\n', 'm.slow': 'm\n', 'z.c': 'int z;\n', '.gitattributes': '*.slow filter=slow\n' }, 'lib');
     git(lib, 'submodule', '--quiet', 'add', pathToFileURL(inner).href, 'deps/inner');
     git(lib, 'commit', '-qm', 'inner');
@@ -80,27 +81,13 @@ describe('a stop while submodules are checked out', () => {
     assert.equal(existsSync(join(mine, '.git/modules/ext/lib')), false, 'nor what git keeps of it');
     assert.equal(names(mine).includes('.kurultay-trash'), false);
     // the library is written, the one in it is broken off
-    slowly();
-    const ctl = new AbortController();
-    const run = prepareSubmodules(mine, state, { fetch: true, signal: ctl.signal }).catch((e: Error) => e);
-    await waits();
-    rmSync(`${hold}.waits`);
-    rmSync(hold);
-    await until(() => existsSync(join(mine, 'ext/lib/deps/inner/a.c')) || !!slowlyAgain(mine), 'the inner one');
-    await waits();
-    ctl.abort(new Error('stopped by you'));
-    await run;
-    rmSync(hold, { force: true });
+    slowly('inner');
+    await stopped();
     assert.deepEqual([names(join(mine, 'ext/lib')), names(join(mine, 'ext/lib/deps/inner')), git(join(mine, 'ext/lib'), 'status', '--porcelain')], [LIB, [], '']);
     const s = await prepareSubmodules(mine, state, { fetch: true });
     assert.deepEqual([s?.missing, s?.error], [[], undefined]);
     whole(mine);
   });
-  /** (held again as soon as the first file of the library's checkout is through: the next one held is the inner library's) */
-  const slowlyAgain = (mine: string) => {
-    if (existsSync(join(mine, 'ext/lib/z.c')) && !existsSync(hold)) writeFileSync(hold, '');
-    return false;
-  };
 
   it('one the computer\'s end broke off counts as missing and is made whole; what the person has in one is not touched', { timeout: 60_000 }, async () => {
     const { app } = program();
@@ -184,6 +171,13 @@ describe('a stop while submodules are checked out', () => {
     assert.match(git(mine, 'submodule', 'status'), /^-/);
     assert.deepEqual(await new GitRepo(mine).submodules(), { paths: ['ext/lib'] });
     assert.equal(readFileSync(join(dir, 'a.c'), 'utf8'), 'int mine;\n');
+    // (one they just began there has no index yet, either: not one that was broken off)
+    rmSync(dir, { recursive: true });
+    mkdirSync(dir);
+    git(dir, 'init', '-q');
+    writeFileSync(join(dir, 'a.c'), 'int begun;\n');
+    assert.deepEqual((await fetch())?.missing ?? [], []);
+    assert.equal(readFileSync(join(dir, 'a.c'), 'utf8'), 'int begun;\n');
     rmSync(dir, { recursive: true });
     mkdirSync(dir);
 
@@ -234,6 +228,31 @@ describe('a stop while submodules are checked out', () => {
     whole(mine);
   });
 
+  it('stopped while one that is there in part is made whole: the person\'s files in it stay, and their work in the library inside it', { timeout: 100_000 }, async () => {
+    const { app } = program();
+    const mine = tmpProject({}, { prefix: 'k-sub-mine-' });
+    const state = tmpProject({}, { prefix: 'k-sub-state-' });
+    git(mine, 'clone', '-q', '--recurse-submodules', app, '.');
+    const [dir, inside] = [join(mine, 'ext/lib'), join(mine, 'ext/lib/deps/inner')];
+    commit(inside, { 'm.slow': 'mine\n' }, 'mine');
+    const theirs = [join(dir, 'notes.txt'), join(inside, 'notes.txt')];
+    theirs.forEach((f) => writeFileSync(f, 'mine\n'));
+    old(join(mine, '.git/modules/ext/lib/modules/deps/inner/index'));
+    rmSync(join(mine, '.git/modules/ext/lib/index'));
+    rmSync(join(dir, 'z.c'));
+    // in the library itself, then in the one inside it
+    for (const inner of [false, true]) {
+      slowly(inner ? 'inner' : '');
+      const ctl = new AbortController();
+      const run = prepareSubmodules(mine, state, { fetch: true, signal: ctl.signal }).catch((e: Error) => e);
+      await waits();
+      ctl.abort(new Error('stopped by you'));
+      await run;
+      rmSync(hold, { force: true });
+      assert.deepEqual([theirs.map((f) => existsSync(f) && readFileSync(f, 'utf8')), git(inside, 'log', '-1', '--format=%s'), findSubmodules(mine).missing.map((m) => m.path)], [['mine\n', 'mine\n'], 'mine', inner ? [] : ['ext/lib']]);
+    }
+  });
+
   it('what was fetched in part is fetched again; what a clone leaves out stays out; a folder that is a library no more keeps its files', { timeout: 100_000 }, async () => {
     const { lib, app } = program();
     const dir = join(process.env.KURULTAY_HOME!, 'repos', 'parts');
@@ -260,7 +279,7 @@ describe('a stop while submodules are checked out', () => {
 
     // a second library, left out by `submodule.active`; the first has a .gitmodules that names a folder of its own files
     const [big, main] = ['big', 'main'].map((n) => { const d = tmpProject({}, { prefix: `k-sub-${n}-` }); git(d, 'init', '-q', '-b', 'main'); return d; }) as [string, string];
-    commit(big, { 'm.slow': 'm\n', 'b.c': 'int b;\n', '.gitattributes': '*.slow filter=slow\n' }, 'big');
+    commit(big, { 'm.slow': 'big\n', 'b.c': 'int b;\n', '.gitattributes': '*.slow filter=slow\n' }, 'big');
     commit(lib, { 'vendor/x/x.c': 'int x;\n', '.gitmodules': `${readFileSync(join(lib, '.gitmodules'), 'utf8')}[submodule "vendor/x"]\n\tpath = vendor/x\n\turl = ${pathToFileURL(big).href}\n[submodule "gone"]\n\tpath = gone\n\turl = ${pathToFileURL(big).href}\n` }, 'vendor');
     for (const [from, at] of [[lib, 'a'], [big, 'b']] as const) git(main, 'submodule', '--quiet', 'add', pathToFileURL(from).href, at);
     git(main, 'commit', '-qm', 'main');
@@ -278,11 +297,8 @@ describe('a stop while submodules are checked out', () => {
     rmSync(join(mine, '.git/modules'), { recursive: true });
     mkdirSync(join(mine, 'a'));
     const ctl = new AbortController();
+    slowly('big');
     const run = prepareSubmodules(mine, tmpProject({}, { prefix: 'k-sub-state-' }), { fetch: true, signal: ctl.signal }).catch((e: Error) => e);
-    await until(() => {
-      if (!existsSync(hold) && existsSync(join(mine, 'a/deps/inner/z.c'))) slowly();
-      return existsSync(hold);
-    }, 'the first library');
     await waits();
     ctl.abort(new Error('stopped by you'));
     await run;

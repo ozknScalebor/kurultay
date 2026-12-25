@@ -437,6 +437,8 @@ export interface DesktopOptions {
   /** tests: how long a git server may still write a comment after a stop, and how long a look of git at a project's local changes may take */
   reviewLateMs?: number;
   localLookMs?: number;
+  /** … and its count of what changed there, which reads the whole folder */
+  localCountMs?: number;
   /**
    * the app: the git server is read in the background (soon after the start, then this often) so
    * the mark at the foot says whether it answers without the Review screen open; off by default
@@ -808,6 +810,7 @@ export class DesktopService extends EventEmitter {
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       busy: (root) => this.worksIn(root) || this.folderBusy.has(resolve(root)),
       lookMs: opts.localLookMs,
+      countMs: opts.localCountMs,
       toAgent: (root, text, session) => ({ id: this.weigh(this.sessionIn(root, session) ?? this.newSession(root, text.split('\n').find((l) => l.includes(' – ')) ?? text), text) }),
       tell: (root, o, session) => ({ id: this.told(this.sessionIn(root, session) ?? this.newSession(root, o.title), o) }),
       fixedSince: (id, at) => !!this.sessions.get(id)?.turns.some((t) => !t.weigh && t.at >= at && t.result?.applied && t.result.files.length > 0 && !t.result.discarded),

@@ -45,7 +45,7 @@ describe('What became of a comment that got no answer, and answers that come lat
   const lines = (n: number) => host.posts().filter((p) => p.iid === n && p.kind === 'line').map((p) => [p.line, /\*\* (.*)/.exec(p.body)![1]]);
   const notes = (n: number) => host.posts().filter((p) => p.iid === n && p.kind === 'note').length;
   const states = (st: ReviewState) => [st.status, st.findings.map((f) => f.state)];
-  const service = (localLookMs = 3000) => kit.service({ reviewListTtlMs: 0, reviewLateMs: LATE, localLookMs, fetch: net.fetch });
+  const service = (localCountMs = 3000) => kit.service({ reviewListTtlMs: 0, reviewLateMs: LATE, localLookMs: 3000, localCountMs, fetch: net.fetch });
 
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-publish-2');
