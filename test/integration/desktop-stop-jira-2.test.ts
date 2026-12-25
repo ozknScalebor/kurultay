@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import type { MockReply } from '../../src/mock/server.js';
-import { bare, ctl, fake, git, idle, issue, lines, list, localProject, repoUrl, restartApp, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, idle, issue, lines, list, localProject, prompts, repoUrl, restartApp, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { slowGit } from '../slow-git.js';
 
 /**
@@ -96,6 +96,60 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     s = await until(async () => { const x = await session(sid); return x.turns.length === 3 && !x.running ? x : undefined; }, 30_000, 'the next turn');
     assert.equal(s.turns[2]!.answer, 'heard: make it red');
     assert.equal(git(local, 'symbolic-ref', '--short', 'HEAD'), 'kurultay/ABC-3');
+  });
+
+  it('In project, a turn of another session waits for the folder while git switches the branch, and the turn is stopped: the other one starts when git is through', { skip: !posix, timeout: 90_000 }, async () => {
+    await add('ABC-10', 'Add a meter');
+    const local = localProject(bare);
+    ctl.script = (user, step) => (/ABC-10: /.test(user) && step === 0 ? file('src/meter.js') : /other work/.test(user) && step === 0 ? file('note.txt') : { content: 'heard' });
+    await svc.call('jira.run', { key: 'ABC-10', source: { kind: 'local', dir: local, inPlace: true }, mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-10')).session, 30_000, 'its conversation');
+    await until(async () => { const x = await session(sid); return x.turns.length === 1 && !x.running; }, 30_000, 'its first turn');
+    await svc.call('git.branch', { project: local, name: 'kurultay/ABC-10', session: sid });
+    git(local, 'add', 'src/meter.js');
+    git(local, '-c', 'user.name=t', '-c', 'user.email=t@localhost', 'commit', '-qm', 'feat: meter');
+    git(local, 'checkout', '-q', 'dev');
+    slow!.hold('switch');
+    await svc.call('sessions.send', { id: sid, text: 'make it blue' });
+    await until(() => slow!.waits(), 20_000, 'git');
+    const { id: other } = (await svc.call('sessions.start', { project: local, text: 'other work' })) as { id: string };
+    const said = async () => lines((await session(other)).turns[0]!.log);
+    await until(async () => (await said()).some((l) => /another session works in this folder/.test(l)), 20_000, 'the other one waits');
+    await svc.call('sessions.stop', { id: sid });
+    await until(async () => !(await session(sid)).running, 10_000, 'the end of the turn');
+    await until(async () => (await said()).some((l) => /git still changes the branch in this folder – this turn starts when that is done/.test(l)), 10_000, 'it waits on');
+    await wait(1000);
+    assert.equal(existsSync(join(local, 'note.txt')), false);
+    slow!.free();
+    const s = await until(async () => { const x = await session(other); return x.running ? undefined : x; }, 30_000, 'the other turn');
+    assert.deepEqual((s.turns[0]!.result as unknown as { files: Array<{ path: string }> }).files.map((f) => f.path), ['note.txt']);
+    // (the change and the file of the person's are as they were)
+    assert.equal(git(local, 'status', '--porcelain'), ' M DEV.md\n?? mine.txt\n?? note.txt'.trim());
+  });
+
+  it('Manual, a long issue, stopped before the agent had it: Run again gives it all of the issue', { timeout: 60_000 }, async () => {
+    const all = Array.from({ length: 120 }, (_, i) => `Requirement ${i + 1}: the field F${i + 1} must be checked before it is written to the store.`);
+    fake.issues.push(issue('ABC-11', 'Check the fields', all.join('\n')));
+    await list(true);
+    ctl.script = () => ({ content: 'heard' });
+    const run = () => svc.call('jira.run', { key: 'ABC-11', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'manual' });
+    process.env.TEST_AGENT_DEAF = 'session/new';
+    try {
+      await run();
+      const sid = await until(async () => (await view('ABC-11')).session, 30_000, 'its conversation');
+      await until(async () => (await session(sid)).turns.some((t) => lines(t.log).some((l) => /^starting /.test(l))), 20_000, 'the start');
+      await wait(1500);
+      await svc.call('jira.stop', { key: 'ABC-11' });
+      await settled('ABC-11');
+      delete process.env.TEST_AGENT_DEAF;
+      const n = prompts.length;
+      await run();
+      await until(async () => { const x = await session(sid); return x.turns.length === 2 && !x.running; }, 30_000, 'the second turn');
+      const got = prompts.slice(n).join('\n');
+      assert.equal(all.filter((x) => got.includes(x)).length, 120);
+    } finally {
+      delete process.env.TEST_AGENT_DEAF;
+    }
   });
 
   it('Auto: Stop, Run, and Stop again while the first turn is still compared: both end, both say so, and Run does the issue', { skip: !posix, timeout: 90_000 }, async () => {

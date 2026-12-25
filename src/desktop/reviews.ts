@@ -11,7 +11,7 @@ import { anchor, changedRanges, excerpt, hunkExcerpt, parseDiff, type FileDiff, 
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { abortable, abortLater, connectionText, errorMessage, KeyedQueue, orKnown, SCREEN_MS } from '../util/async.js';
+import { abortable, abortLater, connectionText, errorMessage, KeyedQueue, orKnown, SCREEN_MS, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
@@ -30,10 +30,18 @@ import { replaceFile } from '../util/replace-file.js';
 
 export type Severity = ReviewComment['severity'];
 
-/** what was sent to the git server, word for word (`general`: on the merge request, not on a line) */
+/** what was sent to the git server, and is not known to be there */
 interface Sent {
+  /** word for word */
   body: string;
+  /** on the merge request, not on a line */
   general?: true;
+  /** what it was made of (it can be changed before it is known that it got there) */
+  was: Partial<Pick<Finding, 'severity' | 'body' | 'suggestion'>>;
+  /** the discussions with the same words that were there before (none: not known) */
+  had?: string[];
+  /** when, as long as the server may still be writing it: nobody waited for its answer */
+  at?: number;
 }
 
 export interface Finding {
@@ -121,17 +129,25 @@ export interface ReviewsDeps {
   notTesting(what: string): void;
   /** folders of the projects open in the app (an analysis of the same repository is used) */
   projects(): string[];
-  /** a review ended (the queue goes on). `stopped`: Stop was pressed while it ran, or while its comments were sent */
-  onEnd(id: string, state: ReviewState, stopped: boolean): void;
+  /** a review ended (the queue goes on) */
+  onEnd(id: string, state: ReviewState): void;
   doFetch?: typeof fetch;
   /** how long a list of merge requests is good for (default 60 s) */
   listTtlMs?: number;
+  /** how long a server may still write a comment after a stop (default LATE_MS) */
+  lateMs?: number;
   /** takes a work tree away (tests hold it to see that nothing waits for it) */
   removeTree?: (dir: string) => Promise<void>;
 }
 
 /** a comment that is being sent when Stop is pressed may still take this long to get there */
 const SENT_MS = 5000;
+/** a server whose answer nobody waited for may still write the comment for this long */
+const LATE_MS = 20_000;
+/** what the server said of one merge request is good for this long */
+const SIDE_MS = 30_000;
+/** why the work ends when the app does */
+const CLOSED = 'Kurultay was closed';
 
 /** the same in every language: established terms are not translated */
 const SEVERITY_WORDS: Record<Severity, string> = { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' };
@@ -166,6 +182,8 @@ const WORDS: Record<string, { title: string; none: string; comments: (n: number)
 /** the mark at the end of every comment Kurultay writes: how its comments are told from people's */
 export const REVIEW_MARK = '— Kurultay';
 
+/** is this what was sent? (a server may change the spaces and the line ends of a text) */
+const says = (d: MrDiscussion, body: string) => d.notes.some((n) => n.body.replace(/\s+/g, ' ').trim() === body.replace(/\s+/g, ' ').trim());
 const langKey = (language: string): string => (/^t(ü|u)rk/i.test(language.trim()) ? 'turkish' : 'english');
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
 
@@ -260,7 +278,7 @@ export class Reviews {
   private pruneNext?: { open: MergeRequestInfo[]; more: boolean };
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
   /** the comments as read last (`error`: the read after it failed) */
-  private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[]; error?: string }>();
+  private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[]; error?: string; /** by which read */ n: number }>();
   /** the change of a merge request at a commit, file by file (for the lines a comment stands on): the last few read */
   private readonly changes = new Map<string, Promise<MrFileDiff[]>>();
   private closing = false;
@@ -501,8 +519,8 @@ export class Reviews {
     return parseReviewId(id);
   }
 
-  /** what the server said of a merge request last (`n`: by which read): shown while it is asked again */
-  private readonly known = new Map<string, MrSide & { n: number }>();
+  /** what the server said of a merge request last (`n`: by which read, `mrAt`: when it gave the merge request itself): shown while it is asked again */
+  private readonly known = new Map<string, MrSide & { n: number; mrAt: number }>();
   /** the reads, counted: what an older one brings does not go over a newer one, or over what was done meanwhile */
   private readCount = 0;
   private readonly forgotten = new Map<string, number>();
@@ -515,10 +533,16 @@ export class Reviews {
     const { projectId, iid } = Reviews.parse(id);
     const c = this.client();
     let mr = this.mrOf(id);
+    let mrAt = mr ? this.cache!.at : 0;
+    // (read by itself after the list was: that is how it is now – a push, a merge since)
+    const had = this.known.get(id);
+    if (had && had.mrAt > mrAt && (mr || Date.now() - had.mrAt < SIDE_MS)) ({ mr, mrAt } = had);
     let error: string | undefined;
     if (!mr || refresh) {
       try {
+        const at = Date.now();
         mr = await c.detail(projectId, iid);
+        mrAt = at;
       } catch (e) {
         mr ??= this.known.get(id)?.mr;
         if (!mr) throw e;
@@ -527,15 +551,15 @@ export class Reviews {
     }
     const { sha, webUrl } = mr;
     let talk = this.talk.get(id);
-    if (!talk || refresh || talk.sha !== sha || Date.now() - talk.at > 30_000) {
+    if (!talk || refresh || talk.sha !== sha || Date.now() - talk.at > SIDE_MS) {
       try {
-        talk = { at: Date.now(), sha, items: await c.discussions(projectId, iid) };
+        talk = { at: Date.now(), sha, items: await c.discussions(projectId, iid), n };
       } catch (e) {
         error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
         // (what is known stays, with why it is not newer; the server is asked again after a while, not by every look)
-        talk = { at: Date.now(), sha, items: talk?.items ?? this.known.get(id)?.discussions ?? [], error };
+        talk = { at: Date.now(), sha, items: talk?.items ?? this.known.get(id)?.discussions ?? [], error, n };
       }
-      if ((this.forgotten.get(id) ?? 0) < n) this.talk.set(id, talk);
+      if (Math.max(this.forgotten.get(id) ?? 0, this.talk.get(id)?.n ?? 0) < n) this.talk.set(id, talk);
     } else error ??= talk.error;
     const discussions = await Promise.all(talk.items.map(async (d) => {
       const outdated = !!d.sha && !!sha && d.sha !== sha;
@@ -543,7 +567,7 @@ export class Reviews {
       return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(d.url ? { url: d.url } : webUrl && d.notes[0] ? { url: `${webUrl}#note_${d.notes[0].id}` } : {}) };
     }));
     const side = { mr, discussions, ...(error ? { error } : {}) };
-    if ((this.known.get(id)?.n ?? 0) < n) this.known.set(id, { ...side, n });
+    if ((this.known.get(id)?.n ?? 0) < n) this.known.set(id, { ...side, n, mrAt });
     return side;
   }
 
@@ -582,7 +606,7 @@ export class Reviews {
   private knownSide(id: string, works: boolean): MrSide | undefined {
     const had = this.known.get(id);
     if (had) {
-      const { n: _n, ...side } = had;
+      const { n: _n, mrAt: _at, ...side } = had;
       return side;
     }
     const mr = works ? this.mrOf(id) : undefined;
@@ -647,7 +671,7 @@ export class Reviews {
         this.running.delete(id);
         this.deps.endUsage(`review:${id}`);
         this.save(st);
-        this.deps.onEnd(id, st, ctl.signal.aborted);
+        this.deps.onEnd(id, st);
       });
     return st;
   }
@@ -730,9 +754,9 @@ export class Reviews {
     Object.assign(st, { project: mr.project, title: mr.title, webUrl: mr.webUrl, sha: mr.sha, refs: mr.diffRefs });
     if (!mr.sha) throw new Error('the merge request has no commit yet');
     const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => [] as MrDiscussion[]);
-    this.talk.set(st.id, { at: Date.now(), sha: mr.sha, items: discussions });
+    this.talk.set(st.id, { at: Date.now(), sha: mr.sha, items: discussions, n: ++this.readCount });
     // (its screen, opened now for the first time, does not wait for the server to say the same)
-    if (!this.known.has(st.id)) this.known.set(st.id, { mr, discussions: discussions.map((d) => ({ ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated: false })), n: 0 });
+    if (!this.known.has(st.id)) this.known.set(st.id, { mr, discussions: discussions.map((d) => ({ ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated: false })), n: 0, mrAt: Date.now() });
     const project = await c.project(st.projectId, signal);
 
     // the merge request's branch in a work tree of its own: the reviewer reads the project, not only the diff
@@ -999,14 +1023,15 @@ export class Reviews {
    * has answered: a stop, a time limit or the app's end can come when it has the comment and did not say so yet – the
    * next time what is there is looked at first, and nothing is written twice.
    */
-  private async ask(st: ReviewState, of: { sending?: Sent }, what: Sent, send: () => Promise<unknown>): Promise<void> {
-    of.sending = what;
+  private async ask(st: ReviewState, of: { sending?: Sent }, what: Sent, send: () => Promise<unknown>, stop: AbortSignal): Promise<void> {
+    of.sending = { ...what, at: Date.now() };
     this.save(st);
     try {
       await send();
     } catch (e) {
       // (it said no; a gateway that gave up on the server – 502, 504 – does not know what became of it)
       if (e instanceof GitLabError && !((e.status ?? 0) >= 500)) delete of.sending;
+      else if (!stop.aborted) delete of.sending.at;
       throw e;
     }
     delete of.sending;
@@ -1018,21 +1043,35 @@ export class Reviews {
     const language = this.language();
     // the commits the comments are placed between: as of now when the server still has the reviewed head
     let refs = st.refs;
-    const now = await c.detail(st.projectId, st.iid, stop).catch(() => undefined);
+    const isOpen = () => !!st.closing?.sending || st.findings.some((f) => f.sending);
+    const isSent = () => st.findings.filter((f) => f.state === 'published').length;
+    const before = isSent() + Number(!!st.summaryPublished);
+    const talk = this.talk.get(st.id);
+    const [now, read] = await Promise.all([
+      c.detail(st.projectId, st.iid, stop).catch(() => undefined),
+      isOpen() ? undefined : talk && !talk.error ? talk.items : c.discussions(st.projectId, st.iid, stop).catch(() => undefined),
+    ]);
     if (now?.diffRefs && now.diffRefs.head_sha === st.sha) refs = now.diffRefs;
     if (!refs) throw new Error('the review has no commits to place its comments on – run it again');
     const closing = (st.closing ??= {});
-    if (!stop.aborted && (closing.sending || st.findings.some((f) => f.sending))) {
-      await this.lookWhatArrived(st, c, stop).catch((e: unknown) => {
+    let there = read;
+    let earlier = '';
+    if (!stop.aborted && isOpen()) {
+      try {
+        ({ there, earlier } = await this.lookWhatArrived(st, c, stop));
+      } catch (e) {
         if (!stop.aborted) throw new Error(`it is not known whether the last comment got to the merge request – nothing is sent before that can be read (${errorMessage(e)})`);
-      });
+      }
     }
+    // (`path`: on a line of that file. What says the same there already is not taken for this one later)
+    const sent = (body: string, was: Sent['was'], path?: string): Sent => ({ body, was, ...(path ? {} : { general: true as const }), ...(there ? { had: there.filter((d) => d.path === path && says(d, body)).map((d) => d.id) } : {}) });
+    const made = (f: Finding): Sent['was'] => ({ severity: f.severity, body: f.body, suggestion: f.suggestion });
     for (const f of st.findings) {
       if (f.state === 'published') continue;
       if (stop.aborted) break;
       try {
         const body = commentBody(f, language, undefined, this.kind());
-        await this.ask(st, f, { body }, () => c.commentOnLine(st.projectId, st.iid, { body, refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine }, until));
+        await this.ask(st, f, sent(body, made(f), f.path), () => c.commentOnLine(st.projectId, st.iid, { body, refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine }, until), stop);
         f.state = 'published';
         delete f.error;
       } catch (e) {
@@ -1042,7 +1081,7 @@ export class Reviews {
         if (e instanceof GitLabError && (e.status === 400 || e.status === 422 || e.status === 404) && !stop.aborted) {
           const body = commentBody(f, language, `${f.path}:${f.line}`);
           try {
-            await this.ask(st, f, { body, general: true }, () => c.comment(st.projectId, st.iid, body, until));
+            await this.ask(st, f, sent(body, made(f)), () => c.comment(st.projectId, st.iid, body, until), stop);
             f.state = 'published';
             f.general = true;
             delete f.error;
@@ -1062,60 +1101,90 @@ export class Reviews {
     if (!stop.aborted && !st.summaryPublished) {
       const body = summaryBody(st, language);
       try {
-        await this.ask(st, closing, { body }, () => c.comment(st.projectId, st.iid, body, until));
+        await this.ask(st, closing, sent(body, { body: st.summary }), () => c.comment(st.projectId, st.iid, body, until), stop);
         st.summaryPublished = true;
       } catch (e) {
         if (!stop.aborted) throw e;
       }
     }
     if (!closing.sending) delete st.closing;
-    const sent = st.findings.filter((f) => f.state === 'published').length;
+    const done = isSent();
+    const n = st.findings.length;
     this.forget(st.id);
-    if (stop.aborted && !st.summaryPublished) {
-      const open = !!closing.sending || st.findings.some((f) => f.sending);
-      const n = st.findings.length;
+    // the list's count of comments follows without a round to the server
+    const mr = this.mrOf(st.id);
+    if (mr) mr.userNotes += done + Number(!!st.summaryPublished) - before;
+    const said = (text?: string) => [text, earlier].filter(Boolean).join('; ') || undefined;
+    if (stop.aborted && (!st.summaryPublished || done < n)) {
       st.status = 'draft';
-      st.error = `${this.closing ? 'Kurultay was closed' : 'stopped by you'} – ${n && sent ? `${sent} of ${plural(n, 'comment')} sent` : 'nothing was sent'}${open ? `, ${sent < n ? 'one' : 'the summary'} may have got there` : ''}; Publish ${open ? 'looks first, and ' : ''}sends ${sent || open ? 'the rest' : n ? 'them' : 'the summary'}`;
+      st.error = said(`${errorMessage(stop.reason) === CLOSED ? CLOSED : 'stopped by you'} – ${n && done ? `${done} of ${plural(n, 'comment')} sent` : 'nothing was sent'}${isOpen() ? `, ${done < n ? 'one' : 'the summary'} may have got there` : ''}; Publish ${isOpen() ? 'looks first, and ' : ''}sends ${done || isOpen() ? 'the rest' : n ? 'them' : 'the summary'}`);
       return;
     }
     const failed = st.findings.filter((f) => f.state === 'failed').length;
     st.status = failed ? 'draft' : 'published';
-    st.error = failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined;
-    // the list's count of comments follows without a round to the server
-    const mr = this.mrOf(st.id);
-    if (mr) mr.userNotes += sent + 1;
+    st.error = said(failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined);
   }
 
-  /** What was sent and got no answer: what of it is on the merge request after all is published. (It cannot be read: an error – nothing is sent twice.) */
-  private async lookWhatArrived(st: ReviewState, c: MrApi, stop: AbortSignal): Promise<void> {
-    // (a server may change the spaces and the line ends of a text)
-    const plain = (text: string) => text.replace(/\s+/g, ' ').trim();
-    const all = await c.discussions(st.projectId, st.iid, stop);
-    const there = (body: string, at: (d: MrDiscussion) => boolean = () => true) => all.some((d) => at(d) && d.notes.some((n) => plain(n.body) === plain(body)));
-    for (const f of st.findings) {
-      if (!f.sending) continue;
-      const { body, general } = f.sending;
-      // (the same words may stand on two lines of a file: then the line says which one it is)
-      const twin = st.findings.some((x) => x !== f && x.path === f.path && x.body.trim() === f.body.trim());
-      if (there(body, (d) => !!general || (d.path === f.path && (d.line === f.line || !twin)))) {
-        f.state = 'published';
-        if (general) f.general = true;
-        delete f.error;
-      }
-      delete f.sending;
+  /**
+   * What was sent and got no answer: what of it is on the merge request after all is published, with the words it has
+   * there (`earlier`: it was changed here since). (It cannot be read: an error – nothing is sent twice.)
+   */
+  private async lookWhatArrived(st: ReviewState, c: MrApi, stop: AbortSignal): Promise<{ there: MrDiscussion[]; earlier: string }> {
+    const late = this.deps.lateMs ?? LATE_MS;
+    const changed = { comments: 0, summary: 0 };
+    let there: MrDiscussion[];
+    for (;;) {
+      there = await c.discussions(st.projectId, st.iid, stop);
+      this.arrived(st, there, changed);
+      // (a server that is slow goes on when nobody waits any more: not sent again as long as it may still write it)
+      const wait = Math.max(0, ...[st.closing, ...st.findings].map((x) => (x?.sending?.at ?? 0) + late - Date.now()));
+      if (!wait) break;
+      await sleep(Math.min(wait, late / 10), stop);
     }
-    if (st.closing?.sending) {
-      if (there(st.closing.sending.body)) st.summaryPublished = true;
-      delete st.closing.sending;
-    }
+    for (const x of [st.closing, ...st.findings]) delete x?.sending;
     this.save(st);
+    const what = [...(changed.comments ? [plural(changed.comments, 'comment')] : []), ...(changed.summary ? ['the summary'] : [])].join(' and ');
+    const it = changed.comments + changed.summary > 1 ? 'them' : 'it';
+    return { there, earlier: what && `${what} got to the merge request before you changed ${it} – change ${it} there` };
+  }
+
+  /** Which of the comments sent are there. Each discussion is one of them only: those known to be there take theirs first. */
+  private arrived(st: ReviewState, there: MrDiscussion[], changed: { comments: number; summary: number }): void {
+    const language = this.language();
+    const taken = new Map<Finding, string>();
+    const ours = [...st.findings.filter((f) => f.state === 'published'), ...st.findings.filter((f) => f.state !== 'published' && f.sending)];
+    // on its own line first; on another one (the branch went on, and the server moved it) only when it is known what was there before
+    for (const line of [true, false]) {
+      for (const f of ours) {
+        const s = f.sending ?? { body: commentBody(f, language, f.general ? `${f.path}:${f.line}` : undefined, this.kind()), general: f.general, had: [] };
+        if (taken.has(f) || (!line && !s.had)) continue;
+        const ids = [...taken.values(), ...(s.had ?? [])];
+        const d = there.find((x) => !ids.includes(x.id) && x.path === (s.general ? undefined : f.path) && (!line || s.general || x.line === f.line) && says(x, s.body));
+        if (d) taken.set(f, d.id);
+      }
+    }
+    for (const f of taken.keys()) {
+      if (!f.sending) continue;
+      const { was, general } = f.sending;
+      if (was.body !== f.body || was.severity !== f.severity || was.suggestion !== f.suggestion) changed.comments++;
+      Object.assign(f, was, { state: 'published' }, general ? { general } : {});
+      delete f.sending;
+      delete f.error;
+    }
+    const s = st.closing?.sending;
+    if (s && there.some((d) => !d.path && !s.had?.includes(d.id) && says(d, s.body))) {
+      if (s.was.body !== st.summary) changed.summary++;
+      st.summary = s.was.body;
+      st.summaryPublished = true;
+      delete st.closing!.sending;
+    }
   }
 
   /** The app closes: running reviews stop, and what is being published; what they found stays a draft. */
   async dispose(): Promise<void> {
     this.closing = true;
     const all = [...this.running.values(), ...this.publishing.values()];
-    for (const r of all) r.ctl.abort(new Error('Kurultay was closed'));
+    for (const r of all) r.ctl.abort(new Error(CLOSED));
     await Promise.all(all.map((r) => r.done.catch(() => undefined)));
   }
 }

@@ -162,6 +162,8 @@ describe('Stop of a Jira issue\'s work', () => {
     assert.ok(Date.now() - t0 < 15_000, `${Date.now() - t0} ms`);
     assert.deepEqual([s.turns[1]!.text, s.turns[1]!.answer, s.pending, s.unsent], ['make it red', 'heard: make it red', undefined, 'make it blue']);
     assert.deepEqual(await svc.call('sessions.takeUnsent', { id: sid }), { text: 'make it blue' });
+    // (the person takes it out of the box)
+    await svc.call('sessions.box', { id: sid, text: '' });
     // stopped with nothing after it: nothing is sent, and the work rests
     await restartApp();
     slow!.hold('fetch');

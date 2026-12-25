@@ -204,8 +204,9 @@ export class FolderSnapshot {
     }
     const diff = chunks.filter(Boolean).join('');
     if (out) {
-      rec.save(out.checkpoint, out.label);
+      // (the checkpoint last: with it the comparison is whole – cut off before, it is made anew)
       writeFileSync(out.diff, diff);
+      rec.save(out.checkpoint, out.label);
     }
     return { files, diff, ...(reencoded.length ? { reencoded } : {}) };
   }

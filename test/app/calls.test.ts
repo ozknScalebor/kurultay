@@ -49,6 +49,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['sessions.stream', /^which session\?$/, /^no such session: nope$/],
   ['sessions.live', /^which session\?$/, /^no such session: nope$/],
   ['sessions.takeUnsent', /^which session\?$/, /^no such session: nope$/],
+  ['sessions.box', /^which session\?$/, /^no such session: nope$/],
   ['sessions.stop', /^which session\?$/, OK],
   ['sessions.discard', /^which session\?$/, /^no such session: nope$/],
   ['sessions.answer', /^nothing waits for an answer$/, /^nothing waits for an answer$/],

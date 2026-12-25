@@ -2080,7 +2080,15 @@ function sessionScreen(id, projectArg, opts = {}) {
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
       }
-      await call('sessions.send', { id, text });
+      // (from here on the core empties its copy itself: it is not told of a box that is being sent)
+      const was = kept;
+      kept = false;
+      try {
+        await call('sessions.send', { id, text });
+      } catch (e) {
+        kept = was;
+        throw e;
+      }
       input.value = '';
       // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
       await refresh();
@@ -2241,7 +2249,9 @@ function sessionScreen(id, projectArg, opts = {}) {
   /** the last turn whose changes are still in the folder can be discarded – when nothing is working */
   // (while a stopped turn is still compared with the folder, no earlier one goes: it would be counted as that turn's change)
   const comparing = () => !!data?.turns?.some((t) => t.result?.comparing);
-  const discardable = (t) => !!(!opts.readOnly && !data.running && !comparing() && t.result?.applied && t.result.files?.some((f) => !f.unkept) && !t.result.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded));
+  // (one that changed only files that cannot be put back is not in the way of those before it)
+  const lastKept = (turns) => [...turns].reverse().find((t) => t.result?.applied && t.result.files?.some((f) => !f.unkept) && !t.result.discarded);
+  const discardable = (t) => !opts.readOnly && !data.running && !comparing() && t === lastKept(data.turns);
   function resultBar(t) {
     const r = t.result;
     if (!r) return null;
@@ -2507,7 +2517,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
-    const canDiscard = !!changed && !data.running && !open && changed.applied && changed.files.some((f) => !f.unkept) && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
+    const canDiscard = !!changed && !data.running && !open && changedTurn === lastKept(turnsOf);
     // beside the comments of a merge request being fixed: the Git panel alone
     if (opts.fix) return set(aside, h('div', { class: 'scard' }, barTop(h('h2', { class: 'cap' }, 'GIT')), gitPanel()));
     const tabs = id ? sideTabs() : null;
@@ -3030,7 +3040,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     renderAside();
     asideSig = cardSig();
     lockForTest();
-    if (data.unsent) void takeBack();
+    // (a screen opened anew: also what came back into the box of the one before, and was not sent)
+    if (data.unsent || (data.boxed && !boxRead)) void takeBack(!boxRead);
+    boxRead = true;
   });
   /** `live`: only the running turn went on */
   async function refresh(live = false) {
@@ -3054,12 +3066,28 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
   /** the turn was stopped before what waited was sent: it comes back into the box, before what is written there now */
   let taking = false;
-  async function takeBack() {
+  let boxRead = false;
+  /** … and Kurultay keeps it until it is sent, or taken out of the box: it is told what the box holds of it */
+  let kept = false;
+  let telling;
+  const tellBox = () => {
+    window.clearTimeout(telling);
+    if (!kept) return;
+    kept = !!input.value.trim();
+    void call('sessions.box', { id, text: input.value }).catch(() => undefined);
+  };
+  // (a moment after the last key: another screen may be opened, or the app closed, from here)
+  input.addEventListener('input', () => {
+    window.clearTimeout(telling);
+    if (kept) telling = window.setTimeout(tellBox, input.value.trim() ? 400 : 0);
+  });
+  async function takeBack(all) {
     if (taking) return;
     taking = true;
     try {
-      const r = await call('sessions.takeUnsent', { id }).catch(() => undefined);
+      const r = await call('sessions.takeUnsent', { id, all }).catch(() => undefined);
       if (!r?.text || !el.isConnected) return;
+      kept = true;
       const now = input.value.trim();
       input.value = now ? `${r.text}\n\n${now}` : r.text;
       input.dispatchEvent(new window.Event('input'));
@@ -3654,10 +3682,17 @@ function localPanel(r) {
       const st = p.running ? 'running' : rv?.status === 'done' ? (rv.open ? 'waiting' : 'done') : rv?.status === 'failed' ? 'failed' : 'waiting';
       return h('a', { class: `item${on === p.root ? ' on' : ''}${p.git ? '' : ' dim'}`, href: `#/review/local/${encodeURIComponent(p.root)}`, title: p.root, 'data-local': p.root },
         mark(st, p.running ? 'being reviewed' : rv ? `${rv.findings} findings` : 'not reviewed'),
-        h('span', { class: 'txt' }, h('span', { class: 'key' }, p.name), h('span', { class: 't' }, p.git ? `${p.branch ?? 'detached'} · ${p.changed ? plural(p.changed, 'changed file') : 'nothing changed'}` : 'not a git repository')),
+        h('span', { class: 'txt' }, h('span', { class: 'key' }, p.name), h('span', { class: 't' }, localState(p, 'detached'))),
         rv?.open ? h('span', { class: 'badge', title: 'findings not applied yet' }, String(rv.open)) : null);
     }),
     list.length ? null : h('div', { class: 'note' }, 'No project is open – open one in Projects.'));
+}
+
+/** what git says of a project's folder, in a line */
+function localState(p, detached) {
+  if (!p.git) return 'not a git repository';
+  if (p.reading) return 'reading the folder …';
+  return [p.branch ?? detached, p.changed ? plural(p.changed, 'changed file') : p.error ? '' : 'nothing changed', p.error].filter(Boolean).join(' · ');
 }
 
 /** The merge requests of GitLab in their groups, with a filter on top. */
@@ -4210,7 +4245,7 @@ function localReviewScreen(root) {
   function header() {
     const { project: p, review: rv } = data;
     const running = p.running;
-    set(sub, p.git ? `${p.branch ?? 'detached HEAD'} · ${p.changed ? plural(p.changed, 'changed file') : 'nothing changed'} · ` : 'not a git repository · ', h('span', { class: 'mono' }, root));
+    set(sub, `${localState(p, 'detached HEAD')} · `, h('span', { class: 'mono' }, root));
     const g = running ? ['Reviewing', 's-running'] : !rv ? ['Not reviewed', 's-waiting'] : rv.status === 'failed' ? ['Failed', 's-failed'] : rv.status === 'stopped' ? ['Stopped', 's-stopped'] : rv.findings.some((f) => f.state === 'open') ? ['Findings open', 's-paused'] : ['Reviewed', 's-done'];
     pill.className = `pill ${g[1]}`;
     pill.lastChild.textContent = g[0];

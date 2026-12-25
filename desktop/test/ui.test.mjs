@@ -5612,15 +5612,21 @@ test('Stop while something does not come back: the comments of a review on their
   let closing = Promise.resolve();
   let findings = [[2, 'The name is short.'], [3, 'The limits are swapped.']];
   const turn = gate();
+  const logo = gate();
+  const waiting = gate();
+  let hears;
   const find = (line, comment) => ({ content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line, severity: 'minor', comment } } });
   const does = (r) => {
     if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
     const at = r.messages.map((m) => m.role).lastIndexOf('user');
     const user = String(r.messages[at].content);
     const step = r.messages.slice(at + 1).filter((m) => m.role === 'tool').length;
+    hears?.(user.split('\n').at(-1));
     if (/You review a merge request/.test(user)) return asAgent([...findings.map((f) => find(...f)), { content: '', toolCall: { name: 'finish', args: { summary: 'Two things.' } }, after: closing }][step]);
     if (/change b$/.test(user)) return [{ content: '', toolCall: { name: 'write_file', args: { path: 'b.txt', content: 'two\n' } } }][step] ?? { content: 'Done.', after: turn.p };
     if (/change a$/.test(user)) return [{ content: '', toolCall: { name: 'write_file', args: { path: 'a.txt', content: 'one\n' } } }][step] ?? { content: 'Done.' };
+    if (/the logo$/.test(user)) return { content: 'The logo is new.', after: logo.p };
+    if (/wait here$/.test(user)) return { content: 'Here.', after: waiting.p };
     return { content: 'ok' };
   };
   const server = await startMockServer([{ id: 'one', quality: 'good', tools: true, ctx: 65_536, handler: does }]);
@@ -5724,12 +5730,56 @@ test('Stop while something does not come back: the comments of a review on their
       await w.locator('.toast', { hasText: 'Discarded: 1 file put back; 1 file could not be put back (binary, or too large).' }).waitFor({ timeout: 10_000 });
       assert.deepEqual([readFileSync(join(root, 'a.txt'), 'utf8'), readFileSync(join(root, 'b.txt'), 'utf8'), readFileSync(join(root, 'logo.bin'))[2]], ['one\n', 'b\n', 3]);
       await main.locator('.result', { hasText: /^Discarded – 1 file put back as it was before this task; 1 file could not be put back/ }).waitFor();
+
+      // a turn that changed only what cannot be put back is not in the way of the one before it
+      const now = async (what) => { const s = await core('sessions.get', { id: sid }); return what(s, s.turns.at(-1)); };
+      const heard = [];
+      hears = (text) => heard.push(text);
+      const asks = async (text) => { await core('sessions.send', { id: sid, text }); await until(() => heard.includes(text), `${text}: the model`); };
+      await asks('the logo');
+      writeFileSync(join(root, 'logo.bin'), Buffer.from([1, 0, 4, 0]));
+      logo.free();
+      await until(() => now((s, t) => !s.running && t.result?.files?.length === 1), 'the logo');
+      const only = main.locator('.result', { has: w.locator('[data-unkept]', { hasText: 'Discard cannot put it back (binary, or too large to keep): logo.bin' }) });
+      await only.waitFor({ timeout: 10_000 });
+      assert.equal(await only.getByRole('button', { name: 'Discard', exact: true }).count(), 0);
+      assert.equal(await main.locator('aside').getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'what the side lists is of the last one');
+      await snap('stop-13-only-unkept');
+      await main.locator('.result').getByRole('button', { name: 'Discard', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+      await until(() => readFileSync(join(root, 'a.txt'), 'utf8') === 'a\n', 'a.txt put back');
+
+      // written while the agent works, and stopped before it was sent: it stays in the box – on another screen and back, changed, until it is sent
+      const box = w.getByLabel('Message');
+      const back = async () => { await go('#/home'); await main.locator('.turn').first().waitFor({ state: 'detached' }); await go(`#/s/${sid}`); await main.locator('.turn').first().waitFor(); };
+      const holds = (text) => until(async () => (await box.inputValue()) === text, `the box: ${text}`);
+      const keeps = (text) => until(async () => (await core('sessions.takeUnsent', { id: sid, all: true })).text === text, `kept: ${text}`);
+      await asks('wait here');
+      await core('sessions.send', { id: sid, text: 'and then this' });
+      await w.getByRole('status', { name: 'What the agent does now' }).getByRole('button', { name: 'Stop' }).click();
+      await holds('and then this');
+      await back();
+      await holds('and then this');
+      await box.pressSequentially(', too');
+      await keeps('and then this, too');
+      await back();
+      await holds('and then this, too');
+      await until(() => now((s) => !s.running), 'the end of the stopped turn');
+      await w.getByRole('button', { name: 'Send' }).click();
+      await main.locator('.turn', { hasText: 'and then this, too' }).waitFor({ timeout: 10_000 });
+      await until(() => now((s) => !s.running), 'its answer');
+      await keeps('');
+      await back();
+      await w.waitForTimeout(500);
+      await holds('');
     }
     assert.deepEqual(wrong, []);
   } finally {
     serverHeld = undefined;
     hung.free();
     turn.free();
+    logo.free();
+    waiting.free();
     slow?.close();
     await second.close().catch(() => undefined);
     await server.close();

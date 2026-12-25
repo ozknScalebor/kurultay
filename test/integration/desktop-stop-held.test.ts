@@ -124,6 +124,18 @@ describe('After Stop in a session', () => {
     s = await kit.ended(svc, id);
     assert.equal(s.turns.at(-1)!.answer, 'ok: go on, please');
     assert.match(heard().at(-1)!, /nothing of it is done:\s+delete the old API/);
+    // it had read it (the model was asked with it) and hangs before it says a word: it is not told a second time
+    await wait(1000);
+    process.env.TEST_AGENT_DEAF = 'model';
+    await svc.call('sessions.send', { id, text: 'remove the third step' });
+    await until(() => heard().at(-1)!.endsWith('remove the third step') || undefined, 20_000, 'the model');
+    await wait(500);
+    delete process.env.TEST_AGENT_DEAF;
+    await stopped(id, STOP_MS + 5000);
+    await svc.call('sessions.send', { id, text: 'so?' });
+    s = await kit.ended(svc, id);
+    assert.equal(s.turns.at(-1)!.answer, 'ok: so?');
+    assert.deepEqual([heard().at(-1), heard().filter((m) => m.includes('remove the third step')).length], ['so?', 1]);
   });
 
   it('what was written and is not sent stays in the box when the app closes and opens', { timeout: 60_000 }, async () => {
@@ -141,9 +153,92 @@ describe('After Stop in a session', () => {
     assert.equal(((await kit.session(again, id)) as View & { box?: string }).unsent, 'and then this');
     assert.equal(((await kit.session(again, id)) as View & { box?: string }).box, undefined);
     assert.deepEqual(await again.call('sessions.takeUnsent', { id }), { text: 'and then this' });
-    await again.dispose();
-    again = kit.service({ agentStopMs: STOP_MS });
-    assert.equal(((await kit.session(again, id)) as View).unsent, undefined, 'taken once');
+    // it stands in the window's box now: the app may close before it is sent
+    const box = async () => ((await again.call('sessions.takeUnsent', { id, all: true })) as { text: string }).text;
+    const reopen = async () => { await again.dispose(); again = kit.service({ agentStopMs: STOP_MS }); return (await kit.session(again, id)) as View & { boxed?: true }; };
+    assert.deepEqual([((await kit.session(again, id)) as View).unsent, await box()], [undefined, 'and then this'], 'a screen opened anew gets it, too');
+    assert.equal((await reopen()).unsent, 'and then this');
+    // changed there; something more comes back meanwhile
+    await again.call('sessions.takeUnsent', { id });
+    await again.call('sessions.box', { id, text: 'and then that' });
+    kit.script = () => ({ toolCall: { name: 'hang', args: {} } });
+    await again.call('sessions.send', { id, text: 'go' });
+    assert.equal(await box(), '', 'what is sent is not in the box any more');
+    await until(async () => (await kit.session(again, id)).turns.at(-1)!.log.stages.some((x) => x.lines.some((l) => /task/.test(l.what))), 30_000, 'the step');
+    await again.call('sessions.box', { id, text: 'half written' });
+    await again.call('sessions.send', { id, text: 'one more' });
+    await again.call('sessions.box', { id, text: 'half written' });
+    await again.call('sessions.stop', { id });
+    await until(async () => !(await kit.session(again, id)).running, 20_000, 'the end');
+    assert.deepEqual([(await kit.session(again, id) as View).unsent, await box()], ['one more', 'half written\n\none more']);
+    // sent, or taken out: gone for good
+    await again.call('sessions.box', { id, text: '' });
+    const v = await reopen();
+    assert.deepEqual([v.unsent, v.boxed], [undefined, undefined]);
+  });
+
+  it('the app closes and the folder cannot be compared in time: the message that waited is in the box, the turn\'s changes are found when it opens – also of a turn with another one after it', { skip: !posix, timeout: 90_000 }, async () => {
+    const root = kit.project({ 'a.txt': 'a\n', 'b.txt': 'b\n' });
+    let app = kit.service({ agentStopMs: STOP_MS });
+    kit.script = ({ step }) => [write('a.txt', 'one\n'), { toolCall: { name: 'hang', args: {} } } as MockReply][step];
+    const { id } = (await app.call('sessions.start', { project: root, text: 'go' })) as { id: string };
+    const lined = (re: RegExp, turn: number) => until(async () => lines(await kit.session(app, id), turn).some((l) => re.test(l)), 30_000, String(re));
+    await until(() => readFileSync(join(root, 'a.txt'), 'utf8') === 'one\n', 30_000, 'the file');
+    await lined(/task/, 0);
+    await app.call('sessions.send', { id, text: 'and then this' });
+    slow!.hold('write-tree');
+    const t0 = Date.now();
+    const closing = app.dispose();
+    await wait(200);
+    const now = JSON.parse(readFileSync(join(kit.home, 'sessions', `${id}.json`), 'utf8')) as { box?: string };
+    assert.equal(now.box, 'and then this', 'on the disk at once');
+    await closing;
+    assert.ok(Date.now() - t0 < 12_000, `${Date.now() - t0} ms`);
+    slow!.free();
+    app = kit.service({ agentStopMs: STOP_MS });
+    let s = await until(async () => { const x = (await kit.session(app, id)) as View; return x.turns[0]!.result?.files.length ? x : undefined; }, 20_000, 'what the turn changed');
+    assert.deepEqual([s.unsent, s.turns[0]!.result!.status, s.turns[0]!.result!.files.map((f) => f.path)], ['and then this', 'stopped', ['a.txt']]);
+    // stopped, still compared, and a turn after it that waits for that; the app closes
+    kit.script = ({ step }) => [write('b.txt', 'two\n'), { toolCall: { name: 'hang', args: {} } } as MockReply][step];
+    await app.call('sessions.send', { id, text: 'now b' });
+    await until(() => readFileSync(join(root, 'b.txt'), 'utf8') === 'two\n', 30_000, 'the file');
+    await lined(/task/, 1);
+    slow!.hold('write-tree');
+    await app.call('sessions.stop', { id });
+    await until(async () => !(await kit.session(app, id)).running, 10_000, 'the end');
+    await app.call('sessions.send', { id, text: 'and more' });
+    await lined(/still being compared/, 2);
+    await app.dispose();
+    slow!.free();
+    app = kit.service({ agentStopMs: STOP_MS });
+    s = await until(async () => { const x = (await kit.session(app, id)) as View; return x.turns.some((t) => (t.result as { comparing?: true } | undefined)?.comparing) ? undefined : x; }, 20_000, 'the comparison');
+    assert.deepEqual(s.turns.map((t) => t.result?.files.map((f) => f.path)), [['a.txt'], ['b.txt'], []]);
+    await app.call('sessions.discard', { id, mode: 'ask' });
+    assert.deepEqual([readFileSync(join(root, 'a.txt'), 'utf8'), readFileSync(join(root, 'b.txt'), 'utf8')], ['one\n', 'b\n']);
+    await app.dispose();
+  });
+
+  it('the first message of a conversation, long, stopped before the agent had it: the agent gets all of it with the next one', { timeout: 60_000 }, async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const all = Array.from({ length: 120 }, (_, i) => `Requirement ${i + 1}: the field F${i + 1} must be checked before it is written to the store.`);
+    kit.script = ({ user }) => say(`ok: ${user.split('\n').at(-1)}`);
+    for (const at of ['session/new', 'session/prompt']) {
+      process.env.TEST_AGENT_DEAF = at;
+      const id = await start(root, all.join('\n'));
+      await until(async () => lines(await view(id)).some((l) => /^starting |^Test agent .* works on it/.test(l)), 20_000, 'the start');
+      await wait(2000);
+      delete process.env.TEST_AGENT_DEAF;
+      await stopped(id, STOP_MS + 5000);
+      await svc.call('sessions.send', { id, text: 'go on' });
+      const s = await kit.ended(svc, id);
+      assert.equal(s.turns.at(-1)!.answer, 'ok: go on', at);
+      const got = heard().join('\n');
+      assert.deepEqual([all.filter((x) => got.includes(x)).length, got.split(all[0]!).length - 1], [120, 1], at);
+      // (the conversation has it now: it is not told again)
+      await svc.call('sessions.send', { id, text: 'and now?' });
+      await kit.ended(svc, id);
+      assert.equal(heard().at(-1), 'and now?', at);
+    }
   });
 
   it('a file whose content is not kept (binary): it is said that Discard cannot put it back, and Discard names it', { timeout: 60_000 }, async () => {
@@ -167,5 +262,14 @@ describe('After Stop in a session', () => {
     await assert.rejects(svc.call('sessions.discard', { id, mode: 'ask' }), /^Error: Discard cannot put logo\.bin back: what was in it is not kept \(binary, or too large\)$/);
     assert.equal((await view(id)).turns[1]!.result?.discarded, undefined);
     if (existsSync(join(root, 'logo.bin'))) unlinkSync(join(root, 'logo.bin'));
+    // … and is not in the way of the one before it
+    kit.script = ({ user, step }) => (user.endsWith('again') ? [runCmd(nodeCmd("require('fs').writeFileSync('logo.bin', Buffer.from([1, 0, 9]))")), say('made')][step] : [write('a.txt', 'y\n'), say('done')][step]);
+    await svc.call('sessions.send', { id, text: 'change a' });
+    await kit.ended(svc, id);
+    await svc.call('sessions.send', { id, text: 'once again' });
+    s = await allow(id);
+    assert.deepEqual(s.turns.at(-1)!.result?.files.map((f) => f.path), ['logo.bin']);
+    assert.deepEqual(await svc.call('sessions.discard', { id, mode: 'ask' }), { ok: true, restored: ['a.txt'], kept: [] });
+    assert.deepEqual([readFileSync(join(root, 'a.txt'), 'utf8'), existsSync(join(root, 'logo.bin'))], ['a\n', true]);
   });
 });

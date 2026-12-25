@@ -418,6 +418,9 @@ export interface DesktopOptions {
   requestLookMs?: number;
   /** how long a list of merge requests is good for before it is read again (default 60 s) */
   reviewListTtlMs?: number;
+  /** tests: how long a git server may still write a comment after a stop, and how long a look of git at a project's local changes may take */
+  reviewLateMs?: number;
+  localLookMs?: number;
   /**
    * the app: the git server is read in the background (soon after the start, then this often) so
    * the mark at the foot says whether it answers without the Review screen open; off by default
@@ -769,8 +772,9 @@ export class DesktopService extends EventEmitter {
       endUsage: (owner) => this.endUsage(owner),
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
-      onEnd: (id, st, stopped) => this.reviewEnded(id, st, stopped),
+      onEnd: (id, st) => this.reviewEnded(id, st),
       listTtlMs: opts.reviewListTtlMs,
+      lateMs: opts.reviewLateMs,
       ...(opts.fetch ? { doFetch: opts.fetch } : {}),
       ...(opts.reviewRemoveTree ? { removeTree: opts.reviewRemoveTree } : {}),
     });
@@ -784,6 +788,7 @@ export class DesktopService extends EventEmitter {
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       busy: (root) => this.worksIn(root) || this.folderBusy.has(resolve(root)),
+      lookMs: opts.localLookMs,
       toAgent: (root, text, session) => ({ id: this.weigh(this.sessionIn(root, session) ?? this.newSession(root, text.split('\n').find((l) => l.includes(' – ')) ?? text), text) }),
       tell: (root, o, session) => ({ id: this.told(this.sessionIn(root, session) ?? this.newSession(root, o.title), o) }),
       fixedSince: (id, at) => !!this.sessions.get(id)?.turns.some((t) => !t.weigh && t.at >= at && t.result?.applied && t.result.files.length > 0 && !t.result.discarded),
@@ -911,8 +916,11 @@ export class DesktopService extends EventEmitter {
         return this.removeProject(named(s('path'), 'project'));
       case 'sessions.start':
         return this.startSession(s('project'), s('text'), modeOf(s('mode')), s('model'), s('agent'));
-      case 'sessions.send':
-        return this.sendWritten(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
+      case 'sessions.send': {
+        const r = this.sendWritten(s('id'), s('text'), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
+        this.setBox(s('id'), '');
+        return r;
+      }
       case 'sessions.setAgent':
         return this.setAgent(s('id'), s('agent'));
       case 'sessions.setModel':
@@ -922,7 +930,9 @@ export class DesktopService extends EventEmitter {
       case 'sessions.live':
         return this.sessionLive(s('id'), { uid: p.log, rev: p.rev });
       case 'sessions.takeUnsent':
-        return this.takeUnsent(s('id'));
+        return this.takeUnsent(s('id'), p.all === true);
+      case 'sessions.box':
+        return this.setBox(s('id'), s('text'));
       case 'sessions.stream':
         this.get(s('id'));
         return this.streamOf(s('id')) ?? {};
@@ -1096,7 +1106,7 @@ export class DesktopService extends EventEmitter {
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
         return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
       case 'reviews.stop':
-        return this.reviews.stop(named(s('id'), 'merge request'));
+        return this.reviewStop(named(s('id'), 'merge request'));
       case 'reviews.publish':
         // (the queue may have come to it meanwhile)
         return this.reviews.publish(s('id')).finally(() => this.pumpQueue());
@@ -1218,8 +1228,11 @@ export class DesktopService extends EventEmitter {
     for (const t of this.idleAgents.values()) clearTimeout(t);
     this.idleAgents.clear();
     // what waits to be sent is not: it is in the box when the app opens again
+    // (at once: the end of the turn it waits for may take longer than the app has to close)
     for (const id of [...this.early.keys()]) this.unwait(id);
-    for (const r of this.running.values()) {
+    for (const [id, r] of this.running) {
+      for (const w of [r.next, r.after]) if (w) this.intoBox(id, w.text);
+      r.next = r.after = undefined;
       r.ctl.abort(new Error('Kurultay was closed'));
     }
     this.jira?.ctl.abort(new Error('Kurultay was closed'));
@@ -1733,10 +1746,10 @@ export class DesktopService extends EventEmitter {
         s.question = undefined;
         const t = s.turns[s.turns.length - 1];
         if (t && !t.result) t.result = { status: 'stopped', files: [], error: 'Kurultay was closed while it worked' };
-        if (t && !t.result?.files.length) this.leftBy(s, t);
-      } else if (s.turns.at(-1)?.result?.comparing) {
-        this.leftBy(s, s.turns.at(-1)!);
+        if (t && !t.result?.files.length && !t.result?.comparing) this.leftBy(s, t);
       }
+      // (also one with a turn after it, which waited for that)
+      for (const t of s.turns) if (t.result?.comparing) this.leftBy(s, t);
       if (s.box) this.unsent.set(s.id, s.box);
       this.sessions.set(s.id, s);
     }
@@ -1777,11 +1790,11 @@ export class DesktopService extends EventEmitter {
     const unsent = this.unsent.get(s.id);
     // the conversation the findings of a local review are worked on in: how many are left, and the way back to it
     const local = s.jira || s.mr ? undefined : this.local.of(s.project, s.id);
-    const { turns: _turns, box: _box, ...head } = s;
+    const { turns: _turns, box, ...head } = s;
     // no turn runs, and Kurultay is at the issue's work itself: what it does (Stop is there too)
     const own = live ? undefined : this.atIt(s.jira?.key);
     const stopping = own ? own.ctl.signal.aborted : this.running.get(s.id)?.ctl.signal.aborted || (this.autoTurns.has(s.id) && !!this.jira?.ctl.signal.aborted);
-    return { ...head, ...(local ? { local } : {}), running: !!live, ...(own ? { doing: own.ready ? 'Handing it on' : 'Getting the work tree ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...this.stuckOf(s.id) };
+    return { ...head, ...(local ? { local } : {}), running: !!live, ...(own ? { doing: own.ready ? 'Handing it on' : 'Getting the work tree ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
   }
 
   /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
@@ -1808,16 +1821,25 @@ export class DesktopService extends EventEmitter {
     live[at] = { text: was ? `${was.text}\n\n${text}` : text, mode, parts: [...(was?.parts ?? []), text], ...(weigh && (!was || was.weigh) ? { weigh } : {}) };
   }
 
-  /** What a stopped turn did not send, taken back into the box (once): the box asks for it */
-  private takeUnsent(id: string) {
+  /** What a stopped turn did not send, taken back into the box (once): the box asks for it. `all`: a box that is new gets what stood in the one before it, too */
+  private takeUnsent(id: string, all: boolean) {
     const s = this.get(id);
-    const text = this.unsent.get(id) ?? '';
-    if (this.unsent.delete(id)) {
-      delete s.box;
-      this.save(s);
-      this.changed('session', id);
-    }
+    const text = (all ? s.box : this.unsent.get(id)) ?? '';
+    // (kept with the session until it is sent, or taken out of the box: the app may close before)
+    if (this.unsent.delete(id)) this.changed('session', id);
     return { text };
+  }
+
+  /** What the box holds now of what came back into it ('': it was sent, or taken out) */
+  private setBox(id: string, text: string) {
+    const s = this.get(id);
+    const box = [text.trim(), this.unsent.get(id)].filter(Boolean).join('\n\n');
+    if (box !== (s.box ?? '')) {
+      if (box) s.box = box;
+      else delete s.box;
+      this.save(s);
+    }
+    return { ok: true };
   }
 
   /**
@@ -1965,13 +1987,12 @@ export class DesktopService extends EventEmitter {
 
   /** What was written and is not sent goes back into the box, as it was written */
   private intoBox(id: string, text: string): void {
-    const had = this.unsent.get(id);
-    const all = had ? `${had}\n\n${text}` : text;
-    this.unsent.set(id, all);
+    const add = (had: string | undefined) => (had ? `${had}\n\n${text}` : text);
+    this.unsent.set(id, add(this.unsent.get(id)));
     // (kept with the session: the app may be closing)
     const s = this.sessions.get(id);
     if (s) {
-      s.box = all;
+      s.box = add(s.box);
       this.save(s);
     }
     this.changed('session', id);
@@ -2206,9 +2227,10 @@ export class DesktopService extends EventEmitter {
     return { ok: true };
   }
 
-  /** The last turn of a session whose changes are still in the folder. */
+  /** The last turn of a session whose changes are still in the folder – one that changed only files that cannot be put back (`unkept`) is not in the way of those before it. */
   private discardable(s: SessionData): Turn | undefined {
-    return [...s.turns].reverse().find((t) => t.result?.applied && t.result.files.length && !t.result.discarded);
+    const applied = [...s.turns].reverse().filter((t) => t.result?.applied && t.result.files.length && !t.result.discarded);
+    return applied.find((t) => t.result!.files.some((f) => !f.unkept)) ?? applied[0];
   }
 
   /**
@@ -3149,6 +3171,8 @@ export class DesktopService extends EventEmitter {
   private readonly folderTurns = new Map<string, Promise<void>>();
   /** folders that something of Kurultay's own still works in after its turn was stopped: what */
   private readonly folderBusy = new Map<string, string>();
+  /** … and its end */
+  private readonly folderHeld = new Map<string, Promise<void>>();
 
   /**
    * The folder for one turn: when another session works in it, this turn says so and waits until it is
@@ -3156,8 +3180,12 @@ export class DesktopService extends EventEmitter {
    */
   private async takeFolder(key: string, log: WorkLog, signal: AbortSignal): Promise<() => void> {
     signal.throwIfAborted();
-    const git = gitStillIn(key);
-    if (git) this.holdFolder(key, 'git still changes the branch in this folder', git);
+    const held = () => {
+      const git = gitStillIn(key);
+      if (git && !this.folderHeld.has(key)) this.holdFolder(key, 'git still changes the branch in this folder', git);
+      return this.folderHeld.get(key);
+    };
+    void held();
     const before = this.folderTurns.get(key);
     let release!: () => void;
     const mine = new Promise<void>((r) => (release = r));
@@ -3171,6 +3199,11 @@ export class DesktopService extends EventEmitter {
       log.step('wait', busy ? `${busy} – this turn starts when that is done` : 'another session works in this folder – this turn starts when it is done');
       try {
         await abortable(before, signal);
+        // (the turn before was stopped, and something of it goes on in the folder: this one came after it, but before that)
+        for (let h = held(); h; h = held()) {
+          log.step('wait', `${this.folderBusy.get(key)} – this turn starts when that is done`);
+          await abortable(h, signal);
+        }
       } catch (e) {
         // it waits no longer – but the folder is free only once the one before it is done: a session started now waits
         // for that one still (it ran beside it)
@@ -3187,11 +3220,16 @@ export class DesktopService extends EventEmitter {
 
   /** Something that goes on in a folder after the turn that began it was stopped: the next turn in it waits for its end. */
   private holdFolder(key: string, what: string, work: Promise<unknown>): void {
-    const chain: Promise<void> = Promise.all([this.folderTurns.get(key), work.catch(() => undefined)]).then(() => {
+    const over: Promise<void> = Promise.all([this.folderHeld.get(key), work.catch(() => undefined)]).then(() => {
+      if (this.folderHeld.get(key) !== over) return;
+      this.folderHeld.delete(key);
+      this.folderBusy.delete(key);
+    });
+    const chain: Promise<void> = Promise.all([this.folderTurns.get(key), over]).then(() => {
       if (this.folderTurns.get(key) === chain) this.folderTurns.delete(key);
-      if (this.folderBusy.get(key) === what) this.folderBusy.delete(key);
     });
     this.folderTurns.set(key, chain);
+    this.folderHeld.set(key, over);
     this.folderBusy.set(key, what);
   }
 
@@ -3205,6 +3243,8 @@ export class DesktopService extends EventEmitter {
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
       spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
+      // (it asks the model: it has the message)
+      if (e.type === 'llm.request' && sent) heard = true;
       if (e.type === 'llm.request' || e.type === 'llm.response') {
         const window = Number(e.data?.window) || t.context?.window || 0;
         const used = Number(e.type === 'llm.response' ? e.data?.in : e.data?.prompt) || 0;
@@ -3241,8 +3281,9 @@ export class DesktopService extends EventEmitter {
         return await abortable(look, lookUntil());
       } catch (e) {
         if (!ctl.signal.aborted) throw e;
-        // (the app closes: found from the record when it opens again)
-        if (this.closing) return await look;
+        // (the app closes: a little more time – else it is found from the record when it opens again)
+        const files = this.closing ? await Promise.race([look, sleep(STOP_MS).then(() => undefined)]) : undefined;
+        if (files) return files;
         late = look.catch(() => []);
         return [];
       } finally {
@@ -3349,7 +3390,8 @@ export class DesktopService extends EventEmitter {
         sid = (await opened(h.rt.newSession(root, h.mcp))).sessionId;
         s.agent.sessionId = sid;
         // a session that had turns with another agent (or before 0.5): what was said is told once
-        if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1), 6000);
+        // (a message stopped before any agent had it is told as it was written: see unreadNote)
+        if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1).filter((x) => !s.notes?.includes(unreadNote(x.text))), 6000);
         // submodules the person chose to go on without: a new agent session hears it once
         if (guide.text) told.push(guide.text);
         s.agent.guide = textHash(guide.text);
@@ -3434,7 +3476,8 @@ export class DesktopService extends EventEmitter {
       };
       onEvent = (id, e) => {
         if (id !== mySid) return;
-        heard = true;
+        // (what it says of itself – its settings, its commands, how full its window is – says nothing of the message)
+        if (sent && e.type !== 'other' && e.type !== 'usage') heard = true;
         log.onAgentEvent(e, title, root);
         // the answer as it comes: the window shows it under the turn (not more often than every STREAM_MS)
         if (said.add(e)) this.changed('stream', s.id, STREAM_MS);
@@ -3515,7 +3558,7 @@ export class DesktopService extends EventEmitter {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
       if (!has() && agentWas) s.agent = agentWas;
-      if (ctl.signal.aborted && !has() && s.agent?.sessionId) (s.notes ??= []).push(unreadNote(t.text));
+      if (ctl.signal.aborted && !has()) (s.notes ??= []).push(unreadNote(t.text));
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
@@ -3551,7 +3594,8 @@ export class DesktopService extends EventEmitter {
 
   /** what a turn that has ended left in the folder, known only now: shown, and Discard puts it back */
   private leftFiles(s: SessionData, t: Turn, files: FileChange[]): void {
-    if (!this.sessions.has(s.id) || (!files.length && !t.result?.comparing)) return;
+    // (the app has closed: found again when it opens)
+    if (this.disposed || !this.sessions.has(s.id) || (!files.length && !t.result?.comparing)) return;
     const { comparing: _c, ...result } = t.result ?? { status: 'stopped' as const, files: [] };
     t.result = { ...result, ...(files.length ? { files, applied: true, diffPath: join(t.work!, 'changes.diff') } : {}) };
     this.save(s);
@@ -5387,7 +5431,7 @@ export class DesktopService extends EventEmitter {
         this.queuedReview = next.review;
         // (Kurultay ended while its comments were sent: it is reviewed already – not anew, and everything said twice)
         const had = this.reviews.isRunning(next.review) ? undefined : this.reviews.state(next.review);
-        if (had?.mode === 'queue' && (had.endedAt ?? '') > next.added && said(had)) return this.reviewEnded(next.review, had, false);
+        if (had?.mode === 'queue' && (had.endedAt ?? '') > next.added && said(had)) return this.reviewEnded(next.review, had);
         if (!this.reviews.toQueue(next.review)) this.reviews.start(next.review, 'queue');
       } else if (readChoice(next.key)?.mode === 'manual' || this.manualRuns.has(next.key)) {
         // made Manual after it was queued: it is the person's to run – off the queue, and the next one goes on
@@ -5426,8 +5470,20 @@ export class DesktopService extends EventEmitter {
     });
   }
 
-  /** A review ended. One of the queue: off the queue, into its history, and the next one starts; stopped by you: the queue waits. */
-  private reviewEnded(id: string, st: ReviewState, stopped: boolean): void {
+  /** Stop a review. One of the queue: the queue waits for you from now on, also when the app closes before the review has ended. */
+  private reviewStop(id: string) {
+    const r = this.reviews.stop(id);
+    if (r.ok && this.queuedReview === id) this.queueWaits();
+    return r;
+  }
+
+  private queueWaits(): void {
+    writeJson(jiraQueueFile(), { ...this.queue(), paused: true });
+    this.changed('queue');
+  }
+
+  /** A review ended. One of the queue: off the queue, into its history, and the next one starts (stopped by you: the queue waits, see reviewStop). */
+  private reviewEnded(id: string, st: ReviewState): void {
     this.changed('reviews', id);
     // the app closes: it stays in the queue, and goes on when the app opens again (pumpQueue)
     if (this.closing || this.queuedReview !== id) return;
@@ -5435,7 +5491,6 @@ export class DesktopService extends EventEmitter {
     const q = this.queue();
     const item = q.items.find((i) => i.review === id);
     if (item) {
-      if (stopped) q.paused = true;
       // (stopped while its comments were sent: the review is done – Publish sends the rest, the queue does not review it anew)
       if (st.status !== 'stopped') {
         q.items = q.items.filter((i) => i.review !== id);
@@ -5450,25 +5505,15 @@ export class DesktopService extends EventEmitter {
     this.pumpQueue();
   }
 
-  /** A queued issue is done: off the queue, into its history; the next one starts. Stopped by you: the queue waits. */
+  /** A queued issue is done: off the queue, into its history; the next one starts (stopped by you: the queue waits, see jiraStop). */
   private queueAfter(run: NonNullable<DesktopService['jira']>): void {
-    // the app closes: the queue stays as it is – the issue it worked on is the first one again when
-    // the app opens (stopped by you is something else: then the queue waits for you)
+    // the app closes: the queue stays as it is – the issue it worked on is the first one again when the app opens
     if (this.closing) return;
-    const stopped = run.ctl.signal.aborted;
-    // stopped by hand, and it waits in the queue too: the queue would start it again at once
-    if (!run.queued && stopped && run.key && this.queue().items.some((i) => i.key === run.key)) {
-      const q = this.queue();
-      q.paused = true;
-      writeJson(jiraQueueFile(), q);
-      this.changed('queue');
-    }
     if (run.queued && run.key) {
       const q = this.queue();
       const r = run.result ?? { status: 'failed' };
-      if (stopped) q.paused = true;
       // (its work was done when Stop came: it is done, and not started again)
-      if (!stopped || !['stopped', 'working', 'waiting'].includes(r.status)) {
+      if (!run.ctl.signal.aborted || !['stopped', 'working', 'waiting'].includes(r.status)) {
         const item = q.items.find((i) => i.key === run.key);
         q.items = q.items.filter((i) => i.key !== run.key);
         q.history.unshift({ key: run.key, title: item?.title, status: r.status, at: new Date().toISOString(), ...(r.mr ? { mr: r.mr } : {}), ...(r.error ? { error: r.error.slice(0, 300) } : {}) });
@@ -5485,6 +5530,9 @@ export class DesktopService extends EventEmitter {
     const run = key && this.manualRuns.has(key) ? this.manualRuns.get(key) : !key || this.jira?.key === key ? this.jira : undefined;
     if (!run) return { ok: false };
     run.ctl.abort(new Error('stopped by you'));
+    // the queue waits for you from now on (also when the app closes before the work has ended) – also when the issue was
+    // run by hand and waits in the queue: it would be started again at once
+    if (run === this.jira && (run.queued || this.queue().items.some((i) => i.key === run.key))) this.queueWaits();
     // a message that waits for its work tree goes back into the box; its conversation shows that it stops
     const talk = run.key ? this.issueSessionOf(run.key) : undefined;
     if (talk) {

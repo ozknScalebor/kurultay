@@ -125,9 +125,13 @@ export interface LocalProject {
   running: boolean;
   /** Stop was pressed: it ends now */
   stopping?: boolean;
+  /** git has not said anything of it yet */
+  reading?: true;
+  /** why what git said is not newer */
+  error?: string;
 }
 
-type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target'>;
+type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target' | 'reading' | 'error'>;
 
 export interface LocalReviewsDeps {
   config(): KurultayConfig;
@@ -148,6 +152,8 @@ export interface LocalReviewsDeps {
   tell(root: string, o: { title: string; text: string; answer: string; note: string }, session?: string): { id: string };
   /** the agent of a session changed files after that time */
   fixedSince(session: string, at: string): boolean;
+  /** how long a look of git at a project may take (default LOOK_MS) */
+  lookMs?: number;
 }
 
 /** the tree of an empty repository */
@@ -245,9 +251,14 @@ interface Look {
   at: number;
   running: boolean;
   open: boolean;
+  /** it was asked for while this look was on its way already: once more after it */
   again?: true;
   git: Promise<GitSide>;
 }
+/** git that says nothing of a folder for this long is ended: the next look asks it anew (the drive may be back) */
+const LOOK_MS = 30_000;
+/** how long a screen waits for the first look, with nothing to show before it */
+const FIRST_MS = 5000;
 
 export class LocalReviews {
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: LocalReviewState }>();
@@ -320,24 +331,30 @@ export class LocalReviews {
     // git that does not come back (a network drive, a huge folder): not one more beside it – the next look follows it
     else if (had?.open && Date.now() - had.at > SCREEN_MS) had.again = true;
     else look = this.look(key, !!live);
-    const known = this.sides.get(key) ?? (live ? { git: true, ...(live.branch ? { branch: live.branch } : {}), changed: 0, branches: [] } : undefined);
-    const side = known ? await orKnown(look!.git, known, SCREEN_MS, () => this.deps.changed('local-review', key)) : await look!.git;
+    const known = this.sides.get(key)?.side;
+    const nothing: GitSide = { git: true, ...(live?.branch ? { branch: live.branch } : {}), changed: 0, branches: [], reading: true };
+    const side = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
     return { ...side, ...this.own(key) };
   }
 
-  /** what git said of a project last: shown while it is asked again */
-  private readonly sides = new Map<string, GitSide>();
+  /** what git said of a project last (and when it was asked): shown while it is asked again */
+  private readonly sides = new Map<string, { at: number; side: GitSide }>();
   private readonly looks = new Map<string, Look>();
 
-  private look(key: string, running: boolean): Look {
-    const l: Look = { at: Date.now(), running, open: true, git: this.gitOf(key) };
+  /** `tell`: nobody waits for it – what it finds is told when it is news */
+  private look(key: string, running: boolean, tell = false): Look {
+    const limit = this.deps.lookMs ?? LOOK_MS;
+    const signal = AbortSignal.timeout(limit);
+    // (what can go wrong is only the time)
+    const answer = this.gitOf(key, signal).catch((): GitSide => ({ ...(this.sides.get(key)?.side ?? { git: true, changed: 0, branches: [] }), error: `git did not answer in ${Math.round(limit / 1000)} s` }));
+    const l: Look = { at: Date.now(), running, open: true, git: answer };
     this.looks.set(key, l);
-    l.git.then((side) => {
+    void answer.then((side) => {
       l.open = false;
-      this.sides.set(key, side);
-      if (l.again) this.deps.changed('local-review', key);
-    }, () => {
-      if (this.looks.get(key) === l) this.looks.delete(key);
+      const had = this.sides.get(key);
+      if (!had || had.at <= l.at) this.sides.set(key, { at: l.at, side });
+      if (l.again) this.look(key, this.running.has(key), true);
+      if (tell && JSON.stringify(side) !== JSON.stringify(had?.side)) this.deps.changed('local-review', key);
     });
     return l;
   }
@@ -350,14 +367,19 @@ export class LocalReviews {
   }
 
   /** what git says of it */
-  private async gitOf(key: string): Promise<GitSide> {
-    const top = await git(key, ['rev-parse', '--show-toplevel']);
+  private async gitOf(key: string, signal: AbortSignal): Promise<GitSide> {
+    const ask = async (args: string[]) => {
+      const r = await git(key, args, {}, signal);
+      signal.throwIfAborted();
+      return r;
+    };
+    const top = await ask(['rev-parse', '--show-toplevel']);
     if (top.code !== 0) return { git: false, changed: 0, branches: [] };
     const [branch, status, refs, originHead] = await Promise.all([
-      git(key, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
-      git(key, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
-      git(key, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
-      git(key, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
+      ask(['symbolic-ref', '--quiet', '--short', 'HEAD']),
+      ask(['status', '--porcelain=v1', '-z', '--untracked-files=all']),
+      ask(['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
+      ask(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
     ]);
     const name = branch.code === 0 ? branch.stdout.trim() : '';
     const branches = refs.stdout.split('\n').map((l) => l.trim()).filter((b) => b && b !== name && !/\/HEAD$/.test(b) && b !== 'origin');

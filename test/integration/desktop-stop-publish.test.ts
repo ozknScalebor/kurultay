@@ -7,6 +7,7 @@ import type { ReviewState } from '../../src/desktop/reviews.js';
 import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, reviewerTurn, say, until, type DesktopAgentKit } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
+import { heldFetch, nthPost } from '../held-fetch.js';
 import { slowGit } from '../slow-git.js';
 
 /**
@@ -25,29 +26,7 @@ describe('The comments of a review are sent, and stopped', () => {
   let kit: DesktopAgentKit;
   let host: FakeHost;
   let svc: DesktopService;
-  /** requests that do not come back: `lost` – the server did what they ask, and its answer does not come */
-  let held: { which: (method: string, url: string) => boolean; lost: boolean; seen: number; gate: Promise<void>; free: () => void } | undefined;
-  const hold = (which: (method: string, url: string) => boolean, lost = false) => {
-    let free = () => {};
-    const gate = new Promise<void>((r) => (free = r));
-    return (held = { which, lost, seen: 0, gate, free });
-  };
-  const viaHold: typeof fetch = async (input, init) => {
-    const h = held;
-    const ours = !!h?.which(init?.method ?? 'GET', String(input));
-    const answer = ours && h!.lost ? await fetch(input, { ...init, signal: undefined }) : undefined;
-    if (ours) {
-      h!.seen++;
-      await new Promise<void>((ok, fail) => {
-        void h!.gate.then(ok);
-        const s = init?.signal;
-        if (s?.aborted) fail(s.reason as Error);
-        s?.addEventListener('abort', () => fail(s.reason as Error), { once: true });
-      });
-    }
-    return answer ?? fetch(input, init);
-  };
-  const nth = (n: number) => { let i = 0; return (m: string, u: string) => m === 'POST' && /\/(discussions|notes)$/.test(u) && ++i >= n; };
+  const net = heldFetch();
   const finding = (line: number, comment: string): MockReply => ({ content: '', toolCall: { name: 'review_comment', args: { path: 'src/math.js', line, severity: 'major', comment } } });
   const finish: MockReply = { content: '', toolCall: { name: 'finish', args: { summary: 'Looked at.' } } };
   const id = (n: number) => host.id(n);
@@ -64,7 +43,7 @@ describe('The comments of a review are sent, and stopped', () => {
   };
   /** how often each thing stands on the merge requests */
   const count = (n: number) => { const all = host.posts().map((p) => p.body); return [`twice ${n}`, `half ${n}`].map((x) => all.filter((b) => b.includes(x)).length); };
-  const service = () => kit.service({ reviewListTtlMs: 0, fetch: viaHold });
+  const service = () => kit.service({ reviewListTtlMs: 0, reviewLateMs: 7000, fetch: net.fetch });
 
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-publish');
@@ -76,10 +55,7 @@ describe('The comments of a review are sent, and stopped', () => {
     svc = service();
     await svc.call('settings.save', { access: { baseUrl: kit.mock.url, apiKey: '', models: ['m1'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, ...host.access() } });
   });
-  afterEach(() => {
-    held?.free();
-    held = undefined;
-  });
+  afterEach(() => net.free());
   after(async () => {
     await kit?.close();
     await host?.close();
@@ -87,7 +63,7 @@ describe('The comments of a review are sent, and stopped', () => {
 
   it('Publish by hand: it is shown that the comments are sent, Stop ends it, and one that got there without a word is not sent again', { timeout: 60_000 }, async () => {
     await draft(1);
-    const h = hold(nth(2), true);
+    const h = net.hold(nthPost(2), { lost: true });
     const sending = svc.call('reviews.publish', { id: id(1) }) as Promise<ReviewState>;
     await until(() => h.seen > 0, 10_000, 'the second comment');
     let d = await get(1);
@@ -103,7 +79,7 @@ describe('The comments of a review are sent, and stopped', () => {
     assert.equal(st.status, 'draft');
     assert.equal(st.error, 'stopped by you – 1 of 2 comments sent, one may have got there; Publish looks first, and sends the rest');
     assert.equal((await get(1)).publishing, undefined);
-    held = undefined;
+    net.free();
     const pub = (await svc.call('reviews.publish', { id: id(1) })) as ReviewState;
     assert.deepEqual([pub.status, pub.error, pub.findings.map((f) => f.state), pub.summaryPublished], ['published', undefined, ['published', 'published'], true]);
     assert.deepEqual(count(1), [1, 1]);
@@ -113,12 +89,12 @@ describe('The comments of a review are sent, and stopped', () => {
 
   it('a comment that did not get there is sent, and while the merge request cannot be read nothing is', { timeout: 60_000 }, async () => {
     await draft(2);
-    const h = hold(nth(1));
+    const h = net.hold(nthPost(1));
     const sending = svc.call('reviews.publish', { id: id(2) }) as Promise<ReviewState>;
     await until(() => h.seen > 0, 10_000, 'the first comment');
     await svc.call('reviews.stop', { id: id(2) });
     assert.equal((await sending).error, 'stopped by you – nothing was sent, one may have got there; Publish looks first, and sends the rest');
-    held = undefined;
+    net.free();
     host.fail({ discussions: 500 });
     await assert.rejects(svc.call('reviews.publish', { id: id(2) }), /it is not known whether the last comment got to the merge request – nothing is sent before that can be read \(.*HTTP 500/);
     host.fail(undefined);
@@ -131,14 +107,14 @@ describe('The comments of a review are sent, and stopped', () => {
     await draft(3);
     const notes = () => host.posts().filter((p) => p.body.includes('Looked at.')).length;
     const had = notes();
-    const h = hold(nth(3), true);
+    const h = net.hold(nthPost(3), { lost: true });
     const sending = (svc.call('reviews.publish', { id: id(3) }) as Promise<ReviewState>).catch((e: Error) => e);
     await until(() => h.seen > 0, 10_000, 'the closing note');
     const t0 = Date.now();
     await svc.dispose();
     assert.ok(Date.now() - t0 < 8000, `${Date.now() - t0} ms`);
     await sending;
-    held = undefined;
+    net.free();
     svc = service();
     const d = await get(3);
     assert.deepEqual([d.review!.status, d.review!.error, d.review!.findings.map((f) => f.state)], ['draft', 'Kurultay was closed – 2 of 2 comments sent, the summary may have got there; Publish looks first, and sends the rest', ['published', 'published']]);
@@ -148,12 +124,12 @@ describe('The comments of a review are sent, and stopped', () => {
 
   it('the app closes while a review of the queue is sent: opened again, it is not reviewed anew, and Publish sends the rest', { timeout: 60_000 }, async () => {
     const asked = await draft(4);
-    const h = hold(nth(2));
+    const h = net.hold(nthPost(2));
     await svc.call('reviews.queue', { id: id(4), label: 'team/app!4', title: 'Add twice 4' });
     await until(() => h.seen > 0, 30_000, 'the second comment');
     const before = asked();
     await svc.dispose();
-    held = undefined;
+    net.free();
     svc = service();
     svc.resumeWatch();
     const q = await queue();
@@ -168,7 +144,7 @@ describe('The comments of a review are sent, and stopped', () => {
 
   it('Kurultay ends without a word while a review of the queue is sent (a crash): opened again, it is not reviewed anew, and Publish sends the rest', { timeout: 60_000 }, async () => {
     const asked = await draft(6);
-    const h = hold(nth(2), true);
+    const h = net.hold(nthPost(2), { lost: true });
     await svc.call('reviews.queue', { id: id(6), label: 'team/app!6', title: 'Add twice 6' });
     await until(() => h.seen > 0, 30_000, 'the second comment');
     const before = asked();
@@ -176,7 +152,7 @@ describe('The comments of a review are sent, and stopped', () => {
     const files = [join(kit.home, 'jira-queue.json'), join(kit.home, 'reviews', 'state', `${id(6).replace(/[^A-Za-z0-9._-]/g, '_')}.json`)];
     const left = files.map((f) => readFileSync(f, 'utf8'));
     await svc.dispose();
-    held = undefined;
+    net.free();
     files.forEach((f, i) => writeFileSync(f, left[i]!));
     svc = service();
     svc.resumeWatch();
@@ -196,7 +172,7 @@ describe('The comments of a review are sent, and stopped', () => {
     await get(5);
     await svc.call('reviews.start', { id: id(5) });
     await until(async () => (await get(5)).review?.findings.length === 1, 30_000, 'the finding');
-    const h = hold((m) => m === 'GET');
+    const h = net.hold((m) => m === 'GET');
     // (a look that asks the server anew, as the screen does after a press)
     const quick = async (p: Promise<unknown>) => { const t0 = Date.now(); const d = (await p) as Detail; assert.ok(Date.now() - t0 < 700, `${Date.now() - t0} ms`); return d; };
     let d = await quick(svc.call('reviews.get', { id: id(5), refresh: true }));
@@ -222,8 +198,7 @@ describe('The comments of a review are sent, and stopped', () => {
     assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
     assert.equal(d.discussions.length, 1);
     changes.length = 0;
-    h.free();
-    held = undefined;
+    net.free();
     await until(() => changes.length > 0, 10_000, 'the news');
     assert.equal((await get(5)).discussions.length, 2);
   });

@@ -15,7 +15,8 @@
  * Sessions are kept in its home folder, so session/load works after a restart.
  * Environment: TEST_AGENT_BASE_URL, TEST_AGENT_KEY, TEST_AGENT_HOME, TEST_AGENT_MODEL (default auto).
  *   deaf                         – starts a command and hears nothing any more (its process id is in the step's title: "build in 123")
- * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load) – as the "deaf" step does in a turn.
+ * TEST_AGENT_DEAF=<method>: from that request on it hears nothing any more (initialize, session/new, session/load, session/prompt) – as the "deaf" step
+ * does in a turn; =model: it asked the model, and says nothing of the answer.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -146,6 +147,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
     case 'session/set_config_option': {
       const s = sessions.get(String(p.sessionId));
       if (s && p.configId === 'model') { s.model = String(p.value); save(s); }
+      // (as OpenCode does: it tells of its settings before it has heard any message)
+      if (s) update(s.id, { sessionUpdate: 'config_option_update', configOptions: [] });
       return reply({});
     }
     case 'session/cancel': cancels.get(String(p.sessionId))?.abort(); return;
@@ -183,6 +186,7 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
       if (signal.aborted) return 'cancelled';
       throw new Error('the model server did not answer');
     }
+    if (process.env.TEST_AGENT_DEAF === 'model') goDeaf();
     if (!res.ok) throw new Error(`model error ${res.status}: ${(await res.text()).slice(0, 300)}`);
     let content = '';
     const calls: Array<{ id: string; name: string; args: string }> = [];
