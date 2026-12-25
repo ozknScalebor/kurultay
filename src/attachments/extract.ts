@@ -26,6 +26,10 @@ export function imageType(b: Uint8Array): FileType | undefined {
   return undefined;
 }
 
+/** a picture the app's window can open: these, AVIF, BMP and SVG */
+export const isPicture = (b: Uint8Array, name: string): boolean =>
+  !!imageType(b) || /^ftypavi[fs]/.test(ascii(b, 4, 12)) || (ascii(b, 0, 2) === 'BM' && b.length > 26 && [12, 40, 52, 56, 64, 108, 124].includes(b[14])) || /\.svg$/i.test(name) || /<svg[\s>]/i.test(ascii(b, 0, 4096));
+
 /** files that are known and not read: what to do instead */
 function known(b: Uint8Array, name: string): string | undefined {
   const ext = extname(name).toLowerCase();

@@ -18,6 +18,21 @@ export interface JiraIssue {
   url: string;
   /** comments, oldest first (Jira returns them with the issue) */
   comments?: JiraComment[];
+  /** the files attached to it, oldest first – also those in its comments; none said (attachments are off there): undefined */
+  files?: JiraFile[];
+}
+
+/** A file attached to an issue, as Jira lists it. */
+export interface JiraFile {
+  id: string;
+  name: string;
+  size: number;
+  /** its MIME type, as the browser that put it there said */
+  type?: string;
+  created: string;
+  author?: string;
+  /** where Jira says its content is: only the path of it is used (see `file`) */
+  at?: string;
 }
 
 export interface JiraComment {
@@ -36,6 +51,7 @@ type RawIssue = {
     updated?: string;
     project?: { key?: string };
     comment?: { comments?: Array<{ id: string; body?: string; created?: string; author?: { displayName?: string; name?: string } }> };
+    attachment?: Array<{ id?: string | number; filename?: string; size?: number; mimeType?: string; created?: string; content?: string; author?: { displayName?: string; name?: string } }>;
   };
 };
 
@@ -50,7 +66,9 @@ export class JiraError extends Error {
 
 type Fetch = typeof fetch;
 
-const FIELDS = 'summary,description,status,updated,project,comment';
+const FIELDS = 'summary,description,status,updated,project,comment,attachment';
+/** one file of an issue may take this long to come */
+const FILE_MS = 5 * 60_000;
 
 export class JiraClient {
   private readonly base: string;
@@ -137,7 +155,60 @@ export class JiraClient {
       updated: i.fields.updated ?? '',
       url: `${this.base}/browse/${i.key}`,
       comments: (i.fields.comment?.comments ?? []).map((c) => ({ id: String(c.id), body: c.body ?? '', created: c.created ?? '', author: c.author?.displayName ?? c.author?.name })),
+      ...(Array.isArray(i.fields.attachment) ? { files: i.fields.attachment.filter((a) => a && a.id !== undefined).map(toFile).sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0) || Number(a.id) - Number(b.id)) } : {}),
     };
+  }
+
+  /**
+   * The content of a file attached to an issue, up to `max` bytes. The address is made from the Jira of the settings:
+   * the one Jira gives may name the server as others reach it, and the token goes nowhere else.
+   */
+  async file(f: JiraFile, max: number, signal?: AbortSignal): Promise<Uint8Array> {
+    const path = this.filePath(f);
+    const { username, password, token } = this.cfg;
+    const basic = !!username && !!password && !token;
+    let r = await this.content(f, path, max, signal);
+    // (a Jira that asks for its sign-in page although the name and password came along: told that they did)
+    if (r === 'sign-in' && basic && !path.includes('?')) r = await this.content(f, `${path}?os_authType=basic`, max, signal);
+    if (r !== 'sign-in') return r;
+    throw new JiraError(`Jira gave its sign-in page instead of the file${token && !this.isCloud ? ' – a Jira before 8.17 gives no files to a personal access token: use user name and password (Settings › Jira)' : ''}`);
+  }
+
+  private filePath(f: JiraFile): string {
+    const said = /\/(secure\/attachment\/\d+\/[^?#]*|rest\/api\/[^/]+\/attachment\/content\/\d+)(?:[?#]|$)/.exec(f.at ?? '')?.[1];
+    // Cloud sends the reader on to another server with an address that is its own key; asked so, it gives the file itself
+    if (this.isCloud || said?.startsWith('rest/')) return `/rest/api/2/attachment/content/${encodeURIComponent(f.id)}?redirect=false`;
+    return `/${said ?? `secure/attachment/${encodeURIComponent(f.id)}/${encodeURIComponent(f.name)}`}`;
+  }
+
+  private async content(f: JiraFile, path: string, max: number, stop?: AbortSignal): Promise<Uint8Array | 'sign-in'> {
+    const signal = AbortSignal.any([AbortSignal.timeout(FILE_MS), ...(stop ? [stop] : [])]);
+    const r = await readAgain('GET', signal, () => this.doFetch(`${this.base}${path}`, { headers: { authorization: this.authHeader(), accept: '*/*' }, signal }));
+    if (!r.ok) {
+      await r.body?.cancel().catch(() => undefined);
+      const why = r.status === 401 ? 'Jira did not accept the sign-in' : r.status === 403 ? 'your account may not read it' : r.status === 404 ? 'it is not there any more' : 'Jira did not give it';
+      throw new JiraError(`${why} (HTTP ${r.status})`, r.status);
+    }
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    const from = r.body?.getReader();
+    for (let x = await from?.read(); x && !x.done; x = await from!.read()) {
+      size += x.value.length;
+      if (size > max) {
+        await from!.cancel().catch(() => undefined);
+        throw new JiraError(`it is larger than ${Math.round(max / 1024 / 1024)} MB`);
+      }
+      parts.push(x.value);
+    }
+    const all = new Uint8Array(size);
+    let at = 0;
+    for (const p of parts) {
+      all.set(p, at);
+      at += p.length;
+    }
+    if (f.size && size !== f.size && /^text\/html\b/i.test(r.headers.get('content-type') ?? '')) return 'sign-in';
+    if (size < f.size) throw new JiraError(`it did not come whole (${size} of ${f.size} bytes)`);
+    return all;
   }
 
   /** Version and kind of the server (works without a login on most servers). */
@@ -172,6 +243,11 @@ export class JiraClient {
     return true;
   }
 }
+
+const toFile = (a: NonNullable<RawIssue['fields']['attachment']>[number]): JiraFile => {
+  const author = a.author?.displayName ?? a.author?.name;
+  return { id: String(a.id), name: a.filename || `file-${a.id}`, size: Number(a.size) || 0, created: a.created ?? '', ...(a.mimeType ? { type: a.mimeType } : {}), ...(author ? { author } : {}), ...(a.content ? { at: a.content } : {}) };
+};
 
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

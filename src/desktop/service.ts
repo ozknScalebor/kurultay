@@ -13,12 +13,12 @@ import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from 
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
 import { loadState, rememberWorkspace, saveState } from './state.js';
-import { abortable, abortLater, connectionText, errorMessage, httpText, orKnown, SCREEN_MS, sleep } from '../util/async.js';
+import { abortable, abortLater, connectionText, errorMessage, httpText, orKnown, SCREEN_MS, Semaphore, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import { Router, type ModelHandle } from '../llm/router.js';
 import { gitNow } from '../util/git-again.js';
@@ -43,7 +43,7 @@ import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import { MIN_AGENT_WINDOW, type StuckAnswer } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
-import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed } from '../agents/jira-run.js';
+import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
@@ -57,7 +57,10 @@ import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitC
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
-import { kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
+import { hasPicture, kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
+import { attachmentOf, attachmentsOf, noText, type KeptFiles } from '../integrations/jira-files.js';
+import { WindowEyes } from './window-eyes.js';
+import { isPicture } from '../attachments/extract.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
 import { IMAGE_TOKENS } from '../llm/images.js';
 import { LlmError, type ChatMessage } from '../llm/types.js';
@@ -441,8 +444,11 @@ export interface JiraRow {
 /** an issue's saved progress (what a stopped run goes on from) */
 const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${key.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
 
+/** the model an issue is on sees none of the pictures attached to it */
+const BLIND = (model: string): string => `${model} does not see pictures: it is told that they are there, not what is on them – choose another model beside Run`;
+
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; kept?: string; note?: string } }>;
+  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; kept?: string; note?: string } }>;
   choices?: Record<string, IssueChoice>;
 }
 
@@ -725,6 +731,7 @@ export class DesktopService extends EventEmitter {
   private readonly autoSaid = new Map<string, AnswerText>();
   private readonly sessions = new Map<string, SessionData>();
   private readonly pendingChange = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly eyes = new WindowEyes({ tell: () => this.changed('picture') });
   private jira?: { ctl: AbortController; key?: string; log?: WorkLog; done: Promise<void>; model?: string; queued?: boolean; result?: { status: string; mr?: string; error?: string }; worker?: JiraWorker; /** the agent chosen for this run (Run's menu); none: Settings › Agent › Jira */ agent?: string; /** manual: the work tree is made and the conversation goes on (until then: it is being made ready) */ ready?: boolean; /** manual: the conversation of the work, and how Create merge request hands it on */ manual?: { session: string; root: string; finish: (end: Pick<IssueRunReport, 'hand' | 'close'>) => Promise<void> } };
   /** requests in flight per owner (a session, the Jira work, a model test) and model: the usage bars */
   private readonly usage = new Map<string, { label: string; kind: 'jira' | 'session' | 'test'; models: Map<string, number> }>();
@@ -1006,6 +1013,12 @@ export class DesktopService extends EventEmitter {
         // (not one that was sent)
         if (!this.filesUsed().has(s('id'))) removeAttachment(s('id'));
         return { ok: true };
+      // a picture that did not come through the window: it looks at it and makes it ready for a model
+      case 'pictures.next':
+        return this.eyes.next();
+      case 'pictures.seen':
+        this.eyes.seen(s('id'), p.view || p.width || p.unseen ? { ...(s('view') ? { view: s('view') } : {}), width: Number(p.width) || undefined, height: Number(p.height) || undefined, unseen: p.unseen === true } : undefined);
+        return { ok: true };
       case 'sessions.takeUnsent':
         return this.takeUnsent(s('id'), p.all === true);
       case 'sessions.box':
@@ -1093,6 +1106,8 @@ export class DesktopService extends EventEmitter {
         return this.jiraStop(s('key') || undefined);
       case 'jira.issue':
         return this.jiraIssue(s('key'), p.own === true);
+      case 'jira.file':
+        return this.jiraFile(s('key'), s('id'));
       case 'ask.list':
         return this.askList();
       case 'ask.get':
@@ -3656,6 +3671,9 @@ export class DesktopService extends EventEmitter {
       // which agent works on it: said when it is not the one of the session's turn before
       const who = `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`;
       if (this.saidAgent.get(s.id) !== who) log.step('model', who, [], { stage: 'agent' });
+      // (the pictures attached to an issue came by themselves: no box told the person before)
+      const on = s.jira && hasPicture(t.text) ? this.modelKey(router, s.model) : undefined;
+      if (on && this.sees(this.userConfig(), on) === false) log.step('warn', BLIND(short(on)), [], { stage: 'agent' });
       this.saidAgent.set(s.id, who);
       // rules or skills written since the conversation began: told again, as they are now
       if (guide.text && s.agent.guide !== undefined && s.agent.guide !== textHash(guide.text)) {
@@ -4908,13 +4926,16 @@ export class DesktopService extends EventEmitter {
       const file = join(kurultayHome(), 'jira-state.json');
       const all = this.issueState();
       const prev = all.issues[key] as (IssueStateFile['issues'][string] & Record<string, unknown>) | undefined;
+      const files = prev?.files;
       // worked on again meanwhile: its state is its new work's
       if (!prev || prev.status !== 'merge-request') return;
+      // (the files of the issue stay with a work tree that is kept: Clean lets them go)
+      if (!kept) delete prev.files;
       const { mrNotes: _n, ci: _c, ciFixRound: _f, requests: _q, stopped: _s, unfinished: _u, ...rest } = prev;
       if (all.choices?.[key]) all.choices[key] = withoutBranch(all.choices[key]);
       all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
       writeJson(file, all);
-      if (!kept) this.notesOver(key, prev);
+      if (!kept) this.notesOver(key, prev, files);
       this.mrWaiting.delete(key);
       this.emit('notify', { title: `Kurultay: ${key} merged`, body: kept ? `its work tree is kept – ${kept}` : (note ?? 'its work tree was removed') });
       this.changed('issue', key);
@@ -5055,6 +5076,7 @@ export class DesktopService extends EventEmitter {
       run: (root, task, rctx) => (manual ? this.jiraManualRun(run, root, task, rctx) : this.jiraAgentRun(run, root, task, rctx, trackJira)),
       // an issue worked on with the person is left alone by the watch and Run all waiting: only its own Run goes on with it
       skip: (k) => readChoice(k)?.mode === 'manual' || this.manualRuns.has(k),
+      see: this.eyes.see,
       signal: ctl.signal,
       fetch: this.opts.fetch,
       onProgress: (line, kind) => {
@@ -5134,10 +5156,11 @@ export class DesktopService extends EventEmitter {
     const host = await abortable(this.agentHost(), ctx.signal);
     const router = this.agentRouter();
     const chosen = this.issueModel(run.key);
-    const pick = jiraModel(router, chosen, host.held());
+    const taken = jiraModel(router, chosen, host.held(), hasPicture(task));
     // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
     if (!router.size) throw new ModelsDownError('no model could be reached');
-    if (!pick) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
+    if (!taken) throw new Error('no model can work with an agent – check Settings › Models (a model needs native tool calls and a window of 16K tokens)');
+    let pick = taken;
     run.model = pick.model;
     this.changed('usage', '', 0);
     const label = `jira:${run.key ?? ''}`;
@@ -5154,6 +5177,14 @@ export class DesktopService extends EventEmitter {
       run.log?.step('warn', what, [], { stage: 'agent' });
       cur.log.step('warn', what, [], { stage: 'agent' });
     }
+    const warn = (what: string): void => {
+      run.log?.step('warn', what, [], { stage: 'agent' });
+      cur.log.step('warn', what, [], { stage: 'agent' });
+    };
+    const blind = (text: string): void => {
+      if (pick.images === false && hasPicture(text)) warn(BLIND(pick.model));
+    };
+    blind(task);
     const runStart = cur.before;
     this.changed('issue', run.key);
     const moved = new Set<string>();
@@ -5182,6 +5213,17 @@ export class DesktopService extends EventEmitter {
         skillsFor: (text) => {
           if (ctx.project) copySharedState(ctx.project.dir, stateDir, ['rules', 'skills']);
           return turnSkills(wordsOf(text), root, stateDir, this.guidanceOptions(root, agent));
+        },
+        // a picture that comes while it works, and Auto took a model that sees none: one that does goes on
+        modelFor: (text) => {
+          if (!hasPicture(text)) return undefined;
+          const other = seeingModel(router, pick, chosen, host.held());
+          if (!other) return void blind(text);
+          warn(`${other.model} goes on with it: there is a picture now, and ${pick.model} ${pick.images === false ? 'does not see pictures' : 'was not asked yet whether it sees them'}`);
+          pick = other;
+          run.model = other.model;
+          this.changed('usage', '', 0);
+          return other;
         },
         onSkills: (names, line) => {
           run.log?.step('info', line, [], { stage: 'agent' });
@@ -5379,7 +5421,12 @@ export class DesktopService extends EventEmitter {
     const broke = !lastTurn || (lastTurn.result && ['failed', 'stopped'].includes(lastTurn.result.status)) || !lastTurn.result;
     const written = this.reopened.delete(key);
     if (ctx.switchedFrom && !first) (sess.notes ??= []).push(otherWorkNote(key, ctx.switchedFrom, branchOf(root) ?? ''));
-    const text = first ? task : newPart(task) || (!written && !this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
+    const fresh = newPart(task);
+    // files of the issue that the conversation never got (attached just before the app was closed)
+    const has = new Set([...sess.turns.map((t) => t.text), fresh].flatMap((t) => filesIn(t)).map((f) => f.id));
+    const lost = first ? [] : filesIn(task).filter((f) => !has.has(f.id));
+    const news = [fresh, ...(lost.length ? [`${NEW_FILES}\n${lost.map(markOf).join(' ')}`] : [])].filter(Boolean).join('\n\n');
+    const text = first ? task : news || (!written && !this.running.has(sess.id) && broke ? (lastTurn ? `[Kurultay] Go on with ${key} where you stopped.` : task) : '');
     // what the conversation already has (the run goes on after a Stop or a restart): not said again
     const said = !!text && !first && sess.turns.some((t) => t.text === text);
     if (said) run.log?.step('info', 'the conversation goes on where it was – what it was told is not sent again', [], { stage: 'agent' });
@@ -5396,7 +5443,7 @@ export class DesktopService extends EventEmitter {
         const msg = `[Kurultay] The issue changed while we work – take this into account:\n\n${unread.join('\n\n---\n\n')}`;
         if (this.running.has(sess.id)) this.send(sess.id, msg, 'task');
         else this.turn(sess, msg, 'task');
-        run.log?.step('change', 'the change went into the conversation', unread.map((u) => u.split('\n')[0].slice(0, 200)), { stage: 'agent' });
+        run.log?.step('change', 'the change went into the conversation', unread.map((u) => (u.startsWith(NEW_FILES) ? noteLine(u) : u.split('\n')[0]).slice(0, 200)), { stage: 'agent' });
       }, 1000);
       look.unref?.();
       const stopLooking = () => {
@@ -5761,14 +5808,17 @@ export class DesktopService extends EventEmitter {
     for (const r of this.running.values()) [r.next?.text, r.after?.text].forEach(look);
     for (const g of this.goals()) look(g.text);
     this.reviewNotes.texts().forEach(look);
-    for (const i of Object.values(this.issueState().issues)) (i as { requests?: string[] }).requests?.forEach(look);
+    for (const i of Object.values(this.issueState().issues)) {
+      (i as { requests?: string[] }).requests?.forEach(look);
+      attachmentsOf(i.files).forEach((id) => used.add(id));
+    }
     if (existsSync(askDir())) for (const f of readdirSync(askDir())) if (f.endsWith('.json')) readJson<AskThread>(join(askDir(), f))?.turns?.forEach((t) => look(t.q));
     return used;
   }
 
   /** the files of texts that are gone go with them – not one that another message names too */
-  private forgetFiles(texts: string[]): void {
-    const ids = texts.flatMap((t) => filesIn(t).map((f) => f.id));
+  private forgetFiles(texts: string[], and: string[] = []): void {
+    const ids = [...texts.flatMap((t) => filesIn(t).map((f) => f.id)), ...and];
     if (!ids.length) return;
     const used = this.filesUsed();
     for (const id of ids) if (!used.has(id)) removeAttachment(id);
@@ -6129,7 +6179,7 @@ export class DesktopService extends EventEmitter {
       all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
-    this.notesOver(key, prev);
+    this.notesOver(key, prev, prev?.files);
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
     const choice = readChoice(key);
     if (choice?.session) saveChoice(key, { ...choice, session: undefined });
@@ -6138,12 +6188,12 @@ export class DesktopService extends EventEmitter {
     return r;
   }
 
-  /** The work of an issue is over (Clean, its merge request merged): the files of its notes go, the notes say what they were. A note that waits for the next run keeps its own. */
-  private notesOver(key: string, was: object | undefined): void {
+  /** The work of an issue is over (Clean, its merge request merged): the files of its notes and those attached to it in Jira go, the notes say what they were. A note that waits for the next run keeps its own. */
+  private notesOver(key: string, was: object | undefined, files: KeptFiles | undefined): void {
     const had = (was as { requests?: string[] } | undefined)?.requests ?? [];
     const notes = this.goals().filter((g) => g.key === key && g.state !== 'waiting' && filesIn(g.text).length);
     if (notes.length) this.editGoals((gs) => gs.forEach((g) => { if (notes.some((n) => n.id === g.id)) g.text = spelled(g.text); }));
-    this.forgetFiles([...had, ...notes.map((g) => g.text)]);
+    this.forgetFiles([...had, ...notes.map((g) => g.text)], attachmentsOf(files));
   }
 
   private async cleanLocalTree(dir: string, key: string): Promise<{ removed: string[]; failed: string[] }> {
@@ -6252,6 +6302,32 @@ export class DesktopService extends EventEmitter {
     return url;
   }
 
+  /**
+   * A file attached to an issue, for the window: as the agent got it, or – not worked on yet – from Jira now. A picture
+   * comes as it is (`data`, the window opens it), of a document the text Kurultay reads; nothing of it is kept.
+   */
+  private async jiraFile(key: string, id: string) {
+    const cfg = this.userConfig();
+    const own = attachmentOf(this.issueState().issues[key]?.files, id);
+    const here = own ? this.fileView(own, { picture: true, text: true }) : undefined;
+    if (here && !('gone' in here)) return here;
+    if (!cfg.jira?.url) throw new Error('Jira is not configured');
+    const f = (this.issueKnown(key) ?? (await this.readIssue(cfg, key))).files?.find((x) => x.id === id);
+    if (!f) throw new Error('the file is not attached to the issue any more');
+    const no = noText(f);
+    if (no) throw new Error(`${f.name}: ${no}`);
+    const data = await this.fileReads.run(() => new JiraClient(cfg.jira!, this.opts.fetch).file(f, FILE_LIMITS.fileBytes));
+    if (isPicture(data, f.name)) return { name: f.name, bytes: data.length, about: 'picture', data };
+    const a = await addAttachment({ name: f.name, data });
+    try {
+      return { ...this.fileView(a.id, { picture: true, text: true }), id: f.id };
+    } finally {
+      removeAttachment(a.id);
+    }
+  }
+  /** files of issues read for the window: a few at a time (Jira answers other requests, too) */
+  private readonly fileReads = new Semaphore(3);
+
   /** An issue's screen. `own`: of its log only Kurultay's own steps – the agent's are in the conversation beside them. */
   private async jiraIssue(key: string, own = false) {
     const cfg = this.userConfig();
@@ -6284,6 +6360,13 @@ export class DesktopService extends EventEmitter {
     const lacks = missingSettings(issue, mention);
     return {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
+      // the files attached to it; `kept`: here already, the agent gets it – `why`: it does not
+      files: (issue.files ?? []).map((f) => {
+        const kept = attachmentOf(st?.files, f.id);
+        const no = st?.files?.[f.id];
+        const why = kept ? undefined : no?.startsWith('!') ? no.slice(1) : noText(f);
+        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : {}) };
+      }),
       // (Jira did not give it now: what it said before is shown)
       ...(error ? { error } : {}),
       ...(reading ? { reading } : {}),

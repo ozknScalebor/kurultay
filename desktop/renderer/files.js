@@ -92,6 +92,12 @@ const dataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
+/** a picture's bytes as an address the window shows (undefined: it opens none of that kind) */
+export async function pictureAddress(bytes, name) {
+  const is = pictureType(bytes, name);
+  return is && dataUrl(new Blob([bytes], { type: is.type === 'svg' ? 'image/svg+xml' : `image/${is.type}` }));
+}
+
 /** an SVG is drawn by an <img>, in a size its lines can be seen in; what it links to is not loaded */
 async function svgPicture(blob) {
   const img = new Image();

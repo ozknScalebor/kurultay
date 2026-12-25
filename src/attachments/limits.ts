@@ -4,6 +4,9 @@ export const LIMITS = {
   fileBytes: 50 * 1024 * 1024,
   /** files with one message or note */
   perMessage: 10,
+  /** files read of one Jira issue, the ones its text names and the newest first – and all of them together */
+  issueFiles: 50,
+  issueBytes: 300 * 1024 * 1024,
   /** a picture as the model gets it (the window makes a large one smaller first) */
   viewBytes: 6 * 1024 * 1024,
   /** the text of one file that is kept: about a million tokens */

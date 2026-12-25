@@ -1,7 +1,7 @@
 // Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
-import { filesIn, filesOf, seePicture, smallPicture, titleOf, wordsOf } from './files.js';
+import { filesIn, filesOf, pictureAddress, seePicture, smallPicture, titleOf, wordsOf } from './files.js';
 import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
@@ -1599,10 +1599,11 @@ function filesRow(text) {
 
 /** A picture large, or the text of a document as the model reads it: one at a time (a double click is one look). */
 let looking = false;
-async function showFile(id) {
+const showFile = (id) => viewFile(() => call('files.get', { id, picture: true, text: true }));
+async function viewFile(read) {
   if (looking) return;
   looking = true;
-  const f = await call('files.get', { id, picture: true, text: true }).catch((e) => ({ gone: true, why: e.message }));
+  const f = await read().catch((e) => ({ gone: true, why: e.message }));
   looking = false;
   if (f.gone) return toast(f.why ?? 'The file is not there any more.', true);
   const prev = document.activeElement;
@@ -1629,11 +1630,76 @@ async function showFile(id) {
   shut.focus();
 }
 
+/** A file attached to an issue in Jira: as the agent got it, or from Jira. A picture comes as it is: its address is made here. */
+async function issueFile(key, id) {
+  const { data, ...f } = await call('jira.file', { key, id });
+  if (!data) return f;
+  const url = await pictureAddress(data, f.name);
+  const img = new Image();
+  img.src = url;
+  await img.decode().catch(() => { throw new Error(`${f.name}: the picture could not be opened – it is damaged or not complete`); });
+  return { ...f, url, width: img.naturalWidth || undefined, height: img.naturalHeight || undefined };
+}
+/** the small pictures of the files attached to issues, by Jira's id: each fetched once, two at a time */
+const PREVIEWS = new Map();
+/** a picture larger than this is fetched when one opens it */
+const PREVIEW_BYTES = 10 * 1024 * 1024;
+let fetching = 0;
+const waitingPreviews = [];
+function issuePreview(key, f, still) {
+  if (!PREVIEWS.has(f.id)) {
+    const p = (async () => {
+      if (fetching >= 2) await new Promise((go) => waitingPreviews.push(go));
+      fetching++;
+      try {
+        // (its screen was left meanwhile: asked for again when it is opened)
+        if (!still()) throw new Error('left');
+        return await smallPicture((await issueFile(key, f.id)).url);
+      } finally {
+        fetching--;
+        waitingPreviews.shift()?.();
+      }
+    })();
+    PREVIEWS.set(f.id, p);
+    p.catch(() => PREVIEWS.delete(f.id));
+  }
+  return PREVIEWS.get(f.id);
+}
+
+/** What is attached to an issue in Jira, under its description: pictures small, anything else by its name; a click shows it. */
+function issueFiles(key, list, still) {
+  const picture = (f) => !f.why && f.size <= PREVIEW_BYTES && (/^image\/(png|jpe?g|gif|webp|avif|bmp|x-ms-bmp|svg\+xml)$/i.test(f.type ?? '') || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(f.name));
+  const chip = (f, small, thumb) => {
+    const about = [sizeText(f.size), f.by, f.at ? relTime(f.at) : ''].filter(Boolean).join(' · ');
+    const body = thumb ? h('img', { src: thumb, alt: f.name }) : [icon(small ? 'file' : 'fileText', 'ficon'), h('span', { class: 'fname' }, h('b', {}, f.name), h('small', {}, small ?? sizeText(f.size)))];
+    return h('span', { class: `fchip${thumb ? ' pic' : ''}`, role: 'listitem', 'data-issue-file': f.id, title: [f.name, about, f.why ? `The agent does not get it: ${f.why}` : ''].filter(Boolean).join('\n') },
+      f.why ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void viewFile(() => issueFile(key, f.id)) }, body));
+  };
+  const pics = list.filter(picture);
+  const others = list.filter((f) => !pics.includes(f));
+  return [
+    pics.length ? h('div', { class: 'files', role: 'list', 'aria-label': 'Pictures' }, pics.map((f) => {
+      const wait = chip(f, 'Reading …');
+      issuePreview(key, f, still).then((thumb) => wait.replaceWith(chip(f, undefined, thumb)), (e) => wait.replaceWith(chip(f, e.message.replace(`${f.name}: `, ''))));
+      return wait;
+    })) : null,
+    others.length ? h('div', { class: 'files others', role: 'list', 'aria-label': 'Files' }, others.map((f) => chip(f, f.why))) : null,
+  ];
+}
+
 /** The person's own words in a message with its files under them. */
 const saidEl = (text, cls) => {
   const files = filesRow(text);
   return files ? h('div', { class: `${cls} withfiles` }, blocksEl(parseMarkdown(wordsOf(text))), files) : markdownEl(text, cls);
 };
+
+/** What it means that the model picked (none or auto: Auto) sees no pictures ('': it does, or nobody knows yet). */
+function blindText(model, there = 'there is one') {
+  const all = S.status?.models ?? [];
+  const own = model && model !== 'auto' ? model : '';
+  const blind = own ? all.find((m) => m.name === own || m.key === own)?.images === false : all.length > 0 && all.every((m) => m.images === false);
+  return !blind ? '' : own ? `${modelLabel(own)} does not see pictures: it is told that ${there}. Pick another model, or Auto.` : `None of your models sees pictures: the model is told that ${there}.`;
+}
 
 /** the boxes files were attached in: a box that left the screen lets go of what was attached there and not sent */
 const FILE_BOXES = new Set();
@@ -1689,11 +1755,7 @@ function attachments(input, { skills, model, changed, tell } = {}) {
   };
   /** a model that sees no pictures is told of before anything is sent */
   function look() {
-    const all = S.status?.models ?? [];
-    const own = [model?.()].find((m) => m && m !== 'auto') ?? '';
-    const picked = own && all.find((m) => m.name === own || m.key === own);
-    const blind = items.some((x) => x.f?.kind === 'image') && (own ? picked?.images === false : all.length > 0 && all.every((m) => m.images === false));
-    warn.textContent = !blind ? '' : own ? `${modelLabel(own)} does not see pictures: it is told that there is one. Pick another model, or Auto.` : 'None of your models sees pictures: the model is told that there is one.';
+    warn.textContent = items.some((x) => x.f?.kind === 'image') ? blindText(model?.()) : '';
     el.classList.toggle('has', items.length > 0);
   }
   const remove = (x) => {
@@ -5089,6 +5151,22 @@ function issueScreen(key) {
   }
   let mention = '@kurultay';
   let gitLog;
+  // what is attached to it in Jira: one node while it is the same (a small picture stays, a click on it is not lost)
+  const attached = h('section', { 'data-issue-part': 'files' });
+  const blind = h('div', { class: 'fwarn', role: 'status' });
+  let attachedSig = '';
+  let pictures = 0;
+  function showAttached(list) {
+    const sig = JSON.stringify(list);
+    if (sig !== attachedSig) {
+      attachedSig = sig;
+      const parts = issueFiles(key, list, () => el.isConnected);
+      pictures = parts[0]?.childElementCount ?? 0;
+      set(attached, h('h2', { class: 'cap' }, `ATTACHMENTS · ${list.length}`), parts, blind);
+    }
+    lookBlind();
+  }
+  const lookBlind = () => { blind.textContent = pictures ? blindText(issueModel, pictures === 1 ? 'there is one' : 'there are some') : ''; };
   let partsSig = '';
   const refresh = oneAtATime(async () => {
     let d;
@@ -5103,6 +5181,7 @@ function issueScreen(key) {
     title.textContent = d.issue.summary;
     issueModel = d.model || d.settingsModel || '';
     goalFiles.look();
+    showAttached(d.files);
     // Clean: the local copy of the repository goes (asked first); the branch and the merge request on the server stay
     // (Manual with you: Clean ends it first – not while the agent works)
     const clean = d.local && (!d.running || (d.manual && !d.busy))
@@ -5169,6 +5248,7 @@ function issueScreen(key) {
       d.error ? h('div', { class: 'banner warn', 'data-issue-error': '' }, h('span', {}, `Jira did not give the issue now${d.issue.status ? ' – this is what it said before' : ''}. ${d.error}`)) : null,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, d.reading ? 'Jira is being asked for it …' : '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      d.files.length ? attached : null,
       goalsSection(goals, refresh),
       // with a conversation, its own card shows the plan (once, below)
       inConv ? null : todoSection(d.todos, d.todoOwner),
@@ -5205,6 +5285,7 @@ function issueScreen(key) {
     },
     status: () => {
       goalFiles.look();
+      lookBlind();
       return conv?.v.status?.();
     },
   };
@@ -6224,11 +6305,21 @@ const refreshStatus = throttle(async () => {
   renderSide();
   S.screen?.status?.();
 }, 1000);
+/** Pictures that did not come through a box here (attached to a Jira issue) are made ready for a model, one by one. */
+const lookAtPictures = oneAtATime(async () => {
+  for (;;) {
+    const p = await call('pictures.next').catch(() => ({}));
+    if (!p.id) return;
+    const seen = await seePicture(new window.File([p.data], p.name)).catch(() => undefined);
+    await call('pictures.seen', { id: p.id, ...seen }).catch(() => undefined);
+  }
+});
 selectMenus();
 api.onChange((c) => {
   // (live: a running turn went on – the side panel shows nothing of its steps)
   if (!c.live && ['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
+  if (c.topic === 'picture') return void lookAtPictures();
   if (c.topic === 'update') return void refreshUpdate();
   S.screen?.refresh?.(c.topic, c.id, c.live);
 });
@@ -6253,6 +6344,7 @@ document.addEventListener('click', (e) => {
   }
   await new Promise((drawn) => void loadSide(false, drawn).finally(drawn));
   void refreshUpdate();
+  void lookAtPictures();
   if (!location.hash) history.replaceState(null, '', S.info && !S.info.configured ? '#/settings/models' : '#/new');
   show();
 })();

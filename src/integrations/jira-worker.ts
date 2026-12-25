@@ -23,9 +23,10 @@ import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWo
 import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
 import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
-import { titleOf } from '../attachments/store.js';
+import { filesIn, markOf, removeAttachment, replaceMarks, spelled, titleOf } from '../attachments/store.js';
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
+import { attachmentsOf, filesText, readIssueFiles, type KeptFiles, type ReadFiles, type SeePicture } from './jira-files.js';
 import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraIssue } from './jira.js';
 
 /**
@@ -36,7 +37,7 @@ import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, tar
  *
  * While an issue is being worked on, Jira is asked every jira.pollSeconds whether its
  * description changed or a new comment mentions @kurultay; the change goes to the running
- * agent at once. After the merge request, the same two ways ask for more: the work goes on on
+ * agent at once, and so do files attached to it meanwhile. After the merge request, the same two ways ask for more: the work goes on on
  * the issue's branch and the merge request is updated. When no model answers, Kurultay keeps
  * trying for jira.maxWaitMinutes, then comments, moves on and comes back to the issue later –
  * from where it stopped (its work tree, the files written so far and the todo list are kept).
@@ -137,6 +138,10 @@ export interface JiraRunOptions {
   run: (root: string, task: string, ctx: IssueRunContext) => Promise<IssueRunReport>;
   /** issues a pass leaves alone unless it is for them (`issue`): the ones worked on with the person (manual) */
   skip?: (key: string) => boolean;
+  /** makes a picture attached to an issue ready for a model (the app's window; none: it goes as it is) */
+  see?: SeePicture;
+  /** nobody goes on with the conversation of a work (the command line): the files of the issue go when it ends */
+  filesGo?: boolean;
   /** the notes Kurultay wrote on a merge request beside the ones of its issue (Fix with AI in Review): never read as requests */
   answered?: (id: string) => number[];
 }
@@ -283,6 +288,8 @@ interface IssueState {
   summary?: string;
   /** newest comment already handed over */
   lastComment?: string;
+  /** the files attached to the issue that the agent got: they stay until the work is over (Clean, merged) */
+  files?: KeptFiles;
   /** the issue's branch (kept: follow-ups go on on it) */
   branch?: string;
   /** the model's short English name of the work (branch words, commit and merge request title) */
@@ -398,6 +405,11 @@ export interface JiraPassResult {
 
 /** a commit without a pipeline after this long: the project starts none for it */
 const NO_PIPELINE_MS = 15 * 60_000;
+/** a file of the issue that Jira does not give is asked for this often in one run */
+const FILE_TRIES = 3;
+
+/** what stands before the files that came while the agent works, or that its conversation does not have */
+export const NEW_FILES = 'Files attached to the issue in Jira that you do not have yet:';
 
 /** No model answered for jira.maxWaitMinutes. */
 export class ModelsDownError extends Error {}
@@ -502,6 +514,30 @@ export class JiraWorker {
   private newRequests(issue: JiraIssue, st?: IssueState): JiraComment[] {
     const own = new Set(st?.own ?? []);
     return (issue.comments ?? []).filter((c) => !own.has(c.id) && newer(c.id, st?.lastComment) && requestOf(c, this.client.mention));
+  }
+
+  /** The files attached to an issue: those that are not here yet are fetched. */
+  private async readFiles(issue: JiraIssue, cur: IssueState): Promise<ReadFiles> {
+    // (Jira says nothing of files where attachments are off)
+    if (!issue.files) return { kept: cur.files ?? {}, marks: [], fresh: [], unread: [] };
+    if (issue.files.length) this.log(`files\t${plural(issue.files.length, 'file')} attached to the issue – reading …`, 'info');
+    const r = await readIssueFiles({ client: this.client, files: issue.files, kept: cur.files, again: true, text: [issue.description, ...(issue.comments ?? []).map((c) => c.body)].join('\n'), see: this.opts.see, signal: this.opts.signal });
+    this.sayFiles(r, r.marks);
+    return r;
+  }
+
+  private sayFiles(r: ReadFiles, given: string[]): void {
+    if (given.length) this.log(`files\t${filesIn(given.join(' ')).map((f) => f.name).join(', ')} – the agent gets ${given.length === 1 ? 'it' : 'them'} with the issue`, 'info');
+    for (const u of r.unread) this.log(`${u.name} (attached to the issue) is not read: ${u.why}`, 'warn');
+  }
+
+  /** The files of the issue go with the work – not those a conversation of the desktop app has (it is the same home). */
+  private filesGo(key: string, prev: IssueState | undefined, cur: IssueState, write: (s: Partial<IssueState>) => void): void {
+    const others = new Set(readChoice(key, this.home)?.session ? attachmentsOf(prev?.files) : []);
+    const gone = new Set(attachmentsOf(cur.files).filter((id) => !others.has(id)));
+    if (!gone.size) return;
+    if (cur.requests?.length) write({ requests: cur.requests.map((r) => replaceMarks(r, (id, name) => (gone.has(id) ? `(attached: ${name})` : markOf({ id, name })))) });
+    for (const id of gone) removeAttachment(id);
   }
 
   /** Why an issue needs work now (undefined: it does not). */
@@ -870,8 +906,11 @@ ${mine[0].excerpt.slice(-1500)}
       const skills = SkillRegistry.discover(treeDir, { stateDir: treeState, includeUser: false }).visible();
       if (skills.length) this.log(`skills\t${skills.map((x) => x.name).join(', ')}`, 'info');
 
+      const given = await this.readFiles(issue, cur);
+      write({ files: given.kept });
       // what to do: the issue, plus what came since Kurultay last worked on it
       const known = prev?.description !== undefined && continued;
+      if (known && given.fresh.length) cur.requests!.push(`Files attached to the issue in Jira since then:\n${given.fresh.join(' ')}`);
       if (known && prev.description !== issue.description) cur.requests!.push(changeText(prev.description ?? '', issue.description, this.client.mention));
       else if (known && prev.summary !== issue.summary) cur.requests!.push(`The summary is now: ${issue.summary}`);
       const comments = this.newRequests(issue, prev);
@@ -883,7 +922,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (comments.length) cur.lastComment = comments[comments.length - 1].id;
       else cur.lastComment = (issue.comments ?? []).map((c) => c.id).reduce<string | undefined>((m, id) => (newer(id, m) ? id : m), prev?.lastComment);
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
-      let task = taskText(issue, this.client.mention, { followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
+      let task = taskText(issue, this.client.mention, { files: filesText(given), followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
       write({});
       if (resuming && prev?.ciFixRound) this.log(`resume\tfix round ${prev.ciFixRound} for the merge request's failed pipeline`, 'info');
       else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
@@ -904,7 +943,7 @@ ${mine[0].excerpt.slice(-1500)}
         if (base && (await within(startHead, base))) startHead = base;
       }
       write({ workStart: startHead });
-      const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
+      const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), given, { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
       // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
       // issue; the work tree stays as it is and the next Run goes on from there (the reason is in the app)
       if (report.status !== 'completed' && report.status !== 'dry-run') {
@@ -1073,6 +1112,7 @@ ${mine[0].excerpt.slice(-1500)}
       return finish({ status: 'failed', error });
     } finally {
       working.get(repoKey)?.delete(issue.key);
+      if (this.opts.filesGo) this.filesGo(issue.key, prev, cur, write);
     }
   }
 
@@ -1239,7 +1279,7 @@ ${mine[0].excerpt.slice(-1500)}
     return true;
   }
 
-  private async runWatched(issue: JiraIssue, cur: IssueState, root: string, task: string, write: (s: Partial<IssueState>) => void, setTask: (t: string) => void, project?: IssueRunContext['project'], switchedFrom?: string) {
+  private async runWatched(issue: JiraIssue, cur: IssueState, root: string, task: string, write: (s: Partial<IssueState>) => void, setTask: (t: string) => void, files: ReadFiles, project?: IssueRunContext['project'], switchedFrom?: string) {
     const inbox = new Inbox();
     const ctl = new AbortController();
     const stop = () => ctl.abort(this.opts.signal?.reason ?? new Error('stopped'));
@@ -1247,6 +1287,8 @@ ${mine[0].excerpt.slice(-1500)}
     let outage: () => number | undefined = () => undefined;
     let polling = false;
     const progressFile = this.progressPath(issue.key);
+    /** files Jira did not give, and how often they were asked for */
+    const tried = new Map<string, number>();
     const poll = async () => {
       const since = outage();
       if (since !== undefined && Date.now() - since >= this.maxWaitMs) {
@@ -1262,10 +1304,25 @@ ${mine[0].excerpt.slice(-1500)}
         else if (now.summary !== cur.summary) msgs.push(`The summary is now: ${now.summary}`);
         const comments = this.newRequests(now, cur);
         msgs.push(...comments.map((c) => commentText(c, this.client.mention)));
+        let more = '';
+        const others = (now.files ?? []).filter((f) => cur.files?.[f.id] === undefined && (tried.get(f.id) ?? 0) < FILE_TRIES);
+        if (others.length) {
+          const r = await readIssueFiles({ client: this.client, files: others, text: now.description, see: this.opts.see, signal: ctl.signal });
+          for (const u of r.unread) if (u.later) tried.set(u.id, (tried.get(u.id) ?? 0) + 1);
+          write({ files: { ...cur.files, ...r.kept } });
+          files.marks.push(...r.marks);
+          // (said once: the first look may have said it)
+          const known = new Set(files.unread.map((u) => u.id));
+          this.sayFiles({ ...r, unread: r.unread.filter((u) => !known.has(u.id)) }, r.marks);
+          files.unread = [...files.unread.filter((u) => !others.some((f) => f.id === u.id)), ...r.unread];
+          // (a run that goes on with the work later is told of all of them anyway: it is no request to keep)
+          if (r.marks.length) more = `${NEW_FILES}\n${r.marks.join(' ')}`;
+        }
 
+        if (more) inbox.post(more);
+        if (more || msgs.length) this.log(`the issue changed while working – ${[...msgs, ...(more ? [more] : [])].map(firstLine).join(' · ').slice(0, 200)}`, 'change');
         if (msgs.length) {
           for (const m of msgs) inbox.post(m);
-          this.log(`the issue changed while working – ${msgs.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
           write({ description: now.description, summary: now.summary, hash: issueHash(now), requests: [...(cur.requests ?? []), ...msgs], ...(comments.length ? { lastComment: comments[comments.length - 1].id } : {}) });
         }
       } catch (e) {
@@ -1318,7 +1375,7 @@ ${mine[0].excerpt.slice(-1500)}
         const unread = inbox.unread();
         if (!unread.length) break;
         inbox.clear();
-        task = `${taskOf({ ...issue, description: cur.description ?? issue.description, summary: cur.summary ?? issue.summary }, this.client.mention)}\n\n# New request\nThe work done so far is already in the work tree. The request changed while it was being done – do this now, on top of it:\n\n${unread.join('\n\n---\n\n')}`;
+        task = `${taskOf({ ...issue, description: cur.description ?? issue.description, summary: cur.summary ?? issue.summary }, this.client.mention)}${files.marks.length || files.unread.length ? `\n\n${filesText(files)}` : ''}\n\n# New request\nThe work done so far is already in the work tree. The request changed while it was being done – do this now, on top of it:\n\n${unread.join('\n\n---\n\n')}`;
         setTask(task);
         this.log('one more run for the change that came at the end', 'change');
         const before = report.changedFiles;
@@ -1501,7 +1558,11 @@ const fmtWait = (ms: number) => (ms >= 60_000 ? plural(Math.round(ms / 60_000), 
 
 /** a few paths for a log line */
 const listed = (files: string[]) => `${files.slice(0, 8).join(', ')}${files.length > 8 ? ` (+${files.length - 8})` : ''}`;
-const firstLine = (t: string) => t.split('\n').find((l) => l.trim() && !/^(The description|Lines|A comment)/.test(l))?.trim().slice(0, 120) ?? t.split('\n')[0].slice(0, 120);
+/** what a request says in a line (a log, a commit, a comment on the issue): its files by their names */
+const firstLine = (t: string) => {
+  const all = spelled(t).split('\n');
+  return (all.find((l) => l.trim() && !/^(The description|Lines|A comment|Files attached)/.test(l)) ?? all[0]).trim().slice(0, 120);
+};
 
 /** A changed description as a request: what is new, what is gone, the whole text. */
 function changeText(before: string, after: string, mention: string): string {
@@ -1525,8 +1586,8 @@ function goalText(goal: string): string {
   return `Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\n${goal.trim()}`;
 }
 
-function taskText(issue: JiraIssue, mention: string, o: { followUp: boolean; requests: string[]; resume?: WorkSnapshot; stopped?: string }): string {
-  const parts = [taskOf(issue, mention)];
+function taskText(issue: JiraIssue, mention: string, o: { files: string; followUp: boolean; requests: string[]; resume?: WorkSnapshot; stopped?: string }): string {
+  const parts = [taskOf(issue, mention), ...(o.files ? [o.files] : [])];
   if (o.requests.length) {
     parts.push(
       o.followUp

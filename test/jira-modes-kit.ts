@@ -12,6 +12,7 @@ import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
 import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
 import { CLAMP_PROJECT, tmpProject } from './helpers.js';
 import { TEST_AGENT } from './desktop-agent.js';
+import { jiraFiles } from './jira-attachments.js';
 
 /**
  * The desktop app for the Jira tests of Run's window (Auto / Manual, Local / Git, work trees): the
@@ -106,7 +107,10 @@ async function fakeServers(bare: string) {
   };
   /** a test's own answers, asked first (another fake server behind the same address): undefined – the fake answers */
   const hook: { route?: (method: string, url: string, body: Record<string, unknown>) => Promise<{ status: number; json: unknown; headers?: Record<string, string> } | undefined> } = {};
+  /** what is attached to the issues */
+  const files = jiraFiles();
   const server = createServer(async (req, res) => {
+    if (files.answer(req, res)) return;
     const b = await body(req);
     const url = req.url ?? '';
     const json = (code: number, v: unknown, headers: Record<string, string> = {}) => res.writeHead(code, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(v));
@@ -194,7 +198,7 @@ async function fakeServers(bare: string) {
     server.close();
     server.closeAllConnections();
   };
-  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close };
+  return { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, files, issues, comments, mrs, posts, flags, review, hidden, issueReads, hook, close };
 }
 
 /** the "GitLab" repository: main, and a dev branch a little ahead */
@@ -314,12 +318,12 @@ export async function useModels(models: string[], edit?: (cfg: Record<string, un
   await svc.call('test.models', { kind: 'quick' });
 }
 
-/** the app with its fakes for the tests of one file: made before them, closed after (`opts`: more options of the app) */
-export function useJiraKit(opts: ConstructorParameters<typeof DesktopService>[0] = {}): void {
+/** the app with its fakes for the tests of one file: made before them, closed after (`opts`: more options of the app; `blind`: models that see no pictures) */
+export function useJiraKit(opts: ConstructorParameters<typeof DesktopService>[0] = {}, blind: string[] = []): void {
   before(async () => {
     Object.assign(SVC_OPTS, opts);
     bare = remote();
-    mock = await startMockServer([...DEFAULT_MOCK_MODELS, { id: SECOND, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }, { id: THIRD, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }].map((m) => ({ ...m, images: true, handler: (r: MockRequest) => {
+    mock = await startMockServer([...DEFAULT_MOCK_MODELS, { id: SECOND, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }, { id: THIRD, quality: 'good' as const, tools: true, ctx: 65_536, latencyMs: 5 }].map((m) => ({ ...m, images: !blind.includes(m.id), handler: (r: MockRequest) => {
       if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
       const at = r.messages.map((x) => x.role).lastIndexOf('user');
       const user = String(r.messages[at]?.content ?? '');

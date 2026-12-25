@@ -1013,6 +1013,10 @@ select.lrtarget:disabled { opacity: 0.55; }
 .goalbox .files, .goal .files, .rvpnote .files { --fh: 36px; }
 .goal .gt, .rvpnote .txt { display: flex; flex-direction: column; gap: 6px; }
 .goal .fchip .fname small, .rvpnote .fchip .fname small { display: none; }
+.details .files { --fh: 60px; }
+.details .files.others { --fh: 40px; flex-direction: column; gap: 6px; }
+.details .files.others .fchip { max-width: 100%; }
+.details .files.others .fopen { width: 100%; }
 .notebox .attached { padding: 12px 12px 0; }
 .dropping { outline: 2px dashed var(--primary); outline-offset: -2px; }
 .modal.fileview { width: min(980px, 94vw); max-height: 90vh; display: flex; flex-direction: column; }

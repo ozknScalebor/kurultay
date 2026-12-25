@@ -3,9 +3,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cliAgent, cliRun } from './agents/cli.js';
 import { agentGuidance, turnSkills, WORK_STEPS } from './agents/guidance.js';
-import { AgentHost, agentFor, agentInstalled, userMcpServers } from './agents/host.js';
+import { AgentHost, agentFor, agentInstalled, forgetConversation, userMcpServers } from './agents/host.js';
 import { AGENT_IDS, AGENTS } from './agents/specs.js';
-import { jiraAgentRun, jiraModel } from './agents/jira-run.js';
+import { jiraAgentRun, jiraModel, seeingModel } from './agents/jira-run.js';
 import { createApp, type App } from './app.js';
 import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, stateDirFor } from './config.js';
 import { SKILL_TEMPLATE, SkillRegistry } from './skills/skills.js';
@@ -14,6 +14,7 @@ import { detectVerifyCommands } from './analyze/verify.js';
 import { renderCapabilitiesMarkdown, writeCapabilities } from './probe/probe.js';
 import { profilePath, runProbe } from './probe/profile.js';
 import { wordsOf } from './attachments/store.js';
+import { hasPicture } from './attachments/tell.js';
 import { startDashboard } from './ui/dashboard.js';
 import { attachTerminal, color, fmtSeconds } from './ui/terminal.js';
 import { EventBus } from './util/events.js';
@@ -307,12 +308,16 @@ async function cmdJira(args: Args) {
       const cfg = app.config as typeof app.config & { agents?: Record<string, unknown>; agentCore?: Record<string, Record<string, unknown>> };
       const agent = agentFor(typeof args.flags.agent === 'string' ? args.flags.agent : typeof cfg.agents?.jira === 'string' ? cfg.agents.jira : undefined);
       // the model chosen for the issue in the desktop app, else the one of the settings
-      const model = jiraModel(app.router, jw.modelFor(jw.readModel(rctx.key), typeof cfg.agents?.jiraModel === 'string' ? cfg.agents.jiraModel : undefined));
+      const chosen = jw.modelFor(jw.readModel(rctx.key), typeof cfg.agents?.jiraModel === 'string' ? cfg.agents.jiraModel : undefined);
+      const model = jiraModel(app.router, chosen, undefined, hasPicture(task));
       // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
       if (!app.router.size) throw new jw.ModelsDownError('no model could be reached');
       if (!model) throw new Error('no model can work with an agent (a model needs native tool calls and a window of 16K tokens)');
       const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
       const skills = { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false };
+      if (model.images === false && hasPicture(task)) out(color.yellow(`  ${model.model} does not see pictures: it is told that they are there, not what is on them`));
+      // the conversation, once files of the issue went into it: it is never taken up again, the agent keeps no copy of them
+      let talk = '';
       try {
         return await jiraAgentRun({
           host, agent, root, task, label: 'jira', model, signal: rctx.signal, mcpServers: userMcpServers(cfg.mcp?.servers as never),
@@ -324,12 +329,16 @@ async function cmdJira(args: Args) {
           onEvent: (e) => { if (e.type === 'tool' && e.step.status === 'pending') out(color.dim(`  · ${e.step.title.slice(0, 160)}`)); },
           // a change of the issue while it works: the agent gets it at once
           inbox: rctx.inbox,
+          onFiles: (id) => { talk = id; },
+          modelFor: (text) => (hasPicture(text) ? seeingModel(app.router, model, chosen) : undefined),
           onNote: (texts) => out(color.dim(`  · handed to the agent now: ${texts.map((t) => t.split('\n')[0]).join(' · ').slice(0, 160)}`)),
         });
       } finally {
         await host.close().catch(() => undefined);
+        if (talk) await forgetConversation(agent, root, talk).catch(() => undefined);
       }
     },
+    filesGo: true,
     dryRun: !!args.flags['dry-run'],
     issue: typeof args.flags.issue === 'string' ? args.flags.issue : undefined,
     // --all: every issue assigned to you is handed over (else only --issue, and the ones handed over before)
