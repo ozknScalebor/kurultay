@@ -31,6 +31,7 @@
       "main.mjs",
       "core-host.mjs",
       "network.mjs",
+      "drawing.mjs",
       "preload.cjs",
       "renderer/**",
       "core/**",

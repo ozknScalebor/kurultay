@@ -1,6 +1,5 @@
 // The files of a message in the window: the marks they are in its text (src/attachments/store.ts), and a picture made
 // ready for a model – the size one looks at, in a format every model server takes.
-import { svgParts } from './svg.js';
 
 const MARK = /\[\[file:([a-z0-9]{12}) ([^\]\n]*)\]\]/g;
 
@@ -57,7 +56,7 @@ export function pictureType(b, name = '') {
   if (/^ftypavi[fs]/.test(ascii(b, 4, 12))) return { type: 'avif', plain: false };
   if (ascii(b, 0, 2) === 'BM' && b.length > 26 && [12, 40, 52, 56, 64, 108, 124].includes(b[14])) return { type: 'bmp', plain: false };
   const head = new TextDecoder().decode(b.subarray(0, 4096));
-  if (/^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*|<!DOCTYPE[^>[]*(?:\[[^\]]*\])?[^>]*>\s*)*<svg[\s>]/i.test(head) || (/\.svg$/i.test(name) && /<svg[\s>]/.test(head))) return { type: 'svg', plain: false };
+  if (/^\uFEFF?\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*|<!DOCTYPE[^>[]*(?:\[[^\]]*\][^>]*)?>\s*)*<svg[\s>]/i.test(head) || (/\.svg$/i.test(name) && /<svg[\s>]/.test(head))) return { type: 'svg', plain: false };
   return undefined;
 }
 
@@ -93,30 +92,23 @@ const dataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
-/** an SVG larger than this, or with more to draw (a second or two), is a text for the model */
-const SVG_BYTES = 10 * 1024 * 1024;
-const SVG_PARTS = 150_000;
-/** an SVG is drawn by an <img>, in a size its lines can be seen in; what it links to is not loaded */
+/** an SVG is a program to draw: it is drawn in a process of its own (desktop/drawing.mjs), in a size its lines can be seen in */
 async function svgPicture(bytes) {
-  // (the window stands still while it is drawn)
-  if (bytes.length > SVG_BYTES || svgParts(new TextDecoder().decode(bytes)) > SVG_PARTS) throw new Error('there is too much in it to draw');
-  const img = new Image();
-  img.src = await dataUrl(new Blob([bytes], { type: 'image/svg+xml' }));
-  await img.decode();
-  const [w, h] = [img.naturalWidth || 300, img.naturalHeight || 150];
-  const k = Math.max(1, 1000 / Math.max(w, h));
-  return { img, width: Math.round(w * k), height: Math.round(h * k) };
+  const drawn = await window.kurultay.drawSvg(bytes);
+  if (!drawn) throw new Error('it is none, or there is too much in it to draw');
+  const png = new Blob([drawn.png], { type: 'image/png' });
+  return { img: await createImageBitmap(png), png, width: drawn.width, height: drawn.height };
 }
 
 /** a picture opened, or an error: a damaged one is none (an <img> shows what there is of it, or nothing) */
 const openPicture = async (is, bytes) => (is.type === 'svg' ? svgPicture(bytes) : createImageBitmap(new Blob([bytes])).then((img) => ({ img, width: img.width, height: img.height })));
 
-/** a picture as it is, for the window: its address and its size (undefined: it is none, or damaged) */
+/** a picture as it is (a drawing: drawn), for the window: its address and its size (undefined: it is none, or damaged) */
 export async function wholePicture(bytes, name) {
   const is = pictureType(bytes, name);
   const src = is && (await openPicture(is, bytes).catch(() => undefined));
   src?.img.close?.();
-  return src && { url: await dataUrl(new Blob([bytes], { type: is.type === 'svg' ? 'image/svg+xml' : `image/${is.type}` })), width: src.width, height: src.height };
+  return src && { url: await dataUrl(src.png ?? new Blob([bytes], { type: `image/${is.type}` })), width: src.width, height: src.height };
 }
 
 /** is anything in it see-through – and is what one sees mostly light: on white it would be lost */
@@ -213,14 +205,12 @@ export function pointsOf(b, type) {
 
 /** a picture with more points than this (a photo of today's telephones has 12 to 50 million) is opened only by a click */
 const PREVIEW_POINTS = 50_000_000;
-/**
- * The small picture of a file that nobody asked to see yet. undefined: it is no picture, or one that is opened only by a
- * click – a very large one, and an SVG, which is a program to draw: who attached it says how long that takes.
- */
+/** The small picture of a file that nobody asked to see yet. undefined: it is no picture, a drawing with too much in it, or a very large one, which is opened only by a click. */
 export async function previewOf(bytes, name) {
   const is = pictureType(bytes, name);
-  if (!is || is.type === 'svg' || pointsOf(bytes, is.type) > PREVIEW_POINTS) return undefined;
+  if (!is || pointsOf(bytes, is.type) > PREVIEW_POINTS) return undefined;
   const whole = await wholePicture(bytes, name);
+  if (!whole && is.type === 'svg') return undefined;
   if (!whole) throw new Error(DAMAGED);
   return smallPicture(whole.url);
 }

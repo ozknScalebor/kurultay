@@ -2,10 +2,12 @@
 // package) and shows the window (renderer/). The window asks through the preload bridge; nothing
 // in the window can reach Node, the file system or the network on its own.
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, screen, shell, utilityProcess } from 'electron';
+import { Buffer } from 'node:buffer';
 import { EventEmitter } from 'node:events';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { drawSvg } from './drawing.mjs';
 import { browserNetwork } from './network.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +23,9 @@ if (!single && !afterUpdate) app.quit();
 /** For the UI tests: what the app would have opened in the browser, and the folder a "pick" returns. */
 const opened = [];
 if (test) globalThis.__kurultayOpened = opened;
+
+// (Chromium asks the internet for a dictionary for every session, also where nothing is checked)
+app.on('session-created', (s) => s.setSpellCheckerLanguages([]));
 
 let win;
 let service;
@@ -183,6 +188,7 @@ async function start() {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   });
+  ipcMain.handle('drawSvg', (_e, bytes) => drawSvg(Buffer.from(bytes)));
   ipcMain.handle('pickFolder', async () => {
     // the UI tests choose the folder from the main process (globalThis.__kurultayPick)
     if (test) return globalThis.__kurultayPick ?? process.env.KURULTAY_PICK_FOLDER;

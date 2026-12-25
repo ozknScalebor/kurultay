@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -83,7 +83,7 @@ function wide(side) {
 }
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">';
 /** a drawing of a few lines that draws ten of what draws ten … : as often as 10 to the power of `levels` */
-const bomb = (levels) => `${SVG}<defs><g id="a0"><rect width="9" height="9"/></g>${Array.from({ length: levels }, (_, i) => `<g id="a${i + 1}">${`<use href="#a${i}"/>`.repeat(10)}</g>`).join('')}</defs><use href="#a${levels}"/></svg>`;
+const bomb = (levels, to = '#a') => `${SVG}<defs><g id="a0"><rect width="9" height="9"/></g>${Array.from({ length: levels }, (_, i) => `<g id="a${i + 1}">${`<use href="${to}${i}"/>`.repeat(10)}</g>`).join('')}</defs><use href="${to}${levels}"/></svg>`;
 const made = (name, data) => { const p = join(drops, name); writeFileSync(p, data); return p; };
 const fx = (name) => join(FX, name);
 
@@ -421,8 +421,7 @@ test('Jira: what is attached to an issue stands under its description – pictur
   const it = jira.issue('ABC-5');
   const attach = (name, data, type) => jira.files.attach(it, name, data, { type });
   const big = made('ekran 4K.png', png(3840, 2160, { stripe: true }));
-  const pics = { 'ekran 4K.png': attach('ekran 4K.png', readFileSync(big), 'image/png'), 'old.bmp': attach('old.bmp', readFileSync(fx('old.bmp')), 'image/bmp'), 'picture.avif': attach('picture.avif', readFileSync(fx('picture.avif')), 'image/avif') };
-  const drawing = attach('çizim.svg', `${SVG}<rect width="200" height="100" fill="#1f6feb"/></svg>`, 'image/svg+xml');
+  const pics = { 'ekran 4K.png': attach('ekran 4K.png', readFileSync(big), 'image/png'), 'old.bmp': attach('old.bmp', readFileSync(fx('old.bmp')), 'image/bmp'), 'picture.avif': attach('picture.avif', readFileSync(fx('picture.avif')), 'image/avif'), 'çizim.svg': attach('çizim.svg', `${SVG}<rect width="200" height="100" fill="#1f6feb"/></svg>`, 'image/svg+xml') };
   attach('word.docx', readFileSync(fx('word.docx')), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   attach('eski.doc', readFileSync(fx('old.doc')), 'application/msword');
   attach('kayıt.mp4', Buffer.alloc(3000), 'video/mp4');
@@ -433,7 +432,7 @@ test('Jira: what is attached to an issue stands under its description – pictur
   const box = w.locator('[data-issue-part="files"]');
   await box.getByText('ATTACHMENTS · 9').waitFor();
   const thumbs = () => box.locator('.fchip.pic img').evaluateAll((l) => l.map((i) => ({ name: i.alt, w: i.naturalWidth, h: i.getBoundingClientRect().height })));
-  const l = await until(async () => { const t = await thumbs(); return t.length === 3 && t; }, 'the small pictures').catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await thumbs())} ${await box.innerText()}`, { cause: e }); });
+  const l = await until(async () => { const t = await thumbs(); return t.length === 4 && t; }, 'the small pictures').catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await thumbs())} ${await box.innerText()}`, { cause: e }); });
   assert.deepEqual(l.map((t) => t.name), Object.keys(pics));
   assert.ok(l.every((t) => t.w > 0 && t.h > 40 && t.h <= 60), JSON.stringify(l));
   // the order on the screen: under the description, over the notes
@@ -441,10 +440,9 @@ test('Jira: what is attached to an issue stands under its description – pictur
   assert.equal(parts.indexOf('files'), parts.indexOf('description') + 1, parts.join(', '));
   // others by their name; one that cannot be read says why, and is no button
   const others = await box.locator('.others .fchip').evaluateAll((x) => x.map((e) => [e.querySelector('b').textContent, !!e.querySelector('button'), e.querySelector('small').textContent]));
-  assert.deepEqual(others.map((x) => x.slice(0, 2)), [['çizim.svg', true], ['word.docx', true], ['eski.doc', true], ['kayıt.mp4', false], ['gizli.pdf', true]]);
-  assert.match(others[1][2], /^\d+ KB$/);
-  assert.equal(others[3][2], 'a video');
-  assert.equal(jira.files.asked(drawing), 0, 'a drawing is not drawn before one asks for it');
+  assert.deepEqual(others.map((x) => x.slice(0, 2)), [['word.docx', true], ['eski.doc', true], ['kayıt.mp4', false], ['gizli.pdf', true]]);
+  assert.match(others[0][2], /^\d+ KB$/);
+  assert.equal(others[2][2], 'a video');
   await until(async () => /could not be opened/.test(await box.locator(`[data-issue-file="${broken}"] small`).textContent()), 'the damaged one says so');
   await shot('jira-attachments');
   // a click: the picture as it is, a document's text
@@ -483,7 +481,7 @@ test('Jira: what is attached to an issue stands under its description – pictur
   await go('#/jira');
   await w.getByText('Issue ABC-5').first().waitFor();
   await go('#/jira/ABC-5');
-  await until(async () => (await thumbs()).length === 3, 'the small pictures again');
+  await until(async () => (await thumbs()).length === 4, 'the small pictures again');
   assert.equal(jira.files.asked(pics['old.bmp']), 1);
   // the work: each picture as a model reads it, made here in the window
   await call('jira.run', { key: 'ABC-5', source: { kind: 'local', dir: project }, mode: 'manual' });
@@ -505,13 +503,15 @@ test('Jira: what is attached to an issue stands under its description – pictur
   await call('goals.remove', { id: (await call('goals.list', { key: 'ABC-5' })).goals[0].id });
 });
 
-test('Jira: a drawing that never ends, a very large picture, a page with a drawing in it: the window stays awake, what cannot be drawn is a text – for the person and for the agent', async () => {
+test('Jira: a drawing that never ends, one that only looks like much, a very large picture, a page with a drawing in it: the window stays awake, what cannot be drawn is a text – for the person and for the agent', async () => {
   const it = jira.issue('ABC-7');
   const attach = (name, data, type) => jira.files.attach(it, name, data, { type });
   const ids = {
     bomb: attach('bomba.svg', bomb(9), 'image/svg+xml'),
-    // (what it is stands in it, not in its name)
-    hidden: attach('gizli bomba.png', bomb(9), 'image/png'),
+    // (what it is stands in it, not in its name; the same in a picture in a page in the drawing, its places written otherwise)
+    hidden: attach('gizli bomba.png', `${SVG}<foreignObject width="200" height="100"><img xmlns="http://www.w3.org/1999/xhtml" src="data:image/svg+xml;base64,${Buffer.from(bomb(9, '#%61')).toString('base64')}"/></foreignObject><!-- GIZLI --></svg>`, 'image/png'),
+    // 400 boxes with a shadow, a line of 400 points with an arrow, a chart of 50,000 points
+    much: attach('şema.svg', `${SVG}<defs><marker id="m" markerWidth="4" markerHeight="4"><rect width="2" height="2"/></marker><filter id="f"><feGaussianBlur stdDeviation="2"/><feOffset dx="2"/></filter></defs>${Array.from({ length: 400 }, (_, i) => `<rect x="${(i % 20) * 10}" y="${Math.floor(i / 20) * 5}" width="8" height="4" filter="url(#f)"/>`).join('')}<path d="M${Array.from({ length: 400 }, (_, i) => `${i / 2},${50 + (i % 9)}`).join(' L')}" stroke="#c00" fill="none" marker-end="url(#m)" filter="url(#f)"/><path d="M${Array.from({ length: 50_000 }, (_, i) => `${i / 250},${20 + (i % 7)}`).join(' L')}" stroke="#00c" fill="none"/></svg>`, 'image/svg+xml'),
     wide: attach('uydu.png', wide(9000), 'image/png'),
     page: attach('sayfa.html', `<!doctype html><html><head><title>Sayfa</title></head><body>${SVG}</svg>metin</body></html>`, 'text/html'),
     odd: attach('bozuk.svg', '<svg width="20" height="10"><rect width="20" height="10"/></svg>', 'image/svg+xml'),
@@ -520,17 +520,16 @@ test('Jira: a drawing that never ends, a very large picture, a page with a drawi
   await call('jira.list', { refresh: true });
   await go('#/jira/ABC-7');
   const box = w.locator('[data-issue-part="files"]');
-  await box.getByText('ATTACHMENTS · 6').waitFor();
+  await box.getByText('ATTACHMENTS · 7').waitFor();
   const awake = async (what) => { const t = Date.now(); await w.evaluate(() => new Promise((r) => setTimeout(r, 0))); assert.ok(Date.now() - t < 3000, `${what}: ${Date.now() - t} ms`); };
-  await until(async () => (await box.locator('.fchip.pic img').count()) === 1, 'the small picture of the one that is a picture');
+  await until(async () => (await box.locator('.fchip.pic img').count()) === 2, 'the small pictures of what can be drawn', 60_000);
   // (the others are read – the one in a picture's name – and shown by their name)
   await until(() => jira.files.asked(ids.hidden) === 1 && jira.files.asked(ids.wide) === 1, 'the others looked at');
-  await until(async () => (await box.locator('.fchip small', { hasText: 'Reading' }).count()) === 0, 'nothing is being read');
-  await awake('the issue opened');
+  await until(async () => { await awake('the drawings'); return (await box.locator('.fchip small', { hasText: 'Reading' }).count()) === 0; }, 'nothing is being read', 60_000);
   assert.deepEqual(await box.locator('.fchip:not(.pic)').evaluateAll((x) => x.map((e) => [e.querySelector('b').textContent, !!e.querySelector('button'), /^\d+ (B|KB)$/.test(e.querySelector('small').textContent)]).sort()), ['bomba.svg', 'bozuk.svg', 'gizli bomba.png', 'sayfa.html', 'uydu.png'].map((n) => [n, true, true]));
-  assert.deepEqual([ids.bomb, ids.odd, ids.page].map((x) => jira.files.asked(x)), [0, 0, 0]);
+  assert.deepEqual([ids.bomb, ids.odd, ids.page].map((x) => jira.files.asked(x)), [1, 1, 0]);
   const view = w.locator('.fileview');
-  for (const [name, says] of [['bomba.svg', /<use href="#a8"/], ['gizli bomba.png', /<use href="#a8"/], ['bozuk.svg', /<rect width="20"/], ['sayfa.html', /<title>Sayfa<\/title>/]]) {
+  for (const [name, says] of [['bomba.svg', /<use href="#a8"/], ['gizli bomba.png', /GIZLI/], ['bozuk.svg', /<rect width="20"/], ['sayfa.html', /<title>Sayfa<\/title>/]]) {
     await box.getByRole('button', { name: `Show ${name}` }).click();
     await view.locator('pre', { hasText: says }).waitFor({ timeout: 10_000 });
     await awake(name);
@@ -540,12 +539,13 @@ test('Jira: a drawing that never ends, a very large picture, a page with a drawi
   // the work: the agent has the picture, and the drawings as they are written
   await call('jira.run', { key: 'ABC-7', source: { kind: 'local', dir: project }, mode: 'manual' });
   const r = await asked(/ABC-7: Issue ABC-7/);
+  assert.equal(r.images.length, 3);
   for (const x of ['name="bomba.svg"', 'name="bozuk.svg"', 'name="sayfa.html"', '<use href="#a8"/>']) assert.ok(r.text.includes(x), `${x}\n${r.text.slice(-3000)}`);
   await awake('the run');
   const sid7 = (await call('jira.issue', { key: 'ABC-7' })).session;
   await until(async () => !(await call('sessions.get', { id: sid7 })).running, 'the turn');
   // one that is kept as a text is no picture on the screen
-  assert.deepEqual((await call('jira.issue', { key: 'ABC-7' })).files.filter((f) => f.picture).map((f) => f.name), ['uydu.png', 'küçük.png']);
+  assert.deepEqual((await call('jira.issue', { key: 'ABC-7' })).files.filter((f) => f.picture).map((f) => f.name), ['şema.svg', 'uydu.png', 'küçük.png']);
   await call('jira.clean', { key: 'ABC-7' });
   assert.deepEqual(kept(), []);
 });
@@ -557,13 +557,16 @@ test('Jira: a file that takes long – its window says so and can be closed, ano
   const attach = (name, data, type, how) => jira.files.attach(it, name, data, { type, how });
   const doc = attach('uzun.txt', 'UZUN', 'text/plain', [{ after: slow }, {}]);
   attach('kısa.txt', 'KISA', 'text/plain');
+  let soon;
+  const later = new Promise((r) => (soon = r));
+  attach('biraz.txt', 'BIRAZ', 'text/plain', [{ after: later }]);
   // (two at a time: the third waits for them)
   const pics = ['1.png', '2.png', '3.png'].map((n, i) => attach(n, readFileSync(fx('picture.png')), 'image/png', i < 2 ? [{ after: slow }] : []));
   await call('jira.list', { refresh: true });
   await go('#/jira/ABC-8');
   const box = w.locator('[data-issue-part="files"]');
   const view = w.locator('.fileview');
-  await box.getByText('ATTACHMENTS · 5').waitFor();
+  await box.getByText('ATTACHMENTS · 6').waitFor();
   await until(() => pics.slice(0, 2).every((x) => jira.files.asked(x) === 1), 'two pictures asked for');
   await box.getByRole('button', { name: 'Show uzun.txt' }).dblclick();
   await view.getByText('Reading …').waitFor();
@@ -575,11 +578,19 @@ test('Jira: a file that takes long – its window says so and can be closed, ano
   await view.locator('pre', { hasText: 'KISA' }).waitFor();
   assert.equal(await view.count(), 1);
   await view.getByRole('button', { name: 'Close' }).click();
+  // one that comes after a while: the keys stay where they were, Enter closes it
+  await box.getByRole('button', { name: 'Show biraz.txt' }).click();
+  await view.getByText('Reading …').waitFor();
+  soon();
+  await view.locator('pre', { hasText: 'BIRAZ' }).waitFor();
+  assert.equal(await view.getByRole('button', { name: 'Close' }).evaluate((e) => e === document.activeElement), true);
+  await w.keyboard.press('Enter');
+  await view.waitFor({ state: 'detached' });
   // away and back while the pictures are still coming
   await go('#/jira');
   await w.getByText('Issue ABC-8').first().waitFor();
   await go('#/jira/ABC-8');
-  await box.getByText('ATTACHMENTS · 5').waitFor();
+  await box.getByText('ATTACHMENTS · 6').waitFor();
   assert.equal(jira.files.asked(doc), 1);
   open();
   await until(async () => (await box.locator('.fchip.pic img').count()) === 3, 'the pictures').catch(async (e) => { throw new Error(`${e.message}: ${await box.innerText()}`, { cause: e }); });
@@ -1101,6 +1112,15 @@ test('a look at a file: Esc closes it and not the window under it, a double clic
   await choose(area, true, fx('picture.png'));
   await chips(area, 1);
   await look(area, input, 'picture.png');
+  // another program holds its file: said, and the next click tries again
+  const [held] = await chips(area, 1);
+  const at = join(home, 'attachments', held.id);
+  const file = join(at, JSON.parse(readFileSync(join(at, 'meta.json'), 'utf8')).view.file);
+  renameSync(file, `${file}.x`);
+  await area.getByRole('button', { name: 'Show picture.png' }).click();
+  await w.locator('.toast', { hasText: 'The file could not be read now' }).waitFor();
+  assert.equal(await view.count(), 0);
+  renameSync(`${file}.x`, file);
   // a click beside it closes it
   await area.getByRole('button', { name: 'Show picture.png' }).click();
   await view.waitFor();

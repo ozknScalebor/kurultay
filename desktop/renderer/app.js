@@ -1626,7 +1626,9 @@ async function viewFile({ id, name }, read) {
   // (the second click of a double click on the file falls on the backdrop: it is no click beside the view)
   const back = h('div', { class: 'modal-back', onclick: (e) => e.target === back && e.detail < 2 && close() }, inside);
   const show = (...parts) => {
-    inside.replaceChildren(inside.firstChild, ...parts.filter(Boolean));
+    // (its head stays where it is: Close has the focus)
+    while (inside.children.length > 1) inside.lastChild.remove();
+    inside.append(...parts.filter(Boolean));
     if (back.dataset.shown) return;
     back.dataset.shown = 'yes';
     document.body.append(back);
@@ -1638,9 +1640,10 @@ async function viewFile({ id, name }, read) {
   // (closed, or another file clicked on: nobody waits for it any more)
   if (looking !== me) return;
   clearTimeout(slow);
-  if (f.gone) {
+  // (neither a picture nor a text: another program holds it now)
+  if (f.gone || (!f.url && f.text === undefined)) {
     close();
-    return toast(f.why ?? 'The file is not there any more.', true);
+    return toast(f.why ?? (f.gone ? 'The file is not there any more.' : 'The file could not be read now – try it again.'), true);
   }
   about.textContent = [f.width ? `${f.width} × ${f.height}` : f.about, sizeText(f.bytes)].join(' · ');
   inside.classList.toggle('pic', !!f.url);
@@ -1698,8 +1701,7 @@ function issueFiles(key, list, still) {
     return h('span', { class: `fchip${thumb ? ' pic' : small && small !== READING ? ' says' : ''}`, role: 'listitem', 'data-issue-file': f.id, title: [f.name, about, f.why ? `The agent does not get it: ${f.why}` : ''].filter(Boolean).join('\n') },
       f.why ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void viewFile(f, () => issueFile(key, f.id)) }, body));
   };
-  // (a drawing is not drawn by itself: previewOf)
-  const pics = list.filter((f) => f.picture && f.size <= PREVIEW_BYTES && !/svg/i.test(f.type ?? '') && !/\.svg$/i.test(f.name));
+  const pics = list.filter((f) => f.picture && f.size <= PREVIEW_BYTES);
   const others = list.filter((f) => !pics.includes(f));
   return [
     pics.length ? h('div', { class: 'files', role: 'list', 'aria-label': 'Pictures' }, pics.map((f) => {

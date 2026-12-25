@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, describe, it } from 'node:test';
-import { extract, sniff, type FileType } from '../../src/attachments/extract.js';
+import { extract, isPicture, sniff, type FileType } from '../../src/attachments/extract.js';
 import { numberAs, showNumber, shownAs } from '../../src/attachments/office.js';
 import { addAttachment, getAttachment, markOf, pathIn, removeAttachment, wrapLines } from '../../src/attachments/store.js';
 import { tellAgent, tellModel } from '../../src/attachments/tell.js';
@@ -181,6 +181,25 @@ describe('PDF', () => {
 });
 
 describe('what kind of file it is', () => {
+  it('a drawing is one by its first element, after any number of comments – and what is none is told at once, here and in the window', async () => {
+    const window = (await import(new URL('../../../desktop/renderer/files.js', import.meta.url).href)) as { pictureType: (b: Uint8Array, name: string) => { type: string } | undefined };
+    const lines = Array.from({ length: 60 }, (_, i) => `<!-- line ${i} -->`).join('\n');
+    const head = '<?xml version="1.0"?>\n';
+    const cases: Array<[string, string, boolean]> = [
+      ['a.xml', `${head}${lines}\n<project/>`, false],
+      ['app.config', `<!-- the settings -->\n<configuration>${lines}</configuration>`, false],
+      ['page.html', `<!DOCTYPE html>${'<!DOCTYPE x [ ]>'.repeat(200)}<html><svg></svg></html>`, false],
+      ['a.dat', `\uFEFF${head}${lines}<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd" [ <!ENTITY a "b"> ]>\n<!-- one more -->\n<svg xmlns="http://www.w3.org/2000/svg"/>`, true],
+      ['a.svg', `<x:y/> <svg `, true],
+    ];
+    for (const [name, t, is] of cases) {
+      const at = performance.now();
+      const b = Buffer.from(t);
+      assert.deepEqual([isPicture(b, name), window.pictureType(b, name)?.type === 'svg'], [is, is], name);
+      assert.ok(performance.now() - at < 1000, `${name}: ${performance.now() - at} ms`);
+    }
+  });
+
   const kind = async (name: string, data: string | Buffer): Promise<FileType> => sniff(put(join(dir, 'kind', name), data), name);
   it('a text that talks about PDFs, or begins with MZ, is a text; a PDF after some bytes of rubbish is a PDF', async () => {
     assert.equal(await kind('not.md', 'A file begins with "%PDF-1.7" when it is a PDF.\n'), 'text');

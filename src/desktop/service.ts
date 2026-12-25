@@ -4946,13 +4946,14 @@ export class DesktopService extends EventEmitter {
       const files = prev?.files;
       // worked on again meanwhile: its state is its new work's
       if (!prev || prev.status !== 'merge-request') return;
-      // (the files of the issue stay with a work tree that is kept: Clean lets them go)
-      if (!kept) delete prev.files;
+      // (the files of the issue stay with a work tree that is kept – Clean lets them go – and with a conversation that is)
+      const stay = !!kept || !!this.issueSessionOf(key);
+      if (!stay) delete prev.files;
       const { mrNotes: _n, ci: _c, ciFixRound: _f, requests: _q, stopped: _s, unfinished: _u, ...rest } = prev;
       if (all.choices?.[key]) all.choices[key] = withoutBranch(all.choices[key]);
       all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
       writeJson(file, all);
-      if (!kept) this.notesOver(key, prev, files);
+      if (!kept) this.notesOver(key, prev, stay ? undefined : files);
       this.mrWaiting.delete(key);
       this.emit('notify', { title: `Kurultay: ${key} merged`, body: kept ? `its work tree is kept – ${kept}` : (note ?? 'its work tree was removed') });
       this.changed('issue', key);
@@ -5154,6 +5155,8 @@ export class DesktopService extends EventEmitter {
         if (run.key) this.changed('issue', run.key);
         const talk = manual ? this.issueSessionOf(key!) : undefined;
         if (talk) this.changed('session', talk.id);
+        // (its conversation was deleted while the work was the person's turn: its files waited for the end of it)
+        if (run.key) this.issueFilesGo(run.key);
         if (!manual) this.queueAfter(run);
       });
     this.changed('jira');
@@ -5483,6 +5486,12 @@ export class DesktopService extends EventEmitter {
         finish: async (end) => {
           if (this.running.has(sess.id)) throw new Error('the agent is working – wait for it to finish, or stop it');
           stopLooking();
+          // (what came in this moment: the conversation is told with its next message – files, with the next Run)
+          const late = ctx.inbox.unread().filter((u) => !u.startsWith(NEW_FILES));
+          if (late.length) {
+            (sess.notes ??= []).push(`[Kurultay] The issue changed as the work was handed on:\n\n${late.join('\n\n---\n\n')}`);
+            this.save(sess);
+          }
           this.changed('session', sess.id);
           done({ status: 'completed', changedFiles: [], finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: 'worked on with you in the conversation' }, reportPath: '', ...end });
         },
@@ -6382,9 +6391,11 @@ export class DesktopService extends EventEmitter {
       // the files attached to it; `kept`: here already, the agent gets it – `why`: it does not
       files: (issue.files ?? []).map((f) => {
         const kept = attachmentOf(st?.files, f.id);
+        // (the command line keeps none: what it read is gone)
+        const here = kept ? getAttachment(kept) : undefined;
         const no = st?.files?.[f.id];
         const why = kept ? undefined : no?.startsWith('!') ? no.slice(1) : noText(f);
-        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : looksLikePicture(f) && (!kept || getAttachment(kept)?.kind === 'image') ? { picture: true } : {}) };
+        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : looksLikePicture(f) && (!here || here.kind === 'image') ? { picture: true } : {}) };
       }),
       // (Jira did not give it now: what it said before is shown)
       ...(error ? { error } : {}),

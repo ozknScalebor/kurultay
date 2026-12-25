@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('kurultay', {
   },
   // where a file is that was chosen, dropped or copied in the file manager ('': it is none on the disk, a picture from the clipboard)
   pathOf: (file) => webUtils.getPathForFile(file),
+  // an SVG as a picture, drawn in a process of its own
+  drawSvg: (bytes) => ipcRenderer.invoke('drawSvg', bytes),
   pickFolder: () => ipcRenderer.invoke('pickFolder'),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),
   openTerminal: (path) => ipcRenderer.invoke('openTerminal', path),

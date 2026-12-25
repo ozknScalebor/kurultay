@@ -540,9 +540,14 @@ export class JiraWorker {
     const talks = had.length ? join(this.home, 'sessions') : '';
     const others = new Set<string>();
     if (talks && existsSync(talks)) {
-      for (const f of readdirSync(talks).filter((x) => x.endsWith('.json'))) {
-        const said = readFileSync(join(talks, f), 'utf8');
-        for (const id of had) if (said.includes(`[[file:${id} `)) others.add(id);
+      try {
+        for (const f of readdirSync(talks).filter((x) => x.endsWith('.json'))) {
+          // (the app writes and deletes them meanwhile: one that is gone names nothing)
+          const said = existsSync(join(talks, f)) ? readFileSync(join(talks, f), 'utf8') : '';
+          for (const id of had) if (said.includes(`[[file:${id} `)) others.add(id);
+        }
+      } catch {
+        return; // (what it names cannot be known now: the files stay with the issue, the next run or Clean lets them go)
       }
     }
     const gone = new Set(attachmentsOf(cur.files).filter((id) => !others.has(id)));
@@ -919,6 +924,7 @@ ${mine[0].excerpt.slice(-1500)}
 
       // what to do: the issue, plus what came since Kurultay last worked on it
       const known = prev?.description !== undefined && continued;
+      const since = cur.requests!.length;
       if (known && prev.description !== issue.description) cur.requests!.push(changeText(prev.description ?? '', issue.description, this.client.mention));
       else if (known && prev.summary !== issue.summary) cur.requests!.push(`The summary is now: ${issue.summary}`);
       const comments = this.newRequests(issue, prev);
@@ -933,7 +939,8 @@ ${mine[0].excerpt.slice(-1500)}
       write({});
       const given = await this.readFiles(issue, cur);
       // (no list of them: no agent had this issue with its files, or they went with its merged work – then none is new)
-      if (known && prev.files && given.fresh.length) cur.requests!.push(`Files of the issue that the work so far did not have:\n${given.fresh.join(' ')}`);
+      // (before what was asked since then: the last of the requests is what the commit names)
+      if (known && prev.files && given.fresh.length) cur.requests!.splice(since, 0, `Files of the issue that the work so far did not have:\n${given.fresh.join(' ')}`);
       write({ files: given.kept });
       const progress = resuming ? this.restore(issue.key, treeDir) : undefined;
       let task = taskText(issue, this.client.mention, { files: filesText(given), followUp: known, requests: cur.requests!, resume: progress, stopped: prev?.stopped });
@@ -1302,9 +1309,14 @@ ${mine[0].excerpt.slice(-1500)}
     const over = new AbortController();
     ctl.signal.addEventListener('abort', () => over.abort(ctl.signal.reason), { once: true });
     let looking: Promise<void> | undefined;
+    let fetching: Promise<void> | undefined;
     const progressFile = this.progressPath(issue.key);
     /** files Jira did not give, and how often they were asked for */
     const tried = new Map<string, number>();
+    const tell = (all: string[]): void => {
+      for (const m of all) inbox.post(m);
+      this.log(`the issue changed while working – ${all.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
+    };
     const look = async (): Promise<void> => {
       try {
         const now = await abortable(this.client.issue(issue.key), over.signal);
@@ -1313,31 +1325,32 @@ ${mine[0].excerpt.slice(-1500)}
         else if (now.summary !== cur.summary) msgs.push(`The summary is now: ${now.summary}`);
         const comments = this.newRequests(now, cur);
         msgs.push(...comments.map((c) => commentText(c, this.client.mention)));
-        const tell = (all: string[]): void => {
-          for (const m of all) inbox.post(m);
-          this.log(`the issue changed while working – ${all.map(firstLine).join(' · ').slice(0, 200)}`, 'change');
-        };
         if (msgs.length) {
           tell(msgs);
           write({ description: now.description, summary: now.summary, hash: issueHash(now), requests: [...(cur.requests ?? []), ...msgs], ...(comments.length ? { lastComment: comments[comments.length - 1].id } : {}) });
         }
-        // (its words first: a large file may take minutes)
-        const wanted = (f: JiraFile): boolean => cur.files?.[f.id] === undefined && (tried.get(f.id) ?? 0) < FILE_TRIES;
-        if (now.files?.some(wanted)) {
-          const r = await readIssueFiles({ client: this.client, files: now.files, kept: cur.files, only: wanted, text: saidIn(now), see: this.opts.see, signal: over.signal });
-          for (const u of r.unread) if (u.later) tried.set(u.id, (tried.get(u.id) ?? 0) + 1);
-          write({ files: { ...cur.files, ...r.kept } });
-          // (said once: the first look may have said it)
-          const known = new Set(files.unread.map((u) => u.id));
-          this.sayFiles({ ...r, unread: r.unread.filter((u) => !known.has(u.id)) }, r.fresh);
-          const seen = new Set([...Object.keys(r.kept), ...r.unread.map((u) => u.id)]);
-          files.unread = [...files.unread.filter((u) => !seen.has(u.id)), ...r.unread];
-          files.marks = r.marks;
-          // (a run that goes on with the work later is told of all of them anyway: it is no request to keep)
-          if (r.fresh.length) tell([`${NEW_FILES}\n${r.fresh.join(' ')}`]);
-        }
+        // (its files beside the next looks: a large one may take minutes, and what is written meanwhile does not wait for it)
+        if (now.files?.some(wanted)) fetching ??= fetch(now).finally(() => (fetching = undefined));
       } catch (e) {
         if (!over.signal.aborted) this.log(`could not read the issue (${errorMessage(e)}); trying again in ${Math.round(this.pollMs / 1000)} s`, 'warn');
+      }
+    };
+    const wanted = (f: JiraFile): boolean => cur.files?.[f.id] === undefined && (tried.get(f.id) ?? 0) < FILE_TRIES;
+    const fetch = async (now: JiraIssue): Promise<void> => {
+      try {
+        const r = await readIssueFiles({ client: this.client, files: now.files!, kept: cur.files, only: wanted, text: saidIn(now), see: this.opts.see, signal: over.signal });
+        for (const u of r.unread) if (u.later) tried.set(u.id, (tried.get(u.id) ?? 0) + 1);
+        write({ files: { ...cur.files, ...r.kept } });
+        // (said once: the first look may have said it)
+        const known = new Set(files.unread.map((u) => u.id));
+        this.sayFiles({ ...r, unread: r.unread.filter((u) => !known.has(u.id)) }, r.fresh);
+        const seen = new Set([...Object.keys(r.kept), ...r.unread.map((u) => u.id)]);
+        files.unread = [...files.unread.filter((u) => !seen.has(u.id)), ...r.unread];
+        files.marks = r.marks;
+        // (a run that goes on with the work later is told of all of them anyway: it is no request to keep)
+        if (r.fresh.length) tell([`${NEW_FILES}\n${r.fresh.join(' ')}`]);
+      } catch (e) {
+        if (!over.signal.aborted) this.log(`could not read the issue's files (${errorMessage(e)}); trying again in ${Math.round(this.pollMs / 1000)} s`, 'warn');
       }
     };
     const poll = async (): Promise<void> => {
@@ -1387,9 +1400,13 @@ ${mine[0].excerpt.slice(-1500)}
       let report = await this.opts.run(root, task, ctx);
       // changes that came when no agent was running any more: one more run for them (at most 3)
       for (let round = 0; round < 3 && !ctl.signal.aborted; round++) {
-        // (a look that is under way may have begun before the last word)
+        // the person handed the work on: nothing is waited for, and no agent starts – what came since is for the next Run
+        if (report.hand || report.close) break;
+        // (a look that is under way may have begun before the last word, and what is fetched before the last file)
         await looking;
+        await fetching;
         await poll();
+        await fetching;
         goalCheck();
         const unread = inbox.unread();
         if (!unread.length) break;
@@ -1410,6 +1427,7 @@ ${mine[0].excerpt.slice(-1500)}
       clearInterval(timer);
       over.abort(new Error('the run is over'));
       await looking;
+      await fetching;
       this.nudgeGoals = undefined;
       this.opts.signal?.removeEventListener('abort', stop);
     }
