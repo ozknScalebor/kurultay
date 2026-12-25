@@ -461,6 +461,22 @@ async function discardLast(scope = w) {
   await dialog.getByText('Discard the changes of this task?').waitFor();
   await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
 }
+/**
+ * The window is drawn anew whenever something changes, also between the moment Playwright finds an element and the one
+ * in which a test reads it. Taken out of the window it has no size and no style: what is there now is read instead.
+ */
+function readWhatIsThere(page) {
+  const locator = Object.getPrototypeOf(page.locator('body'));
+  for (const [name, there] of [['evaluate', 'e.isConnected'], ['evaluateAll', 'e.every((x) => x.isConnected)']]) {
+    const read = locator[name];
+    locator[name] = async function (fn, ...more) {
+      for (;;) {
+        const r = await read.call(this, new Function('e', 'arg', `return ${there} && Promise.resolve((${fn})(e, arg)).then((value) => ({ value }));`), ...more);
+        if (r) return r.value;
+      }
+    };
+  }
+}
 /** A button shown on hover: the side panel is drawn again when the models' usage changes and the row loses the hover – hover again, as a user does. */
 async function hoverClick(row, button) {
   for (let i = 0; ; i++) {
@@ -506,6 +522,7 @@ before(async () => {
   electronExe = (await import('electron')).default;
   app = await _electron.launch(launchOptions());
   w = await app.firstWindow();
+  readWhatIsThere(w);
   w.on('pageerror', (e) => errors.push(e.message));
   w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   await w.setViewportSize({ width: 1440, height: 900 });
@@ -4258,6 +4275,7 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   // Review: the merge request with the badge and its issue (the list read anew – a new merge request is on it)
   await w.evaluate(() => window.kurultay.call('reviews.list', { refresh: true }));
   await go('#/review');
+  await w.locator('.side').getByRole('tab', { name: 'Git', exact: true }).click();
   const item = w.locator('a.item', { hasText: '!20' });
   await item.waitFor({ timeout: 30_000 }).catch(async (e) => {
     e.message += `\n${JSON.stringify((await w.evaluate(() => window.kurultay.call('reviews.list', {}))))}\n${(await w.locator("body").textContent()).slice(0, 1500)}`;
