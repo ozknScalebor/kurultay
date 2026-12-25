@@ -8,7 +8,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { CheckpointRecorder } from './checkpoint.js';
 import { unifiedDiff } from '../util/diff.js';
@@ -55,26 +55,73 @@ export class FolderSnapshot {
    * aborts; git is not killed (it would leave its lock in the store) – the record comes to its end, the next one waits for it.
    */
   async take(signal?: AbortSignal): Promise<string> {
-    return FolderSnapshot.stores.run(this.gitDir, () => this.record(), signal);
+    return FolderSnapshot.stores.run(this.gitDir, () => this.record(true), signal);
+  }
+
+  /** the folder as it is now, to be compared with a record: with the files that one knows, also those ignored since */
+  private now(): Promise<string> {
+    return FolderSnapshot.stores.run(this.gitDir, () => this.record(false));
   }
 
   /** the changes since a record, as a diff – a look while the work goes on (nothing is kept, no file is touched) */
   async preview(before: string): Promise<string> {
-    const after = await this.take();
+    const after = await this.now();
     return after === before ? '' : this.git(['diff', '--no-renames', before, after]);
   }
 
-  private async record(): Promise<string> {
+  private async record(anew: boolean): Promise<string> {
     if (!existsSync(join(this.gitDir, 'HEAD'))) {
       mkdirSync(this.gitDir, { recursive: true });
       await this.git(['init', '-q']);
     }
     // the store's own exclude file: never the agent's or Kurultay's state, wherever it lives
     mkdirSync(join(this.gitDir, 'info'), { recursive: true });
-    writeFileSync(join(this.gitDir, 'info', 'exclude'), '.git\n.kurultay/\n');
+    writeFileSync(join(this.gitDir, 'info', 'exclude'), `${(await this.projectIgnores()).join('\n')}\n.git\n.kurultay/\n`);
+    if (anew) await this.forget().catch(() => undefined);
     await this.seed().catch(() => undefined);
     await this.git(['add', '-A', '--ignore-errors', '.']).catch(async () => this.git(['add', '-A', '.']));
     return (await this.git(['write-tree'])).trim();
+  }
+
+  /**
+   * What the project's repository ignores by rules that are not in this folder, which git does not look for here: its
+   * own exclude file, and – when the folder is one inside a repository – the .gitignore files above it. (The build
+   * folder of such a project was recorded: a turn in which it was deleted compared each of its files.)
+   */
+  private async projectIgnores(): Promise<string[]> {
+    if (existsSync(join(this.root, '.git'))) {
+      try {
+        return [readFileSync(join(this.root, '.git', 'info', 'exclude'), 'utf8').trimEnd()];
+      } catch {
+        return [];
+      }
+    }
+    let up = dirname(resolve(this.root));
+    while (!existsSync(join(up, '.git'))) {
+      if (dirname(up) === up) return [];
+      up = dirname(up);
+    }
+    try {
+      // git itself says what of the folder is ignored there: the rules above it do not hold here as they are written
+      const r = await run('git', ['-c', 'core.quotepath=off', '-c', 'core.longpaths=true', 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], { cwd: this.root, maxBuffer: 256 * 1024 * 1024, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+      // (the whole folder is ignored there: it is worked in all the same)
+      return r.stdout.split('\0').filter((p) => p && p !== './' && !p.includes('\n')).map((p) => `/${p.replace(/[\\*?[\]]/g, '\\$&').replace(/ $/, '\\ ')}`);
+    } catch {
+      return [];
+    }
+  }
+
+  /** Files recorded before the project ignored them: git goes on with what it knows, so they are taken off the record. */
+  private async forget(): Promise<void> {
+    const known = await this.git(['ls-files', '-z', '--cached', '--ignored', '--exclude-standard']);
+    if (!known) return;
+    await new Promise<void>((done, reject) => {
+      const p = spawn('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, 'update-index', '-z', '--force-remove', '--stdin'], { cwd: this.root, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+      p.on('error', reject);
+      p.on('close', () => done());
+      p.stdin.on('error', () => undefined);
+      p.stdin.end(known);
+    });
   }
 
   /**
@@ -108,7 +155,7 @@ export class FolderSnapshot {
 
   /** what changed since the record `before`; writes the turn's checkpoint and diff when given paths */
   async since(before: string, out?: { checkpoint: string; diff: string; label: string }, maxAll = MAX_ALL): Promise<SnapshotDiff> {
-    const after = await this.take();
+    const after = await this.now();
     if (after === before) return { files: [], diff: '' };
     // (--raw: with the id of each file's old content, so all of them are asked for at once, whatever the names are)
     const parts = (await this.git(['diff', '--no-renames', '--raw', '--no-abbrev', '-z', before, after])).split('\0');

@@ -273,6 +273,62 @@ describe('folder snapshot', () => {
     await assert.rejects(new FolderSnapshot(root, store).take(stop.signal), /Stop/);
   });
 
+  describe('what the project ignores is not recorded, wherever its rule is', () => {
+    const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, stdio: 'ignore' });
+    const paths = (d: { files: Array<{ path: string }> }) => d.files.map((f) => f.path).sort();
+    const storeOf = (root: string) => join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+
+    it('ignored after the folder was recorded for the first time: a deleted build folder is not read file by file', async () => {
+      const root = tmpProject({ 'src/a.txt': 'one\n', 'build/x.txt': 'x\n', 'build/sub/y ü.txt': 'y\n' }, { prefix: 'k-snap-late-' });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      await snap.take();
+      // …the turn in which it is ignored: what was recorded stays comparable, nothing of it looks deleted
+      const first = await snap.take();
+      writeFileSync(join(root, '.gitignore'), 'build/\n');
+      assert.deepEqual(paths(await snap.since(first)), ['.gitignore']);
+      const before = await snap.take();
+      rmSync(join(root, 'build'), { recursive: true });
+      writeFileSync(join(root, 'src/a.txt'), 'two\n');
+      assert.deepEqual(paths(await snap.since(before)), ['src/a.txt']);
+      // and not taken up again when it is built anew
+      mkdirSync(join(root, 'build'));
+      writeFileSync(join(root, 'build/x.txt'), 'again\n');
+      assert.deepEqual(paths(await snap.since(before)), ['src/a.txt']);
+    });
+
+    it('a folder inside a repository: the rules above it hold there', async () => {
+      const repo = tmpProject({ '.gitignore': 'build/\n*.log\n/app/out*/\n!keep.log\n', 'app/src/a.txt': 'one\n', 'app/build/x.txt': 'x\n', 'app/out [1] b/z.txt': 'z\n' }, { prefix: 'k-snap-up-' });
+      git(repo, 'init', '-q');
+      const root = join(repo, 'app');
+      const snap = new FolderSnapshot(root, storeOf(repo));
+      const before = await snap.take();
+      rmSync(join(root, 'build'), { recursive: true });
+      rmSync(join(root, 'out [1] b'), { recursive: true });
+      writeFileSync(join(root, 'src/run.log'), 'new\n');
+      writeFileSync(join(root, 'src/keep.log'), 'new\n');
+      writeFileSync(join(root, 'src/a.txt'), 'two\n');
+      assert.deepEqual(paths(await snap.since(before)), ['src/a.txt', 'src/keep.log']);
+    });
+
+    it('a folder the repository around it ignores as a whole is recorded all the same; the repository\'s own exclude file holds', async () => {
+      const repo = tmpProject({ '.gitignore': 'app/\n', 'app/a.txt': 'one\n' }, { prefix: 'k-snap-all-' });
+      git(repo, 'init', '-q');
+      const inner = new FolderSnapshot(join(repo, 'app'), storeOf(join(repo, 'app')));
+      const before = await inner.take();
+      writeFileSync(join(repo, 'app/a.txt'), 'two\n');
+      assert.deepEqual(paths(await inner.since(before)), ['a.txt']);
+
+      writeFileSync(join(repo, '.gitignore'), '');
+      writeFileSync(join(repo, '.git', 'info', 'exclude'), 'tmp/\n');
+      const snap = new FolderSnapshot(repo, storeOf(repo));
+      const was = await snap.take();
+      mkdirSync(join(repo, 'tmp'));
+      writeFileSync(join(repo, 'tmp/t.txt'), 't\n');
+      writeFileSync(join(repo, 'b.txt'), 'b\n');
+      assert.deepEqual(paths(await snap.since(was)), ['b.txt']);
+    });
+  });
+
   it('works in a folder that is not a git repository, and an unchanged folder has no changes', async () => {
     const root = tmpProject({ 'main.c': 'int main(){}\n' });
     const snap = new FolderSnapshot(root, join(root, '..', `${root.split(/[\\/]/).pop()}-store`));
