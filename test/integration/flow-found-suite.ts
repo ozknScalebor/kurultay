@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe } from 'node:test';
 import type { IssueChoice } from '../../src/integrations/jira-worker.js';
@@ -44,6 +44,15 @@ async function earlier(place: Place, sent: boolean): Promise<Work> {
   if (sent) assert.equal((await w.call('git.push')).ok, true);
   await clean(w);
   return runAgain(w);
+}
+
+/** a finished work's merge request merged on the server, with a commit of its own */
+async function merged(w: Work, name: string): Promise<void> {
+  othersCommit(w.home, name, 'MERGED.md');
+  fake.review.shas.set(iidOf(name), tip(name));
+  fake.review.merged.add(iidOf(name));
+  await svc.call('jira.list', { refresh: true });
+  await until(async () => ((await state(w.key!)) === 'merged' ? true : undefined), 30_000, 'merged');
 }
 
 /** the agent runs a command in the work's conversation; the person allows it */
@@ -209,12 +218,8 @@ export function flowFoundSuite(part: number): void {
         await first.commit('src/one.js', 'feat: one', { name });
         assert.equal((await first.call('git.request')).ok, true);
         await svc.call('jira.finish', { key: first.key });
-        // merged on the server, with a commit of its own; the person took it into their folder
-        othersCommit(first.home, name, 'MERGED.md');
-        fake.review.shas.set(iidOf(name), tip(name));
-        fake.review.merged.add(iidOf(name));
-        await svc.call('jira.list', { refresh: true });
-        await until(async () => ((await state(first.key!)) === 'merged' ? true : undefined), 30_000, 'merged');
+        await merged(first, name);
+        // (the person took it into their folder)
         const { dir } = await sourceOf(first);
         if (dir) git(String(dir), 'fetch', '-q', 'origin', ...(place === 'In project' ? [`${first.home}:${first.home}`] : []));
         if (dir && place !== 'In project') git(String(dir), 'merge', '-q', '--ff-only', `origin/${first.home}`);
@@ -231,6 +236,38 @@ export function flowFoundSuite(part: number): void {
         assert.deepEqual([mrOf(next)?.target_branch, subjects(`${w.home}..${next}`)], [w.home, ['feat: two']]);
       });
     }
+
+    it('In project, merged: going on in its conversation, with no Run, asks as well', async () => {
+      const w = await begin('In project');
+      const name = named(w);
+      await w.commit('src/one.js', 'feat: one', { name });
+      assert.equal((await w.call('git.request')).ok, true);
+      await svc.call('jira.finish', { key: w.key });
+      await merged(w, name);
+      await svc.call('sessions.send', { id: w.session, text: 'One more thing.' });
+      await turnsDone(w.session, 2);
+      assert.deepEqual(asked(await w.commit('two.js', 'feat: two')), onIts(w, name));
+    });
+
+    it('In project, merged and its branch taken away in the folder: Run again asks on the folder\'s branch, and that is the one the work is on when the folder goes to other work', async () => {
+      const first = await begin('In project');
+      const name = named(first);
+      await first.commit('src/one.js', 'feat: one', { name });
+      assert.equal((await first.call('git.request')).ok, true);
+      await svc.call('jira.finish', { key: first.key });
+      await merged(first, name);
+      git(first.root, 'switch', '-q', first.home);
+      git(first.root, 'pull', '-q', '--ff-only', 'origin', first.home);
+      git(first.root, 'branch', '-q', '-D', name);
+      const w = await runAgain(first);
+      assert.deepEqual(asked(await w.commit('two.js', 'feat: two')), ['commit', w.home, false, undefined, undefined, `${name}-2`]);
+      const other = `mine/other-${w.n}`;
+      git(w.root, 'switch', '-q', '-c', other);
+      const st = await w.status();
+      assert.deepEqual([st.branch, st.away], [w.home, { on: other }]);
+      git(w.root, 'switch', '-q', w.home);
+      assert.equal((await w.commit('two.js', 'feat: two', { stay: true, on: w.home })).status.flow.stay, w.home);
+    });
   });
 
   describe('one flow: a work of an older version', () => {
@@ -309,6 +346,19 @@ export function flowFoundSuite(part: number): void {
         assert.equal((await w.commit('two.js', 'feat: two')).ask, undefined, 'asked once');
       });
 
+      it(`${place}: committed and pushed on one in a terminal, and no button pressed: Finish names it on the issue, and a later work asks on it`, async () => {
+        const w = await begin(place);
+        const its = `mine/done-${w.n}`;
+        assert.equal((await w.call('git.branch', { name: its })).ok, true);
+        git(w.root, 'add', 'src/one.js');
+        git(w.root, 'commit', '-qm', 'feat: one');
+        git(w.root, 'push', '-q', '-u', 'origin', its);
+        await svc.call('jira.finish', { key: w.key });
+        assert.deepEqual(fake.comments.filter((c) => c.key === w.key).map((c) => c.body), [`Kurultay pushed the work on the branch {{${its}}} (from {{${w.home}}}); it has no merge request yet.\nChanged files: {{src/one.js}}`]);
+        const again = await runAgain(w);
+        assert.deepEqual(asked(await again.commit('two.js', 'feat: two')), onIts(w, its, 'commit', `${its}-2`));
+      });
+
       it(`${place}: made in a terminal or in the branch menu: asked on each, once – also after Stop and Run`, async () => {
         const w = await begin(place);
         const [mine, menu] = [`mine/a-${w.n}`, `mine/b-${w.n}`];
@@ -326,6 +376,27 @@ export function flowFoundSuite(part: number): void {
         assert.deepEqual([(await w.status()).branch, ...(await flow(w))], [menu, false, menu, undefined], 'on the later one');
         assert.equal((await w.call('git.push')).ok, true);
         assert.deepEqual([subjects(`${w.home}..${menu}`), onServer(mine)], [['feat: two', 'feat: one'], false]);
+      });
+
+      it(`${place}: left while other work went on: Run goes on on the last branch of the work`, async () => {
+        const w = await begin(place);
+        const [first, last] = [`mine/first-${w.n}`, `mine/last-${w.n}`];
+        assert.equal((await w.commit('src/one.js', 'feat: one', { name: first })).ok, true);
+        if (w.own) {
+          // (its folder deleted by hand: made again, on the branch they gave it – the ready name was never used)
+          await stopAndRun(w, () => rmSync(w.root, { recursive: true, force: true }));
+          assert.deepEqual([(await w.status()).branch, ...(await flow(w))], [first, false, first, undefined]);
+        } else {
+          // (the folder on the branch it began on: theirs, for other work)
+          assert.equal((await w.call('git.branch', { name: last })).ok, true);
+          await stopAndRun(w, () => void git(w.root, 'switch', '-q', w.home));
+          assert.deepEqual([(await w.status()).branch, ...(await flow(w))], [last, true, undefined, undefined]);
+          assert.deepEqual(asked(await w.commit('two.js', 'feat: two')), onIts(w, last, 'commit', `${last}-2`));
+        }
+        const name = w.own ? first : last;
+        assert.equal((await w.commit('two.js', 'feat: two', w.own ? {} : { stay: true, on: last })).ok, true);
+        assert.equal((await w.call('git.push')).ok, true);
+        assert.deepEqual(subjects(`${w.home}..${name}`), ['feat: two', 'feat: one']);
       });
 
       it(`${place}: Auto stopped and taken over by the person: asked, on Auto's branch`, async () => {

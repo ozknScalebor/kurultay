@@ -2592,8 +2592,8 @@ export class DesktopService extends EventEmitter {
         this.save(w.session);
       }
     };
-    // (asked again with the same answer – the server wanted a password: it is so already)
-    const same = pick.stay ? !!pick.on && pick.on === w.branch : name === undefined || name === w.branch;
+    // (asked again with the same answer – the server wanted a password: made already)
+    const same = !pick.stay && (name === undefined || name === w.branch);
     // (the window was open, and the folder went to another branch)
     if (!same && pick.on && pick.on !== w.home) throw new Error(`the work is on ${w.st.branch ?? w.home} now, not on ${pick.on} any more – nothing was done: look at the answer again`);
     if (same) {

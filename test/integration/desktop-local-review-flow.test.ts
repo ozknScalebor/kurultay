@@ -116,9 +116,10 @@ describe('a local review, from its findings to the server', () => {
   it('two sessions changed what is reviewed: the last one goes on; its change discarded, the other', async () => {
     git(root, 'checkout', '-q', '--', '.');
     const one = await worked('app.js', APP);
-    const two = await worked('README.md', '# app\n\nmore\n');
+    const two = await worked('app.js', `${APP}// two\n`);
     assert.equal((await reviewed(FIX_MIN)).session, two);
     await call('sessions.discard', { id: two });
+    assert.equal(text(join(root, 'app.js')), APP);
     assert.equal((await reviewed(FIX_MIN)).session, one);
   });
 

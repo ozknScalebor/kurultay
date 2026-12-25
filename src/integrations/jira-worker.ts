@@ -1082,7 +1082,7 @@ ${mine[0].excerpt.slice(-1500)}
     if (!target) {
       const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
       if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
-      target = on === branch ? cur.target ?? (await repo.defaultBranch().catch(() => 'main')) : on;
+      target = on === branch ? await repo.defaultBranch().catch(() => 'main') : on;
     }
     if (!existsSync(join(dir, '.git'))) {
       // a work tree that was deleted by hand: git forgets it first

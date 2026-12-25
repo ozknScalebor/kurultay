@@ -148,7 +148,7 @@ export function flowServerSuite(part: number): void {
         assert.deepEqual([ask?.on, ask?.onlyNew, ask?.stays, ask?.local], [w.home, undefined, undefined, true]);
         const name = stay ? w.home : `feature/lone-${w.n}`;
         const c = await w.commit('src/one.js', 'feat: one', { ...(stay ? { stay } : { name }), on: w.home });
-        assert.deepEqual([c.ok, (await w.commit('two.js', 'feat: two')).ask], [true, undefined], c.error);
+        assert.deepEqual([c.ok, c.status.flow.stay, c.status.flow.branch, (await w.commit('two.js', 'feat: two')).ask], [true, stay ? w.home : undefined, stay ? undefined : name, undefined], c.error);
         st = await w.status();
         assert.deepEqual([st.branch, st.commits[0].subject, st.flow.asks, buttons(st.flow)], [name, 'feat: two', false, none]);
         await assert.rejects(() => w.call('git.push'), /no remote/);
