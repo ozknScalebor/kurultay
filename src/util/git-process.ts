@@ -1,8 +1,8 @@
 /** One run of git, and how it ends when the work it is for is stopped. */
 import { execFile, type ExecFileException } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
-import { join, resolve as resolvePath } from 'node:path';
-import { abortable } from './async.js';
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join, resolve as resolvePath, sep } from 'node:path';
+import { abortable, sleep } from './async.js';
 import { endTree } from './process-tree.js';
 
 export interface GitOptions {
@@ -61,7 +61,7 @@ export function gitProcess(args: string[], o: GitOptions): Promise<GitRun> {
     const end = () => {
       if (over || ending) return;
       ending = true;
-      if (p.pid !== undefined) void endTree(p.pid, at, true).catch(() => undefined);
+      if (p.pid !== undefined) void endTree(p.pid, at, !clones(args)).catch(() => undefined);
       timers.push(setTimeout(() => {
         p.stdout?.destroy();
         p.stderr?.destroy();
@@ -95,6 +95,12 @@ export const verbOf = (args: string[]): string | undefined => args.find((a, i) =
 const WHOLE = new Set(['checkout', 'merge', 'switch']);
 export const rewrites = (args: string[]): boolean => WHOLE.has(verbOf(args) ?? '') || (verbOf(args) === 'submodule' && args.includes('--no-fetch'));
 
+/**
+ * git that fetches submodules is ended hard: asked to end, its clone empties the folder it was to fill – with everything
+ * the person put there meanwhile.
+ */
+export const clones = (args: string[]): boolean => verbOf(args) === 'submodule' && args.includes('update');
+
 /** there is no such file or folder – not: it cannot be read now (a virus scanner has it, a network drive does not answer) */
 export function absent(path: string): boolean {
   try {
@@ -117,11 +123,34 @@ export function gitDirOf(dir: string): string | undefined {
   return named && resolvePath(dir, named.trim());
 }
 
+/**
+ * The lock files a git that was ended left in these git folders: git takes them away itself, but not when it had to be
+ * ended hard, as always on Windows – and every later command failed on them. Those taken since `since` (a time in ms)
+ * that nobody gives back: another git that commits there in the same moment is done a little later.
+ */
+export async function dropLocks(dirs: string[], since: number): Promise<void> {
+  /** each with the time it was taken */
+  const locks = (dir: string, d = dir): Array<[string, number]> => readdirSync(d, { withFileTypes: true }).flatMap((e): Array<[string, number]> => {
+    const f = join(d, e.name);
+    if (e.isDirectory()) return (d === dir ? /^(refs|modules)$/ : /^(?!(objects|logs|hooks)$)/).test(e.name) ? locks(dir, f) : [];
+    const at = e.isFile() && e.name.endsWith('.lock') ? statSync(f).mtimeMs : 0;
+    return at >= since - 2000 ? [[f, at]] : [];
+  });
+  const left = dirs.flatMap((d) => locks(d));
+  if (!left.length) return;
+  await sleep(300);
+  const now = new Map(dirs.flatMap((d) => locks(d)));
+  for (const [f, at] of left) if (now.get(f) === at) rmSync(f, { force: true });
+}
+
 /** git that still works in a folder after the work it was for was stopped (see `lasting`), by the folder */
 const still = new Map<string, Promise<void>>();
 
-/** git goes on in this folder after a stop: its end. */
-export const gitStillIn = (dir: string): Promise<void> | undefined => still.get(dir);
+/** git goes on in this folder after a stop, or in a repository inside it (a submodule): its end. */
+export function gitStillIn(dir: string): Promise<void> | undefined {
+  const there = [...still].filter(([d]) => d === dir || d.startsWith(dir + sep)).map(([, end]) => end);
+  return there.length ? Promise.all(there).then(() => undefined) : undefined;
+}
 
 /**
  * For a command that must not be broken off: one that changes the person's own folder from one branch to another left

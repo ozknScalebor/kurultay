@@ -2127,16 +2127,18 @@ function sessionScreen(id, projectArg, opts = {}) {
         location.hash = `#/s/${encodeURIComponent(r.id)}`;
         return;
       }
-      // (from here on the core empties its copy itself: it is not told of a box that is being sent)
-      const was = kept;
+      // the box is empty from here on, and the core empties its copy itself: what comes into it while this one is on its
+      // way – more is written, a message comes back that was stopped – is not of it, and stays
       kept = false;
+      input.value = '';
       try {
         await call('sessions.send', { id, text });
       } catch (e) {
-        kept = was;
+        putBack(text);
         throw e;
+      } finally {
+        tellBox();
       }
-      input.value = '';
       // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
       await refresh();
       turns.scrollTop = turns.scrollHeight;
@@ -2916,6 +2918,11 @@ function sessionScreen(id, projectArg, opts = {}) {
     const r = await call('sessions.stop', { id }).catch((e) => void toast(e.message || String(e), true));
     if (!r?.ok) stopped = undefined;
     await refresh();
+    // (from here on the core says it: what runs now can be the next work already, of the same name)
+    if (stopped) {
+      stopped = undefined;
+      renderTurns();
+    }
   }
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -3160,17 +3167,19 @@ function sessionScreen(id, projectArg, opts = {}) {
     taking = true;
     try {
       const r = await call('sessions.takeUnsent', { id, all }).catch(() => undefined);
-      if (!r?.text || !el.isConnected) return;
-      kept = true;
-      const [now, answers] = [held ?? input.value.trim(), composer.classList.contains('answering')];
-      const text = now && (held !== undefined || !answers) ? `${r.text}\n\n${now}` : r.text;
-      if (answers) held = text;
-      else input.value = text;
-      input.dispatchEvent(new window.Event('input'));
-      input.focus();
+      if (r?.text && el.isConnected) putBack(r.text);
     } finally {
       taking = false;
     }
+  }
+  function putBack(text) {
+    kept = true;
+    const [now, answers] = [held ?? input.value.trim(), composer.classList.contains('answering')];
+    const all = now && (held !== undefined || !answers) ? `${text}\n\n${now}` : text;
+    if (answers) held = all;
+    else input.value = all;
+    input.dispatchEvent(new window.Event('input'));
+    input.focus();
   }
   /** how long the running turn works ('' when none, or when it waits for an answer) */
   function turnTime() {
@@ -3940,17 +3949,14 @@ function reviewScreen(id) {
   const busyHere = () => data.running || !!data.publishing;
   /** its progress with Stop: a place of its own, drawn also while the rest waits for a text that is being typed */
   const doing = h('div', { style: 'display:contents' });
-  let drawnBusy = false;
   const drawDoing = () => setInPlace(doing, busyHere() ? progress(data.review ?? { phase: 'starting', findings: [] }) : null);
   /** what was typed in the editor of a finding and is not saved: its editor is drawn again with it */
   const typed = new Map();
   /** the review they are of (each counts its findings from the first) */
   let typedOf;
-  let closed = false;
   const closeEditor = (f) => {
     typed.delete(f);
     editing.delete(f);
-    closed = true;
   };
   const openEditor = (f) => {
     for (const x of [...editing]) if (!typed.has(x)) editing.delete(x);
@@ -4030,7 +4036,13 @@ function reviewScreen(id) {
         ? h('div', { class: 'rvedit' }, text, sug,
             h('div', { class: 'toolbar' }, h('span', { class: 'grow' }),
               h('button', { class: 'btn small', onclick: () => { closeEditor(f.id); render(); } }, 'Cancel'),
-              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); closeEditor(f.id); }) }, 'Save')))
+              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => {
+                const said = { body: text.value, suggestion: sug.value };
+                await call('reviews.edit', { id, finding: f.id, ...said });
+                // (the server is asked before the screen is drawn again: another editor may be opened meanwhile)
+                Object.assign(data.review?.findings.find((x) => x.id === f.id) ?? {}, said);
+                closeEditor(f.id);
+              }) }, 'Save')))
         : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
@@ -4056,7 +4068,8 @@ function reviewScreen(id) {
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
     const head = data.publishing ? 'Being published' : data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
-    return h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' },
+    // (one place that stays, as the findings in it do: a button of theirs that is moved while it is pressed loses the click)
+    return setInPlace(part('draft', '', () => h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
         // the summary as it stands in its box: what was just typed there is not saved yet
         copyReviewBtn(review, () => mrReviewText(review, summary.value)),
@@ -4220,8 +4233,6 @@ function reviewScreen(id) {
     if (!data) return;
     header();
     drawDoing();
-    drawnBusy = busyHere();
-    closed = false;
     if (data.fix?.work) return showWork();
     hideWork();
     const r = data.review;
@@ -4257,10 +4268,10 @@ function reviewScreen(id) {
     try {
       data = await call('reviews.get', { id, refresh: fresh });
       keepModel(pick, data.review);
-      // a text being edited is not thrown away by a refresh of the screen: a finding being edited, a box being typed
-      // in (the summary is saved when it is left) – drawn once the focus moves on; what runs, and its Stop, all the same
+      // a box being typed in is not drawn anew by a refresh of the screen (the summary is saved when it is left): the
+      // rest is drawn once the focus moves on – what runs, and its Stop, all the same. An open editor stays where it is
       const of = data.review?.startedAt;
-      for (const f of [...editing, ...typed.keys()]) if (of !== typedOf || !data.review?.findings.some((x) => x.id === f)) closeEditor(f);
+      for (const f of [...editing, ...typed.keys()]) if (of !== typedOf || !data.review?.findings.some((x) => x.id === f && x.state !== 'published')) closeEditor(f);
       typedOf = of;
       if (typing()) {
         header();
@@ -4269,9 +4280,7 @@ function reviewScreen(id) {
           waitsForBlur = true;
           document.activeElement.addEventListener('blur', () => { waitsForBlur = false; setTimeout(() => void refresh(), 0); }, { once: true });
         }
-      } else if (!editing.size || closed || busyHere() || drawnBusy) render();
-      // (the rest waits until the finding is saved: its Save, drawn anew under the pointer, would lose the click)
-      else header();
+      } else render();
     } catch (e) {
       if (!data) set(body, h('div', { class: 'rverr' }, e.message));
       else toast(e.message, true);

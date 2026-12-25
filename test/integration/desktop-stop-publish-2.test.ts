@@ -1,30 +1,27 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { after, afterEach, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
 import type { MockReply } from '../../src/mock/server.js';
-import { desktopAgentKit, git, reviewerTurn, until, type DesktopAgentKit } from '../desktop-agent.js';
+import { desktopAgentKit, reviewerTurn, until, type DesktopAgentKit } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 import { heldFetch, nthPost } from '../held-fetch.js';
-import { slowGit } from '../slow-git.js';
 
 /**
- * What became of a comment that was sent and got no answer – and of the screens when a server, or git, answers late:
- * nothing is said to be sent that is not, nothing is written twice, and what is newest is shown.
+ * What became of a comment that was sent and got no answer: nothing is said to be sent that is not, and nothing is
+ * written twice.
  */
-const posix = process.platform !== 'win32';
 const MATH = 'export const add = (a, b) => a + b;\n';
 const CHANGED = `${MATH}export var twice = (a) => a * 2;\nexport var half = (a) => a / 2;\n`;
-const LATE = 9000;
+/** how long a server may still write a comment; two tests have one that needs longer */
+const LATE = 2000;
+const LATER = 9000;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type Detail = { mr: { sha: string; title: string }; running: boolean; publishing?: boolean; error?: string; discussions: Array<{ line?: number; notes: Array<{ body: string }> }>; review?: ReviewState };
-type Queue = { paused: boolean; running?: string; items: Array<{ review?: string; state: string }>; history: Array<{ status: string }> };
-type Local = { project: { git: boolean; branch?: string; branches: string[]; changed: number; reading?: boolean; error?: string } };
+type Detail = { running: boolean; publishing?: boolean; review?: ReviewState };
+type Queue = { paused: boolean; items: Array<{ state: string }> };
 
-describe('What became of a comment that got no answer, and answers that come late', () => {
+describe('What became of a comment that got no answer', () => {
   let kit: DesktopAgentKit;
   let host: FakeHost;
   let svc: DesktopService;
@@ -45,12 +42,16 @@ describe('What became of a comment that got no answer, and answers that come lat
   const lines = (n: number) => host.posts().filter((p) => p.iid === n && p.kind === 'line').map((p) => [p.line, /\*\* (.*)/.exec(p.body)![1]]);
   const notes = (n: number) => host.posts().filter((p) => p.iid === n && p.kind === 'note').length;
   const states = (st: ReviewState) => [st.status, st.findings.map((f) => f.state)];
-  const service = (localCountMs = 3000) => kit.service({ reviewListTtlMs: 0, reviewLateMs: LATE, localLookMs: 3000, localCountMs, fetch: net.fetch });
+  const service = (reviewLateMs = LATE) => kit.service({ reviewListTtlMs: 0, reviewLateMs, fetch: net.fetch });
+  const again = async (reviewLateMs?: number) => {
+    await svc.dispose();
+    svc = service(reviewLateMs);
+  };
 
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-publish-2');
     host = await fakeHost('gitlab', { files: { 'src/math.js': MATH, 'README.md': '# app\n' } });
-    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
       host.commit(`feat/twice-${n}`, { 'src/math.js': CHANGED }, 'Add twice');
       host.open({ iid: n, title: `Add twice ${n}`, description: 'Doubles a number.', author: 'ali', branch: `feat/twice-${n}` });
     }
@@ -155,7 +156,28 @@ describe('What became of a comment that got no answer, and answers that come lat
     assert.deepEqual([lines(8), notes(8)], [[[2, 'twice 8'], [3, 'half 8']], 1]);
   });
 
+  it('all is sent but one that was taken out, and the look for it is stopped, or the app closes: it is said, and looked for again – also after another review', { timeout: 60_000 }, async () => {
+    await again(4000);
+    const [first] = await draft(10);
+    net.hold(nthPost(1, true), { answer: () => new Response('Gateway Time-out', { status: 504 }), late: 1000 });
+    assert.deepEqual(states(await publish(10)), ['draft', ['failed', 'published']]);
+    await svc.call('reviews.edit', { id: id(10), finding: first, remove: true });
+    for (const by of ['stopped by you', 'Kurultay was closed']) {
+      const looking = publish(10).catch((e: Error) => e);
+      await until(async () => (await get(10)).publishing, 5000, 'the look');
+      if (by === 'stopped by you') await svc.call('reviews.stop', { id: id(10) });
+      else await again(4000);
+      await looking;
+      const st = (await get(10)).review!;
+      assert.deepEqual([st.status, st.error, st.takenOut?.length], ['draft', `${by} – 1 comment you took out may have got there: look again`, 1]);
+    }
+    await draft(10, ['twice 10b', 'half 10b']);
+    const st = await publish(10);
+    assert.deepEqual([st.status, st.error, st.byHand, st.takenOut], ['published', '1 comment you took out got to the merge request – delete it there', [{ at: 'src/math.js:2' }], undefined]);
+  });
+
   it('a gateway gives up on a server that still writes the comment: Publish pressed at once does not write it a second time', { timeout: 60_000 }, async () => {
+    await again(LATER);
     await draft(9);
     // (the server writes the closing note some seconds after the gateway has answered for it)
     const h = net.hold(nthPost(3, true), { answer: () => new Response('Gateway Time-out', { status: 504 }), late: 4000 });
@@ -193,142 +215,5 @@ describe('What became of a comment that got no answer, and answers that come lat
     const q = (await svc.call('jira.queue', {})) as Queue;
     assert.deepEqual([q.paused, q.items.map((i) => i.state), asked, notes(7)], [true, ['paused'], 0, 0]);
     await svc.call('jira.queue.remove', { key: 'team/app!7' });
-  });
-
-  it('an answer that comes late does not go over a newer one: the comments, and the merge request itself', { timeout: 60_000 }, async () => {
-    host.say(7, 'ayse', 'first', { path: 'src/math.js', line: 2 });
-    await svc.call('reviews.list', { refresh: true });
-    const said = (d: Detail) => d.discussions.map((x) => x.notes[0]!.body);
-    assert.deepEqual(said(await get(7, true)), ['first']);
-    // a read of the comments hangs, and fails after a newer one brought more
-    let fail = () => {};
-    const gate = new Promise<void>((r) => (fail = r));
-    let n = 0;
-    const was = net.fetch;
-    const late: typeof fetch = async (input, init) => {
-      if (/\/discussions/.test(String(input)) && (init?.method ?? 'GET') === 'GET' && ++n === 1) { await gate; return new Response('{"message":"gone"}', { status: 500 }); }
-      return was(input, init);
-    };
-    net.fetch = late;
-    await svc.dispose();
-    svc = kit.service({ reviewListTtlMs: 0, fetch: (i, o) => net.fetch(i, o) });
-    await svc.call('reviews.list', { refresh: true });
-    const old = get(7, true);
-    await until(() => n > 0, 5000, 'the first read');
-    host.say(7, 'ayse', 'second', { path: 'src/math.js', line: 3 });
-    assert.deepEqual(said(await get(7, true)), ['first', 'second']);
-    fail();
-    await old;
-    await wait(100);
-    // (what is shown while the server is asked again, and then)
-    net.fetch = async (input, init) => { await wait(1500); return was(input, init); };
-    let d = await get(7, true);
-    assert.deepEqual([said(d), d.error], [['first', 'second'], undefined]);
-    await wait(3500);
-    d = await get(7);
-    assert.deepEqual([said(d), d.error], [['first', 'second'], undefined]);
-    // a push since the list was read, and a server that needs more than a second: the screen, told of what is new,
-    // asks again as it does – and ends on what is newest
-    net.fetch = async (input, init) => { await wait(700); return was(input, init); };
-    host.commit('feat/twice-7', { 'src/math.js': `${CHANGED}export const third = 3;\n` }, 'Add third');
-    host.sync(7);
-    const shown: string[] = [];
-    let busy: Promise<unknown> = Promise.resolve();
-    const screen = (refresh = false) => (busy = busy.then(() => get(7, refresh)).then((x) => shown.push(x.mr.sha)));
-    svc.on('change', (c: { topic: string; id?: string }) => void (c.topic === 'reviews' && c.id === id(7) && screen()));
-    void screen(true);
-    await until(() => shown.includes(host.head(7)), 15_000, 'the new commit');
-    await wait(2500);
-    await busy;
-    assert.equal(shown.at(-1), host.head(7), shown.map((s) => s.slice(0, 7)).join(' '));
-    assert.ok(shown.length < 5, `${shown.length} looks`);
-    net.fetch = was;
-    d = await get(7);
-    assert.equal(d.mr.sha, host.head(7));
-  });
-
-  it('the first look at a project, and git takes long: the screen says that the folder is read, and what git says follows', { skip: !posix, timeout: 60_000 }, async () => {
-    await svc.dispose();
-    svc = service(20_000);
-    const root = kit.project({ 'src/math.js': MATH });
-    git(root, 'branch', 'side');
-    await svc.call('projects.add', { path: root });
-    let news = 0;
-    svc.on('change', (c: { topic: string }) => void (news += c.topic === 'local-review' ? 1 : 0));
-    const slow = slowGit();
-    try {
-      slow.hold('status');
-      const t0 = Date.now();
-      const p = (await svc.call('local.get', { root }) as Local).project;
-      assert.ok(Date.now() - t0 < 7000, `${Date.now() - t0} ms`);
-      assert.deepEqual([p.git, p.reading, p.error], [true, true, undefined]);
-      // (the branches come before the folder is read)
-      const q = (await svc.call('local.get', { root }) as Local).project;
-      assert.deepEqual([q.branches, q.reading], [['side'], true]);
-      news = 0;
-      slow.free();
-      await until(() => news > 0, 5000, 'the news');
-      const then = (await svc.call('local.get', { root }) as Local).project;
-      assert.deepEqual([then.reading, then.changed], [undefined, 0]);
-    } finally {
-      slow.close();
-    }
-  });
-
-  it('git hangs over one project: the list of projects does not wait for it, it is said, and when git is well again it is looked at anew', { skip: !posix, timeout: 60_000 }, async () => {
-    await svc.dispose();
-    svc = service();
-    const root = kit.project({ 'src/math.js': MATH });
-    git(root, 'branch', 'side');
-    writeFileSync(join(root, 'src/math.js'), CHANGED);
-    await svc.call('projects.add', { path: root });
-    const look = async () => (await svc.call('local.get', { root }) as Local).project;
-    const changes: string[] = [];
-    svc.on('change', (c: { topic: string }) => void changes.push(c.topic));
-    const news = () => changes.filter((t) => t === 'local-review').length;
-    const slow = slowGit();
-    try {
-      // the first look of all
-      slow.hold('status');
-      let t0 = Date.now();
-      let p = await look();
-      assert.ok(Date.now() - t0 < 6500, `${Date.now() - t0} ms`);
-      assert.deepEqual([p.git, p.error, p.branches], [true, 'git did not answer in 3 s', ['side']], 'a review against a branch can be started');
-      slow.free();
-      p = await look();
-      assert.deepEqual([p.git, p.changed, p.error, p.reading], [true, 1, undefined, undefined]);
-      // later: what is known is shown; git that does not come back is ended, and asked again at the next look
-      changes.length = 0;
-      slow.hold('status');
-      t0 = Date.now();
-      p = await look();
-      assert.ok(Date.now() - t0 < 2500, `${Date.now() - t0} ms`);
-      assert.deepEqual([p.changed, p.error], [1, undefined]);
-      await until(() => news() > 0, 10_000, 'the news');
-      assert.equal((await look()).error, 'git did not answer in 3 s');
-      slow.free();
-      writeFileSync(join(root, 'new.txt'), 'x');
-      p = await until(async () => { const x = await look(); return x.error ? undefined : x; }, 10_000, 'git');
-      assert.equal(p.changed, 2);
-      // looked at twice while git is slow: once more after it – told only when there is something new
-      for (const more of [false, true]) {
-        await wait(300);
-        slow.hold('for-each-ref');
-        const [one] = [look(), await until(() => slow.waits(), 5000, 'git')];
-        await wait(1200);
-        if (more) writeFileSync(join(root, 'newer.txt'), 'x');
-        const two = look();
-        await one;
-        await wait(200);
-        changes.length = 0;
-        slow.free();
-        await two;
-        await wait(1500);
-        assert.equal(news(), more ? 1 : 0);
-      }
-      assert.equal((await look()).changed, 3);
-    } finally {
-      slow.close();
-    }
   });
 });

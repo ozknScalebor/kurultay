@@ -5790,15 +5790,38 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
       assert.match(await words(c).inputValue(), /^second \d+$/);
       await c.getByRole('button', { name: 'Cancel' }).click();
     }
+    // one is open in its editor: what is pressed beside it is on the screen all the same
+    await one.getByRole('button', { name: 'Edit' }).click();
+    await words(one).fill('typed on');
+    await two.getByRole('button', { name: /^Remove the comment/ }).click();
+    await two.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await words(one).inputValue(), 'typed on');
+    // saved, and the next one opened while the server is asked: the words that were saved are shown
+    serverHeld = (m, u) => (m === 'GET' && /merge_requests\/32/.test(u) ? new Promise((r) => setTimeout(r, 900)) : undefined);
+    await one.getByRole('button', { name: 'Save' }).click();
+    await until(async () => (await core('reviews.get', { id: '7!32' })).review.findings.some((f) => f.body === 'typed on'), 'saved');
+    await three.getByRole('button', { name: 'Edit' }).click();
+    assert.match(await one.textContent(), /typed on/);
+    await w.waitForTimeout(1500);
+    assert.deepEqual([/typed on/.test(await one.textContent()), await words(one).count(), await words(three).count()], [true, 0, 1]);
+    serverHeld = undefined;
+    await three.getByRole('button', { name: 'Cancel' }).click();
 
     // changed, or taken out, after it had got to the merge request: it is said on the page, with the person's words
     let lost;
     const before = posted(32).length;
     serverHeld = (m, u) => (m === 'POST' && /\/32\/(discussions|notes)$/.test(u) && posted(32).length >= before + 1 ? new Promise((r) => (lost = r)) : undefined);
-    await publish.click();
+    // (sent from elsewhere, with the first one open in its editor: that one is closed then, and is in nobody's way)
+    const editor = draft.locator('.rvf', { has: w.getByLabel('Comment', { exact: true }) });
+    await card('second 1').first().getByRole('button', { name: 'Edit' }).click();
+    await words(editor).fill('too late');
+    const sending = core('reviews.publish', { id: '7!32' });
     await until(() => !!lost, 'the second comment');
     await run.getByRole('button', { name: 'Stop' }).click();
+    await sending;
     await draft.locator('.rverr', { hasText: 'one may have got there' }).waitFor({ timeout: 15_000 });
+    assert.equal(await editor.count(), 0);
+    await until(async () => (await publish.count()) === 1 && !(await publish.isDisabled()), 'Publish');
     lost();
     await until(() => posted(32).length === before + 2, 'the second comment');
     serverHeld = undefined;
@@ -5807,7 +5830,7 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await words(changing).fill('said in my words');
     await changing.getByRole('button', { name: 'Save' }).click();
     await card('said in my words').waitFor({ timeout: 10_000 });
-    await draft.getByRole('button', { name: `Publish ${N - 1} comments` }).click();
+    await draft.getByRole('button', { name: `Publish ${N - 2} comments` }).click();
     const mine = w.locator('[data-by-hand]');
     await mine.getByText('It had got there before you changed it. Your words:').waitFor({ timeout: 20_000 });
     assert.match(await mine.locator('pre').textContent(), /said in my words/);
@@ -5870,6 +5893,39 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await w.getByRole('button', { name: 'Send' }).click();
     await main.locator('.turn', { hasText: 'long and dear' }).waitFor({ timeout: 10_000 });
     await until(async () => (await core('sessions.takeUnsent', { id: sid, all: true })).text === '', 'sent');
+
+    // Stop, and the next message is sent just as the one that waited comes back: it is in the box after that
+    await until(async () => !(await core('sessions.get', { id: sid })).running, 'its answer');
+    await core('sessions.send', { id: sid, text: 'hear nothing' });
+    await until(async () => (await core('sessions.get', { id: sid })).turns.at(-1).log.stages.some((x) => x.id === 'agent' && x.lines.length > 1), 'the agent');
+    await core('sessions.send', { id: sid, text: 'not to be lost' });
+    await main.locator('[data-pending]', { hasText: 'not to be lost' }).waitFor();
+    await box.fill('and now this');
+    await second.evaluate(() => {
+      const h = (globalThis.__kurultayHeld = { seen: {}, free: {} });
+      const gates = Object.fromEntries(['sessions.takeUnsent', 'sessions.send'].map((m) => [m, new Promise((r) => (h.free[m] = r))]));
+      globalThis.__kurultayHold = (m) => (gates[m] ? ((h.seen[m] = true), gates[m]) : undefined);
+    });
+    const seen = (m) => until(() => second.evaluate((_e, x) => !!globalThis.__kurultayHeld.seen[x], m), m);
+    const free = (m) => second.evaluate((_e, x) => globalThis.__kurultayHeld.free[x](), m);
+    await w.getByRole('status', { name: 'What the agent does now' }).getByRole('button', { name: 'Stop' }).click();
+    await seen('sessions.takeUnsent');
+    await box.press('Enter');
+    await seen('sessions.send');
+    await free('sessions.takeUnsent');
+    await until(async () => /not to be lost/.test(await box.inputValue()), 'the message comes back');
+    await free('sessions.send');
+    await second.evaluate(() => { delete globalThis.__kurultayHold; });
+    await main.locator('.turn', { hasText: 'and now this' }).waitFor({ timeout: 15_000 });
+    await until(async () => (await core('sessions.takeUnsent', { id: sid, all: true })).text === 'not to be lost', 'kept');
+    assert.equal(await box.inputValue(), 'not to be lost');
+    // … and one that cannot be sent is in the box again
+    await until(async () => !(await core('sessions.get', { id: sid })).running, 'its answer');
+    await second.evaluate(() => { globalThis.__kurultayHold = (m) => { if (m === 'sessions.send') throw new Error('not now'); }; });
+    await box.press('Enter');
+    await w.locator('.toast', { hasText: 'not now' }).waitFor({ timeout: 10_000 });
+    assert.equal(await box.inputValue(), 'not to be lost');
+    await second.evaluate(() => { delete globalThis.__kurultayHold; });
     assert.deepEqual(wrong, []);
   } finally {
     serverHeld = undefined;
@@ -6026,6 +6082,21 @@ test('Stop while something does not come back: a Jira that is silent when the ap
     await draft.locator('.rverr', { hasText: 'stopped by you' }).waitFor({ timeout: 10_000 });
     const again = draft.locator('.rvf', { has: w.getByLabel('Comment', { exact: true }) });
     assert.equal(await again.getByLabel('Comment', { exact: true }).inputValue(), 'The limits are swapped: min and max.');
+    if (slow) {
+      // Fix with AI begun meanwhile, for another one's comment, and git hangs: what it does and its Stop are there
+      mrTalk[31].push({ id: 'y1', notes: [{ id: 731, body: 'Add a unit test too.', author: 'ayse' }] });
+      await core('reviews.get', { id, refresh: true });
+      const fix = w.locator('[data-fix-ai]');
+      await fix.waitFor({ timeout: 10_000 });
+      slow.hold('fetch');
+      await fix.click();
+      await w.locator('[data-fix-phase]').waitFor({ timeout: 10_000 });
+      await snap('stop-10c-fix-beside-an-editor');
+      await w.locator('.fixstart').getByRole('button', { name: 'Stop' }).click();
+      await w.locator('[data-fix-phase]').waitFor({ state: 'detached', timeout: 10_000 });
+      slow.free();
+      assert.equal(await again.getByLabel('Comment', { exact: true }).inputValue(), 'The limits are swapped: min and max.');
+    }
     await again.getByRole('button', { name: 'Cancel' }).click();
     await draft.getByRole('button', { name: 'Publish 1 comment' }).click();
     await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor({ timeout: 10_000 });
@@ -6101,6 +6172,45 @@ test('Stop while something does not come back: a Jira that is silent when the ap
       await back();
       await w.waitForTimeout(500);
       await holds('');
+
+      // an issue worked on In project, the folder on another branch: git, which brings it back, hangs. Stop, and the
+      // message that came back is sent again while that ends: the work that runs then has a Stop of its own
+      const dir = join(tmp('k-ui-held-shop-'), 'shop');
+      git(tmpdir(), 'clone', '-q', '-b', 'main', pathToFileURL(bare).href, dir);
+      fake.issues.push({ key: 'ABC-92', fields: { summary: 'Switched back', description: 'Look at it.', status: { name: 'To Do' }, updated: '2026-12-21', project: { key: 'ABC' }, comment: { comments: [] } } });
+      await core('jira.list', { refresh: true });
+      await core('jira.run', { key: 'ABC-92', source: { kind: 'local', dir, inPlace: true }, mode: 'manual' });
+      let talk;
+      const its = async (what) => what(await core('sessions.get', { id: talk }));
+      await until(async () => (talk = (await core('jira.issue', { key: 'ABC-92' })).session), 'its conversation');
+      await until(() => its((s) => !s.running && s.turns.length === 1), 'the first turn');
+      await core('jira.stop', { key: 'ABC-92' });
+      await until(async () => (await core('jira.issue', { key: 'ABC-92' })).row.state === 'paused', 'the end of it');
+      git(dir, 'checkout', '-q', '-b', 'feature/other');
+      await go('#/jira/ABC-92');
+      const issueBox = w.locator('.composer textarea');
+      await issueBox.waitFor();
+      slow.hold('checkout');
+      await issueBox.fill('make it blue');
+      await issueBox.press('Enter');
+      await until(() => slow.waits(), 'git');
+      const does = w.getByRole('status', { name: 'What the agent does now' });
+      await does.getByRole('button', { name: 'Stop' }).click();
+      await until(async () => (await issueBox.inputValue()) === 'make it blue', 'the message comes back');
+      assert.equal(await its((s) => s.stopping), true);
+      await issueBox.press('Enter');
+      await until(() => its((s) => !!s.doing && !s.stopping), 'the next work');
+      await does.getByText('Getting the work tree ready …').waitFor({ timeout: 3000 });
+      assert.equal(await does.getByRole('button', { name: 'Stop' }).isEnabled(), true);
+      await snap('stop-17-stopped-and-sent-again');
+      await does.getByRole('button', { name: 'Stop' }).click();
+      await until(async () => (await issueBox.inputValue()) === 'make it blue', 'the message comes back again');
+      slow.free();
+      await until(() => its((s) => !s.doing && !s.running), 'the end');
+      await issueBox.press('Enter');
+      await until(() => its((s) => !s.running && s.turns.length === 2), 'the message');
+      assert.equal(git(dir, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
+      await core('jira.stop', { key: 'ABC-92' });
     }
     assert.deepEqual(wrong, []);
   } finally {

@@ -1777,8 +1777,12 @@ export class DesktopService extends EventEmitter {
         if (t && !t.result) t.result = { status: 'stopped', files: [], error: 'Kurultay was closed while it worked' };
         if (t && !t.result?.files.length && !t.result?.comparing) this.leftBy(s, t);
       }
-      // (also one with a turn after it, which waited for that)
-      for (const t of s.turns) if (t.result?.comparing) this.leftBy(s, t);
+      // (also one with a turn after it, which waited for that – and one of an Auto issue that had ended, and the app was
+      // gone before that was known)
+      for (const t of s.turns) {
+        if (!t.result && t.work && existsSync(join(t.work, 'before.tree'))) t.result = { ...(t === s.turns.at(-1) && s.status !== 'done' ? { status: s.status === 'failed' ? 'failed' : 'stopped', error: 'Kurultay was closed before it was known what it changed' } : { status: 'done' }), files: [], comparing: true };
+        if (t.result?.comparing) this.leftBy(s, t);
+      }
       if (s.box) this.unsent.set(s.id, s.box);
       this.sessions.set(s.id, s);
     }
@@ -3349,7 +3353,7 @@ export class DesktopService extends EventEmitter {
       spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       // (it asks the model: it has the message)
-      if (e.type === 'llm.request' && sent) heard = true;
+      if (e.type === 'llm.request' && sent) hear();
       if (e.type === 'llm.request' || e.type === 'llm.response') {
         const window = Number(e.data?.window) || t.context?.window || 0;
         const used = Number(e.type === 'llm.response' ? e.data?.in : e.data?.prompt) || 0;
@@ -3370,6 +3374,19 @@ export class DesktopService extends EventEmitter {
     let sent = false;
     /** … and did something with it */
     let heard = false;
+    /** how many of the conversation's notes went with it: told, however the turn ends – and the app too, so that is kept at once */
+    let carried = 0;
+    const notesTold = () => {
+      if (!carried) return;
+      const rest = s.notes?.slice(carried);
+      s.notes = rest?.length ? rest : undefined;
+      carried = 0;
+      this.save(s);
+    };
+    const hear = () => {
+      heard = true;
+      notesTold();
+    };
     /** the agent's conversation has the message (that of one which hung and was ended – by Stop, by the app closing – does not) */
     const has = () => heard || (sent && !!sid && !!h?.rt.answered.has(sid));
     let agentWas: SessionData['agent'];
@@ -3582,7 +3599,7 @@ export class DesktopService extends EventEmitter {
       onEvent = (id, e) => {
         if (id !== mySid) return;
         // (what it says of itself – its settings, its commands, how full its window is – says nothing of the message)
-        if (sent && e.type !== 'other' && e.type !== 'usage') heard = true;
+        if (sent && e.type !== 'other' && e.type !== 'usage') hear();
         log.onAgentEvent(e, title, root);
         // the answer as it comes: the window shows it under the turn (not more often than every STREAM_MS)
         if (said.add(e)) this.changed('stream', s.id, STREAM_MS);
@@ -3596,11 +3613,11 @@ export class DesktopService extends EventEmitter {
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
       try {
+        carried = s.notes?.length ?? 0;
         stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true));
       } finally {
         h.rt.readOnly.delete(sid);
       }
-      if (has()) s.notes = undefined;
       // an agent that ends its turn at a rejected step (OpenCode, Qwen Code do) says nothing about it: it is told
       // once to say it itself – in the person's language – and only when it still says nothing, Kurultay does
       const r = live.refused as LiveTurn['refused'];
@@ -3664,7 +3681,8 @@ export class DesktopService extends EventEmitter {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
       if (!has() && agentWas) s.agent = agentWas;
-      if (!has()) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
+      if (has()) notesTold();
+      else s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
@@ -3780,6 +3798,12 @@ export class DesktopService extends EventEmitter {
    */
   private async submodules(s: SessionData, root: string, stateDir: string, live: { ctl: AbortController; log: WorkLog; answer?: (yes: boolean) => void }, ask = true): Promise<void> {
     const { log, ctl } = live;
+    // (a turn that was stopped while they were fetched: what is half there is still taken away, and looks like code that is here)
+    const still = gitStillIn(resolve(root));
+    if (still) {
+      log.step('wait', 'what was fetched of the submodules before the stop is still taken away – this turn goes on when that is done', [], { stage: 'project' });
+      await abortable(still, ctl.signal);
+    }
     const found = findSubmodules(root);
     if (!found.all.length) {
       writeSubmoduleState(stateDir, undefined);

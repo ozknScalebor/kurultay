@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../analyze/submodules.js';
 import { kurultayHome, type GitLabConfig } from '../config.js';
-import { abortable, abortLater, sleep } from '../util/async.js';
+import { abortable, abortLater } from '../util/async.js';
 import { gitContents } from '../util/git-contents.js';
-import { absent, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
+import { absent, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
@@ -160,30 +160,16 @@ export class GitRepo {
   }
 
   /**
-   * The lock files of a command that was ended in a repository of Kurultay's own (a clone, a work tree): git takes them
-   * away itself, but not when it had to be ended hard, as always on Windows – and every later command failed on them.
-   * (The person's own repositories are left alone: a lock there can be their git's.)
+   * The lock files of a command that was ended in a repository of Kurultay's own (a clone, a work tree). (The person's own
+   * repositories are left alone: a lock there can be their git's.)
    */
   private async unlock(cwd: string, since: number): Promise<void> {
-    /** the locks taken since then, each with the time it was */
-    const locks = (dir: string, d = dir): Array<[string, number]> => readdirSync(d, { withFileTypes: true }).flatMap((e): Array<[string, number]> => {
-      const f = join(d, e.name);
-      if (e.isDirectory()) return (d === dir ? /^(refs|modules)$/ : /^(?!(objects|logs|hooks)$)/).test(e.name) ? locks(dir, f) : [];
-      const at = e.isFile() && e.name.endsWith('.lock') ? statSync(f).mtimeMs : 0;
-      return at >= since - 2000 ? [[f, at]] : [];
-    });
     try {
       const own = this.ours(cwd) ? gitDirOf(cwd) : undefined;
       if (!own) return;
       // (a work tree's branches and packed refs are in the repository it is of: that may be the person's)
       const shared = existsSync(join(own, 'commondir')) ? resolve(own, readFileSync(join(own, 'commondir'), 'utf8').trim()) : own;
-      const look = () => [own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])].flatMap((d) => locks(d));
-      const left = look();
-      if (!left.length) return;
-      // (another work tree of the same clone commits in the same moment: its locks are gone again)
-      await sleep(300);
-      const now = new Map(look());
-      for (const [f, at] of left) if (now.get(f) === at) rmSync(f, { force: true });
+      await dropLocks([own, ...(shared !== own && this.ours(dirname(shared)) ? [shared] : [])], since);
     } catch {
       /* git says so when it needs one */
     }

@@ -80,7 +80,14 @@ export async function endTree(pid: number, at: number, gently = false): Promise<
   }
   // (read before it ends: the children of an ended process are another one's)
   let all = [pid, ...descendants(await processes(), pid)];
-  if (gently) {
+  if (!gently) {
+    // (held first, until none of them is new: what one starts while the list is read would be nobody's child afterwards)
+    for (let more = all; more.length; ) {
+      for (const p of more) send(p, 'SIGSTOP');
+      more = descendants(await processes(), pid).filter((p) => !all.includes(p));
+      all.push(...more);
+    }
+  } else {
     for (const p of all) send(p, 'SIGTERM');
     for (const until = Date.now() + GENTLY_MS; Date.now() < until; await sleep(20)) if (!(all = all.filter((p) => alive(p))).length) return;
     // (what they started meanwhile)

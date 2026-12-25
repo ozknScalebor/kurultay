@@ -74,7 +74,7 @@ export function reviewSuite(kind: HostKind): void {
   let testHeld: Promise<void> | undefined;
   const svcs: DesktopService[] = [];
   const service = (o: ConstructorParameters<typeof DesktopService>[0] = {}) => {
-    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0, ...o });
+    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0, reviewLateMs: 500, ...o });
     svcs.push(s);
     return s;
   };

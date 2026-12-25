@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { bare, ctl, fake, git, gitOf, issue, lines, localProject, prompts, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
@@ -179,6 +179,28 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     assert.equal((await look('ABC-66')).branch, 'mine/abc-66', 'still the issue\'s');
     await svc.call('jira.stop', { key: 'ABC-66' });
     await settled('ABC-66');
+  });
+
+  it('git refuses to make the issue\'s branch, and it is run again from another one: its merge request goes to that one', async () => {
+    fake.issues.push(issue('ABC-68', 'Second try', 'Write src/t.js.'));
+    const local = localProject(bare);
+    ctl.script = (user, step) => (/ABC-68: Second try/.test(user) && step === 0 ? write('src/t.js', 'export const t = 1;\n') : undefined);
+    const run = async () => {
+      await svc.call('jira.run', { key: 'ABC-68', source: inProject(local), mode: 'auto' });
+      await settled('ABC-68');
+      return view('ABC-68');
+    };
+    // (another git at work there: an IDE)
+    const lock = join(local, '.git', 'index.lock');
+    writeFileSync(lock, '');
+    const refused = await run();
+    assert.match(lines(refused.log).join('\n'), /could not make the branch kurultay\/ABC-68/);
+    rmSync(lock);
+    git(local, 'checkout', '-q', '--', '.');
+    git(local, 'checkout', '-q', 'main');
+    const v = await run();
+    assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    assert.equal(fake.mrs.find((m) => m.source_branch === 'kurultay/ABC-68')?.target_branch, 'main');
   });
 
   it('after its merge request, the folder on another branch: the issue\'s own branch with its commits; deleted from the folder, that is said', async () => {

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, afterEach, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, git, nodeCmd, runCmd, say, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
+import { lasting } from '../../src/util/git-process.js';
 import { slowGit } from '../slow-git.js';
 
 /**
@@ -43,7 +45,7 @@ describe('After Stop in a session', () => {
     assert.ok(Date.now() - t0 < within, `ended ${Date.now() - t0} ms after Stop`);
     return s;
   };
-  const held = () => { let open = () => {}; const p = new Promise<void>((r) => (open = r)); return { open, reply: (content: string): MockReply => ({ content, after: p }) }; };
+  const held = () => { let open = () => {}; const p = new Promise<void>((r) => (open = r)); return { open, gate: p, reply: (content: string): MockReply => ({ content, after: p }) }; };
   /** what the person said, as the agent has it */
   const heard = () => kit.turns.at(-1)!.messages.filter((m) => m.role === 'user').map((m) => String(m.content));
 
@@ -298,6 +300,62 @@ describe('After Stop in a session', () => {
       assert.match(heard().at(-1)!, new RegExp(`nothing of it is done:\\s+delete the old API \\(${how}\\)`), how);
     }
     await app.dispose();
+  });
+
+  it('stopped while a submodule was written, and what is there of it is still taken away: the next turn says so, waits, and fetches it', { timeout: 60_000 }, async () => {
+    const lib = kit.project({ 'lib.c': 'int lib;\n' });
+    const root = kit.project({ 'a.txt': 'a\n', '.gitmodules': `[submodule "lib"]\n\tpath = ext/lib\n\turl = ${pathToFileURL(lib).href}\n` });
+    git(root, 'update-index', '--add', '--cacheinfo', `160000,${git(lib, 'rev-parse', 'HEAD').trim()},ext/lib`);
+    git(root, 'commit', '-qm', 'lib');
+    // (half of it is there, without its .git)
+    mkdirSync(join(root, 'ext/lib'), { recursive: true });
+    writeFileSync(join(root, 'ext/lib/half.c'), 'int');
+    const more = held();
+    await assert.rejects(lasting(join(root, 'ext/lib'), more.gate, AbortSignal.abort(new Error('stopped by you'))), /stopped by you/);
+    kit.script = () => say('ok');
+    const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'protocol.file.allow', GIT_CONFIG_VALUE_0: 'always' };
+    Object.assign(process.env, env);
+    try {
+      const id = await start(root, 'go on');
+      const said = /^what was fetched of the submodules before the stop is still taken away – this turn goes on when that is done$/;
+      await until(async () => lines(await view(id)).some((l) => said.test(l)), 10_000, 'the wait');
+      // (Stop is heard in it)
+      await stopped(id, 1500);
+      await svc.call('sessions.send', { id, text: 'go on now' });
+      await until(async () => lines(await view(id)).some((l) => said.test(l)), 10_000, 'the wait');
+      unlinkSync(join(root, 'ext/lib/half.c'));
+      more.open();
+      const s = await kit.ended(svc, id);
+      assert.ok(lines(s).some((l) => /^fetching 1 missing submodule: ext\/lib/.test(l)), lines(s).join('\n'));
+      assert.deepEqual([s.turns.at(-1)!.answer, readFileSync(join(root, 'ext/lib/lib.c'), 'utf8').trim()], ['ok', 'int lib;']);
+    } finally {
+      for (const k of Object.keys(env)) delete process.env[k];
+    }
+  });
+
+  it('what a message carried of one that never arrived is told once – also when that turn fails, or the app is ended in it', { timeout: 60_000 }, async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const more = held();
+    kit.script = ({ user, step }) => (/go on with that$/.test(user) ? [write('a.txt', 'a\nX\n'), { content: '', toolCall: { name: 'crash', args: {} }, after: more.gate } as MockReply][step] : say(`ok: ${user.split('\n').at(-1)}`));
+    const id = await start(root, 'hello');
+    await kit.ended(svc, id);
+    const agent = process.env.KURULTAY_TEST_AGENT;
+    process.env.KURULTAY_TEST_AGENT = join(root, 'none.js');
+    await wait(1000);
+    await svc.call('sessions.send', { id, text: 'append X to a.txt' });
+    await kit.ended(svc, id);
+    process.env.KURULTAY_TEST_AGENT = agent;
+    const kept = () => (JSON.parse(readFileSync(join(kit.home, 'sessions', `${id}.json`), 'utf8')) as { notes?: string[] }).notes?.length ?? 0;
+    assert.equal(kept(), 1);
+    // the agent has it, and does it
+    await svc.call('sessions.send', { id, text: 'go on with that' });
+    await until(() => readFileSync(join(root, 'a.txt'), 'utf8') === 'a\nX\n', 30_000, 'the change');
+    assert.equal(kept(), 0, 'kept on the disk while the turn runs');
+    more.open();
+    assert.equal((await kit.ended(svc, id)).turns.at(-1)!.result?.status, 'failed');
+    await svc.call('sessions.send', { id, text: 'write the tests' });
+    assert.equal((await kit.ended(svc, id)).turns.at(-1)!.answer, 'ok: write the tests');
+    assert.doesNotMatch(heard().at(-1)!, /nothing of it is done/);
   });
 
   it('a turn that fails before the agent has the message: the agent is told all of it with the next one, once', { timeout: 60_000 }, async () => {

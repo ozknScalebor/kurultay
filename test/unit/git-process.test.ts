@@ -112,6 +112,32 @@ describe('one run of git, stopped', () => {
     // gone already: nothing to do
     await endTree(p.pid!, at, true);
   });
+
+  it('… also what it starts while the list of the processes is read', { skip: !posix, timeout: 60_000 }, async () => {
+    const dir = tmpProject({}, { prefix: 'k-git-process-' });
+    const p = spawn('sh', ['-c', 'while :; do sleep 30.7 & echo $! >> pids; done'], { cwd: dir, stdio: 'ignore' });
+    const at = Date.now();
+    const pids = () => (existsSync(join(dir, 'pids')) ? readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').map(Number) : []);
+    await until(() => pids().length > 20, 'its children');
+    await endTree(p.pid!, at);
+    await wait(300);
+    const left = pids().filter(lives);
+    for (const pid of left) process.kill(pid, 'SIGKILL');
+    assert.deepEqual(left, []);
+  });
+
+  it('an update of submodules is ended at once: asked to end, git would empty the folder it clones into', { skip: !posix, timeout: 30_000 }, async () => {
+    const g = git("trap 'echo cleaned > cleaned; exit 1' TERM\necho 1 > started\nwhile :; do sleep 0.05; done");
+    for (const [args, asked] of [[['submodule', 'update', '--init'], ''], [['submodule', 'init'], 'cleaned']] as const) {
+      const ctl = new AbortController();
+      const run = gitProcess([...args], { ...g, signal: ctl.signal });
+      await until(() => g.file('started'), 'git');
+      ctl.abort(new Error('stopped'));
+      assert.equal((await run).ended, true);
+      assert.equal(g.file('cleaned'), asked);
+      writeFileSync(join(g.cwd, 'started'), '');
+    }
+  });
 });
 
 describe('what a screen shows while a server is silent', () => {

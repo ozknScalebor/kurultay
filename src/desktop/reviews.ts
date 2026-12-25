@@ -656,7 +656,9 @@ export class Reviews {
       added: 0,
       removed: 0,
       findings: [],
+      // (what is still to be put right on the merge request, and what may still get there)
       ...(before?.byHand ? { byHand: before.byHand } : {}),
+      ...(before?.takenOut ? { takenOut: before.takenOut } : {}),
       ...(agent ? { use: agent } : {}),
       ...(model ? { useModel: model } : {}),
     };
@@ -1138,9 +1140,11 @@ export class Reviews {
     const mr = this.mrOf(st.id);
     if (mr) mr.userNotes += done + Number(!!st.summaryPublished) - before;
     const said = (text?: string) => [text, earlier].filter(Boolean).join('; ') || undefined;
-    if (stop.aborted && (!st.summaryPublished || done < n)) {
+    const rest = !st.summaryPublished || done < n;
+    if (stop.aborted && (rest || isOpen())) {
       st.status = 'draft';
-      st.error = said(`${errorMessage(stop.reason) === CLOSED ? CLOSED : 'stopped by you'} – ${n && done ? `${done} of ${plural(n, 'comment')} sent` : 'nothing was sent'}${isOpen() ? `, ${done < n ? 'one' : 'the summary'} may have got there` : ''}; Publish ${isOpen() ? 'looks first, and ' : ''}sends ${done || isOpen() ? 'the rest' : n ? 'them' : 'the summary'}`);
+      const by = errorMessage(stop.reason) === CLOSED ? CLOSED : 'stopped by you';
+      st.error = said(!rest ? `${by} – ${plural(st.takenOut!.length, 'comment')} you took out may have got there: look again` : `${by} – ${n && done ? `${done} of ${plural(n, 'comment')} sent` : 'nothing was sent'}${isOpen() ? `, ${done < n ? 'one' : 'the summary'} may have got there` : ''}; Publish ${isOpen() ? 'looks first, and ' : ''}sends ${done || isOpen() ? 'the rest' : n ? 'them' : 'the summary'}`);
       return;
     }
     const failed = st.findings.filter((f) => f.state === 'failed').length;

@@ -182,6 +182,27 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     assert.deepEqual([read(root, 'a.txt'), read(root, 'made/new.txt'), read(root, 'keep.txt')], ['one\n', undefined, 'k\n']);
   });
 
+  it('… and closed when a turn of an Auto issue had ended already, before it was known what it changed: found all the same', async () => {
+    for (const status of ['stopped', 'failed', 'done'] as const) {
+      const root = kit.project({ 'a.txt': 'one\n' });
+      const work = join(stateDirFor(root), 'sessions', `ended-${status}`);
+      mkdirSync(work, { recursive: true });
+      writeFileSync(join(work, 'before.tree'), await new FolderSnapshot(root, join(stateDirFor(root), 'snapshot.git')).take());
+      writeFileSync(join(root, 'a.txt'), 'two\n');
+      const turn = (id: string, more = {}) => ({ id, text: 'Implement it', mode: 'task', at: '2026-01-01T00:00:00Z', log: new WorkLog('session').snapshot(), todos: [], ...more });
+      writeFileSync(join(kit.home, 'sessions', `ended-${status}.json`), JSON.stringify({ id: `ended-${status}`, project: root, title: 't', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', status, turns: [turn('turn-0'), turn('turn-1', { work })] }));
+      const again = kit.service();
+      const s = await until(async () => {
+        const x = (await again.call('sessions.get', { id: `ended-${status}` })) as Session;
+        return x.turns[1].result && !(x.turns[1].result as { comparing?: boolean }).comparing ? x : undefined;
+      }, 30_000, 'what it changed');
+      const r = s.turns[1].result!;
+      assert.deepEqual([s.status, r.status, r.files.map((f) => f.path), s.turns[0].result], [status, status, ['a.txt'], undefined]);
+      assert.equal(r.error, status === 'done' ? undefined : 'Kurultay was closed before it was known what it changed');
+      assert.deepEqual(((await again.call('sessions.discard', { id: `ended-${status}` })) as { restored: string[] }).restored, ['a.txt']);
+    }
+  });
+
   it('a turn with nothing to put back, and a session that is deleted keeps its changes in the folder', async () => {
     const root = kit.project({ 'a.txt': 'one\n' });
     kit.script = () => ({ content: 'It is fine as it is.' });

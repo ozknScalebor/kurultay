@@ -1152,6 +1152,7 @@ ${mine[0].excerpt.slice(-1500)}
     // (kept before the folder goes to another branch: a stop does not wait for that, and git comes to its end all the
     // same – the next run finds the folder on the issue's branch, and nothing said where it came from)
     this.opts.signal?.throwIfAborted();
+    const was = cur.localTarget;
     write({ localTarget: target });
     try {
       if (switched) await go(['checkout', '--quiet', work, '--'], `could not switch to ${work}`);
@@ -1159,7 +1160,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
     } catch (e) {
       // (git refused: the person may start it from another branch)
-      if (!this.opts.signal?.aborted) write({ localTarget: cur.localTarget });
+      if (!this.opts.signal?.aborted) write({ localTarget: was });
       throw e;
     }
     return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules(), ...(switched ? { switchedFrom: on } : {}) };
