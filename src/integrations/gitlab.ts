@@ -22,6 +22,8 @@ export interface GitResult {
   stderr: string;
   /** SSH refused the sign-in, and the token of Settings › Git was no way round it: the address the person's passphrase is for */
   sshRefused?: string;
+  /** its code says nothing: it was ended (its time limit), or could not be started */
+  ended?: boolean;
 }
 
 /** the git commands that reach a server */
@@ -142,7 +144,7 @@ export class GitRepo {
       const r = await (rewrites(args) ? lasting(resolve(cwd), gitProcess(all, o), this.signal && abortLater(this.signal, WRITE_MS)) : gitProcess(all, { ...o, signal: this.signal, ...(writes ? { graceMs: WRITE_MS } : {}) }));
       if (r.ended) await this.unlock(cwd, at);
       if (this.signal?.aborted) throw this.signal.reason ?? r.err;
-      return { code: r.code, stdout: String(r.stdout), stderr: redact(String(r.stderr), runEnv) };
+      return { code: r.code, stdout: String(r.stdout), stderr: redact(String(r.stderr), runEnv), ...(r.ended ? { ended: true } : {}) };
     };
     const run = async (more: string[] = [], runEnv = env) => {
       const all = [...tls, ...longPaths(), ...PLAIN_NAMES, ...NO_SUBMODULES, ...pre, ...more, ...args];
@@ -311,6 +313,9 @@ export class GitRepo {
       if (r.code) failed.push(gitReason(r.stderr));
       return r;
     };
+    // (git knows those it is to have by it: a clone can leave some out, `submodule.active`)
+    await run(['submodule', 'init', '--quiet']);
+    const known = new Set((await this.git(['config', '--name-only', '--get-regexp', '^submodule\\..*\\.url$'], { cwd: dir, allowFail: true })).stdout.split('\n').map((l) => l.slice('submodule.'.length, -'.url'.length)));
     const st = await this.git(['submodule', 'status'], { cwd: dir, allowFail: true });
     if (st.code) {
       await run(['submodule', 'update', '--init', '--recursive', '--quiet']);
@@ -319,14 +324,16 @@ export class GitRepo {
     // (" <commit> <path> (<its name>)": "+" another commit than the wanted one is checked out, "U" in conflict)
     const at = new Map(st.stdout.split('\n').map((l) => /^([ +\-U])[0-9a-f]+ (.+?)(?: \([^()]*\))?$/.exec(l)).filter((m) => !!m).map((m) => [m[2]!, m[1]!]));
     const gone = new Set(findSubmodules(dir).missing.map((m) => m.path));
-    const missing = mods.filter((m) => at.has(m.path) && at.get(m.path) !== 'U' && (at.get(m.path) === '-' || gone.has(m.path)));
+    const wanted = mods.filter((m) => known.has(m.name) && at.has(m.path) && at.get(m.path) !== 'U');
+    const missing = wanted.filter((m) => at.get(m.path) === '-' || gone.has(m.path));
     if (missing.length) await checkOutMissing(dir, missing, ([, verb, ...args]) => run(['submodule', verb!, '--quiet', ...args]), this.signal);
-    const here = mods.filter((m) => at.has(m.path) && !missing.includes(m));
+    const here = wanted.filter((m) => !missing.includes(m));
     for (const m of here.filter((x) => at.get(x.path) === '+')) {
       const sub = new GitRepo(join(dir, m.path), this.cfg, this.signal);
       const want = /^160000 ([0-9a-f]+) 0\t/.exec((await this.git(['ls-files', '-s', '--', m.path], { cwd: dir, allowFail: true })).stdout)?.[1];
       if (!want) continue;
-      const has = async () => !(await sub.git(['cat-file', '-e', `${want}^{commit}`], { allowFail: true })).code;
+      // with all its files: a fetch that was broken off leaves the commit, and not what it names
+      const has = async () => !(await sub.git(['rev-list', '--objects', '--quiet', want, '--not', '--all'], { allowFail: true })).code;
       if (!(await has())) {
         const from = await sub.remote();
         const got = await sub.git(['fetch', '--quiet', from], { allowFail: true, timeoutMs: 30 * 60_000 });
@@ -352,7 +359,7 @@ export class GitRepo {
     const at = join(this.dir, '.git');
     const of = existsSync(at) && !existsSync(join(at, 'worktrees')) ? await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true }) : undefined;
     // (git says 1 and nothing else when it is not there; another failure says nothing about the clone)
-    const half = of?.code === 1 && !of.stdout.trim() && !of.stderr.trim();
+    const half = of?.code === 1 && !of.ended && !of.stdout.trim() && !of.stderr.trim();
     // (and what is left of one whose .git is gone already: git clones into an empty folder only)
     if (this.ours(this.dir, url) && (half || (absent(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
     if (!existsSync(at)) {

@@ -24,11 +24,11 @@ export interface GitOptions {
 
 export interface GitRun {
   err: ExecFileException | null;
-  /** its exit code (1: it could not run, or was ended) */
+  /** its exit code (1, with `ended`: it could not run, or was ended) */
   code: number;
   stdout: Buffer;
   stderr: Buffer;
-  /** it did not come to its end by itself: a stop or its time limit ended it */
+  /** it did not come to its end by itself – a stop or its time limit ended it, or something else – or was never started: its code says nothing */
   ended?: boolean;
   /** ended after `timeoutMs` */
   timedOut?: boolean;
@@ -53,8 +53,9 @@ export function gitProcess(args: string[], o: GitOptions): Promise<GitRun> {
       over = true;
       timers.forEach(clearTimeout);
       o.signal?.removeEventListener('abort', onStop);
-      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
-      resolve({ err, code, stdout: stdout ?? Buffer.alloc(0), stderr: stderr ?? Buffer.alloc(0), ...(err && ending ? { ended: true } : {}), ...(timedOut ? { timedOut } : {}) });
+      const own = !err || typeof err.code === 'number';
+      const code = err ? (own ? Number(err.code) : 1) : 0;
+      resolve({ err, code, stdout: stdout ?? Buffer.alloc(0), stderr: stderr ?? Buffer.alloc(0), ...(err && (ending || !own) ? { ended: true } : {}), ...(timedOut ? { timedOut } : {}) });
     };
     const p = execFile('git', args, { cwd: o.cwd, env: o.env, maxBuffer: o.maxBuffer ?? 64 * 1024 * 1024, encoding: 'buffer', windowsHide: true }, settle);
     const end = () => {

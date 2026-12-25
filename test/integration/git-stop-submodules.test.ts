@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -164,5 +164,144 @@ describe('a stop while submodules are checked out', () => {
     const r = await repo.submodules();
     assert.match(r.error ?? '', /lib/);
     assert.equal(read('z.c'), 'int z2;');
+  });
+
+  /** `git` in a folder, what it reads given */
+  const fed = (cwd: string, input: Buffer | string, ...args: string[]) => execFileSync('git', args, { cwd, input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+  const old = (path: string) => utimesSync(path, new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+
+  it('a library the person cloned by hand keeps what they changed in it, and nothing of a time limit or a crash stays in the way', { timeout: 100_000 }, async () => {
+    const { lib, app } = program();
+    const mine = tmpProject({}, { prefix: 'k-sub-mine-' });
+    const state = tmpProject({}, { prefix: 'k-sub-state-' });
+    const dir = join(mine, 'ext/lib');
+    const store = join(mine, '.git/modules/ext/lib');
+    const fetch = (timeoutMs?: number) => prepareSubmodules(mine, state, { fetch: true, ...(timeoutMs ? { timeoutMs } : {}) });
+    git(mine, 'clone', '-q', app, '.');
+    // (git status names it with "-": it is not in the project's settings)
+    git(mine, 'clone', '-q', '--recurse-submodules', pathToFileURL(lib).href, 'ext/lib');
+    writeFileSync(join(dir, 'a.c'), 'int mine;\n');
+    assert.match(git(mine, 'submodule', 'status'), /^-/);
+    assert.deepEqual(await new GitRepo(mine).submodules(), { paths: ['ext/lib'] });
+    assert.equal(readFileSync(join(dir, 'a.c'), 'utf8'), 'int mine;\n');
+    rmSync(dir, { recursive: true });
+    mkdirSync(dir);
+
+    // the time limit
+    slowly();
+    const s = await fetch(1500);
+    rmSync(hold, { force: true });
+    assert.deepEqual([s?.missing.map((m) => m.path), names(dir), existsSync(join(dir, '.git')), existsSync(store)], [['ext/lib'], [], false, false]);
+
+    // the computer went down in the checkout: no index, git's lock, and files that are half there
+    assert.deepEqual((await fetch())?.missing, []);
+    whole(mine);
+    const broken = () => {
+      rmSync(join(store, 'index'));
+      rmSync(join(dir, 'z.c'));
+      writeFileSync(join(dir, 'a.c'), 'int');
+      writeFileSync(join(store, 'index.lock'), '');
+    };
+    broken();
+    assert.match((await fetch())?.error ?? '', /index\.lock/, 'a git that may still be at work is left alone');
+    assert.equal(existsSync(join(store, 'index.lock')), true);
+    old(join(store, 'index.lock'));
+    assert.deepEqual((await fetch())?.error, undefined);
+    whole(mine);
+    broken();
+    old(join(store, 'index.lock'));
+    assert.deepEqual(await new GitRepo(mine).submodules(), { paths: ['ext/lib'] });
+    whole(mine);
+
+    // … and in the clone: git has a store without one commit
+    const cloning = () => {
+      rmSync(dir, { recursive: true });
+      rmSync(store, { recursive: true });
+      mkdirSync(dir);
+      git(mine, 'init', '-q', '--bare', store);
+      git(store, 'config', 'core.bare', 'false');
+      writeFileSync(join(store, 'objects/pack/tmp_pack_1'), 'PACK');
+      writeFileSync(join(dir, '.git'), 'gitdir: ../../.git/modules/ext/lib\n');
+    };
+    const all = () => [store, ...readdirSync(store).map((n) => join(store, n)), join(store, 'objects/pack'), join(store, 'objects/pack/tmp_pack_1')];
+    cloning();
+    all().slice(0, -1).forEach(old);
+    assert.ok((await fetch())?.error);
+    assert.equal(existsSync(join(store, 'objects/pack/tmp_pack_1')), true, 'one that still comes is left alone');
+    cloning();
+    all().forEach(old);
+    assert.deepEqual((await fetch())?.error, undefined);
+    whole(mine);
+  });
+
+  it('what was fetched in part is fetched again; what a clone leaves out stays out; a folder that is a library no more keeps its files', { timeout: 100_000 }, async () => {
+    const { lib, app } = program();
+    const dir = join(process.env.KURULTAY_HOME!, 'repos', 'parts');
+    const repo = new GitRepo(dir);
+    await repo.sync(app);
+    await repo.submodules();
+    commit(lib, { 'z.c': 'int z2;\n', 'new.c': 'int n;\n' }, 'lib 2');
+    const want = git(lib, 'rev-parse', 'HEAD');
+    git(join(app, 'ext/lib'), 'pull', '-q', '--no-recurse-submodules', 'origin', 'main');
+    commit(app, {}, 'app 2');
+    await repo.sync(app);
+    git(dir, 'checkout', '-q', 'origin/main');
+    // (the connection was lost after the commit itself: git writes down each as it comes)
+    const half = execFileSync('git', ['cat-file', 'commit', want], { cwd: lib });
+    assert.equal(fed(join(dir, 'ext/lib'), half, 'hash-object', '-t', 'commit', '-w', '--stdin', '--literally'), want);
+    const away = `${lib}-away`;
+    renameSync(lib, away);
+    const r = await repo.submodules();
+    assert.match(r.error ?? '', /lib/);
+    assert.deepEqual([names(join(dir, 'ext/lib')), git(join(dir, 'ext/lib'), 'status', '--porcelain')], [LIB, '']);
+    renameSync(away, lib);
+    assert.deepEqual(await repo.submodules(), { paths: ['ext/lib'] });
+    assert.deepEqual([git(join(dir, 'ext/lib'), 'rev-parse', 'HEAD'), readFileSync(join(dir, 'ext/lib/new.c'), 'utf8'), git(dir, 'status', '--porcelain')], [want, 'int n;\n', '']);
+
+    // a second library, left out by `submodule.active`; the first has a .gitmodules that names a folder of its own files
+    const [big, main] = ['big', 'main'].map((n) => { const d = tmpProject({}, { prefix: `k-sub-${n}-` }); git(d, 'init', '-q', '-b', 'main'); return d; }) as [string, string];
+    commit(big, { 'm.slow': 'm\n', 'b.c': 'int b;\n', '.gitattributes': '*.slow filter=slow\n' }, 'big');
+    commit(lib, { 'vendor/x/x.c': 'int x;\n', '.gitmodules': `${readFileSync(join(lib, '.gitmodules'), 'utf8')}[submodule "vendor/x"]\n\tpath = vendor/x\n\turl = ${pathToFileURL(big).href}\n[submodule "gone"]\n\tpath = gone\n\turl = ${pathToFileURL(big).href}\n` }, 'vendor');
+    for (const [from, at] of [[lib, 'a'], [big, 'b']] as const) git(main, 'submodule', '--quiet', 'add', pathToFileURL(from).href, at);
+    git(main, 'commit', '-qm', 'main');
+    const mine = tmpProject({}, { prefix: 'k-sub-mine-' });
+    git(mine, 'clone', '-q', '--recurse-submodules=a', '--no-checkout', main, '.');
+    git(mine, 'checkout', '-q', 'main');
+    renameSync(big, `${big}-away`);
+    assert.deepEqual(await new GitRepo(mine).submodules(), { paths: ['a', 'b'] });
+    assert.deepEqual([names(join(mine, 'a')).includes('vendor'), names(join(mine, 'b')), readdirSync(join(mine, 'b'))], [true, [], []]);
+    renameSync(`${big}-away`, big);
+
+    // stopped in the second one, when the first is there already
+    git(mine, 'config', '--unset-all', 'submodule.active');
+    rmSync(join(mine, 'a'), { recursive: true });
+    rmSync(join(mine, '.git/modules'), { recursive: true });
+    mkdirSync(join(mine, 'a'));
+    const ctl = new AbortController();
+    const run = prepareSubmodules(mine, tmpProject({}, { prefix: 'k-sub-state-' }), { fetch: true, signal: ctl.signal }).catch((e: Error) => e);
+    await until(() => {
+      if (!existsSync(hold) && existsSync(join(mine, 'a/deps/inner/z.c'))) slowly();
+      return existsSync(hold);
+    }, 'the first library');
+    await waits();
+    ctl.abort(new Error('stopped by you'));
+    await run;
+    rmSync(hold, { force: true });
+    assert.deepEqual([names(join(mine, 'b')), names(join(mine, 'a/vendor/x')), existsSync(join(mine, 'a/gone')), git(join(mine, 'a'), 'status', '--porcelain')], [[], ['x.c'], false, '']);
+  });
+
+  it('a clone stays when git cannot be started', async () => {
+    const { app } = program();
+    const dir = join(process.env.KURULTAY_HOME!, 'repos', 'kept');
+    await new GitRepo(dir).sync(app);
+    git(dir, 'branch', 'mine');
+    const path = process.env.PATH;
+    process.env.PATH = tmpProject({}, { prefix: 'k-sub-path-' });
+    try {
+      await assert.rejects(new GitRepo(dir).sync(app));
+    } finally {
+      process.env.PATH = path;
+    }
+    assert.match(git(dir, 'branch', '--list', 'mine'), /mine/);
   });
 });

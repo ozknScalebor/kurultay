@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { uptime } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import { abortable, abortLater } from '../util/async.js';
 import { absent, gitDirOf, gitStillIn, lasting } from '../util/git-process.js';
@@ -64,31 +65,52 @@ export function parseGitmodules(text: string): Submodule[] {
   return out.filter((s) => s.path && !s.path.split('/').includes('..'));
 }
 
+/**
+ * git's folder of a submodule whose checkout was broken off (the computer went down): git writes the index when every
+ * file is there. Only for one git made itself, whose `.git` is a file: a repository the person made in the folder is theirs.
+ */
+function brokenOff(dir: string): string | undefined {
+  try {
+    const git = gitDirOf(dir);
+    return git && git !== join(dir, '.git') && !absent(git) && absent(join(git, 'index')) ? git : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const hasFiles = (dir: string) => existsSync(dir) && readdirSync(dir).some((n) => n !== '.git');
+
 /** Is the code of a submodule folder here? (an empty folder, or one with only its .git, is not – nor one that was checked out in part) */
 function present(dir: string): boolean {
   try {
-    if (!statSync(dir).isDirectory() || !readdirSync(dir).some((n) => n !== '.git')) return false;
+    return statSync(dir).isDirectory() && hasFiles(dir) && !brokenOff(dir);
   } catch {
     return false;
   }
-  try {
-    // (git writes the index when every file is there: the computer went down before)
-    const git = gitDirOf(dir);
-    return !git || absent(git) || !absent(join(git, 'index'));
-  } catch {
-    return true;
-  }
 }
+
+/** git's store of a submodule in the repository it belongs to (git refuses a name that leads out of it) */
+const storeOf = (git: string | undefined, name: string) => (git && !name.split(/[\\/]/).includes('..') ? join(git, 'modules', name) : undefined);
 
 /** how long a stop waits for what a broken off checkout of submodules left to be taken away (it goes on after that) */
 const BACK_MS = 5000;
 
+/** one submodule of a checkout: its folder, git's store of it, and what was there before */
+interface Part extends Submodule {
+  dir: string;
+  store?: string;
+  /** there was no store of it */
+  fresh: boolean;
+  /** its folder had files */
+  had: boolean;
+}
+
 /**
  * Check out submodules of the repository in `owner` that are not here (`run`: git with these arguments there). A stop
- * ends it at any time, and nothing half made stays: git takes a submodule for complete when its commit is the wanted
- * one, also when most of its files were never written – they would look deleted from then on.
+ * ends it at any time, its time limit too, and nothing half made stays: git takes a submodule for complete when its
+ * commit is the wanted one, also when most of its files were never written – they would look deleted from then on.
  */
-export async function checkOutMissing<T extends { code: number }>(owner: string, mods: Submodule[], run: (args: string[]) => Promise<T>, signal?: AbortSignal): Promise<T> {
+export async function checkOutMissing<T extends { code: number; ended?: boolean }>(owner: string, mods: Submodule[], run: (args: string[]) => Promise<T>, signal?: AbortSignal): Promise<T> {
   const at = Date.now();
   let git: string | undefined;
   try {
@@ -96,36 +118,85 @@ export async function checkOutMissing<T extends { code: number }>(owner: string,
   } catch {
     /* git says so */
   }
-  const store = (m: Submodule) => git && join(git, 'modules', m.name);
-  // what is there already is not this call's to take away: files (of one the computer's end broke off), git's store of one
-  const files = (dir: string) => existsSync(dir) && readdirSync(dir).some((n) => n !== '.git');
-  const half = mods.filter((m) => files(join(owner, m.path)));
-  const ours = mods.filter((m) => !half.includes(m)).map((m) => ({ ...m, store: store(m), fresh: !!git && !existsSync(store(m)!) }));
+  const parts = mods.map((m): Part => {
+    const dir = join(owner, m.path);
+    const store = storeOf(git, m.name);
+    mend(dir, store);
+    return { ...m, dir, store, fresh: !!store && absent(store), had: hasFiles(dir) };
+  });
+  // (the libraries of one that is there in part: which of them are there)
+  const there = new Set(parts.filter((m) => m.had).flatMap((m) => findSubmodules(m.dir).all.map((n) => join(m.dir, n.path))).filter(hasFiles));
+  let made: T | undefined;
   try {
-    // (over the files of the half one – not over those of a library in it: that one can be whole, with changes of the person's)
-    const made = half.length ? await run(['submodule', 'update', '--init', '--force', '--', ...half.map((m) => m.path)]) : undefined;
-    return made?.code ? made : await run(['submodule', 'update', '--init', '--recursive', '--', ...mods.map((m) => m.path)]);
+    // (over the files of the half one only – not over those of a library in it: that one can be whole, with changes of the person's)
+    const half = parts.filter((m) => brokenOff(m.dir));
+    if (half.length) made = await run(['submodule', 'update', '--init', '--force', '--', ...half.map((m) => m.path)]);
+    if (!made?.code) made = await run(['submodule', 'update', '--init', '--recursive', '--', ...mods.map((m) => m.path)]);
+    return made;
   } finally {
-    if (signal?.aborted) await lasting(resolvePath(owner), takeBack(owner, ours, at), abortLater(signal, BACK_MS)).catch(() => undefined);
+    if (signal?.aborted || made?.ended) await lasting(resolvePath(owner), takeBack(parts, at, there), signal && abortLater(signal, BACK_MS)).catch(() => undefined);
   }
 }
 
-/** The submodules that were not checked out to their end since `at` go: their folder is empty again, as it was, and git's store of one is gone when it was new (`fresh`). */
-async function takeBack(owner: string, mods: Array<Submodule & { store?: string; fresh: boolean }>, at: number): Promise<void> {
+/** Nobody writes to it any more: the last time was before the computer was started, or ten minutes ago. */
+const abandoned = (path: string) => Date.now() - statSync(path).mtimeMs > Math.min(10 * 60_000, uptime() * 1000);
+
+/**
+ * What the computer's end left of a submodule's checkout is put out of git's way: its lock (git refuses to go on), and a
+ * store whose clone did not come to its end (git finds no commit in it, and never clones it again).
+ */
+function mend(dir: string, store: string | undefined): void {
+  try {
+    const git = brokenOff(dir) ?? (store && !absent(store) && absent(join(store, 'index')) ? store : undefined);
+    if (!git) return;
+    const lock = join(git, 'index.lock');
+    if (!absent(lock)) {
+      if (!abandoned(lock)) return;
+      rmSync(lock, { force: true });
+    }
+    if (git !== store || hasFiles(dir) || !unborn(git)) return;
+    const pack = join(git, 'objects', 'pack');
+    if (![git, join(git, 'objects'), pack, ...(existsSync(pack) ? readdirSync(pack).map((n) => join(pack, n)) : [])].filter((f) => !absent(f)).every(abandoned)) return;
+    rmSync(join(dir, '.git'), { force: true });
+    rmSync(git, { recursive: true, force: true });
+  } catch {
+    /* git says what is wrong with it */
+  }
+}
+
+/** A repository with no commit checked out and without one branch: nothing in it is anybody's work. */
+function unborn(git: string): boolean {
+  if (/^[0-9a-f]{40}/.test(readFileSync(join(git, 'HEAD'), 'utf8')) || existsSync(join(git, 'reftable'))) return false;
+  const packed = join(git, 'packed-refs');
+  if (existsSync(packed) && / refs\/heads\//.test(readFileSync(packed, 'utf8'))) return false;
+  const heads = join(git, 'refs', 'heads');
+  return !existsSync(heads) || !readdirSync(heads, { withFileTypes: true, recursive: true }).some((e) => e.isFile());
+}
+
+/**
+ * The submodules that were not checked out to their end since `at` go: their folder is empty again, as it was, and git's
+ * store of one is gone when it was new. What was there before stays.
+ */
+async function takeBack(parts: Part[], at: number, there: Set<string>): Promise<void> {
   const away = (path: string) => rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  for (const m of mods) {
-    const dir = join(owner, m.path);
+  for (const m of parts) {
     try {
-      const git = gitDirOf(dir);
+      const git = gitDirOf(m.dir);
       const whole = !!git && !absent(join(git, 'index')) && statSync(join(git, 'index')).mtimeMs >= at - 2000 && absent(join(git, 'index.lock'));
       if (whole) {
-        const file = join(dir, '.gitmodules');
-        if (existsSync(file)) await takeBack(dir, parseGitmodules(readFileSync(file, 'utf8')).map((n) => ({ ...n, store: join(git, 'modules', n.name), fresh: m.fresh })), at);
+        const file = join(m.dir, '.gitmodules');
+        const inner = existsSync(file) ? parseGitmodules(readFileSync(file, 'utf8')) : [];
+        await takeBack(inner.map((n) => ({ ...n, dir: join(m.dir, n.path), store: storeOf(git, n.name), fresh: m.fresh, had: there.has(join(m.dir, n.path)) })), at, there);
         continue;
       }
-      await away(dir);
-      mkdirSync(dir, { recursive: true });
-      if (m.store) await away(m.fresh ? m.store : join(m.store, 'index.lock'));
+      // (files without a repository are none of this submodule's: an old .gitmodules can name a folder of the library itself)
+      if (!m.had && (git || !hasFiles(m.dir)) && existsSync(m.dir)) {
+        await away(m.dir);
+        mkdirSync(m.dir, { recursive: true });
+      }
+      if (m.store && !m.had && m.fresh) await away(m.store);
+      const lock = git && join(git, 'index.lock');
+      if (lock && !absent(lock) && statSync(lock).mtimeMs >= at - 2000) await away(lock);
     } catch {
       /* a program has a file of it open: the next look finds it half made */
     }
@@ -156,18 +227,20 @@ export function findSubmodules(root: string): { all: Submodule[]; missing: Submo
   return { all, missing };
 }
 
-/** Run git in a folder: its exit code and the end of what it said. Never asks for a password. */
-export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ code: number; out: string }> {
+/** Run git in a folder: its exit code and the end of what it said (`ended`: a stop or its time limit ended it). Never asks for a password. */
+export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ code: number; out: string; ended?: boolean }> {
   return new Promise((resolve) => {
     let out = '';
     let done = false;
+    // (by a stop or its time limit: that is said, whichever is seen first – git gone, or all it started)
+    let ended: string | undefined;
     const at = Date.now();
     const finish = (code: number, extra = '') => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', stop);
-      resolve({ code, out: (out + extra).trim() });
+      resolve({ code, out: (out + extra).trim(), ...(ended === undefined ? {} : { ended: true }) });
     };
     // no prompt for a user name or a password: a fetch that needs one fails instead of waiting
     const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: process.env.GIT_ASKPASS ?? '', SSH_ASKPASS: process.env.SSH_ASKPASS ?? '' };
@@ -184,8 +257,6 @@ export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
     child.on('error', (e: NodeJS.ErrnoException) => finish(-1, e.code === 'ENOENT' ? '\ngit is not installed (or not on the PATH)' : `\n${e.message}`));
-    // (ended by a stop or its time limit: that is said, whichever is seen first – git gone, or all it started)
-    let ended: string | undefined;
     child.on('close', (code) => (ended === undefined ? finish(code ?? -1) : finish(-1, ended)));
     // with what it started: git's helper for the network waits on for a server that does not answer
     const end = (why: string) => {
