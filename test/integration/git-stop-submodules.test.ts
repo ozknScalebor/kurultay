@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { findSubmodules, prepareSubmodules } from '../../src/analyze/submodules.js';
 import { GitRepo, repoSlug } from '../../src/integrations/gitlab.js';
 import { lasting } from '../../src/util/git-process.js';
-import { tmpProject } from '../helpers.js';
+import { tmpProject, TREE_WAIT } from '../helpers.js';
 
 /**
  * A stop while git checks out submodules: git takes one for complete when its commit is the wanted one, also when half
@@ -96,7 +96,7 @@ describe('a stop while submodules are checked out', () => {
       const t0 = Date.now();
       ctl.abort(new Error('stopped by you'));
       await run;
-      assert.ok(Date.now() - t0 < 6000, `${Date.now() - t0} ms`);
+      assert.ok(Date.now() - t0 < 6000 + TREE_WAIT, `${Date.now() - t0} ms`);
       rmSync(hold, { force: true });
     };
     slowly();

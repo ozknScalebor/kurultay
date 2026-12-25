@@ -6,7 +6,7 @@ import type { DesktopService } from '../../src/desktop/service.js';
 import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, git, nodeCmd, runCmd, say, until, write, type DesktopAgentKit, type Session } from '../desktop-agent.js';
 import { slowGit } from '../slow-git.js';
-import { tmpProject } from '../helpers.js';
+import { tmpProject, TREE_WAIT } from '../helpers.js';
 
 /**
  * Stop in a project session: one press ends the turn, whatever holds it up – the agent, git, a huge folder – and the
@@ -64,7 +64,7 @@ describe('Stop in a session', () => {
     assert.deepEqual(await stop(id), { ok: true });
     const s = await until(async () => { const x = await view(id); return !x.running ? x : undefined; }, 30_000, 'the end');
     const took = Date.now() - t0;
-    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 5000, `${took} ms`);
+    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 5000 + TREE_WAIT, `${took} ms`);
     assert.deepEqual([s.status, s.turns[0]!.result?.status, s.turns[0]!.result?.error, s.stopping], ['stopped', 'stopped', 'stopped by you', undefined]);
     assert.deepEqual(s.turns[0]!.result?.files.map((f) => f.path), ['made.txt'], 'what it had written is shown');
     assert.ok(lines(s).some((l) => /^Test agent \(OpenCode\) did not stop within .* – Kurultay ended its process; it starts again when it is needed$/.test(l)), lines(s).join('\n'));

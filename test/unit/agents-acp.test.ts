@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -11,6 +11,7 @@ import { descendants } from '../../src/util/process-tree.js';
 import { AgentRuntime, isInside, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
+import { TREE_WAIT } from '../helpers.js';
 
 /** The ACP client and the agent runtime, against a scripted fake agent (no real agent, no model). */
 
@@ -208,7 +209,7 @@ describe('agent runtime', () => {
     rt.stop(s.sessionId);
     assert.equal(await turn, 'cancelled');
     const took = Date.now() - t0;
-    assert.ok(took >= 380 && took < 5000, `${took} ms`);
+    assert.ok(took >= 380 && took < 5000 + TREE_WAIT, `${took} ms`);
     assert.match(rt.forced ?? '', /^Fake did not stop within .* – Kurultay ended its process; it starts again when it is needed$/);
     assert.equal(rt.alive, false);
     assert.equal(exits, 1);
@@ -217,6 +218,50 @@ describe('agent runtime', () => {
     assert.ok(await until(() => !lives(pid), 30_000), 'the command it ran ended too');
     await assert.rejects(rt.prompt(s.sessionId, 'hello'), /Fake is not running/);
     await rt.close();
+  });
+
+  it('Stop on Windows: the list of the processes, slow the first time, is read before the time of an agent that hears nothing is over; one that listens needs none', { timeout: 20_000, skip: process.platform === 'win32' && 'stands in for Windows' }, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'k-acp-ps-'));
+    const dir = join(root, 'System32', 'WindowsPowerShell', 'v1.0');
+    const log = join(root, 'log');
+    mkdirSync(dir, { recursive: true });
+    // the first one takes 1.5 s, and so long the others wait for the disk, too
+    writeFileSync(join(dir, 'powershell.exe'), `#!/bin/sh\necho "$(date +%s%3N)" >> '${log}'\nif mkdir '${root}/first' 2>/dev/null; then sleep 1.5; touch '${root}/read'; fi\nwhile [ ! -e '${root}/read' ]; do sleep 0.05; done\nps -A -o pid=,ppid= | sed 's/$/ 0/'\n`, { mode: 0o755 });
+    const reads = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(Number) : []);
+    const was = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    const root0 = process.env.SystemRoot;
+    const rt = runtime({ stopMs: 2500 });
+    await rt.start();
+    const s = await rt.newSession(cwd);
+    let pid = 0;
+    rt.on('event', (_id, e) => { if (e.type === 'text' && e.text.startsWith('pid:')) pid = Number(e.text.slice(4)); });
+    try {
+      process.env.SystemRoot = root;
+      Object.defineProperty(process, 'platform', { ...was, value: 'win32' });
+      const slow = new AbortController();
+      const first = rt.prompt(s.sessionId, 'slow', slow.signal);
+      await new Promise((r) => setTimeout(r, 200));
+      slow.abort();
+      assert.equal(await first, 'cancelled');
+      await new Promise((r) => setTimeout(r, 1300));
+      assert.deepEqual(reads(), []);
+      const stop = new AbortController();
+      const turn = rt.prompt(s.sessionId, 'deaf', stop.signal);
+      assert.ok(await until(() => pid > 0, 5000));
+      const t0 = Date.now();
+      stop.abort();
+      assert.equal(await turn, 'cancelled');
+      const took = Date.now() - t0;
+      assert.ok(reads()[0]! - t0 < 2000, 'read once before the agent is ended');
+      assert.ok(took >= 2480 && took < 3900, `${took} ms: not the 1.5 s of the first list on top`);
+    } finally {
+      Object.defineProperty(process, 'platform', was);
+      if (root0 === undefined) delete process.env.SystemRoot;
+      else process.env.SystemRoot = root0;
+      // (here the child of an ended process is nobody's: not found in the list)
+      if (pid && lives(pid)) process.kill(pid, 'SIGKILL');
+      await rt.close();
+    }
   });
 
   it('Stop while a hung agent is told its window: the message never goes out and the agent is ended after its time', { timeout: 20_000 }, async () => {
@@ -233,7 +278,7 @@ describe('agent runtime', () => {
     const turn = rt.prompt(s.sessionId, 'hello', stop.signal);
     setTimeout(() => stop.abort(), 50);
     assert.equal(await turn, 'cancelled');
-    assert.ok(Date.now() - t0 < 6000, 'not the 30 s of the request');
+    assert.ok(Date.now() - t0 < 6000 + TREE_WAIT, 'not the 30 s of the request');
     await rt.close();
   });
 
@@ -243,9 +288,10 @@ describe('agent runtime', () => {
     assert.equal(rt.has('old'), false);
     await rt.loadSession('old', cwd);
     assert.equal(rt.has('old'), true);
-    const loading = rt.loadSession('other', cwd);
+    // (it may still be answered, or end with the agent: before the end of what the agent started is waited for)
+    const loading = rt.loadSession('other', cwd).catch(() => undefined);
     await rt.kill();
-    await loading.catch(() => undefined);
+    await loading;
     await assert.rejects(rt.loadSession('third', cwd), /not running/);
     assert.equal(rt.has('third'), false);
     await assert.rejects(rt.start(), /Fake was stopped while it started/);

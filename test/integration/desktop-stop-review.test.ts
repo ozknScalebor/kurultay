@@ -8,6 +8,7 @@ import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, reviewerTurn, say, until, write, type DesktopAgentKit } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 import { slowGit } from '../slow-git.js';
+import { TREE_WAIT } from '../helpers.js';
 
 /**
  * Stop of what works outside a session: a review and its publishing, a local review, the start of Fix with AI, a
@@ -110,9 +111,9 @@ describe('Stop outside a session', () => {
     assert.deepEqual([(await get(2)).running, (await get(2)).stopping], [true, true]);
     const d = await reviewed(2);
     const took = Date.now() - t0;
-    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 4000, `${took} ms`);
+    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 4000 + TREE_WAIT, `${took} ms`);
     assert.equal(d.stopping, undefined);
-    await until(() => !lives(pid), 10_000, 'the end of its command');
+    await until(() => !lives(pid), 10_000 + TREE_WAIT, 'the end of its command');
     reviewer((step) => [finish][step]);
     await svc.call('reviews.start', { id: id(2) });
     assert.equal((await reviewed(2)).review!.status, 'draft');
@@ -124,7 +125,7 @@ describe('Stop outside a session', () => {
     const h = hold((m, u) => m === 'POST' && /\/discussions$/.test(u) && ++sent > 1);
     const before = host.posts().length;
     await svc.call('reviews.queue', { id: id(1), label: 'team/app!1', title: 'Add twice' });
-    await until(() => h.seen > 0, 10_000, 'the second comment');
+    await until(() => h.seen > 0, 10_000 + TREE_WAIT, 'the second comment');
     const t0 = Date.now();
     await svc.call('reviews.stop', { id: id(1) });
     type Queue = { paused: boolean; running?: string; items: Array<{ stopping?: boolean }> };
@@ -172,7 +173,7 @@ describe('Stop outside a session', () => {
     assert.deepEqual([now.project.running, now.project.stopping], [true, true]);
     assert.equal((await ended()).review?.status, 'stopped');
     const took = Date.now() - t0;
-    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 4000, `${took} ms`);
+    assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 4000 + TREE_WAIT, `${took} ms`);
   });
 
   it('Fix with AI, git does not come back while its work tree is made: Stop ends the start, nothing of it is left, the comments wait on; pressed again, the agent gets them', { skip: !posix, timeout: 60_000 }, async () => {
@@ -291,8 +292,8 @@ describe('Stop outside a session', () => {
     const t0 = Date.now();
     await app.dispose();
     const took = Date.now() - t0;
-    assert.ok(took < 6000, `${took} ms`);
-    await until(() => pids.every((p) => !lives(p)), 10_000, 'the end of their commands');
+    assert.ok(took < 6000 + TREE_WAIT, `${took} ms`);
+    await until(() => pids.every((p) => !lives(p)), 10_000 + TREE_WAIT, 'the end of their commands');
     // the conversation is kept: opened again, the turn is one that was stopped
     const again = kit.service({ reviewListTtlMs: 0 });
     const s = await kit.session(again, sid);
