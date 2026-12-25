@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.39
 
 - **Stop ends the work, whatever holds it up – one press is enough.** Kurultay told the agent to stop and waited for it, for 10 minutes and more when it did not answer. An agent that has not ended its turn after 5 seconds is ended now, with the command it runs – only that work's agent. The conversation stays, and the next message goes on with it. The same in a project session, a Jira issue (Auto and Manual), a review, a local review and Fix with AI.
 - **"Stopping …" is on the screen as soon as Stop is pressed**, until the work has ended: in the conversation, the issues' list, an issue's page, the queue, the reviews and Settings › Models. Before, nothing showed that the press was taken. A press is also heard when the screen is drawn anew under it by the work that goes on.
