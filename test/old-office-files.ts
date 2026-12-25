@@ -214,7 +214,16 @@ export function oldDoc(d: OldDoc): Record<string, Buffer> {
     }
   }
   const lookAt = Math.ceil((1024 + pieces.length) / 512);
-  const pages = [page(looks, 1), ...Array.from({ length: Math.ceil(paras.length / 12) }, (_, i) => page(paras.slice(i * 12, i * 12 + 12), old ? 7 : 13))];
+  // (up to 12 paragraphs, and what is said of them, in a page)
+  const paged: Array<typeof paras> = [];
+  let room = 0;
+  for (const p of paras) {
+    const needs = 4 + (old ? 7 : 13) + p.what.length + 1;
+    if (!paged.length || paged.at(-1)!.length === 12 || room < needs) { paged.push([]); room = 506; }
+    paged.at(-1)!.push(p);
+    room -= needs;
+  }
+  const pages = [page(looks, 1), ...paged.map((l) => page(l, old ? 7 : 13))];
   // the lists
   const table: Buffer[] = [];
   const base = old ? 0x58 : 154;
@@ -222,7 +231,6 @@ export function oldDoc(d: OldDoc): Record<string, Buffer> {
   const add = (n: number, x: Buffer): void => { b.writeUInt32LE(tableAt + table.reduce((s, y) => s + y.length, 0), base + 8 * n); b.writeUInt32LE(x.length, base + 8 * n + 4); table.push(x); };
   const no_ = (n: number): Buffer => (old ? u16(n) : u32(n));
   add(12, Buffer.concat([u32(1024, 1024 + pieces.length), no_(lookAt)]));
-  const paged = Array.from({ length: pages.length - 1 }, (_, i) => paras.slice(i * 12, i * 12 + 12));
   add(13, Buffer.concat([u32(...paged.map((p) => p[0].from), paras.at(-1)!.to), ...paged.map((_, i) => no_(lookAt + 1 + i))]));
   if (d.fonts) {
     const one = d.fonts.map(([name, letters]) => { const n = old ? Buffer.from(`${name}\0`, 'latin1') : Buffer.from(`${name}\0`, 'utf16le'); const f = Buffer.alloc((old ? 6 : 40) + n.length); f[0] = f.length - 1; f[4] = letters; n.copy(f, old ? 6 : 40); return f; });
@@ -286,14 +294,25 @@ export function withList(s: Record<string, Buffer>, levels: Array<{ format: numb
   return withPart(withPart(s, 73, Buffer.concat([u16(1), lst, ...lvls])), 74, Buffer.concat([u32(1), lfo, u32(0)]));
 }
 /** how a paragraph of Word 6 is numbered: 10 a number, 11 a bullet, 12 left out; 1 to 9: chapters, how is said by the section */
-export const numbered = (kind: number, how?: { format?: number; before?: string; after?: string; start?: number }): Buffer => {
+export const numbered = (kind: number, how?: Parameters<typeof olderLevel>[0] & { /** from one cell of a row to the next */ across?: boolean }): Buffer => {
   if (!how) return u8(13, kind);
   const b = Buffer.alloc(52);
-  olderLevel({ ...how }).copy(b);
+  olderLevel(how).copy(b);
+  b[17] = how.across ? 1 : 0;
   b.write((how.before ?? '') + (how.after ?? ''), 20, 'latin1');
   return Buffer.concat([u8(13, kind, 12, 52), b]);
 };
-const olderLevel = (l: { format?: number; before?: string; after?: string; start?: number; prev?: boolean }): Buffer => { const b = Buffer.alloc(16); b.set([l.format ?? 0, l.before?.length ?? 0, l.after?.length ?? 0, l.prev ? 4 : 0]); b.writeUInt16LE(l.start ?? 1, 10); return b; };
+const olderLevel = (l: { format?: number; before?: string; after?: string; start?: number; prev?: boolean; font?: number }): Buffer => { const b = Buffer.alloc(16); b.set([l.format ?? 0, l.before?.length ?? 0, l.after?.length ?? 0, l.prev ? 4 : 0]); b.writeUInt16LE(l.font ?? 0, 6); b.writeUInt16LE(l.start ?? 1, 10); return b; };
+/** styles of paragraphs (1) and of letters (2), each with how its letters look, and its paragraphs; `old`: as Word 6 writes them */
+export function withStyles(s: Record<string, Buffer>, styles: Array<[kind: 1 | 2, letters: Buffer, paras?: Buffer]>, old = false): Record<string, Buffer> {
+  const all = styles.map(([kind, letters, paras = u8()], i) => {
+    const name = old ? u8(1, 0x73, 0) : u16(1, 0x73, 0);
+    const its = [u16(0xffe, kind | 0xfff0, 1, 0, 0), name, ...(old ? [u8(0)] : []), ...(kind === 1 ? [u16(2 + paras.length, i), paras, u8(...(paras.length % 2 ? [0] : []))] : []), u16(letters.length), letters];
+    const b = Buffer.concat(its);
+    return Buffer.concat([u16(b.length), b]);
+  });
+  return withPart(s, 1, Buffer.concat([u16(4, styles.length, 10), ...all]), old);
+}
 /** a section of Word 6 whose chapters are numbered so */
 export function withChapters(s: Record<string, Buffer>, levels: Array<Parameters<typeof olderLevel>[0]>): Record<string, Buffer> {
   const o = Buffer.alloc(212);

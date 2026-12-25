@@ -33,7 +33,7 @@ const NUMBERING = 0x1012;
 /** the numbers of a section's headings */
 const OUTLINE = 0x1085;
 /** those that are read here, by what they are called since Word 97 */
-const TODAY: Record<number, number> = { 2: 0x4600, 12: NUMBERING, 13: NUMBERED, 24: 0x2416, 25: 0x2417, 65: 0x0800, 68: 0x6a03, 71: 0x0806, 74: 0x6a09, 93: 0x4a4f, 104: 0x2a48, 133: OUTLINE, 190: 0xd608 };
+const TODAY: Record<number, number> = { 2: 0x4600, 12: NUMBERING, 13: NUMBERED, 24: 0x2416, 25: 0x2417, 65: 0x0800, 68: 0x6a03, 71: 0x0806, 74: 0x6a09, 80: 0x4a30, 93: 0x4a4f, 104: 0x2a48, 133: OUTLINE, 190: 0xd608 };
 /** a change that is so short that it stands with a piece of the text itself: which one a number is (Word 6 and 95 have their own) */
 const SHORT: Record<number, number> = { 12: 0x260a, 24: 0x2416, 25: 0x2417, 65: 0x0800, 71: 0x0806, 104: 0x2a48 };
 function olderChanges(b: Buffer, from: number, to: number, each: Each): void {
@@ -48,9 +48,16 @@ function olderChanges(b: Buffer, from: number, to: number, each: Each): void {
   }
 }
 
-interface Look { deleted?: boolean; raised?: string; sign?: [number, number]; data?: number; form?: boolean; font?: number }
-/** how a paragraph of Word 6 or 95 is numbered: `prev`: after the number of the level over it */
-interface Numbering { format: number; before: string; after: string; start: number; prev: boolean }
+interface Look { deleted?: boolean; raised?: string; sign?: [number, number]; data?: number; form?: boolean; font?: number; style?: number }
+/**
+ * how a paragraph of Word 6 or 95 is numbered: `prev`: after the number of the level over it, `across`: in a table, from
+ * one cell of a row to the next. Its words are kept as they stand in the file: which letters they are says a font
+ */
+interface Numbering { format: number; before: Buffer; after: Buffer; start: number; prev: boolean; font: number; across?: boolean }
+/** how far a story's numbers are, or those of a column in a table; `how`: what the paragraphs said of each level */
+interface Count { list?: number; levels: number[]; how: Numbering[] }
+/** the text itself, or a table that is open: its rows, and the cells of the one that is read */
+interface Level { out: string[]; listed: boolean; cells: string[]; rows: Array<{ cells: string[]; edges?: number[] }>; counts: Count[] }
 interface Para { style: number; numbered?: number; numbering?: Numbering; level?: number; list?: number; deep?: number; cells: number; cellEnd?: boolean; rowEnd?: boolean; edges?: number[] }
 /** letters that stand together in the file; `more`: what was changed on all of them since the file was last written whole */
 interface Piece { from: number; to: number; at: number; wide: boolean; more?: Buffer }
@@ -81,7 +88,10 @@ export class Doc {
   private readonly lists: Lists;
   /** Word 6 and 95: how the headings of each section are numbered, and how far each count is */
   private readonly outlines: Array<{ to: number; levels: Numbering[] }> = [];
-  private readonly counts: { list?: number; levels: number[] } = { levels: [] };
+  private counts: Count = { levels: [], how: [] };
+  /** which letters the language of the document has, and which ones each letter's font does (Word 6 and 95) */
+  private readonly usual: number;
+  private alphabets = new Uint16Array(0);
   /** what kind of field begins at a letter */
   private readonly kinds = new Map<number, number>();
   private pictures = 0;
@@ -91,6 +101,7 @@ export class Doc {
 
   /** the letters are in `b`, the lists in `t`, the pictures in `data`; in Word 6 and 95 (`old`) all are in one */
   constructor(private readonly b: Buffer, private readonly t: Buffer, private readonly data: Buffer, private readonly old: boolean) {
+    this.usual = b[18] === 1 ? 10_000 : PAGES[b.readUInt16LE(6) & 0x3ff] ?? 1252;
     this.pieces = this.readPieces();
     if (!this.pieces.length) throw new FileProblem(DAMAGED);
     // how the letters look and what the paragraphs are: by where they stand in the file
@@ -193,11 +204,11 @@ export class Doc {
     const both = Buffer.concat(this.pieces.map((p) => b.subarray(p.at, p.at + (p.to - p.from) * (wide ? 2 : 1))));
     const all = wide ? both.filter((_, i) => i % 2 === 0) : both;
     // (a font that does not say it: as the document's language has them)
-    const usual = b[18] === 1 ? 10_000 : PAGES[b.readUInt16LE(6) & 0x3ff] ?? 1252;
+    const { usual } = this;
     const pageOf = (font: number | undefined): number => { const c = this.fonts[font ?? 0]?.letters ?? 0; return c === 2 ? 2 : LETTERS[c] ?? usual; };
-    const pages = new Uint16Array(all.length).fill(pageOf(this.styled(0, 'font')));
+    const pages = this.alphabets = new Uint16Array(all.length).fill(pageOf(this.styled(0, 'font')));
     for (const p of this.paras) { const font = this.styled(orElse(() => this.paraOf(b, p.at, p.long).style, 0), 'font'); pages.fill(pageOf(font), p.from, p.to); }
-    for (const l of this.looks) if (l.look.font !== undefined) pages.fill(pageOf(l.look.font), l.from, l.to);
+    for (const l of this.looks) { const font = this.fontOf(l.look); if (font !== undefined) pages.fill(pageOf(font), l.from, l.to); }
     const out: string[] = [];
     for (let i = 0; i < all.length;) {
       let end = i + 1;
@@ -300,19 +311,20 @@ export class Doc {
         const level = id >= 1 && id <= 9 ? id : id === 62 ? 1 : undefined;
         const deeper = id >= 54 && id <= 61 ? ((id - 54) % 4) + 1 : id >= 69 && id <= 72 ? id - 68 : 0;
         const its: NonNullable<Doc['styles'][number]> = { based: t.readUInt16LE(s + 2) >> 4, deeper, ...(level ? { level } : {}) };
+        // (after its name, each at an even place: how its paragraphs look, how its letters look – a style of letters has only that)
+        const named = base + (old ? t[s + base] + 2 : t.readUInt16LE(s + base) * 2 + 4);
+        let c = s + named + (named & 1);
         if (kind === 1) {
-          // (its name, how its paragraphs look, how its letters look)
-          const p = s + base + (old ? t[s + base] + 2 : t.readUInt16LE(s + base) * 2 + 4);
-          const n = t.readUInt16LE(p);
-          const own = this.paraOf(t, p + 2, n);
+          const n = t.readUInt16LE(c);
+          const own = this.paraOf(t, c + 2, n);
           its.level ??= own.level;
           its.list = own.list;
           its.deep = own.deep;
           its.numbered = own.numbered;
           its.numbering = own.numbering;
-          const c = p + 2 + n + ((p - s + n) & 1);
-          if (c + 2 < i) its.font = this.lookOf(t, c + 2, Math.min(i, c + 2 + t.readUInt16LE(c))).font;
+          c += 2 + n + (n & 1);
         }
+        if ((kind === 1 || kind === 2) && c + 2 < i) its.font = this.lookOf(t, c + 2, Math.min(i, c + 2 + t.readUInt16LE(c))).font;
         return its;
       }, undefined) : undefined);
     }
@@ -322,6 +334,8 @@ export class Doc {
     for (let i = 0, s = this.styles[style]; s && i < 10; i++, s = this.styles[s.based]) if (s[what] !== undefined) return s[what];
     return undefined;
   }
+  /** the font letters have of their own: said of them, or of their style */
+  private fontOf(l: Look): number | undefined { return l.font ?? (l.style === undefined ? undefined : this.styled(l.style, 'font')); }
   private readFonts(): Doc['fonts'] {
     const { t, old } = this;
     const [at, long] = this.part(15);
@@ -343,6 +357,7 @@ export class Doc {
       else if (op === 0x6a03) l.data = b.readUInt32LE(i);
       else if (op === 0x0806) l.form = !!(b[i] & 1);
       else if (op === 0x4a4f) l.font = b.readUInt16LE(i);
+      else if (op === 0x4a30) l.style = b.readUInt16LE(i);
     });
     return l;
   }
@@ -357,7 +372,7 @@ export class Doc {
       else if (op === 0x260a) p.deep = x[i];
       else if (op === 0x460b) p.list = x.readInt16LE(i);
       else if (op === NUMBERED) p.numbered = x[i];
-      else if (op === NUMBERING) p.numbering = orElse(() => numberingAt(x, i, i + 20, i + n), undefined);
+      else if (op === NUMBERING) p.numbering = orElse(() => ({ ...numberingAt(x, i, i + 20, i + n), across: n > 17 && !!x[i + 17] }), undefined);
       // (its look was changed with "track changes" on: what came before is how it was)
       else if (op === 0x2664 && x[i]) { p.list = undefined; p.deep = undefined; p.level = undefined; }
       else if (op === 0x2416) inTable = x[i] === 1;
@@ -403,8 +418,12 @@ export class Doc {
     // what the fields are: their names in the text are those of the language Word was in
     for (const [n, from] of [[16, main], [17, head], [18, foot], [19, talk], [48, end], [57, box], [59, headBox]] as const) for (const x of this.list(n, 2)) if ((t[x.at] & 31) === 19) this.kinds.set(from + x.from, t[x.at + 1]);
 
-    /** a story's text, from one of its letters to another */
-    const words = (from: number, to: number, by = '\n'): string => this.blocks(from, to).join(by).trim();
+    /** a story's text, from one of its letters to another (its numbers are its own: a note in a list does not end it) */
+    const words = (from: number, to: number, by = '\n'): string => {
+      const was = this.counts;
+      this.counts = { levels: [], how: [] };
+      try { return this.blocks(from, to).join(by).trim(); } finally { this.counts = was; }
+    };
     const note = (refs: number, texts: number, size: number, story: number): void => {
       const its = this.list(texts, 0);
       this.list(refs, size).forEach((r, i) => {
@@ -424,7 +443,7 @@ export class Doc {
       for (let i = who; i + 2 <= who + long;) {
         const n = old ? t[i] : t.readUInt16LE(i) * 2;
         i += old ? 1 : 2;
-        people.push(t.toString(old ? 'latin1' : 'utf16le', i, i + n));
+        people.push(old ? lettersOf(this.usual)(t.subarray(i, i + n)) : t.toString('utf16le', i, i + n));
         i += n;
       }
     }, undefined);
@@ -481,8 +500,7 @@ export class Doc {
   /** a story's paragraphs and tables */
   private blocks(from: number, last: number): string[] {
     const to = Math.min(last, this.text.length);
-    interface Level { out: string[]; listed: boolean; cells: string[]; rows: Array<{ cells: string[]; edges?: number[] }> }
-    const level = (): Level => ({ out: [], listed: false, cells: [], rows: [] });
+    const level = (): Level => ({ out: [], listed: false, cells: [], rows: [], counts: [] });
     const open: Level[] = [level()];
     const close = (): void => {
       const l = open.pop()!;
@@ -514,7 +532,7 @@ export class Doc {
         l.out = [];
         l.listed = false;
       } else {
-        this.paragraph(l, p, this.inline(i, end, fields), i);
+        this.paragraph(l, p, this.inline(i, end, fields, p.style), i, end);
         if (cellEnd && cells) { l.cells.push(l.out.join('\n')); l.out = []; l.listed = false; }
       }
       i = end + 1;
@@ -523,10 +541,10 @@ export class Doc {
     return open[0].out;
   }
 
-  private paragraph(l: { out: string[]; listed: boolean }, p: Para, t: string, at: number): void {
+  private paragraph(l: Level, p: Para, t: string, at: number, end: number): void {
     const h = p.level ?? this.styled(p.style, 'level');
     const list = p.list ?? this.styled(p.style, 'list');
-    const no = this.old ? this.olderMark(p, at) : list ? this.lists.mark(list, p.deep ?? this.styled(p.style, 'deep') ?? 0) : undefined;
+    const no = this.old ? this.olderMark(p, at, end, l) : list ? this.lists.mark(list, p.deep ?? this.styled(p.style, 'deep') ?? 0) : undefined;
     if (!t.trim()) return;
     if (h) { l.out.push(`${'#'.repeat(Math.min(6, h))} ${no && !no.bullet ? `${no.text} ` : ''}${t.trim().replace(/\s*\n\s*/g, ' ')}`); l.listed = false; return; }
     if (no) {
@@ -542,24 +560,31 @@ export class Doc {
   }
 
   /** Word 6 and 95 say with each paragraph how it is numbered, and count on as long as one follows the other */
-  private olderMark(p: Para, at: number): { text: string; bullet: boolean; level: number } | undefined {
+  private olderMark(p: Para, at: number, end: number, table: Level): { text: string; bullet: boolean; level: number } | undefined {
     // 1 to 9: chapters in levels, 10: a number, 11: a bullet, 12: none, and the next one goes on
     const kind = p.numbered ?? this.styled(p.style, 'numbered') ?? 0;
-    const c = this.counts;
     if (kind === 12) return undefined;
-    if (kind !== 10) c.list = undefined;
+    if (kind !== 10 || p.cells) this.counts.list = undefined;
     if (!kind || kind > 11) return undefined;
-    if (kind === 11) return { text: '-', bullet: true, level: 0 };
     const own = p.numbering ?? this.styled(p.style, 'numbering');
-    const said = (x: Numbering, n: number): string => x.before + (x.format === 255 ? '' : numberAs(n, NUMBERS[x.format] ?? 'decimal')) + x.after;
+    // (in a table each column has its own numbers, and a cell without one does not end them; chapters go through all)
+    const c = p.cells && (own || kind > 9) ? table.counts[own?.across ? 0 : table.cells.length + 1] ??= { levels: [], how: [] } : this.counts;
+    if (kind !== 10) c.list = undefined;
+    if (kind === 11) return { text: '-', bullet: true, level: 0 };
+    const said = (x: Numbering, n: number): string => {
+      const letters = lettersOf(LETTERS[this.fonts[x.font]?.letters] ?? ([2, undefined].includes(this.alphabets[end]) ? this.usual : this.alphabets[end]));
+      return letters(x.before) + (x.format === 255 ? '' : numberAs(n, NUMBERS[x.format] ?? 'decimal')) + letters(x.after);
+    };
     if (kind === 10) {
-      const how = own ?? { format: 0, before: '', after: '.', start: 1, prev: false };
+      const how = own ?? PLAIN;
       c.list = c.list === undefined ? how.start : c.list + 1;
       const text = said(how, c.list).trim();
       return text ? { text, bullet: false, level: 0 } : undefined;
     }
     const levels = this.outlines.find((x) => x.to > at)?.levels ?? [];
-    const how = (l: number): Numbering | undefined => (l === kind - 1 ? own : undefined) ?? levels[l];
+    // (the levels over it: as the paragraphs of that level said it, or as the section does)
+    const how = (l: number): Numbering | undefined => (l === kind - 1 ? own : c.how[l]) ?? levels[l];
+    if (own) c.how[kind - 1] = own;
     c.levels.length = Math.min(c.levels.length, kind);
     for (let l = 0; l < kind - 1; l++) c.levels[l] ??= how(l)?.start ?? 1;
     c.levels[kind - 1] = c.levels[kind - 1] === undefined ? (how(kind - 1)?.start ?? 1) : c.levels[kind - 1] + 1;
@@ -574,7 +599,7 @@ export class Doc {
   }
 
   /** the letters of a paragraph, with what belongs to them */
-  private inline(from: number, to: number, fields: Field[]): string {
+  private inline(from: number, to: number, fields: Field[], style: number): string {
     let out = '';
     const add = (s: string): void => {
       const f = fields.at(-1);
@@ -610,7 +635,7 @@ export class Doc {
           continue;
         }
         if (c === 40 && look.sign) put(sign(this.fonts[look.sign[0]]?.name ?? '', look.sign[1]));
-        else if (c >= 0xf020) put(sign(this.fonts[look.font ?? -1]?.name ?? 'symbol', c));
+        else if (c >= 0xf020) put(sign(this.fonts[this.fontOf(look) ?? this.styled(style, 'font') ?? 0]?.name ?? '', c));
         else if (c === 9) add('\t');
         else if (c === 11 || c === 12 || c === 14) add('\n');
         else if (c === 30) add('-');
@@ -682,9 +707,11 @@ interface Field { code: string; said: string; result: boolean; kind?: number; fo
 
 /** what Word 6 and 95 say of a numbering; its words stand elsewhere */
 function numberingAt(b: Buffer, i: number, text: number, end: number): Numbering {
-  const said = (from: number, n: number): string => LATIN(b.subarray(Math.min(from, end), Math.min(from + n, end)));
-  return { format: b[i], before: said(text, b[i + 1]), after: said(text + b[i + 1], b[i + 2]), prev: !!(b[i + 3] & 4), start: b.readUInt16LE(i + 10) };
+  const said = (from: number, n: number): Buffer => b.subarray(Math.min(from, end), Math.min(from + n, end));
+  return { format: b[i], before: said(text, b[i + 1]), after: said(text + b[i + 1], b[i + 2]), prev: !!(b[i + 3] & 4), start: b.readUInt16LE(i + 10), font: b.readUInt16LE(i + 6) };
 }
+/** a number nothing is said of */
+const PLAIN: Numbering = { format: 0, before: Buffer.alloc(0), after: Buffer.from('.'), start: 1, prev: false, font: 0 };
 /** an alphabet with letters of two bytes */
 const inTwo = (page: number): boolean => page === 932 || page === 936 || page === 949 || page === 950;
 

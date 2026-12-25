@@ -368,7 +368,8 @@ function sheetAt(b: Buffer, start: Rec, a: Around): Sheet {
         else if (d[at] === 0) waiting = { row, col };
         else if (d[at] === 1) put(row, col, d[at + 2] ? 'TRUE' : 'FALSE');
         else if (d[at] === 2) put(row, col, ERRORS[d[at + 2]] ?? '#N/A');
-        if (version < 5) { s.unread++; break; } // (its steps are of another kind still)
+        // (its steps are of another kind still; those of a table of results are said with the table)
+        if (version < 5) { if (version < 3 || d[18] !== 0x02) s.unread++; break; }
         const n = d.readUInt16LE(20);
         const steps = d.subarray(22, 22 + n);
         holder = { row, col };

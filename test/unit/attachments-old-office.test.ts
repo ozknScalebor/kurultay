@@ -8,7 +8,7 @@ import { kindOf, tellAgent } from '../../src/attachments/tell.js';
 import { markOf } from '../../src/attachments/store.js';
 import { BUILT_IN, showNumber } from '../../src/attachments/office.js';
 import { bytesOf, file, put } from '../attachment-files.js';
-import { CAME, book, cellAt, change, changedSince, compound, f64, formField, formula, lockedBook, numbered, oldDoc, records, text, u16, u32, u8, withBytes, withChapters, withList, withPart, xls, type OldDoc, type OldSheet, type Rec } from '../old-office-files.js';
+import { CAME, book, cellAt, change, changedSince, compound, f64, formField, formula, lockedBook, numbered, oldDoc, records, text, u16, u32, u8, withBytes, withChapters, withList, withPart, withStyles, xls, type OldDoc, type OldSheet, type Rec } from '../old-office-files.js';
 
 /**
  * The formats of before 2007 (.doc, .xls). Read as they were made by LibreOffice (test/fixtures/attachments), against the
@@ -190,6 +190,71 @@ describe('.doc: what only Word writes', () => {
     const chapters: Array<[string, number]> = [['Kapsam', 1], ['Terim', 2], ['Terimler', 2], ['Derin', 3], ['Kural', 1], ['Bir', 2], ['metin', 0], ['Iki', 2]];
     const doc = oldDoc({ version: 6, runs: chapters.map(([t]) => [`${t}\r`]), paras: Object.fromEntries(chapters.map(([, l], i) => [i, [0, l ? numbered(l) : undefined]])) });
     assert.equal(await read_(withChapters(doc, [{ after: '.' }, { after: '.', prev: true }, { format: 4, before: '(', after: ')' }])), '1. Kapsam\n  1.1. Terim\n  1.2. Terimler\n    (a) Derin\n2. Kural\n  2.1. Bir\n\nmetin\n\n  2.2. Iki');
+  });
+
+  it('Word 6 and 95: a note, a comment or a box in a numbered list does not end it, and has numbers of its own', async () => {
+    const no = numbered(10, { after: '.', start: 3 });
+    const [main, foot, talk, box] = ['Dur\rKop\x02ya\rBa\x05k\rBit\r', '\x02 dipnot\r\r', '\x05 emin mi?\r\r', 'kutu a\rkutu b\r'];
+    const letters = main + foot + talk + box;
+    const marks = [...letters].flatMap((c, i) => (/[\x02\x05]/.test(c) ? [i] : []));
+    const lines = letters.split('\r').length - 1;
+    let s = oldDoc({ version: 6, runs: letters.split(/([\x02\x05])/).map((x) => [x, /[\x02\x05]/.test(x) ? u8(117, 1) : undefined]), paras: Object.fromEntries([0, 1, 2, 3, lines - 2, lines - 1].map((i) => [i, [0, no]])) });
+    u32(main.length, foot.length, 0, 0, talk.length, 0, box.length, 0).copy(s.WordDocument, 52);
+    s = withPart(s, 2, Buffer.concat([u32(marks[0], main.length), u16(1)]), true);
+    s = withPart(s, 3, u32(0, foot.length - 1, foot.length), true);
+    s = withPart(s, 4, Buffer.concat([u32(marks[1], main.length), Buffer.alloc(20)]), true);
+    s = withPart(s, 5, u32(0, talk.length - 1, talk.length), true);
+    s = withPart(s, 36, Buffer.concat([u8(5), Buffer.from('\xdeule ', 'latin1')]), true);
+    s.WordDocument.writeUInt16LE(0x41f, 6);
+    assert.equal(await read_(s), '3. Dur\n4. Kop[^1]ya\n5. Ba [comment by Şule:  emin mi?]k\n6. Bit\n\n3. kutu a\n4. kutu b\n\n[^1]:  dipnot'.replace(/(:|\]:) {2}/g, '$1 '));
+  });
+
+  it('Word 6 and 95: a table\'s columns are numbered each on its own, or from one cell to the next where it says so', async () => {
+    const no = numbered(10, { after: '.' });
+    const over = numbered(10, { after: ')', across: true });
+    const [one, two] = [numbered(1, { after: '.' }), numbered(2, { after: '.', prev: true })];
+    const end = u8(24, 1, 25, 1);
+    const table = (...cells: Array<[string, Buffer?] | '|'>): Promise<string> => word({ version: 6, runs: [['ön\r'], ...cells.map((c): [string] => [c === '|' ? '\x07' : c[0]]), ['son\r']], paras: { 0: [0, no], ...Object.fromEntries(cells.map((c, i) => [i + 1, [0, c === '|' ? end : Buffer.concat([u8(24, 1), c[1] ?? u8()])]])), [cells.length + 1]: [0, no] } });
+    const grid = (...rows: string[]): string => `1. ön\n\n${rows[0]}\n| --- | --- |\n${rows.slice(1).join('\n')}\n\n1. son`;
+    assert.equal(await table(['Vida\x07', no], ['12\x07'], '|', ['Somun\x07', no], ['14\x07'], '|', ['Kol\r', no], ['(yedek)\r'], ['Pim\x07', no], ['2\x07'], '|'), grid('| 1. Vida | 12 |', '| 2. Somun | 14 |', '| 3. Kol / (yedek) / 4. Pim | 2 |'));
+    assert.equal(await table(['a\x07', no], ['b\x07', no], '|', ['c\x07', no], ['d\x07', no], '|'), grid('| 1. a | 1. b |', '| 2. c | 2. d |'));
+    assert.equal(await table(['a\x07', over], ['b\x07', over], '|', ['c\x07', over], ['d\x07', over], '|'), grid('| 1) a | 2) b |', '| 3) c | 4) d |'));
+    assert.equal(await table(['A\x07', one], ['x\x07'], '|', ['A1\x07', two], ['y\x07'], '|', ['A2\x07', two], ['z\x07'], '|'), grid('| 1. A | x |', '| 1.1. A1 | y |', '| 1.2. A2 | z |'));
+  });
+
+  it('Word 6 and 95: levels that only their own paragraphs describe have the number of the one over them, too', async () => {
+    const level = [numbered(1, { after: '.' }), numbered(2, { after: '.', prev: true }), numbered(3, { format: 4, before: '(', after: ')', prev: true })];
+    const all: Array<[string, number]> = [['Kapsam', 0], ['Terim', 1], ['Kural', 1], ['Ek', 2], ['Borç', 0], ['Ödeme', 1], ['Geç', 2]];
+    assert.equal(await word({ version: 6, runs: all.map(([t]) => [`${t.replace('ş', '\xfe')}\r`]), paras: Object.fromEntries(all.map(([, l], i) => [i, [0, level[l]]])) }), '1. Kapsam\n  1.1. Terim\n  1.2. Kural\n    1.2.(a) Ek\n2. Borç\n  2.1. Ödeme\n    2.1.(a) Geç');
+  });
+
+  it('Word 6 and 95: the words of a numbering are in the letters of its font, or else of the document\'s language', async () => {
+    const bytes = (h: string): string => Buffer.from(h, 'hex').toString('latin1');
+    const steps = (language: number, before: string, how: { font?: number; fonts?: OldDoc['fonts'] } = {}): Promise<string> => word({ version: 6, language, runs: [['A\r'], ['B\r']], ...(how.fonts ? { fonts: how.fonts } : {}), paras: { 0: [0, numbered(10, { before: `${bytes(before)} `, after: '.', font: how.font })], 1: [0, numbered(10, { before: `${bytes(before)} `, after: '.', font: how.font })] } });
+    const as = (w: string): string => `${w} 1. A\n${w} 2. B`;
+    assert.equal(await steps(0x419, 'd1f2e0f2fcff'), as('Статья'));
+    assert.equal(await steps(0x41f, 'de656b696c'), as('Şekil'));
+    assert.equal(await steps(0x408, 'a2f1e8f1ef'), as('Άρθρο'));
+    assert.equal(await steps(0x415, '437aeab69c'.replace('b69c', '9ce6')), as('Część'));
+    // an English Word with a Russian font: of the numbering, or of the paragraph
+    const fonts: OldDoc['fonts'] = [['Times New Roman', 0], ['Times New Roman Cyr', 204]];
+    assert.equal(await steps(0x409, 'd1f2e0f2fcff', { fonts, font: 1 }), as('Статья'));
+    assert.equal(await steps(0x409, 'd1f2e0f2fcff', { fonts: [fonts[1]] }), as('Статья'));
+    // the chapters a section describes
+    const s = oldDoc({ version: 6, language: 0x41f, runs: [['Giri\xfe\r'], ['Son\r']], paras: { 0: [0, numbered(1)], 1: [0, numbered(1)] } });
+    assert.equal(await read_(withChapters(s, [{ before: '\xddlke ', after: ':' }])), 'İlke 1: Giriş\nİlke 2: Son');
+  });
+
+  it('a font that a style of paragraphs or letters says: signs, and which letters Word 6 means', async () => {
+    const fonts: OldDoc['fonts'] = [['Times New Roman', 0], ['Wingdings', 2], ['Symbol', 2], ['Times New Roman Cyr', 204]];
+    const font = (n: number): Buffer => change(0x4a4f, u16(n));
+    const style = (n: number): Buffer => change(0x4a30, u16(n));
+    const styles: Parameters<typeof withStyles>[1] = [[1, u8()], [1, font(1)], [2, font(1)], [2, font(2)]];
+    const s = oldDoc({ fonts, runs: [['\uf06f\uf0d8\r'], ['kutu '], ['\uf06f', style(2)], [' ok '], ['\uf0fc', style(2)], [' açı '], ['\uf061', style(3)], [' ve '], ['\uf061', Buffer.concat([style(2), font(2)])], [' bilinmeyen '], ['\uf061'], ['\r']], paras: { 0: [1] } });
+    assert.equal(await read_(withStyles(s, styles)), '☐➢\n\nkutu ☐ ok ✓ açı α ve α bilinmeyen [sign]');
+    const hi = Buffer.from('cff0e8e2e5f2', 'hex');
+    const six = oldDoc({ version: 6, fonts, runs: [[hi, u8(80, 1, 0)], [' ve '], ['o', u8(80, 2, 0)], ['\r'], [hi], ['\r'], [hi], ['\r']], paras: { 1: [3], 2: [4] } });
+    assert.equal(await read_(withStyles(six, [[1, u8()], [2, u8(93, 3, 0)], [2, u8(93, 1, 0)], [1, u8(93, 3, 0), numbered(10, { before: '\xb9', after: ')' })], [1, u8(93, 3, 0), numbered(10).subarray(0, 1)]], true)), 'Привет ve ☐\n\n№1) Привет\n\nПривет');
   });
 
   it('Word 95 with letters of two bytes, which are no Unicode; the small letters of the Japanese table', async () => {
@@ -459,6 +524,12 @@ describe('.xls: what only Excel writes', () => {
     const fourth = (await read('dort.xls', four)).text;
     assert.deepEqual(rows(fourth), ['| 1 | ab | 2026-12-25 | 4 |']);
     assert.ok(fourth.endsWith('(1 formula could not be read; what it comes to is in the table)'), fourth);
+    // (the cells of a table of results are said with the table; an array formula is not read)
+    for (const version of [3, 4]) {
+      const cell = (ref: string, step: number): Rec => [version === 3 ? 0x206 : 0x406, cellAt(ref), f64(5), u16(0, 4), u8(step), Buffer.alloc(4)];
+      const t = (await read('tablo4.xls', records([version === 3 ? 0x209 : 0x409, u16(version, 0x10, 0)], cell('B2', 2), [0x236, u16(1, 2), u8(1, 1), u16(4), u16(8, 0, 0, 0)], cell('B3', 2), cell('C1', 1), [0x0a]))).text;
+      assert.ok(t.endsWith('Formulas: B2:B3: {=TABLE(A9,)} (one array formula for all of them)\n(1 formula could not be read; what it comes to is in the table)'), t);
+    }
     // more than 63 ways a cell looks: the number stands before the cell
     const many = records([0x09, u16(2, 0x10)], ...['General', '0.00%', 'dd/mm/yy'].map((f): Rec => [0x1e, u8(f.length), Buffer.from(f)]), ...[...Array<number>(63).fill(0), 1, 2].map((f): Rec => [0x43, u8(0, 0, f, 0)]),
       [0x03, u16(0, 0), u8(1, 0, 0), f64(5)], [0x44, u16(64)], [0x03, u16(1, 0), u8(63, 2, 0), f64(46381)], [0x44, u16(63)], [0x03, u16(2, 0), u8(0x40 | 63, 0, 0), f64(0.5)], [0x0a]);
