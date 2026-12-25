@@ -90,7 +90,7 @@ describe('one run of git, stopped', () => {
   });
 
   it('a command that is never broken off: who waited goes on after a stop, and what comes next in the folder waits for its end', async () => {
-    const at = join('/k', 'a');
+    const [up, at, beside] = [join('/k'), join('/k', 'a'), join('/k', 'b')] as const;
     let done!: () => void;
     const work = new Promise<string>((r) => (done = () => r('ok')));
     assert.equal(await lasting(at, Promise.resolve('quick'), undefined), 'quick');
@@ -102,9 +102,9 @@ describe('one run of git, stopped', () => {
     await assert.rejects(waiting, /stopped by you/);
     const rest = gitStillIn(at);
     assert.ok(rest);
-    assert.equal(gitStillIn('/k/b'), undefined);
+    assert.equal(gitStillIn(beside), undefined);
     // (a folder it is in is another matter: only who looks at everything below asks for that)
-    assert.deepEqual([gitStillIn('/k'), !!gitStillIn('/k', true)], [undefined, true]);
+    assert.deepEqual([gitStillIn(up), !!gitStillIn(up, true)], [undefined, true]);
     // a second one in the same folder, that ends first: the folder is free when both have ended
     await assert.rejects(lasting(at, Promise.reject(new Error('git failed')), ctl.signal), /./);
     let free = false;
