@@ -1,0 +1,37 @@
+# Temporary: how long a turn stays open after Stop on Windows, with the real agents and a scripted model
+name: Stop probe
+on:
+  push:
+    branches: [claude/project-thread-ljm9fo]
+    paths: ['.github/stop-probe/**', '.github/workflows/stop-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [opencode, qwen]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/fetch-agents.mjs ${{ matrix.agent }}
+      - name: commands and the model
+        shell: bash
+        env: { KREPO: '${{ github.workspace }}' }
+        run: |
+          for s in cmd-sleep cmd-stubborn cmd-daemonrun model; do timeout 100 node .github/stop-probe/stop.mjs ${{ matrix.agent }} $s 40000 || echo "::notice title=${{ matrix.agent }} $s::failed"; done
+      - name: the deleted folder
+        if: always()
+        shell: bash
+        env: { KREPO: '${{ github.workspace }}' }
+        run: |
+          FILES=600 timeout 200 node .github/stop-probe/stop.mjs ${{ matrix.agent }} grep-del 150000 || echo "::notice title=${{ matrix.agent }} grep-del::failed"
+          FILES=600 timeout 200 node .github/stop-probe/stop.mjs ${{ matrix.agent }} cmd-walk 150000 || echo "::notice title=${{ matrix.agent }} cmd-walk::failed"
+          for s in grep-del glob-del cmd-walk; do IGNORE=1 FILES=10000 timeout 200 node .github/stop-probe/stop.mjs ${{ matrix.agent }} $s 60000 || echo "::notice title=${{ matrix.agent }} $s ignored::failed"; done
