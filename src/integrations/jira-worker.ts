@@ -1086,12 +1086,10 @@ ${mine[0].excerpt.slice(-1500)}
       if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
       target = on === branch ? await repo.defaultBranch().catch(() => 'main') : on;
     }
-    if (!existsSync(join(dir, '.git'))) {
-      // a work tree that was deleted by hand: git forgets it first
-      await repo.git(['worktree', 'prune'], { allowFail: true });
-      mkdirSync(dirname(dir), { recursive: true });
+    const made = !(await repo.hasTree(dir));
+    if (made) {
       // Manual with no branch yet: the tree stands on the commit it starts from (the branch comes with the first commit)
-      const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : manual ? ['worktree', 'add', '--quiet', '--detach', dir, target] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
+      const r = await repo.addTree(dir, exists ? [dir, branch] : manual ? ['--detach', dir, target] : ['-b', branch, dir, target], { allowFail: true });
       if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/already (checked out|used by worktree)/.test(r.stderr) ? ` – ${branch} is checked out in your folder: switch it to another branch, then run the issue again` : ''}`);
     } else if (exists && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
       // the tree let go of its branch when the work ended (so the person could check it out): it takes it again …
@@ -1113,7 +1111,7 @@ ${mine[0].excerpt.slice(-1500)}
     }
     if (exists) await tree.upTo(branch);
     write({ localTarget: target });
-    return { tree, target, continued: exists, kept: true, submodules: await tree.submodules() };
+    return { tree, target, continued: exists, kept: true, submodules: await repo.submodulesOf(tree, made) };
   }
 
   /**

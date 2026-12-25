@@ -133,7 +133,7 @@ describe('Stop outside a session', () => {
     const d = await reviewed(1);
     assert.ok(Date.now() - t0 < 7000, `${Date.now() - t0} ms`);
     assert.equal(d.review!.status, 'draft');
-    assert.match(d.review!.error ?? '', /^stopped by you – 1 of 2 comments sent; Publish sends the rest$/);
+    assert.match(d.review!.error ?? '', /^stopped by you – 1 of 2 comments sent, one may have got there; Publish looks first, and sends the rest$/);
     const q = await until(async () => { const x = (await svc.call('jira.queue', {})) as Queue; return x.running ? undefined : x; }, 10_000, 'the queue');
     assert.deepEqual([q.paused, q.items.length], [true, 0]);
     h.free();

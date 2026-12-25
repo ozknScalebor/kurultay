@@ -32,7 +32,8 @@ export const SLICE_MS = 12;
 const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'gc.auto=0', '-c', 'core.untrackedCache=true', ...(process.platform === 'win32' ? ['-c', 'core.fscache=true'] : [])];
 
 export interface SnapshotDiff {
-  files: Array<{ path: string; status: 'added' | 'modified' | 'deleted' }>;
+  /** `unkept`: what was in it is not in the checkpoint (binary, too large, or too much in one turn) – Discard cannot put it back */
+  files: Array<{ path: string; status: 'added' | 'modified' | 'deleted'; unkept?: true }>;
   /** unified diff of the text files */
   diff: string;
   /** Windows-1254 files an agent wrote back as UTF-8: put back in their encoding (and how many characters could not be known again) */
@@ -193,8 +194,10 @@ export class FolderSnapshot {
       }
       const now = f.status === 'deleted' ? null : readBytes(abs);
       // binary or too large: listed, not kept
-      if (old === undefined || now === undefined || (old && old.includes(0))) continue;
-      if ((all += (old?.length ?? 0) + (now?.length ?? 0)) > maxAll) continue;
+      if (old === undefined || now === undefined || (old && old.includes(0)) || (all += (old?.length ?? 0) + (now?.length ?? 0)) > maxAll) {
+        f.unkept = true;
+        continue;
+      }
       // the bytes go to the checkpoint (a Windows-1254 file comes back as it was); the diff shows the text
       rec.record(f.path, old, now);
       chunks.push(unifiedDiff(f.path, old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined));

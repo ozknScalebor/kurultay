@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { endTree } from '../util/process-tree.js';
 
 /**
  * Git submodules: code a project uses that lives in other repositories. A project that has them has
@@ -98,6 +99,7 @@ export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal
   return new Promise((resolve) => {
     let out = '';
     let done = false;
+    const at = Date.now();
     const finish = (code: number, extra = '') => {
       if (done) return;
       done = true;
@@ -121,14 +123,13 @@ export function runGit(cwd: string, args: string[], opts: { signal?: AbortSignal
     child.stderr?.on('data', keep);
     child.on('error', (e: NodeJS.ErrnoException) => finish(-1, e.code === 'ENOENT' ? '\ngit is not installed (or not on the PATH)' : `\n${e.message}`));
     child.on('close', (code) => finish(code ?? -1));
-    const stop = () => {
-      child.kill();
-      finish(-1, '\nstopped');
+    // with what it started: git's helper for the network waits on for a server that does not answer
+    const end = (why: string) => {
+      if (child.pid === undefined) return finish(-1, why);
+      void endTree(child.pid, at, true).catch(() => undefined).then(() => finish(-1, why));
     };
-    const timer = setTimeout(() => {
-      child.kill();
-      finish(-1, `\nno answer in ${Math.round((opts.timeoutMs ?? 0) / 60_000)} min`);
-    }, opts.timeoutMs ?? 15 * 60_000);
+    const stop = () => end('\nstopped');
+    const timer = setTimeout(() => end(`\nno answer in ${Math.round((opts.timeoutMs ?? 0) / 60_000)} min`), opts.timeoutMs ?? 15 * 60_000);
     timer.unref?.();
     if (opts.signal?.aborted) stop();
     else opts.signal?.addEventListener('abort', stop, { once: true });

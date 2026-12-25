@@ -1,0 +1,115 @@
+/** One run of git, and how it ends when the work it is for is stopped. */
+import { execFile, type ExecFileException } from 'node:child_process';
+import { abortable } from './async.js';
+import { endTree } from './process-tree.js';
+
+export interface GitOptions {
+  cwd?: string;
+  env?: NodeJS.ProcessEnv;
+  maxBuffer?: number;
+  /** ended after this time, as by a stop */
+  timeoutMs?: number;
+  /**
+   * The work was stopped: git is ended with all it started – its helper for the network, a hook: ended alone it left them
+   * behind, at a server that does not answer for as long as that is silent.
+   */
+  signal?: AbortSignal;
+  /** how long after the stop it may still come to its end by itself: a command that writes, broken off, leaves half of it */
+  graceMs?: number;
+  /** what it reads on its standard input */
+  input?: string;
+}
+
+export interface GitRun {
+  err: ExecFileException | null;
+  /** its exit code (1: it could not run, or was ended) */
+  code: number;
+  stdout: Buffer;
+  stderr: Buffer;
+  /** it did not come to its end by itself: a stop or its time limit ended it */
+  ended?: boolean;
+  /** ended after `timeoutMs` */
+  timedOut?: boolean;
+}
+
+/** git that was told to end and is still there after this time (a drive that does not answer) is not waited for any longer */
+const GONE_MS = 4000;
+
+/**
+ * Run git to its end. After a stop too it is over only when git is gone, so nothing of it is in the way of what comes
+ * next; that it was stopped the caller sees by its signal.
+ */
+export function gitProcess(args: string[], o: GitOptions): Promise<GitRun> {
+  return new Promise((resolve) => {
+    const at = Date.now();
+    const timers: NodeJS.Timeout[] = [];
+    let ending = false;
+    let timedOut = false;
+    let over = false;
+    const settle = (err: ExecFileException | null, stdout?: Buffer, stderr?: Buffer) => {
+      if (over) return;
+      over = true;
+      timers.forEach(clearTimeout);
+      o.signal?.removeEventListener('abort', onStop);
+      const code = err ? (typeof err.code === 'number' ? err.code : 1) : 0;
+      resolve({ err, code, stdout: stdout ?? Buffer.alloc(0), stderr: stderr ?? Buffer.alloc(0), ...(err && ending ? { ended: true } : {}), ...(timedOut ? { timedOut } : {}) });
+    };
+    const p = execFile('git', args, { cwd: o.cwd, env: o.env, maxBuffer: o.maxBuffer ?? 64 * 1024 * 1024, encoding: 'buffer', windowsHide: true }, settle);
+    const end = () => {
+      if (over || ending) return;
+      ending = true;
+      if (p.pid !== undefined) void endTree(p.pid, at, true).catch(() => undefined);
+      timers.push(setTimeout(() => {
+        p.stdout?.destroy();
+        p.stderr?.destroy();
+        settle(new Error('git did not end'));
+      }, GONE_MS));
+    };
+    const onStop = () => {
+      if (o.graceMs) timers.push(setTimeout(end, o.graceMs));
+      else end();
+    };
+    if (o.timeoutMs) timers.push(setTimeout(() => {
+      timedOut = !ending;
+      end();
+    }, o.timeoutMs));
+    if (o.signal?.aborted) onStop();
+    else o.signal?.addEventListener('abort', onStop, { once: true });
+    if (o.input !== undefined) {
+      p.stdin?.on('error', () => undefined);
+      p.stdin?.end(o.input);
+    }
+  });
+}
+
+/** the command of git's arguments (`-c name=value` and other options come before it) */
+export const verbOf = (args: string[]): string | undefined => args.find((a, i) => !a.startsWith('-') && args[i - 1] !== '-c');
+
+/** the commands that change the files of a folder from one state to another: broken off, they leave files of both */
+const WHOLE = new Set(['checkout', 'merge', 'switch']);
+export const rewrites = (args: string[]): boolean => WHOLE.has(verbOf(args) ?? '');
+
+/** git that still works in a folder after the work it was for was stopped (see `lasting`), by the folder */
+const still = new Map<string, Promise<void>>();
+
+/** git goes on in this folder after a stop: its end. */
+export const gitStillIn = (dir: string): Promise<void> | undefined => still.get(dir);
+
+/**
+ * For a command that must not be broken off: one that changes the person's own folder from one branch to another left
+ * files of both. A stop waits `graceMs` for it, then goes on without it – it comes to its end by itself, and whatever
+ * comes next in the folder waits for that (`gitStillIn`).
+ */
+export async function lasting<T>(dir: string, work: Promise<T>, until: AbortSignal | undefined): Promise<T> {
+  try {
+    return await abortable(work, until);
+  } catch (e) {
+    if (until?.aborted) {
+      const rest: Promise<void> = Promise.all([still.get(dir), work.then(() => undefined, () => undefined)]).then(() => {
+        if (still.get(dir) === rest) still.delete(dir);
+      });
+      still.set(dir, rest);
+    }
+    throw e;
+  }
+}

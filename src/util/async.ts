@@ -143,6 +143,25 @@ export function abortable<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
+/** how long a screen waits for a server or for git when there is something to show already */
+export const SCREEN_MS = 1000;
+
+/**
+ * What a screen shows: `p` – or, when that takes longer than `ms`, what is `known` already; `later` is called when `p`
+ * has come and is something else. (A server that did not answer held the whole screen, for as long as its request may
+ * take – and with it the Stop of the work that waited for the same server.)
+ */
+export async function orKnown<T>(p: Promise<T>, known: T, ms: number, later: () => void): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  let late = false;
+  const r = await Promise.race([p, new Promise<T>((done) => (timer = setTimeout(() => {
+    late = true;
+    done(known);
+  }, ms)))]).finally(() => clearTimeout(timer));
+  if (late) p.then((v) => void (JSON.stringify(v) !== JSON.stringify(known) && later()), () => undefined);
+  return r;
+}
+
 /** A signal that aborts `ms` after `signal` does: what must not be left half done may still come to its end by then. */
 export function abortLater(signal: AbortSignal | undefined, ms: number): AbortSignal {
   const ctrl = new AbortController();

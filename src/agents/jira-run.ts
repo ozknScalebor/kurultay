@@ -7,7 +7,7 @@
  */
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { AnswerText } from './answer.js';
-import { execFile } from 'node:child_process';
+import { gitProcess } from '../util/git-process.js';
 import { abortable } from '../util/async.js';
 import type { AgentEvent } from './driver.js';
 import { MIN_AGENT_WINDOW } from './gateway.js';
@@ -46,8 +46,10 @@ const NOTE_LET_GO_MS = 2_000;
 export async function changedIn(root: string, signal?: AbortSignal): Promise<string[]> {
   signal?.throwIfAborted();
   try {
-    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, maxBuffer: 64 * 1024 * 1024, windowsHide: true, signal }, (e, so) => (e ? rej(e) : res(so))));
-    const parts = out.split('\0').filter(Boolean);
+    const r = await gitProcess(['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, signal });
+    signal?.throwIfAborted();
+    if (r.err) return [];
+    const parts = String(r.stdout).split('\0').filter(Boolean);
     const files: string[] = [];
     for (let i = 0; i < parts.length; i++) {
       const p = parts[i];

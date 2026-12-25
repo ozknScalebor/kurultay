@@ -5,8 +5,10 @@ import type { Verdict } from './review-flow.js';
 /** What the merge request review and the local review share. */
 
 /** the text of a file at a commit; undefined: it was not there */
-export const textBefore = (root: string, commit: string) => async (path: string): Promise<string | undefined> => {
-  const r = await git(root, ['show', `${commit}:${path}`]);
+export const textBefore = (root: string, commit: string, signal: AbortSignal) => async (path: string): Promise<string | undefined> => {
+  const r = await git(root, ['show', `${commit}:${path}`], {}, signal);
+  // (ended by the stop: not "it was not there")
+  signal.throwIfAborted();
   return r.code === 0 ? r.stdout : undefined;
 };
 

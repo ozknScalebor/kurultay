@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { sleep } from './async.js';
 
 export interface ProcessRow {
   pid: number;
@@ -52,27 +54,49 @@ async function processes(): Promise<ProcessRow[]> {
 const rows = (out: string): ProcessRow[] =>
   out.split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter((n) => n.length >= 2 && n.every((x) => Number.isFinite(x))).map(([pid, ppid, at]) => ({ pid: pid!, ppid: ppid!, ...(at !== undefined ? { at } : {}) }));
 
-const end = (pid: number) => {
+const send = (pid: number, signal: NodeJS.Signals): boolean => {
   try {
-    process.kill(pid, 'SIGKILL');
+    process.kill(pid, signal);
+    return true;
   } catch {
-    /* already gone */
+    return false;
   }
 };
 
+/** how long programs that are asked to end have to do so, before they are ended */
+const GENTLY_MS = 1500;
+
 /**
- * End a process that does not listen any more, at once, and what it started (a build, a server): those would run on
- * without it. `at`: when it was started. Resolves when the process itself was ended; on Windows, where reading the list
- * of the processes takes a second or more, the ones below it follow (`rest`).
+ * End a process that is not to go on, and what it started (a build, a server, git's helper for the network): those would
+ * run on without it. `at`: when it was started. `gently`: they are asked first – git takes its lock files and a half-made
+ * clone away then (Windows has no such thing: there a process is ended or not). Resolves when all of them are ended; the
+ * process itself is ended at once (on Windows reading the list of the processes takes a second or more).
  */
-export async function endTree(pid: number, at: number): Promise<{ rest: Promise<void> }> {
+export async function endTree(pid: number, at: number, gently = false): Promise<void> {
   if (process.platform === 'win32') {
-    end(pid);
-    return { rest: processes().then((list) => descendants(list, pid, at).forEach(end)) };
+    send(pid, 'SIGKILL');
+    for (const p of descendants(await processes(), pid, at)) send(p, 'SIGKILL');
+    return;
   }
   // (read before it ends: the children of an ended process are another one's)
-  const below = descendants(await processes(), pid);
-  end(pid);
-  below.forEach(end);
-  return { rest: Promise.resolve() };
+  let all = [pid, ...descendants(await processes(), pid)];
+  if (gently) {
+    for (const p of all) send(p, 'SIGTERM');
+    for (const until = Date.now() + GENTLY_MS; Date.now() < until; await sleep(20)) if (!(all = all.filter((p) => alive(p))).length) return;
+    // (what they started meanwhile)
+    const list = await processes();
+    all = [...new Set(all.flatMap((p) => [p, ...descendants(list, p)]))];
+  }
+  for (const p of all) send(p, 'SIGKILL');
+}
+
+/** still there (one that ended and that its parent did not look at yet is not) */
+function alive(pid: number): boolean {
+  if (!send(pid, 0 as unknown as NodeJS.Signals)) return false;
+  if (process.platform !== 'linux') return true;
+  try {
+    return !/^\d+ \(.*\) Z/s.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return false;
+  }
 }

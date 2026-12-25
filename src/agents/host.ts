@@ -198,7 +198,7 @@ export class AgentHost {
   /** the starts by scope, and all that are not over yet */
   private readonly slots = new Map<string, Slot>();
   /** agent processes being ended (`end` is not waited for by the work it ended) */
-  private readonly ending = new Set<Promise<void>>();
+  private readonly ending = new Map<Promise<void>, string>();
   private routerRef?: Router;
   /** the gateway's and the fence's start, once: every run that asks for the gateway meanwhile waits for it */
   private gatewayUp?: Promise<void>;
@@ -399,7 +399,8 @@ export class AgentHost {
    * Stop the agent process of a scope (a Jira issue done, a review done, a project closed). It is out of the pool at
    * once – a new run of the scope starts its own –, so its end need not be waited for (an agent that does not end by
    * itself is given up to 1.5 s): `close` waits for the ends still going on. One that still starts is ended too, not
-   * waited for until it is up (an agent that hangs in its start took a minute).
+   * waited for until it is up (an agent that hangs in its start took a minute). An end of the scope that goes on already
+   * (its start was stopped) is waited for, too.
    */
   end(agent: AgentId, scope: string): Promise<void> {
     const id = `${agent}|${scope}`;
@@ -407,11 +408,13 @@ export class AgentHost {
     this.pool.delete(id);
     this.started.delete(id);
     const slot = this.drop(id);
+    const before = [...this.ending].filter(([, of]) => of === id).map(([x]) => x.catch(() => undefined));
     const done = (async () => {
       await slot?.rt?.close();
       await p?.catch(() => undefined);
+      await Promise.all(before);
     })();
-    this.ending.add(done);
+    this.ending.set(done, id);
     void done.catch(() => undefined).finally(() => this.ending.delete(done));
     return done;
   }
@@ -430,7 +433,7 @@ export class AgentHost {
     this.started.clear();
     await Promise.all(ids.map(async (id) => this.drop(id)?.rt?.close()));
     await Promise.all(all.map((p) => p.catch(() => undefined)));
-    await Promise.all([...this.ending].map((p) => p.catch(() => undefined)));
+    await Promise.all([...this.ending.keys()].map((p) => p.catch(() => undefined)));
     // one still starting is closed once it listens (closed before, it would listen after the app closed)
     await this.gatewayUp?.catch(() => undefined);
     await this.gateway?.close();

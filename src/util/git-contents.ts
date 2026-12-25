@@ -5,9 +5,9 @@ import { spawn } from 'node:child_process';
  * The contents with these names (an object's id, or `<commit>:<path>`), in their order: null for an empty name,
  * undefined for one that is not there or larger than `max`. `args`: git's options before the command. One process for
  * all: one for each took 40 ms on Windows, and a turn in which a folder of hundreds of files was deleted did not end for
- * half a minute – Stop seemed to do nothing.
+ * half a minute – Stop seemed to do nothing. `signal`: ends it, by its reason.
  */
-export async function* gitContents(args: string[], cwd: string, names: string[], max: number): AsyncGenerator<Buffer | null | undefined> {
+export async function* gitContents(args: string[], cwd: string, names: string[], max: number, signal?: AbortSignal): AsyncGenerator<Buffer | null | undefined> {
   // (a name is a line: one with a line break in it cannot be asked for)
   const asked = names.map((n) => (n.includes('\n') ? undefined : n));
   const lines = asked.filter(Boolean);
@@ -17,15 +17,20 @@ export async function* gitContents(args: string[], cwd: string, names: string[],
   p?.stdin.on('error', () => undefined);
   p?.stdin.end(lines.map((n) => `${n}\n`).join(''));
   const answers = p ? readBatch(p.stdout, max) : undefined;
+  const stop = () => void p?.stdout.destroy();
+  if (signal?.aborted) stop();
+  else signal?.addEventListener('abort', stop, { once: true });
   try {
     for (const name of asked) {
       if (!name) yield name === '' ? null : undefined;
       else {
         const r = await answers!.next().catch(() => ({ done: true, value: undefined }));
+        signal?.throwIfAborted();
         yield r.done ? undefined : (r.value as Buffer | undefined);
       }
     }
   } finally {
+    signal?.removeEventListener('abort', stop);
     p?.kill();
   }
 }

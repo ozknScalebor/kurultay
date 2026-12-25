@@ -1,7 +1,7 @@
-import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
+import { gitProcess } from '../util/git-process.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
@@ -10,7 +10,7 @@ import { decodeLines, decodeText, encodeText, type TextEncodingName } from '../u
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { abortable, errorMessage } from '../util/async.js';
+import { abortable, errorMessage, orKnown, SCREEN_MS } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
@@ -154,14 +154,10 @@ export interface LocalReviewsDeps {
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const MAX_ROWS = 6000;
 
-export function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((done) => {
-    // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
-    execFile('git', ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', signal, windowsHide: true }, (err, stdout, stderr) => {
-      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
-      done({ code, stdout: stdout ? decodeLines(stdout) : '', stderr: stderr?.length ? decodeLines(stderr) : String(err?.message ?? '') });
-    });
-  });
+export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
+  const r = await gitProcess(['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, signal });
+  // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
+  return { code: r.code, stdout: decodeLines(r.stdout), stderr: r.stderr.length ? decodeLines(r.stderr) : String(r.err?.message ?? '') };
 }
 
 /** The rows of a file's diff: both line numbers beside every line, the hunks' heads between them. */
@@ -244,6 +240,15 @@ const inside = (root: string, p: string) => {
   return !!r && !r.startsWith('..') && !resolve(root, r).startsWith(`${resolve(root)}${sep}..`);
 };
 
+/** one look of git at a project (`again`: asked for once more while it was open) */
+interface Look {
+  at: number;
+  running: boolean;
+  open: boolean;
+  again?: true;
+  git: Promise<GitSide>;
+}
+
 export class LocalReviews {
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: LocalReviewState }>();
   private closing = false;
@@ -306,17 +311,36 @@ export class LocalReviews {
 
   async project(root: string): Promise<LocalProject> {
     const key = resolve(root);
+    const live = this.running.get(key)?.state;
+    const had = this.looks.get(key);
+    let look = had;
     // while its review runs the screen reads it several times a second: git is asked every few seconds then (each
     // look starts five git processes and reads the whole work tree)
-    const had = this.looks.get(key);
-    if (this.running.has(key) && had?.running && Date.now() - had.at < 5000) return { ...(await had.git), ...this.own(key) };
-    const look = this.gitOf(key);
-    this.looks.set(key, { at: Date.now(), running: this.running.has(key), git: look });
-    look.catch(() => this.looks.delete(key));
-    return { ...(await look), ...this.own(key) };
+    if (had && live && had.running && Date.now() - had.at < 5000) look = had;
+    // git that does not come back (a network drive, a huge folder): not one more beside it – the next look follows it
+    else if (had?.open && Date.now() - had.at > SCREEN_MS) had.again = true;
+    else look = this.look(key, !!live);
+    const known = this.sides.get(key) ?? (live ? { git: true, ...(live.branch ? { branch: live.branch } : {}), changed: 0, branches: [] } : undefined);
+    const side = known ? await orKnown(look!.git, known, SCREEN_MS, () => this.deps.changed('local-review', key)) : await look!.git;
+    return { ...side, ...this.own(key) };
   }
 
-  private readonly looks = new Map<string, { at: number; running: boolean; git: Promise<GitSide> }>();
+  /** what git said of a project last: shown while it is asked again */
+  private readonly sides = new Map<string, GitSide>();
+  private readonly looks = new Map<string, Look>();
+
+  private look(key: string, running: boolean): Look {
+    const l: Look = { at: Date.now(), running, open: true, git: this.gitOf(key) };
+    this.looks.set(key, l);
+    l.git.then((side) => {
+      l.open = false;
+      this.sides.set(key, side);
+      if (l.again) this.deps.changed('local-review', key);
+    }, () => {
+      if (this.looks.get(key) === l) this.looks.delete(key);
+    });
+    return l;
+  }
 
   /** what Kurultay itself knows of a project: its review */
   private own(key: string): Omit<LocalProject, keyof GitSide> {
@@ -381,7 +405,8 @@ export class LocalReviews {
       if (d.code !== 0) throw new Error(`git diff failed: ${d.stderr.trim().split('\n').pop()}`);
       return { base, head, branch, diff: d.stdout };
     } finally {
-      rmSync(tmp, { force: true });
+      // (git that was ended leaves its lock)
+      for (const f of [tmp, `${tmp}.lock`]) rmSync(f, { force: true });
     }
   }
 
@@ -513,7 +538,7 @@ export class LocalReviews {
       role,
       intro,
       files,
-      before: textBefore(st.root, ch.base),
+      before: textBefore(st.root, ch.base, signal),
       label: `local-review:${st.root}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),

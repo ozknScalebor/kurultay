@@ -11,7 +11,7 @@ import { anchor, changedRanges, excerpt, hunkExcerpt, parseDiff, type FileDiff, 
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { abortable, abortLater, connectionText, errorMessage, KeyedQueue } from '../util/async.js';
+import { abortable, abortLater, connectionText, errorMessage, KeyedQueue, orKnown, SCREEN_MS } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
@@ -29,6 +29,12 @@ import { replaceFile } from '../util/replace-file.js';
  */
 
 export type Severity = ReviewComment['severity'];
+
+/** what was sent to the git server, word for word (`general`: on the merge request, not on a line) */
+interface Sent {
+  body: string;
+  general?: true;
+}
 
 export interface Finding {
   id: string;
@@ -50,6 +56,8 @@ export interface Finding {
   state: 'draft' | 'published' | 'failed';
   /** published as a comment on the merge request, not on its line (the server refused the line) */
   general?: boolean;
+  /** sent, and the server did not answer: it may be there – looked at before it is sent again */
+  sending?: Sent;
   error?: string;
 }
 
@@ -94,6 +102,8 @@ export interface ReviewState {
   /** what was not looked at, and why */
   gaps?: string[];
   summaryPublished?: boolean;
+  /** the closing note: sent, no answer yet (see Finding.sending) */
+  closing?: { sending?: Sent };
   error?: string;
 }
 
@@ -232,6 +242,16 @@ export function parseReviewId(id: string): { projectId: number | string; iid: nu
   return { projectId: /^\d+$/.test(m[1]) ? Number(m[1]) : m[1], iid: Number(m[2]) };
 }
 
+/** a merge request as the git server has it, for its screen */
+interface MrSide {
+  mr: MergeRequestInfo;
+  discussions: Array<MrDiscussion & { kurultay: boolean; outdated: boolean; code?: HunkLine[] }>;
+  /** why it is not newer */
+  error?: string;
+  /** its comments are not known yet */
+  reading?: true;
+}
+
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; me?: MrUser; error?: string };
   private listing?: Promise<void>;
@@ -239,7 +259,8 @@ export class Reviews {
   private pruning?: Promise<void>;
   private pruneNext?: { open: MergeRequestInfo[]; more: boolean };
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
-  private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[] }>();
+  /** the comments as read last (`error`: the read after it failed) */
+  private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[]; error?: string }>();
   /** the change of a merge request at a commit, file by file (for the lines a comment stands on): the last few read */
   private readonly changes = new Map<string, Promise<MrFileDiff[]>>();
   private closing = false;
@@ -326,7 +347,11 @@ export class Reviews {
   }
 
   anyRunning(): boolean {
-    return this.running.size > 0;
+    return this.running.size > 0 || this.publishing.size > 0;
+  }
+
+  isPublishing(id: string): boolean {
+    return this.publishing.has(id);
   }
 
   /** Which group a merge request is in: what the review knows first, then what people said. */
@@ -476,49 +501,99 @@ export class Reviews {
     return parseReviewId(id);
   }
 
-  /** One merge request: what was said on it, and Kurultay's review of it. */
-  async get(id: string, refresh = false, signal?: AbortSignal) {
+  /** what the server said of a merge request last (`n`: by which read): shown while it is asked again */
+  private readonly known = new Map<string, MrSide & { n: number }>();
+  /** the reads, counted: what an older one brings does not go over a newer one, or over what was done meanwhile */
+  private readCount = 0;
+  private readonly forgotten = new Map<string, number>();
+  /** the reads of merge requests that are on their way (one for all who ask meanwhile) */
+  private readonly reads = new Map<string, Promise<MrSide>>();
+
+  /** what the git server says of a merge request: itself, and what was said on it */
+  private async side(id: string, refresh: boolean): Promise<MrSide> {
+    const n = ++this.readCount;
     const { projectId, iid } = Reviews.parse(id);
     const c = this.client();
     let mr = this.mrOf(id);
     let error: string | undefined;
     if (!mr || refresh) {
       try {
-        mr = await c.detail(projectId, iid, signal);
+        mr = await c.detail(projectId, iid);
       } catch (e) {
+        mr ??= this.known.get(id)?.mr;
         if (!mr) throw e;
         error = errorMessage(e);
       }
     }
-    const st = this.state(id);
+    const { sha, webUrl } = mr;
     let talk = this.talk.get(id);
-    if (!talk || refresh || talk.sha !== mr!.sha || Date.now() - talk.at > 30_000) {
+    if (!talk || refresh || talk.sha !== sha || Date.now() - talk.at > 30_000) {
       try {
-        talk = { at: Date.now(), sha: mr!.sha, items: await c.discussions(projectId, iid, signal) };
-        this.talk.set(id, talk);
+        talk = { at: Date.now(), sha, items: await c.discussions(projectId, iid) };
       } catch (e) {
         error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+        // (what is known stays, with why it is not newer; the server is asked again after a while, not by every look)
+        talk = { at: Date.now(), sha, items: talk?.items ?? this.known.get(id)?.discussions ?? [], error };
       }
-    }
-    const discussions = await Promise.all((talk?.items ?? []).map(async (d) => {
-      const outdated = !!d.sha && !!mr!.sha && d.sha !== mr!.sha;
-      const code = d.path && (d.line !== undefined || d.oldLine !== undefined) ? await this.commented(c, projectId, iid, d, outdated ? d.sha : undefined, mr!.sha, signal) : [];
-      return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(d.url ? { url: d.url } : mr!.webUrl && d.notes[0] ? { url: `${mr!.webUrl}#note_${d.notes[0].id}` } : {}) };
+      if ((this.forgotten.get(id) ?? 0) < n) this.talk.set(id, talk);
+    } else error ??= talk.error;
+    const discussions = await Promise.all(talk.items.map(async (d) => {
+      const outdated = !!d.sha && !!sha && d.sha !== sha;
+      const code = d.path && (d.line !== undefined || d.oldLine !== undefined) ? await this.commented(c, projectId, iid, d, outdated ? d.sha : undefined, sha) : [];
+      return { ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated, ...(code.length ? { code } : {}), ...(d.url ? { url: d.url } : webUrl && d.notes[0] ? { url: `${webUrl}#note_${d.notes[0].id}` } : {}) };
     }));
+    const side = { mr, discussions, ...(error ? { error } : {}) };
+    if ((this.known.get(id)?.n ?? 0) < n) this.known.set(id, { ...side, n });
+    return side;
+  }
+
+  /**
+   * One merge request: what was said on it, and Kurultay's review of it. `busy`: a work on it runs (Fix with AI begins) –
+   * then, as while a review runs, the screen does not wait for the server at all: its Stop has to be there.
+   */
+  async get(id: string, refresh = false, busy = false) {
+    let read = this.reads.get(id);
+    if (!read || refresh) {
+      const mine: Promise<MrSide> = this.side(id, refresh).finally(() => {
+        if (this.reads.get(id) === mine) this.reads.delete(id);
+      });
+      mine.catch(() => undefined);
+      this.reads.set(id, mine);
+      read = mine;
+    }
+    const works = busy || this.running.has(id) || this.publishing.has(id);
+    const known = this.knownSide(id, works);
+    const { mr, discussions, error, reading } = known ? await orKnown(read, known, works ? 0 : SCREEN_MS, () => this.deps.changed('reviews', id)) : await read;
+    const st = this.state(id);
     return {
-      mr: mr!,
-      group: this.group({ ...mr!, userNotes: Math.max(mr!.userNotes, discussions.reduce((n, d) => n + d.notes.length, 0)) }, st),
+      mr,
+      group: this.group({ ...mr, userNotes: Math.max(mr.userNotes, discussions.reduce((n, d) => n + d.notes.length, 0)) }, st),
       discussions,
       ...(st ? { review: st } : {}),
       running: this.running.has(id),
+      ...(this.publishing.has(id) ? { publishing: true } : {}),
       ...(this.stopping(id) ? { stopping: true } : {}),
       ...(error ? { error } : {}),
+      ...(reading ? { reading } : {}),
     };
+  }
+
+  /** what is known without asking (a work on it runs: also what only the list says of it) */
+  private knownSide(id: string, works: boolean): MrSide | undefined {
+    const had = this.known.get(id);
+    if (had) {
+      const { n: _n, ...side } = had;
+      return side;
+    }
+    const mr = works ? this.mrOf(id) : undefined;
+    return mr && { mr, discussions: [], reading: true };
   }
 
   /** the comments of a merge request are read again at the next look (one was answered) */
   forget(id: string): void {
+    this.forgotten.set(id, this.readCount);
     this.talk.delete(id);
+    this.reads.delete(id);
   }
 
   /** Start a review. By hand it ends as a draft; from the queue it is published when done. */
@@ -527,6 +602,7 @@ export class Reviews {
     const live = this.running.get(id);
     if (live) return live.state;
     this.deps.notTesting('start a review');
+    this.notPublishing(id);
     const { projectId, iid } = Reviews.parse(id);
     this.client();
     const known = this.mrOf(id);
@@ -571,7 +647,7 @@ export class Reviews {
         this.running.delete(id);
         this.deps.endUsage(`review:${id}`);
         this.save(st);
-        if (!this.closing) this.deps.onEnd(id, st, ctl.signal.aborted);
+        this.deps.onEnd(id, st, ctl.signal.aborted);
       });
     return st;
   }
@@ -586,7 +662,7 @@ export class Reviews {
   }
 
   stop(id: string): { ok: boolean } {
-    const r = this.running.get(id);
+    const r = this.running.get(id) ?? this.publishing.get(id);
     if (!r) return { ok: false };
     r.ctl.abort(new Error('stopped'));
     this.saidIsKnown(id);
@@ -596,7 +672,7 @@ export class Reviews {
 
   /** Stop was pressed, and what runs ends now */
   stopping(id: string): boolean {
-    return this.running.get(id)?.ctl.signal.aborted === true;
+    return (this.running.get(id) ?? this.publishing.get(id))?.ctl.signal.aborted === true;
   }
 
   /** after Stop the screen shows what it knows: a server that answers slowly does not hold it back */
@@ -655,6 +731,8 @@ export class Reviews {
     if (!mr.sha) throw new Error('the merge request has no commit yet');
     const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => [] as MrDiscussion[]);
     this.talk.set(st.id, { at: Date.now(), sha: mr.sha, items: discussions });
+    // (its screen, opened now for the first time, does not wait for the server to say the same)
+    if (!this.known.has(st.id)) this.known.set(st.id, { mr, discussions: discussions.map((d) => ({ ...d, kurultay: d.notes[0]?.body.includes(REVIEW_MARK) ?? false, outdated: false })), n: 0 });
     const project = await c.project(st.projectId, signal);
 
     // the merge request's branch in a work tree of its own: the reviewer reads the project, not only the diff
@@ -678,7 +756,7 @@ export class Reviews {
       }
       if (!from) throw new Error(`the commit the merge request starts from could not be found (target branch ${mr.targetBranch})`);
       const tree = new GitRepo(dir, this.gitlab(), signal);
-      if (existsSync(join(dir, '.git'))) {
+      if (await clone.hasTree(dir)) {
         await tree.git(['reset', '--quiet', '--hard']);
         await tree.git(['clean', '-fdq', '-e', '.kurultay']);
         await tree.git(['checkout', '--quiet', '--detach', mr.sha]);
@@ -686,9 +764,7 @@ export class Reviews {
         // what is left of a work tree that was taken away half: git would refuse the folder
         rmSync(dir, { recursive: true, force: true });
         await clone.git(['checkout', '--quiet', '--detach'], { allowFail: true });
-        await clone.git(['worktree', 'prune']);
-        mkdirSync(join(dir, '..'), { recursive: true });
-        await clone.git(['worktree', 'add', '--quiet', '--force', '--detach', dir, mr.sha]);
+        await clone.addTree(dir, ['--force', '--detach', dir, mr.sha]);
       }
       return from;
     }, signal);
@@ -788,7 +864,7 @@ export class Reviews {
       role,
       intro,
       files: focus,
-      before: textBefore(dir, base),
+      before: textBefore(dir, base, signal),
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
@@ -860,8 +936,13 @@ export class Reviews {
     return st;
   }
 
+  private notPublishing(id: string): void {
+    if (this.publishing.has(id)) throw new Error('the comments of this review are being sent – wait for it or stop it');
+  }
+
   private editable(id: string): ReviewState {
     if (this.running.has(id)) throw new Error('the review still runs – wait for it or stop it');
+    this.notPublishing(id);
     const st = this.state(id);
     if (!st) throw new Error('no review of this merge request');
     return st;
@@ -883,7 +964,7 @@ export class Reviews {
     return { ok: true };
   }
 
-  /** Put a draft on the merge request: each finding on its line, then the closing note. */
+  /** Put a draft on the merge request: each finding on its line, then the closing note. Stop ends it: what is not sent stays in the draft. */
   async publish(id: string): Promise<ReviewState> {
     const st = this.editable(id);
     if (st.status === 'failed' && !st.findings.length) throw new Error('this review found nothing to publish – run it again');
@@ -896,76 +977,146 @@ export class Reviews {
     return st;
   }
 
-  private publishing = new Set<string>();
+  private readonly publishing = new Map<string, { ctl: AbortController; done: Promise<void> }>();
 
-  /** `stop`: no further comment is sent once it aborts – the one that is being sent may still get there (it would be sent twice later) */
+  /** `stop`: no further comment is sent once it aborts – the one that is being sent may still get there */
   private async publishState(st: ReviewState, stop?: AbortSignal): Promise<void> {
-    if (this.publishing.has(st.id)) throw new Error('this review is being published');
-    this.publishing.add(st.id);
-    try {
-      const c = this.client();
-      const until = stop && abortLater(stop, SENT_MS);
-      const language = this.language();
-      // the commits the comments are placed between: as of now when the server still has the reviewed head
-      let refs = st.refs;
-      const now = await c.detail(st.projectId, st.iid, stop).catch(() => undefined);
-      if (now?.diffRefs && now.diffRefs.head_sha === st.sha) refs = now.diffRefs;
-      if (!refs) throw new Error('the review has no commits to place its comments on – run it again');
-      for (const f of st.findings) {
-        if (f.state === 'published') continue;
-        if (stop?.aborted) break;
-        try {
-          await c.commentOnLine(st.projectId, st.iid, { body: commentBody(f, language, undefined, this.kind()), refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine }, until);
-          f.state = 'published';
-          delete f.error;
-        } catch (e) {
-          // the server does not take the line (the branch moved on, or it folds the line away): the comment still reaches the author
-          if (e instanceof GitLabError && (e.status === 400 || e.status === 422 || e.status === 404)) {
-            try {
-              await c.comment(st.projectId, st.iid, commentBody(f, language, `${f.path}:${f.line}`), until);
-              f.state = 'published';
-              f.general = true;
-              delete f.error;
-              continue;
-            } catch (e2) {
-              f.state = 'failed';
-              f.error = errorMessage(e2);
-              continue;
-            }
-          }
-          f.state = 'failed';
-          f.error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
-        }
-        this.deps.changed('reviews', st.id, 200);
-      }
-      if (stop?.aborted) {
-        const sent = st.findings.filter((f) => f.state === 'published').length;
-        st.status = 'draft';
-        st.error = `stopped by you – ${sent ? `${sent} of ${plural(st.findings.length, 'comment')} sent` : 'nothing was sent'}; Publish sends ${sent ? 'the rest' : 'them'}`;
-        this.talk.delete(st.id);
-        return;
-      }
-      if (!st.summaryPublished) {
-        await c.comment(st.projectId, st.iid, summaryBody(st, language), until);
-        st.summaryPublished = true;
-      }
-      const failed = st.findings.filter((f) => f.state === 'failed').length;
-      st.status = failed ? 'draft' : 'published';
-      st.error = failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined;
-      this.talk.delete(st.id);
-      // the list's count of comments follows without a round to the server
-      const mr = this.mrOf(st.id);
-      if (mr) mr.userNotes += st.findings.filter((f) => f.state === 'published').length + 1;
-    } finally {
+    const ctl = new AbortController();
+    const onStop = () => ctl.abort(stop!.reason);
+    if (stop?.aborted) onStop();
+    else stop?.addEventListener('abort', onStop, { once: true });
+    const done = this.sendAll(st, ctl.signal).finally(() => {
+      stop?.removeEventListener('abort', onStop);
       this.publishing.delete(st.id);
-    }
+    });
+    this.publishing.set(st.id, { ctl, done });
+    this.deps.changed('reviews', st.id);
+    return done;
   }
 
-  /** The app closes: running reviews stop; what they found stays a draft. */
+  /**
+   * One request that writes on the merge request. What it writes is kept before (`sending`), and let go once the server
+   * has answered: a stop, a time limit or the app's end can come when it has the comment and did not say so yet – the
+   * next time what is there is looked at first, and nothing is written twice.
+   */
+  private async ask(st: ReviewState, of: { sending?: Sent }, what: Sent, send: () => Promise<unknown>): Promise<void> {
+    of.sending = what;
+    this.save(st);
+    try {
+      await send();
+    } catch (e) {
+      // (it said no; a gateway that gave up on the server – 502, 504 – does not know what became of it)
+      if (e instanceof GitLabError && !((e.status ?? 0) >= 500)) delete of.sending;
+      throw e;
+    }
+    delete of.sending;
+  }
+
+  private async sendAll(st: ReviewState, stop: AbortSignal): Promise<void> {
+    const c = this.client();
+    const until = abortLater(stop, SENT_MS);
+    const language = this.language();
+    // the commits the comments are placed between: as of now when the server still has the reviewed head
+    let refs = st.refs;
+    const now = await c.detail(st.projectId, st.iid, stop).catch(() => undefined);
+    if (now?.diffRefs && now.diffRefs.head_sha === st.sha) refs = now.diffRefs;
+    if (!refs) throw new Error('the review has no commits to place its comments on – run it again');
+    const closing = (st.closing ??= {});
+    if (!stop.aborted && (closing.sending || st.findings.some((f) => f.sending))) {
+      await this.lookWhatArrived(st, c, stop).catch((e: unknown) => {
+        if (!stop.aborted) throw new Error(`it is not known whether the last comment got to the merge request – nothing is sent before that can be read (${errorMessage(e)})`);
+      });
+    }
+    for (const f of st.findings) {
+      if (f.state === 'published') continue;
+      if (stop.aborted) break;
+      try {
+        const body = commentBody(f, language, undefined, this.kind());
+        await this.ask(st, f, { body }, () => c.commentOnLine(st.projectId, st.iid, { body, refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine }, until));
+        f.state = 'published';
+        delete f.error;
+      } catch (e) {
+        f.state = 'failed';
+        f.error = e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+        // the server does not take the line (the branch moved on, or it folds the line away): the comment still reaches the author
+        if (e instanceof GitLabError && (e.status === 400 || e.status === 422 || e.status === 404) && !stop.aborted) {
+          const body = commentBody(f, language, `${f.path}:${f.line}`);
+          try {
+            await this.ask(st, f, { body, general: true }, () => c.comment(st.projectId, st.iid, body, until));
+            f.state = 'published';
+            f.general = true;
+            delete f.error;
+          } catch (e2) {
+            f.error = e2 instanceof GitLabError ? errorMessage(e2) : connectionText(errorMessage(e2));
+          }
+        }
+        // (stopped while it was on its way: it did not fail)
+        if (stop.aborted && f.state === 'failed') {
+          f.state = 'draft';
+          delete f.error;
+        }
+      }
+      // (what was sent is on the disk at once: the app may close before the last one)
+      this.save(st);
+    }
+    if (!stop.aborted && !st.summaryPublished) {
+      const body = summaryBody(st, language);
+      try {
+        await this.ask(st, closing, { body }, () => c.comment(st.projectId, st.iid, body, until));
+        st.summaryPublished = true;
+      } catch (e) {
+        if (!stop.aborted) throw e;
+      }
+    }
+    if (!closing.sending) delete st.closing;
+    const sent = st.findings.filter((f) => f.state === 'published').length;
+    this.forget(st.id);
+    if (stop.aborted && !st.summaryPublished) {
+      const open = !!closing.sending || st.findings.some((f) => f.sending);
+      const n = st.findings.length;
+      st.status = 'draft';
+      st.error = `${this.closing ? 'Kurultay was closed' : 'stopped by you'} – ${n && sent ? `${sent} of ${plural(n, 'comment')} sent` : 'nothing was sent'}${open ? `, ${sent < n ? 'one' : 'the summary'} may have got there` : ''}; Publish ${open ? 'looks first, and ' : ''}sends ${sent || open ? 'the rest' : n ? 'them' : 'the summary'}`;
+      return;
+    }
+    const failed = st.findings.filter((f) => f.state === 'failed').length;
+    st.status = failed ? 'draft' : 'published';
+    st.error = failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined;
+    // the list's count of comments follows without a round to the server
+    const mr = this.mrOf(st.id);
+    if (mr) mr.userNotes += sent + 1;
+  }
+
+  /** What was sent and got no answer: what of it is on the merge request after all is published. (It cannot be read: an error – nothing is sent twice.) */
+  private async lookWhatArrived(st: ReviewState, c: MrApi, stop: AbortSignal): Promise<void> {
+    // (a server may change the spaces and the line ends of a text)
+    const plain = (text: string) => text.replace(/\s+/g, ' ').trim();
+    const all = await c.discussions(st.projectId, st.iid, stop);
+    const there = (body: string, at: (d: MrDiscussion) => boolean = () => true) => all.some((d) => at(d) && d.notes.some((n) => plain(n.body) === plain(body)));
+    for (const f of st.findings) {
+      if (!f.sending) continue;
+      const { body, general } = f.sending;
+      // (the same words may stand on two lines of a file: then the line says which one it is)
+      const twin = st.findings.some((x) => x !== f && x.path === f.path && x.body.trim() === f.body.trim());
+      if (there(body, (d) => !!general || (d.path === f.path && (d.line === f.line || !twin)))) {
+        f.state = 'published';
+        if (general) f.general = true;
+        delete f.error;
+      }
+      delete f.sending;
+    }
+    if (st.closing?.sending) {
+      if (there(st.closing.sending.body)) st.summaryPublished = true;
+      delete st.closing.sending;
+    }
+    this.save(st);
+  }
+
+  /** The app closes: running reviews stop, and what is being published; what they found stays a draft. */
   async dispose(): Promise<void> {
     this.closing = true;
-    for (const r of this.running.values()) r.ctl.abort(new Error('Kurultay was closed'));
-    await Promise.all([...this.running.values()].map((r) => r.done.catch(() => undefined)));
+    const all = [...this.running.values(), ...this.publishing.values()];
+    for (const r of all) r.ctl.abort(new Error('Kurultay was closed'));
+    await Promise.all(all.map((r) => r.done.catch(() => undefined)));
   }
 }
 

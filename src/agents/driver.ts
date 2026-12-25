@@ -179,6 +179,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private closed = false;
   /** the agent did not end a stopped turn and its process was ended: the line for the log */
   forced?: string;
+  /** … and that is over once everything it had started is gone, too */
+  private ending?: Promise<void>;
   /** sessions whose turn now only reads (the person decides before anything changes): their steps as in a review */
   readonly readOnly = new Set<string>();
   /** the virtual model (one per window) each session was told */
@@ -378,6 +380,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       return await this.turn(sessionId, text, onSent);
     } finally {
       signal?.removeEventListener('abort', onAbort);
+      // (a command of the ended agent writes in the folder until it is gone: what the turn changed is looked at after that)
+      await this.ending;
     }
   }
 
@@ -478,7 +482,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     const ms = this.opts.stopMs ?? STOP_MS;
     this.stops.set(sessionId, setTimeout(() => {
       this.forced = `${this.spec.title} did not stop within ${spanText(ms)} – Kurultay ended its process; it starts again when it is needed`;
-      void this.kill().catch(() => undefined);
+      this.ending = this.kill().catch(() => undefined);
     }, ms));
   }
 
