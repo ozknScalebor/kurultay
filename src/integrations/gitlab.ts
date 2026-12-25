@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { kurultayHome, type GitLabConfig } from '../config.js';
+import { gitContents } from '../util/git-contents.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
@@ -92,6 +93,11 @@ export class GitRepo {
     /** a stop ends the git command that runs (a clone, a fetch, a submodule update) */
     private readonly signal?: AbortSignal,
   ) {}
+
+  /** The contents of files at a commit, in their order (undefined: not there, or larger than `max`), read by one git process. */
+  contents(commit: string, files: string[], max = 8 * 1024 * 1024): AsyncGenerator<Buffer | null | undefined> {
+    return gitContents(longPaths(), this.dir, files.map((f) => `${commit}:${f}`), max);
+  }
 
   /** Environment and -c options that hand the configured credentials to git (nothing else is asked). */
   private auth(): { args: string[]; env: NodeJS.ProcessEnv } {

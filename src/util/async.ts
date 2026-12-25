@@ -152,6 +152,20 @@ export function abortLater(signal: AbortSignal | undefined, ms: number): AbortSi
   return ctrl.signal;
 }
 
+/** `doFetch` whose requests also end when `signal` aborts – beside the limits they have themselves. */
+export function fetchUntil(doFetch: typeof fetch, signal: AbortSignal | undefined): typeof fetch {
+  if (!signal) return doFetch;
+  return (input, init) => {
+    const ctrl = new AbortController();
+    // (with a limit of its own the request's link to the long-lived signal is let go again)
+    for (const s of [abortAfter(signal, 10 * 60_000), init?.signal]) {
+      if (s?.aborted) ctrl.abort(s.reason);
+      else s?.addEventListener('abort', () => ctrl.abort(s.reason), { once: true });
+    }
+    return doFetch(input, { ...init, signal: ctrl.signal });
+  };
+}
+
 /** Run `fn` over items with bounded parallelism, preserving order of results. */
 export async function mapLimit<T, R>(
   items: readonly T[],
@@ -318,6 +332,20 @@ export class KeyedQueue {
     this.tails.set(key, tail);
     void tail.then(() => this.tails.get(key) === tail && this.tails.delete(key));
     return abortable(result, signal);
+  }
+
+  /**
+   * The same for an `fn` that hears `signal` itself: stopped while it waits for its turn, it is not started and not waited
+   * for; one that runs already is waited for – it ends by itself, and leaves nothing half done.
+   */
+  async turn<T>(key: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    let mine: Promise<T> | undefined;
+    try {
+      return await this.run(key, () => (mine = fn()), signal);
+    } catch (e) {
+      if (mine) return mine;
+      throw e;
+    }
   }
 
   /** keys with work running or waiting */

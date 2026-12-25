@@ -428,7 +428,7 @@ export class AgentHost {
     const all = [...this.pool.values()];
     this.pool.clear();
     this.started.clear();
-    await Promise.all(ids.map((id) => this.drop(id)?.rt?.close()));
+    await Promise.all(ids.map(async (id) => this.drop(id)?.rt?.close()));
     await Promise.all(all.map((p) => p.catch(() => undefined)));
     await Promise.all([...this.ending].map((p) => p.catch(() => undefined)));
     // one still starting is closed once it listens (closed before, it would listen after the app closed)

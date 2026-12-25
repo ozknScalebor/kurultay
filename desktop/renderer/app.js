@@ -342,6 +342,22 @@ async function act(btn, fn) {
   }
 }
 
+/**
+ * The Stop of a work that runs. The press is seen at once, also when the core is busy and answers late, and the button
+ * says "Stopping …" until the work has ended. `stopping`: the core says that it stops; `fn`: stops it and reads the
+ * screen again.
+ */
+const STOPPING = 'Stopping …';
+function stopBtn(stopping, fn, { label = 'Stop', ...attrs } = {}) {
+  return h('button', { class: 'btn small danger', type: 'button', ...attrs, disabled: stopping || undefined, onclick: async (e) => {
+    e.stopPropagation();
+    const b = e.currentTarget;
+    b.textContent = STOPPING;
+    await act(b, fn);
+    b.textContent = label;
+  } }, stopping ? STOPPING : label);
+}
+
 const debounce = (fn, ms) => {
   let t;
   return (...a) => {
@@ -2791,28 +2807,41 @@ function sessionScreen(id, projectArg, opts = {}) {
       steps.map((st) => h('div', { class: 'todo' }, h('i'), h('span', {}, inlineEl(st.text)))));
   }
 
-  /** What a running turn does now: its last step, and Stop. */
+  /** What a running turn does now: its last step, and Stop. No turn runs, but Kurultay is at the issue's work itself: what it does. */
   const activityPart = partsOf();
+  /** the turn (or the work) Stop was pressed for: seen at once, also when the core answers late */
+  let stopped;
+  const nowAt = () => (data.running ? data.turns.at(-1)?.id : data.doing);
   function activityRow() {
-    const last = data.turns.at(-1)?.log?.stages.findLast((x) => x.lines.length)?.lines.at(-1);
-    const waits = data.ask || data.question || (data.stuck && data.stuck.tryingMs === undefined) || data.credentials;
+    const last = data.running ? data.turns.at(-1)?.log?.stages.findLast((x) => x.lines.length)?.lines.at(-1) : undefined;
+    const stopping = !!data.stopping || (!!stopped && stopped === nowAt());
+    const waits = !stopping && (data.ask || data.question || (data.stuck && data.stuck.tryingMs === undefined) || data.credentials);
     // one row while the turn works: only its words are written anew (Stop drawn anew under the pointer loses the click)
     const row = activityPart('row', '', () => h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
       icon('clock', 'spin'),
       h('span', { 'data-now': '' }),
       // how long the turn works (the clock of the screen keeps it going)
       h('span', { class: 'muted atime', 'data-turn-time': '' }),
-      h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop')));
+      h('button', { class: 'btn small', type: 'button', 'data-stop': '', onclick: () => void stopTurn() }, 'Stop')));
+    row.querySelector('[data-stop]').disabled = stopping;
     const now = row.querySelector('[data-now]');
-    const sig = waits ? 'waits' : `at ${last?.what ?? ''}`;
+    const sig = stopping ? 'stops' : waits ? 'waits' : `at ${last?.what ?? data.doing ?? ''}`;
     if (now.dataset.now !== sig) {
       now.dataset.now = sig;
       // what it does now: the last step of the box (said to a screen reader); waiting for you: said
-      now.className = waits ? 'txt' : 'txt sr';
-      set(now, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …');
+      now.className = stopping || waits || !data.running ? 'txt' : 'txt sr';
+      set(now, stopping ? STOPPING : waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : data.running ? 'Starting …' : `${data.doing} …`);
     }
     setText(row.querySelector('[data-turn-time]'), turnTime());
     return row;
+  }
+  async function stopTurn() {
+    stopped = nowAt();
+    renderTurns();
+    // (it had ended already, or it could not be stopped: Stop is there again)
+    const r = await call('sessions.stop', { id }).catch((e) => void toast(e.message || String(e), true));
+    if (!r?.ok) stopped = undefined;
+    await refresh();
   }
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -2871,10 +2900,12 @@ function sessionScreen(id, projectArg, opts = {}) {
         q || !t.result ? null : v.part('result', JSON.stringify([t.result, data.running, discardable(t)]), () => resultBar(t)),
         v.part('meta', `${t.model} ${label} ${t.at}`, () => h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: label !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, label) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at)))));
     });
+    if (stopped && stopped !== nowAt()) stopped = undefined;
+    if (!data.running && data.doing) nodes.push(activityRow());
     // what the person wrote while the turn runs: under it, as written, until the next turn takes it
-    if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify(data.pending), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
+    if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify([data.pending, !data.running]), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
       ...data.pending.map((p) => markdownEl(p, 'bubble md')),
-      h('div', { class: 'pwait', title: 'Sent when the agent ends this turn' }, 'Waiting'))));
+      h('div', { class: 'pwait', title: data.running ? 'Sent when the agent ends this turn' : 'Sent when its work tree is ready' }, 'Waiting'))));
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
     for (const t of data.turns) views.get(t.id)?.wl.stick();
@@ -3185,11 +3216,14 @@ function jiraAction(row, after, agentOf) {
   const manual = row.mode === 'manual' && (row.state === 'running' || row.state === 'yours');
   const label = manual ? 'Stop' : { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', merged: 'Open MR', done: 'Run again', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
-  return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' || manual ? ' danger' : ''}`, ...(manual ? { title: 'Stop working on it with the agent now – Run goes on in the same conversation later' } : {}), onclick: (e) => {
+  if (row.state === 'running' || manual) return stopBtn(row.stopping, async () => {
+    await call('jira.stop', { key: row.key });
+    await after?.();
+  }, { label, ...(manual ? { title: 'Stop working on it with the agent now – Run goes on in the same conversation later' } : {}) });
+  return h('button', { class: `btn small${primary ? ' primary' : ''}`, onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
-      if (row.state === 'running' || manual) await call('jira.stop', { key: row.key });
-      else if (atMr) await api.openExternal(row.mr);
+      if (atMr) await api.openExternal(row.mr);
       // Run asks where the work is done and how (Run's window)
       else if (!(await runDialog(row, agentOf?.()))) return;
       await after?.();
@@ -3421,7 +3455,7 @@ function queueScreen() {
           h('a', { class: 'qmain', href: i.review ? `#/review/${encodeURIComponent(i.review)}` : `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.review ? `Review: ${i.title ?? ''}` : (i.title ?? '')), i.detail ? h('small', {}, i.detail) : h('small', {}, `added ${relTime(i.added)}`)),
           h('span', { class: `pill ${QSTATE[i.state][1]}` }, h('i'), QSTATE[i.state][0]),
           h('span', { class: 'qact' },
-            i.state === 'running' ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => { await (i.review ? call('reviews.stop', { id: i.review }) : call('jira.stop')); await refresh(); }) }, 'Stop') : [
+            i.state === 'running' ? stopBtn(i.stopping, async () => { await (i.review ? call('reviews.stop', { id: i.review }) : call('jira.stop', { key: i.key })); await refresh(); }) : [
               move(i.key, -1, 'Move up', n === 0 || data.items[n - 1]?.state === 'running'),
               move(i.key, 1, 'Move down', n === data.items.length - 1),
               h('button', { class: 'iconbtn', title: 'Take it off the queue', 'aria-label': `Remove ${i.key} from the queue`, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.remove', { key: i.key }); await refresh(); }) }, icon('x')),
@@ -3816,7 +3850,7 @@ function reviewScreen(id) {
   function progress(review) {
     return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
       h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(review.phase ?? 'working')), review.steps ? h('small', {}, ` · ${plural(review.steps, 'step')}`) : null, review.findings.length ? h('small', {}, ` · ${plural(review.findings.length, 'finding')} so far`) : null,
-        h('span', { class: 'grow' }), h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('reviews.stop', { id })) }, 'Stop')),
+        h('span', { class: 'grow' }), stopBtn(data.stopping, () => run(null, () => call('reviews.stop', { id })))),
       review.activity?.length ? h('div', { class: 'rvact mono' }, review.activity.map((a) => h('div', {}, a))) : null);
   }
 
@@ -3898,12 +3932,13 @@ function reviewScreen(id) {
     ended = '';
     await act(btn, async () => {
       const r = await call('reviews.fix', { id });
+      if (r.stopped) return void (await refresh());
       toast(`${plural(r.comments, 'comment')} with the agent: it weighs ${r.comments === 1 ? 'it' : 'them'} first and changes nothing.`);
       await refresh();
       void loadSide();
     });
   }
-  const fixBtn = (n, label = 'Fix with AI') => (data.fix?.phase ? h('span', { class: 'chip', role: 'status', 'data-fix-phase': '' }, `${capital(data.fix.phase)} …`)
+  const fixBtn = (n, label = 'Fix with AI') => (data.fix?.phase ? h('span', { class: 'fixstart', role: 'status' }, h('span', { class: 'chip', 'data-fix-phase': '' }, `${capital(data.fix.phase)} …`), stopBtn(data.fix.stopping, () => run(null, () => call('reviews.fixCancel', { id }))))
     : n ? h('button', { class: 'btn small primary', 'data-fix-ai': '', title: `Every comment waiting goes to the agent with the code it is on, in a work tree of ${data.mr.sourceBranch}. It weighs each one and changes nothing; you say what is done. Your folder stays as it is.`, onclick: (e) => fixWithAi(e.currentTarget) }, icon('send'), `${label} (${n})`) : null);
 
   /** What each comment stands at, over the conversation: the agent's words, and the person's choice – Do it or Skip */
@@ -3942,7 +3977,7 @@ function reviewScreen(id) {
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
       data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
-      part('fixhead', JSON.stringify([w.rows.length, busy, w.todo, data.fix.phase, data.fix.waiting.length]), () => h('div', { class: 'toolbar' }, h('h2', {}, `Comments · ${w.rows.length}`), h('span', { class: 'grow' }),
+      part('fixhead', JSON.stringify([w.rows.length, busy, w.todo, data.fix.phase, data.fix.stopping, data.fix.waiting.length]), () => h('div', { class: 'toolbar' }, h('h2', {}, `Comments · ${w.rows.length}`), h('span', { class: 'grow' }),
         fixBtn(data.fix.waiting.length, 'Give it the new ones'),
         h('button', { class: 'btn small primary', type: 'button', 'data-fix-do': '', disabled: busy || !w.todo, title: busy ? 'The agent is working – wait for it to finish, or stop it' : w.todo ? 'The agent does the comments on Do it, and leaves the others' : 'No comment on Do it is left to do', onclick: (e) => run(e.currentTarget, () => call('reviews.fixDo', { id })) }, w.todo ? `Do what I chose (${w.todo})` : 'Do what I chose'))),
       w.rows.map((c) => part(`fix ${c.id}`, JSON.stringify([c, busy, data.discussions.find((d) => d.id === c.id)]), () => fixRow(c, busy))),
@@ -4206,7 +4241,7 @@ function localReviewScreen(root) {
   function progress(rv) {
     return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
       h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(rv.phase ?? 'working')), rv.steps ? h('small', {}, ` · ${plural(rv.steps, 'step')}`) : null, rv.findings.length ? h('small', {}, ` · ${plural(rv.findings.length, 'finding')} so far`) : null,
-        h('span', { class: 'grow' }), h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('local.stop', { root })) }, 'Stop')),
+        h('span', { class: 'grow' }), stopBtn(data.project.stopping, () => run(null, () => call('local.stop', { root })))),
       rv.activity?.length ? h('div', { class: 'rvact mono' }, rv.activity.map((a) => h('div', {}, a))) : null);
   }
 
@@ -4329,6 +4364,8 @@ function jiraScreen() {
   let last;
   const chips = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' });
   const runAll = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { await call('jira.run'); await refresh(); }) }, 'Run all waiting');
+  // its pass has not come to an issue yet: no row to stop it on
+  const stopAll = h('span', { style: 'display:none' });
   const queueAll = h('button', { class: 'btn', title: 'Put every waiting issue in the queue, in this order', onclick: (e) => act(e.currentTarget, async () => {
     const waiting = (last?.issues ?? []).filter((i) => i.state === 'waiting' && !i.queued);
     for (const i of waiting) await call('jira.queue.add', { key: i.key, title: i.title });
@@ -4342,7 +4379,7 @@ function jiraScreen() {
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips)),
     // the buttons on the row of the filters, at its right (they go under them, still at the right, when the window is narrow)
-    h('div', { class: 'filterbar' }, tabs, h('div', { class: 'filteracts' }, refreshBtn, queueAll, runAll)), body, note));
+    h('div', { class: 'filterbar' }, tabs, h('div', { class: 'filteracts' }, refreshBtn, queueAll, runAll, stopAll)), body, note));
   const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Merged', ['merged']], ['Done', ['done']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
@@ -4350,6 +4387,9 @@ function jiraScreen() {
     const status = S.status ?? {};
     queueAll.disabled = !j.configured;
     runAll.disabled = !j.configured || !!j.busy;
+    const looks = !!j.busy && !j.running;
+    stopAll.style.display = looks ? '' : 'none';
+    set(stopAll, looks ? stopBtn(j.stopping, async () => { await call('jira.stop'); await refresh(); }, { title: 'It looks for the issues that wait' }) : null);
     refreshBtn.disabled = !j.configured;
     set(chips, 
       j.configured ? h('span', { class: 'chip' }, h('i', { style: `--c:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
@@ -4575,7 +4615,7 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
+    const sig = JSON.stringify([d.row.state, d.row.stopping, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // where the work is: open it (an IDE opens it from there), its path, a command window in it
@@ -4692,6 +4732,11 @@ function askScreen(id) {
   const turns = h('div', { class: 'turns' });
   const input = h('textarea', { rows: '2', placeholder: 'Ask anything – no project needed …', 'aria-label': 'Question' });
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
+  // the answer is on its way: Stop ends it, and what came of it stays
+  const stopAsk = stopBtn(false, async () => {
+    await call('ask.stop', { id });
+    await refresh();
+  }, { style: 'display:none', title: 'Stop the answer – what came of it stays' });
   let chosen = '';
   // Auto: the best model; or one picked here (kept with the question)
   const modelBtn = h('select', { class: 'modelsel', 'aria-label': 'Model', onchange: () => (chosen = modelBtn.value) }, h('option', { value: '' }, 'Model: Auto'));
@@ -4699,7 +4744,7 @@ function askScreen(id) {
     add(modelBtn, d.models.map((m) => h('option', { value: m.name }, `Model: ${m.name}`)));
     modelBtn.value = chosen;
   }).catch(() => undefined);
-  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, sendBtn));
+  const composer = h('div', { class: 'composer' }, input, h('div', { class: 'row' }, h('span', { class: 'muted', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, stopAsk, sendBtn));
   input.addEventListener('keydown', (e) => {
     if (isSendKey(e)) {
       e.preventDefault();
@@ -4721,6 +4766,7 @@ function askScreen(id) {
     input.disabled = testingNow();
     input.placeholder = testingNow() ? WAIT_TEST : ASK;
     sendBtn.disabled = askRunning || testingNow();
+    stopAsk.style.display = askRunning ? '' : 'none';
   }
   async function send() {
     const text = input.value.trim();
@@ -4756,7 +4802,9 @@ function askScreen(id) {
     set(turns, t.turns.map((x, i) => h('div', { class: 'turn', 'data-at': x.at },
       markdownEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode', title: x.model }, modelLabel(x.model)) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
-      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? null : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
+      x.a ? renderAnswer(x.a) : null,
+      x.error === 'stopped by you' ? h('div', { class: 'muted', 'data-ask-stopped': '' }, x.a ? 'Stopped by you – this is what had come of the answer.' : 'Stopped by you.')
+        : x.error ? h('div', { class: 'banner fail' }, x.error) : x.a ? null : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? null : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
     const live = turns.querySelector('[data-ask-live]:empty');
     if (live) streamInto(live, askStream.text);
     turns.scrollTop = turns.scrollHeight;
@@ -5074,7 +5122,7 @@ function settingsScreen(tabArg) {
   const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · ~30 s');
   const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
   // a test that runs (the one of the start-up too) can be stopped
-  const stopTest = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('test.stop')) }, 'Stop');
+  const stopTest = stopBtn(false, () => call('test.stop'), { style: 'display:none' });
   let testRuns = false;
   const testing = (on) => {
     testRuns = on;

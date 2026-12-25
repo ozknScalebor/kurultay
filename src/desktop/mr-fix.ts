@@ -6,7 +6,7 @@ import { hostName, mrApi, repoPathOf, requestName, type MrApi } from '../integra
 import type { MergeRequestInfo, MrDiscussion } from '../integrations/gitlab-mr.js';
 import { GitRepo } from '../integrations/gitlab.js';
 import { codeAt, copySharedState, mrCommentText, mrRequests, mrSays, mrWhere, MR_REVIEW_NOTE, type MrAnswer } from '../integrations/jira-worker.js';
-import { errorMessage } from '../util/async.js';
+import { abortable, errorMessage, fetchUntil } from '../util/async.js';
 import { removeSoon } from '../util/remove.js';
 import { writeFileAtomic } from '../util/replace-file.js';
 import { plural } from '../util/text.js';
@@ -93,8 +93,8 @@ export interface MrFixDeps {
   /** what is being done for a merge request changed */
   changed(id: string): void;
   /** Review's own clone of a repository (its folder); `alone`: git work on a clone, one after the other */
-  clone(project: { path: string; url: string }): Promise<string>;
-  alone<T>(dir: string, fn: () => Promise<T>): Promise<T>;
+  clone(project: { path: string; url: string }, signal?: AbortSignal): Promise<string>;
+  alone<T>(dir: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
   /** the changed files of a folder, with git's letter */
   files(dir: string): Promise<Array<{ path: string; status: string }>>;
 }
@@ -190,8 +190,8 @@ export function fixRows(mr: Pick<MrWork, 'round' | 'fromTurn'>, turns: FixTurn[]
 export const fixAnswers = (rows: FixRow[]): MrAnswer[] => rows.filter((r) => r.done || (r.do === false && r.why?.trim())).map((r) => ({ id: r.id, done: r.done === true, ...(r.done ? {} : { why: r.why!.trim() }) }));
 
 export class MrFixes {
-  /** what is being done now for a merge request (its comments are on their way to a session) */
-  private readonly starting = new Map<string, string>();
+  /** what is being done now for a merge request (its comments are on their way to a session), and what stops it */
+  private readonly starting = new Map<string, { phase: string; ctl: AbortController; done: Promise<unknown> }>();
 
   constructor(private readonly deps: MrFixDeps) {}
 
@@ -199,9 +199,9 @@ export class MrFixes {
     return activeGit(this.deps.config());
   }
 
-  private api(): MrApi {
+  private api(signal?: AbortSignal): MrApi {
     const { kind, cfg } = this.git();
-    return mrApi(kind, cfg, this.deps.fetch);
+    return mrApi(kind, cfg, signal ? fetchUntil(this.deps.fetch ?? fetch, signal) : this.deps.fetch);
   }
 
   private word(): string {
@@ -244,14 +244,15 @@ export class MrFixes {
   }
 
   /** What Review shows of a merge request: the comments that wait, the work on them, and what is being done. `mine`: notes Kurultay wrote elsewhere. */
-  view(id: string, ds: MrDiscussion[], mine: number[] = []): { waiting: string[]; phase?: string; work?: { session: string; dir: string; rows: FixRow[]; running: boolean; todo: number; sent?: true } } {
+  view(id: string, ds: MrDiscussion[], mine: number[] = []): { waiting: string[]; phase?: string; stopping?: true; work?: { session: string; dir: string; rows: FixRow[]; running: boolean; todo: number; sent?: true } } {
     const s = this.of(id);
     const inWork = new Set(s?.mr.round.map((r) => r.id));
-    const phase = this.starting.get(id);
+    const start = this.starting.get(id);
     const rows = s ? fixRows(s.mr, s.turns) : [];
     return {
       waiting: this.open(id, ds, mine).map((d) => d.id).filter((d) => !inWork.has(d)),
-      ...(phase ? { phase } : {}),
+      ...(start ? { phase: start.phase } : {}),
+      ...(start?.ctl.signal.aborted ? { stopping: true as const } : {}),
       ...(s ? { work: { session: s.id, dir: s.project, rows, running: s.running, todo: rows.filter((r) => r.do && !r.done).length, ...(s.mr.sent ? { sent: true as const } : {}) } } : {}),
     };
   }
@@ -282,9 +283,9 @@ export class MrFixes {
   }
 
   /** The merge request, its waiting comments, and the repositories: the one it is in and the one of its branch. */
-  private async read(id: string) {
+  private async read(id: string, signal: AbortSignal) {
     const { projectId, iid } = parseReviewId(id);
-    const c = this.api();
+    const c = this.api(signal);
     const { kind, cfg } = this.git();
     const mr = await c.detail(projectId, iid);
     if (mr.state && mr.state !== 'opened') throw new Error(`the ${this.word()} is ${mr.state} – nothing more goes to it`);
@@ -293,6 +294,7 @@ export class MrFixes {
     const ds = all.filter((d) => !taken.has(d.id));
     const target = await c.project(projectId);
     const source = mr.sourceProjectId === undefined ? target : await c.project(mr.sourceProjectId).catch((e: unknown) => {
+      signal.throwIfAborted();
       throw new Error(`the ${this.word()} comes from a fork your token cannot read (${errorMessage(e).slice(0, 160)}) – its branch can only be changed by who has access to it`);
     });
     // the configured repository's address when it is this one (its protocol and address are the person's choice)
@@ -317,31 +319,68 @@ export class MrFixes {
     return other;
   }
 
-  /** Every waiting comment goes to the merge request's work: the one there is, else a new one in a work tree of its branch. */
-  async start(id: string): Promise<{ session: string; comments: number }> {
+  /**
+   * Every waiting comment goes to the merge request's work: the one there is, else a new one in a work tree of its
+   * branch. `stopped`: Stop was pressed before the agent got them – they wait on, and nothing of the start is left.
+   */
+  async start(id: string): Promise<{ session: string; comments: number } | { stopped: true }> {
     if (this.starting.has(id)) throw new Error(`the comments of this ${this.word()} are on their way to the agent already`);
-    const phase = (text: string) => {
-      this.starting.set(id, text);
+    const now = { phase: 'Reading the comments', ctl: new AbortController(), done: Promise.resolve() as Promise<unknown> };
+    this.starting.set(id, now);
+    this.deps.changed(id);
+    const { signal } = now.ctl;
+    const done = this.handOver(id, signal, (text) => {
+      now.phase = text;
       this.deps.changed(id);
-    };
-    phase('Reading the comments');
+    }).catch((e: unknown) => {
+      if (signal.aborted) return { stopped: true as const };
+      throw e;
+    }).finally(() => {
+      this.starting.delete(id);
+      this.deps.changed(id);
+    });
+    now.done = done.catch(() => undefined);
+    return done;
+  }
+
+  /** Stop while the comments are on their way to the agent (nothing on its way: at once). Ends when nothing of it is left. */
+  async stopStart(id: string): Promise<{ ok: boolean }> {
+    const now = this.starting.get(id);
+    if (!now) return { ok: false };
+    now.ctl.abort(new Error('stopped by you'));
+    this.deps.changed(id);
+    await now.done;
+    return { ok: true };
+  }
+
+  /** the app closes: what is on its way to an agent stops, and a half-made work tree goes */
+  async dispose(): Promise<void> {
+    const all = [...this.starting.values()];
+    for (const x of all) x.ctl.abort(new Error('Kurultay was closed'));
+    await Promise.all(all.map((x) => x.done));
+  }
+
+  private async handOver(id: string, signal: AbortSignal, phase: (text: string) => void): Promise<{ session: string; comments: number }> {
+    /** a work tree made for it, and the repository it is of */
+    const made: { dir?: string; home?: string } = {};
     try {
-      const r = await this.read(id);
+      const r = await this.read(id, signal);
       const had = this.of(id);
       if (!r.ds.length) throw new Error(r.held ? 'the comments are with the agent already – choose what to do with each' : `no comment waits on the ${this.word()}`);
       if (had?.running) throw new Error('the agent is working on this – wait for it to finish, or stop it, then Fix with AI');
-      let at: Place | undefined = had ? { path: had.mr.home, ...(await this.remoteOf(had.mr.home, r.source.url)) } : await this.place(r);
+      let at: Place | undefined = had ? { path: had.mr.home, ...(await this.remoteOf(had.mr.home, r.source.url)) } : await abortable(this.place(r), signal);
       if (!at) {
         phase(`Downloading ${r.target.path}`);
-        const path = await this.deps.clone({ path: r.target.path || r.mr.project, url: r.target.url });
+        const path = await this.deps.clone({ path: r.target.path || r.mr.project, url: r.target.url }, signal);
         at = { path, ...(r.source.url === r.target.url ? { remote: 'origin' } : {}) };
       }
       phase(`Fetching ${r.mr.sourceBranch}`);
+      signal.throwIfAborted();
       // (its folder was taken away: what is left of that work goes, and the comments with it)
       const lost = had ? undefined : this.of(id, true);
       if (lost) await this.deps.end(lost.id);
-      const { dir, sha } = await this.deps.alone(at.path, () => this.tree(r, at!.path, at!.remote));
-      const issue = await this.deps.issueOf(r.mr.webUrl).catch(() => undefined);
+      const { dir, sha } = await this.deps.alone(at.path, () => this.tree(r, at!.path, at!.remote, signal, made), signal);
+      const issue = await abortable(this.deps.issueOf(r.mr.webUrl).catch(() => undefined), signal);
       const old = had?.mr;
       const round = [...(old?.round ?? [])];
       const from = round.reduce((n, x) => Math.max(n, x.n), 0);
@@ -362,9 +401,11 @@ export class MrFixes {
       };
       const session = this.deps.tell({ ...(had ? { session: had.id } : {}), dir, title: `!${r.mr.iid} ${r.mr.title}`, text: [MR_REVIEW_NOTE, about, ...why, ...parts].join('\n\n'), mr: work });
       return { session, comments: r.ds.length };
-    } finally {
-      this.starting.delete(id);
-      this.deps.changed(id);
+    } catch (e) {
+      // stopped: the work tree made for it goes again (one that was there stays as it is)
+      const { dir, home } = made;
+      if (signal.aborted && dir && home) await this.deps.alone(home, () => this.away(dir, home)).catch(() => undefined);
+      throw e;
     }
   }
 
@@ -418,17 +459,17 @@ export class MrFixes {
    * git over the network: at the server's address with the token of Settings › Git first, then – when that is refused –
    * by the folder's own remote with the person's own credentials (an SSH key, a credential manager).
    */
-  private async net(dir: string, url: string, remote: string | undefined, args: (where: string) => string[]) {
-    const first = await new GitRepo(dir, this.git().cfg).git(args(url), { allowFail: true, timeoutMs: 30 * 60_000 });
+  private async net(dir: string, url: string, remote: string | undefined, args: (where: string) => string[], signal?: AbortSignal) {
+    const first = await new GitRepo(dir, this.git().cfg, signal).git(args(url), { allowFail: true, timeoutMs: 30 * 60_000 });
     if (!first.code || !remote) return first;
-    const own = await new GitRepo(dir, {}).git(args(remote), { allowFail: true, timeoutMs: 120_000 });
+    const own = await new GitRepo(dir, {}, signal).git(args(remote), { allowFail: true, timeoutMs: 120_000 });
     return own.code ? first : own;
   }
 
   /** the branch as the server has it now, in the folder's repository (a ref of Kurultay's own: no branch moves) */
-  private async fetchBranch(dir: string, mr: Pick<MergeRequestInfo, 'iid' | 'sourceBranch'>, url: string, remote: string | undefined): Promise<string> {
+  private async fetchBranch(dir: string, mr: Pick<MergeRequestInfo, 'iid' | 'sourceBranch'>, url: string, remote: string | undefined, signal?: AbortSignal): Promise<string> {
     const ref = `refs/kurultay/mr-fix/${mr.iid}`;
-    const r = await this.net(dir, url, remote, (at) => ['fetch', '--quiet', '--no-tags', at, `+refs/heads/${mr.sourceBranch}:${ref}`]);
+    const r = await this.net(dir, url, remote, (at) => ['fetch', '--quiet', '--no-tags', at, `+refs/heads/${mr.sourceBranch}:${ref}`], signal);
     if (r.code) throw new Error(`${mr.sourceBranch} could not be read from the server: ${firstLine(r)}`);
     return (await new GitRepo(dir).git(['rev-parse', ref])).stdout.trim();
   }
@@ -438,10 +479,10 @@ export class MrFixes {
   }
 
   /** A work tree of the repository on the branch's commit (no branch of its own: yours can stay checked out). */
-  private async tree(r: Awaited<ReturnType<MrFixes['read']>>, home: string, remote: string | undefined): Promise<{ dir: string; sha: string }> {
-    const sha = await this.fetchBranch(home, r.mr, r.source.url, remote);
+  private async tree(r: Awaited<ReturnType<MrFixes['read']>>, home: string, remote: string | undefined, signal: AbortSignal, made: { dir?: string; home?: string }): Promise<{ dir: string; sha: string }> {
+    const sha = await this.fetchBranch(home, r.mr, r.source.url, remote, signal);
     const { dir, there } = await this.room(`${projectSlug(home)}-${r.mr.iid}`, basename(r.target.path) || basename(home));
-    const repo = new GitRepo(home);
+    const repo = new GitRepo(home, {}, signal);
     if (there) {
       // it goes on as it is; brought up to the server's when nothing of it is lost
       const tree = new GitRepo(dir);
@@ -450,9 +491,10 @@ export class MrFixes {
     } else {
       await repo.git(['worktree', 'prune'], { allowFail: true });
       mkdirSync(dirname(dir), { recursive: true });
-      const made = await repo.git(['worktree', 'add', '--quiet', '--force', '--detach', dir, sha], { allowFail: true });
-      if (made.code) throw new Error(`could not make a work tree of ${basename(home)}: ${firstLine(made)}`);
-      await new GitRepo(dir, r.cfg).submodules();
+      Object.assign(made, { dir, home });
+      const add = await repo.git(['worktree', 'add', '--quiet', '--force', '--detach', dir, sha], { allowFail: true });
+      if (add.code) throw new Error(`could not make a work tree of ${basename(home)}: ${firstLine(add)}`);
+      await new GitRepo(dir, r.cfg, signal).submodules();
       copySharedState(stateDirFor(home), stateDirFor(dir), ['rules', 'skills']);
     }
     return { dir, sha };
@@ -577,10 +619,15 @@ export class MrFixes {
   async drop(s: { project: string; mr?: MrWork }, force = false): Promise<string | undefined> {
     if (!s.mr || !existsSync(s.project)) return undefined;
     if (!force && (await this.unsent(s))) return s.project;
+    await this.away(s.project, s.mr.home);
+    return existsSync(s.project) ? s.project : undefined;
+  }
+
+  /** a work tree goes, and the repository it is of (`home`) forgets it */
+  private async away(dir: string, home: string): Promise<void> {
     // (out of the way at once, deleted in the background: Windows takes its time over a large one)
     // (a program has it open: what is left of it is no work tree)
-    await removeSoon(dirname(s.project), kurultayHome()).catch(() => rm(join(s.project, '.git'), { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined));
-    await new GitRepo(s.mr.home).git(['worktree', 'prune'], { allowFail: true });
-    return existsSync(s.project) ? s.project : undefined;
+    await removeSoon(dirname(dir), kurultayHome()).catch(() => rm(join(dir, '.git'), { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined));
+    await new GitRepo(home).git(['worktree', 'prune'], { allowFail: true });
   }
 }

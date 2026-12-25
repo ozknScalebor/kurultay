@@ -4,7 +4,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, sy
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { CheckpointRecorder, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
-import { FolderSnapshot, readBatch, SLICE_MS, streamBlobs } from '../../src/agents/snapshot.js';
+import { FolderSnapshot, SLICE_MS, streamBlobs } from '../../src/agents/snapshot.js';
+import { readBatch } from '../../src/util/git-contents.js';
 import { tmpProject } from '../helpers.js';
 
 /** What an agent changed in a turn, from a private record of the folder – the turn's diff and what Discard puts back. */

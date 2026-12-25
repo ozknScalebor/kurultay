@@ -11,7 +11,8 @@ import { anchor, changedRanges, excerpt, hunkExcerpt, parseDiff, type FileDiff, 
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { connectionText, errorMessage, KeyedQueue } from '../util/async.js';
+import { abortable, abortLater, connectionText, errorMessage, KeyedQueue } from '../util/async.js';
+import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
@@ -110,14 +111,17 @@ export interface ReviewsDeps {
   notTesting(what: string): void;
   /** folders of the projects open in the app (an analysis of the same repository is used) */
   projects(): string[];
-  /** a review ended (the queue goes on) */
-  onEnd(id: string, state: ReviewState): void;
+  /** a review ended (the queue goes on). `stopped`: Stop was pressed while it ran, or while its comments were sent */
+  onEnd(id: string, state: ReviewState, stopped: boolean): void;
   doFetch?: typeof fetch;
   /** how long a list of merge requests is good for (default 60 s) */
   listTtlMs?: number;
   /** takes a work tree away (tests hold it to see that nothing waits for it) */
   removeTree?: (dir: string) => Promise<void>;
 }
+
+/** a comment that is being sent when Stop is pressed may still take this long to get there */
+const SENT_MS = 5000;
 
 /** the same in every language: established terms are not translated */
 const SEVERITY_WORDS: Record<Severity, string> = { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' };
@@ -405,24 +409,24 @@ export class Reviews {
   }
 
   /** Review's own clone of a repository, brought up to the server's (made when there is none). Fix with AI works from it when the project is not open here. */
-  async clone(project: { path: string; url: string }): Promise<string> {
+  async clone(project: { path: string; url: string }, signal?: AbortSignal): Promise<string> {
     const dir = this.cloneDir(project.path);
-    return this.gitQueue.run(dir, async () => {
+    return this.gitQueue.turn(dir, async () => {
       const had = existsSync(dir);
       try {
-        await new GitRepo(dir, this.gitlab()).sync(project.url);
+        await new GitRepo(dir, this.gitlab(), signal).sync(project.url);
       } catch (e) {
         // (what a clone that failed left behind: this call made the folder)
         if (!had) rmSync(dir, { recursive: true, force: true });
         throw e;
       }
       return dir;
-    });
+    }, signal);
   }
 
   /** git work on a clone: one after the other */
-  alone<T>(dir: string, fn: () => Promise<T>): Promise<T> {
-    return this.gitQueue.run(dir, fn);
+  alone<T>(dir: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.gitQueue.turn(dir, fn, signal);
   }
 
   private cloneDir(path: string): string {
@@ -507,6 +511,7 @@ export class Reviews {
       discussions,
       ...(st ? { review: st } : {}),
       running: this.running.has(id),
+      ...(this.stopping(id) ? { stopping: true } : {}),
       ...(error ? { error } : {}),
     };
   }
@@ -561,11 +566,12 @@ export class Reviews {
         st.activity = undefined;
         st.endedAt = new Date().toISOString();
         // a review of the queue is published at once – also what a stopped one found stays a draft
-        if (st.mode === 'queue' && st.status === 'draft' && !this.closing) await this.publishState(st).catch((e: unknown) => void (st.error = errorMessage(e)));
+        if (st.mode === 'queue' && st.status === 'draft' && !this.closing) await this.publishState(st, ctl.signal).catch((e: unknown) => void (st.error = errorMessage(e)));
+        if (ctl.signal.aborted) this.saidIsKnown(id);
         this.running.delete(id);
         this.deps.endUsage(`review:${id}`);
         this.save(st);
-        if (!this.closing) this.deps.onEnd(id, st);
+        if (!this.closing) this.deps.onEnd(id, st, ctl.signal.aborted);
       });
     return st;
   }
@@ -583,7 +589,20 @@ export class Reviews {
     const r = this.running.get(id);
     if (!r) return { ok: false };
     r.ctl.abort(new Error('stopped'));
+    this.saidIsKnown(id);
+    this.deps.changed('reviews', id);
     return { ok: true };
+  }
+
+  /** Stop was pressed, and what runs ends now */
+  stopping(id: string): boolean {
+    return this.running.get(id)?.ctl.signal.aborted === true;
+  }
+
+  /** after Stop the screen shows what it knows: a server that answers slowly does not hold it back */
+  private saidIsKnown(id: string): void {
+    const talk = this.talk.get(id);
+    if (talk) talk.at = Date.now();
   }
 
   /** two reviews of one repository share its clone: their git work on it goes one after the other */
@@ -645,7 +664,7 @@ export class Reviews {
     const clone = new GitRepo(cloneDir, this.gitlab(), signal);
     const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
     // two reviews of one repository share its clone: their git work on it goes one after the other
-    const base = await this.gitQueue.run(cloneDir, async () => {
+    const base = await this.gitQueue.turn(cloneDir, async () => {
       await clone.sync(url);
       const ref = `refs/kurultay/mr/${st.iid}`;
       const fetched = await clone.git(['fetch', '--quiet', 'origin', `+${c.headRef(st.iid)}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
@@ -672,7 +691,7 @@ export class Reviews {
         await clone.git(['worktree', 'add', '--quiet', '--force', '--detach', dir, mr.sha]);
       }
       return from;
-    });
+    }, signal);
     st.refs = { base_sha: base, start_sha: mr.diffRefs?.start_sha ?? base, head_sha: mr.sha };
     const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
 
@@ -704,7 +723,7 @@ export class Reviews {
     const track = this.deps.track(`review:${st.id}`, `Review: ${mr.title}`);
     const bus = new EventBus();
     bus.on('event', track);
-    const app = await this.deps.openProject(dir, bus);
+    const app = await abortable(this.deps.openProject(dir, bus), signal);
     if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
 
     show('choosing the review skills');
@@ -879,28 +898,31 @@ export class Reviews {
 
   private publishing = new Set<string>();
 
-  private async publishState(st: ReviewState): Promise<void> {
+  /** `stop`: no further comment is sent once it aborts – the one that is being sent may still get there (it would be sent twice later) */
+  private async publishState(st: ReviewState, stop?: AbortSignal): Promise<void> {
     if (this.publishing.has(st.id)) throw new Error('this review is being published');
     this.publishing.add(st.id);
     try {
       const c = this.client();
+      const until = stop && abortLater(stop, SENT_MS);
       const language = this.language();
       // the commits the comments are placed between: as of now when the server still has the reviewed head
       let refs = st.refs;
-      const now = await c.detail(st.projectId, st.iid).catch(() => undefined);
+      const now = await c.detail(st.projectId, st.iid, stop).catch(() => undefined);
       if (now?.diffRefs && now.diffRefs.head_sha === st.sha) refs = now.diffRefs;
       if (!refs) throw new Error('the review has no commits to place its comments on – run it again');
       for (const f of st.findings) {
         if (f.state === 'published') continue;
+        if (stop?.aborted) break;
         try {
-          await c.commentOnLine(st.projectId, st.iid, { body: commentBody(f, language, undefined, this.kind()), refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine });
+          await c.commentOnLine(st.projectId, st.iid, { body: commentBody(f, language, undefined, this.kind()), refs, path: f.path, oldPath: f.oldPath, line: f.line, oldLine: f.oldLine }, until);
           f.state = 'published';
           delete f.error;
         } catch (e) {
           // the server does not take the line (the branch moved on, or it folds the line away): the comment still reaches the author
           if (e instanceof GitLabError && (e.status === 400 || e.status === 422 || e.status === 404)) {
             try {
-              await c.comment(st.projectId, st.iid, commentBody(f, language, `${f.path}:${f.line}`));
+              await c.comment(st.projectId, st.iid, commentBody(f, language, `${f.path}:${f.line}`), until);
               f.state = 'published';
               f.general = true;
               delete f.error;
@@ -916,8 +938,15 @@ export class Reviews {
         }
         this.deps.changed('reviews', st.id, 200);
       }
+      if (stop?.aborted) {
+        const sent = st.findings.filter((f) => f.state === 'published').length;
+        st.status = 'draft';
+        st.error = `stopped by you – ${sent ? `${sent} of ${plural(st.findings.length, 'comment')} sent` : 'nothing was sent'}; Publish sends ${sent ? 'the rest' : 'them'}`;
+        this.talk.delete(st.id);
+        return;
+      }
       if (!st.summaryPublished) {
-        await c.comment(st.projectId, st.iid, summaryBody(st, language));
+        await c.comment(st.projectId, st.iid, summaryBody(st, language), until);
         st.summaryPublished = true;
       }
       const failed = st.findings.filter((f) => f.state === 'failed').length;

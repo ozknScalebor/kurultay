@@ -10,7 +10,7 @@ import { decodeLines, decodeText, encodeText, type TextEncodingName } from '../u
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { errorMessage } from '../util/async.js';
+import { abortable, errorMessage } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
@@ -123,6 +123,8 @@ export interface LocalProject {
   target?: string;
   review?: { status: LocalReviewState['status']; findings: number; open: number; at: string };
   running: boolean;
+  /** Stop was pressed: it ends now */
+  stopping?: boolean;
 }
 
 type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target'>;
@@ -320,7 +322,7 @@ export class LocalReviews {
   private own(key: string): Omit<LocalProject, keyof GitSide> {
     const st = this.state(key);
     const review = st ? { status: st.status, findings: st.findings.length, open: st.findings.filter((f) => f.state === 'open').length, at: st.endedAt ?? st.startedAt } : undefined;
-    return { root: key, name: basename(key), running: this.running.has(key), ...(review ? { review } : {}) };
+    return { root: key, name: basename(key), running: this.running.has(key), ...(this.stopping(key) ? { stopping: true } : {}), ...(review ? { review } : {}) };
   }
 
   /** what git says of it */
@@ -420,7 +422,13 @@ export class LocalReviews {
     const r = this.running.get(resolve(root));
     if (!r) return { ok: false };
     r.ctl.abort(new Error('stopped'));
+    this.deps.changed('local-review', resolve(root));
     return { ok: true };
+  }
+
+  /** Stop was pressed, and what runs ends now */
+  stopping(root: string): boolean {
+    return this.running.get(resolve(root))?.ctl.signal.aborted === true;
   }
 
   /** wait for a running review (tests) */
@@ -457,7 +465,7 @@ export class LocalReviews {
     const track = this.deps.track(`local-review:${st.root}`, `Review: ${basename(st.root)}`);
     const bus = new EventBus();
     bus.on('event', track);
-    const app = await this.deps.openProject(st.root, bus);
+    const app = await abortable(this.deps.openProject(st.root, bus), signal);
     if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
     show('choosing the review skills');
     const reg = SkillRegistry.discover(st.root, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });

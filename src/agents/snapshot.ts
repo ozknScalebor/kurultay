@@ -15,6 +15,7 @@ import { unifiedDiff } from '../util/diff.js';
 import { keepEncoding } from './encoding-guard.js';
 import { KeyedQueue } from '../util/async.js';
 import { decodeText } from '../util/encoding.js';
+import { gitContents } from '../util/git-contents.js';
 
 const run = promisify(execFile);
 
@@ -172,7 +173,7 @@ export class FolderSnapshot {
     let slice = performance.now();
     let all = 0;
     let i = 0;
-    for await (const old of this.contents(olds)) {
+    for await (const old of gitContents(['--git-dir', this.gitDir, ...GIT_OPTS], this.root, olds, MAX_FILE)) {
       const f = files[i++]!;
       if (performance.now() - slice > SLICE_MS) {
         await new Promise<void>((r) => setImmediate(r));
@@ -206,32 +207,6 @@ export class FolderSnapshot {
     return { files, diff, ...(reencoded.length ? { reencoded } : {}) };
   }
 
-  /**
-   * The contents with these ids, in their order (null for no id; undefined: not in the store, or too large to keep), read
-   * by ONE git process: a process for each took 40 ms on Windows, and a turn in which a folder of hundreds of files was
-   * deleted did not end for half a minute – Stop seemed to do nothing.
-   */
-  private async *contents(ids: string[]): AsyncGenerator<Buffer | null | undefined> {
-    const asked = ids.filter(Boolean);
-    const p = asked.length ? spawn('git', ['--git-dir', this.gitDir, ...GIT_OPTS, 'cat-file', '--batch'], { cwd: this.root, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }) : undefined;
-    // (git that cannot be started, or ends early: the answers that are missing are "not in the store")
-    p?.on('error', () => p.stdout.destroy());
-    p?.stdin.on('error', () => undefined);
-    p?.stdin.end(asked.map((id) => `${id}\n`).join(''));
-    const answers = p ? readBatch(p.stdout) : undefined;
-    try {
-      for (const id of ids) {
-        if (!id) yield null;
-        else {
-          const r = await answers!.next().catch(() => ({ done: true, value: undefined }));
-          yield r.done ? undefined : (r.value as Buffer | undefined);
-        }
-      }
-    } finally {
-      p?.kill();
-    }
-  }
-
   /** a file's bytes in a record */
   async raw(tree: string, path: string): Promise<Buffer | undefined> {
     try {
@@ -239,46 +214,6 @@ export class FolderSnapshot {
       return r.stdout.length > MAX_FILE ? undefined : r.stdout;
     } catch {
       return undefined;
-    }
-  }
-}
-
-/**
- * What `git cat-file --batch` answers, one content after the other: "<id> blob <size>", the bytes, a new line – or one
- * line that says there is none ("<id> missing"). A content too large to keep is read over, not held.
- */
-export async function* readBatch(out: AsyncIterable<Buffer>, max = MAX_FILE): AsyncGenerator<Buffer | undefined> {
-  let head = Buffer.alloc(0);
-  /** the content that is being read: its parts, how much is still to come (with the new line after it) */
-  let body: { parts: Buffer[] | undefined; size: number; left: number } | undefined;
-  for await (const chunk of out) {
-    let rest = chunk;
-    while (rest.length) {
-      if (!body) {
-        const nl = rest.indexOf(10);
-        if (nl < 0) {
-          head = Buffer.concat([head, rest]);
-          break;
-        }
-        const line = Buffer.concat([head, rest.subarray(0, nl)]).toString('utf8');
-        head = Buffer.alloc(0);
-        rest = rest.subarray(nl + 1);
-        const m = /^[0-9a-f]{40,64} (\w+) (\d+)$/.exec(line);
-        if (!m) {
-          yield undefined;
-          continue;
-        }
-        const size = Number(m[2]);
-        body = { parts: m[1] === 'blob' && size <= max ? [] : undefined, size, left: size + 1 };
-      }
-      const part = rest.subarray(0, body.left);
-      rest = rest.subarray(part.length);
-      body.left -= part.length;
-      body.parts?.push(part);
-      if (body.left) continue;
-      const { parts, size } = body;
-      body = undefined;
-      yield parts && Buffer.concat(parts).subarray(0, size);
     }
   }
 }
