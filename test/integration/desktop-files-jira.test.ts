@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { agentHomeFor } from '../../src/agents/host.js';
 import { attachmentsDir, getAttachment, pathIn } from '../../src/attachments/store.js';
 import { bytesOf, file } from '../attachment-files.js';
-import { asked, bare, ctl, fake, git, handOn, issue, list, lines, localProject, prompts, repoUrl, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { asked, bare, ctl, fake, git, handOn, issue, list, lines, localProject, prompts, repoUrl, restartApp, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { conversationOf, fromServer, say, turnsDone, write } from '../jira/jira-scenario-kit.js';
 
 /**
@@ -47,19 +47,26 @@ describe('files with a Jira issue', () => {
     const [p, d, later] = [await add('picture.png'), await add('şartname.txt', LONG), await add('ek.txt', 'EK = 7')];
     let open = (): void => undefined;
     const held = new Promise<void>((r) => (open = r));
+    let limit = '';
     let closed = '';
     ctl.script = (user, step, last) => {
       if (/EK = 7/.test(user)) return step === 0 ? write('ek.txt', 'EK = 7\n') : say('ek.txt is written.');
       if (!/ABC-301: Write the limit/.test(user)) return undefined;
       if (step === 0) return read(place(d));
-      if (step === 1) return { ...write('limit.txt', `${last.trim().split('\n').at(-1)}\n`), after: held };
-      if (step === 2) return read(join(attachmentsDir(), 'other', 'secret.txt'));
-      if (step === 3) closed = last;
+      if (step === 1) {
+        limit = last.trim().split('\n').at(-1)!;
+        return read(join(attachmentsDir(), 'other', 'secret.txt'));
+      }
+      if (step === 2) {
+        closed = last || '(nothing)';
+        return { ...write('limit.txt', `${limit}\n`), after: held };
+      }
       return say('limit.txt is written.');
     };
     const from = asked.length;
     await svc.call('jira.run', { key: 'ABC-301', source: fromServer(repoUrl(), 'main'), mode: 'auto', note: `Limit belgede ${p.mark} ${d.mark}` });
-    await until(() => asked.slice(from).some((a) => /ABC-301/.test(a.user) && /LIMIT = 4821/.test(a.all)), 60_000, 'the document read');
+    // (given while the model writes: the turn stops for it before the agent's next request)
+    await until(() => closed, 60_000, 'the document read');
     await svc.call('goals.add', { key: 'ABC-301', text: `Bunu da yaz ${later.mark}` });
     open();
     await settled('ABC-301');
@@ -152,7 +159,9 @@ describe('files with a Jira issue', () => {
     await turnsDone(sid, 2);
     const tree = (await session(sid)).project;
     assert.equal(records(tree).length, 1);
-    rmSync(tree, { recursive: true, force: true });
+    // (Windows deletes no folder an agent stands in)
+    await restartApp();
+    rmSync(tree, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await svc.call('jira.clean', { key: 'ABC-303' });
     assert.ok(!there(d));
     assert.deepEqual(records(tree), []);

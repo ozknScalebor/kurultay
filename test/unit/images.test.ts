@@ -104,6 +104,17 @@ describe('an agent\'s request with pictures', () => {
     assert.equal((await ask([user('yalnız yazı'), user('şimdi resim', A)])).said, 'sees saw 1', 'the model Auto took before the picture came is no choice of the person\'s');
   });
 
+  it('Auto: a picture that comes in the middle of a turn somebody watches (the agent opened one): the turn goes on with a model that sees – not when the person chose the one it is on', async () => {
+    for (const [pinned, then] of [[undefined, 'sees saw 1'], ['best@a', 'best saw 0']] as const) {
+      const { ask, g } = await setup([model('best'), model('sees', true)], { best: { roleScores: best, images: false }, sees: { images: true } });
+      const key = g.issueKey({ purpose: 'session', onStuck: async () => 'retry', ...(pinned ? { pinned } : {}) });
+      g.setActive(key, true);
+      assert.equal((await ask([user('yalnız yazı')], { key })).said, 'best saw 0');
+      assert.equal((await ask([user('yalnız yazı'), user('şimdi resim', A)], { key })).said, then);
+      g.setActive(key, false);
+    }
+  });
+
   it('Auto: one nobody asked yet is tried before one that is known to see none; it turns out to see none: remembered, and the next one is asked', async () => {
     const { ask, router, bus } = await setup([model('no'), model('refuses', 'mmproj'), model('sees', true)], { no: { roleScores: best, images: false }, refuses: { roleScores: best } });
     const r = await ask([user('bak', A)]);

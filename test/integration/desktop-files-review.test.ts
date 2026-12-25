@@ -128,6 +128,8 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       const files = (await call<{ files: Array<{ path: string }> }>('git.status', who)).files.map((f) => f.path);
       assert.deepEqual(files, ['src/math.js'], 'nothing of the file in the work tree');
       assert.ok(withFile('LIMIT').length);
+      // (a machine of the CI has no name for git)
+      for (const [k, v] of [['user.name', 't'], ['user.email', 't@t']]) git(s.project, 'config', k, v);
       await call('git.stage', { ...who, paths: files });
       assert.equal((await call<{ ok: boolean }>('git.commit', { ...who, message: 'feat: the limit' })).ok, true);
       const q = await call<{ answers?: { rows: Array<{ id: string }> }; closed?: boolean }>('git.push', who);

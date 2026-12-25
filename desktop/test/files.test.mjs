@@ -534,8 +534,33 @@ test('attached and never sent: gone from the disk when one goes on to another sc
   await choose(dlg, true, fx('word.docx'));
   const [d] = await chips(dlg, 1);
   await dlg.getByRole('button', { name: 'Cancel' }).click();
-  await go('#/ask');
   await gone([d.id], 'the file of a cancelled note gone');
+  // Run's window, cancelled with Esc
+  await go('#/jira/ABC-4');
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  await choose(run, true, fx('excel.xlsx'));
+  const [e] = await chips(run, 1);
+  await w.keyboard.press('Escape');
+  await run.waitFor({ state: 'detached' });
+  await gone([e.id], 'the file of a cancelled run gone');
+});
+
+test('Add note pressed while its file is still being read: the window closes, the note has the file', async () => {
+  await go('#/jira');
+  await w.getByRole('button', { name: 'Add a note to ABC-4' }).click();
+  const dlg = w.getByRole('alertdialog', { name: 'Add a note' });
+  await dlg.getByLabel('Note').fill('Look at the plan');
+  await choose(dlg, true, made('plan.png', png(8000, 6000, { stripe: true })));
+  assert.equal(await dlg.locator('.fchip[aria-busy="true"]').count(), 1, 'it is being read');
+  await dlg.getByRole('button', { name: 'Add note' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  const note = await until(async () => (await call('goals.list', { key: 'ABC-4' })).goals[0], 'the note');
+  const id = /\[\[file:(\S+) plan\.png\]\]/.exec(note.text)?.[1];
+  assert.ok(id && kept().includes(id), note.text);
+  await call('goals.remove', { id: note.id });
+  await gone([id], 'the file of the deleted note gone');
 });
 
 test('the keys: + with Enter, ↓ to File, Enter opens the chooser; → opens the skills, Esc closes one after another; text copied from Word is pasted as text', async () => {

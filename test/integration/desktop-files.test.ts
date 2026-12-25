@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { agentHomeFor } from '../../src/agents/host.js';
@@ -206,6 +206,41 @@ describe('files in a session', () => {
     const taken = await next(open, 'sen bak', 3);
     assert.equal(taken.images.length, 5);
     assert.ok(String(taken.messages.at(-1)!.content).includes("Pictures of the person's earlier messages"));
+  });
+
+  it('the agent cannot take its conversation up again, or its program is gone from this computer: a new conversation gets the files, and what is left of the old one goes', async () => {
+    const [p, d] = [await add('picture.png'), await add('sürer.txt', LONG)];
+    kit.script = () => say('ok');
+    const { s, project } = await start(`bak ${p.mark} ${d.mark}`);
+    const [old] = records(project);
+    await svc.dispose();
+    svc = kit.service();
+    writeFileSync(join(agentHomeFor(project, 'opencode'), 'test-agent', 'sessions', old), 'null');
+    const next = async (n: number): Promise<MockRequest> => {
+      seen.length = 0;
+      kit.script = reads(() => pathIn(getAttachment(d.id)!));
+      await svc.call('sessions.send', { id: s.id, text: `devam ${n}` });
+      await until(async () => (await kit.session(svc, s.id)).turns.length === n, 60_000, `turn ${n}`);
+      const v = await kit.ended(svc, s.id);
+      assert.equal(v.turns[n - 1].answer, 'son satır: LIMIT = 4821', JSON.stringify(v.turns[n - 1].result));
+      assert.equal(seen[0].images.length, 1, 'the picture of the first message');
+      return seen[0];
+    };
+    await next(2);
+    await until(() => !records(project).includes(old), 20_000, 'the conversation that could not be opened gone');
+    assert.equal(records(project).length, 1);
+    // the program is missing (an antivirus took it): the other agent goes on
+    const own = svc as unknown as { runnable?: unknown };
+    own.runnable = () => ({ agent: 'qwen', missing: 'OpenCode is missing on this computer' });
+    try {
+      await next(3);
+    } finally {
+      delete own.runnable;
+    }
+    await until(() => records(project).length === 0, 20_000, 'what the missing agent kept gone');
+    assert.equal(records(project, 'qwen').length, 1);
+    await svc.call('sessions.remove', { id: s.id });
+    await until(() => records(project, 'qwen').length === 0, 20_000, 'the last record gone');
   });
 
   it('the session is deleted: its files go, from the agent\'s records too; those of another session stay', async () => {

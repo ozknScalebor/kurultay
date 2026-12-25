@@ -3603,6 +3603,7 @@ async function runDialog(row, agent, opts = {}) {
       document.removeEventListener('keydown', key, true);
       prev?.focus?.();
       resolve(v);
+      leftBoxes();
     };
     const key = (e) => {
       // (a menu open over the window takes Esc first)
