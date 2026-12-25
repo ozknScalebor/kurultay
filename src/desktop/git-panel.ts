@@ -157,7 +157,8 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   // to start on Windows (an antivirus looks at every one) – the panel waited for seven in a row
   const [inside, head] = await Promise.all([git(root, ['rev-parse', '--is-inside-work-tree', '--absolute-git-dir']), git(root, ['rev-parse', '--verify', '-q', 'HEAD'])]);
   const [isInside, dir = ''] = inside.stdout.trim().split(/\r?\n/);
-  if (isInside !== 'true') return { repo: false, why: 'not a git repository' };
+  // (one that git does not open – another user's folder, say – says why)
+  if (isInside !== 'true') return { repo: false, why: (inside.code && !/not a git repository/.test(inside.stderr) && short(inside.stderr)) || 'not a git repository' };
   const unborn = head.code !== 0;
   const [st, work, staged, log, remote] = await Promise.all([
     git(root, ['status', '--porcelain=v2', '-z', '--branch', '--untracked-files=all']),

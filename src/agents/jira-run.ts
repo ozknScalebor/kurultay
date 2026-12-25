@@ -5,6 +5,7 @@
  * the agent's own question tool taken away) on the model kept for the issue; the worker after it
  * commits what is left, pushes and opens the merge request.
  */
+import { gitAgain } from '../util/git-again.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { AnswerText } from './answer.js';
 import { execFile } from 'node:child_process';
@@ -41,22 +42,22 @@ const NOTE_WAIT_MS = 60_000;
 /** the turn was stopped for a note: the agent's request that waited is let go after this at the latest (an agent that waits for it to end its turn) */
 const NOTE_LET_GO_MS = 2_000;
 
-/** files changed in a work tree (not committed yet), as git status lists them */
-export async function changedIn(root: string): Promise<string[]> {
-  try {
-    const out = await new Promise<string>((res, rej) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, so) => (e ? rej(e) : res(so))));
-    const parts = out.split('\0').filter(Boolean);
-    const files: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i];
-      files.push(p.slice(3));
-      if (/^R|^C/.test(p)) i++; // a rename's second name
-    }
-    return files.filter((f) => !f.startsWith('.kurultay/'));
-  } catch {
-    return [];
+/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, R, ?), Kurultay's own folder left out */
+export async function changedWithStatus(root: string): Promise<Array<{ path: string; status: string }>> {
+  const r = await gitAgain(() => new Promise<{ code: number; stdout: string; stderr: string }>((done) => execFile('git', ['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (e, stdout, stderr) => done({ code: e ? 1 : 0, stdout, stderr }))));
+  if (r.code) return [];
+  const parts = r.stdout.split('\0').filter(Boolean);
+  const files: Array<{ path: string; status: string }> = [];
+  for (let i = 0; i < parts.length; i++) {
+    const xy = parts[i].slice(0, 2);
+    files.push({ path: parts[i].slice(3), status: xy === '??' ? '?' : (xy.trim()[0] ?? 'M') });
+    if (/^[RC]/.test(xy)) i++; // a rename's old name
   }
+  return files.filter((f) => f.path !== '.kurultay' && !f.path.startsWith('.kurultay/'));
 }
+
+/** the names of the files changed in a work tree */
+export const changedIn = async (root: string): Promise<string[]> => (await changedWithStatus(root)).map((f) => f.path);
 
 /**
  * Auto's pick: of `ranked` (best first), the one the fewest works use now (`used`: key → the works on it), the better
