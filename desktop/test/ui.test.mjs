@@ -5470,3 +5470,128 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
     delete MRS[30];
   }
 });
+
+test('Stop: the press is seen at once – "Stopping …", nothing to press again – until the work has ended: a session, a Jira issue in its list, on its page and in the queue, a local review; a question\'s answer stops with what had come', async () => {
+  const own = tmp('k-ui-stop-home-');
+  const root = write(tmp('k-ui-stop-'), { 'a.js': 'export const a = 1;\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  write(root, { 'a.js': 'export const a = 2;\n' });
+  // the agent starts a command and hears nothing any more: Stop ends it after 5 s – the time "Stopping …" is there
+  const deaf = { content: '', toolCall: { name: 'deaf', args: {} } };
+  const words = Array.from({ length: 300 }, (_, i) => `Word ${i + 1}.`).join(' ');
+  const does = (r) => {
+    if (/Answer the question clearly and correctly/.test(r.messages[0]?.content ?? '')) return { content: words, chunkMs: 30 };
+    if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
+    const at = r.messages.map((m) => m.role).lastIndexOf('user');
+    if (/go on now$/.test(r.messages[at].content)) return { content: 'Here again.' };
+    return r.messages.slice(at + 1).some((m) => m.role === 'tool') ? { content: 'Done.' } : deaf;
+  };
+  const server = await startMockServer([{ id: 'one', quality: 'good', tools: true, ctx: 65_536, handler: does }]);
+  fake.issues.push({ key: 'ABC-90', fields: { summary: 'Stop me', description: 'Something long.', status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
+  write(own, {
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one'] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
+    'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 860 });
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+    const core = async (method, params) => {
+      const r = await w.evaluate(([m, p]) => window.kurultay.call(m, p), [method, params]);
+      assert.ok(r.ok, `${method}: ${r.error}`);
+      return r.value;
+    };
+    const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+    const tested = async () => { const st = await core('status.get'); return !st.testing && st.models.length === 1 && st.models[0].ok; };
+    for (let i = 0; i < 300 && !(await tested()); i++) await w.waitForTimeout(100);
+    /** presses it, and gives what it is right after – before the core has answered: its words, and whether it is closed */
+    const press = (button) => button.evaluate((b) => { b.click(); return [b.textContent, b.disabled]; });
+    const works = async (read, what) => {
+      for (let i = 0; i < 300; i++) {
+        if (JSON.stringify(await read()).includes('build in')) return w.waitForTimeout(200);
+        await w.waitForTimeout(100);
+      }
+      throw new Error(`the command of ${what} did not start`);
+    };
+
+    // a session
+    const { id } = await core('sessions.start', { project: root, text: 'build it' });
+    await go(`#/s/${id}`);
+    const activity = w.getByRole('status', { name: 'What the agent does now' });
+    await activity.waitFor({ timeout: 60_000 });
+    await works(() => core('sessions.get', { id }), 'the session');
+    const t0 = Date.now();
+    assert.deepEqual(await press(activity.getByRole('button', { name: 'Stop' })), ['Stop', true]);
+    const said = activity.locator('.txt', { hasText: /^Stopping …$/ });
+    await said.waitFor({ timeout: 1000 });
+    assert.equal(await said.evaluate((e) => e.classList.contains('sr') || e.getBoundingClientRect().width < 20), false, 'it is seen, not only said');
+    await snap('stop-1-session');
+    await activity.waitFor({ state: 'detached', timeout: 15_000 });
+    const took = Date.now() - t0;
+    assert.ok(took > 3500 && took < 12_000, `${took} ms`);
+    await w.getByText(/did not stop within 5 s – Kurultay ended its process/).first().waitFor({ state: 'attached', timeout: 5000 });
+    await snap('stop-2-ended');
+    // the conversation goes on
+    await w.getByLabel('Message').fill('go on now');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await w.locator('.answer', { hasText: 'Here again.' }).waitFor({ timeout: 30_000 });
+
+    // a Jira issue of the queue: in its list, on its page, in the queue
+    await core('jira.list', { refresh: true });
+    await core('jira.queue.add', { key: 'ABC-90', title: 'Stop me', source: { kind: 'git', repo: bare, target: 'main' } });
+    await works(() => core('jira.issue', { key: 'ABC-90' }).then(async (x) => [x, x.session ? await core('sessions.get', { id: x.session }) : '']), 'the issue');
+    await go('#/jira');
+    const row = w.locator('.table .tr', { hasText: 'ABC-90' });
+    await row.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 20_000 });
+    assert.deepEqual(await press(row.getByRole('button', { name: 'Pause' })), ['Stopping …', true]);
+    const off = (at) => at.getByRole('button', { name: 'Stopping …', disabled: true }).waitFor({ timeout: 2000 });
+    await off(row);
+    await row.locator('small', { hasText: /^stopping …$/ }).waitFor({ timeout: 2000 });
+    await snap('stop-3-jira');
+    await go('#/queue');
+    await off(w.locator('.qrow', { hasText: 'ABC-90' }));
+    await go('#/jira/ABC-90');
+    await off(w.locator('main'));
+    await snap('stop-4-issue');
+    await w.locator('main').getByRole('button', { name: 'Resume' }).waitFor({ timeout: 15_000 });
+    await go('#/queue');
+    await w.getByRole('button', { name: 'Go on', exact: true }).waitFor({ timeout: 10_000 });
+    await core('jira.queue.remove', { key: 'ABC-90' });
+
+    // a local review
+    await core('local.start', { root, scope: 'uncommitted' });
+    await go(`#/review/local/${encodeURIComponent(root)}`);
+    const run = w.getByRole('status', { name: 'Review progress' });
+    await run.waitFor({ timeout: 30_000 });
+    await works(() => core('local.get', { root }), 'the review');
+    assert.deepEqual(await press(run.getByRole('button', { name: 'Stop' })), ['Stopping …', true]);
+    await off(run);
+    await snap('stop-5-review');
+    await run.waitFor({ state: 'detached', timeout: 15_000 });
+
+    // a question with no project: Stop beside Send while the answer comes – what had come stays
+    await go('#/ask');
+    await w.getByLabel('Question', { exact: true }).fill('Tell me many words');
+    const stop = w.locator('.composer').getByRole('button', { name: 'Stop' });
+    assert.equal(await stop.isVisible(), false, 'nothing to stop yet');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await w.locator('.turns', { hasText: 'Word 20.' }).waitFor({ timeout: 20_000 });
+    await snap('stop-6-ask');
+    await stop.click();
+    await w.locator('[data-ask-stopped]', { hasText: 'Stopped by you – this is what had come of the answer.' }).waitFor({ timeout: 5000 });
+    const had = await w.locator('.turns').textContent();
+    assert.ok(had.includes('Word 20.') && !had.includes('Word 300.'));
+    assert.equal(await stop.isVisible(), false);
+    assert.equal(await w.getByRole('button', { name: 'Send' }).isDisabled(), false);
+    await snap('stop-7-ask-ended');
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    await server.close();
+  }
+});
