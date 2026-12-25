@@ -172,6 +172,7 @@ describe('Stop of a Jira issue\'s work', () => {
     await svc.call('sessions.stop', { id: sid });
     s = await until(async () => { const x = await session(sid); return !x.doing ? x : undefined; }, 3000, 'the end of the stopped work');
     assert.deepEqual([s.turns.length, s.running, s.unsent, s.stopping], [2, false, 'make it green', undefined]);
-    assert.equal((await row('ABC-6')).state, 'paused');
+    // (the app was opened anew: Jira's list follows)
+    await until(async () => (await row('ABC-6'))?.state === 'paused' || undefined, 10_000, 'its row');
   });
 });

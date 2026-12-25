@@ -272,4 +272,71 @@ describe('After Stop in a session', () => {
     assert.deepEqual(await svc.call('sessions.discard', { id, mode: 'ask' }), { ok: true, restored: ['a.txt'], kept: [] });
     assert.deepEqual([readFileSync(join(root, 'a.txt'), 'utf8'), existsSync(join(root, 'logo.bin'))], ['a\n', true]);
   });
+
+  it('the app closes while the agent does not hear the message, by itself or just after Stop: opened again, the agent is told it with the next one', { timeout: 90_000 }, async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    kit.script = ({ user }) => say(`ok: ${user.split('\n').at(-1)}`);
+    let app = kit.service({ agentStopMs: 5000 });
+    const { id } = (await app.call('sessions.start', { project: root, text: 'hello' })) as { id: string };
+    await kit.ended(app, id);
+    for (const how of ['close', 'stop']) {
+      await app.dispose();
+      app = kit.service({ agentStopMs: 5000 });
+      process.env.TEST_AGENT_DEAF = 'session/prompt';
+      await app.call('sessions.send', { id, text: `delete the old API (${how})` });
+      await until(async () => lines(await kit.session(app, id)).some((l) => /^starting |^Test agent .* works on it/.test(l)), 20_000, 'the start');
+      await wait(2000);
+      delete process.env.TEST_AGENT_DEAF;
+      if (how === 'stop') { await app.call('sessions.stop', { id }); await wait(500); }
+      const t0 = Date.now();
+      await app.dispose();
+      assert.ok(Date.now() - t0 < 10_000, `${Date.now() - t0} ms`);
+      app = kit.service({ agentStopMs: 5000 });
+      await app.call('sessions.send', { id, text: 'go on' });
+      const s = await kit.ended(app, id);
+      assert.equal(s.turns.at(-1)!.answer, 'ok: go on', how);
+      assert.match(heard().at(-1)!, new RegExp(`nothing of it is done:\\s+delete the old API \\(${how}\\)`), how);
+    }
+    await app.dispose();
+  });
+
+  it('a turn that fails before the agent has the message: the agent is told all of it with the next one, once', { timeout: 60_000 }, async () => {
+    const root = kit.project({ 'a.txt': 'a\n' });
+    const all = Array.from({ length: 120 }, (_, i) => `Requirement ${i + 1}: the field F${i + 1} must be checked before it is written to the store.`);
+    const told = (m: string) => all.filter((x) => m.includes(x)).length;
+    kit.script = ({ user }) => say(`ok: ${user.split('\n').at(-1)}`);
+    const agent = process.env.KURULTAY_TEST_AGENT;
+    const failing = async (go: () => Promise<string>) => {
+      process.env.KURULTAY_TEST_AGENT = join(root, 'none.js');
+      try {
+        const id = await go();
+        const s = await kit.ended(svc, id);
+        assert.equal(s.turns.at(-1)!.result?.status, 'failed');
+        return id;
+      } finally {
+        process.env.KURULTAY_TEST_AGENT = agent;
+      }
+    };
+    const next = async (id: string, text: string) => {
+      await svc.call('sessions.send', { id, text });
+      const s = await kit.ended(svc, id);
+      assert.equal(s.turns.at(-1)!.answer, `ok: ${text.split('\n').at(-1)}`);
+      return heard();
+    };
+    // the first message of a conversation
+    const id = await failing(() => start(root, all.join('\n')));
+    let got = await next(id, 'try again');
+    assert.deepEqual([told(got.join('\n')), got.join('\n').split(all[0]!).length - 1], [120, 1]);
+    assert.match(got.at(-1)!, /the person had written this and the turn failed before it reached you/);
+    assert.equal((await next(id, 'and now?')).at(-1), 'and now?');
+    // a later one; sent once more as it was: only that
+    await wait(1000);
+    const more = async () => { await svc.call('sessions.send', { id, text: 'rename Foo to Bar' }); return id; };
+    await failing(more);
+    got = await next(id, 'try again');
+    assert.match(got.at(-1)!, /the turn failed before it reached you[^]*rename Foo to Bar\s+try again$/);
+    await wait(1000);
+    await failing(more);
+    assert.equal((await next(id, 'rename Foo to Bar')).at(-1), 'rename Foo to Bar');
+  });
 });

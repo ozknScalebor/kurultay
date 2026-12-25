@@ -2,6 +2,8 @@
 export interface Hold {
   /** how many requests it took so far */
   seen: number;
+  /** `answer` with `late`: what the server did after it was answered for */
+  wrote?: Promise<unknown>;
   /** let them go */
   free(): void;
 }
@@ -11,7 +13,7 @@ export interface HeldFetch {
   /**
    * The requests `which` picks. `lost`: the server did what they ask, its answer does not come. `answer`: they never
    * get to the server, this is what comes back. `late`: the server does what they ask only after that time – also when
-   * nobody waits for its answer any more.
+   * nobody waits for its answer any more. Both: that is what comes back at once, and the server does it later all the same.
    */
   hold(which: (method: string, url: string) => boolean, how?: { lost?: boolean; late?: number; answer?: () => Response }): Hold;
   /** nothing is held any more */
@@ -36,7 +38,10 @@ export function heldFetch(): HeldFetch {
       const h = held;
       if (!h?.which(init?.method ?? 'GET', String(input))) return fetch(input, init);
       h.seen++;
-      if (h.answer) return h.answer();
+      if (h.answer) {
+        if (h.late) h.wrote = new Promise((r) => setTimeout(r, h.late)).then(() => fetch(input, { ...init, signal: undefined }));
+        return h.answer();
+      }
       if (h.late) {
         const answer = new Promise((r) => setTimeout(r, h.late)).then(() => fetch(input, { ...init, signal: undefined }));
         await wait(answer.then(() => undefined), init?.signal);

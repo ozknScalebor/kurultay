@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
+import { WorkLog } from '../../src/desktop/worklog.js';
 import { until } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
@@ -33,7 +34,8 @@ describe('the looks at Jira', () => {
     const { down, ms, hold } = at;
     if (hold) await hold;
     if (ms) await wait(ms);
-    if (down) return json(down, { errorMessages: ['no'] });
+    // (as a gateway does: with a number and a time of its own)
+    if (down) return json(down, { requestId: `${at.reads.length}-${Date.now()}`, errorMessages: ['no'] });
     if (key) return said[key] ? json(200, issue(key, said[key])) : json(404, {});
     return json(200, { issues: list.map(([k, v]) => issue(k, v)) });
   }) as typeof fetch;
@@ -216,5 +218,62 @@ describe('the looks at Jira', () => {
     // it answers again: nothing is left of the error
     two.down = undefined;
     assert.deepEqual([(await view('ABC-1')).error, (await list(true)).error], [undefined, undefined]);
+  });
+
+  it('a gateway that writes a new number into each error, and a screen that asks again when it is told of news: Jira is not asked over and over', { timeout: 30_000 }, async () => {
+    Object.assign(two, { list: { 'ABC-1': 'listed' }, hidden: {}, down: undefined });
+    await settings({ url: 'http://two.test' });
+    await list(true);
+    await wait(700);
+    Object.assign(two, { down: 503, ms: 1100, reads: [] });
+    const shown: string[] = [];
+    let busy: Promise<unknown> = Promise.resolve();
+    const screen = () => (busy = busy.then(() => view('ABC-1')).then((v) => shown.push(v.error ?? '')));
+    const onChange = (c: { topic: string }) => void (c.topic === 'issue' && screen());
+    svc.on('change', onChange);
+    void screen();
+    await wait(6500);
+    svc.off('change', onChange);
+    await busy;
+    assert.match(shown.at(-1)!, /HTTP 503/);
+    assert.ok(two.reads.length <= 3, `${two.reads.length} reads`);
+    // another failure is said
+    Object.assign(two, { down: 401, ms: 0 });
+    assert.match((await view('ABC-1')).error ?? '', /HTTP 401/);
+  });
+
+  it('an issue is worked on that was never read in this start of the app, and Jira is silent: its page is there at once, and what Jira says follows', { timeout: 30_000 }, async () => {
+    const g = gate();
+    Object.assign(two, { list: { 'ABC-1': 'listed' }, hidden: { 'ABC-7': 'worked on' }, hold: undefined });
+    await settings({ url: 'http://two.test' });
+    await list(true);
+    // (as the queue does when the app opens)
+    const was = (svc as unknown as { jira?: unknown }).jira;
+    Object.assign(svc, { jira: { key: 'ABC-7', ctl: new AbortController(), log: new WorkLog('jira'), done: Promise.resolve() } });
+    try {
+      two.hold = g.p;
+      const v = await within(500, view('ABC-7')) as View & { reading?: true; running: boolean; row: { state: string } };
+      assert.deepEqual([v.issue.summary, v.issue.url, v.reading, v.running, v.row.state, v.error], ['(being worked on)', 'http://two.test/browse/ABC-7', true, true, 'running', undefined]);
+      changes.length = 0;
+      g.free();
+      await told('issue');
+      const then = await view('ABC-7') as typeof v;
+      assert.deepEqual([then.issue.summary, then.reading], ['worked on', undefined]);
+      // … also that it cannot be read – told once
+      Object.assign(svc, { jira: { key: 'ABC-8', ctl: new AbortController(), log: new WorkLog('jira'), done: Promise.resolve() } });
+      const again = gate();
+      two.hold = again.p;
+      changes.length = 0;
+      assert.equal((await view('ABC-8') as typeof v).reading, true);
+      again.free();
+      await told('issue');
+      changes.length = 0;
+      const none = await view('ABC-8') as typeof v;
+      assert.deepEqual([none.issue.summary, /404/.test(none.error ?? ''), none.reading], ['(being worked on)', true, undefined]);
+      await wait(300);
+      assert.equal(changes.some((c) => c.topic === 'issue'), false);
+    } finally {
+      Object.assign(svc, { jira: was });
+    }
   });
 });

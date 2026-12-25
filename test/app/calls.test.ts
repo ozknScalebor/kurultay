@@ -117,6 +117,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['reviews.publish', /^no review of this merge request$/, /^no review of this merge request$/],
   ['reviews.edit', /^no review of this merge request$/, /^no review of this merge request$/],
   ['reviews.summary', /^no review of this merge request$/, /^no review of this merge request$/],
+  ['reviews.byHandDone', /^no review of this merge request$/, /^no review of this merge request$/],
   ['reviews.discard', /^no review of this merge request$/, /^no review of this merge request$/],
   ['reviews.notes', /^a review is named by its merge request \(id\) or its project folder \(root\)$/, OK],
   ['reviews.addNote', /^a review is named by its merge request \(id\) or its project folder \(root\)$/, /^the note is empty$/],

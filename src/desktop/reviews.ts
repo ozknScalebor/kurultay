@@ -112,6 +112,13 @@ export interface ReviewState {
   summaryPublished?: boolean;
   /** the closing note: sent, no answer yet (see Finding.sending) */
   closing?: { sending?: Sent };
+  /** comments the person took out after they were sent, with no answer yet: looked for as well */
+  takenOut?: Finding[];
+  /**
+   * What the person changed or took out here after it had got to the merge request: to be put right there by hand, with
+   * their own words (none: it was taken out). Kept until they say it is done.
+   */
+  byHand?: Array<{ at: string; text?: string }>;
   error?: string;
 }
 
@@ -649,6 +656,7 @@ export class Reviews {
       added: 0,
       removed: 0,
       findings: [],
+      ...(before?.byHand ? { byHand: before.byHand } : {}),
       ...(agent ? { use: agent } : {}),
       ...(model ? { useModel: model } : {}),
     };
@@ -933,7 +941,10 @@ export class Reviews {
     const f = st.findings.find((x) => x.id === fid);
     if (!f) throw new Error('no such finding');
     if (f.state === 'published') throw new Error('this comment is already on the merge request – change it there');
-    if (change.remove) st.findings = st.findings.filter((x) => x.id !== fid);
+    if (change.remove) {
+      st.findings = st.findings.filter((x) => x.id !== fid);
+      if (f.sending) st.takenOut = [...(st.takenOut ?? []), f];
+    }
     else {
       if (typeof change.body === 'string') {
         if (!change.body.trim()) throw new Error('an empty comment – take it out instead');
@@ -956,6 +967,14 @@ export class Reviews {
     const st = this.editable(id);
     if (st.summaryPublished) throw new Error('the summary is already on the merge request');
     st.summary = summary.trim();
+    this.save(st);
+    return st;
+  }
+
+  /** The person has put right on the merge request what had got there before they changed it here (`byHand`). */
+  byHandDone(id: string): ReviewState {
+    const st = this.editable(id);
+    delete st.byHand;
     this.save(st);
     return st;
   }
@@ -1029,9 +1048,13 @@ export class Reviews {
     try {
       await send();
     } catch (e) {
-      // (it said no; a gateway that gave up on the server – 502, 504 – does not know what became of it)
-      if (e instanceof GitLabError && !((e.status ?? 0) >= 500)) delete of.sending;
-      else if (!stop.aborted) delete of.sending.at;
+      const code = e instanceof GitLabError ? (e.status ?? 0) : undefined;
+      // (it said no)
+      if (code !== undefined && code < 500) delete of.sending;
+      // the server itself failed: it does not go on with it. A gateway that gave up on it, a connection that was cut, a
+      // time limit say nothing of that: it may write it still, from now on as after a stop
+      else if (code === 500 || code === 501) delete of.sending.at;
+      else if (!stop.aborted) of.sending.at = Date.now();
       throw e;
     }
     delete of.sending;
@@ -1043,7 +1066,7 @@ export class Reviews {
     const language = this.language();
     // the commits the comments are placed between: as of now when the server still has the reviewed head
     let refs = st.refs;
-    const isOpen = () => !!st.closing?.sending || st.findings.some((f) => f.sending);
+    const isOpen = () => !!st.closing?.sending || !!st.takenOut?.length || st.findings.some((f) => f.sending);
     const isSent = () => st.findings.filter((f) => f.state === 'published').length;
     const before = isSent() + Number(!!st.summaryPublished);
     const talk = this.talk.get(st.id);
@@ -1131,28 +1154,34 @@ export class Reviews {
    */
   private async lookWhatArrived(st: ReviewState, c: MrApi, stop: AbortSignal): Promise<{ there: MrDiscussion[]; earlier: string }> {
     const late = this.deps.lateMs ?? LATE_MS;
-    const changed = { comments: 0, summary: 0 };
+    const changed = { comments: 0, summary: 0, removed: 0 };
+    const all = () => [st.closing, ...st.findings, ...(st.takenOut ?? [])];
     let there: MrDiscussion[];
     for (;;) {
       there = await c.discussions(st.projectId, st.iid, stop);
       this.arrived(st, there, changed);
       // (a server that is slow goes on when nobody waits any more: not sent again as long as it may still write it)
-      const wait = Math.max(0, ...[st.closing, ...st.findings].map((x) => (x?.sending?.at ?? 0) + late - Date.now()));
+      const wait = Math.max(0, ...all().map((x) => (x?.sending?.at ?? 0) + late - Date.now()));
       if (!wait) break;
       await sleep(Math.min(wait, late / 10), stop);
     }
-    for (const x of [st.closing, ...st.findings]) delete x?.sending;
+    for (const x of all()) delete x?.sending;
+    delete st.takenOut;
     this.save(st);
     const what = [...(changed.comments ? [plural(changed.comments, 'comment')] : []), ...(changed.summary ? ['the summary'] : [])].join(' and ');
     const it = changed.comments + changed.summary > 1 ? 'them' : 'it';
-    return { there, earlier: what && `${what} got to the merge request before you changed ${it} – change ${it} there` };
+    return { there, earlier: [
+      what && `${what} got to the merge request before you changed ${it} – change ${it} there (your words are kept here)`,
+      changed.removed && `${plural(changed.removed, 'comment')} you took out got to the merge request – delete ${changed.removed > 1 ? 'them' : 'it'} there`,
+    ].filter(Boolean).join('; ') };
   }
 
   /** Which of the comments sent are there. Each discussion is one of them only: those known to be there take theirs first. */
-  private arrived(st: ReviewState, there: MrDiscussion[], changed: { comments: number; summary: number }): void {
+  private arrived(st: ReviewState, there: MrDiscussion[], changed: { comments: number; summary: number; removed: number }): void {
     const language = this.language();
     const taken = new Map<Finding, string>();
-    const ours = [...st.findings.filter((f) => f.state === 'published'), ...st.findings.filter((f) => f.state !== 'published' && f.sending)];
+    const ours = [...st.findings.filter((f) => f.state === 'published'), ...st.findings.filter((f) => f.state !== 'published' && f.sending), ...(st.takenOut ?? [])];
+    const byHand = (at: string, text?: string) => (st.byHand = [...(st.byHand ?? []), { at, ...(text ? { text } : {}) }]);
     // on its own line first; on another one (the branch went on, and the server moved it) only when it is known what was there before
     for (const line of [true, false]) {
       for (const f of ours) {
@@ -1165,15 +1194,28 @@ export class Reviews {
     }
     for (const f of taken.keys()) {
       if (!f.sending) continue;
+      const at = `${f.path}:${f.line}`;
+      if (st.takenOut?.includes(f)) {
+        changed.removed++;
+        byHand(at);
+        st.takenOut = st.takenOut.filter((x) => x !== f);
+        continue;
+      }
       const { was, general } = f.sending;
-      if (was.body !== f.body || was.severity !== f.severity || was.suggestion !== f.suggestion) changed.comments++;
+      if (was.body !== f.body || was.severity !== f.severity || was.suggestion !== f.suggestion) {
+        changed.comments++;
+        byHand(at, commentBody(f, language, general ? at : undefined, this.kind()));
+      }
       Object.assign(f, was, { state: 'published' }, general ? { general } : {});
       delete f.sending;
       delete f.error;
     }
     const s = st.closing?.sending;
     if (s && there.some((d) => !d.path && !s.had?.includes(d.id) && says(d, s.body))) {
-      if (s.was.body !== st.summary) changed.summary++;
+      if (s.was.body !== st.summary) {
+        changed.summary++;
+        byHand('the summary', st.summary);
+      }
       st.summary = s.was.body;
       st.summaryPublished = true;
       delete st.closing!.sending;

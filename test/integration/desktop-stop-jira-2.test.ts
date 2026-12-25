@@ -347,4 +347,25 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     const s = await session(sid);
     assert.deepEqual([s.turns.length, s.running, s.unsent], [1, false, 'make it blue']);
   });
+
+  it('the app closes while an Auto turn works and its folder cannot be compared in time: it closes, what the agent said is kept, and what it changed is found when it opens again', { skip: !posix, timeout: 90_000 }, async () => {
+    await add('ABC-30', 'Add a gauge');
+    let open = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    ctl.script = (_u, step) => (step === 0 ? { ...file('src/gauge.js'), content: 'I write the gauge first.' } : { content: 'ok', after: gate });
+    await svc.call('jira.run', { key: 'ABC-30', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto' });
+    const sid = await until(async () => (await view('ABC-30')).session, 30_000, 'its conversation');
+    await until(async () => lines((await session(sid)).turns[0]?.log).some((l) => /gauge\.js/.test(l)) || undefined, 30_000, 'the file');
+    await wait(500);
+    slow!.hold('write-tree');
+    const t0 = Date.now();
+    await svc.dispose();
+    assert.ok(Date.now() - t0 < 13_000, `${Date.now() - t0} ms`);
+    open();
+    slow!.free();
+    await restartApp();
+    const s = await until(async () => { const x = await session(sid); return x.turns[0]!.result?.files.length ? x : undefined; }, 20_000, 'what the turn changed');
+    assert.deepEqual([s.turns[0]!.result!.status, s.turns[0]!.answer, s.turns[0]!.result!.files.map((f) => f.path)], ['stopped', 'I write the gauge first.', ['src/gauge.js']]);
+    assert.ok(lines(s.turns[0]!.log).length > 0);
+  });
 });

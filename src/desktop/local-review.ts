@@ -10,7 +10,7 @@ import { decodeLines, decodeText, encodeText, type TextEncodingName } from '../u
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { abortable, errorMessage, orKnown, SCREEN_MS } from '../util/async.js';
+import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
@@ -257,6 +257,8 @@ interface Look {
 }
 /** git that says nothing of a folder for this long is ended: the next look asks it anew (the drive may be back) */
 const LOOK_MS = 30_000;
+/** … and the count of what changed in it, which reads the whole folder (a large one, a network drive) */
+const COUNT_MS = 5 * 60_000;
 /** how long a screen waits for the first look, with nothing to show before it */
 const FIRST_MS = 5000;
 
@@ -343,11 +345,27 @@ export class LocalReviews {
 
   /** `tell`: nobody waits for it – what it finds is told when it is news */
   private look(key: string, running: boolean, tell = false): Look {
-    const limit = this.deps.lookMs ?? LOOK_MS;
-    const signal = AbortSignal.timeout(limit);
+    const [limit, countMs] = [this.deps.lookMs ?? LOOK_MS, this.deps.lookMs ?? COUNT_MS];
+    const late = (ms: number) => ({ error: `git did not answer in ${Math.round(ms / 1000)} s` });
+    const at = Date.now();
     // (what can go wrong is only the time)
-    const answer = this.gitOf(key, signal).catch((): GitSide => ({ ...(this.sides.get(key)?.side ?? { git: true, changed: 0, branches: [] }), error: `git did not answer in ${Math.round(limit / 1000)} s` }));
-    const l: Look = { at: Date.now(), running, open: true, git: answer };
+    const answer = this.gitOf(key, AbortSignal.timeout(limit)).then(async ({ count, ...side }): Promise<GitSide> => {
+      if (!count) return side;
+      const known = this.sides.get(key)?.side;
+      const had = { ...side, changed: known?.changed ?? 0 };
+      const counted = count(AbortSignal.timeout(countMs)).catch(() => undefined);
+      // the branches are known at once: a review against one of them does not wait until a large folder is read
+      if (!(await Promise.race([counted.then(() => true), sleep(SCREEN_MS).then(() => false)]))) {
+        const early: GitSide = { ...had, ...(!known || known.reading ? { reading: true as const } : {}), ...(known?.error ? { error: known.error } : {}) };
+        if (JSON.stringify(early) !== JSON.stringify(known)) {
+          this.sides.set(key, { at, side: early });
+          this.deps.changed('local-review', key);
+        }
+      }
+      const changed = await counted;
+      return changed === undefined ? { ...had, ...late(countMs) } : { ...side, changed };
+    }).catch((): GitSide => ({ ...(this.sides.get(key)?.side ?? { git: true, changed: 0, branches: [] }), ...late(limit) }));
+    const l: Look = { at, running, open: true, git: answer };
     this.looks.set(key, l);
     void answer.then((side) => {
       l.open = false;
@@ -366,24 +384,23 @@ export class LocalReviews {
     return { root: key, name: basename(key), running: this.running.has(key), ...(this.stopping(key) ? { stopping: true } : {}), ...(review ? { review } : {}) };
   }
 
-  /** what git says of it */
-  private async gitOf(key: string, signal: AbortSignal): Promise<GitSide> {
-    const ask = async (args: string[]) => {
-      const r = await git(key, args, {}, signal);
-      signal.throwIfAborted();
+  /** what git says of it; `count`: how many files changed (it reads the whole folder) */
+  private async gitOf(key: string, signal: AbortSignal): Promise<GitSide & { count?: (until: AbortSignal) => Promise<number> }> {
+    const ask = async (args: string[], until = signal) => {
+      const r = await git(key, args, {}, until);
+      until.throwIfAborted();
       return r;
     };
     const top = await ask(['rev-parse', '--show-toplevel']);
     if (top.code !== 0) return { git: false, changed: 0, branches: [] };
-    const [branch, status, refs, originHead] = await Promise.all([
+    const [branch, refs, originHead] = await Promise.all([
       ask(['symbolic-ref', '--quiet', '--short', 'HEAD']),
-      ask(['status', '--porcelain=v1', '-z', '--untracked-files=all']),
       ask(['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
       ask(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
     ]);
     const name = branch.code === 0 ? branch.stdout.trim() : '';
     const branches = refs.stdout.split('\n').map((l) => l.trim()).filter((b) => b && b !== name && !/\/HEAD$/.test(b) && b !== 'origin');
-    return { git: true, ...(name ? { branch: name } : {}), changed: countStatus(status.stdout), branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}) };
+    return { git: true, ...(name ? { branch: name } : {}), changed: 0, branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}), count: async (until) => countStatus((await ask(['status', '--porcelain=v1', '-z', '--untracked-files=all'], until)).stdout) };
   }
 
   /**

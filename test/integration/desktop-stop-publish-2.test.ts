@@ -5,7 +5,7 @@ import { after, afterEach, before, describe, it } from 'node:test';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
 import type { MockReply } from '../../src/mock/server.js';
-import { desktopAgentKit, reviewerTurn, until, type DesktopAgentKit } from '../desktop-agent.js';
+import { desktopAgentKit, git, reviewerTurn, until, type DesktopAgentKit } from '../desktop-agent.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 import { heldFetch, nthPost } from '../held-fetch.js';
 import { slowGit } from '../slow-git.js';
@@ -22,7 +22,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Detail = { mr: { sha: string; title: string }; running: boolean; publishing?: boolean; error?: string; discussions: Array<{ line?: number; notes: Array<{ body: string }> }>; review?: ReviewState };
 type Queue = { paused: boolean; running?: string; items: Array<{ review?: string; state: string }>; history: Array<{ status: string }> };
-type Local = { project: { git: boolean; branch?: string; changed: number; reading?: boolean; error?: string } };
+type Local = { project: { git: boolean; branch?: string; branches: string[]; changed: number; reading?: boolean; error?: string } };
 
 describe('What became of a comment that got no answer, and answers that come late', () => {
   let kit: DesktopAgentKit;
@@ -50,7 +50,7 @@ describe('What became of a comment that got no answer, and answers that come lat
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-publish-2');
     host = await fakeHost('gitlab', { files: { 'src/math.js': MATH, 'README.md': '# app\n' } });
-    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
       host.commit(`feat/twice-${n}`, { 'src/math.js': CHANGED }, 'Add twice');
       host.open({ iid: n, title: `Add twice ${n}`, description: 'Doubles a number.', author: 'ali', branch: `feat/twice-${n}` });
     }
@@ -117,8 +117,14 @@ describe('What became of a comment that got no answer, and answers that come lat
     const d = host.gl!.discussions.get(4)!.find((x) => x.notes[0]!.body.includes('twice 4'))! as { notes: Array<{ position?: { new_line: number | null } }> };
     d.notes[0]!.position!.new_line = 7;
     let st = await publish(4);
-    assert.deepEqual([states(st), st.error], [['published', ['published', 'published']], '1 comment got to the merge request before you changed it – change it there']);
+    assert.deepEqual([states(st), st.error], [['published', ['published', 'published']], '1 comment got to the merge request before you changed it – change it there (your words are kept here)']);
     assert.deepEqual([st.findings[0]!.body, st.findings[0]!.severity], ['twice 4', 'major'], 'as it stands there');
+    assert.deepEqual(st.byHand?.map((x) => [x.at, /\*\* (.*)/.exec(x.text!)?.[1]]), [['src/math.js:2', 'maybe a guard?']]);
+    // (also after another review of it, until the person says that it is done)
+    await draft(4, ['twice 4b', 'half 4b']);
+    assert.equal((await get(4)).review!.byHand?.length, 1);
+    assert.equal((await svc.call('reviews.byHandDone', { id: id(4) }) as ReviewState).byHand, undefined);
+    assert.equal((await get(4)).review!.byHand, undefined);
     assert.deepEqual([lines(4).length, notes(4)], [2, 1]);
     // the closing note
     await draft(5);
@@ -130,8 +136,33 @@ describe('What became of a comment that got no answer, and answers that come lat
     net.free();
     await svc.call('reviews.summary', { id: id(5), summary: 'Something else.' });
     st = await publish(5);
-    assert.deepEqual([st.status, st.error, notes(5)], ['published', 'the summary got to the merge request before you changed it – change it there', 1]);
+    assert.deepEqual([st.status, st.error, notes(5)], ['published', 'the summary got to the merge request before you changed it – change it there (your words are kept here)', 1]);
     assert.match(st.summary!, /^Looked at\./);
+    assert.deepEqual(st.byHand, [{ at: 'the summary', text: 'Something else.' }]);
+  });
+
+  it('a comment that is taken out after a Stop, and had got there: it is looked for, and said', { timeout: 60_000 }, async () => {
+    const [first] = await draft(8);
+    const h = net.hold(nthPost(1), { lost: true });
+    const sending = publish(8);
+    await until(() => h.seen > 0, 10_000, 'the comment');
+    await svc.call('reviews.stop', { id: id(8) });
+    await sending;
+    net.free();
+    await svc.call('reviews.edit', { id: id(8), finding: first, remove: true });
+    const st = await publish(8);
+    assert.deepEqual([states(st), st.error, st.byHand, st.takenOut], [['published', ['published']], '1 comment you took out got to the merge request – delete it there', [{ at: 'src/math.js:2' }], undefined]);
+    assert.deepEqual([lines(8), notes(8)], [[[2, 'twice 8'], [3, 'half 8']], 1]);
+  });
+
+  it('a gateway gives up on a server that still writes the comment: Publish pressed at once does not write it a second time', { timeout: 60_000 }, async () => {
+    await draft(9);
+    // (the server writes the closing note some seconds after the gateway has answered for it)
+    const h = net.hold(nthPost(3, true), { answer: () => new Response('Gateway Time-out', { status: 504 }), late: 4000 });
+    await assert.rejects(publish(9), /HTTP 504/);
+    const st = await publish(9);
+    await h.wrote;
+    assert.deepEqual([states(st), st.error, lines(9), notes(9)], [['published', ['published', 'published']], undefined, [[2, 'twice 9'], [3, 'half 9']], 1]);
   });
 
   it('a server that needs longer than Stop waits for: Publish pressed at once does not write the comment a second time', { timeout: 60_000 }, async () => {
@@ -220,6 +251,7 @@ describe('What became of a comment that got no answer, and answers that come lat
     await svc.dispose();
     svc = service(20_000);
     const root = kit.project({ 'src/math.js': MATH });
+    git(root, 'branch', 'side');
     await svc.call('projects.add', { path: root });
     let news = 0;
     svc.on('change', (c: { topic: string }) => void (news += c.topic === 'local-review' ? 1 : 0));
@@ -230,6 +262,9 @@ describe('What became of a comment that got no answer, and answers that come lat
       const p = (await svc.call('local.get', { root }) as Local).project;
       assert.ok(Date.now() - t0 < 7000, `${Date.now() - t0} ms`);
       assert.deepEqual([p.git, p.reading, p.error], [true, true, undefined]);
+      // (the branches come before the folder is read)
+      const q = (await svc.call('local.get', { root }) as Local).project;
+      assert.deepEqual([q.branches, q.reading], [['side'], true]);
       news = 0;
       slow.free();
       await until(() => news > 0, 5000, 'the news');
@@ -244,6 +279,7 @@ describe('What became of a comment that got no answer, and answers that come lat
     await svc.dispose();
     svc = service();
     const root = kit.project({ 'src/math.js': MATH });
+    git(root, 'branch', 'side');
     writeFileSync(join(root, 'src/math.js'), CHANGED);
     await svc.call('projects.add', { path: root });
     const look = async () => (await svc.call('local.get', { root }) as Local).project;
@@ -257,11 +293,12 @@ describe('What became of a comment that got no answer, and answers that come lat
       let t0 = Date.now();
       let p = await look();
       assert.ok(Date.now() - t0 < 6500, `${Date.now() - t0} ms`);
-      assert.deepEqual([p.git, p.error], [true, 'git did not answer in 3 s']);
+      assert.deepEqual([p.git, p.error, p.branches], [true, 'git did not answer in 3 s', ['side']], 'a review against a branch can be started');
       slow.free();
       p = await look();
       assert.deepEqual([p.git, p.changed, p.error, p.reading], [true, 1, undefined, undefined]);
       // later: what is known is shown; git that does not come back is ended, and asked again at the next look
+      changes.length = 0;
       slow.hold('status');
       t0 = Date.now();
       p = await look();

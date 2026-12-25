@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
-import { AcpClient, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
+import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
@@ -177,6 +177,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private stops = new Map<string, NodeJS.Timeout>();
   /** the process was ended or is being ended: it is not started any more */
   private closed = false;
+  /** the sessions whose last message the agent itself has answered: one whose process ended before that may never have read it */
+  readonly answered = new Set<string>();
   /** the agent did not end a stopped turn and its process was ended: the line for the log */
   forced?: string;
   /** … and that is over once everything it had started is gone, too */
@@ -399,8 +401,12 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       const ended = new Promise<{ stopReason: AcpStopReason }>((resolve, reject) => {
         this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
       });
+      this.answered.delete(sessionId);
       const sent = this.need().prompt(sessionId, text);
       onSent?.();
+      // (an error it answers with, too – not: its process ended)
+      const answer = () => void this.answered.add(sessionId);
+      sent.then(answer, (e: unknown) => e instanceof AcpError && e.code !== undefined && answer());
       const turn = Promise.race([sent, ended]).then((r) => (this.stopping.has(sessionId) ? { ...r, stopReason: 'cancelled' } : r));
       if (!stuckMs) return (await turn).stopReason;
       turn.catch(() => undefined);

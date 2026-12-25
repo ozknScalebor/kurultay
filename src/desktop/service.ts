@@ -127,7 +127,9 @@ export interface Turn {
 const otherWorkNote = (key: string, from: string, to: string) => `[Kurultay] Meanwhile this folder was on the branch ${from}, for other work of the person. It is on ${to} again, where ${key} is worked on. Changes here that are not committed may belong to that other work: leave those as they are, and go on with ${key} only.`;
 
 /** a message the person stopped before the agent had it: the conversation shows it, so the agent hears it with the next one */
-const unreadNote = (text: string) => `[Kurultay] Before the message below the person had written this and stopped it before it reached you – you do not know it yet, and nothing of it is done:\n\n${text.trim()}`;
+const unreadNote = (text: string, how: string) => `[Kurultay] Before the message below the person had written this and ${how} before it reached you – you do not know it yet, and nothing of it is done:\n\n${text.trim()}`;
+const UNREAD = ['stopped it', 'the turn failed'] as const;
+const isUnread = (note: string, text: string) => UNREAD.some((how) => note === unreadNote(text, how));
 
 /** something of a review is on its merge request, or on its way there */
 const said = (st: ReviewState) => !!st.summaryPublished || !!st.closing?.sending || st.findings.some((f) => f.state === 'published' || f.sending);
@@ -1117,6 +1119,8 @@ export class DesktopService extends EventEmitter {
         return this.reviews.publish(s('id')).finally(() => this.pumpQueue());
       case 'reviews.edit':
         return this.reviews.edit(s('id'), s('finding'), { ...(typeof p.body === 'string' ? { body: p.body } : {}), ...(typeof p.suggestion === 'string' || p.suggestion === null ? { suggestion: p.suggestion as string | null } : {}), ...(typeof p.severity === 'string' ? { severity: p.severity as Severity } : {}), remove: p.remove === true });
+      case 'reviews.byHandDone':
+        return this.reviews.byHandDone(s('id'));
       case 'reviews.summary':
         return this.reviews.setSummary(s('id'), s('summary'));
       case 'reviews.discard':
@@ -3272,8 +3276,8 @@ export class DesktopService extends EventEmitter {
     let sent = false;
     /** … and did something with it */
     let heard = false;
-    /** the agent's conversation has the message (one that hung and was ended does not) */
-    const has = () => heard || (sent && !h?.rt.forced);
+    /** the agent's conversation has the message (that of one which hung and was ended – by Stop, by the app closing – does not) */
+    const has = () => heard || (sent && !!sid && !!h?.rt.answered.has(sid));
     let agentWas: SessionData['agent'];
     /** the comparison that goes on after the turn has ended */
     let late: Promise<FileChange[]> | undefined;
@@ -3398,7 +3402,7 @@ export class DesktopService extends EventEmitter {
         s.agent.sessionId = sid;
         // a session that had turns with another agent (or before 0.5): what was said is told once
         // (a message stopped before any agent had it is told as it was written: see unreadNote)
-        if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1).filter((x) => !s.notes?.includes(unreadNote(x.text))), 6000);
+        if (s.turns.length > 1) earlier = sessionHistory(s.turns.slice(0, -1).filter((x) => !s.notes?.some((n) => isUnread(n, x.text))), 6000);
         // submodules the person chose to go on without: a new agent session hears it once
         if (guide.text) told.push(guide.text);
         s.agent.guide = textHash(guide.text);
@@ -3492,7 +3496,8 @@ export class DesktopService extends EventEmitter {
         if (e.type === 'tool' && e.step.status === 'completed' && e.step.kind === 'edit' && e.step.paths.length) keep(e.step.paths);
       };
       h.rt.on('event', onEvent);
-      const notes = s.notes ?? [];
+      // (sent once more as it was: told once)
+      const notes = (s.notes ?? []).filter((n) => !isUnread(n, t.text));
       const message = [...told, ...notes, earlier ? withHistory([earlier], t.text) : t.text].join('\n\n');
       if (t.weigh) h.rt.readOnly.add(sid);
       let stop: string;
@@ -3565,7 +3570,7 @@ export class DesktopService extends EventEmitter {
       // the message never reached the agent: what the conversation was told with it (the rules, the skills, a new
       // conversation of the agent) is told with the next one
       if (!has() && agentWas) s.agent = agentWas;
-      if (ctl.signal.aborted && !has()) (s.notes ??= []).push(unreadNote(t.text));
+      if (!has()) s.notes = [...(s.notes ?? []).filter((n) => !isUnread(n, t.text)), unreadNote(t.text, UNREAD[ctl.signal.aborted ? 0 : 1])];
       if (s.jira && branchesBefore && !branchesBefore.includes(branchOf(root) ?? branchesBefore[0])) this.keepWorkBranch(s.jira.key, root);
       if (late && t.result) {
         const [key, release] = [resolve(root), releaseFolder];
@@ -4990,7 +4995,15 @@ export class DesktopService extends EventEmitter {
     // stopped, in a big folder): first that, or this one's work would be counted as its
     const snap = new FolderSnapshot(root, join(stateDir, 'snapshot.git'));
     mkdirSync(t.work, { recursive: true });
-    const before = since ?? abortable(this.snapLooks.get(s.id) ?? Promise.resolve(), signal).then(() => snap.take(signal)).catch(() => undefined);
+    const before = (since ?? abortable(Promise.all([this.snapLooks.get(s.id), this.folderHeld.get(resolve(root))]), signal).then(() => snap.take(signal)).catch(() => undefined)).then((b) => {
+      // the app may close in the middle of the turn: what it changed is found from this then
+      try {
+        if (b) writeFileSync(join(t.work!, 'before.tree'), b);
+      } catch {
+        /* its end looks all the same */
+      }
+      return b;
+    });
     this.save(s);
     this.changed('session', s.id);
     // the agent got the message (a note's turn: it works already): before that nothing in the folder is its work
@@ -5024,6 +5037,7 @@ export class DesktopService extends EventEmitter {
             this.autoTurns.delete(s.id);
             s.status = status === 'handed' ? 'done' : status;
           }
+          this.save(s);
           const b = await before;
           // one look into the folder's snapshots at a time (a note's turn may end while the one before it is still
           // looking: two at once on one snapshot store failed on Windows, and the turn showed no change)
@@ -5037,14 +5051,13 @@ export class DesktopService extends EventEmitter {
           }
           // after Stop not waited for without end, as in a session: the turn ends, and the list follows
           let late = false;
-          const files = await abortable(look, abortLater(signal, this.opts.agentStopMs ?? STOP_MS)).catch(() => {
-            if (this.closing) return look;
-            late = true;
-            return [] as FileChange[];
+          const files = await abortable(look, abortLater(signal, this.opts.agentStopMs ?? STOP_MS)).catch(async () => {
+            const found = this.closing ? await Promise.race([look, sleep(STOP_MS).then(() => undefined)]) : undefined;
+            late = !found;
+            return found ?? [];
           });
           t.result = { status: files.length || !t.answer || status === 'handed' ? status : 'answered', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work!, 'changes.diff') } : {}), ...(error ? { status, error } : {}), ...(skills.length ? { skills } : {}), ...(late ? { comparing: true } : {}) };
           if (late) {
-            writeFileSync(join(t.work!, 'before.tree'), b!);
             // (a conversation that goes on in this folder waits for it too)
             this.holdFolder(resolve(root), COMPARING, look);
             void look.then((found) => this.leftFiles(s, t, found));
@@ -5787,7 +5800,7 @@ export class DesktopService extends EventEmitter {
   /** an issue as it was read last by itself, and when that read began */
   private readonly issuesSeen = new Map<string, { at: number; issue: JiraIssue }>();
   /** why the last read of an issue failed (none: it did not) */
-  private readonly issueFails = new Map<string, string>();
+  private readonly issueFails = new Map<string, { kind: string; text: string }>();
 
   /** The newest copy there is of an issue: the list's (a later read of the issue by itself is in it), or its own. */
   private issueKnown(key: string): JiraIssue | undefined {
@@ -5803,22 +5816,28 @@ export class DesktopService extends EventEmitter {
   /**
    * An issue for its screen: as Jira has it now – or, while that takes long, as it is known (it is worked on: at once,
    * with its Stop), and what Jira says follows. A read that fails: why, beside what is known – but an issue that is not
-   * in the list and that Jira does not give any more is not shown from memory.
+   * in the list and that Jira does not give any more is not shown from memory. (`reading`: it is worked on, and nothing
+   * is known of it yet but that.)
    */
-  private async issueShown(cfg: KurultayConfig, key: string): Promise<{ issue: JiraIssue; error?: string }> {
+  private async issueShown(cfg: KurultayConfig, key: string): Promise<{ issue: JiraIssue; error?: string; reading?: true }> {
     const works = this.jira?.key === key || this.manualRuns.has(key);
-    const known = this.issueKnown(key);
+    const bare: JiraIssue | undefined = works ? { key, project: key.split('-')[0]!, summary: '(being worked on)', description: '', status: '', updated: '', url: `${cfg.jira!.url.replace(/\/+$/, '')}/browse/${key}` } : undefined;
+    const known = this.issueKnown(key) ?? bare;
     const read: Promise<{ issue?: JiraIssue; error?: string }> = this.readIssue(cfg, key).then((issue) => ({ issue }), (e: unknown) => {
-      const error = connectionText(errorMessage(e));
-      this.issueFails.set(key, error);
+      // (the same failure as before keeps its words: a gateway writes a new time or number into each, and each would be
+      // news – the screen asks again when it hears of news)
+      const kind = e instanceof JiraError && e.status ? String(e.status) : errorMessage(e).replace(/\d+/g, '');
+      const had = this.issueFails.get(key);
+      const error = had?.kind === kind ? had.text : connectionText(errorMessage(e));
+      this.issueFails.set(key, { kind, text: error });
       const gone = e instanceof JiraError && [401, 403, 404, 410].includes(e.status ?? 0);
       if (gone && !works && !this.jiraIssues.some((i) => i.key === key)) this.issuesSeen.delete(key);
-      return { issue: this.issueKnown(key), error };
+      return { issue: this.issueKnown(key) ?? bare, error };
     });
-    const fail = this.issueFails.get(key);
+    const fail = this.issueFails.get(key)?.text;
     const { issue, error } = known ? await orKnown(read, { issue: known, ...(fail ? { error: fail } : {}) }, works ? 0 : SCREEN_MS, () => this.changed('issue', key)) : await read;
     if (!issue) throw new Error(error);
-    return { issue, ...(error ? { error } : {}) };
+    return { issue, ...(error ? { error } : issue === bare ? { reading: true as const } : {}) };
   }
 
   private readonly remotes = new Map<string, { at: number; url: string | undefined }>();
@@ -5835,7 +5854,7 @@ export class DesktopService extends EventEmitter {
   private async jiraIssue(key: string, own = false) {
     const cfg = this.userConfig();
     if (!cfg.jira?.url) throw new Error('Jira is not configured');
-    const { issue, error } = await this.issueShown(cfg, key);
+    const { issue, error, reading } = await this.issueShown(cfg, key);
     const mention = cfg.jira.mention ?? '@kurultay';
     const file = this.issueState();
     const st = file.issues[key];
@@ -5865,6 +5884,7 @@ export class DesktopService extends EventEmitter {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
       // (Jira did not give it now: what it said before is shown)
       ...(error ? { error } : {}),
+      ...(reading ? { reading } : {}),
       // the model chosen for it ('': none), and the one of the settings, which it runs on then
       model: readModel(key) ?? '',
       settingsModel: this.jiraModelChoice() ?? '',
