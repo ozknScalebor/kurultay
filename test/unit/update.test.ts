@@ -1,12 +1,12 @@
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
-import { applyUpdate, cleanupUpdate, compareVersions, notApplied, updateLog, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_LAUNCHER, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
+import { applyUpdate, cleanupUpdate, compareVersions, encodedCommand, notApplied, updateLog, downloadExe, exeUrl, fetchManifest, fetchWithLogin, parseManifest, Updater, WINDOWS_UPDATE_CMD, WINDOWS_UPDATE_LAUNCHER, WINDOWS_UPDATE_SCRIPT, type UpdateStatus } from '../../src/desktop/update.js';
 import { extractEntry, pickEntry, zipEntries } from '../../src/util/unzip.js';
 import { deflateRawSync } from 'node:zlib';
 import { EventEmitter } from 'node:events';
@@ -476,7 +476,7 @@ describe('updates: putting the new exe in place', () => {
         return;
       }
       // what it did is written next to the exe: waited, replaced, started – and the next start clears it
-      await until(() => existsSync(`${exe}.update.log`) && /started\s*$/.test(readFileSync(`${exe}.update.log`, 'utf8')), 10_000, 'the log');
+      await until(() => logSays(/started\s*$/), 10_000, 'the log');
       assert.match(readFileSync(`${exe}.update.log`, 'utf8'), /waiting for the exe to be free[\s\S]*still in use \(1\)[\s\S]*replaced after \d+ tries[\s\S]*icons: (asked Windows to draw them again|no ie4uinit here)[\s\S]*started/);
       assert.deepEqual(readdirSync(tmp), [], 'no script file');
       cleanupUpdate(exe);
@@ -513,6 +513,23 @@ describe('updates: putting the new exe in place', () => {
     await until(() => existsSync(join(dir, 'launched.txt')), 30_000, 'the launched PowerShell to finish');
     await new Promise((r) => setTimeout(r, 1500));
     assert.equal(existsSync(join(dir, 'direct.txt')), false, 'the PowerShell the app started ended with the app');
+  });
+
+  it('on Windows a line of the log is not lost while something reads the log (a virus scanner, the app)', { skip: process.platform !== 'win32' }, async () => {
+    const exe = join(tmpProject({ 'Kurultay.exe.update.log': 'before\r\n' }, { prefix: 'k-upd-log-' }), 'Kurultay.exe');
+    const log = `${exe}.update.log`;
+    // the script as far as the function that writes a line; between its tries it says so and waits until nothing reads the log
+    const head = WINDOWS_UPDATE_SCRIPT.split('\r\n').slice(0, 5);
+    assert.match(head[4]!, /^function Say/);
+    const pause = "function Start-Sleep { [Console]::Out.WriteLine('again'); while (-not [IO.File]::Exists(\"$log.free\")) { [Threading.Thread]::Sleep(20) } }";
+    const read = openSync(log, 'r');
+    const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodedCommand([...head, pause, "Say 'one'"].join('\r\n'))], { env: { ...process.env, KURULTAY_UPD_DST: exe }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const ended = new Promise((r) => ps.once('exit', r));
+    await Promise.race([ended, new Promise((r) => ps.stdout.once('data', r))]);
+    closeSync(read);
+    writeFileSync(`${log}.free`, '');
+    assert.equal(await ended, 0);
+    assert.match(readFileSync(log, 'utf8'), /^before\r\n[\d-]+ [\d:]+ one\r\n$/);
   });
 
   it('on Windows waits until the exe is free, puts the new one in place and starts it – after the app that started it ended', { skip: process.platform !== 'win32' }, () => realUpdate(false));

@@ -558,6 +558,40 @@ describe('review: git work on a shared clone', () => {
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(q.size, 0, 'nothing is kept when the work is over');
   });
+
+  it('Stop while it waits: the caller goes on at once and its work is never started; the order of the others stays', async () => {
+    const q = new KeyedQueue();
+    const log: string[] = [];
+    let open = () => {};
+    const first = q.run('a', () => new Promise<void>((r) => ((open = r), log.push('first starts'))));
+    const stop = new AbortController();
+    const second = q.run('a', async () => void log.push('second starts'), stop.signal);
+    const third = q.run('a', async () => void log.push('third starts'));
+    await new Promise((r) => setTimeout(r, 5));
+    stop.abort(new Error('Stop'));
+    await assert.rejects(second, /^Error: Stop$/);
+    assert.deepEqual(log, ['first starts'], 'the third does not run beside the first');
+    open();
+    await Promise.all([first, third]);
+    assert.deepEqual(log, ['first starts', 'third starts']);
+  });
+
+  it('Stop while its work runs: the caller goes on at once, the next one still waits for that work', async () => {
+    const q = new KeyedQueue();
+    const log: string[] = [];
+    let open = () => {};
+    const stop = new AbortController();
+    const first = q.run('a', () => new Promise<void>((r) => (open = () => (log.push('first ends'), r()))), stop.signal);
+    const second = q.run('a', async () => void log.push('second starts'));
+    await new Promise((r) => setTimeout(r, 5));
+    stop.abort(new Error('Stop'));
+    await assert.rejects(first, /^Error: Stop$/);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(log, []);
+    open();
+    await second;
+    assert.deepEqual(log, ['first ends', 'second starts']);
+  });
 });
 
 describe('review: the less common build files and paths', () => {

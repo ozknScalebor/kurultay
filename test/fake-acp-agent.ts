@@ -7,10 +7,14 @@
  *   "ask-step <JSON>" → asks permission for the step given (see below), reports the chosen option
  *   "ask-person <questions JSON>" → asks to allow Kurultay's ask_person tool with these questions
  *   "slow"        → waits until session/cancel, then stopReason cancelled
+ *   "late"        → waits until session/cancel, then ends with an error instead of a stop reason
+ *   "deaf"        → starts a command (its process id is told) and hears nothing any more – not even the end of its input
+ *   with FAKE_DEAF=<method> it stops hearing at that request (initialize, session/new, session/load, session/set_config_option)
  *   "crash"       → writes to stderr and exits with code 3
  *   "callme"      → sends the client an unknown request and reports the error code it got
  *   "plan"        → a plan update and a usage update
  */
+import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 let nextReq = 1000;
@@ -33,9 +37,13 @@ rl.on('line', (line) => {
   void handle(m);
 });
 
+/** nothing in this process runs any more */
+const hang = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
   const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
+  if (m.method && process.env.FAKE_DEAF === m.method) hang();
   switch (m.method) {
     case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake', version: '1.0' }, authMethods: [] });
     case 'session/new': return reply({ sessionId: `s-${String(p.cwd).length}`, configOptions: [{ id: 'model', category: 'model', currentValue: 'kurultay/auto', options: [{ value: 'kurultay/auto' }, { value: 'kurultay/fast' }] }] });
@@ -100,6 +108,13 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         return reply({ stopReason: 'end_turn' });
       }
       if (t === 'slow') { await new Promise<void>((r) => cancels.set(sid, r)); return reply({ stopReason: 'cancelled' }); }
+      if (t === 'late') { await new Promise<void>((r) => cancels.set(sid, r)); return out({ jsonrpc: '2.0', id: m.id, error: { code: -32000, message: 'aborted' } }); }
+      if (t === 'deaf') {
+        const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', detached: process.platform !== 'win32' });
+        text(sid, `pid:${c.pid}`);
+        setTimeout(hang, 50);
+        return;
+      }
       if (t === 'crash') { process.stderr.write('boom: out of memory\n'); process.exit(3); }
       if (t === 'callme') { const r = await ask('fs/read_text_file', { sessionId: sid, path: '/etc/hosts' }); text(sid, `code:${r.error?.code}`); return reply({ stopReason: 'end_turn' }); }
       if (t === 'plan') {

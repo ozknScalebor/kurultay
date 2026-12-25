@@ -626,6 +626,24 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.deepEqual([existsSync(other), text(join(dir, 'build/held.bin'))], [false, 'x']);
     });
 
+    it('a work tree that was cut off in its making (the computer went down) is not taken for a whole one: every file would look deleted', async () => {
+      await mine();
+      await fixed();
+      const { project: dir } = await at();
+      const home = dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim());
+      assert.equal((await send()).closed, true);
+      host.sync(iid);
+      host.say(iid, 'ayse', 'One more');
+      // (as git leaves it: named, locked, its files and its index not written)
+      git(home, 'worktree', 'add', '-q', '--detach', '--no-checkout', dir, 'HEAD');
+      const admin = git(dir, 'rev-parse', '--absolute-git-dir').trim();
+      writeFileSync(join(admin, 'locked'), 'initializing');
+      rmSync(join(admin, 'index'), { force: true });
+      await fix();
+      const w = (await at()).project;
+      assert.deepEqual([w, text(join(w, 'src/math.js')), status(w, '--porcelain')], [dir, FIXED, '']);
+    });
+
     it('Fix with AI pressed twice at once: one work', async () => {
       await mine();
       const both = await Promise.allSettled([call<Started>('reviews.fix', { id: id() }), call<Started>('reviews.fix', { id: id() })]);

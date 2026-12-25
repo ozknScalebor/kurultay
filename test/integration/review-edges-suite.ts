@@ -78,7 +78,7 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
   const briefs: Array<{ system: string; task: string }> = [];
   const svcs: DesktopService[] = [];
   const service = () => {
-    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0 });
+    const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, reviewListTtlMs: 0, reviewLateMs: 500 });
     svcs.push(s);
     return s;
   };
@@ -523,8 +523,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     await svc.call('reviews.stop', { id: id(3) });
     const stopped = await until(async () => {
       const v = (await svc.call('jira.queue')) as Queue;
-      return v.paused ? v : undefined;
-    }, 60_000, 'the queue to wait');
+      return v.paused && !v.running ? v : undefined;
+    }, 60_000, 'the queue to wait, and the stopped review to end');
     release();
     assert.deepEqual([stopped.running, stopped.items.map((i) => i.key), stopped.history.length], [undefined, ['team/app!3'], 2]);
     const three = (await ended(svc, id(3))).review!;

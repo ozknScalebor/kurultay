@@ -81,7 +81,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
   const steps = new Set<string>();
   let answer = '';
   try {
-    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), mcpServers: userMcpServers(app.config.mcp?.servers as never) });
+    const h = await host.run(agent, label, { cwd: app.root, purpose: 'session', label, permissions, askPermission: o.answer ?? ((a) => terminalAsk(a)), ...(o.signal ? { signal: o.signal } : {}), mcpServers: userMcpServers(app.config.mcp?.servers as never) });
     const title = `${h.rt.spec.title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version}`;
     note(`${title} · ${app.root}`);
     // the conversation goes on (--continue): the agent's own session of this project, when it can resume it
@@ -118,10 +118,8 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
       } else if (e.type === 'plan') note(`\n  todo: ${e.entries.map((x) => `${x.status === 'completed' ? '✓' : x.status === 'in_progress' ? '▸' : '·'} ${x.content}`).join('  ')}`);
     });
     live = true;
-    const cancel = () => h.rt.cancel(mine);
-    o.signal?.addEventListener('abort', cancel, { once: true });
-    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'));
-    o.signal?.removeEventListener('abort', cancel);
+    // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
+    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'), o.signal);
     write('\n');
     return { stop, answer: answer.trim(), agent: title, sessionId: sid };
   } finally {

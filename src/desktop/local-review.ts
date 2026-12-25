@@ -1,8 +1,7 @@
-import { execFile } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
-import { gitAgain } from '../util/git-again.js';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
+import { gitProcess } from '../util/git-process.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
@@ -11,7 +10,7 @@ import { decodeLines, decodeText, encodeText, type TextEncodingName } from '../u
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
-import { errorMessage } from '../util/async.js';
+import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
@@ -125,9 +124,15 @@ export interface LocalProject {
   target?: string;
   review?: { status: LocalReviewState['status']; findings: number; open: number; at: string };
   running: boolean;
+  /** Stop was pressed: it ends now */
+  stopping?: boolean;
+  /** git has not said anything of it yet */
+  reading?: true;
+  /** why what git said is not newer */
+  error?: string;
 }
 
-type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target'>;
+type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target' | 'reading' | 'error'>;
 
 export interface LocalReviewsDeps {
   config(): KurultayConfig;
@@ -148,25 +153,25 @@ export interface LocalReviewsDeps {
   tell(root: string, o: { title: string; text: string; answer: string; note: string }, session?: string): { id: string };
   /** the agent of a session changed files after that time */
   fixedSince(session: string, at: string): boolean;
+  /** how long a look of git at a project may take (default LOOK_MS) */
+  lookMs?: number;
+  /** … and its count of what changed there (default COUNT_MS) */
+  countMs?: number;
   /**
    * the conversation the findings go to: the last one of the folder whose agent changed one of these files after the
    * commit the change is measured from did – made by hand: that of the review before (`had`), when it goes on; its id
    */
-  madeIn(root: string, files: string[], base: string, had?: string): Promise<string | undefined>;
+  madeIn(root: string, files: string[], base: string, had?: string, stop?: AbortSignal): Promise<string | undefined>;
 }
 
 /** the tree of an empty repository */
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const MAX_ROWS = 6000;
 
-export function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
-  return gitAgain(() => new Promise((done) => {
-    // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
-    execFile('git', ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', signal, windowsHide: true }, (err, stdout, stderr) => {
-      const code = err ? (typeof (err as { code?: unknown }).code === 'number' ? ((err as { code: number }).code) : 1) : 0;
-      done({ code, stdout: stdout ? decodeLines(stdout) : '', stderr: stderr?.length ? decodeLines(stderr) : String(err?.message ?? '') });
-    });
-  }));
+export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
+  const r = await gitProcess(['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, signal });
+  // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
+  return { code: r.code, stdout: decodeLines(r.stdout), stderr: r.stderr.length ? decodeLines(r.stderr) : String(r.err?.message ?? '') };
 }
 
 /** The rows of a file's diff: both line numbers beside every line, the hunks' heads between them. */
@@ -249,6 +254,22 @@ const inside = (root: string, p: string) => {
   return !!r && !r.startsWith('..') && !resolve(root, r).startsWith(`${resolve(root)}${sep}..`);
 };
 
+/** one look of git at a project (`again`: asked for once more while it was open) */
+interface Look {
+  at: number;
+  running: boolean;
+  open: boolean;
+  /** it was asked for while this look was on its way already: once more after it */
+  again?: true;
+  git: Promise<GitSide>;
+}
+/** git that says nothing of a folder for this long is ended: the next look asks it anew (the drive may be back) */
+const LOOK_MS = 30_000;
+/** … and the count of what changed in it, which reads the whole folder (a large one, a network drive) */
+const COUNT_MS = 5 * 60_000;
+/** how long a screen waits for the first look, with nothing to show before it */
+const FIRST_MS = 5000;
+
 export class LocalReviews {
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: LocalReviewState }>();
   private closing = false;
@@ -311,38 +332,83 @@ export class LocalReviews {
 
   async project(root: string): Promise<LocalProject> {
     const key = resolve(root);
+    const live = this.running.get(key)?.state;
+    const had = this.looks.get(key);
+    let look = had;
     // while its review runs the screen reads it several times a second: git is asked every few seconds then (each
     // look starts five git processes and reads the whole work tree)
-    const had = this.looks.get(key);
-    if (this.running.has(key) && had?.running && Date.now() - had.at < 5000) return { ...(await had.git), ...this.own(key) };
-    const look = this.gitOf(key);
-    this.looks.set(key, { at: Date.now(), running: this.running.has(key), git: look });
-    look.catch(() => this.looks.delete(key));
-    return { ...(await look), ...this.own(key) };
+    if (had && live && had.running && Date.now() - had.at < 5000) look = had;
+    // git that does not come back (a network drive, a huge folder): not one more beside it – the next look follows it
+    else if (had?.open && Date.now() - had.at > SCREEN_MS) had.again = true;
+    else look = this.look(key, !!live);
+    const known = this.sides.get(key)?.side;
+    const nothing: GitSide = { git: true, ...(live?.branch ? { branch: live.branch } : {}), changed: 0, branches: [], reading: true };
+    const side = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
+    return { ...side, ...this.own(key) };
   }
 
-  private readonly looks = new Map<string, { at: number; running: boolean; git: Promise<GitSide> }>();
+  /** what git said of a project last (and when it was asked): shown while it is asked again */
+  private readonly sides = new Map<string, { at: number; side: GitSide }>();
+  private readonly looks = new Map<string, Look>();
+
+  /** `tell`: nobody waits for it – what it finds is told when it is news */
+  private look(key: string, running: boolean, tell = false): Look {
+    const [limit, countMs] = [this.deps.lookMs ?? LOOK_MS, this.deps.countMs ?? COUNT_MS];
+    const late = (ms: number) => ({ error: `git did not answer in ${Math.round(ms / 1000)} s` });
+    const at = Date.now();
+    // (what can go wrong is only the time)
+    const answer = this.gitOf(key, AbortSignal.timeout(limit)).then(async ({ count, ...side }): Promise<GitSide> => {
+      if (!count) return side;
+      const known = this.sides.get(key)?.side;
+      const had = { ...side, changed: known?.changed ?? 0 };
+      const counted = count(AbortSignal.timeout(countMs)).catch(() => undefined);
+      // the branches are known at once: a review against one of them does not wait until a large folder is read
+      if (!(await Promise.race([counted.then(() => true), sleep(SCREEN_MS).then(() => false)]))) {
+        const early: GitSide = { ...had, ...(!known || known.reading ? { reading: true as const } : {}), ...(known?.error ? { error: known.error } : {}) };
+        if (JSON.stringify(early) !== JSON.stringify(known)) {
+          this.sides.set(key, { at, side: early });
+          this.deps.changed('local-review', key);
+        }
+      }
+      const changed = await counted;
+      return changed === undefined ? { ...had, ...late(countMs) } : { ...side, changed };
+    }).catch((): GitSide => ({ ...(this.sides.get(key)?.side ?? { git: true, changed: 0, branches: [] }), ...late(limit) }));
+    const l: Look = { at, running, open: true, git: answer };
+    this.looks.set(key, l);
+    void answer.then((side) => {
+      l.open = false;
+      const had = this.sides.get(key);
+      if (!had || had.at <= l.at) this.sides.set(key, { at: l.at, side });
+      if (l.again) this.look(key, this.running.has(key), true);
+      if (tell && JSON.stringify(side) !== JSON.stringify(had?.side)) this.deps.changed('local-review', key);
+    });
+    return l;
+  }
 
   /** what Kurultay itself knows of a project: its review */
   private own(key: string): Omit<LocalProject, keyof GitSide> {
     const st = this.state(key);
     const review = st ? { status: st.status, findings: st.findings.length, open: st.findings.filter((f) => f.state === 'open').length, at: st.endedAt ?? st.startedAt } : undefined;
-    return { root: key, name: basename(key), running: this.running.has(key), ...(review ? { review } : {}) };
+    return { root: key, name: basename(key), running: this.running.has(key), ...(this.stopping(key) ? { stopping: true } : {}), ...(review ? { review } : {}) };
   }
 
-  /** what git says of it */
-  private async gitOf(key: string): Promise<GitSide> {
-    const top = await git(key, ['rev-parse', '--show-toplevel']);
+  /** what git says of it; `count`: how many files changed (it reads the whole folder) */
+  private async gitOf(key: string, signal: AbortSignal): Promise<GitSide & { count?: (until: AbortSignal) => Promise<number> }> {
+    const ask = async (args: string[], until = signal) => {
+      const r = await git(key, args, {}, until);
+      until.throwIfAborted();
+      return r;
+    };
+    const top = await ask(['rev-parse', '--show-toplevel']);
     if (top.code !== 0) return { git: false, changed: 0, branches: [] };
-    const [branch, status, refs, originHead] = await Promise.all([
-      git(key, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
-      git(key, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
-      git(key, ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
-      git(key, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
+    const [branch, refs, originHead] = await Promise.all([
+      ask(['symbolic-ref', '--quiet', '--short', 'HEAD']),
+      ask(['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
+      ask(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
     ]);
     const name = branch.code === 0 ? branch.stdout.trim() : '';
     const branches = refs.stdout.split('\n').map((l) => l.trim()).filter((b) => b && b !== name && !/\/HEAD$/.test(b) && b !== 'origin');
-    return { git: true, ...(name ? { branch: name } : {}), changed: countStatus(status.stdout), branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}) };
+    return { git: true, ...(name ? { branch: name } : {}), changed: 0, branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}), count: async (until) => countStatus((await ask(['status', '--porcelain=v1', '-z', '--untracked-files=all'], until)).stdout) };
   }
 
   /**
@@ -386,7 +452,8 @@ export class LocalReviews {
       if (d.code !== 0) throw new Error(`git diff failed: ${d.stderr.trim().split('\n').pop()}`);
       return { base, head, branch, diff: d.stdout };
     } finally {
-      rmSync(tmp, { force: true });
+      // (git that was ended leaves its lock)
+      for (const f of [tmp, `${tmp}.lock`]) rmSync(f, { force: true });
     }
   }
 
@@ -427,7 +494,13 @@ export class LocalReviews {
     const r = this.running.get(resolve(root));
     if (!r) return { ok: false };
     r.ctl.abort(new Error('stopped'));
+    this.deps.changed('local-review', resolve(root));
     return { ok: true };
+  }
+
+  /** Stop was pressed, and what runs ends now */
+  stopping(root: string): boolean {
+    return this.running.get(resolve(root))?.ctl.signal.aborted === true;
   }
 
   /** wait for a running review (tests) */
@@ -453,7 +526,7 @@ export class LocalReviews {
     });
     st.added = files.reduce((n, f) => n + f.added, 0);
     st.removed = files.reduce((n, f) => n + f.removed, 0);
-    st.session = await this.deps.madeIn(st.root, files.flatMap((f) => [f.path, f.oldPath]), ch.base, st.session);
+    st.session = await abortable(this.deps.madeIn(st.root, files.flatMap((f) => [f.path, f.oldPath]), ch.base, st.session, signal), signal);
     if (!files.length) {
       st.status = 'done';
       st.summary = st.scope.kind === 'uncommitted' ? 'Nothing is changed that is not committed.' : `This branch changes nothing against ${st.scope.target}.`;
@@ -465,7 +538,7 @@ export class LocalReviews {
     const track = this.deps.track(`local-review:${st.root}`, `Review: ${basename(st.root)}`);
     const bus = new EventBus();
     bus.on('event', track);
-    const app = await this.deps.openProject(st.root, bus);
+    const app = await abortable(this.deps.openProject(st.root, bus), signal);
     if (!app.router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
     show('choosing the review skills');
     const reg = SkillRegistry.discover(st.root, { stateDir: app.stateDir, extraPaths: app.config.skills.paths, disabled: app.config.skills.disabled, includeUser: app.config.skills.includeUser });
@@ -513,7 +586,7 @@ export class LocalReviews {
       role,
       intro,
       files,
-      before: textBefore(st.root, ch.base),
+      before: textBefore(st.root, ch.base, signal),
       label: `local-review:${st.root}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),

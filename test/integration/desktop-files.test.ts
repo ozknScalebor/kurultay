@@ -115,6 +115,75 @@ describe('files in a session', () => {
     assert.ok(String(got!.messages.at(-1)!.content).includes('bekleyen dosya'));
   });
 
+  it('what Stop gave back to the box is kept with its files when the app closes; one taken out of it goes, the others with the session', async () => {
+    const files = [await add('picture.png'), await add('bir.txt', 'bir'), await add('iki.txt', 'iki')];
+    const [p, one, two] = files;
+    let open = (): void => undefined;
+    const held = new Promise<void>((r) => (open = r));
+    kit.script = () => ({ ...say('bitti'), after: held });
+    const n = kit.turns.length;
+    const { id } = (await svc.call('sessions.start', { project: kit.project({ 'a.txt': 'a\n' }), text: 'uzun iş' })) as { id: string };
+    await until(() => kit.turns.length > n, 60_000, 'the agent at work');
+    await svc.call('sessions.send', { id, text: `sonra buna bak\n\n${p.mark} ${one.mark} ${two.mark}` });
+    await svc.call('sessions.stop', { id });
+    open();
+    await kit.ended(svc, id);
+    await svc.dispose();
+    old(...files);
+    svc = kit.service();
+    assert.ok(files.every(there), 'not swept: the box has them');
+    const box = async (): Promise<string> => ((await svc.call('sessions.takeUnsent', { id, all: true })) as { text: string }).text;
+    assert.equal(await box(), `sonra buna bak\n\n${p.mark} ${one.mark} ${two.mark}`);
+    await svc.call('files.remove', { id: one.id });
+    assert.ok(there(one), 'the box has it');
+    // × on a file of it: the window says what the box has now, and lets it go
+    await svc.call('sessions.box', { id, text: `sonra buna bak\n\n${p.mark} ${two.mark}` });
+    await svc.call('files.remove', { id: one.id });
+    assert.deepEqual(files.map(there), [true, false, true]);
+    // another message is sent (a button of the screen): what the window still has in the box is there
+    kit.script = () => say('ok');
+    await svc.call('sessions.send', { id, text: 'commit et' });
+    await kit.ended(svc, id);
+    assert.deepEqual([files.map(there), await box()], [[true, false, true], '']);
+    await svc.call('sessions.box', { id, text: `sonra buna bak\n\n${p.mark} ${two.mark}` });
+    // sent with one of them; the other is in the box only when the session is deleted
+    await svc.call('sessions.send', { id, text: `buna bak ${p.mark}` });
+    await kit.ended(svc, id);
+    await svc.call('sessions.box', { id, text: two.mark });
+    await svc.call('sessions.remove', { id });
+    assert.ok(!files.some(there));
+  });
+
+  it('stopped before the agent had the message: its picture and its document come with the next one – once', async () => {
+    const [p, d] = [await add('picture.png'), await add('kural.txt', 'KURAL: yuvarlama iki hane')];
+    let got: MockRequest | undefined;
+    kit.script = ({ req }) => { got = req; return say('ok'); };
+    const { s } = await start('merhaba');
+    await svc.dispose();
+    svc = kit.service({ agentStopMs: 500 });
+    process.env.TEST_AGENT_DEAF = 'session/prompt';
+    try {
+      await svc.call('sessions.send', { id: s.id, text: `buna göre düzelt\n\n${p.mark} ${d.mark}` });
+      await until(async () => JSON.stringify((await kit.session(svc, s.id)).turns.at(-1)).includes('works on it'), 60_000, 'the start');
+      await new Promise((r) => setTimeout(r, 1500));
+    } finally {
+      delete process.env.TEST_AGENT_DEAF;
+    }
+    await svc.call('sessions.stop', { id: s.id });
+    await kit.ended(svc, s.id);
+    assert.ok(there(p) && there(d));
+    got = undefined;
+    await svc.call('sessions.send', { id: s.id, text: 'devam et' });
+    const after = await kit.ended(svc, s.id);
+    assert.equal(after.turns.at(-1)!.answer, 'ok', JSON.stringify(after.turns.at(-1)));
+    const last = String(got!.messages.at(-1)!.content);
+    assert.match(last, /before it reached you[^]*buna göre düzelt[^]*KURAL: yuvarlama iki hane/);
+    assert.ok(!last.includes('[[file:') && !last.includes('given again'), last);
+    assert.deepEqual([got!.images, last.split('KURAL:').length], [[PICTURE], 2]);
+    await svc.dispose();
+    svc = kit.service();
+  });
+
   it('the agent asks, the answer has a file: it is named with its place, kept with the turn, and read without asking', async () => {
     const f = await add('cevap.txt', LONG);
     let back = '';

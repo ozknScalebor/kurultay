@@ -225,6 +225,7 @@ nav.side.folded { width: 56px; }
 /* as wide as the page: a full-screen window has no half-empty lines */
 .lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fixstart { display: inline-flex; align-items: center; gap: 8px; }
 .toolbar .grow { flex: 1; }
 .pagehead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .pagehead .titles { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 4px; }

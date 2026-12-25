@@ -345,6 +345,36 @@ async function act(btn, fn) {
   }
 }
 
+/**
+ * The Stop of a work that runs. The press is seen at once, also when the core is busy and answers late, and the button
+ * says "Stopping …" until the work has ended. `stopping`: the core says that it stops; `fn`: stops it and reads the
+ * screen again.
+ */
+const STOPPING = 'Stopping …';
+function stopBtn(stopping, fn, { label = 'Stop', ...attrs } = {}) {
+  const press = async () => {
+    b.textContent = STOPPING;
+    await act(b, fn);
+    b.textContent = label;
+  };
+  const b = h('button', { class: 'btn small danger', type: 'button', ...attrs, disabled: stopping || undefined, onclick: (e) => {
+    e.stopPropagation();
+    void press();
+  } }, stopping ? STOPPING : label);
+  // a work that goes on draws its screen anew, also between the press and the release of the mouse: the browser makes no
+  // click of that, and Stop was not heard
+  b.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
+    const at = b.getBoundingClientRect();
+    const over = new window.AbortController();
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, (u) => {
+      over.abort();
+      if (end === 'pointerup' && !b.isConnected && u.clientX >= at.left && u.clientX <= at.right && u.clientY >= at.top && u.clientY <= at.bottom) void press();
+    }, { capture: true, signal: over.signal });
+  });
+  return b;
+}
+
 const debounce = (fn, ms) => {
   let t;
   return (...a) => {
@@ -412,6 +442,26 @@ function partsOf() {
     return node;
   };
 }
+
+/**
+ * The progress of a review, or of its comments being sent, with its Stop: one place that stays while the work goes on.
+ * Its words are written anew at every step; Stop – pressed just now, or with the focus on it – is the same button.
+ */
+function runProgress(stop) {
+  const part = partsOf();
+  return ({ what, title, notes, activity, stopping, publishing }) => {
+    const card = part('card', '', () => h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' }));
+    card.toggleAttribute('data-publishing', !!publishing);
+    return setInPlace(card,
+      setInPlace(part('head', '', () => h('div', { class: 'rvphase' })),
+        part('mark', what, () => mark('running', what)), part('title', title, () => h('b', {}, title)),
+        part('notes', notes.join(''), () => h('small', {}, notes.map((n) => ` · ${n}`))),
+        part('grow', '', () => h('span', { class: 'grow' })), part('stop', String(!!stopping), () => stopBtn(stopping, stop))),
+      activity?.length ? part('activity', JSON.stringify(activity), () => h('div', { class: 'rvact mono' }, activity.map((a) => h('div', {}, a)))) : null);
+  };
+}
+/** … of a review as it goes on (`rv`: what it has so far) */
+const reviewNotes = (rv) => [rv.steps ? plural(rv.steps, 'step') : '', rv.findings.length ? `${plural(rv.findings.length, 'finding')} so far` : ''].filter(Boolean);
 
 /** set the text of an element, only when it is another one */
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -511,7 +561,8 @@ const PLACES = [
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
 
-async function loadSide(refreshJira = false) {
+/** `drawn`: called once the panel is drawn – that does not wait for a Jira that takes long. */
+async function loadSide(refreshJira = false, drawn) {
   const p = place();
   // the merge requests come from the GitLab server (many pages may take seconds): read when the Review
   // place is open, and drawn when they come – the rest of the panel does not wait for them
@@ -524,19 +575,31 @@ async function loadSide(refreshJira = false) {
           renderSide();
         })
     : undefined;
-  const [status, projects, jira, queue, asks, skills, local, reviewing] = await Promise.all([
-    call('status.get').catch(() => null),
-    call('projects.list').catch(() => []),
-    call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
-    call('jira.queue').catch(() => null),
-    p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
-    p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
-    p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
-    call('reviews.now').catch(() => null),
+  // (each is kept as it comes: a look that waited long for one of them does not put back what the others were then)
+  const get = (name, method, params, none) => call(method, params).catch(none).then((v) => { S[name] = v; });
+  const jira = get('jira', 'jira.list', { refresh: refreshJira }, (e) => ({ configured: false, issues: [], error: e.message }));
+  const rest = Promise.all([
+    get('status', 'status.get', undefined, () => null),
+    get('projects', 'projects.list', undefined, () => []),
+    get('queue', 'jira.queue', undefined, () => null),
+    p === 'ask' ? get('asks', 'ask.list', undefined, () => null) : null,
+    p === 'skills' ? get('skills', 'skills.all', undefined, () => null) : null,
+    p === 'review' && reviewFilter.get().source === 'local' ? get('local', 'local.list', undefined, () => []) : null,
+    get('reviewing', 'reviews.now', undefined, () => null),
   ]);
-  Object.assign(S, { status, projects, jira, queue, asks, skills, local, reviewing });
-  renderSide();
-  S.screen?.status?.();
+  const draw = () => {
+    renderSide();
+    S.screen?.status?.();
+    drawn?.();
+  };
+  await rest;
+  // a Jira that takes long: the rest – the sessions, what runs – is shown without it
+  if (await Promise.race([jira.then(() => false), new Promise((r) => setTimeout(() => r(true), 150))])) {
+    S.jira ??= { configured: true, issues: [], reading: true };
+    draw();
+    await jira;
+  }
+  draw();
   await reviews;
 }
 
@@ -584,14 +647,14 @@ function jiraSection(r, refreshBtn, all) {
     jira.configured
       ? [
           // not reached: when it was tried, why (in plain words), and the issues of the last look – not "no issue"
-          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'not read yet'}`),
+          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'reading …'}`),
           jira.error ? h('div', { class: 'note', style: 'color:var(--red)', title: jira.error }, jira.error.slice(0, 140)) : null,
           JIRA_GROUPS.map(([g, label]) => {
             const its = (all ? jira.issues : jira.issues.slice(0, 8)).filter((i) => jiraGroup(i) === g);
             const key = `jira:${g}`;
             return its.length ? [foldHead(key, { cls: 'day', name: label, data: { 'data-group': g } }, `${label} `, h('span', { class: 'badge' }, String(its.length))), SHUT.has(key) ? null : jiraItems(r, its)] : null;
           }),
-          jira.issues.length || jira.error ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
+          jira.issues.length || jira.error || jira.reading ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
         ]
       : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
   ];
@@ -677,7 +740,17 @@ window.addEventListener('pointerdown', (e) => {
   pressed = true;
   pressedInSearch = !!e.target.closest?.('.sfindrow');
 }, true);
-for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => (pressed = false), true);
+const RELEASED = ['pointerup', 'pointercancel'];
+for (const end of RELEASED) window.addEventListener(end, () => (pressed = false), true);
+/** `draw`, once no mouse button is down: what was pressed has had its click then */
+function whenReleased(draw) {
+  const done = () => {
+    for (const end of RELEASED) window.removeEventListener(end, done, true);
+    setTimeout(draw, 0);
+  };
+  if (!pressed) done();
+  else for (const end of RELEASED) window.addEventListener(end, done, true);
+}
 // a click elsewhere closes the search, once the click has done its own work (its button opens and closes it itself)
 window.addEventListener('click', (e) => {
   const inside = pressedInSearch || e.target.closest?.('.sfindrow, [data-search]');
@@ -1028,14 +1101,7 @@ function renderSide() {
       at.addEventListener('blur', () => {
         sideWaits = false;
         // drawn once the focus has moved on (the click that took it may itself redraw), and the click is done
-        const draw = () => setTimeout(() => renderSide(), 0);
-        if (!pressed) return draw();
-        const ends = ['pointerup', 'pointercancel'];
-        const done = () => {
-          for (const end of ends) window.removeEventListener(end, done, true);
-          draw();
-        };
-        for (const end of ends) window.addEventListener(end, done, true);
+        whenReleased(() => renderSide());
       }, { once: true });
     }
     return;
@@ -1584,9 +1650,10 @@ function leftBoxes() {
 /**
  * What goes with a box one writes in: + (Skills, File – the file chooser at once where no skill applies), a file pasted
  * into the box or dropped on `zone`, and what is attached so far above the text. `skills`: reads the skills that apply;
- * `model`: the model picked for what is written here ('' or none: Auto).
+ * `model`: the model picked for what is written here ('' or none: Auto); `changed`: other files are attached now;
+ * `tell`: whoever keeps what is in the box is told now – a file is let go of after this.
  */
-function attachments(input, { skills, model } = {}) {
+function attachments(input, { skills, model, changed, tell } = {}) {
   let items = [];
   let n = 0;
   /** what is written here is on its way */
@@ -1597,13 +1664,14 @@ function attachments(input, { skills, model } = {}) {
   const warn = h('div', { class: 'fwarn', role: 'status' });
   const el = h('div', { class: 'attached' }, strip, warn);
   const most = () => S.status?.fileLimits?.perMessage ?? 10;
+  const textOf = (words, those) => [words.trim(), those.filter((x) => x.f && !x.gone).map((x) => x.f.mark).join(' ')].filter(Boolean).join('\n\n');
   const letGo = (x) => {
     x.gone = true;
     // (the app keeps one that was sent)
     if (x.f) void call('files.remove', { id: x.f.id }).catch(() => undefined);
   };
   // (what is on its way is not let go: it is when it did not arrive)
-  const box = { el, leave: () => { left = true; items.filter((x) => !x.going && !x.gone).forEach(letGo); } };
+  const box = { el, leave: () => { left = true; tell?.(); items.filter((x) => !x.going && !x.gone).forEach(letGo); } };
   const enter = () => {
     left = false;
     FILE_BOXES.add(box);
@@ -1617,6 +1685,7 @@ function attachments(input, { skills, model } = {}) {
       return fileChip(x.f, off);
     }));
     look();
+    changed?.();
   };
   /** a model that sees no pictures is told of before anything is sent */
   function look() {
@@ -1629,6 +1698,7 @@ function attachments(input, { skills, model } = {}) {
   }
   const remove = (x) => {
     items = items.filter((y) => y !== x);
+    tell?.();
     letGo(x);
     paint();
     input.focus();
@@ -1726,28 +1796,45 @@ function attachments(input, { skills, model } = {}) {
         if (here && !el.isConnected) return undefined;
         const bad = late.filter((x) => x.why && !x.gone);
         if (bad.length) throw new Error(`Nothing was sent. ${bad.map((x) => `${x.name}: ${x.why}`).join(' · ')}`);
-        const text = [words.trim(), mine.filter((x) => x.f && !x.gone).map((x) => x.f.mark).join(' ')].filter(Boolean).join('\n\n');
+        const text = textOf(words, mine);
         if (!text && !empty) return void input.focus();
-        const done = await fn(text);
-        if (done === false) return undefined;
-        if (input.value === words) input.value = '';
-        input.dispatchEvent(new window.Event('input'));
+        // the box is empty from here on: what comes into it while this one is on its way is not of it, and stays
+        const now = input.value;
+        input.value = now.startsWith(words) ? now.slice(words.length).trimStart() : now.endsWith(words) ? now.slice(0, -words.length).trimEnd() : now;
         items = items.filter((x) => !mine.includes(x));
-        paint();
-        return { done };
+        let done = false;
+        try {
+          done = await fn(text);
+        } finally {
+          if (done === false) {
+            input.value = input.value ? `${words}\n\n${input.value}` : words;
+            items = [...mine.filter((x) => !x.gone), ...items];
+          }
+          input.dispatchEvent(new window.Event('input'));
+          paint();
+        }
+        return done === false ? undefined : { done };
       });
       sending = false;
       for (const x of mine) x.going = false;
       if (left) box.leave();
       return sent;
     },
-    /** a text that comes back into the box: its files are attached again */
-    putBack: async (text) => {
-      const back = await Promise.all(filesIn(text).map(async ({ id, name }) => ({ name, f: await fileInfo(id).catch(() => undefined) })));
-      items = [...back.filter((x) => x.f && !x.f.gone), ...items];
+    /** `words` with the files attached here, or with `those`: what is sent */
+    text: (words, those = items) => textOf(words, those),
+    /** the files a text names, to be attached again (putIn) */
+    of: async (text) => (await Promise.all(filesIn(text).map(async ({ id, name }) => ({ name, f: await fileInfo(id).catch(() => undefined) })))).filter((x) => x.f && !x.f.gone),
+    putIn: (those) => {
+      items = [...those, ...items];
       if (items.length) enter();
       paint();
-      return wordsOf(text);
+    },
+    /** what is attached is put aside (not let go) */
+    takeOut: () => {
+      const had = items;
+      items = [];
+      paint();
+      return had;
     },
     look,
   };
@@ -2219,6 +2306,9 @@ function sessionScreen(id, projectArg, opts = {}) {
       return (await call('skills.all')).skills.filter((k) => k.enabled !== false && (k.target === 'global' || k.target === root));
     },
     model: () => chosen,
+    // (Kurultay keeps what came back into the box, with its files)
+    changed: () => boxChanged(),
+    tell: () => tellBox(),
   });
   // where the session works: the project and its branch (a new session picks the project here)
   const projChip = h('span', { class: 'projchip mono' });
@@ -2340,12 +2430,23 @@ function sessionScreen(id, projectArg, opts = {}) {
   let wasTesting = testingNow();
   async function send() {
     if (asking && !asking.aside) return asking.answer();
-    const sent = await files.send(sendBtn, (text) => {
-      if (id) return call('sessions.send', { id, text });
-      const project = projSelect.value;
-      if (!project) throw new Error('Open a project folder first.');
-      return call('sessions.start', { project, text, model: chosen, agent: agentChosen });
+    const sent = await files.send(sendBtn, async (text) => {
+      if (!id) {
+        const project = projSelect.value;
+        if (!project) throw new Error('Open a project folder first.');
+        return call('sessions.start', { project, text, model: chosen, agent: agentChosen });
+      }
+      // the core empties its copy of the box itself: what comes into it while this one is on its way – more is written, a
+      // message comes back that was stopped – is not of it, and stays
+      kept = false;
+      try {
+        return await call('sessions.send', { id, text });
+      } catch (e) {
+        kept = true;
+        throw e;
+      }
     });
+    if (id) tellBox();
     if (!sent) return;
     if (!id) {
       // (the person may have gone to another screen while a file was read: the session is in its list)
@@ -2409,9 +2510,9 @@ function sessionScreen(id, projectArg, opts = {}) {
         toast(e.message, true);
       }
     };
+    // (a chosen option leaves what is in the box: it is not the answer)
     const settle = async (i, value) => {
       answers[i] = value;
-      input.value = '';
       paint();
       syncComposer();
       await reply();
@@ -2472,6 +2573,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   function syncComposer() {
     if (asking && !data?.ask) asking = undefined;
     const c = asking && !asking.aside ? asking.current() : undefined;
+    if (!!c !== composer.classList.contains('answering')) setAside(!!c);
     composer.classList.toggle('answering', !!c);
     if (c) {
       answering.style.display = '';
@@ -2480,7 +2582,7 @@ function sessionScreen(id, projectArg, opts = {}) {
         syncComposer();
         input.focus();
       } }, 'Write to the agent instead'));
-      input.placeholder = c.picked ? 'Write your own answer – or press Enter to send the chosen options …' : 'Write your answer …';
+      input.placeholder = `${c.picked ? 'Write your own answer – or press Enter to send the chosen options …' : 'Write your answer …'}${held === undefined ? '' : ' Your message is in the box again after this.'}`;
       input.setAttribute('aria-label', 'Your answer');
       hint.textContent = 'Enter answers · Shift+Enter new line';
       return;
@@ -2520,7 +2622,11 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
 
   /** the last turn whose changes are still in the folder can be discarded – when nothing is working */
-  const discardable = (t) => !!(!opts.readOnly && !data.running && t.result?.applied && t.result.files?.length && !t.result.discarded && t === [...data.turns].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded));
+  // (while a stopped turn is still compared with the folder, no earlier one goes: it would be counted as that turn's change)
+  const comparing = () => !!data?.turns?.some((t) => t.result?.comparing);
+  // (one that changed only files that cannot be put back is not in the way of those before it)
+  const lastKept = (turns) => [...turns].reverse().find((t) => t.result?.applied && t.result.files?.some((f) => !f.unkept) && !t.result.discarded);
+  const discardable = (t) => !opts.readOnly && !data.running && !comparing() && t === lastKept(data.turns);
   function resultBar(t) {
     const r = t.result;
     if (!r) return null;
@@ -2534,17 +2640,20 @@ function sessionScreen(id, projectArg, opts = {}) {
     const viewDiff = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff');
     if (r.status === 'answered' || r.status === 'planned') return null;
     const canDiscard = discardable(t);
-    const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null;
-    const lost = r.unrestorable?.length ? h('div', { class: 'note', style: 'color:var(--orange);padding:4px 0 0', title: r.unrestorable.join('\n') }, `A command changed ${plural(r.unrestorable.length, 'file')} that Discard cannot put back: ${r.unrestorable.slice(0, 4).join(', ')}${r.unrestorable.length > 4 ? ' …' : ''}`) : null;
+    const discard = canDiscard ? h('button', { class: 'btn small', title: 'Put the files back as they were before this task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null;
+    const gone = r.applied ? files.filter((f) => f.unkept).map((f) => f.path) : [];
+    const lost = gone.length ? h('div', { class: 'note', 'data-unkept': '', style: 'padding:4px 0 0', title: gone.slice(0, 40).join('\n') }, `Discard cannot put ${gone.length === files.length ? (gone.length === 1 ? 'it' : 'them') : plural(gone.length, 'file')} back (binary, or too large to keep): ${gone.slice(0, 4).join(', ')}${gone.length > 4 ? ' …' : ''}`) : null;
     if (r.discarded) {
       const kept = r.discarded.kept ?? [];
-      return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Discarded – ${plural(r.discarded.restored, 'file')} put back as ${r.discarded.restored === 1 ? 'it was' : 'they were'} before this task${kept.length ? `; ${kept.join(', ')} left as you changed ${kept.length === 1 ? 'it' : 'them'}` : ''}.`), viewDiff);
+      const not = r.discarded.lost ?? [];
+      return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Discarded – ${plural(r.discarded.restored, 'file')} put back as ${r.discarded.restored === 1 ? 'it was' : 'they were'} before this task${kept.length ? `; ${kept.join(', ')} left as you changed ${kept.length === 1 ? 'it' : 'them'}` : ''}${not.length ? `; ${plural(not.length, 'file')} could not be put back (binary, or too large)` : ''}.`), viewDiff);
     }
     // stopped by Kurultay to give the agent a note: its work goes on in the next turn – not "no change"
     if (r.status === 'handed') return h('div', { class: 'result handed' }, h('span', { class: 'txt' }, `Stopped here to give the agent your note – it goes on with it in the next turn${files.length ? `; ${stat} changed ${place} until then` : ''}.`), files.length ? viewDiff : null);
     if (r.error) {
       const what = `${r.status === 'stopped' ? 'Stopped' : 'Failed'}: ${r.error}`;
-      return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, r.applied && files.length ? `${what} – ${stat} changed ${place} before that.` : what), r.applied && files.length ? viewDiff : null, discard);
+      if (r.comparing) return h('div', { class: 'result warn', 'data-comparing': '' }, h('span', { class: 'txt' }, `${what} – what it changed ${place} is still being compared, and is shown here when it is known.`));
+      return h('div', { class: `result ${r.status === 'stopped' ? 'warn' : 'fail'}` }, h('span', { class: 'txt' }, r.applied && files.length ? `${what} – ${stat} changed ${place} before that.` : what, lost), r.applied && files.length ? viewDiff : null, discard);
     }
     if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Changed ${place}: ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`, lost), viewDiff, discard);
     if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not ${place} (${r.status}): ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`), viewDiff);
@@ -2552,15 +2661,17 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
 
   /** Discard the changes of the last task; files changed since are named first, and kept unless asked otherwise. */
-  async function discardChanges(btn, n) {
-    if (!(await ask('Discard the changes of this task?', `${plural(n, 'file')} ${n === 1 ? 'is' : 'are'} put back as ${n === 1 ? 'it was' : 'they were'} before the task; files the task made are removed.`, { ok: 'Discard', danger: true }))) return;
+  async function discardChanges(btn, files) {
+    const lost = files.filter((f) => f.unkept).length;
+    const n = files.length - lost;
+    if (!(await ask('Discard the changes of this task?', `${plural(n, 'file')} ${n === 1 ? 'is' : 'are'} put back as ${n === 1 ? 'it was' : 'they were'} before the task; files the task made are removed.${lost ? ` ${plural(lost, 'file')} cannot be put back: what was in ${lost === 1 ? 'it' : 'them'} is not kept (binary, or too large).` : ''}`, { ok: 'Discard', danger: true }))) return;
     await act(btn, async () => {
       let r = await call('sessions.discard', { id });
       if (!r.ok && r.changedSince?.length) {
         const all = await ask('You changed files after the task', h('div', {}, h('p', {}, 'These files are no longer as the task left them:'), h('pre', { class: 'mono', style: 'max-height:180px;overflow:auto' }, r.changedSince.join('\n')), h('p', {}, 'Keep them as they are and put back only the others – or put these back too (your edits in them are lost)?')), { ok: 'Put these back too', danger: true, cancel: 'Keep my edits' });
         r = await call('sessions.discard', { id, mode: all ? 'all' : 'keep' });
       }
-      toast(r.kept?.length ? `Discarded: ${plural(r.restored.length, 'file')} put back; ${plural(r.kept.length, 'file')} left as you changed ${r.kept.length === 1 ? 'it' : 'them'}.` : `Discarded: ${plural(r.restored?.length ?? 0, 'file')} put back as before the task.`);
+      toast(r.kept?.length || r.lost?.length ? `Discarded: ${plural(r.restored.length, 'file')} put back${r.kept?.length ? `; ${plural(r.kept.length, 'file')} left as you changed ${r.kept.length === 1 ? 'it' : 'them'}` : ''}${r.lost?.length ? `; ${plural(r.lost.length, 'file')} could not be put back (binary, or too large)` : ''}.` : `Discarded: ${plural(r.restored?.length ?? 0, 'file')} put back as before the task.`);
       await refresh();
     });
   }
@@ -2769,8 +2880,10 @@ function sessionScreen(id, projectArg, opts = {}) {
     const changedTurn = [...turnsOf].reverse().find((t) => t.result?.files?.length);
     const changed = changedTurn?.result;
     const discarded = !!changed && !changed.applied;
-    const files = changed && !discarded ? changed.files : [];
-    const earlier = discarded ? [...turnsOf].reverse().find((t) => t !== changedTurn && t.result?.applied && t.result.files?.length && !t.result.discarded) : undefined;
+    // (the turn that was stopped last is still compared: what is listed then is of an earlier one)
+    const open = comparing();
+    const files = changed && !discarded && !open ? changed.files : [];
+    const earlier = discarded || open ? [...turnsOf].reverse().find((t) => (open || t !== changedTurn) && t.result?.applied && t.result.files?.length && !t.result.discarded) : undefined;
     const skills = [...new Set(turnsOf.flatMap((t) => t.result?.skills ?? []))];
     // (the turn at work counts too: its answers so far)
     const tokens = turnsOf.reduce((a, t) => a + (t.result?.tokens ?? t.spent?.tokens ?? 0), 0);
@@ -2779,7 +2892,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const pct = ctx ? Math.min(100, Math.round((ctx.used / ctx.window) * 100)) : 0;
     const k = (n) => (n >= 1000 ? `${Math.round(n / 1000)}K` : String(n));
     const p = (S.projects ?? []).find((x) => x.path === data?.project);
-    const canDiscard = !!changed && !data.running && changed.applied && !changed.discarded && changedTurn === [...turnsOf].reverse().find((x) => x.result?.applied && x.result.files?.length && !x.result.discarded);
+    const canDiscard = !!changed && !data.running && !open && changedTurn === lastKept(turnsOf);
     // beside the comments of a merge request being fixed: the Git panel alone
     if (opts.fix) return set(aside, h('div', { class: 'scard' }, barTop(h('h2', { class: 'cap' }, 'GIT')), gitPanel()));
     const tabs = id ? sideTabs() : null;
@@ -2795,10 +2908,10 @@ function sessionScreen(id, projectArg, opts = {}) {
         branchHere(p) ? h('div', { class: 'mono sval' }, branchHere(p)) : null,
         data?.agent ? h('div', { class: 'muted', title: 'The bundled agent this session works with (Settings › Agent)' }, 'Agent: ', h('span', { class: 'sval' }, AGENT_TITLES[data.agent.id] ?? data.agent.id)) : null),
       !todos.length && last && stepsOf(last).length ? planSection(last) : todoSection(todos, last?.todoOwner),
-      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim' }, discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
+      h('section', {}, h('h2', { class: 'cap' }, 'CHANGES'), files.length ? files.map((f) => h('div', { class: 'filerow' }, h('button', { class: 'fpath', type: 'button', title: `${f.path} – show its changes`, onclick: () => act(null, () => showDiff(f.path)) }, f.path), h('span', {}, h('span', { class: 'plus' }, `+${f.added}`), ' ', h('span', { class: 'minus' }, `−${f.removed}`)))) : [h('span', { class: 'dim', ...(open ? { 'data-comparing': '' } : {}) }, open ? 'what the stopped turn changed is still being compared …' : discarded ? (changed.discarded ? 'none – the last changes were discarded' : 'none – the last changes are not in the folder') : 'none yet'),
         // (what a turn before it changed is still in the folder: said, so that the folder is not taken for clean)
         earlier ? h('div', { class: 'dim', 'data-earlier': '' }, `Still in your folder from an earlier turn: ${plural(earlier.result.files.length, 'file')}`, earlier.result.files.map((f) => h('div', { class: 'filerow mono', title: f.path }, h('span', { class: 'fpath' }, f.path)))) : null],
-        files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files.length) }, 'Discard') : null) : null),
+        files.length ? h('div', { class: 'sbtns' }, h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => showDiff()) }, 'View diff'), canDiscard ? h('button', { class: 'btn small', type: 'button', title: 'Put the files back as they were before the last task; files it made are removed', onclick: (e) => discardChanges(e.currentTarget, files) }, 'Discard') : null) : null),
       h('section', {}, h('h2', { class: 'cap' }, 'SKILLS USED'), skills.length ? skills.map((x) => h('div', { class: 'mono sval' }, x)) : h('span', { class: 'dim' }, 'none')),
       // (a new session: New session on top of the sidebar; deleting one: its bin in the sidebar; the full log: under
       // each turn in the middle)
@@ -3091,28 +3204,46 @@ function sessionScreen(id, projectArg, opts = {}) {
       steps.map((st) => h('div', { class: 'todo' }, h('i'), h('span', {}, inlineEl(st.text)))));
   }
 
-  /** What a running turn does now: its last step, and Stop. */
+  /** What a running turn does now: its last step, and Stop. No turn runs, but Kurultay is at the issue's work itself: what it does. */
   const activityPart = partsOf();
+  /** the turn (or the work) Stop was pressed for: seen at once, also when the core answers late */
+  let stopped;
+  const nowAt = () => (data.running ? data.turns.at(-1)?.id : data.doing);
   function activityRow() {
-    const last = data.turns.at(-1)?.log?.stages.findLast((x) => x.lines.length)?.lines.at(-1);
-    const waits = data.ask || data.question || (data.stuck && data.stuck.tryingMs === undefined) || data.credentials;
+    const last = data.running ? data.turns.at(-1)?.log?.stages.findLast((x) => x.lines.length)?.lines.at(-1) : undefined;
+    const stopping = !!data.stopping || (!!stopped && stopped === nowAt());
+    const waits = !stopping && (data.ask || data.question || (data.stuck && data.stuck.tryingMs === undefined) || data.credentials);
     // one row while the turn works: only its words are written anew (Stop drawn anew under the pointer loses the click)
     const row = activityPart('row', '', () => h('div', { class: 'activity', role: 'status', 'aria-label': 'What the agent does now' },
       icon('clock', 'spin'),
       h('span', { 'data-now': '' }),
       // how long the turn works (the clock of the screen keeps it going)
       h('span', { class: 'muted atime', 'data-turn-time': '' }),
-      h('button', { class: 'btn small', type: 'button', onclick: (e) => act(e.currentTarget, () => call('sessions.stop', { id })) }, 'Stop')));
+      h('button', { class: 'btn small', type: 'button', 'data-stop': '', onclick: () => void stopTurn() }, 'Stop')));
+    row.querySelector('[data-stop]').disabled = stopping;
     const now = row.querySelector('[data-now]');
-    const sig = waits ? 'waits' : `at ${last?.what ?? ''}`;
+    const sig = stopping ? 'stops' : waits ? 'waits' : `at ${last?.what ?? data.doing ?? ''}`;
     if (now.dataset.now !== sig) {
       now.dataset.now = sig;
       // what it does now: the last step of the box (said to a screen reader); waiting for you: said
-      now.className = waits ? 'txt' : 'txt sr';
-      set(now, waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : 'Starting …');
+      now.className = stopping || waits || !data.running ? 'txt' : 'txt sr';
+      set(now, stopping ? STOPPING : waits ? 'Waiting for your answer' : last ? [...stepText(capital(last.what)), ' …'] : data.running ? 'Starting …' : `${data.doing} …`);
     }
     setText(row.querySelector('[data-turn-time]'), turnTime());
     return row;
+  }
+  async function stopTurn() {
+    stopped = nowAt();
+    renderTurns();
+    // (it had ended already, or it could not be stopped: Stop is there again)
+    const r = await call('sessions.stop', { id }).catch((e) => void toast(e.message || String(e), true));
+    if (!r?.ok) stopped = undefined;
+    await refresh();
+    // (from here on the core says it: what runs now can be the next work already, of the same name)
+    if (stopped) {
+      stopped = undefined;
+      renderTurns();
+    }
   }
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
@@ -3171,10 +3302,12 @@ function sessionScreen(id, projectArg, opts = {}) {
         q || !t.result ? null : v.part('result', JSON.stringify([t.result, data.running, discardable(t)]), () => resultBar(t)),
         v.part('meta', `${t.model} ${label} ${t.at}`, () => h('div', { class: 'meta' }, t.model ? h('span', { class: 'mode', title: label !== t.model ? `the model the agent worked on: ${t.model}` : 'the model the agent worked on' }, label) : null, t.model ? h('span', { 'aria-hidden': 'true' }, '·') : null, h('span', { title: t.at }, clock(t.at)))));
     });
+    if (stopped && stopped !== nowAt()) stopped = undefined;
+    if (!data.running && data.doing) nodes.push(activityRow());
     // what the person wrote while the turn runs: under it, as written, until the next turn takes it
-    if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify(data.pending), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
+    if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify([data.pending, !data.running]), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
       ...data.pending.map((p) => saidEl(p, 'bubble md')),
-      h('div', { class: 'pwait', title: 'Sent when the agent ends this turn' }, 'Waiting'))));
+      h('div', { class: 'pwait', title: data.running ? 'Sent when the agent ends this turn' : 'Sent when its work tree is ready' }, 'Waiting'))));
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
     for (const t of data.turns) views.get(t.id)?.wl.stick();
@@ -3290,7 +3423,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     renderAside();
     asideSig = cardSig();
     lockForTest();
-    if (data.unsent) void takeBack();
+    // (a screen opened anew: also what came back into the box of the one before, and was not sent)
+    if (data.unsent || (data.boxed && !boxRead)) void takeBack(!boxRead);
+    boxRead = true;
   });
   /** `live`: only the running turn went on */
   async function refresh(live = false) {
@@ -3315,20 +3450,67 @@ function sessionScreen(id, projectArg, opts = {}) {
   }
   /** the turn was stopped before what waited was sent: it comes back into the box, before what is written there now */
   let taking = false;
-  async function takeBack() {
+  let boxRead = false;
+  /** … and Kurultay keeps it until it is sent, or taken out of the box: it is told what the box holds of it */
+  let kept = false;
+  /** … and put aside, with its files, while the box is for an answer to the agent */
+  let held;
+  let typedAt = 0;
+  function setAside(answers) {
+    if (answers && kept && !held && files.text(input.value) && Date.now() - typedAt > 1500) {
+      held = { words: input.value, files: files.takeOut() };
+      input.value = '';
+    } else if (!answers && held) {
+      input.value = [held.words, input.value.trim()].filter(Boolean).join('\n\n');
+      files.putIn(held.files);
+      held = undefined;
+      // (the message as a whole, for the next question)
+      typedAt = 0;
+      input.dispatchEvent(new window.Event('input'));
+    }
+  }
+  let telling;
+  const tellBox = () => {
+    window.clearTimeout(telling);
+    if (!kept) return;
+    const text = held ? files.text(held.words, held.files) : files.text(input.value);
+    kept = !!text;
+    void call('sessions.box', { id, text }).catch(() => undefined);
+  };
+  // (a moment after the last key: another screen may be opened, or the app closed, from here)
+  input.addEventListener('input', (e) => {
+    if (e.isTrusted) typedAt = Date.now();
+    boxChanged();
+  });
+  function boxChanged() {
+    window.clearTimeout(telling);
+    if (kept) telling = window.setTimeout(tellBox, input.value.trim() ? 400 : 0);
+  }
+  // … at once when this one is left: the next one may be of the same session, and reads it
+  window.addEventListener('screenleave', tellBox, { once: true });
+  async function takeBack(all) {
     if (taking) return;
     taking = true;
     try {
-      const r = await call('sessions.takeUnsent', { id }).catch(() => undefined);
-      if (!r?.text || !el.isConnected) return;
-      const text = await files.putBack(r.text);
-      const now = input.value.trim();
-      input.value = now && text ? `${text}\n\n${now}` : text || now;
-      input.dispatchEvent(new window.Event('input'));
-      input.focus();
+      const r = await call('sessions.takeUnsent', { id, all }).catch(() => undefined);
+      if (r?.text && el.isConnected) await putBack(r.text);
     } finally {
       taking = false;
     }
+  }
+  async function putBack(text) {
+    const its = await files.of(text);
+    // (another screen meanwhile: Kurultay has it still)
+    if (!el.isConnected) return;
+    kept = true;
+    const words = wordsOf(text);
+    if (composer.classList.contains('answering')) held = { words: [words, held?.words].filter(Boolean).join('\n\n'), files: [...its, ...(held?.files ?? [])] };
+    else {
+      input.value = [words, input.value.trim()].filter(Boolean).join('\n\n');
+      files.putIn(its);
+    }
+    input.dispatchEvent(new window.Event('input'));
+    input.focus();
   }
   /** how long the running turn works ('' when none, or when it waits for an answer) */
   function turnTime() {
@@ -3491,11 +3673,14 @@ function jiraAction(row, after, agentOf) {
   const manual = row.mode === 'manual' && (row.state === 'running' || row.state === 'yours');
   const label = manual ? 'Stop' : { assigned: 'Run', running: 'Pause', waiting: 'Run', paused: 'Resume', mr: 'Open MR', merged: 'Open MR', done: 'Run again', failed: 'Retry', nochange: 'Run again' }[row.state];
   const primary = row.state === 'waiting' || row.state === 'paused';
-  return h('button', { class: `btn small${primary ? ' primary' : row.state === 'running' || manual ? ' danger' : ''}`, ...(manual ? { title: 'Stop working on it with the agent now – Run goes on in the same conversation later' } : {}), onclick: (e) => {
+  if (row.state === 'running' || manual) return stopBtn(row.stopping, async () => {
+    await call('jira.stop', { key: row.key });
+    await after?.();
+  }, { label, ...(manual ? { title: 'Stop working on it with the agent now – Run goes on in the same conversation later' } : {}) });
+  return h('button', { class: `btn small${primary ? ' primary' : ''}`, onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
-      if (row.state === 'running' || manual) await call('jira.stop', { key: row.key });
-      else if (atMr) await api.openExternal(row.mr);
+      if (atMr) await api.openExternal(row.mr);
       // Run asks where the work is done and how (Run's window)
       else if (!(await runDialog(row, agentOf?.()))) return;
       await after?.();
@@ -3734,7 +3919,7 @@ function queueScreen() {
           h('a', { class: 'qmain', href: i.review ? `#/review/${encodeURIComponent(i.review)}` : `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.review ? `Review: ${i.title ?? ''}` : (i.title ?? '')), i.detail ? h('small', {}, i.detail) : h('small', {}, `added ${relTime(i.added)}`)),
           h('span', { class: `pill ${QSTATE[i.state][1]}` }, h('i'), QSTATE[i.state][0]),
           h('span', { class: 'qact' },
-            i.state === 'running' ? h('button', { class: 'btn small danger', onclick: (e) => act(e.currentTarget, async () => { await (i.review ? call('reviews.stop', { id: i.review }) : call('jira.stop')); await refresh(); }) }, 'Stop') : [
+            i.state === 'running' ? stopBtn(i.stopping, async () => { await (i.review ? call('reviews.stop', { id: i.review }) : call('jira.stop', { key: i.key })); await refresh(); }) : [
               move(i.key, -1, 'Move up', n === 0 || data.items[n - 1]?.state === 'running'),
               move(i.key, 1, 'Move down', n === data.items.length - 1),
               h('button', { class: 'iconbtn', title: 'Take it off the queue', 'aria-label': `Remove ${i.key} from the queue`, onclick: (e) => act(e.currentTarget, async () => { await call('jira.queue.remove', { key: i.key }); await refresh(); }) }, icon('x')),
@@ -3924,10 +4109,17 @@ function localPanel(r) {
       const st = p.running ? 'running' : rv?.status === 'done' ? (rv.open ? 'waiting' : 'done') : rv?.status === 'failed' ? 'failed' : 'waiting';
       return h('a', { class: `item${on === p.root ? ' on' : ''}${p.git ? '' : ' dim'}`, href: `#/review/local/${encodeURIComponent(p.root)}`, title: p.root, 'data-local': p.root },
         mark(st, p.running ? 'being reviewed' : rv ? `${rv.findings} findings` : 'not reviewed'),
-        h('span', { class: 'txt' }, h('span', { class: 'key' }, p.name), h('span', { class: 't' }, p.git ? `${p.branch ?? 'detached'} · ${p.changed ? plural(p.changed, 'changed file') : 'nothing changed'}` : 'not a git repository')),
+        h('span', { class: 'txt' }, h('span', { class: 'key' }, p.name), h('span', { class: 't' }, localState(p, 'detached'))),
         rv?.open ? h('span', { class: 'badge', title: 'findings not applied yet' }, String(rv.open)) : null);
     }),
     list.length ? null : h('div', { class: 'note' }, 'No project is open – open one in Projects.'));
+}
+
+/** what git says of a project's folder, in a line */
+function localState(p, detached) {
+  if (!p.git) return 'not a git repository';
+  if (p.reading) return 'reading the folder …';
+  return [p.branch ?? detached, p.changed ? plural(p.changed, 'changed file') : p.error ? '' : 'nothing changed', p.error].filter(Boolean).join(' · ');
 }
 
 /** The merge requests of GitLab in their groups, with a filter on top. */
@@ -4085,9 +4277,8 @@ function reviewScreen(id) {
   // what Push said when it closed the work: shown until the screen is left or the changes are reviewed
   let ended = '';
   let data;
-  let editing = null;
-  let loading = false;
-  let again = false;
+  /** the findings whose editor is open: another Edit leaves one open in which something was typed */
+  const editing = new Set();
 
   const run = (btn, fn) => act(btn, async () => {
     await fn();
@@ -4095,22 +4286,40 @@ function reviewScreen(id) {
     void loadSide();
   });
 
+  /** a review runs, or its comments are being sent */
+  const busyHere = () => data.running || !!data.publishing;
+  /** its progress with Stop: a place of its own, drawn also while the rest waits for a text that is being typed */
+  const doing = h('div', { style: 'display:contents' });
+  const drawDoing = () => setInPlace(doing, busyHere() ? progress(data.review ?? { phase: 'starting', findings: [] }) : null);
+  /** what was typed in the editor of a finding and is not saved: its editor is drawn again with it */
+  const typed = new Map();
+  /** the review they are of (each counts its findings from the first) */
+  let typedOf;
+  const closeEditor = (f) => {
+    typed.delete(f);
+    editing.delete(f);
+  };
+  const openEditor = (f) => {
+    for (const x of [...editing]) if (!typed.has(x)) editing.delete(x);
+    editing.add(f);
+    render();
+  };
   function header() {
-    const { mr, review, running } = data;
+    const { mr, review, running, publishing } = data;
     title.textContent = mr.title;
     set(sub, mr.webUrl ? h('button', { class: 'linkbtn mono', type: 'button', title: `Open in ${gitName()}`, onclick: () => api.openExternal(mr.webUrl) }, `${mr.project}!${mr.iid}`) : h('span', { class: 'mono' }, `${mr.project}!${mr.iid}`), ` · ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch}${mr.draft ? ' · draft' : ''}${mr.updatedAt ? ` · changed ${relTime(mr.updatedAt)}` : ''}`);
     const at = data.fix?.work;
-    const g = running ? ['Reviewing', 's-running'] : at ? (at.running ? ['Working', 's-running'] : ['Your turn', 's-paused']) : { draft: ['Draft – not published', 's-paused'], unreviewed: ['Unreviewed', 's-waiting'], changed: ['Changed since review', 's-paused'], reviewed: ['Reviewed', 's-done'] }[data.group];
+    const g = publishing ? ['Publishing', 's-running'] : running ? ['Reviewing', 's-running'] : at ? (at.running ? ['Working', 's-running'] : ['Your turn', 's-paused']) : { draft: ['Draft – not published', 's-paused'], unreviewed: ['Unreviewed', 's-waiting'], changed: ['Changed since review', 's-paused'], reviewed: ['Reviewed', 's-done'] }[data.group];
     pill.className = `pill ${g[1]}`;
     pill.lastChild.textContent = g[0];
     const queued = (S.queue?.items ?? []).find((i) => i.review === id);
     const testing = testingNow();
     // drawn again only when what they show changed (a select drawn anew closes under the pointer)
-    const sig = JSON.stringify([mr.webUrl, running, queued?.position, testing, review?.status, data.group]);
+    const sig = JSON.stringify([mr.webUrl, running, publishing, queued?.position, testing, review?.status, data.group]);
     if (actions.dataset.sig === sig) return;
     actions.dataset.sig = sig;
     set(actions,
-      running ? h('span', { class: 'muted', style: 'font-size:12px' }, 'Reviewing – Stop is in its progress.') : [
+      running || publishing ? h('span', { class: 'muted', style: 'font-size:12px' }, `${publishing ? 'Publishing' : 'Reviewing'} – Stop is in its progress.`) : [
         queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick)),
         queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => notes.look())),
         h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
@@ -4126,12 +4335,10 @@ function reviewScreen(id) {
     ended = '';
   };
 
-  function progress(review) {
-    return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
-      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(review.phase ?? 'working')), review.steps ? h('small', {}, ` · ${plural(review.steps, 'step')}`) : null, review.findings.length ? h('small', {}, ` · ${plural(review.findings.length, 'finding')} so far`) : null,
-        h('span', { class: 'grow' }), h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('reviews.stop', { id })) }, 'Stop')),
-      review.activity?.length ? h('div', { class: 'rvact mono' }, review.activity.map((a) => h('div', {}, a))) : null);
-  }
+  const drawProgress = runProgress(() => run(null, () => call('reviews.stop', { id })));
+  const progress = (review) => drawProgress(data.publishing
+    ? { what: 'publishing', title: 'Sending the comments', notes: review.findings.length ? [`${review.findings.filter((f) => f.state === 'published').length} of ${review.findings.length}`] : [], stopping: data.stopping, publishing: true }
+    : { what: 'reviewing', title: capital(review.phase ?? 'working'), notes: reviewNotes(review), activity: review.activity, stopping: data.stopping });
 
   function facts(review) {
     const chips = [
@@ -4146,31 +4353,48 @@ function reviewScreen(id) {
   }
 
   function finding(f, review, canEdit) {
-    const editingThis = editing === f.id;
+    // (while the comments are sent, or a review runs, it is closed: it opens again with what was typed)
+    const editingThis = editing.has(f.id) && canEdit;
     const sev = h('select', { class: 'rvsev', 'aria-label': 'Severity', disabled: !canEdit }, SEVERITIES.map(([v, l]) => h('option', { value: v, selected: f.severity === v }, l)));
     sev.addEventListener('change', () => run(null, () => call('reviews.edit', { id, finding: f.id, severity: sev.value })));
     const text = h('textarea', { class: 'inp area', 'aria-label': 'Comment', rows: '4' });
-    text.value = f.body;
+    const had = typed.get(f.id);
+    text.value = had?.body ?? f.body;
     const sug = h('textarea', { class: 'inp area mono', 'aria-label': 'Suggested code', rows: '2', placeholder: 'Suggested code for this line (empty: none)' });
-    sug.value = f.suggestion ?? '';
+    sug.value = had?.suggestion ?? f.suggestion ?? '';
+    for (const x of [text, sug]) x.addEventListener('input', () => typed.set(f.id, { body: text.value, suggestion: sug.value }));
     return h('article', { class: `rvf sev-${f.severity}${f.state === 'failed' ? ' failed' : ''}`, 'data-finding': f.id, 'data-state': f.state },
       h('div', { class: 'rvfhead' },
         h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`),
         f.asked ? h('small', { title: `the reviewer named line ${f.asked}, which is not part of the change` }, ` (near line ${f.asked})`) : null,
         h('span', { class: 'grow' }),
         f.state === 'published' ? h('span', { class: 'pill s-done' }, h('i'), f.general ? 'Sent as a general comment' : 'Published') : sev,
-        canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => { editing = f.id; render(); } }, 'Edit') : null,
+        canEdit && !editingThis ? h('button', { class: 'btn small', onclick: () => openEditor(f.id) }, 'Edit') : null,
         copyFindingBtn(`${f.path}:${f.line}`, () => findingText(f)),
         canEdit ? h('button', { class: 'iconbtn', title: 'Take this comment out', 'aria-label': `Remove the comment on ${f.path}:${f.line}`, onclick: (e) => run(e.currentTarget, () => call('reviews.edit', { id, finding: f.id, remove: true })) }, icon('trash')) : null),
       f.code?.length ? codeLines(f.code, f.path, f.line) : null,
       editingThis
         ? h('div', { class: 'rvedit' }, text, sug,
             h('div', { class: 'toolbar' }, h('span', { class: 'grow' }),
-              h('button', { class: 'btn small', onclick: () => { editing = null; render(); } }, 'Cancel'),
-              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); editing = null; }) }, 'Save')))
+              h('button', { class: 'btn small', onclick: () => { closeEditor(f.id); render(); } }, 'Cancel'),
+              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => {
+                const said = { body: text.value, suggestion: sug.value };
+                await call('reviews.edit', { id, finding: f.id, ...said });
+                // (the server is asked before the screen is drawn again: another editor may be opened meanwhile)
+                Object.assign(data.review?.findings.find((x) => x.id === f.id) ?? {}, said);
+                closeEditor(f.id);
+              }) }, 'Save')))
         : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
+
+  /** What the person changed or took out after it had got to the merge request: it is put right there by hand, with their own words. */
+  const byHand = () => (data.review?.byHand?.length ? part('byhand', JSON.stringify([data.review.byHand, busyHere()]), () => h('section', { class: 'rvsection', 'aria-label': `To put right on the ${requestWord()}`, 'data-by-hand': '' },
+    h('div', { class: 'toolbar' }, h('h2', {}, `To put right on the ${requestWord()}`), h('span', { class: 'grow' }),
+      h('button', { class: 'btn small', type: 'button', disabled: busyHere() || undefined, title: 'It is put right there: these lines go', onclick: (e) => run(e.currentTarget, () => call('reviews.byHandDone', { id })) }, 'Done')),
+    data.review.byHand.map((x) => h('article', { class: 'rvd' },
+      h('div', { class: 'rvfhead' }, h('span', { class: 'mono rvloc' }, x.at), h('small', {}, x.text ? 'It had got there before you changed it. Your words:' : 'It had got there before you took it out: delete it there.')),
+      x.text ? codeBlock(x.text, 'markdown') : null)))) : null);
 
   const mrReviewText = (review, summary = review.summary) => reviewText(`${data.mr.project}!${data.mr.iid} – ${data.mr.title}`, summary, review.findings, review.gaps);
 
@@ -4178,22 +4402,25 @@ function reviewScreen(id) {
     const open = review.findings.filter((f) => f.state !== 'published');
     const done = review.findings.filter((f) => f.state === 'published');
     const unsure = open.filter((f) => f.unsure);
-    const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing === f.id]), () => finding(f, review, canEdit));
-    const canEdit = !data.running;
-    const waiting = open.length > 0 || (!review.summaryPublished && review.status !== 'failed');
+    const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing.has(f.id)]), () => finding(f, review, canEdit));
+    const canEdit = !busyHere();
+    // (a review that failed with nothing to say has nothing to publish: a comment taken out of the one before it waits for the next)
+    const waiting = open.length > 0 || (!!review.takenOut?.length && (review.status !== 'failed' || review.findings.length > 0)) || (!review.summaryPublished && review.status !== 'failed');
     const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
-    const head = data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
-    return h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' },
+    const head = data.publishing ? 'Being published' : data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
+    // (one place that stays, as the findings in it do: a button of theirs that is moved while it is pressed loses the click)
+    return setInPlace(part('draft', '', () => h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
         // the summary as it stands in its box: what was just typed there is not saved yet
         copyReviewBtn(review, () => mrReviewText(review, summary.value)),
-        !data.running && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
-        !data.running && waiting ? h('button', { class: 'btn small green', title: 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
+        canEdit && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
+        // (a comment open in its editor: what was typed there would not be sent)
+        canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
       facts(review),
-      review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || data.running ? markdownEl(review.summary || '—', 'md') : summary),
+      review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
       open.filter((f) => !f.unsure).map(findingPart),
       unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems. They are published as questions; take out the ones you can answer.') : null,
       unsure.map(findingPart),
@@ -4211,12 +4438,13 @@ function reviewScreen(id) {
     ended = '';
     await act(btn, async () => {
       const r = await call('reviews.fix', { id });
+      if (r.stopped) return void (await refresh());
       toast(`${plural(r.comments, 'comment')} with the agent: it weighs ${r.comments === 1 ? 'it' : 'them'} first and changes nothing.`);
       await refresh();
       void loadSide();
     });
   }
-  const fixBtn = (n, label = 'Fix with AI') => (data.fix?.phase ? h('span', { class: 'chip', role: 'status', 'data-fix-phase': '' }, `${capital(data.fix.phase)} …`)
+  const fixBtn = (n, label = 'Fix with AI') => (data.fix?.phase ? h('span', { class: 'fixstart', role: 'status' }, h('span', { class: 'chip', 'data-fix-phase': '' }, `${capital(data.fix.phase)} …`), stopBtn(data.fix.stopping, () => run(null, () => call('reviews.fixCancel', { id }))))
     : n ? h('button', { class: 'btn small primary', 'data-fix-ai': '', title: `Every comment waiting goes to the agent with the code it is on, in a work tree of ${data.mr.sourceBranch}. It weighs each one and changes nothing; you say what is done. Your folder stays as it is.`, onclick: (e) => fixWithAi(e.currentTarget) }, icon('send'), `${label} (${n})`) : null);
 
   /** What each comment stands at, over the conversation: the agent's words, and the person's choice – Do it or Skip */
@@ -4254,15 +4482,19 @@ function reviewScreen(id) {
     setInPlace(fixes,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
-      data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
-      part('fixhead', JSON.stringify([w.rows.length, busy, w.todo, data.fix.phase, data.fix.waiting.length]), () => h('div', { class: 'toolbar' }, h('h2', {}, `Comments · ${w.rows.length}`), h('span', { class: 'grow' }),
+      doing,
+      byHand(),
+      part('fixhead', JSON.stringify([w.rows.length, busy, w.todo, data.fix.phase, data.fix.stopping, data.fix.waiting.length]), () => h('div', { class: 'toolbar' }, h('h2', {}, `Comments · ${w.rows.length}`), h('span', { class: 'grow' }),
         fixBtn(data.fix.waiting.length, 'Give it the new ones'),
         h('button', { class: 'btn small primary', type: 'button', 'data-fix-do': '', disabled: busy || !w.todo, title: busy ? 'The agent is working – wait for it to finish, or stop it' : w.todo ? 'The agent does the comments on Do it, and leaves the others' : 'No comment on Do it is left to do', onclick: (e) => run(e.currentTarget, () => call('reviews.fixDo', { id })) }, w.todo ? `Do what I chose (${w.todo})` : 'Do what I chose'))),
       w.rows.map((c) => part(`fix ${c.id}`, JSON.stringify([c, busy, data.discussions.find((d) => d.id === c.id)]), () => fixRow(c, busy))),
       // what else is on the merge request, and Kurultay's own review of it
-      others ? part('rest', JSON.stringify([rest, r, data.running, editing]), () => h('details', { class: 'fixrest', open: restOpen || undefined, ontoggle: (e) => (restOpen = e.currentTarget.open) }, h('summary', {}, `Also on the ${requestWord()}`), r && showsDraft(r) ? draft(r) : null, rest.length ? conversation(rest) : null)) : null);
+      // (one place that stays, as the draft in it does)
+      others ? setInPlace(part('rest', '', () => h('details', { class: 'fixrest' })),
+        part('resthead', '', () => h('summary', {}, `Also on the ${requestWord()}`)),
+        r && showsDraft(r) ? draft(r) : null,
+        rest.length ? part('resttalk', JSON.stringify([rest, data.jira, data.fix]), () => conversation(rest)) : null) : null);
   }
-  let restOpen = false;
 
   /** the work on the comments: its conversation in the middle, its Git panel on the right (made once per conversation) */
   function showWork() {
@@ -4279,13 +4511,13 @@ function reviewScreen(id) {
       set(aside, v.aside);
       aside.style.width = '380px';
     }
-    const sig = JSON.stringify([w.dir, w.running, w.sent, data.running]);
+    const sig = JSON.stringify([w.dir, w.running, w.sent, busyHere()]);
     if (work.sig !== sig) {
       work.sig = sig;
       work.v.setExtras(undefined, () => ({
         where: folderButtons({ path: w.dir, kind: 'tree' }, `The work tree of !${data.mr.iid}: open it in your IDE to build and try the work`),
         more: [
-          h('button', { class: 'btn small', type: 'button', disabled: !w.sent || data.running || undefined, title: 'A review of what was pushed since the last one', onclick: (e) => run(e.currentTarget, startReview) }, 'Review the changes'),
+          h('button', { class: 'btn small', type: 'button', disabled: !w.sent || busyHere() || undefined, title: 'A review of what was pushed since the last one', onclick: (e) => run(e.currentTarget, startReview) }, 'Review the changes'),
           h('button', { class: 'btn small danger', type: 'button', 'data-fix-stop': '', disabled: w.running || undefined, title: 'The comments wait again; the work tree goes', onclick: (e) => stopFixing(e.currentTarget) }, 'Stop fixing'),
         ],
         foot: w.sent ? '' : 'Review the changes: after the push, it looks at the new commits only.',
@@ -4341,10 +4573,11 @@ function reviewScreen(id) {
 
   // (as in the local review: a finding, a discussion is made anew only when it changed)
   const part = partsOf();
-  const showsDraft = (r) => data.running || r.status !== 'published' || r.findings.some((f) => f.state !== 'published');
+  const showsDraft = (r) => busyHere() || r.status !== 'published' || r.findings.some((f) => f.state !== 'published');
   function render() {
     if (!data) return;
     header();
+    drawDoing();
     if (data.fix?.work) return showWork();
     hideWork();
     const r = data.review;
@@ -4353,7 +4586,9 @@ function reviewScreen(id) {
       ended ? part('ended', ended, () => h('div', { class: 'banner ok fixended', role: 'status', 'data-fix-ended': '' }, h('span', { class: 'txt' }, ended), h('button', { class: 'btn small', type: 'button', title: 'A review of what was pushed', onclick: (e) => run(e.currentTarget, startReview) }, 'Review the changes'))) : null,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
-      data.running ? progress(r ?? { phase: 'starting', findings: [] }) : null,
+      doing,
+      byHand(),
+      data.reading ? h('div', { class: 'note', style: 'padding:0', role: 'status' }, 'The comments on it are being read …') : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
       part('conversation', JSON.stringify([data.discussions, data.jira, data.fix]), conversation),
@@ -4366,36 +4601,38 @@ function reviewScreen(id) {
     const at = document.activeElement;
     return !!at && (body.contains(at) || fixes.contains(at)) && (at.tagName === 'TEXTAREA' || (at.tagName === 'INPUT' && !/^(checkbox|radio|button)$/.test(at.type)));
   };
-  async function refresh(fresh = false) {
-    if (loading) return void (again = true);
-    loading = true;
+  let anew = false;
+  const refresh = (fresh = false) => {
+    anew ||= fresh;
+    return read();
+  };
+  // (asked while a read is on its way: the one after it is waited for – what was pressed, Stop too, is on the screen then)
+  const read = oneAtATime(async () => {
+    const fresh = anew;
+    anew = false;
     try {
       data = await call('reviews.get', { id, refresh: fresh });
       keepModel(pick, data.review);
       notes.look();
-      // a text being edited is not thrown away by a refresh of the screen: a finding being edited,
-      // a box being typed in (the summary is saved when it is left) – drawn once the focus moves on
+      // a box being typed in is not drawn anew by a refresh of the screen (the summary is saved when it is left): the
+      // rest is drawn once the focus moves on – what runs, and its Stop, all the same. An open editor stays where it is
+      const of = data.review?.startedAt;
+      for (const f of [...editing, ...typed.keys()]) if (of !== typedOf || !data.review?.findings.some((x) => x.id === f && x.state !== 'published')) closeEditor(f);
+      typedOf = of;
       if (typing()) {
         header();
+        drawDoing();
         if (!waitsForBlur) {
           waitsForBlur = true;
-          document.activeElement.addEventListener('blur', () => { waitsForBlur = false; setTimeout(() => void refresh(), 0); }, { once: true });
+          // (what took the focus is most often a button, pressed just now: it is drawn anew once it has its click)
+          document.activeElement.addEventListener('blur', () => { waitsForBlur = false; whenReleased(() => void refresh()); }, { once: true });
         }
-      } else if (!editing || !data.review?.findings.some((f) => f.id === editing)) {
-        editing = null;
-        render();
-      } else header();
+      } else render();
     } catch (e) {
       if (!data) set(body, h('div', { class: 'rverr' }, e.message));
       else toast(e.message, true);
-    } finally {
-      loading = false;
-      if (again) {
-        again = false;
-        void refresh();
-      }
     }
-  }
+  });
   void refresh(true);
   return {
     el,
@@ -4464,8 +4701,6 @@ function localReviewScreen(root) {
     h('header', { class: 'issuehead' }, h('div', { class: 'titles' }, sub, title), pill),
     body, notes.el);
   let data;
-  let loading = false;
-  let again = false;
   // what the next review looks at: chosen here, kept while the screen is open
   let scope = 'uncommitted';
   let target = '';
@@ -4479,7 +4714,7 @@ function localReviewScreen(root) {
   function header() {
     const { project: p, review: rv } = data;
     const running = p.running;
-    set(sub, p.git ? `${p.branch ?? 'detached HEAD'} · ${p.changed ? plural(p.changed, 'changed file') : 'nothing changed'} · ` : 'not a git repository · ', h('span', { class: 'mono' }, root));
+    set(sub, `${localState(p, 'detached HEAD')} · `, h('span', { class: 'mono' }, root));
     const g = running ? ['Reviewing', 's-running'] : !rv ? ['Not reviewed', 's-waiting'] : rv.status === 'failed' ? ['Failed', 's-failed'] : rv.status === 'stopped' ? ['Stopped', 's-stopped'] : rv.findings.some((f) => f.state === 'open') ? ['Findings open', 's-paused'] : ['Reviewed', 's-done'];
     pill.className = `pill ${g[1]}`;
     pill.lastChild.textContent = g[0];
@@ -4518,12 +4753,8 @@ function localReviewScreen(root) {
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 
-  function progress(rv) {
-    return h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' },
-      h('div', { class: 'rvphase' }, mark('running', 'reviewing'), h('b', {}, capital(rv.phase ?? 'working')), rv.steps ? h('small', {}, ` · ${plural(rv.steps, 'step')}`) : null, rv.findings.length ? h('small', {}, ` · ${plural(rv.findings.length, 'finding')} so far`) : null,
-        h('span', { class: 'grow' }), h('button', { class: 'btn small danger', onclick: (e) => run(e.currentTarget, () => call('local.stop', { root })) }, 'Stop')),
-      rv.activity?.length ? h('div', { class: 'rvact mono' }, rv.activity.map((a) => h('div', {}, a))) : null);
-  }
+  const drawProgress = runProgress(() => run(null, () => call('local.stop', { root })));
+  const progress = (rv) => drawProgress({ what: 'reviewing', title: capital(rv.phase ?? 'working'), notes: reviewNotes(rv), activity: rv.activity, stopping: data.project.stopping });
 
   /** the work goes on in the project: the review's conversation there, with its Git panel (its way back leads here) */
   function toProject(session, tab) {
@@ -4612,9 +4843,7 @@ function localReviewScreen(root) {
   // what the screen shows now, as it came: a refresh that brings nothing new leaves it as it is – a button is not
   // replaced between the press and the release of a click (the click would be lost)
   let shown = '';
-  async function refresh() {
-    if (loading) return void (again = true);
-    loading = true;
+  const refresh = oneAtATime(async () => {
     try {
       const next = await call('local.get', { root });
       keepModel(pick, next.review);
@@ -4628,14 +4857,8 @@ function localReviewScreen(root) {
     } catch (e) {
       if (!data) set(body, h('div', { class: 'rverr' }, e.message));
       else toast(e.message, true);
-    } finally {
-      loading = false;
-      if (again) {
-        again = false;
-        void refresh();
-      }
     }
-  }
+  });
   void refresh();
   return { el, project: () => root, refresh: (topic, cid) => (topic === 'review-notes' ? notes.refresh(topic, cid) : topic === 'local-review' && (!cid || cid === root) ? refresh() : topic === 'review-source' && reviewFilter.get().source !== 'local' ? show() : undefined), status: () => { notes.look(); return data && header(); } };
 }
@@ -4645,6 +4868,8 @@ function jiraScreen() {
   let last;
   const chips = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' });
   const runAll = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { await call('jira.run'); await refresh(); }) }, 'Run all waiting');
+  // its pass has not come to an issue yet: no row to stop it on
+  const stopAll = h('span', { style: 'display:none' });
   const queueAll = h('button', { class: 'btn', title: 'Put every waiting issue in the queue, in this order', onclick: (e) => act(e.currentTarget, async () => {
     const waiting = (last?.issues ?? []).filter((i) => i.state === 'waiting' && !i.queued);
     for (const i of waiting) await call('jira.queue.add', { key: i.key, title: i.title });
@@ -4658,7 +4883,7 @@ function jiraScreen() {
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips)),
     // the buttons on the row of the filters, at its right (they go under them, still at the right, when the window is narrow)
-    h('div', { class: 'filterbar' }, tabs, h('div', { class: 'filteracts' }, refreshBtn, queueAll, runAll)), body, note));
+    h('div', { class: 'filterbar' }, tabs, h('div', { class: 'filteracts' }, refreshBtn, queueAll, runAll, stopAll)), body, note));
   const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Merged', ['merged']], ['Done', ['done']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
@@ -4666,11 +4891,14 @@ function jiraScreen() {
     const status = S.status ?? {};
     queueAll.disabled = !j.configured;
     runAll.disabled = !j.configured || !!j.busy;
+    const looks = !!j.busy && !j.running;
+    stopAll.style.display = looks ? '' : 'none';
+    set(stopAll, looks ? stopBtn(j.stopping, async () => { await call('jira.stop'); await refresh(); }, { title: 'It looks for the issues that wait' }) : null);
     refreshBtn.disabled = !j.configured;
     set(chips, 
       j.configured ? h('span', { class: 'chip' }, h('i', { style: `--c:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
       status.git ? h('span', { class: 'chip' }, h('i', { style: `--c:${status.gitOk === false ? 'var(--red)' : 'var(--green)'}` }), status.git) : null,
-      j.fetchedAt ? h('span', { class: 'chip' }, `read ${relTime(j.fetchedAt)}`) : null,
+      j.fetchedAt ? h('span', { class: 'chip' }, `${j.error ? 'tried' : 'read'} ${relTime(j.fetchedAt)}`) : j.reading ? h('span', { class: 'chip' }, 'reading …') : null,
     );
     set(tabs, ...groups.map(([label, sts]) => h('button', { role: 'tab', 'aria-selected': String(filter === label), onclick: () => { filter = label; void refresh(); } }, label, ' ', h('span', { style: 'opacity:.75' }, String(sts ? j.issues.filter((i) => sts.includes(i.state)).length : j.issues.length)))));
     if (!j.configured) {
@@ -4690,7 +4918,7 @@ function jiraScreen() {
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0]), r.comments ? h('span', { class: 'badge', 'data-comments': String(r.comments), style: 'margin-left:6px', title: `${plural(r.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(r.comments)) : null),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
           h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' && r.state !== 'merged' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
-        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
+        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, j.reading ? 'Jira is being asked for your issues …' : filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
   }
@@ -4896,7 +5124,7 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
+    const sig = JSON.stringify([d.row.state, d.row.stopping, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // where the work is: open it (an IDE opens it from there), its path, a command window in it
@@ -4937,8 +5165,10 @@ function issueScreen(key) {
       modeRow,
       // why the last run failed (its fetch, work tree, commit, push or merge request): said here
       d.row.state === 'failed' ? h('div', { class: 'banner fail', 'data-issue-failed': '' }, h('span', {}, `Failed: ${d.row.detail}`)) : null,
+      // Jira did not give it at the last look: what it said before is shown, and why
+      d.error ? h('div', { class: 'banner warn', 'data-issue-error': '' }, h('span', {}, `Jira did not give the issue now${d.issue.status ? ' – this is what it said before' : ''}. ${d.error}`)) : null,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
-      h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
+      h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, d.reading ? 'Jira is being asked for it …' : '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
       // with a conversation, its own card shows the plan (once, below)
       inConv ? null : todoSection(d.todos, d.todoOwner),
@@ -5018,6 +5248,11 @@ function askScreen(id) {
   const turns = h('div', { class: 'turns' });
   const input = h('textarea', { rows: '2', placeholder: 'Ask anything – no project needed …', 'aria-label': 'Question' });
   const sendBtn = h('button', { class: 'send', 'aria-label': 'Send', onclick: () => send() }, icon('send'));
+  // the answer is on its way: Stop ends it, and what came of it stays
+  const stopAsk = stopBtn(false, async () => {
+    await call('ask.stop', { id });
+    await refresh();
+  }, { style: 'display:none', title: 'Stop the answer – what came of it stays' });
   let chosen = '';
   // Auto: the best model; or one picked here (kept with the question)
   const modelBtn = h('select', { class: 'modelsel', 'aria-label': 'Model', onchange: () => { chosen = modelBtn.value; files.look(); } }, h('option', { value: '' }, 'Model: Auto'));
@@ -5026,7 +5261,7 @@ function askScreen(id) {
     modelBtn.value = chosen;
   }).catch(() => undefined);
   const files = attachments(input, { model: () => chosen });
-  const composer = h('div', { class: 'composer' }, files.el, input, h('div', { class: 'row' }, files.plus, h('span', { class: 'muted hint', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, sendBtn));
+  const composer = h('div', { class: 'composer' }, files.el, input, h('div', { class: 'row' }, files.plus, h('span', { class: 'muted hint', style: 'font-size:12px' }, `${sendHint()} · the answer comes from the model only`), h('span', { class: 'grow' }), modelBtn, stopAsk, sendBtn));
   input.addEventListener('keydown', (e) => {
     if (isSendKey(e)) {
       e.preventDefault();
@@ -5049,6 +5284,7 @@ function askScreen(id) {
     input.disabled = testingNow();
     input.placeholder = testingNow() ? WAIT_TEST : ASK;
     sendBtn.disabled = askRunning || testingNow();
+    stopAsk.style.display = askRunning ? '' : 'none';
     files.look();
   }
   async function send() {
@@ -5083,7 +5319,9 @@ function askScreen(id) {
       saidEl(x.q, 'bubble md'),
       x.model || x.ms ? h('div', { class: 'meta' }, x.model ? h('span', { class: 'mode', title: x.model }, modelLabel(x.model)) : null, x.ms ? `${Math.round(x.ms / 100) / 10} s` : null) : null,
       x.note ? h('div', { class: 'fwarn' }, x.note) : null,
-      x.a ? renderAnswer(x.a) : x.error ? h('div', { class: 'banner fail' }, x.error) : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? null : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
+      x.a ? renderAnswer(x.a) : null,
+      x.error === 'stopped by you' ? h('div', { class: 'muted', 'data-ask-stopped': '' }, x.a ? 'Stopped by you – this is what had come of the answer.' : 'Stopped by you.')
+        : x.error ? h('div', { class: 'banner fail' }, x.error) : x.a ? null : t.running && i === t.turns.length - 1 ? h('div', { 'data-ask-live': '' }, askStream?.at === x.at ? null : h('div', { class: 'reading' }, mark('running', 'thinking'), 'Thinking …')) : null)));
     const live = turns.querySelector('[data-ask-live]:empty');
     if (live) streamInto(live, askStream.text);
     turns.scrollTop = turns.scrollHeight;
@@ -5401,7 +5639,7 @@ function settingsScreen(tabArg) {
   const quick = h('button', { class: 'btn soft small', onclick: (e) => act(e.currentTarget, () => testModels('quick', e.currentTarget)) }, 'Quick test · ~30 s');
   const full = h('button', { class: 'btn primary small', onclick: (e) => act(e.currentTarget, () => testModels('full', e.currentTarget)) }, 'Full probe · ~5 min');
   // a test that runs (the one of the start-up too) can be stopped
-  const stopTest = h('button', { class: 'btn small danger', style: 'display:none', onclick: (e) => act(e.currentTarget, () => call('test.stop')) }, 'Stop');
+  const stopTest = stopBtn(false, () => call('test.stop'), { style: 'display:none' });
   let testRuns = false;
   const testing = (on) => {
     testRuns = on;
@@ -5954,6 +6192,7 @@ function show() {
     renderSide();
     return;
   }
+  window.dispatchEvent(new window.Event('screenleave'));
   const screen =
     r.name === 's' ? sessionScreen(r.arg) :
     r.name === 'new' ? sessionScreen(undefined, r.arg) :
@@ -6012,7 +6251,7 @@ document.addEventListener('click', (e) => {
   } catch (e) {
     toast(e.message, true);
   }
-  await loadSide();
+  await new Promise((drawn) => void loadSide(false, drawn).finally(drawn));
   void refreshUpdate();
   if (!location.hash) history.replaceState(null, '', S.info && !S.info.configured ? '#/settings/models' : '#/new');
   show();

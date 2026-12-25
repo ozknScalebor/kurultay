@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AcpClient, contentText } from '../../src/agents/acp.js';
+import { descendants } from '../../src/util/process-tree.js';
 import { AgentRuntime, isInside, isKurultayTool, stepPaths, toolKind, userQuestions, type AgentEvent, type PermissionAsk } from '../../src/agents/driver.js';
 import { NetworkFence } from '../../src/agents/fence.js';
 import type { AgentSpec } from '../../src/agents/specs.js';
@@ -32,6 +33,33 @@ const fakeSpec: AgentSpec = {
 function runtime(over: Partial<ConstructorParameters<typeof AgentRuntime>[0]> = {}): AgentRuntime {
   return new AgentRuntime({ agent: 'opencode', spec: fakeSpec, cwd, clientVersion: 'test', installDir: '', home: cwd, baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'k', models: [{ id: 'auto', context: 32768, output: 4096, tools: true }], fenceEnv: {}, permissions: 'ask-commands', ...over });
 }
+
+describe('the processes below one', () => {
+  it('children and their children, a parent first; a loop of ids ends', () => {
+    const list = [{ pid: 2, ppid: 1 }, { pid: 3, ppid: 2 }, { pid: 4, ppid: 2 }, { pid: 5, ppid: 4 }, { pid: 9, ppid: 8 }, { pid: 8, ppid: 9 }];
+    assert.deepEqual(descendants(list, 2), [3, 4, 5]);
+    assert.deepEqual(descendants(list, 9), [8]);
+    assert.deepEqual(descendants(list, 7), []);
+  });
+
+  it('Windows gives the id of an ended process out again: what was there before its "parent" is another program\'s', () => {
+    const list = [
+      { pid: 10, ppid: 1, at: 1000 },
+      { pid: 11, ppid: 10, at: 1100 },
+      // its parent had the id 10 before, and 11: both are gone
+      { pid: 20, ppid: 10, at: 500 },
+      { pid: 21, ppid: 11, at: 1050 },
+      { pid: 22, ppid: 20, at: 1200 },
+      { pid: 23, ppid: 11, at: 1300 },
+      // (no time in the list: taken for its child)
+      { pid: 24, ppid: 11 },
+    ];
+    assert.deepEqual(descendants(list, 10, 1000), [11, 23, 24]);
+    // it was ended at 1050: what began later is the child of the next one with its id
+    assert.deepEqual(descendants(list, 10, 1000, 1050), []);
+    assert.deepEqual(descendants(list, 10, 1000, 1150), [11, 23, 24]);
+  });
+});
 
 describe('ACP client', () => {
   it('handshake, a session, a turn: text chunks arrive as updates, the turn ends with its stop reason', async () => {
@@ -127,6 +155,100 @@ describe('agent runtime', () => {
     } finally {
       await rt.close();
     }
+  });
+
+  /** is this process still there? */
+  const lives = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const until = async (ok: () => boolean, ms: number) => { for (const end = Date.now() + ms; !ok() && Date.now() < end;) await new Promise((r) => setTimeout(r, 20)); return ok(); };
+
+  it('Stop: an agent that hears it ends the turn itself and keeps running, also when it ends it with an error', { timeout: 20_000 }, async () => {
+    const rt = runtime({ stopMs: 3000 });
+    await rt.start();
+    const s = await rt.newSession(cwd);
+    for (const how of ['slow', 'late']) {
+      const stop = new AbortController();
+      const t0 = Date.now();
+      const turn = rt.prompt(s.sessionId, how, stop.signal);
+      setTimeout(() => stop.abort(), 50);
+      assert.equal(await turn, 'cancelled', how);
+      assert.ok(Date.now() - t0 < 2000, 'not waited for the time an agent has');
+    }
+    // stopped before it was sent: the agent never gets it
+    const said: string[] = [];
+    rt.on('event', (_id, e) => { if (e.type === 'text') said.push(e.text); });
+    assert.equal(await rt.prompt(s.sessionId, 'hello', AbortSignal.abort()), 'cancelled');
+    assert.deepEqual(said, []);
+    // the time of the first stops is not still running: the agent lives on
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(await rt.prompt(s.sessionId, 'hello', new AbortController().signal), 'end_turn');
+    assert.equal(rt.forced, undefined);
+    assert.equal(rt.alive, true);
+    await rt.close();
+  });
+
+  it('Stop: an agent that hears nothing any more is ended after its time, with the command it runs; the turn counts as stopped', { timeout: 60_000 }, async () => {
+    const rt = runtime({ stopMs: 400 });
+    await rt.start();
+    const s = await rt.newSession(cwd);
+    let pid = 0;
+    rt.on('event', (_id, e) => { if (e.type === 'text' && e.text.startsWith('pid:')) pid = Number(e.text.slice(4)); });
+    let exits = 0;
+    rt.on('exit', () => exits++);
+    let gone = false;
+    const kill = rt.kill.bind(rt);
+    rt.kill = async () => { await kill(); await new Promise((r) => setTimeout(r, 200)); gone = true; };
+    const stop = new AbortController();
+    const turn = rt.prompt(s.sessionId, 'deaf', stop.signal);
+    assert.ok(await until(() => pid > 0, 5000));
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(lives(pid), true);
+    const t0 = Date.now();
+    stop.abort();
+    // pressed again: nothing more happens by it
+    rt.stop(s.sessionId);
+    assert.equal(await turn, 'cancelled');
+    const took = Date.now() - t0;
+    assert.ok(took >= 380 && took < 5000, `${took} ms`);
+    assert.match(rt.forced ?? '', /^Fake did not stop within .* – Kurultay ended its process; it starts again when it is needed$/);
+    assert.equal(rt.alive, false);
+    assert.equal(exits, 1);
+    assert.equal(gone, true, 'the turn is over once what it had started is: what that writes in the folder counts as this turn\'s');
+    // (on Windows the list of the processes is read after the agent ended)
+    assert.ok(await until(() => !lives(pid), 30_000), 'the command it ran ended too');
+    await assert.rejects(rt.prompt(s.sessionId, 'hello'), /Fake is not running/);
+    await rt.close();
+  });
+
+  it('Stop while a hung agent is told its window: the message never goes out and the agent is ended after its time', { timeout: 20_000 }, async () => {
+    process.env.FAKE_DEAF = 'session/set_config_option';
+    const rt = runtime({ stopMs: 300, window: () => 32768, models: [{ id: 'auto-32768', context: 32768, output: 4096, tools: true }] });
+    try {
+      await rt.start();
+    } finally {
+      delete process.env.FAKE_DEAF;
+    }
+    const s = await rt.newSession(cwd);
+    const stop = new AbortController();
+    const t0 = Date.now();
+    const turn = rt.prompt(s.sessionId, 'hello', stop.signal);
+    setTimeout(() => stop.abort(), 50);
+    assert.equal(await turn, 'cancelled');
+    assert.ok(Date.now() - t0 < 6000, 'not the 30 s of the request');
+    await rt.close();
+  });
+
+  it('a session that could not be resumed is not taken for one of this process; a runtime that was closed does not start again', { timeout: 20_000 }, async () => {
+    const rt = runtime();
+    await rt.start();
+    assert.equal(rt.has('old'), false);
+    await rt.loadSession('old', cwd);
+    assert.equal(rt.has('old'), true);
+    const loading = rt.loadSession('other', cwd);
+    await rt.kill();
+    await loading.catch(() => undefined);
+    await assert.rejects(rt.loadSession('third', cwd), /not running/);
+    assert.equal(rt.has('third'), false);
+    await assert.rejects(rt.start(), /Fake was stopped while it started/);
   });
 
   it('ACP updates become agent events: text, tool steps with their files, plan, usage', async () => {

@@ -15,7 +15,7 @@ import { activeGit, kurultayHome, loadConfig, projectSlug, type GitKind, type Gi
 import { LlmError } from '../llm/types.js';
 import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
-import { abortAfter, errorMessage, sleep } from '../util/async.js';
+import { abortable, abortAfter, abortLater, errorMessage, fetchUntil, KeyedQueue, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { gitNow } from '../util/git-again.js';
 import { mainRemote } from '../util/git-remote.js';
@@ -248,13 +248,10 @@ export function saveModel(key: string, model: string | undefined, home = kurulta
 /** the issues worked on now, by their repository (its clone, or the person's folder) */
 const working = new Map<string, Set<string>>();
 /** what touches a repository itself – a fetch, a new work tree, a push – one at a time per repository */
-const repoTurns = new Map<string, Promise<unknown>>();
-function inRepo<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const before = repoTurns.get(key) ?? Promise.resolve();
-  const mine = before.catch(() => undefined).then(fn);
-  repoTurns.set(key, mine.catch(() => undefined));
-  return mine;
-}
+const repoTurns = new KeyedQueue();
+
+/** Handing the work on (merge request, comment, status) may still take this long after a stop that comes in the middle of it. */
+const HAND_ON_MS = 5000;
 
 /** where an issue's work tree of a local repository is: beside Kurultay's other work trees, by the folder's name */
 export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): string {
@@ -427,7 +424,15 @@ export class JiraWorker {
   readonly gitlab: GitLabConfig;
   /** which server that is */
   readonly gitKind: GitKind;
+  /** what is read of Jira and the git server ends at once with a stop */
   private readonly client: JiraClient;
+  private readonly fetch: typeof fetch;
+  /**
+   * What is written there – handing the work on – gets a moment: the branch is pushed by then, and a merge request that
+   * nobody is told of is worse than a comment more. It ends a little after the stop all the same (a server that hangs).
+   */
+  private readonly hand: JiraClient;
+  private readonly handFetch: typeof fetch;
 
   constructor(private readonly opts: JiraRunOptions) {
     this.home = opts.home ?? kurultayHome();
@@ -444,7 +449,15 @@ export class JiraWorker {
     // without gitlab.repo or jira.repos every issue names its repository: @kurultay{repo: <url>}
     // a branch prefix git would refuse is reported at once, not on every issue
     branchName('ABC-1', this.gitlab.branchPrefix);
-    this.client = new JiraClient(this.jira, opts.fetch);
+    this.fetch = fetchUntil(opts.fetch ?? fetch, opts.signal);
+    this.handFetch = fetchUntil(opts.fetch ?? fetch, opts.signal && abortLater(opts.signal, HAND_ON_MS));
+    this.client = new JiraClient(this.jira, this.fetch);
+    this.hand = new JiraClient(this.jira, this.handFetch);
+  }
+
+  /** In its turn: what touches a repository itself, one at a time (a stop ends the wait; what runs hears it itself: its git ends). */
+  private inRepo<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    return repoTurns.turn(key, fn, this.opts.signal);
   }
 
   private get maxWaitMs(): number {
@@ -560,6 +573,7 @@ export class JiraWorker {
         const r = interrupted ? await this.doIssue(await this.client.issue(key)) : await this.followPipeline(key, st, st.ci!);
         if (r) out.done.push({ key, ...r });
       } catch (e) {
+        if (this.opts.signal?.aborted) break;
         this.log(`pipeline\tcould not be read (${errorMessage(e).slice(0, 200)}) – the next pass looks again`, 'warn');
       } finally {
         this.current = undefined;
@@ -574,7 +588,7 @@ export class JiraWorker {
     let gl: CiApi;
     let p;
     try {
-      gl = ciApi(this.gitKind, ci.repo, this.gitlab, this.opts.fetch);
+      gl = ciApi(this.gitKind, ci.repo, this.gitlab, this.fetch);
       p = await gl.pipelineFor(ci.sha);
     } catch (e) {
       if (!(e instanceof CiUnavailable)) throw e;
@@ -652,7 +666,7 @@ ${mine[0].excerpt.slice(-1500)}
   /** The merge request API of a repository's server (the token is known). */
   private mrApi(repo: string): { gl: MrApi; project: string } {
     const { base, path } = repoPathOf(this.gitKind, repo, this.gitlab.url);
-    return { gl: mrApi(this.gitKind, { ...this.gitlab, url: base }, this.opts.fetch), project: path };
+    return { gl: mrApi(this.gitKind, { ...this.gitlab, url: base }, this.fetch), project: path };
   }
 
   /**
@@ -795,19 +809,19 @@ ${mine[0].excerpt.slice(-1500)}
         // the branch the person gave the work, or theirs it stays on (the Git panel): Auto goes on there, too
         const given = manual || (await this.startedOn(shared, [branch])) ? undefined : await this.startedOn(shared, [choice?.on !== cur.localTarget && !sharedBranch(choice?.on) ? choice?.on : undefined, choice?.into ? choice.stay : undefined]);
         if (given) write({ branch: (branch = given) });
-        opened = await inRepo(repoKey, () => this.inProject(shared, branch, cur, write, manual, stays, choice?.session ? [choice.on, cur.localTarget] : []));
+        opened = await this.inRepo(repoKey, () => this.inProject(shared, branch, cur, write, manual, stays, choice?.session ? [choice.on, cur.localTarget] : []));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const on = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
         const now = readChoice(issue.key, this.home);
         if (manual && now && now.on !== on) saveChoice(issue.key, { ...now, on }, this.home);
         this.log(on === branch ? `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: you choose it at the first commit (${branch} is ready); your IDE sees the work as it is done`, 'info');
       } else if (local) {
-        opened = await inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write, manual, stays));
+        opened = await this.inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write, manual, stays));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
         this.log(bare ? `work tree\t${treeDir} – on ${opened.target}, no branch yet: you choose it at the first commit (${branch} is ready); your folder stays as it is` : `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
       } else {
-        opened = await inRepo(repoKey, async () => {
+        opened = await this.inRepo(repoKey, async () => {
           await shared.sync(url!);
           // (Manual: what the person has there and did not send stays – it is not reset to the server's)
           return shared.issueTree(treeDir, branch, resuming || (manual && !!prev), manual);
@@ -830,7 +844,7 @@ ${mine[0].excerpt.slice(-1500)}
       // on what was done so far
       if (!manual && (left === 'HEAD' || (left !== undefined && left !== branch && (left === target || sharedBranch(left))))) {
         const has = (await tree.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
-        const r = await inRepo(repoKey, () => tree.git(has ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true }));
+        const r = await this.inRepo(repoKey, () => tree.git(has ? ['checkout', '--quiet', branch] : ['checkout', '--quiet', '-b', branch], { allowFail: true }));
         if (r.code) throw new Error(`the branch ${branch} could not be made in the work tree: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
         this.log(`branch\t${branch} made – Auto goes on with the work tree`, 'info');
       }
@@ -877,7 +891,7 @@ ${mine[0].excerpt.slice(-1500)}
 
       // In project: the person's own changes, there before the work began – theirs, not committed with it (unless the work
       // changed such a file further)
-      const before = inPlace ? await changedContents(tree.dir) : new Map<string, string>();
+      const before = inPlace ? await changedContents(tree.dir, this.opts.signal) : new Map<string, string>();
       // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
       // taken up again (Auto in the person's own folder: the target may have been pulled meanwhile, what came with it is not)
       const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
@@ -934,24 +948,25 @@ ${mine[0].excerpt.slice(-1500)}
       if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
       // only the work's own files are committed: what build/test commands left in the work tree
       // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
-      const now = before.size ? await changedContents(tree.dir) : new Map<string, string>();
+      const now = before.size ? await changedContents(tree.dir, this.opts.signal) : new Map<string, string>();
       const own = new Set(hand ? [] : [...report.changedFiles, ...Object.keys(progress?.files ?? {})].filter((f) => !before.has(f) || before.get(f) !== now.get(f)));
       const leftovers = all.filter((f) => !inSub(f) && !own.has(f));
       const untracked = new Set(await tree.untracked());
       const scratch = all.filter((f) => own.has(f) && !inSub(f) && untracked.has(f) && looksLikeScratch(f, task));
       const files = all.filter((f) => own.has(f) && !inSub(f) && !scratch.includes(f));
       // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding before it is committed
-      for (const f of files) {
+      let nth = 0;
+      for await (const old of startHead ? tree.contents(startHead, files) : []) {
+        this.opts.signal?.throwIfAborted();
+        const f = files[nth++]!;
         try {
-          if (!startHead || !existsSync(join(tree.dir, f))) continue;
-          // (a new file, or one git cannot show: as the agent wrote it)
-          const old = gitNow(tree.dir, ['cat-file', 'blob', `${startHead}:${f}`]);
-          const k = old.code ? undefined : keepEncoding(old.stdout, readFileSync(join(tree.dir, f)));
+          // (a new file: as the agent wrote it)
+          const k = old && existsSync(join(tree.dir, f)) ? keepEncoding(old, readFileSync(join(tree.dir, f))) : undefined;
           if (!k) continue;
           writeFileSync(join(tree.dir, f), k.buf);
           this.log(`${f}: the agent wrote it as UTF-8 – put back in its encoding (${k.encoding})${k.lost ? `; ${plural(k.lost, 'character')} on the lines it changed could not be known again ("?")` : ''}`, k.lost ? 'warn' : 'info');
         } catch {
-          /* it cannot be read or written: as the agent wrote it */
+          /* as the agent wrote it */
         }
       }
       if (leftovers.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
@@ -1007,7 +1022,9 @@ ${mine[0].excerpt.slice(-1500)}
         }
         if (into !== target) write({ target: (target = into) });
       }
-      const mr: MergeRequest | undefined = await inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description, ...(hand?.pushed ? { pushed: true } : {}), ...(hand?.url ? { url: hand.url } : {}) }, this.opts.fetch));
+      // (read before the push: after it nothing of the work is left to a git command that a stop would end)
+      const head = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
+      const mr: MergeRequest | undefined = await this.inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description, ...(hand?.pushed ? { pushed: true } : {}), ...(hand?.url ? { url: hand.url } : {}) }, this.handFetch));
       const what = requestName(this.gitKind);
       const link = mr?.url ?? `branch ${branch} (the server did not return a ${what} link)`;
       // (with no token there may only be the page that opens it)
@@ -1026,16 +1043,16 @@ ${mine[0].excerpt.slice(-1500)}
         ].join('\n'),
       );
       if (this.jira.transition && mr && !cur.ciFixRound) {
-        const moved = await this.client.transition(issue.key, this.jira.transition).catch(() => false);
+        const moved = await this.hand.transition(issue.key, this.jira.transition).catch(() => false);
         if (!moved) this.log(`no transition "${this.jira.transition}" in its workflow`, 'warn');
       }
       // the pipeline of the pushed commit is looked at by the next passes – nothing waits for it
       const followCi = this.gitlab.token && this.gitlab.followPipeline !== false && mr;
-      const sha = followCi ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() : '';
+      const sha = followCi ? head : '';
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
       if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
       follow(mr?.iid);
-      write({ told: isOpen ? (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim() || undefined : undefined });
+      write({ told: isOpen ? head || undefined : undefined });
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);
@@ -1080,12 +1097,10 @@ ${mine[0].excerpt.slice(-1500)}
       if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
       target = on === branch ? await repo.defaultBranch().catch(() => 'main') : on;
     }
-    if (!existsSync(join(dir, '.git'))) {
-      // a work tree that was deleted by hand: git forgets it first
-      await repo.git(['worktree', 'prune'], { allowFail: true });
-      mkdirSync(dirname(dir), { recursive: true });
+    const made = !(await repo.hasTree(dir));
+    if (made) {
       // Manual with no branch yet: the tree stands on the commit it starts from (the branch comes with the first commit)
-      const r = await repo.git(exists ? ['worktree', 'add', '--quiet', dir, branch] : manual ? ['worktree', 'add', '--quiet', '--detach', dir, target] : ['worktree', 'add', '--quiet', '-b', branch, dir, target], { allowFail: true });
+      const r = await repo.addTree(dir, exists ? [dir, branch] : manual ? ['--detach', dir, target] : ['-b', branch, dir, target], { allowFail: true });
       if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/already (checked out|used by worktree)/.test(r.stderr) ? ` – ${branch} is checked out in your folder: switch it to another branch, then run the issue again` : ''}`);
     } else if (exists && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
       // the tree let go of its branch when the work ended (so the person could check it out): it takes it again …
@@ -1107,7 +1122,7 @@ ${mine[0].excerpt.slice(-1500)}
     }
     if (exists) await tree.upTo(branch);
     write({ localTarget: target });
-    return { tree, target, continued: exists, kept: true, submodules: await tree.submodules() };
+    return { tree, target, continued: exists, kept: true, submodules: await repo.submodulesOf(tree, made) };
   }
 
   /**
@@ -1129,10 +1144,21 @@ ${mine[0].excerpt.slice(-1500)}
     };
     const work = exists ? branch : await this.startedOn(repo, last);
     const switched = !!work && on !== work;
-    if (switched) await go(['checkout', '--quiet', work, '--'], `could not switch to ${work}`);
-    if (switched) this.log(`branch\tyour folder was on ${on} – switched to ${work}, where the work of this issue is`, 'info');
-    if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
+    // (kept before the folder goes to another branch: a stop does not wait for that, and git comes to its end all the
+    // same – the next run finds the folder on the issue's branch, and nothing said where it came from)
+    this.opts.signal?.throwIfAborted();
+    const was = cur.localTarget;
     write({ localTarget: target });
+    try {
+      if (switched) await go(['checkout', '--quiet', work, '--'], `could not switch to ${work}`);
+      if (switched) this.log(`branch\tyour folder was on ${on} – switched to ${work}, where the work of this issue is`, 'info');
+      if (!exists && !manual) await go(['checkout', '--quiet', '-b', branch], `could not make the branch ${branch}`);
+    } catch (e) {
+      // (git refused: the person may start it from another branch. A hook of theirs that fails is an error of git's too, and
+      // the folder is on the other branch all the same: where it came from is still to be known)
+      if (!this.opts.signal?.aborted && (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === on) write({ localTarget: was });
+      throw e;
+    }
     return { tree: repo, target, continued: exists, kept: true, submodules: await repo.submodules(), ...(switched ? { switchedFrom: on } : {}) };
   }
 
@@ -1342,7 +1368,7 @@ ${mine[0].excerpt.slice(-1500)}
     // only when asked for (Settings › Jira): the branch is as Settings › Git says, the title the issue's summary
     if (this.jira.describeBranch !== true) return undefined;
     try {
-      const app = await createApp({ root: this.home, config: this.opts.config, requireModels: true, discoverTimeoutMs: 15_000, learn: false });
+      const app = await abortable(createApp({ root: this.home, config: this.opts.config, requireModels: true, discoverTimeoutMs: 15_000, learn: false }), this.opts.signal);
       if (!app.router.size) return undefined;
       const text = taskOf(issue, this.client.mention).slice(0, 2500);
       // the skills tagged deliver say how commits and merge requests are named here
@@ -1370,7 +1396,7 @@ ${mine[0].excerpt.slice(-1500)}
   private async comment(issue: JiraIssue, cur: IssueState, text: string): Promise<void> {
     if (this.jira.comment === false) return;
     try {
-      const id = await this.client.comment(issue.key, text);
+      const id = await this.hand.comment(issue.key, text);
       if (id) {
         cur.own = [...(cur.own ?? []), id].slice(-50);
         this.save(issue.key, cur);
@@ -1694,9 +1720,16 @@ export function mrSays(answers: string[], from = 0): Map<number, CommentWord> {
 }
 
 /** the changed files of a folder (git's view) with a hash of what each holds now ('' for a deleted one) */
-async function changedContents(dir: string): Promise<Map<string, string>> {
+async function changedContents(dir: string, signal?: AbortSignal): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const f of await changedIn(dir)) {
+  let slice = performance.now();
+  for (const f of await changedIn(dir, signal)) {
+    // (many files: the rest of the app – and a stop – has its turn in between)
+    if (performance.now() - slice > 12) {
+      await new Promise<void>((r) => setImmediate(r));
+      signal?.throwIfAborted();
+      slice = performance.now();
+    }
     try {
       out.set(f, createHash('sha256').update(readFileSync(join(dir, f))).digest('hex'));
     } catch {

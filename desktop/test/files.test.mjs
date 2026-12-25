@@ -105,6 +105,7 @@ before(async () => {
     if (!agent && !/^Answer the question clearly/.test(String(r.messages[0]?.content ?? ''))) return undefined;
     seen.push({ model: r.model, text: String(r.messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''), images: r.images, all: JSON.stringify(r.messages) });
     if (/HOLD ON/.test(last)) return { content: 'Held.', after: held };
+    if (/ASK ME$/.test(last)) return { toolCall: { name: 'ask_user_question', args: { questions: [{ question: 'Which colour?', header: 'Colour', options: [{ label: 'Blue', description: '' }, { label: 'Red', description: '' }], multiSelect: false }] } } };
     if (/# Review comments on the merge request/.test(last)) return { content: 'Comment 1: do – as it says' };
     return { content: `I see ${r.images.length} picture${r.images.length === 1 ? '' : 's'}.` };
   };
@@ -539,9 +540,73 @@ test('written while the agent works: the waiting message has its files, Stop bri
   const back = await chips(area, 2);
   assert.deepEqual(back.map((x) => x.name), ['picture.png', 'waits.txt']);
   assert.equal(await input.inputValue(), 'and this');
+  // it stays there with its files, on another screen too – one taken out goes, one attached to it stays with it
+  const here = await w.evaluate(() => location.hash);
+  const awayAndBack = async (n) => {
+    await go('#/ask');
+    await w.getByLabel('Question', { exact: true }).waitFor();
+    await moment(300);
+    await go(here);
+    const c = await chips(area, n);
+    assert.equal(await input.inputValue(), 'and this');
+    assert.ok(c.every((x) => kept().includes(x.id)));
+    return c;
+  };
+  await awayAndBack(2);
+  await area.getByRole('button', { name: 'Remove picture.png' }).click();
+  await gone([back[0].id], 'the file taken out of it');
+  await awayAndBack(1);
+  await choose(area, true, fx('picture.png'));
+  await chips(area, 2);
+  assert.deepEqual((await awayAndBack(2)).map((x) => x.name), ['waits.txt', 'picture.png']);
   await area.getByLabel('Send').click();
   const r = await asked(/and this/);
   assert.ok(r.images.length === 1 && r.text.includes('WAITING CONTENT'));
+  await chips(area, 0);
+});
+
+test('a message that could not be sent comes back into the box with its files and is kept; while the agent asks something it is put aside: its files do not go with the answer', async () => {
+  const { id } = await call('sessions.start', { project, text: 'hello there' });
+  await go(`#/s/${id}`);
+  const { area, input } = composer();
+  await w.locator('.turn .meta').first().waitFor();
+  await until(async () => !(await call('sessions.get', { id })).running, 'its answer');
+  await choose(area, true, fx('picture.png'), made('later.txt', 'FOR LATER'));
+  const files = await chips(area, 2);
+  await input.fill('do it like this');
+  const release = await hold('sessions.send', 'the disk is full');
+  await area.getByLabel('Send').click();
+  await w.locator('.toast', { hasText: 'the disk is full' }).waitFor();
+  await release();
+  await chips(area, 2);
+  assert.equal(await input.inputValue(), 'do it like this');
+  await go('#/ask');
+  await w.getByLabel('Question', { exact: true }).waitFor();
+  await moment(300);
+  assert.ok(files.every((x) => kept().includes(x.id)), 'kept with the message');
+  await go(`#/s/${id}`);
+  await chips(area, 2);
+  // the agent works again (a note, another window …) and asks: the box is for the answer
+  const text = (await call('sessions.takeUnsent', { id, all: true })).text;
+  await call('sessions.send', { id, text: 'ASK ME' });
+  await call('sessions.box', { id, text });
+  await w.locator('.composer.answering').waitFor();
+  await chips(area, 0);
+  assert.equal(await input.inputValue(), '');
+  await shot('files-aside');
+  await input.fill('Green');
+  await input.press('Enter');
+  const got = await until(() => seen.findLast((x) => x.all.includes('Which colour?') && x.all.includes('Green')), 'the answer');
+  assert.ok(!got.images.length && !got.all.includes('FOR LATER') && !got.all.includes('later.txt'), got.all.slice(-800));
+  await until(async () => !(await call('sessions.get', { id })).running, 'the end of the turn');
+  assert.deepEqual((await chips(area, 2)).map((x) => x.name), ['picture.png', 'later.txt']);
+  assert.equal(await input.inputValue(), 'do it like this');
+  await area.getByLabel('Send').click();
+  const r = await asked(/do it like this/);
+  assert.ok(r.images.length === 1 && r.text.includes('FOR LATER'), `${r.images.length} ${r.model} ${r.text}`);
+  await until(async () => !(await call('sessions.get', { id })).running, 'the end of it');
+  await call('sessions.remove', { id });
+  await gone(files.map((x) => x.id), 'the files of the deleted session');
 });
 
 test('attached and never sent: gone from the disk when one goes on to another screen; one of a closed window too', async () => {
