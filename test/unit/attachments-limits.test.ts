@@ -7,6 +7,7 @@ import { deflateRawSync } from 'node:zlib';
 import { LIMITS } from '../../src/attachments/limits.js';
 import { addAttachment, attachmentsDir, getAttachment, pathIn, removeAttachment, sweepAttachments, type Attachment } from '../../src/attachments/store.js';
 import { bytesOf, docx, file, para, pdf, put, xlsx, zip } from '../attachment-files.js';
+import { compound } from '../old-office-files.js';
 
 /** How much a file may be, and files that are broken, protected or made to do harm: said in words, nothing hangs, nothing stays behind. */
 const dir = mkdtempSync(join(tmpdir(), 'k-unit-limits-'));
@@ -129,9 +130,7 @@ describe('broken files', () => {
 
   it('protected with a password: a PDF, and an Office file (packed in the old format then)', async () => {
     assert.match(await refused(addAttachment({ name: 'password.pdf', path: file('password.pdf') })), /^password\.pdf: it is protected with a password – save it without one and attach that$/);
-    const locked = Buffer.alloc(2048);
-    locked.writeUInt32BE(0xd0cf11e0, 0);
-    locked.write('EncryptedPackage', 1024, 'utf16le');
+    const locked = compound({ EncryptionInfo: Buffer.alloc(224, 1), EncryptedPackage: Buffer.alloc(6000, 1) });
     for (const name of ['sifreli.docx', 'sifreli.xlsx']) assert.match(await refused(add(name, locked)), /it is protected with a password – save it without one and attach that$/);
     assert.match(await refused(add('sifreli.odt', zip({ mimetype: 'application/vnd.oasis.opendocument.text', 'META-INF/manifest.xml': '<m><manifest:encryption-data/></m>', 'content.xml': 'x' }))), /protected with a password/);
   });

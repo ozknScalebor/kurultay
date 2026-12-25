@@ -8,6 +8,7 @@ import { numberAs, showNumber, shownAs } from '../../src/attachments/office.js';
 import { addAttachment, getAttachment, markOf, pathIn, removeAttachment, wrapLines } from '../../src/attachments/store.js';
 import { tellAgent, tellModel } from '../../src/attachments/tell.js';
 import { bytesOf, docx, file, para, pdf, put, xlsx, zip } from '../attachment-files.js';
+import { compound } from '../old-office-files.js';
 
 /** What stands on a page and is easily lost or changed on the way to a model: numbers of chapters, signs, currencies, notes. */
 const dir = mkdtempSync(join(tmpdir(), 'k-unit-details-'));
@@ -189,10 +190,10 @@ describe('what kind of file it is', () => {
     await assert.rejects(kind('p.txt', Buffer.from('MZ\x90\0\x03\0', 'latin1')), /programs cannot be read/);
   });
   it('an Office file with a password, also when the list of what is in it stands far into the file', async () => {
-    const old = Buffer.from('d0cf11e0a1b11ae1', 'hex');
-    const far = Buffer.concat([old, Buffer.alloc(300_000, 1), Buffer.from('EncryptedPackage', 'utf16le'), Buffer.alloc(100)]);
+    const far = compound({ EncryptionInfo: Buffer.alloc(224, 1), EncryptedPackage: Buffer.alloc(300_000, 1) });
+    assert.ok(far.indexOf(Buffer.from('EncryptedPackage', 'utf16le')) > 65_536);
     await assert.rejects(kind('parola.xlsx', far), /it is protected with a password/);
-    await assert.rejects(kind('eski.xls', Buffer.concat([old, Buffer.alloc(300_000, 1)])), /old/i);
+    await assert.rejects(kind('eski.xls', Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(300_000, 1)])), /it is damaged or not complete/);
   });
 });
 

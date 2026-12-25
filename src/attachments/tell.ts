@@ -6,7 +6,7 @@ import { LIMITS } from './limits.js';
 import { filesIn, getAttachment, markOf, pathIn, pictureUrl, replaceMarks, wordsOf, type Attachment } from './store.js';
 
 const count = (n: number): string => n.toLocaleString('en-US');
-const KIND: Record<string, string> = { pdf: 'PDF', docx: 'Word document', xlsx: 'Excel workbook', pptx: 'PowerPoint presentation', odt: 'text document', ods: 'spreadsheet', odp: 'presentation', text: 'text file' };
+const KIND: Record<string, string> = { pdf: 'PDF', docx: 'Word document', doc: 'Word document', xlsx: 'Excel workbook', xls: 'Excel workbook', pptx: 'PowerPoint presentation', odt: 'text document', ods: 'spreadsheet', odp: 'presentation', text: 'text file' };
 
 /** what it is, in a few words: "PDF, 12 pages" */
 export const kindOf = (a: Attachment): string => (a.kind === 'image' ? 'picture' : [KIND[a.type] ?? a.type, a.text?.size].filter(Boolean).join(', '));

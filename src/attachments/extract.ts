@@ -7,11 +7,14 @@ import { extname } from 'node:path';
 import { decodeText } from '../util/encoding.js';
 import { LIMITS } from './limits.js';
 import { forOlderNode } from './older-node.js';
-import { FileProblem, Parts, docxText, odfText, pptxText, xlsxText, type Extracted } from './office.js';
+import { Compound } from './compound.js';
+import { docText } from './doc.js';
+import { DAMAGED, FileProblem, LOCKED, Parts, broken, docxText, odfText, pptxText, xlsxText, type Extracted } from './office.js';
+import { bareXlsText, isBareXls, xlsText } from './xls.js';
 
 export { FileProblem } from './office.js';
 
-export type FileType = 'png' | 'jpeg' | 'webp' | 'gif' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'odt' | 'ods' | 'odp' | 'text';
+export type FileType = 'png' | 'jpeg' | 'webp' | 'gif' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'doc' | 'xls' | 'odt' | 'ods' | 'odp' | 'text';
 export const IMAGE_TYPES: readonly FileType[] = ['png', 'jpeg', 'webp', 'gif'];
 export const MIME: Partial<Record<FileType, string>> = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 
@@ -38,13 +41,23 @@ function known(b: Uint8Array, name: string): string | undefined {
   if (/^ftypavi[fs]/.test(ascii(b, 4, 12))) return 'AVIF pictures cannot be read here – save it as JPEG or PNG';
   if (head.startsWith('II*\0') || head.startsWith('MM\0*')) return 'TIFF pictures cannot be read here – save it as JPEG or PNG';
   if (head.startsWith('BM') && ext === '.bmp') return 'this BMP picture cannot be read – save it as PNG';
+  if (/^(\xdb\xa5|\x9b\xa5|\xfe7)/.test(head)) return 'this Word file is from before 1993 and cannot be read – save it as a Word document (.docx)';
   if (head.startsWith('{\\rtf')) return 'RTF files cannot be read – save it as a Word document (.docx)';
   if (/^(7z\xbc\xaf|Rar!|\x1f\x8b|BZh|\xfd7zXZ)/.test(head)) return 'packed files cannot be read – unpack it and attach what is in it';
   if ((head.startsWith('MZ') && b.includes(0)) || head.startsWith('\x7fELF')) return 'programs cannot be read';
   return undefined;
 }
 
-const OLD: Record<string, string> = { doc: 'a Word document (.docx)', dot: 'a Word document (.docx)', xls: 'an Excel workbook (.xlsx)', xlt: 'an Excel workbook (.xlsx)', ppt: 'a PowerPoint presentation (.pptx)', pps: 'a PowerPoint presentation (.pptx)' };
+/** an Office file of before 2007, and what else is packed like one: known by what is at the top of it */
+function oldType(b: Buffer): FileType {
+  const f = broken(() => new Compound(b));
+  if (f.has('EncryptedPackage')) throw new FileProblem(LOCKED); // (today's Word and Excel files with a password)
+  if (f.has('WordDocument')) return 'doc';
+  if (f.has('Workbook') || f.has('Book')) return 'xls';
+  if (f.has('PowerPoint Document')) throw new FileProblem('the old .ppt format cannot be read – save it as a PowerPoint presentation (.pptx)');
+  if (f.names().some((n) => n.startsWith('__substg1.0_'))) throw new FileProblem('Outlook messages cannot be read – save it as text or PDF');
+  throw new FileProblem('this old format cannot be read – save it as PDF, or as .docx, .xlsx or .pptx');
+}
 
 /** what the file is; a FileProblem says what cannot be read, and why */
 export async function sniff(path: string, name: string): Promise<FileType> {
@@ -63,12 +76,9 @@ export async function sniff(path: string, name: string): Promise<FileType> {
   if (image) return image;
   // (some programs write a few bytes before it)
   if (/(?:^|[\r\n])%PDF-\d/.test(ascii(b, 0, 1024)) || (b.includes(0) && ascii(b, 0, 1024).includes('%PDF-'))) return 'pdf';
-  if (b.length > 4 && b.readUInt32BE(0) === 0xd0cf11e0) {
-    // Word and Excel files with a password are packed in the old format, too (the list of what is in it may stand at the end)
-    if (size <= LIMITS.fileBytes && (await readFile(path)).includes(Buffer.from('EncryptedPackage', 'utf16le'))) throw new FileProblem('it is protected with a password – save it without one and attach that');
-    const ext = extname(name).slice(1).toLowerCase();
-    throw new FileProblem(OLD[ext] ? `the old .${ext} format cannot be read – save it as ${OLD[ext]}` : ext === 'msg' ? 'Outlook messages cannot be read – save it as text or PDF' : 'this old Office format cannot be read – save it as .docx, .xlsx or .pptx');
-  }
+  // (the list of what is in it may stand at the end)
+  if (b.length > 4 && b.readUInt32BE(0) === 0xd0cf11e0) return oldType(await readFile(path));
+  if (isBareXls(b)) return 'xls';
   if (ascii(b, 0, 4) === 'PK\x03\x04' || ascii(b, 0, 4) === 'PK\x05\x06') return zipType(path, name);
   const why = known(b, name);
   if (why) throw new FileProblem(why);
@@ -83,7 +93,7 @@ async function zipType(path: string, name: string): Promise<FileType> {
   const mime = (await p.text('mimetype')).trim();
   const odf = /^application\/vnd\.oasis\.opendocument\.(text|spreadsheet|presentation)/.exec(mime)?.[1];
   if (odf) {
-    if (/manifest:encryption-data/.test(await p.text('META-INF/manifest.xml'))) throw new FileProblem('it is protected with a password – save it without one and attach that');
+    if (/manifest:encryption-data/.test(await p.text('META-INF/manifest.xml'))) throw new FileProblem(LOCKED);
     return odf === 'text' ? 'odt' : odf === 'spreadsheet' ? 'ods' : 'odp';
   }
   const types = await p.text('[Content_Types].xml');
@@ -103,7 +113,8 @@ export async function extract(path: string, type: FileType, max: number = LIMITS
         : type === 'docx' ? await docxText(await Parts.open(path))
           : type === 'xlsx' ? await xlsxText(await Parts.open(path), max)
             : type === 'pptx' ? await pptxText(await Parts.open(path))
-              : { text: '' };
+              : type === 'doc' || type === 'xls' ? oldText(await readFile(path), type, max)
+                : { text: '' };
   // (a zero byte ends the text for some programs, the others are for a printer or a terminal)
   const text = r.text.replace(/\r\n?/g, '\n').replace(/[\0-\x08\x0b\x0c\x0e-\x1f]/g, '');
   // (a picture's place alone says nothing; one that was described does)
@@ -117,6 +128,12 @@ export async function extract(path: string, type: FileType, max: number = LIMITS
   const end = nl > max * 0.9 ? nl : /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max;
   return { ...r, text: text.slice(0, end), until: `the first ${max.toLocaleString('en-US')} characters` };
 }
+
+const oldText = (b: Buffer, type: 'doc' | 'xls', max: number): Extracted => {
+  if (type === 'xls' && isBareXls(b)) return bareXlsText(b, max);
+  const f = broken(() => new Compound(b));
+  return type === 'doc' ? docText(f) : xlsText(f, max);
+};
 
 function plainText(b: Buffer): string {
   if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le', 2);
@@ -141,8 +158,8 @@ async function pdfText(path: string, max: number): Promise<Extracted> {
   try {
     doc = await task.promise;
   } catch (e) {
-    if ((e as Error).name === 'PasswordException') throw new FileProblem('it is protected with a password – save it without one and attach that');
-    throw new FileProblem('it is damaged or not complete – save it again and attach that one');
+    if ((e as Error).name === 'PasswordException') throw new FileProblem(LOCKED);
+    throw new FileProblem(DAMAGED);
   }
   const out: string[] = [];
   const empty: number[] = [];
@@ -182,7 +199,7 @@ async function pdfText(path: string, max: number): Promise<Extracted> {
   }
   const lost = 'text in Chinese, Japanese or Korean could not be read: its fonts are not in the file';
   if (!out.length && foreign) throw new FileProblem(`its ${lost} – save it with its fonts, or attach its pages as pictures`);
-  if (!out.length && bad.length) throw new FileProblem('it is damaged or not complete – save it again and attach that one');
+  if (!out.length && bad.length) throw new FileProblem(DAMAGED);
   const pages = (l: number[]): string => `page${l.length === 1 ? '' : 's'} ${l.slice(0, 20).join(', ')}${l.length > 20 ? ` and ${l.length - 20} more` : ''}`;
   const notes = [...(foreign ? [lost] : []), ...(empty.length && out.length ? [`no text on ${pages(empty)} (pictures or empty)`] : []), ...(bad.length ? [`${pages(bad)} could not be read`] : [])];
   return { text: out.join('\n\n'), size: `${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`, ...(notes.length ? { notes } : {}), ...(until ? { until } : {}) };

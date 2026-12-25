@@ -25,6 +25,8 @@ export interface Extracted {
 
 /** it is said to the person as it is */
 export class FileProblem extends Error {}
+export const DAMAGED = 'it is damaged or not complete – save it again and attach that one';
+export const LOCKED = 'it is protected with a password – save it without one and attach that';
 
 /** the files of the zip an office file is */
 export class Parts {
@@ -36,7 +38,7 @@ export class Parts {
     try {
       list = await zipEntries(path);
     } catch {
-      throw new FileProblem('it is damaged or not complete – save it again and attach that one');
+      throw new FileProblem(DAMAGED);
     }
     return new Parts(path, new Map(list.map((e) => [e.name.replaceAll('\\', '/').replace(/^\/+/, ''), e])));
   }
@@ -53,7 +55,7 @@ export class Parts {
       b = await readEntry(this.path, e, Math.min(MAX_PART, MAX_ALL - this.used));
     } catch (x) {
       if (x instanceof RangeError || (x as { code?: string }).code === 'ERR_BUFFER_TOO_LARGE') throw new FileProblem('what is packed in it is far too large to read');
-      throw new FileProblem('it is damaged or not complete – save it again and attach that one');
+      throw new FileProblem(DAMAGED);
     }
     this.used += b.length;
     if (b[0] === 0xff && b[1] === 0xfe) return b.toString('utf16le', 2);
@@ -77,28 +79,29 @@ export class Parts {
   }
 }
 
-const broken = <T>(f: () => T): T => {
+/** what cannot be read as what it should be: the file is damaged */
+export const broken = <T>(f: () => T): T => {
   try {
     return f();
   } catch (e) {
     if (e instanceof FileProblem) throw e;
-    throw new FileProblem('it is damaged or not complete – save it again and attach that one');
+    throw new FileProblem(DAMAGED);
   }
 };
 
 /** the id of what an element points at (r:id – some programs call the prefix otherwise) */
 const relOf = (n: XmlNode | undefined, name = 'id'): string => n?.a[`r:${name}`] ?? Object.entries(n?.a ?? {}).find(([k]) => k.endsWith(`:${name}`))?.[1] ?? '';
-const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** a cell's text on one line of a table */
-const cell = (s: string): string => s.trim().replace(/\s*\n\s*/g, ' / ').replaceAll('|', '\\|');
+export const cell = (s: string): string => s.trim().replace(/\s*\n\s*/g, ' / ').replaceAll('|', '\\|');
 const row = (cells: string[]): string => `| ${cells.map(cell).join(' | ')} |`;
-const table = (rows: string[][]): string => {
+export const table = (rows: string[][]): string => {
   const wide = Math.max(0, ...rows.map((r) => r.length));
   if (!wide) return '';
   const full = rows.map((r) => row([...r, ...Array<string>(wide - r.length).fill('')]));
   return [full[0], `|${' --- |'.repeat(wide)}`, ...full.slice(1)].join('\n');
 };
-const joined = (blocks: string[]): string => blocks.map((b) => b.replace(/[ \t]+$/gm, '')).filter((b) => b.trim()).join('\n\n').replace(/\n{3,}/g, '\n\n');
+export const joined = (blocks: string[]): string => blocks.map((b) => b.replace(/[ \t]+$/gm, '')).filter((b) => b.trim()).join('\n\n').replace(/\n{3,}/g, '\n\n');
 
 /** a list's or a heading's number as it is written: 2, 02, b, B, ii, II */
 export function numberAs(n: number, format: string): string {
@@ -107,8 +110,8 @@ export function numberAs(n: number, format: string): string {
     const r = ([[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']] as const).map(([v, t]) => { const k = Math.floor(left / v); left -= k * v; return t.repeat(k); }).join('');
     return /upper|I/.test(format) ? r.toUpperCase() : r;
   }
-  // (after z come aa, bb, cc)
-  if (/letter|^a$/i.test(format) && n > 0) { const l = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1); return /upper|A/.test(format) ? l.toUpperCase() : l; }
+  // (after z come aa, bb, cc – Word counts so up to 780)
+  if (/letter|^a$/i.test(format) && n > 0 && n <= 780) { const l = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1); return /upper|A/.test(format) ? l.toUpperCase() : l; }
   return format === 'decimalZero' ? String(n).padStart(2, '0') : String(n);
 }
 
@@ -118,7 +121,7 @@ const SIGNS: Record<string, Record<number, string>> = {
   'wingdings 2': { 0x4f: '✗', 0x50: '✓', 0x51: '☒', 0x52: '☑', 0x53: '☒', 0x54: '☒', 0xa3: '☐' },
   symbol: { 0x44: 'Δ', 0x50: 'Π', 0x53: 'Σ', 0x57: 'Ω', 0x61: 'α', 0x62: 'β', 0x67: 'γ', 0x64: 'δ', 0x65: 'ε', 0x6c: 'λ', 0x6d: 'μ', 0x70: 'π', 0x73: 'σ', 0xa3: '≤', 0xa5: '∞', 0xab: '↔', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓', 0xb0: '°', 0xb1: '±', 0xb3: '≥', 0xb4: '×', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xbb: '≈', 0xd6: '√', 0xde: '⇒', 0xe5: 'Σ', 0xf2: '∫' },
 };
-const sign = (font: string, code: number): string => {
+export const sign = (font: string, code: number): string => {
   const own = SIGNS[font.trim().toLowerCase()];
   const low = code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code;
   return own?.[low] ?? (code >= 0xe000 && code <= 0xf8ff || own || /webdings|wingdings/i.test(font) || !(code > 31) ? '[sign]' : String.fromCodePoint(code));
@@ -347,7 +350,7 @@ const within = (root: XmlNode, name: string, x: XmlNode): boolean => all(root, n
 
 // ---------- Excel ----------
 
-const colName = (i: number): string => {
+export const colName = (i: number): string => {
   let s = '';
   for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
   return s;
@@ -363,8 +366,8 @@ const colIndex = (ref: string): number => {
 };
 
 /** how a cell's number is shown: a date, a time, a percentage, an amount of money */
-type Shown = 'date' | 'time' | 'datetime' | 'span' | 'percent' | { money: string } | undefined;
-const BUILT_IN: Record<number, Shown> = { 9: 'percent', 10: 'percent', 14: 'date', 15: 'date', 16: 'date', 17: 'date', 18: 'time', 19: 'time', 20: 'time', 21: 'time', 22: 'datetime', 45: 'time', 46: 'span', 47: 'time' };
+export type Shown = 'date' | 'time' | 'datetime' | 'span' | 'percent' | { money: string } | undefined;
+export const BUILT_IN: Record<number, Shown> = { 9: 'percent', 10: 'percent', 14: 'date', 15: 'date', 16: 'date', 17: 'date', 18: 'time', 19: 'time', 20: 'time', 21: 'time', 22: 'datetime', 45: 'time', 46: 'span', 47: 'time' };
 export function shownAs(code: string): Shown {
   // the part for positive numbers, without its texts, colours and conditions
   // (_€: a gap as wide as the sign; [$-41F]: only a language)
@@ -406,6 +409,19 @@ export function showNumber(raw: string, as: Shown, from1904 = false): string {
   const day = d.toISOString().slice(0, 10);
   const t = clock(v);
   return as === 'datetime' || (as === 'date' && v % 1 > 1e-6) ? `${day} ${t}` : day;
+}
+
+/** one row of a sheet, with its number */
+export const rowLine = (no: number, cells: string[]): string => `| ${no} | ${Array.from(cells, (c) => cell(c ?? '')).join(' | ')} |`;
+/** a sheet: its rows under the names of the columns, and what stands beside them */
+export function sheetText(title: string, s: { lines: string[]; width: number; formulas: string[]; moreFormulas: number; merged: string[]; more: string[] }): string {
+  const beside = [
+    ...(s.formulas.length ? [`Formulas: ${s.formulas.join('; ')}${s.moreFormulas ? ` and ${s.moreFormulas} more` : ''}`] : []),
+    ...(s.merged.length ? [`Merged cells: ${s.merged.slice(0, 100).join(', ')}${s.merged.length > 100 ? ` and ${s.merged.length - 100} more` : ''}`] : []),
+    ...s.more,
+  ];
+  const head = s.width ? `| row | ${Array.from({ length: s.width }, (_, i) => colName(i)).join(' | ')} |\n|${' --- |'.repeat(s.width + 1)}\n` : '';
+  return `${title}\n\n${s.lines.length ? head + s.lines.join('\n') : '(empty)'}${beside.length ? `\n\n${beside.join('\n')}` : ''}`;
 }
 
 export async function xlsxText(p: Parts, max: number): Promise<Extracted> {
@@ -495,7 +511,7 @@ export async function xlsxText(p: Parts, max: number): Promise<Extracted> {
           } else if (same !== undefined && !v && type !== 'str' && filled.has(same)) v = `=${filled.get(same)}`;
           if (v && at >= 0 && at < 16_384) { cells[at] = v; width = Math.max(width, at + 1); }
         } else if (n === 'row' && cells.length) {
-          const line = `| ${rowNo} | ${Array.from(cells, (c) => cell(c ?? '')).join(' | ')} |`;
+          const line = rowLine(rowNo, cells);
           if (left < line.length) { until ||= `row ${rowNo} of sheet ${s.a.name ?? ''}`; return false; }
           left -= line.length + 1;
           lines.push(line);
@@ -539,10 +555,7 @@ export async function xlsxText(p: Parts, max: number): Promise<Extracted> {
         for (const d of all(drawing, 'relIds')) more.push(`[diagram]\n${diagramText(await p.xml(its.get(relOf(d, 'dm'))?.target ?? ''))}`);
       }
     }
-    if (merged.length) more.unshift(`Merged cells: ${merged.slice(0, 100).join(', ')}${merged.length > 100 ? ` and ${merged.length - 100} more` : ''}`);
-    if (formulas.length) more.unshift(`Formulas: ${formulas.join('; ')}${moreFormulas ? ` and ${moreFormulas} more` : ''}`);
-    const head = width ? `| row | ${Array.from({ length: width }, (_, i) => colName(i)).join(' | ')} |\n|${' --- |'.repeat(width + 1)}\n` : '';
-    out.push(`${title}\n\n${lines.length ? head + lines.join('\n') : '(empty)'}${more.length ? `\n\n${more.join('\n')}` : ''}`);
+    out.push(sheetText(title, { lines, width, formulas, moreFormulas, merged, more }));
     if (until) break;
   }
   return { text: joined(out), size: plural(sheets.length, 'sheet'), ...(pictures ? { pictures } : {}), ...(until ? { until } : {}) };

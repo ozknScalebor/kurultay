@@ -291,12 +291,8 @@ describe('what a file is, is told by what is in it', () => {
 
   it('what cannot be read says so, and what to save it as', async () => {
     const say: Array<[string, RegExp, Buffer?]> = [
-      ['old.doc', /the old \.doc format cannot be read – save it as a Word document \(\.docx\)$/],
-      ['old.xls', /the old \.xls format cannot be read – save it as an Excel workbook \(\.xlsx\)$/],
       ['old.ppt', /the old \.ppt format cannot be read – save it as a PowerPoint presentation \(\.pptx\)$/],
       ['text.rtf', /RTF files cannot be read – save it as a Word document \(\.docx\)$/],
-      ['posta.msg', /Outlook messages cannot be read – save it as text or PDF$/, bytesOf('old.doc')],
-      ['adsiz', /this old Office format cannot be read – save it as \.docx, \.xlsx or \.pptx$/, bytesOf('old.doc')],
       ['a.zip', /packed files cannot be read – unpack it and attach what is in it$/, zip({ 'a.txt': 'x' })],
       ['a.7z', /packed files cannot be read/, Buffer.from('7z\xbc\xaf\x27\x1c\0\0', 'latin1')],
       ['a.rar', /packed files cannot be read/, Buffer.from('Rar!\x1a\x07\0', 'latin1')],
@@ -319,7 +315,7 @@ describe('what a file is, is told by what is in it', () => {
     const at = join(process.env.KURULTAY_HOME!, 'attachments');
     const { readdirSync } = await import('node:fs');
     const before = readdirSync(at).sort();
-    await refused('old.doc');
+    await refused('old.ppt');
     assert.deepEqual(readdirSync(at).sort(), before);
     assert.ok(before.every((id) => getAttachment(id)), 'every folder there is a file that was taken');
   });

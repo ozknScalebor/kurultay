@@ -579,11 +579,11 @@ test('what cannot be taken says why on its chip and is not sent: a folder, an ol
   mkdirSync(folder, { recursive: true });
   const large = join(drops, 'large.bin');
   writeFileSync(large, Buffer.alloc(50 * 1024 * 1024 + 1, 65));
-  await dropOn(input, folder, fx('old.doc'), fx('scan.pdf'), made('empty.txt', ''), large, made('ok.txt', 'OK CONTENT'));
+  await dropOn(input, folder, fx('old.ppt'), fx('scan.pdf'), made('empty.txt', ''), large, made('ok.txt', 'OK CONTENT'));
   const c = await chips(area, 6);
   assert.deepEqual(c.map((x) => x.bad), [true, true, true, true, true, false], JSON.stringify(c));
   assert.match(c[0].small, /a folder cannot be attached – attach the files in it/);
-  assert.match(c[1].small, /the old \.doc format cannot be read – save it as a Word document/);
+  assert.match(c[1].small, /the old \.ppt format cannot be read – save it as a PowerPoint presentation/);
   assert.match(c[2].small, /scan|picture/i);
   assert.match(c[3].small, /it is empty/);
   assert.match(c[4].small, /50 MB/);
