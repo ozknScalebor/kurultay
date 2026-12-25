@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Stop ends the work, whatever holds it up – one press is enough.** Kurultay told the agent to stop and waited for it, for 10 minutes and more when it did not answer. An agent that has not ended its turn after 5 seconds is ended now, with the command it runs – only that work's agent. The conversation stays, and the next message goes on with it. The same in a project session, a Jira issue (Auto and Manual), a review, a local review and Fix with AI.
+- **"Stopping …" is on the screen as soon as Stop is pressed**, until the work has ended: in the conversation, the issues' list, an issue's page, the queue, the reviews and Settings › Models. Before, nothing showed that the press was taken.
+- **A deleted build folder no longer holds a turn's end back.** To show what a turn changed, Kurultay asked git for each deleted file on its own: with a few hundred files a stopped turn ran on for half a minute, with some thousands for minutes. All of them are read at once now.
+- **What the project ignores is left out of Kurultay's record of the folder** also when it was recorded before the rule was there, and when the rule stands in a `.gitignore` above the folder that is open. Such a build folder was read and compared again and again.
+- **Stop while the work is still being made ready**: git that does not come back, a server or Jira that does not answer, an agent that hangs in its start. It works for a Jira issue's clone and work tree, a review's branch, and the start of Fix with AI, which had no Stop at all; its half-made work tree goes and the comments wait on. A Manual issue written to after the app was opened again shows that its work tree is made ready, with Stop; the message comes back into the box.
+- **Stop while an Auto issue is handed on** (its merge request, the comment on the issue): what has begun gets up to 5 seconds to come through, and the issue shows what it came to – *Merge request*, or interrupted, and *Resume* does the rest, once. The merge request was opened and the issue said to be interrupted. A review of the queue stopped while its comments are sent: those not sent stay a draft, and *Publish* sends them.
+- **Ask has a Stop**: the answer ends, and what had come of it stays.
+- **A session that waits for a folder and is stopped no longer lets the next one in** beside the session that still works there – two agents could write into the same files.
+- *Stop* in Settings › Models also ends a full probe that waits for the quick test.
+- Closing the app ends its works side by side, and a command that a hanging agent had started does not run on.
+
 ## v0.5.38
 
 - **The todo list of an OpenCode session is shown** in the Session tab. OpenCode writes its list with a step of its own, not as the plan Kurultay read: the card said "The agent writes its list here." while the agent kept a list.
