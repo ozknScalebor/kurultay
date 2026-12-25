@@ -240,3 +240,68 @@ export function oldDoc(d: OldDoc): Record<string, Buffer> {
 }
 /** one change: a number for what, and to what (Word 97) */
 export const change = (op: number, ...to: Buffer[]): Buffer => Buffer.concat([u16(op), ...to]);
+
+/** a document with one more part: `n` says which list of the format it is (`old`: of Word 6) */
+export function withPart(s: Record<string, Buffer>, n: number, bytes: Buffer, old = false): Record<string, Buffer> {
+  const at = (old ? 0x58 : 154) + 8 * n;
+  return withBytes(s, at, bytes, old ? 'WordDocument' : '1Table');
+}
+/** the same, with the place in the file's head where it says where they are */
+export function withBytes(s: Record<string, Buffer>, at: number, bytes: Buffer, stream = 'WordDocument'): Record<string, Buffer> {
+  const head = Buffer.from(s.WordDocument);
+  u32(s[stream].length, bytes.length).copy(head, at);
+  const all: Record<string, Buffer> = { ...s, WordDocument: head };
+  return { ...all, [stream]: Buffer.concat([all[stream], bytes]) };
+}
+/** what was changed on whole pieces since the file was last written ("fast save"): a list of changes, or one short one */
+export function changedSince(s: Record<string, Buffer>, pieces: Record<number, Buffer | number>, old = false): Record<string, Buffer> {
+  const at = (old ? 0x58 : 154) + 8 * 33;
+  const [from, long] = [s.WordDocument.readUInt32LE(at), s.WordDocument.readUInt32LE(at + 4)];
+  const list = Buffer.from(s[old ? 'WordDocument' : '1Table'].subarray(from, from + long));
+  const count = (list.readUInt32LE(1) - 4) / 12;
+  const more: Buffer[] = [];
+  for (const [k, x] of Object.entries(pieces)) {
+    list.writeUInt16LE(typeof x === 'number' ? x : (more.length << 1) | 1, 5 + 4 * (count + 1) + 8 * Number(k) + 6);
+    if (typeof x !== 'number') more.push(Buffer.concat([u8(1), u16(x.length), x]));
+  }
+  return withPart(s, 33, Buffer.concat([...more, list]), old);
+}
+/** a field of a form in the stream "Data": a box (1) or a list to choose from (2); `now` 25: never touched */
+export function formField(kind: 1 | 2, now: number, { first = 0, choices = [] }: { first?: number; choices?: string[] } = {}): Buffer {
+  const xst = (t: string): Buffer => Buffer.concat([u16(t.length), Buffer.from(t, 'utf16le'), u16(0)]);
+  const own = Buffer.concat([u32(0xffffffff), u16(kind | (now << 2), 0, 0), xst('Alan1'), u16(first), ...['', '', '', '', ''].map(xst), ...(kind === 2 ? [u16(0xffff, choices.length, 0), ...choices.map((c) => Buffer.concat([u16(c.length), Buffer.from(c, 'utf16le')]))] : [])]);
+  const head = Buffer.alloc(68);
+  head.writeUInt32LE(68 + own.length, 0);
+  head.writeUInt16LE(68, 4);
+  return Buffer.concat([head, own]);
+}
+/** a list of Word 97 with these levels; `under`: the number of the level that lets it begin again (0: none) */
+export function withList(s: Record<string, Buffer>, levels: Array<{ format: number; text: string; start?: number; under?: number }>): Record<string, Buffer> {
+  const all = Array.from({ length: 9 }, (_, i) => levels[i] ?? { format: 0, text: '' });
+  const lst = Buffer.alloc(28);
+  lst.writeInt32LE(77, 0);
+  const lvls = all.map((l) => { const b = Buffer.alloc(28); b.writeUInt32LE(l.start ?? 1, 0); b[4] = l.format; if (l.under !== undefined) { b[5] = 8; b[26] = l.under; } return Buffer.concat([b, u16(l.text.length), Buffer.from(l.text, 'utf16le')]); });
+  const lfo = Buffer.alloc(16);
+  lfo.writeInt32LE(77, 0);
+  return withPart(withPart(s, 73, Buffer.concat([u16(1), lst, ...lvls])), 74, Buffer.concat([u32(1), lfo, u32(0)]));
+}
+/** how a paragraph of Word 6 is numbered: 10 a number, 11 a bullet, 12 left out; 1 to 9: chapters, how is said by the section */
+export const numbered = (kind: number, how?: { format?: number; before?: string; after?: string; start?: number }): Buffer => {
+  if (!how) return u8(13, kind);
+  const b = Buffer.alloc(52);
+  olderLevel({ ...how }).copy(b);
+  b.write((how.before ?? '') + (how.after ?? ''), 20, 'latin1');
+  return Buffer.concat([u8(13, kind, 12, 52), b]);
+};
+const olderLevel = (l: { format?: number; before?: string; after?: string; start?: number; prev?: boolean }): Buffer => { const b = Buffer.alloc(16); b.set([l.format ?? 0, l.before?.length ?? 0, l.after?.length ?? 0, l.prev ? 4 : 0]); b.writeUInt16LE(l.start ?? 1, 10); return b; };
+/** a section of Word 6 whose chapters are numbered so */
+export function withChapters(s: Record<string, Buffer>, levels: Array<Parameters<typeof olderLevel>[0]>): Record<string, Buffer> {
+  const o = Buffer.alloc(212);
+  levels.forEach((l, i) => olderLevel(l).copy(o, 16 * i));
+  o.write(levels.map((l) => (l.before ?? '') + (l.after ?? '')).join(''), 148, 'latin1');
+  // (another thing the section says stands before it)
+  const its = Buffer.concat([u8(131, 1, 133, o.length), o]);
+  const at = s.WordDocument.length;
+  const t = { ...s, WordDocument: Buffer.concat([s.WordDocument, u16(its.length), its]) };
+  return withPart(t, 6, Buffer.concat([u32(0, s.WordDocument.readUInt32LE(52)), u16(0), u32(at), u16(0), u32(0xffffffff)]), true);
+}

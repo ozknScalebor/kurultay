@@ -7,7 +7,7 @@ import { addAttachment, pathIn, type Attachment } from '../../src/attachments/st
 import { kindOf, tellAgent } from '../../src/attachments/tell.js';
 import { markOf } from '../../src/attachments/store.js';
 import { bytesOf, file, put } from '../attachment-files.js';
-import { CAME, book, cellAt, change, compound, f64, formula, lockedBook, oldDoc, records, text, u16, u32, u8, xls, type OldDoc, type OldSheet, type Rec } from '../old-office-files.js';
+import { CAME, book, cellAt, change, changedSince, compound, f64, formField, formula, lockedBook, numbered, oldDoc, records, text, u16, u32, u8, withBytes, withChapters, withList, withPart, xls, type OldDoc, type OldSheet, type Rec } from '../old-office-files.js';
 
 /**
  * The formats of before 2007 (.doc, .xls). Read as they were made by LibreOffice (test/fixtures/attachments), against the
@@ -112,6 +112,112 @@ describe('.doc: what only Word writes', () => {
       paras: { 0: [1], 2: [0, u8(24, 1)], 3: [0, u8(24, 1)], 4: [0, u8(24, 1, 25, 1)] },
     };
     for (const mixed of [false, true]) assert.equal(await word({ ...d, mixed }), 'Başlık\n\nПривет ve α ve 支払 gün\n\n| a | b |\n| --- | --- |\n\nson');
+  });
+
+  const read_ = async (s: Record<string, Buffer>): Promise<string> => (await read('w.doc', compound(s))).text;
+
+  it('saved fast: what was changed on whole pieces since then counts – a word deleted, a heading, a table', async () => {
+    const d: OldDoc = { runs: [['Fiyat '], ['100', change(0x2a48, u8(1))], ['200 TL\r'], ['Bölüm\r'], ['a\x07'], ['b\x07'], ['\x07'], ['son\r']], paras: { 4: [0, change(0x2417, u8(1))] } };
+    const cell = change(0x2416, u8(1));
+    assert.equal(await read_(changedSince(oldDoc(d), { 1: change(0x0800, u8(1)), 3: change(0x2640, u8(1)), 4: cell, 5: cell, 6: cell })), 'Fiyat 200 TL\n\n## Bölüm\n\n| a | b |\n| --- | --- |\n\nson');
+    // one short change: the number of what, and to what (a deletion taken back, too)
+    const short = (n: number, to: number): number => (n << 1) | (to << 8);
+    assert.equal(await read_(changedSince(oldDoc({ runs: [['Fiyat ', change(0x0800, u8(1))], ['100'], ['200 TL\r']] }), { 0: short(65, 0), 1: short(65, 1), 2: short(99, 1) })), 'Fiyat 200 TL');
+    // Word 6, with its own numbers; a piece whose letters looked in two ways, and one that nothing said of before
+    const six = oldDoc({ version: 6, mixed: true, runs: [['On '], ['1', u8(104, 1)], ['2'], ['3', u8(65, 1)], [' bitti\r']] });
+    assert.equal(await read_(changedSince(six, { 2: u8(104, 1), 3: short(65, 0), 4: short(5, 0) }, true)), 'On ^1^23 bitti');
+  });
+
+  it('fields by their kind, not by their name in the language of that Word; what was chosen and ticked in a form', async () => {
+    const box = formField(1, 1);
+    const never = formField(1, 25, { first: 1 });
+    const list = formField(2, 1, { choices: ['Düşük', 'Yüksek', 'Acil'] });
+    const first = formField(2, 25, { first: 2, choices: ['Düşük', 'Yüksek', 'Acil'] });
+    const none = formField(2, 0);
+    const at = (n: number): Buffer => Buffer.concat([change(0x6a03, u32(n)), change(0x0806, u8(1))]);
+    const f = (code: string, n: number): OldDoc['runs'] => [[`\x13 ${code} `], ['\x01', at(n)], ['\x15 ']];
+    const link = Buffer.alloc(200, 1);
+    link.writeUInt16LE(68, 4);
+    const all = [box, never, list, first, none, link];
+    const from = (i: number): number => all.slice(0, i).reduce((n, b) => n + b.length, 0);
+    const s = oldDoc({ data: Buffer.concat(all), runs: [['K '], ...f('CASEACOCHER', from(0)), ...f('FORMCHECKBOX', from(1)), ['L '], ...f('LISTEDEROULANTE', from(2)), ...f('FORMDROPDOWN', from(3)), ...f('FORMDROPDOWN', from(4)), ['bkz. \x13 LIENHYPERTEXTE "http://example.com/a" '], ['\x01', at(from(5))], ['\x14burada\x15 ve \x13 RENVOI x \x14şurada\x15\r']] });
+    const letters = 'K \x13 CASEACOCHER \x01\x15 \x13 FORMCHECKBOX \x01\x15 L \x13 LISTEDEROULANTE \x01\x15 \x13 FORMDROPDOWN \x01\x15 \x13 FORMDROPDOWN \x01\x15 bkz. \x13 LIENHYPERTEXTE "http://example.com/a" \x01\x14burada\x15 ve \x13 RENVOI x \x14şurada\x15\r';
+    const marks = [...letters].flatMap((c, i) => (/[\x13-\x15]/.test(c) ? [[i, c.charCodeAt(0)]] : []));
+    const kinds = [71, 71, 83, 83, 83, 88, 37];
+    let k = 0;
+    const fields = Buffer.concat([u32(...marks.map(([i]) => i), letters.length), ...marks.map(([, c]) => u8(c, c === 0x13 ? kinds[k++] : 0))]);
+    assert.equal(await read_(withPart(s, 16, fields)), 'K ☒ ☒ L Yüksek Acil  bkz. burada (http://example.com/a) ve şurada');
+  });
+
+  it('lists: a level begins again after each one over it – a bullet, too –, or only where the list says so', async () => {
+    const at = (l: number): Buffer => Buffer.concat([change(0x460b, u16(1)), change(0x260a, u8(l))]);
+    const steps = (levels: Parameters<typeof withList>[1], ...l: number[]): Promise<string> => read_(withList(oldDoc({ runs: l.map((_, i) => [`m${i + 1}\r`]), paras: Object.fromEntries(l.map((x, i) => [i, [0, at(x)]])) }), levels));
+    assert.equal(await steps([{ format: 23, text: '•' }, { format: 0, text: '\x01.' }], 0, 1, 1, 0, 1), '- m1\n  1. m2\n  2. m3\n- m4\n  1. m5');
+    const clauses = (under?: number): Parameters<typeof withList>[1] => [{ format: 1, text: 'Part \0.' }, { format: 3, text: '\x01)' }, { format: 0, text: 'Clause \x02', ...(under === undefined ? {} : { under }) }];
+    const order = [0, 1, 2, 1, 2, 0, 1, 2];
+    const third = async (under?: number): Promise<string[]> => (await steps(clauses(under), ...order)).split('\n').filter((x) => /Clause/.test(x)).map((x) => /Clause (\d)/.exec(x)![1]);
+    assert.deepEqual([await third(), await third(0), await third(1)], [['1', '1', '1'], ['1', '2', '3'], ['1', '2', '1']], 'after every level, after none, only after the first');
+  });
+
+  it('typed in the font Symbol: digits, spaces and the Greek letters', async () => {
+    const own = (t: string): string => [...t].map((c) => String.fromCharCode(0xf000 + c.charCodeAt(0))).join('');
+    const t = await word({ fonts: [['Times New Roman', 0], ['Symbol', 2]], runs: [['Yoğunluk '], [own('r = 7.8'), change(0x4a4f, u16(1))], [' kg, açı '], [own('q + 5'), change(0x4a4f, u16(1))], [', '], [own('\xfe'), change(0x4a4f, u16(1))], ['\r']] });
+    assert.equal(t, 'Yoğunluk ρ = 7.8 kg, açı θ + 5, [sign]');
+  });
+
+  it('the empty document Windows makes (New › Word document) with a text in it', async () => {
+    const s = oldDoc({ runs: [['Windows\'un verdiği boş belge\r']] });
+    s.WordDocument.writeUInt16LE(0xc0, 2);
+    assert.equal(await read_(s), 'Windows\'un verdiği boş belge');
+  });
+
+  it('Word 6 and 95: notes at the end, numbers and bullets, chapters in levels', async () => {
+    const note = (t: string): OldDoc['runs'] => t.split(/(\x02)/).filter(Boolean).map((x) => [x, x === '\x02' ? u8(117, 1) : undefined]);
+    const [main, foot, end, edge] = ['Gider\x02 %5 fazla\x02.\r\r', '\x02 dipnot: 2023.\r\r', '\x02 son not: 4711.\r\r', 'kutu\r'];
+    let s = oldDoc({ version: 6, runs: note(main + foot + end + edge) });
+    u32(main.length, foot.length, 0, 0, 0, end.length, 0, edge.length).copy(s.WordDocument, 52);
+    s = withPart(s, 2, Buffer.concat([u32(main.indexOf('\x02'), main.length), u16(1)]), true);
+    s = withPart(s, 3, u32(0, foot.length - 1, foot.length), true);
+    s = withBytes(s, 0x1d2, Buffer.concat([u32(main.lastIndexOf('\x02'), main.length), u16(1)]));
+    s = withBytes(s, 0x1da, u32(0, end.length - 1, end.length));
+    assert.equal(await read_(s), 'Gider[^1] %5 fazla[^2].\n\nkutu\n\n[^1]: dipnot: 2023.\n[^2]: son not: 4711.');
+
+    const no = numbered(10, { after: '.', start: 1 });
+    const paras: Array<[string, Buffer?]> = [['Durdur', no], ['Kopyala', no], ['(not)', numbered(12)], ['Başlat', no], ['ara'], ['yeniden', numbered(10, { format: 4, before: '(', after: ')', start: 2 })], ['madde', numbered(11)]];
+    assert.equal(await word({ version: 6, language: 0x41f, fonts: [['T', 162]], runs: paras.map(([t]) => [Buffer.concat([Buffer.from(t.replace('ş', '\xfe'), 'latin1'), u8(13)])]), paras: Object.fromEntries(paras.map(([, x], i) => [i, [0, x]])) }), '1. Durdur\n2. Kopyala\n\n(not)\n\n3. Başlat\n\nara\n\n(b) yeniden\n- madde');
+
+    const chapters: Array<[string, number]> = [['Kapsam', 1], ['Terim', 2], ['Terimler', 2], ['Derin', 3], ['Kural', 1], ['Bir', 2], ['metin', 0], ['Iki', 2]];
+    const doc = oldDoc({ version: 6, runs: chapters.map(([t]) => [`${t}\r`]), paras: Object.fromEntries(chapters.map(([, l], i) => [i, [0, l ? numbered(l) : undefined]])) });
+    assert.equal(await read_(withChapters(doc, [{ after: '.' }, { after: '.', prev: true }, { format: 4, before: '(', after: ')' }])), '1. Kapsam\n  1.1. Terim\n  1.2. Terimler\n    (a) Derin\n2. Kural\n  2.1. Bir\n\nmetin\n\n  2.2. Iki');
+  });
+
+  it('Word 95 with letters of two bytes, which are no Unicode; the small letters of the Japanese table', async () => {
+    const wide = (letters: number, language: number, ...codes: number[]): Promise<string> => {
+      const s = oldDoc({ version: 6, language, fonts: [['F', letters]], runs: [[Buffer.concat([...codes, 13].map((c) => u16(c)))]], flags: 0x1000 });
+      s.WordDocument.writeUInt16LE(104, 2);
+      s.WordDocument.writeUInt32LE(codes.length + 1, 52);
+      return read_(s);
+    };
+    assert.equal(await wide(128, 0x411, 0x8abf, 0x8e9a, 0x82cc, 0x95b6, 0x8f91, 0x41, 0xb1), '漢字の文書Aｱ');
+    assert.equal(await wide(0, 0x409, 0x93, 0x69, 0x74, 0x1092, 0x73, 0x20, 0x35, 0x20, 0x80, 0x94), '“it’s 5 €”');
+    assert.equal(await wide(204, 0x419, 0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2), 'Привет');
+    // (the font is a Chinese one, the letter is not)
+    assert.equal(await wide(136, 0x404, 0x78, 0x1092, 0x78), 'x’x');
+    assert.equal(await word({ version: 6, language: 0x411, fonts: [['MS Mincho', 128]], runs: [[Buffer.from('b1b2b38abf8e9ac3deb0c093fc97cdbcbdc3d18142', 'hex')], ['\r']] }), 'ｱｲｳ漢字ﾃﾞｰﾀ入力ｼｽﾃﾑ。');
+  });
+
+  it('Word 6 written with too little memory: the pages that are not in its list count, too', async () => {
+    const cell = u8(24, 1);
+    const lines = Array.from({ length: 20 }, (_, i): [string] => [`s${i}\r`]);
+    const s = oldDoc({ version: 6, runs: [...lines, ['a\x07'], ['b\x07'], ['\x07'], ['son\r']], paras: { 20: [0, cell], 21: [0, cell], 22: [0, u8(24, 1, 25, 1)] } });
+    const b = s.WordDocument;
+    const at = 0x58 + 8 * 13;
+    const [from, n] = [b.readUInt32LE(at), (b.readUInt32LE(at + 4) - 4) / 6];
+    const first = b.readUInt16LE(from + 4 * (n + 1));
+    Buffer.concat([u32(b.readUInt32LE(from), b.readUInt32LE(from + 4)), u16(first)]).copy(b, from);
+    b.writeUInt32LE(10, at + 4);
+    u16(0, first, 0, n).copy(b, 0x18a);
+    assert.ok(n > 1 && (await read_(s)).endsWith('s19\n\n| a | b |\n| --- | --- |\n\nson'));
   });
 
   it('with a password, from before 1993, damaged, without a word in it', async () => {

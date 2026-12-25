@@ -25,10 +25,17 @@ function changes(b: Buffer, from: number, to: number, each: Each): void {
 const lengthAt = (b: Buffer, at: number, tabs: boolean): number => (tabs && b[at] === 255 ? 2 + b[at + 1] * 4 + b[at + 2 + b[at + 1] * 4] * 3 : b.readUInt8(at));
 
 /** Word 6 and 95 had other numbers: from the first one on how long each is (x: its length stands before it, -: not known) */
-const LENGTHS = new Map(([[2, '2x11111111x11x2222422x1122212222222122222212222211x'], [65, '111x24123x1----2xx0-111111112132212121x1xx2x22------111'], [182, '22211cx2-x454242254']] as const)
+const LENGTHS = new Map(([[2, '2x11111111x11x2222422x1122212222222122222212222211x'], [65, '111x24123x1----2xx0-111111112132212121x1xx2x22------111'], [131, '11x--331122112211221111222211221-22222222'], [182, '22211cx2-x454242254']] as const)
   .flatMap(([from, l]) => [...l].map((c, i) => [from + i, c === 'x' ? -1 : c === '-' ? NaN : parseInt(c, 36)] as const)));
+/** how Word 6 and 95 number a paragraph, and in which way (since Word 97 it says which list it is in) */
+const NUMBERED = 0x1013;
+const NUMBERING = 0x1012;
+/** the numbers of a section's headings */
+const OUTLINE = 0x1085;
 /** those that are read here, by what they are called since Word 97 */
-const TODAY: Record<number, number> = { 2: 0x4600, 24: 0x2416, 25: 0x2417, 65: 0x0800, 68: 0x6a03, 71: 0x0806, 74: 0x6a09, 93: 0x4a4f, 104: 0x2a48, 190: 0xd608 };
+const TODAY: Record<number, number> = { 2: 0x4600, 12: NUMBERING, 13: NUMBERED, 24: 0x2416, 25: 0x2417, 65: 0x0800, 68: 0x6a03, 71: 0x0806, 74: 0x6a09, 93: 0x4a4f, 104: 0x2a48, 133: OUTLINE, 190: 0xd608 };
+/** a change that is so short that it stands with a piece of the text itself: which one a number is (Word 6 and 95 have their own) */
+const SHORT: Record<number, number> = { 12: 0x260a, 24: 0x2416, 25: 0x2417, 65: 0x0800, 71: 0x0806, 104: 0x2a48 };
 function olderChanges(b: Buffer, from: number, to: number, each: Each): void {
   for (let i = from; i < to;) {
     const op = b[i++];
@@ -42,9 +49,11 @@ function olderChanges(b: Buffer, from: number, to: number, each: Each): void {
 }
 
 interface Look { deleted?: boolean; raised?: string; sign?: [number, number]; data?: number; form?: boolean; font?: number }
-interface Para { style: number; level?: number; list?: number; deep?: number; cells: number; cellEnd?: boolean; rowEnd?: boolean; edges?: number[] }
-/** letters that stand together in the file */
-interface Piece { from: number; to: number; at: number; wide: boolean }
+/** how a paragraph of Word 6 or 95 is numbered: `prev`: after the number of the level over it */
+interface Numbering { format: number; before: string; after: string; start: number; prev: boolean }
+interface Para { style: number; numbered?: number; numbering?: Numbering; level?: number; list?: number; deep?: number; cells: number; cellEnd?: boolean; rowEnd?: boolean; edges?: number[] }
+/** letters that stand together in the file; `more`: what was changed on all of them since the file was last written whole */
+interface Piece { from: number; to: number; at: number; wide: boolean; more?: Buffer }
 
 export function docText(f: Compound): Extracted {
   const b = f.stream('WordDocument');
@@ -53,7 +62,8 @@ export function docText(f: Compound): Extracted {
     if (b[1] !== 0xa5 && b[1] !== 0xa6) throw new FileProblem(DAMAGED);
     const flags = b.readUInt16LE(10);
     if (flags & 0x100) throw new FileProblem(LOCKED);
-    if (b.readUInt16LE(2) < 0xc1) return new Doc(b, b, b, true).read();
+    // (0xc0: the empty document of "New › Word document" in Windows)
+    if (b.readUInt16LE(2) < 0xc0) return new Doc(b, b, b, true).read();
     const t = f.stream(flags & 0x200 ? '1Table' : '0Table') ?? f.stream(flags & 0x200 ? '0Table' : '1Table');
     if (!t) throw new FileProblem(DAMAGED);
     return new Doc(b, t, orElse(() => f.stream('Data'), undefined) ?? Buffer.alloc(0), false).read();
@@ -63,12 +73,17 @@ export function docText(f: Compound): Extracted {
 export class Doc {
   private readonly text: string;
   private readonly pieces: Piece[];
-  private readonly looks: Array<{ from: number; to: number; look: Look }> = [];
+  private looks: Array<{ from: number; to: number; look: Look }> = [];
   private readonly paras: Array<{ from: number; to: number; at: number; long: number }> = [];
-  private readonly styles: Array<{ level?: number; list?: number; deep?: number; font?: number; based: number; deeper: number } | undefined>;
+  private readonly styles: Array<{ level?: number; list?: number; deep?: number; font?: number; numbered?: number; numbering?: Numbering; based: number; deeper: number } | undefined>;
   private readonly fonts: Array<{ name: string; letters: number }>;
   private readonly ends = new Set<number>();
   private readonly lists: Lists;
+  /** Word 6 and 95: how the headings of each section are numbered, and how far each count is */
+  private readonly outlines: Array<{ to: number; levels: Numbering[] }> = [];
+  private readonly counts: { list?: number; levels: number[] } = { levels: [] };
+  /** what kind of field begins at a letter */
+  private readonly kinds = new Map<number, number>();
   private pictures = 0;
   private readonly notes: string[] = [];
   /** what belongs to a letter: a note, a comment, something drawn */
@@ -86,6 +101,7 @@ export class Doc {
       if (Object.keys(look).length) for (const [x, y] of this.lettersAt(from, to)) this.looks.push({ from: x, to: y, look });
     });
     this.looks.sort((x, y) => x.from - y.from);
+    this.changedSince();
     this.pages(13, (page, from, to, i, count) => {
       const o = b[page + 4 * (count + 1) + (old ? 7 : 13) * i] * 2;
       if (!o) return;
@@ -94,11 +110,17 @@ export class Doc {
       for (const [x, y] of this.lettersAt(from, to)) this.paras.push({ from: x, to: y, at: p, long });
     });
     this.paras.sort((x, y) => x.from - y.from);
-    this.list(6, 12).forEach((s) => this.ends.add(s.to - 1));
+    this.list(6, 12).forEach((s) => {
+      this.ends.add(s.to - 1);
+      if (!old) return;
+      const levels: Numbering[] = [];
+      orElse(() => { const at = t.readUInt32LE(s.at + 2); if (at !== 0xffffffff) olderChanges(b, at + 2, at + 2 + b.readUInt16LE(at), (op, i, n) => { if (op === OUTLINE) for (let l = 0, text = i + 148; l < 9; l++) { const x = numberingAt(b, i + 16 * l, text, i + n); levels.push(x); text += x.before.length + x.after.length; } }); }, undefined);
+      this.outlines.push({ to: s.to, levels });
+    });
     this.styles = orElse(() => this.readStyles(), []);
     this.fonts = orElse(() => this.readFonts(), []);
     this.lists = old ? new Lists(t, [0, 0], [0, 0]) : new Lists(t, this.part(73), this.part(74));
-    this.text = old && !this.pieces[0].wide ? this.olderText() : this.pieces.map((p) => { const x = b.subarray(p.at, p.at + (p.to - p.from) * (p.wide ? 2 : 1)); return p.wide ? x.toString('utf16le') : LATIN(x); }).join('');
+    this.text = old ? this.olderText() : this.pieces.map((p) => { const x = b.subarray(p.at, p.at + (p.to - p.from) * (p.wide ? 2 : 1)); return p.wide ? x.toString('utf16le') : LATIN(x); }).join('');
   }
 
   /** the letters stand in pieces, in the order they were written; a list says which one follows which */
@@ -106,32 +128,70 @@ export class Doc {
     const { b, t, old } = this;
     const flags = b.readUInt16LE(10);
     const out: Piece[] = [];
-    const add = (from: number, to: number, at: number, wide: boolean): void => {
+    const add = (from: number, to: number, at: number, wide: boolean, more?: Buffer): void => {
       // (some letters are there once and used twice – not a whole file of them over and over)
       if (from !== (out.at(-1)?.to ?? 0) || to < from || to > b.length * 4 || at + (to - from) * (wide ? 2 : 1) > b.length) throw new FileProblem(DAMAGED);
-      out.push({ from, to, at, wide });
+      out.push({ from, to, at, wide, ...(more?.length ? { more } : {}) });
     };
     // (Word 6 and 95 have the list only when there is more than one)
     if (old && !(flags & 4)) { add(0, [0, 1, 2, 3, 4, 5, 6, 7].reduce((n, i) => n + this.word(i), 0), b.readUInt32LE(24), !!(flags & 0x1000)); return out; }
     const [at, long] = this.part(33);
+    // (what was changed on whole pieces stands before the list)
+    const since: Buffer[] = [];
+    const changed = (n: number): Buffer | undefined => {
+      if (n & 1) return since[n >> 1];
+      const op = (n >> 1) & 127;
+      return old ? (op && LENGTHS.get(op) === 1 ? Buffer.of(op, n >> 8) : undefined) : SHORT[op] ? Buffer.of(SHORT[op] & 255, SHORT[op] >> 8, n >> 8) : undefined;
+    };
     for (let i = at; i < at + long;) {
-      if (t[i] === 1) { i += 3 + t.readUInt16LE(i + 1); continue; }
+      if (t[i] === 1) { const n = t.readUInt16LE(i + 1); since.push(t.subarray(i + 3, i + 3 + n)); i += 3 + n; continue; }
       if (t[i] !== 2) throw new FileProblem(DAMAGED);
       const n = (t.readUInt32LE(i + 1) - 4) / 12;
       for (let k = 0, from = i + 5; k < n; k++) {
         const fc = t.readUInt32LE(from + 4 * (n + 1) + 8 * k + 2);
         const narrow = old ? !(flags & 0x1000) : !!(fc & 0x40000000);
-        add(t.readUInt32LE(from + 4 * k), t.readUInt32LE(from + 4 * k + 4), !old && narrow ? (fc & 0x3fffffff) >>> 1 : fc, !narrow);
+        add(t.readUInt32LE(from + 4 * k), t.readUInt32LE(from + 4 * k + 4), !old && narrow ? (fc & 0x3fffffff) >>> 1 : fc, !narrow, changed(t.readUInt16LE(from + 4 * (n + 1) + 8 * k + 6)));
       }
       break;
     }
     return out;
   }
 
-  /** in Word 6 and 95 a letter is one byte, and which one it is depends on the font: "Times New Roman Cyr" has Russian ones */
+  /** what was changed on whole pieces lies over how their letters looked before */
+  private changedSince(): void {
+    const all = this.pieces.flatMap((p) => { const look = p.more ? orElse(() => this.lookOf(p.more!, 0, p.more!.length), {}) : {}; return Object.keys(look).length ? [{ from: p.from, to: p.to, look }] : []; });
+    if (!all.length) return;
+    const was = this.looks;
+    const out: Doc['looks'] = [];
+    let k = 0;
+    for (const m of all) {
+      while (k < was.length && was[k].to <= m.from) out.push(was[k++]);
+      let at = m.from;
+      while (k < was.length && was[k].from < m.to) {
+        const l = was[k];
+        if (l.from < m.from) out.push({ ...l, to: m.from });
+        const from = Math.max(l.from, at);
+        const to = Math.min(l.to, m.to);
+        if (from > at) out.push({ from: at, to: from, look: m.look });
+        if (to > from) out.push({ from, to, look: { ...l.look, ...m.look } });
+        at = Math.max(at, to);
+        if (l.to > m.to) { was[k] = { ...l, from: m.to }; break; }
+        k++;
+      }
+      if (at < m.to) out.push({ from: at, to: m.to, look: m.look });
+    }
+    this.looks = [...out, ...was.slice(k)];
+  }
+
+  /**
+   * In Word 6 and 95 which letter a byte is depends on the font: "Times New Roman Cyr" has Russian ones. Where a letter
+   * has two bytes (Word 95, some languages), the second one is that byte – or both are one of a Chinese or Japanese font.
+   */
   private olderText(): string {
     const { b } = this;
-    const all = Buffer.concat(this.pieces.map((p) => b.subarray(p.at, p.at + p.to - p.from)));
+    const { wide } = this.pieces[0];
+    const both = Buffer.concat(this.pieces.map((p) => b.subarray(p.at, p.at + (p.to - p.from) * (wide ? 2 : 1))));
+    const all = wide ? both.filter((_, i) => i % 2 === 0) : both;
     // (a font that does not say it: as the document's language has them)
     const usual = b[18] === 1 ? 10_000 : PAGES[b.readUInt16LE(6) & 0x3ff] ?? 1252;
     const pageOf = (font: number | undefined): number => { const c = this.fonts[font ?? 0]?.letters ?? 0; return c === 2 ? 2 : LETTERS[c] ?? usual; };
@@ -145,9 +205,25 @@ export class Doc {
       const x = all.subarray(i, end);
       const letters = lettersOf(pages[i]);
       // a sign font's letters are pictures; a Chinese or Japanese letter is two bytes, and takes the place of two
-      if (pages[i] === 2) out.push([...x].map((c) => String.fromCharCode(c < 32 ? c : 0xf000 + c)).join(''));
-      else if (pages[i] < 1000 && pages[i] !== 874) for (let k = 0; k < x.length; k++) { if (x[k] > 0x80 && k + 1 < x.length) out.push(letters(x.subarray(k, ++k + 1)).padEnd(2, '\0').slice(0, 2)); else out.push(String.fromCharCode(x[k])); }
-      else out.push(letters(x));
+      const signs = pages[i] === 2;
+      // (the small letters of the Japanese one are one byte)
+      const small = (c: number): boolean => pages[i] === 932 && c >= 0xa1 && c <= 0xdf;
+      if (wide) {
+        const asian = [pages[i], usual].find(inTwo);
+        for (let k = i; k < end; k++) {
+          const [low, high] = [both[2 * k], both[2 * k + 1]];
+          if (high >= 0x30) out.push((asian ? lettersOf(asian)(Buffer.of(high, low)) : String.fromCharCode((high << 8) | low))[0] ?? ' ');
+          else if (signs) out.push(String.fromCharCode(low < 32 ? low : 0xf000 + low));
+          else out.push((inTwo(pages[i]) && !small(low) ? LATIN : letters)(Buffer.of(low))[0] ?? ' ');
+        }
+      } else if (signs) out.push([...x].map((c) => String.fromCharCode(c < 32 ? c : 0xf000 + c)).join(''));
+      else if (inTwo(pages[i])) {
+        for (let k = 0; k < x.length; k++) {
+          if (small(x[k])) out.push(letters(x.subarray(k, k + 1)));
+          else if (x[k] > 0x80 && k + 1 < x.length) out.push(letters(x.subarray(k, ++k + 1)).padEnd(2, '\0').slice(0, 2));
+          else out.push(String.fromCharCode(x[k]));
+        }
+      } else out.push(letters(x));
       i = end;
     }
     return out.join('');
@@ -158,7 +234,8 @@ export class Doc {
   /** one of the parts in the table's stream: where it is, and how long */
   private part(n: number): [number, number] {
     const i = (this.old ? 0x58 : 154) + 8 * n;
-    // (Word 6 and 95 have the same ones up to the 37th)
+    // (Word 6 and 95 have the same ones up to the 37th, and the endnotes elsewhere)
+    if (this.old && (n === 46 || n === 47)) { const at = n === 46 ? 0x1d2 : 0x1da; return [this.b.readUInt32LE(at), this.b.readUInt32LE(at + 4)]; }
     return n < (this.old ? 37 : this.b.readUInt16LE(152)) ? [this.b.readUInt32LE(i), this.b.readUInt32LE(i + 4)] : [0, 0];
   }
   /** how many letters each story has */
@@ -170,9 +247,15 @@ export class Doc {
     return orElse(() => Array.from({ length: Math.max(0, count) }, (_, i) => ({ from: this.t.readUInt32LE(at + 4 * i), to: this.t.readUInt32LE(at + 4 * i + 4), at: at + 4 * (count + 1) + size * i })), []);
   }
   private pages(n: number, each: (page: number, from: number, to: number, i: number, count: number) => void): void {
-    const { b } = this;
-    for (const x of this.list(n, this.old ? 2 : 4)) {
-      const page = (this.old ? this.t.readUInt16LE(x.at) : this.t.readUInt32LE(x.at) & 0x3fffff) * 512;
+    const { b, old } = this;
+    let all = this.list(n, old ? 2 : 4).map((x) => (old ? this.t.readUInt16LE(x.at) : this.t.readUInt32LE(x.at) & 0x3fffff));
+    // (Word 6 without the memory for the whole list: the pages follow each other, their number is said)
+    if (old && !(b.readUInt16LE(10) & 4)) {
+      const [first, count] = [b.readUInt16LE(n === 12 ? 0x18a : 0x18c), b.readUInt16LE(n === 12 ? 0x18e : 0x190)];
+      if (first && count > all.length) all = Array.from({ length: count }, (_, i) => first + i);
+    }
+    for (const no of all) {
+      const page = no * 512;
       if (page + 512 > b.length) continue;
       const count = b[page + 511];
       if (count * 4 + 4 > 511) continue;
@@ -225,6 +308,8 @@ export class Doc {
           its.level ??= own.level;
           its.list = own.list;
           its.deep = own.deep;
+          its.numbered = own.numbered;
+          its.numbering = own.numbering;
           const c = p + 2 + n + ((p - s + n) & 1);
           if (c + 2 < i) its.font = this.lookOf(t, c + 2, Math.min(i, c + 2 + t.readUInt16LE(c))).font;
         }
@@ -233,7 +318,7 @@ export class Doc {
     }
     return out;
   }
-  private styled<K extends 'level' | 'list' | 'deep' | 'font'>(style: number, what: K): number | undefined {
+  private styled<K extends 'level' | 'list' | 'deep' | 'font' | 'numbered' | 'numbering'>(style: number, what: K): NonNullable<Doc['styles'][number]>[K] {
     for (let i = 0, s = this.styles[style]; s && i < 10; i++, s = this.styles[s.based]) if (s[what] !== undefined) return s[what];
     return undefined;
   }
@@ -263,7 +348,7 @@ export class Doc {
   }
 
   /** what a paragraph is: its style, and what was changed on it */
-  private paraOf(b: Buffer, at: number, long: number): Para {
+  private paraOf(b: Buffer, at: number, long: number, since?: Buffer): Para {
     const p: Para = { style: b.readUInt16LE(at), cells: 0 };
     let inTable = false;
     const each = (x: Buffer): Each => (op, i, n) => {
@@ -271,6 +356,8 @@ export class Doc {
       else if (op === 0x2640) p.level = x[i] < 9 ? x[i] + 1 : undefined;
       else if (op === 0x260a) p.deep = x[i];
       else if (op === 0x460b) p.list = x.readInt16LE(i);
+      else if (op === NUMBERED) p.numbered = x[i];
+      else if (op === NUMBERING) p.numbering = orElse(() => numberingAt(x, i, i + 20, i + n), undefined);
       // (its look was changed with "track changes" on: what came before is how it was)
       else if (op === 0x2664 && x[i]) { p.list = undefined; p.deep = undefined; p.level = undefined; }
       else if (op === 0x2416) inTable = x[i] === 1;
@@ -283,6 +370,7 @@ export class Doc {
       else if ((op === 0x6646 || op === 0x6645) && x === b && n === 4) orElse(() => { const from = x.readUInt32LE(i); changes(this.data, from + 2, from + 2 + this.data.readUInt16LE(from), each(this.data)); }, undefined);
     };
     this.changes(b, at + 2, at + long, each(b));
+    if (since) orElse(() => this.changes(since, 0, since.length, each(since)), undefined);
     if (inTable && !p.cells) p.cells = 1;
     return p;
   }
@@ -291,7 +379,16 @@ export class Doc {
     let lo = 0;
     for (let hi = l.length; lo < hi;) { const m = (lo + hi) >> 1; if (l[m].from <= letter) lo = m + 1; else hi = m; }
     const x = l[lo - 1];
-    return x && x.to > letter ? orElse(() => this.paraOf(this.b, x.at, x.long), { style: 0, cells: 0 }) : { style: 0, cells: 0 };
+    const since = this.pieceAt(letter)?.more;
+    const plain = { style: 0, cells: 0 };
+    if (x && x.to > letter) return orElse(() => this.paraOf(this.b, x.at, x.long, since), plain);
+    return since ? orElse(() => this.paraOf(Buffer.alloc(2), 0, 2, since), plain) : plain;
+  }
+  private pieceAt(letter: number): Piece | undefined {
+    const l = this.pieces;
+    let lo = 0;
+    for (let hi = l.length; lo < hi;) { const m = (lo + hi) >> 1; if (l[m].from <= letter) lo = m + 1; else hi = m; }
+    return l[lo - 1];
   }
 
   // ---------- the text ----------
@@ -302,6 +399,9 @@ export class Doc {
     const sizes = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => this.word(n));
     const starts = sizes.map((_, i) => sizes.slice(0, i).reduce((x, y) => x + y, 0));
     const [main, foot, head, , talk, end, box, headBox] = starts;
+
+    // what the fields are: their names in the text are those of the language Word was in
+    for (const [n, from] of [[16, main], [17, head], [18, foot], [19, talk], [48, end], [57, box], [59, headBox]] as const) for (const x of this.list(n, 2)) if ((t[x.at] & 31) === 19) this.kinds.set(from + x.from, t[x.at + 1]);
 
     /** a story's text, from one of its letters to another */
     const words = (from: number, to: number, by = '\n'): string => this.blocks(from, to).join(by).trim();
@@ -348,7 +448,7 @@ export class Doc {
     }
 
     const body = this.blocks(main, main + sizes[0]);
-    if (old && sizes[6]) body.push(words(box, box + sizes[6]));
+    if (old) for (const [from, long] of [[box, sizes[6]], [headBox, sizes[7]]]) { const said = long ? words(from, from + long) : ''; if (said) body.push(said); }
     // (a box nothing in the text holds on to)
     for (const [id, [from, to]] of boxes) if (!told.has(id) && from < headBox) { const said = words(from, to); if (said) body.push(said); }
     const edges: string[] = [];
@@ -414,7 +514,7 @@ export class Doc {
         l.out = [];
         l.listed = false;
       } else {
-        this.paragraph(l, p, this.inline(i, end, fields));
+        this.paragraph(l, p, this.inline(i, end, fields), i);
         if (cellEnd && cells) { l.cells.push(l.out.join('\n')); l.out = []; l.listed = false; }
       }
       i = end + 1;
@@ -423,10 +523,10 @@ export class Doc {
     return open[0].out;
   }
 
-  private paragraph(l: { out: string[]; listed: boolean }, p: Para, t: string): void {
+  private paragraph(l: { out: string[]; listed: boolean }, p: Para, t: string, at: number): void {
     const h = p.level ?? this.styled(p.style, 'level');
     const list = p.list ?? this.styled(p.style, 'list');
-    const no = list ? this.lists.mark(list, p.deep ?? this.styled(p.style, 'deep') ?? 0) : undefined;
+    const no = this.old ? this.olderMark(p, at) : list ? this.lists.mark(list, p.deep ?? this.styled(p.style, 'deep') ?? 0) : undefined;
     if (!t.trim()) return;
     if (h) { l.out.push(`${'#'.repeat(Math.min(6, h))} ${no && !no.bullet ? `${no.text} ` : ''}${t.trim().replace(/\s*\n\s*/g, ' ')}`); l.listed = false; return; }
     if (no) {
@@ -439,6 +539,38 @@ export class Doc {
     }
     l.out.push(t.replace(/^\n+|\n+$/g, ''));
     l.listed = false;
+  }
+
+  /** Word 6 and 95 say with each paragraph how it is numbered, and count on as long as one follows the other */
+  private olderMark(p: Para, at: number): { text: string; bullet: boolean; level: number } | undefined {
+    // 1 to 9: chapters in levels, 10: a number, 11: a bullet, 12: none, and the next one goes on
+    const kind = p.numbered ?? this.styled(p.style, 'numbered') ?? 0;
+    const c = this.counts;
+    if (kind === 12) return undefined;
+    if (kind !== 10) c.list = undefined;
+    if (!kind || kind > 11) return undefined;
+    if (kind === 11) return { text: '-', bullet: true, level: 0 };
+    const own = p.numbering ?? this.styled(p.style, 'numbering');
+    const said = (x: Numbering, n: number): string => x.before + (x.format === 255 ? '' : numberAs(n, NUMBERS[x.format] ?? 'decimal')) + x.after;
+    if (kind === 10) {
+      const how = own ?? { format: 0, before: '', after: '.', start: 1, prev: false };
+      c.list = c.list === undefined ? how.start : c.list + 1;
+      const text = said(how, c.list).trim();
+      return text ? { text, bullet: false, level: 0 } : undefined;
+    }
+    const levels = this.outlines.find((x) => x.to > at)?.levels ?? [];
+    const how = (l: number): Numbering | undefined => (l === kind - 1 ? own : undefined) ?? levels[l];
+    c.levels.length = Math.min(c.levels.length, kind);
+    for (let l = 0; l < kind - 1; l++) c.levels[l] ??= how(l)?.start ?? 1;
+    c.levels[kind - 1] = c.levels[kind - 1] === undefined ? (how(kind - 1)?.start ?? 1) : c.levels[kind - 1] + 1;
+    let text = '';
+    for (let l = kind - 1; l >= 0; l--) {
+      const x = how(l);
+      if (!x) break;
+      text = said(x, c.levels[l]) + text;
+      if (!x.prev) break;
+    }
+    return text.trim() ? { text: text.trim(), bullet: false, level: kind - 1 } : undefined;
   }
 
   /** the letters of a paragraph, with what belongs to them */
@@ -482,12 +614,13 @@ export class Doc {
         else if (c === 9) add('\t');
         else if (c === 11 || c === 12 || c === 14) add('\n');
         else if (c === 30) add('-');
-        else if (c === 1) { if (look.form) { const f = fields.at(-1); if (f) f.box = orElse(() => this.ticked(look.data ?? 0), undefined); } else add(this.picture(look.data)); } else if (c === 19) fields.push({ code: '', said: '', result: false });
+        else if (c === 1) { if (look.form) { const f = fields.at(-1); if (f) f.form = orElse(() => this.formAt(look.data ?? 0), undefined); } else add(this.picture(look.data)); } else if (c === 19) fields.push({ code: '', said: '', result: false, kind: this.kinds.get(i) });
         else if (c === 20) { const f = fields.at(-1); if (f) f.result = true; } else if (c === 21) {
           const f = fields.pop();
           if (!f) continue;
-          if (/^\s*FORMCHECKBOX/.test(f.code)) add(f.box ? '☒' : '☐');
-          const [, quoted, bare] = /^\s*HYPERLINK\s+(?:"([^"]+)"|([^\s"\\]\S*))/i.exec(f.code) ?? [];
+          if (f.form?.ticked !== undefined || f.kind === 71 || /^\s*FORMCHECKBOX/.test(f.code)) add(f.form?.ticked ? '☒' : '☐');
+          else if (f.form?.chosen && !f.said.trim()) add(f.form.chosen);
+          const [, quoted, bare] = (f.kind === 88 || /^\s*HYPERLINK\s/i.test(f.code) ? /^\s*\S+\s+(?:"([^"]+)"|([^\s"\\]\S*))/.exec(f.code) : null) ?? [];
           const address = quoted ?? bare;
           if (address && /^\w[\w+.-]+:/.test(address) && f.said.trim() && !f.said.includes(address)) add(` (${address})`);
         }
@@ -519,20 +652,41 @@ export class Doc {
     return `[picture${s.about ? `: ${s.about.replace(/\s+/g, ' ').slice(0, 200)}` : ''}]`;
   }
 
-  /** a box to tick, of a form */
-  private ticked(at: number): boolean {
+  /** a field of a form: is its box ticked, what was chosen from its list */
+  private formAt(at: number): { ticked?: boolean; chosen?: string } {
     const d = this.data;
     const from = at + d.readUInt16LE(at + 4);
+    // (a link has something there, too)
+    if (d.readUInt32LE(from) !== 0xffffffff) return {};
     const bits = d.readUInt16LE(from + 4);
+    const kind = bits & 3;
+    if (kind !== 1 && kind !== 2) return {};
+    // (each text of it: how long it is, its letters, two bytes of nothing)
+    const after = (i: number): number => i + 2 + d.readUInt16LE(i) * 2 + 2;
+    let i = after(from + 10);
     const now = (bits >> 2) & 31;
-    if (now !== 25) return now === 1;
     // (never touched: as the form was made)
-    const name = d.readUInt16LE(from + 10);
-    return d.readUInt16LE(from + 12 + name * 2 + 2) === 1;
+    const value = now === 25 ? d.readUInt16LE(i) : now;
+    if (kind === 1) return { ticked: value === 1 };
+    i += 2;
+    for (let k = 0; k < 5; k++) i = after(i);
+    if (d.readUInt16LE(i) !== 0xffff || value >= d.readUInt16LE(i + 2)) return {};
+    i += 6;
+    for (let k = 0; k < value; k++) i += 2 + d.readUInt16LE(i) * 2;
+    return { chosen: d.toString('utf16le', i + 2, i + 2 + d.readUInt16LE(i) * 2) };
   }
 }
 
-interface Field { code: string; said: string; result: boolean; box?: boolean }
+/** `kind`: which one it is, whatever its name */
+interface Field { code: string; said: string; result: boolean; kind?: number; form?: { ticked?: boolean; chosen?: string } }
+
+/** what Word 6 and 95 say of a numbering; its words stand elsewhere */
+function numberingAt(b: Buffer, i: number, text: number, end: number): Numbering {
+  const said = (from: number, n: number): string => LATIN(b.subarray(Math.min(from, end), Math.min(from + n, end)));
+  return { format: b[i], before: said(text, b[i + 1]), after: said(text + b[i + 1], b[i + 2]), prev: !!(b[i + 3] & 4), start: b.readUInt16LE(i + 10) };
+}
+/** an alphabet with letters of two bytes */
+const inTwo = (page: number): boolean => page === 932 || page === 936 || page === 949 || page === 950;
 
 const LATIN = lettersOf(1252);
 /** which letters a font has, by the number of its alphabet: Chinese, Greek, Turkish, Hebrew, Arabic, Baltic, Russian, Thai, those of Central Europe */
@@ -556,7 +710,8 @@ function wide(rows: Array<{ cells: string[]; edges?: number[] }>): string[][] {
 
 // ---------- lists ----------
 
-interface Kind { levels: Array<{ start: number; format: number; legal: boolean; text: string }>; counts: number[] }
+/** `under`: it begins again only after a level before this one (undefined: after every level over it) */
+interface Kind { levels: Array<{ start: number; format: number; legal: boolean; under?: number; text: string }>; counts: Array<number | undefined> }
 
 /** the names Word's kinds of numbers have in a .docx */
 const NUMBERS: Record<number, string> = { 1: 'upperRoman', 2: 'lowerRoman', 3: 'upperLetter', 4: 'lowerLetter', 22: 'decimalZero' };
@@ -601,7 +756,7 @@ class Lists {
     const { t } = this;
     const from = i + 28 + t[i + 24] + t[i + 25];
     const n = t.readUInt16LE(from);
-    return { level: { start: t.readUInt32LE(i), format: t[i + 4], legal: !!(t[i + 5] & 4), text: t.toString('utf16le', from + 2, from + 2 + n * 2) }, end: from + 2 + n * 2 };
+    return { level: { start: t.readUInt32LE(i), format: t[i + 4], legal: !!(t[i + 5] & 4), ...(t[i + 5] & 8 ? { under: t[i + 26] } : {}), text: t.toString('utf16le', from + 2, from + 2 + n * 2) }, end: from + 2 + n * 2 };
   }
 
   /** the number or bullet before a paragraph, and how far in it stands */
@@ -610,14 +765,16 @@ class Lists {
     const use = this.uses[list - 1];
     const defOf = (l: number): Kind['levels'][number] | undefined => use?.own.get(l)?.level ?? use?.kind?.levels[l];
     const def = defOf(level);
-    if (!use?.kind || !def || def.format === 23 || def.format === 255) return { text: '-', bullet: true, level };
+    if (!use?.kind || !def) return { text: '-', bullet: true, level };
     const startOf = (l: number): number => use.own.get(l)?.start ?? defOf(l)?.start ?? 1;
     const c = use.kind.counts;
     const anew = !use.begun.has(level) && use.own.get(level)?.start !== undefined;
     use.begun.add(level);
-    c.length = Math.min(c.length, level + 1);
+    for (let l = level + 1; l < c.length; l++) if (level < (defOf(l)?.under ?? 9)) c[l] = undefined;
     for (let l = 0; l < level; l++) c[l] ??= startOf(l);
-    c[level] = c[level] === undefined || anew ? startOf(level) : c[level] + 1;
+    const was = c[level];
+    c[level] = was === undefined || anew ? startOf(level) : was + 1;
+    if (def.format === 23 || def.format === 255) return { text: '-', bullet: true, level };
     const text = def.text.replace(/[\0-\x08]/g, (x) => { const l = x.charCodeAt(0); return numberAs(c[l] ?? 1, def.legal ? 'decimal' : NUMBERS[defOf(l)?.format ?? 0] ?? 'decimal'); }).trim();
     return text ? { text, bullet: false, level } : undefined;
   }

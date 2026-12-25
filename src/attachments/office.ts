@@ -115,11 +115,19 @@ export function numberAs(n: number, format: string): string {
   return format === 'decimalZero' ? String(n).padStart(2, '0') : String(n);
 }
 
+/** the letters of the font Symbol: Greek ones, and the signs of a formula ('\0': one that is not known) */
+const inSymbol = Object.fromEntries([
+  [0x20, ' !∀#∃%&∋()*+,-./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_\0αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼'],
+  [0xa1, 'ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…'],
+  [0xc0, 'ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊〈®©™Σ'],
+  [0xf1, '〉∫'],
+].flatMap(([from, l]) => [...(l as string)].map((c, i) => [(from as number) + i, c]).filter(([, c]) => c !== '\0'))) as Record<number, string>;
+
 /** signs written with a letter of a sign font: an arrow Word made of "-->", the boxes of a form */
 const SIGNS: Record<string, Record<number, string>> = {
   wingdings: { 0x4a: '☺', 0x4c: '☹', 0x6c: '●', 0x6e: '■', 0x6f: '☐', 0x71: '☐', 0x72: '☐', 0x9f: '•', 0xa7: '▪', 0xa8: '☐', 0xd8: '➢', 0xdf: '←', 0xe0: '→', 0xe1: '↑', 0xe2: '↓', 0xe7: '←', 0xe8: '→', 0xef: '⇐', 0xf0: '⇒', 0xf3: '⇔', 0xfb: '✗', 0xfc: '✓', 0xfd: '☒', 0xfe: '☑' },
   'wingdings 2': { 0x4f: '✗', 0x50: '✓', 0x51: '☒', 0x52: '☑', 0x53: '☒', 0x54: '☒', 0xa3: '☐' },
-  symbol: { 0x44: 'Δ', 0x50: 'Π', 0x53: 'Σ', 0x57: 'Ω', 0x61: 'α', 0x62: 'β', 0x67: 'γ', 0x64: 'δ', 0x65: 'ε', 0x6c: 'λ', 0x6d: 'μ', 0x70: 'π', 0x73: 'σ', 0xa3: '≤', 0xa5: '∞', 0xab: '↔', 0xac: '←', 0xad: '↑', 0xae: '→', 0xaf: '↓', 0xb0: '°', 0xb1: '±', 0xb3: '≥', 0xb4: '×', 0xb7: '•', 0xb8: '÷', 0xb9: '≠', 0xbb: '≈', 0xd6: '√', 0xde: '⇒', 0xe5: 'Σ', 0xf2: '∫' },
+  symbol: inSymbol,
 };
 export const sign = (font: string, code: number): string => {
   const own = SIGNS[font.trim().toLowerCase()];
@@ -172,7 +180,7 @@ export async function docxText(p: Parts): Promise<Extracted> {
   }));
   const lists = new Map(kids(kids(numbering)[0], 'num').map((x) => [x.a.numId, { kind: kindOf.get(kid(x, 'abstractNumId')?.a.val ?? ''), own: kids(x, 'lvlOverride'), begun: new Set<number>() }]));
   const styleNums = new Map(kids(kids(styles)[0], 'style').map((s) => [s.a.styleId ?? '', kid(s, 'pPr', 'numPr')]));
-  const counts = new Map<XmlNode, number[]>();
+  const counts = new Map<XmlNode, Array<number | undefined>>();
   /** the number or bullet before a paragraph, and how far in it stands */
   const listMark = (num: XmlNode | undefined, style: string | undefined): { text: string; bullet: boolean; level: number } | undefined => {
     // what the paragraph does not say its style does, or the one that is based on
@@ -190,15 +198,18 @@ export async function docxText(p: Parts): Promise<Extracted> {
     const defOf = (l: number): XmlNode | undefined => kid(list?.own.find((o) => o.a.ilvl === String(l)), 'lvl') ?? kids(list?.kind, 'lvl').find((x) => x.a.ilvl === String(l));
     const format = (l: number): string => kid(defOf(l), 'numFmt')?.a.val ?? 'decimal';
     const def = defOf(level);
-    if (!list?.kind || !def || format(level) === 'bullet' || format(level) === 'none') return { text: '-', bullet: true, level };
+    if (!list?.kind || !def) return { text: '-', bullet: true, level };
     const startOf = (l: number): number => Number(kid(list.own.find((o) => o.a.ilvl === String(l)), 'startOverride')?.a.val ?? kid(defOf(l), 'start')?.a.val ?? 1);
     const c = counts.get(list.kind) ?? [];
     counts.set(list.kind, c);
     const anew = !list.begun.has(level) && list.own.some((o) => o.a.ilvl === String(level) && kid(o, 'startOverride'));
     list.begun.add(level);
-    c.length = Math.min(c.length, level + 1);
+    // (a level begins again after each one over it – or only after those the list says, or never: 0)
+    for (let l = level + 1; l < c.length; l++) if (level < Number(kid(defOf(l), 'lvlRestart')?.a.val ?? 9)) c[l] = undefined;
     for (let l = 0; l < level; l++) c[l] ??= startOf(l);
-    c[level] = c[level] === undefined || anew ? startOf(level) : c[level] + 1;
+    const was = c[level];
+    c[level] = was === undefined || anew ? startOf(level) : was + 1;
+    if (format(level) === 'bullet' || format(level) === 'none') return { text: '-', bullet: true, level };
     const legal = !!kid(def, 'isLgl');
     const text = (kid(def, 'lvlText')?.a.val ?? `%${level + 1}.`).replace(/%(\d)/g, (_all, n: string) => numberAs(c[Number(n) - 1] ?? 1, legal ? 'decimal' : format(Number(n) - 1))).trim();
     return text ? { text, bullet: false, level } : undefined;
