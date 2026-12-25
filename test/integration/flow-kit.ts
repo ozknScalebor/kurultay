@@ -144,10 +144,10 @@ export function asEarlier(w: Work, start?: string): void {
   writeFileSync(file, JSON.stringify(all));
 }
 /** a Jira work stopped, and Run again as the window has it: with the person again */
-export async function stopAndRun(w: Work, between?: () => void): Promise<void> {
+export async function stopAndRun(w: Work, between?: () => unknown): Promise<void> {
   const source = await sourceOf(w);
   await stop(w);
-  between?.();
+  await between?.();
   await svc.call('jira.run', { key: w.key, source, mode: 'manual' });
   await until(async () => ((await state(w.key!)) === 'yours' && !(await session(w.session)).running ? true : undefined), 60_000, 'taken up again').catch(async (e) => {
     throw new Error(`${(e as Error).message}: ${await state(w.key!)} ${await log(w.key!)}`);

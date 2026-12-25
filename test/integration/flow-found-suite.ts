@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe } from 'node:test';
 import type { IssueChoice } from '../../src/integrations/jira-worker.js';
@@ -383,8 +384,12 @@ export function flowFoundSuite(part: number): void {
         const [first, last] = [`mine/first-${w.n}`, `mine/last-${w.n}`];
         assert.equal((await w.commit('src/one.js', 'feat: one', { name: first })).ok, true);
         if (w.own) {
-          // (its folder deleted by hand: made again, on the branch they gave it – the ready name was never used)
-          await stopAndRun(w, () => rmSync(w.root, { recursive: true, force: true }));
+          // (its folder deleted by hand – with the app closed: on Windows its agent keeps it until then –: made again, on the
+          // branch they gave it; the ready name was never used)
+          await stopAndRun(w, async () => {
+            await restartApp();
+            await rm(w.root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+          });
           assert.deepEqual([(await w.status()).branch, ...(await flow(w))], [first, false, first, undefined]);
         } else {
           // (the folder on the branch it began on: theirs, for other work)
