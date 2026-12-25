@@ -10,7 +10,7 @@ import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, branchProblem, commitHeader, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
 import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from '../integrations/git-host.js';
-import { JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
+import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
 import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf } from '../integrations/jira-worker.js';
@@ -204,6 +204,8 @@ const CLOSE_MS = 2000;
 const COMPARING = 'what the stopped turn changed in this folder is still being compared';
 /** an issue read from Jira for its screen is kept this long: the list (read every minute and by Refresh) or one read of it */
 const ISSUE_READ_MS = 30_000;
+/** the first look at Jira is waited for this long: there is nothing to show instead of it, but the rest of the window goes on */
+const FIRST_READ_MS = 5000;
 const modeOf = (m: string): Turn['mode'] => (m === 'question' || m === 'plan' ? m : 'task');
 
 /** whose work the Git panel is asked about: a Jira issue's, a session's (a project's, a merge request's) */
@@ -449,6 +451,8 @@ export interface DesktopOptions {
   noteWaitMs?: number;
   /** an issue read from Jira for its screen is kept this long (ISSUE_READ_MS; tests) */
   issueReadMs?: number;
+  /** how long the first read of the issues is waited for (FIRST_READ_MS; tests) */
+  jiraFirstMs?: number;
   /** takes a merge request's work tree away (tests) */
   reviewRemoveTree?: (dir: string) => Promise<void>;
   /** how long a model may stay silent in the quick test (default 15 s) */
@@ -724,6 +728,7 @@ export class DesktopService extends EventEmitter {
   private jiraIssues: JiraIssue[] = [];
   /** the comments waiting on the merge requests Kurultay opened, by issue (read with the Jira list) */
   private mrWaiting = new Map<string, MrPending>();
+  /** when Jira was last asked for it, and answered or failed (0: not yet) */
   private jiraFetchedAt = 0;
   /** a work was stopped: the next look at the list does not wait for Jira – what it says now follows */
   private jiraLater = false;
@@ -733,7 +738,7 @@ export class DesktopService extends EventEmitter {
    * An issue read from Jira for its screen, kept a while: the screen reads it again at every change of the work (a
    * run read it 16–27 times, several a second) – one read serves them, and reads at the same time share it.
    */
-  private readonly issueReads = new Map<string, { at: number; p: Promise<JiraIssue> }>();
+  private readonly issueReads = new Map<string, { /** when it had come (none: it is on its way) */ at?: number; p: Promise<JiraIssue>; /** taken from what is known: a read that began before it may still bring a newer one */ known?: true }>();
   /** when Jira last answered a read of the issues (the sidebar mark follows the newer of this and the test) */
   private jiraReadOkAt = 0;
   private jiraError: string | undefined;
@@ -1400,9 +1405,11 @@ export class DesktopService extends EventEmitter {
 
   private saveSettings(p: Record<string, unknown>) {
     const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
+    const was = this.jiraSettings();
     const r = saveSettings({ access: p.access === undefined ? undefined : accessFormOf(p.access), general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
-    // (it may be another Jira now: its list is waited for)
-    this.jiraFetchedAt = this.jiraListedAt = 0;
+    // (another Jira, or asked in another way: what is on its way now is not its answer)
+    const now = this.jiraSettings();
+    if (now.all !== was.all) this.jiraAnew(now.url !== was.url);
     // the models may have changed: Auto's best is ranked again (it named a model of the settings before)
     this.best = undefined;
     this.changed('status');
@@ -4272,12 +4279,13 @@ export class DesktopService extends EventEmitter {
       return { configured: false, error: errorMessage(e), issues: [], running: undefined };
     }
     if (!cfg.jira?.url) return { configured: false, issues: [], running: undefined };
-    if (refresh || Date.now() - this.jiraFetchedAt > 60_000) {
+    if (refresh || this.jiraOld() || Date.now() - this.jiraFetchedAt > 60_000) {
       // what runs, and its Stop, are shown at once; what Jira says now (a slow one takes up to a minute) follows
       const works = this.jiraLater || !!this.jira || this.manualRuns.size > 0;
-      const read = refresh || !this.jiraReading ? this.readJira(cfg) : this.jiraReading;
-      if (refresh || !this.jiraListedAt) await read;
-      else await orKnown(read, { issues: this.jiraIssues, error: this.jiraError }, works ? 0 : SCREEN_MS, () => this.changed('jira'));
+      const first = !this.jiraFetchedAt;
+      const read = refresh ? this.readJira(cfg) : this.jiraRead(cfg);
+      if (refresh) await read;
+      else await orKnown<unknown>(read, { issues: this.jiraIssues, ...(this.jiraError ? { error: this.jiraError } : {}), ...(first ? { first } : {}) }, works ? 0 : first ? (this.opts.jiraFirstMs ?? FIRST_READ_MS) : SCREEN_MS, () => this.changed('jira'));
     }
     const mention = cfg.jira.mention ?? '@kurultay';
     // the state and the notes are read once for the whole list, not again for every issue of it
@@ -4290,27 +4298,72 @@ export class DesktopService extends EventEmitter {
     if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', ...(stopping ? { detail: 'stopping …', stopping } : { detail: this.liveDetail() }), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
     const queued = new Map(this.queue().items.map((i, n) => [i.key, n + 1]));
     for (const r of rows) if (queued.has(r.key)) r.queued = queued.get(r.key);
-    return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, running: this.jira?.key, busy: !!this.jira, ...(stopping ? { stopping } : {}), fetchedAt: new Date(this.jiraFetchedAt).toISOString() };
+    return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, running: this.jira?.key, busy: !!this.jira, ...(stopping ? { stopping } : {}), ...(this.jiraFetchedAt ? { fetchedAt: new Date(this.jiraFetchedAt).toISOString() } : { reading: true }) };
   }
 
   /** the read of the list that is on its way */
-  private jiraReading?: Promise<{ issues: JiraIssue[]; error?: string }>;
+  private jiraReading?: { n: number; p: Promise<{ issues: JiraIssue[]; error?: string }> };
 
   /** its reads, counted: the answer of an older one does not go over a newer one's */
   private jiraReads = 0;
-  private jiraRead = 0;
+  /** the newest one whose issues are shown */
+  private jiraShown = 0;
+  /** … that has ended, also with an error */
+  private jiraEnded = 0;
+  /** what the reads up to this one say is not so any more (a work wrote on its issue; other settings) */
+  private jiraNotAfter = 0;
+
+  /** Whether the list has to be read again, however short ago it was. */
+  private jiraOld(): boolean {
+    return this.jiraEnded <= this.jiraNotAfter;
+  }
+
+  /** The read that is on its way – or a new one, when that began too early. */
+  private jiraRead(cfg: KurultayConfig): Promise<{ issues: JiraIssue[]; error?: string }> {
+    return this.jiraReading && this.jiraReading.n > this.jiraNotAfter ? this.jiraReading.p : this.readJira(cfg);
+  }
+
+  /** Which Jira it is, and how it is asked (its other settings are about the work). */
+  private jiraSettings(): { url?: string; all: string } {
+    try {
+      const { url, token, username, password, jql } = this.userConfig().jira ?? {};
+      return { url, all: JSON.stringify([url, token, username, password, jql]) };
+    } catch {
+      return { all: '' };
+    }
+  }
+
+  /** The settings of Jira changed: what was asked with the old ones is not its answer; `other`: nor is what is known, it is another server's. */
+  private jiraAnew(other: boolean): void {
+    this.jiraReading = undefined;
+    this.jiraShown = this.jiraNotAfter = ++this.jiraReads;
+    this.jiraFetchedAt = this.jiraListedAt = this.jiraReadOkAt = 0;
+    this.jiraError = undefined;
+    this.issueReads.clear();
+    this.issueFails.clear();
+    if (other) {
+      this.jiraIssues = [];
+      this.issuesSeen.clear();
+    }
+    this.changed('jira');
+  }
 
   /** The list as Jira has it now. */
   private readJira(cfg: KurultayConfig): Promise<{ issues: JiraIssue[]; error?: string }> {
     const n = ++this.jiraReads;
+    const began = Date.now();
     const now = () => ({ issues: this.jiraIssues, ...(this.jiraError ? { error: this.jiraError } : {}) });
-    const mine: Promise<{ issues: JiraIssue[]; error?: string }> = (async () => {
+    const p: Promise<{ issues: JiraIssue[]; error?: string }> = (async () => {
       this.jiraLater = false;
       try {
         const issues = await new JiraClient(cfg.jira!, this.opts.fetch).pending();
-        if (n < this.jiraRead) return now();
-        this.jiraRead = n;
-        this.jiraIssues = issues;
+        if (n < this.jiraShown) return now();
+        this.jiraShown = n;
+        // (an issue that was read by itself after this began: that one is the newer)
+        this.jiraIssues = issues.map((i) => {
+          const seen = this.issuesSeen.get(i.key);
+          return seen && seen.at > began ? seen.issue : i;
+        });
         // the project folder of every issue's repository exists from the first look: its skills (a
         // build skill…) can be written before the issue runs (Skills › Project)
         for (const i of this.jiraIssues) {
@@ -4328,19 +4381,21 @@ export class DesktopService extends EventEmitter {
         this.jiraListedAt = Date.now();
         // read again (Refresh): an issue's screen takes the fresh fields too
         this.issueReads.clear();
+        this.issueFails.clear();
         // the comments on Kurultay's merge requests: read with the list (one read of each open one), shown when they come
         void this.readMrComments();
       } catch (e) {
-        if (n < this.jiraRead) return now();
+        if (n < this.jiraShown) return now();
         this.jiraError = connectionText(errorMessage(e));
       }
+      this.jiraEnded = Math.max(this.jiraEnded, n);
       this.jiraFetchedAt = Date.now();
       return now();
     })().finally(() => {
-      if (this.jiraReading === mine) this.jiraReading = undefined;
+      if (this.jiraReading?.p === p) this.jiraReading = undefined;
     });
-    this.jiraReading = mine;
-    return mine;
+    this.jiraReading = { n, p };
+    return p;
   }
 
   private liveDetail(): string {
@@ -4422,7 +4477,7 @@ export class DesktopService extends EventEmitter {
   private async jiraPlace(key: string) {
     if (!key) throw new Error('which issue?');
     const cfg = this.userConfig();
-    if (cfg.jira?.url && !this.jiraIssues.some((i) => i.key === key) && Date.now() - this.jiraFetchedAt > 60_000) await (this.jiraReading ?? this.readJira(cfg));
+    if (cfg.jira?.url && !this.jiraIssues.some((i) => i.key === key) && (this.jiraOld() || Date.now() - this.jiraFetchedAt > 60_000)) await this.jiraRead(cfg);
     const issue = this.jiraIssues.find((i) => i.key === key);
     const mention = cfg.jira?.mention ?? '@kurultay';
     const fromIssue = issue ? repoFor(issue, cfg.jira?.repos, undefined, mention) : undefined;
@@ -4766,9 +4821,9 @@ export class DesktopService extends EventEmitter {
         if (this.jira === run) this.jira = undefined;
         if (manual && this.manualRuns.get(key!) === run) this.manualRuns.delete(key!);
         this.changed('usage', '', 0);
-        this.jiraFetchedAt = 0;
-        this.jiraLater = ctl.signal.aborted && this.jiraListedAt > 0;
-        // the run wrote on the issue (its comment): its screen reads it again
+        // the run wrote on the issue (its comment): it is read again
+        this.jiraNotAfter = this.jiraReads;
+        this.jiraLater = ctl.signal.aborted;
         if (run.key && ctl.signal.aborted) this.knownIssue(run.key);
         else if (run.key) this.issueReads.delete(run.key);
         this.changed('jira');
@@ -5623,7 +5678,7 @@ export class DesktopService extends EventEmitter {
 
   private jiraOk(test: { at: string; rows: Array<{ st: string }> } | undefined): boolean | undefined {
     const testAt = test ? Date.parse(test.at) || 0 : 0;
-    const read = this.jiraFetchedAt ? { at: this.jiraFetchedAt, ok: !this.jiraError } : undefined;
+    const read = this.jiraFetchedAt && !this.jiraOld() ? { at: this.jiraFetchedAt, ok: !this.jiraError } : undefined;
     if (read && read.at >= testAt) return read.ok;
     return test ? !test.rows.some((r) => r.st === 'fail') : this.jiraReadOkAt ? true : undefined;
   }
@@ -5707,23 +5762,63 @@ export class DesktopService extends EventEmitter {
     const listed = this.jiraIssues.find((i) => i.key === key);
     if (listed && now - this.jiraListedAt < fresh) return Promise.resolve(listed);
     const had = this.issueReads.get(key);
-    if (had && now - had.at < fresh) return had.p;
+    if (had && (had.at === undefined || now - had.at < fresh)) return had.p;
+    const settings = this.jiraSettings().all;
     const p = new JiraClient(cfg.jira!, this.opts.fetch).issue(key);
-    this.issueReads.set(key, { at: now, p });
-    // a read that failed is not kept: the next look asks again
-    p.then((issue) => void this.issuesSeen.set(key, issue), () => {
-      if (this.issueReads.get(key)?.p === p) this.issueReads.delete(key);
+    // (kept from when it has come: one that takes longer than it is kept was old the moment it came)
+    const mine: { at?: number; p: Promise<JiraIssue> } = { p };
+    this.issueReads.set(key, mine);
+    const listedAt = this.jiraListedAt;
+    p.then((issue) => {
+      mine.at = Date.now();
+      if (this.jiraSettings().all !== settings || (this.issuesSeen.get(key)?.at ?? 0) > now) return;
+      this.issuesSeen.set(key, { at: now, issue });
+      this.issueFails.delete(key);
+      if (this.issueReads.get(key)?.known) this.issueReads.set(key, mine);
+      // the newest copy is the one everything shows (a list that came meanwhile has its own)
+      if (this.jiraListedAt === listedAt) this.jiraIssues = this.jiraIssues.map((i) => (i.key === key ? issue : i));
+    }, () => {
+      // a read that failed is not kept: the next look asks again
+      if (this.issueReads.get(key) === mine) this.issueReads.delete(key);
     });
     return p;
   }
 
-  /** an issue as it was read last, by itself (one that is not in the list) */
-  private readonly issuesSeen = new Map<string, JiraIssue>();
+  /** an issue as it was read last by itself, and when that read began */
+  private readonly issuesSeen = new Map<string, { at: number; issue: JiraIssue }>();
+  /** why the last read of an issue failed (none: it did not) */
+  private readonly issueFails = new Map<string, string>();
+
+  /** The newest copy there is of an issue: the list's (a later read of the issue by itself is in it), or its own. */
+  private issueKnown(key: string): JiraIssue | undefined {
+    return this.jiraIssues.find((i) => i.key === key) ?? this.issuesSeen.get(key)?.issue;
+  }
 
   /** The screens take the issue as it is known for a while (a work was stopped: they do not wait for a slow Jira to say so). */
   private knownIssue(key: string): void {
-    const issue = this.jiraIssues.find((i) => i.key === key);
-    if (issue) this.issueReads.set(key, { at: Date.now(), p: Promise.resolve(issue) });
+    const issue = this.issueKnown(key);
+    if (issue) this.issueReads.set(key, { at: Date.now(), p: Promise.resolve(issue), known: true });
+  }
+
+  /**
+   * An issue for its screen: as Jira has it now – or, while that takes long, as it is known (it is worked on: at once,
+   * with its Stop), and what Jira says follows. A read that fails: why, beside what is known – but an issue that is not
+   * in the list and that Jira does not give any more is not shown from memory.
+   */
+  private async issueShown(cfg: KurultayConfig, key: string): Promise<{ issue: JiraIssue; error?: string }> {
+    const works = this.jira?.key === key || this.manualRuns.has(key);
+    const known = this.issueKnown(key);
+    const read: Promise<{ issue?: JiraIssue; error?: string }> = this.readIssue(cfg, key).then((issue) => ({ issue }), (e: unknown) => {
+      const error = connectionText(errorMessage(e));
+      this.issueFails.set(key, error);
+      const gone = e instanceof JiraError && [401, 403, 404, 410].includes(e.status ?? 0);
+      if (gone && !works && !this.jiraIssues.some((i) => i.key === key)) this.issuesSeen.delete(key);
+      return { issue: this.issueKnown(key), error };
+    });
+    const fail = this.issueFails.get(key);
+    const { issue, error } = known ? await orKnown(read, { issue: known, ...(fail ? { error: fail } : {}) }, works ? 0 : SCREEN_MS, () => this.changed('issue', key)) : await read;
+    if (!issue) throw new Error(error);
+    return { issue, ...(error ? { error } : {}) };
   }
 
   private readonly remotes = new Map<string, { at: number; url: string | undefined }>();
@@ -5740,16 +5835,7 @@ export class DesktopService extends EventEmitter {
   private async jiraIssue(key: string, own = false) {
     const cfg = this.userConfig();
     if (!cfg.jira?.url) throw new Error('Jira is not configured');
-    const known = this.jiraIssues.find((i) => i.key === key) ?? this.issuesSeen.get(key);
-    let issue = known;
-    try {
-      // (it is worked on: its Stop is shown at once, what Jira says of it now follows)
-      const read = this.readIssue(cfg, key);
-      const works = this.jira?.key === key || this.manualRuns.has(key);
-      issue = known ? await orKnown(read, known, works ? 0 : SCREEN_MS, () => this.changed('issue', key)) : await read;
-    } catch (e) {
-      if (!issue) throw e;
-    }
+    const { issue, error } = await this.issueShown(cfg, key);
     const mention = cfg.jira.mention ?? '@kurultay';
     const file = this.issueState();
     const st = file.issues[key];
@@ -5777,6 +5863,8 @@ export class DesktopService extends EventEmitter {
     const lacks = missingSettings(issue, mention);
     return {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
+      // (Jira did not give it now: what it said before is shown)
+      ...(error ? { error } : {}),
       // the model chosen for it ('': none), and the one of the settings, which it runs on then
       model: readModel(key) ?? '',
       settingsModel: this.jiraModelChoice() ?? '',

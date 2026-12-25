@@ -524,7 +524,8 @@ const PLACES = [
   ['skills', '#/skills', 'skills', 'Skills'],
 ];
 
-async function loadSide(refreshJira = false) {
+/** `drawn`: called once the panel is drawn – that does not wait for a Jira that takes long. */
+async function loadSide(refreshJira = false, drawn) {
   const p = place();
   // the merge requests come from the GitLab server (many pages may take seconds): read when the Review
   // place is open, and drawn when they come – the rest of the panel does not wait for them
@@ -537,19 +538,31 @@ async function loadSide(refreshJira = false) {
           renderSide();
         })
     : undefined;
-  const [status, projects, jira, queue, asks, skills, local, reviewing] = await Promise.all([
-    call('status.get').catch(() => null),
-    call('projects.list').catch(() => []),
-    call('jira.list', { refresh: refreshJira }).catch((e) => ({ configured: false, issues: [], error: e.message })),
-    call('jira.queue').catch(() => null),
-    p === 'ask' ? call('ask.list').catch(() => null) : S.asks,
-    p === 'skills' ? call('skills.all').catch(() => null) : S.skills,
-    p === 'review' && reviewFilter.get().source === 'local' ? call('local.list').catch(() => []) : S.local,
-    call('reviews.now').catch(() => null),
+  // (each is kept as it comes: a look that waited long for one of them does not put back what the others were then)
+  const get = (name, method, params, none) => call(method, params).catch(none).then((v) => { S[name] = v; });
+  const jira = get('jira', 'jira.list', { refresh: refreshJira }, (e) => ({ configured: false, issues: [], error: e.message }));
+  const rest = Promise.all([
+    get('status', 'status.get', undefined, () => null),
+    get('projects', 'projects.list', undefined, () => []),
+    get('queue', 'jira.queue', undefined, () => null),
+    p === 'ask' ? get('asks', 'ask.list', undefined, () => null) : null,
+    p === 'skills' ? get('skills', 'skills.all', undefined, () => null) : null,
+    p === 'review' && reviewFilter.get().source === 'local' ? get('local', 'local.list', undefined, () => []) : null,
+    get('reviewing', 'reviews.now', undefined, () => null),
   ]);
-  Object.assign(S, { status, projects, jira, queue, asks, skills, local, reviewing });
-  renderSide();
-  S.screen?.status?.();
+  const draw = () => {
+    renderSide();
+    S.screen?.status?.();
+    drawn?.();
+  };
+  await rest;
+  // a Jira that takes long: the rest – the sessions, what runs – is shown without it
+  if (await Promise.race([jira.then(() => false), new Promise((r) => setTimeout(() => r(true), 150))])) {
+    S.jira ??= { configured: true, issues: [], reading: true };
+    draw();
+    await jira;
+  }
+  draw();
   await reviews;
 }
 
@@ -597,14 +610,14 @@ function jiraSection(r, refreshBtn, all) {
     jira.configured
       ? [
           // not reached: when it was tried, why (in plain words), and the issues of the last look – not "no issue"
-          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'not read yet'}`),
+          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'reading …'}`),
           jira.error ? h('div', { class: 'note', style: 'color:var(--red)', title: jira.error }, jira.error.slice(0, 140)) : null,
           JIRA_GROUPS.map(([g, label]) => {
             const its = (all ? jira.issues : jira.issues.slice(0, 8)).filter((i) => jiraGroup(i) === g);
             const key = `jira:${g}`;
             return its.length ? [foldHead(key, { cls: 'day', name: label, data: { 'data-group': g } }, `${label} `, h('span', { class: 'badge' }, String(its.length))), SHUT.has(key) ? null : jiraItems(r, its)] : null;
           }),
-          jira.issues.length || jira.error ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
+          jira.issues.length || jira.error || jira.reading ? null : h('div', { class: 'note' }, 'No issue waits for you.'),
         ]
       : h('div', { class: 'note' }, 'Jira is not set up – ', h('a', { href: '#/settings/jira' }, 'Settings › Jira')),
   ];
@@ -3860,6 +3873,16 @@ function reviewScreen(id) {
 
   /** a review runs, or its comments are being sent */
   const busyHere = () => data.running || !!data.publishing;
+  /** its progress with Stop: a place of its own, drawn also while the rest waits for a text that is being typed */
+  const doing = h('div', { style: 'display:contents' });
+  let drawnBusy = false;
+  const drawDoing = () => set(doing, busyHere() ? progress(data.review ?? { phase: 'starting', findings: [] }) : null);
+  /** what was typed in the editor of a finding and is not saved: its editor is drawn again with it */
+  const typed = new Map();
+  const closeEditor = () => {
+    typed.delete(editing);
+    editing = null;
+  };
   function header() {
     const { mr, review, running, publishing } = data;
     title.textContent = mr.title;
@@ -3914,13 +3937,16 @@ function reviewScreen(id) {
   }
 
   function finding(f, review, canEdit) {
-    const editingThis = editing === f.id;
+    // (while the comments are sent, or a review runs, it is closed: it opens again with what was typed)
+    const editingThis = editing === f.id && canEdit;
     const sev = h('select', { class: 'rvsev', 'aria-label': 'Severity', disabled: !canEdit }, SEVERITIES.map(([v, l]) => h('option', { value: v, selected: f.severity === v }, l)));
     sev.addEventListener('change', () => run(null, () => call('reviews.edit', { id, finding: f.id, severity: sev.value })));
     const text = h('textarea', { class: 'inp area', 'aria-label': 'Comment', rows: '4' });
-    text.value = f.body;
+    const had = typed.get(f.id);
+    text.value = had?.body ?? f.body;
     const sug = h('textarea', { class: 'inp area mono', 'aria-label': 'Suggested code', rows: '2', placeholder: 'Suggested code for this line (empty: none)' });
-    sug.value = f.suggestion ?? '';
+    sug.value = had?.suggestion ?? f.suggestion ?? '';
+    for (const x of [text, sug]) x.addEventListener('input', () => typed.set(f.id, { body: text.value, suggestion: sug.value }));
     return h('article', { class: `rvf sev-${f.severity}${f.state === 'failed' ? ' failed' : ''}`, 'data-finding': f.id, 'data-state': f.state },
       h('div', { class: 'rvfhead' },
         h('span', { class: 'mono rvloc' }, `${f.path}:${f.line}`),
@@ -3934,8 +3960,8 @@ function reviewScreen(id) {
       editingThis
         ? h('div', { class: 'rvedit' }, text, sug,
             h('div', { class: 'toolbar' }, h('span', { class: 'grow' }),
-              h('button', { class: 'btn small', onclick: () => { editing = null; render(); } }, 'Cancel'),
-              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); editing = null; }) }, 'Save')))
+              h('button', { class: 'btn small', onclick: () => { closeEditor(); render(); } }, 'Cancel'),
+              h('button', { class: 'btn small primary', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.edit', { id, finding: f.id, body: text.value, suggestion: sug.value }); closeEditor(); }) }, 'Save')))
         : [markdownEl(f.body, 'md rvbody'), f.suggestion ? h('div', { class: 'rvsug' }, h('small', {}, 'Suggested'), codeBlock(f.suggestion, langOfPath(f.path))) : null],
       f.error ? h('div', { class: 'note', style: 'color:var(--red);padding:6px 0 0' }, `Not sent: ${f.error}`) : null);
   }
@@ -3958,7 +3984,8 @@ function reviewScreen(id) {
         // the summary as it stands in its box: what was just typed there is not saved yet
         copyReviewBtn(review, () => mrReviewText(review, summary.value)),
         canEdit && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
-        canEdit && waiting ? h('button', { class: 'btn small green', title: 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
+        // (a comment open in its editor: what was typed there would not be sent)
+        canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing || undefined, title: editing ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
       facts(review),
       review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
@@ -4023,7 +4050,7 @@ function reviewScreen(id) {
     setInPlace(fixes,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
-      busyHere() ? progress(r ?? { phase: 'starting', findings: [] }) : null,
+      doing,
       part('fixhead', JSON.stringify([w.rows.length, busy, w.todo, data.fix.phase, data.fix.stopping, data.fix.waiting.length]), () => h('div', { class: 'toolbar' }, h('h2', {}, `Comments · ${w.rows.length}`), h('span', { class: 'grow' }),
         fixBtn(data.fix.waiting.length, 'Give it the new ones'),
         h('button', { class: 'btn small primary', type: 'button', 'data-fix-do': '', disabled: busy || !w.todo, title: busy ? 'The agent is working – wait for it to finish, or stop it' : w.todo ? 'The agent does the comments on Do it, and leaves the others' : 'No comment on Do it is left to do', onclick: (e) => run(e.currentTarget, () => call('reviews.fixDo', { id })) }, w.todo ? `Do what I chose (${w.todo})` : 'Do what I chose'))),
@@ -4114,6 +4141,8 @@ function reviewScreen(id) {
   function render() {
     if (!data) return;
     header();
+    drawDoing();
+    drawnBusy = busyHere();
     if (data.fix?.work) return showWork();
     hideWork();
     const r = data.review;
@@ -4122,7 +4151,7 @@ function reviewScreen(id) {
       ended ? part('ended', ended, () => h('div', { class: 'banner ok fixended', role: 'status', 'data-fix-ended': '' }, h('span', { class: 'txt' }, ended), h('button', { class: 'btn small', type: 'button', title: 'A review of what was pushed', onclick: (e) => run(e.currentTarget, startReview) }, 'Review the changes'))) : null,
       data.error ? h('div', { class: 'rverr' }, data.error) : null,
       data.running && data.stuck ? stuckBar(data.stuck) : null,
-      busyHere() ? progress(r ?? { phase: 'starting', findings: [] }) : null,
+      doing,
       data.reading ? h('div', { class: 'note', style: 'padding:0', role: 'status' }, 'The comments on it are being read …') : null,
       showDraft ? draft(r) : null,
       r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
@@ -4148,18 +4177,19 @@ function reviewScreen(id) {
     try {
       data = await call('reviews.get', { id, refresh: fresh });
       keepModel(pick, data.review);
-      // a text being edited is not thrown away by a refresh of the screen: a finding being edited,
-      // a box being typed in (the summary is saved when it is left) – drawn once the focus moves on
+      // a text being edited is not thrown away by a refresh of the screen: a finding being edited, a box being typed
+      // in (the summary is saved when it is left) – drawn once the focus moves on; what runs, and its Stop, all the same
+      if (editing && !data.review?.findings.some((f) => f.id === editing)) closeEditor();
       if (typing()) {
         header();
+        drawDoing();
         if (!waitsForBlur) {
           waitsForBlur = true;
           document.activeElement.addEventListener('blur', () => { waitsForBlur = false; setTimeout(() => void refresh(), 0); }, { once: true });
         }
-      } else if (!editing || !data.review?.findings.some((f) => f.id === editing)) {
-        editing = null;
-        render();
-      } else header();
+      } else if (!editing || busyHere() || drawnBusy) render();
+      // (the rest waits until the finding is saved: its Save, drawn anew under the pointer, would lose the click)
+      else header();
     } catch (e) {
       if (!data) set(body, h('div', { class: 'rverr' }, e.message));
       else toast(e.message, true);
@@ -4432,7 +4462,7 @@ function jiraScreen() {
     set(chips, 
       j.configured ? h('span', { class: 'chip' }, h('i', { style: `--c:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
       status.git ? h('span', { class: 'chip' }, h('i', { style: `--c:${status.gitOk === false ? 'var(--red)' : 'var(--green)'}` }), status.git) : null,
-      j.fetchedAt ? h('span', { class: 'chip' }, `read ${relTime(j.fetchedAt)}`) : null,
+      j.fetchedAt ? h('span', { class: 'chip' }, `${j.error ? 'tried' : 'read'} ${relTime(j.fetchedAt)}`) : j.reading ? h('span', { class: 'chip' }, 'reading …') : null,
     );
     set(tabs, ...groups.map(([label, sts]) => h('button', { role: 'tab', 'aria-selected': String(filter === label), onclick: () => { filter = label; void refresh(); } }, label, ' ', h('span', { style: 'opacity:.75' }, String(sts ? j.issues.filter((i) => sts.includes(i.state)).length : j.issues.length)))));
     if (!j.configured) {
@@ -4452,7 +4482,7 @@ function jiraScreen() {
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0]), r.comments ? h('span', { class: 'badge', 'data-comments': String(r.comments), style: 'margin-left:6px', title: `${plural(r.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(r.comments)) : null),
           h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
           h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' && r.state !== 'merged' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
-        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
+        )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, j.reading ? 'Jira is being asked for your issues …' : filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
     );
   }
@@ -4694,6 +4724,8 @@ function issueScreen(key) {
       modeRow,
       // why the last run failed (its fetch, work tree, commit, push or merge request): said here
       d.row.state === 'failed' ? h('div', { class: 'banner fail', 'data-issue-failed': '' }, h('span', {}, `Failed: ${d.row.detail}`)) : null,
+      // Jira did not give it at the last look: what it said before is shown, and why
+      d.error ? h('div', { class: 'banner warn', 'data-issue-error': '' }, h('span', {}, `Jira did not give the issue now – this is what it said before. ${d.error}`)) : null,
       d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       goalsSection(goals, refresh),
@@ -5770,7 +5802,7 @@ document.addEventListener('click', (e) => {
   } catch (e) {
     toast(e.message, true);
   }
-  await loadSide();
+  await new Promise((drawn) => void loadSide(false, drawn).finally(drawn));
   void refreshUpdate();
   if (!location.hash) history.replaceState(null, '', S.info && !S.info.configured ? '#/settings/models' : '#/new');
   show();

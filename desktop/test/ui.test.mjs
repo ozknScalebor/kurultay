@@ -5599,7 +5599,7 @@ test('Stop: the press is seen at once – "Stopping …", nothing to press again
   }
 });
 
-test('Stop while something does not come back: the comments of a review on their way to the server, a git server that is silent, a stopped turn whose folder is still compared (nothing to discard until it is)', async () => {
+test('Stop while something does not come back: a Jira that is silent when the app opens, the comments of a review on their way to the server, a git server that is silent, a stopped turn whose folder is still compared (nothing to discard until it is)', async () => {
   const posix = process.platform !== 'win32';
   const slow = posix ? (await import(pathToFileURL(join(repo, 'dist', 'test', 'slow-git.js')).href)).slowGit() : undefined;
   const own = tmp('k-ui-held-home-');
@@ -5631,9 +5631,12 @@ test('Stop while something does not come back: the comments of a review on their
   };
   const server = await startMockServer([{ id: 'one', quality: 'good', tools: true, ctx: 65_536, handler: does }]);
   write(own, {
-    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one'] }], gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one'] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
     'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }),
   });
+  fake.issues.push({ key: 'ABC-91', fields: { summary: 'Said late', description: 'Something.', status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
+  const silent = gate();
+  serverHeld = (m, u) => (u.startsWith('/rest/') ? silent.p : undefined);
   const second = await _electron.launch(launchOptions(own));
   const hung = gate();
   try {
@@ -5649,6 +5652,16 @@ test('Stop while something does not come back: the comments of a review on their
     };
     const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
     const until = async (is, what) => { for (let i = 0; i < 600; i++) { if (await is()) return; await w.waitForTimeout(50); } throw new Error(what); };
+    // Jira is silent: the window is there all the same, and says that Jira is being asked
+    await w.getByLabel('Message').waitFor({ timeout: 4000 });
+    await go('#/jira');
+    await w.getByText('Jira is being asked for your issues …').waitFor({ timeout: 10_000 });
+    assert.equal(await w.getByText('No open issue is assigned to you.').count(), 0);
+    await w.locator('.sub', { hasText: 'reading …' }).waitFor();
+    await snap('stop-7b-silent-jira');
+    silent.free();
+    serverHeld = undefined;
+    await w.locator('.tr', { hasText: 'Said late' }).waitFor({ timeout: 10_000 });
     await until(async () => { const st = await core('status.get'); return !st.testing && st.models.length === 1 && st.models[0].ok; }, 'the model');
 
     // the comments of a review are sent, and the server does not answer the second one
@@ -5700,6 +5713,42 @@ test('Stop while something does not come back: the comments of a review on their
     serverHeld = undefined;
     hung.free();
     last.free();
+
+    // a comment open in its editor: Publish waits for it; sent all the same (from the queue, say), the progress and its
+    // Stop are there – and after it the editor is open again, with what was typed
+    closing = undefined;
+    findings = [[2, 'The name is short.'], [3, 'The limits are swapped.']];
+    await go('#/home');
+    await core('reviews.start', { id });
+    await until(async () => { const d = await core('reviews.get', { id }); return !d.running && d.review?.status === 'draft' && d.review.findings.length === 2; }, 'the draft');
+    await go(here);
+    const edited = draft.locator('.rvf').nth(1);
+    await edited.getByRole('button', { name: 'Edit' }).click();
+    const text = edited.getByLabel('Comment', { exact: true });
+    await text.fill('The limits are swapped: min and max.');
+    const publish = draft.getByRole('button', { name: 'Publish 2 comments' });
+    assert.deepEqual([await publish.isDisabled(), await publish.getAttribute('title')], [true, 'A comment is being edited – save it or cancel first']);
+    const sent = gate();
+    let posts = 0;
+    serverHeld = (m, u) => (m === 'POST' && /\/31\/(discussions|notes)$/.test(u) && ++posts === 2 ? sent.p : undefined);
+    const publishing = core('reviews.publish', { id });
+    // (the text still has the focus: only the progress is drawn)
+    const stopIt = run.getByRole('button', { name: 'Stop' });
+    await stopIt.waitFor({ timeout: 5000 });
+    assert.equal(await text.inputValue(), 'The limits are swapped: min and max.');
+    await snap('stop-10b-publishing-edited');
+    await stopIt.click();
+    await publishing;
+    sent.free();
+    await until(() => posts === 2, 'the second comment');
+    serverHeld = undefined;
+    await run.waitFor({ state: 'detached', timeout: 10_000 });
+    await draft.locator('.rverr', { hasText: 'stopped by you' }).waitFor({ timeout: 10_000 });
+    const again = draft.locator('.rvf', { has: w.getByLabel('Comment', { exact: true }) });
+    assert.equal(await again.getByLabel('Comment', { exact: true }).inputValue(), 'The limits are swapped: min and max.');
+    await again.getByRole('button', { name: 'Cancel' }).click();
+    await draft.getByRole('button', { name: 'Publish 1 comment' }).click();
+    await w.locator('.issuehead .pill', { hasText: 'Reviewed' }).waitFor({ timeout: 10_000 });
 
     if (slow) {
       // a stopped turn whose folder git still compares
@@ -5776,6 +5825,7 @@ test('Stop while something does not come back: the comments of a review on their
     assert.deepEqual(wrong, []);
   } finally {
     serverHeld = undefined;
+    silent.free();
     hung.free();
     turn.free();
     logo.free();

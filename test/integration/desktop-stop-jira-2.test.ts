@@ -71,6 +71,55 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     assert.ok((await list()).issues.some((i) => i.key === 'ABC-2'));
   });
 
+  it('a work runs and Jira is silent: a setting saved meanwhile – Jira\'s own, too – does not make the list wait, its Stop is seen; the time of the last look is what it was', { timeout: 60_000 }, async () => {
+    await add('ABC-12', 'Add a horn');
+    let free = () => {};
+    const model = new Promise<void>((r) => (free = r));
+    ctl.script = () => ({ content: 'heard', after: model });
+    await svc.call('jira.run', { key: 'ABC-12', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'manual' });
+    const sid = await until(async () => (await view('ABC-12')).session, 30_000, 'its conversation');
+    await until(async () => (await session(sid)).running, 30_000, 'its turn');
+    let open = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    fake.hook.route = async (_m, url) => { if (url.startsWith('/rest/')) await gate; return undefined; };
+    const quick = async (ms = 700) => { const t0 = Date.now(); const r = (await list()) as Awaited<ReturnType<typeof list>> & { fetchedAt?: string }; assert.ok(Date.now() - t0 < ms, `${Date.now() - t0} ms`); return { r, row: r.issues.find((i) => i.key === 'ABC-12') }; };
+    try {
+      await svc.call('settings.save', { ui: { modelInfo: true } });
+      const before = await quick();
+      assert.equal(before.row?.state, 'running');
+      await svc.call('settings.save', { values: { 'jira.jql': 'project = ABC' } });
+      assert.equal((await quick()).row?.state, 'running');
+      await svc.call('settings.save', { values: { 'jira.jql': '' } });
+      await svc.call('jira.stop', { key: 'ABC-12' });
+      const at = await quick();
+      assert.ok(at.row?.state !== 'running' || at.row.stopping);
+      await until(async () => !(await session(sid)).running, 20_000, 'the end of the turn');
+      await until(async () => (await quick()).row?.state !== 'running', 10_000, 'the end of the work');
+    } finally {
+      open();
+      free();
+    }
+    // the work has ended, the list is read again: until that has come, it says when Jira was asked last
+    await until(async () => ((await list()) as { fetchedAt?: string }).fetchedAt, 10_000, 'Jira');
+    const slow = new Promise<void>((r) => (open = r));
+    ctl.script = () => ({ content: 'heard' });
+    await svc.call('jira.run', { key: 'ABC-12', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'manual' });
+    await until(async () => (await session(sid)).running, 30_000, 'its turn');
+    fake.hook.route = async (_m, url) => { if (url.startsWith('/rest/api/2/search')) await slow; return undefined; };
+    await svc.call('jira.stop', { key: 'ABC-12' });
+    try {
+      for (let i = 0; i < 5; i++) {
+        // (once nothing runs, a look waits a second for what is new)
+        const { r } = await quick(1700);
+        assert.ok(Date.now() - Date.parse(r.fetchedAt ?? '') < 60_000, String(r.fetchedAt));
+        await wait(100);
+      }
+    } finally {
+      open();
+    }
+    await settled('ABC-12');
+  });
+
   it('In project, git does not come back while the folder is brought to the issue\'s branch: Stop ends the turn, the folder stays as it is, and the next message goes on', { skip: !posix, timeout: 90_000 }, async () => {
     await add('ABC-3', 'Add a gauge');
     const local = localProject(bare);
