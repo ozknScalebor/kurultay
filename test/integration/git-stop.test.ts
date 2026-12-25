@@ -280,18 +280,20 @@ describe('git, stopped or cut off', () => {
     const repo = await cloned('hangs');
     const slow = slowGit();
     try {
-      for (const word of ['prune', 'add', '--git-common-dir']) {
-        slow.hold(word);
+      // (`then`: what the clean-up of the stopped one asks does not come back, either)
+      for (const [word, then] of [['prune'], ['add'], ['--git-common-dir'], ['add', 'prune'], ['add', '--git-common-dir']]) {
+        slow.hold(word!);
         const ctl = new AbortController();
-        const dir = join(home, 'trees', `hangs${word}`);
-        const run = new GitRepo(repo.dir, {}, ctl.signal).addTree(dir, ['-B', `w${word}`, dir, 'origin/main']);
+        const dir = join(home, 'trees', `hangs${word}${then ?? ''}`);
+        const run = new GitRepo(repo.dir, {}, ctl.signal).addTree(dir, ['-B', `w${word}${then ?? ''}`, dir, 'origin/main']);
         await until(() => slow.waits(), `git ${word}`);
+        if (then) slow.hold(then);
         const t0 = Date.now();
         ctl.abort(new Error('stopped by you'));
         await assert.rejects(run, /stopped by you/, word);
         assert.ok(Date.now() - t0 < 10_000, `${word}: ${Date.now() - t0} ms`);
         slow.free();
-        await repo.addTree(dir, ['-B', `w${word}`, dir, 'origin/main']);
+        await repo.addTree(dir, ['-B', `w${word}${then ?? ''}`, dir, 'origin/main']);
         assert.equal(git(dir, 'status', '--porcelain'), '', word);
       }
     } finally {

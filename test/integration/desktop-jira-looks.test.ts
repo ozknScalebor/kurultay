@@ -46,11 +46,12 @@ describe('the looks at Jira', () => {
   const told = (topic: string) => until(async () => changes.some((c) => c.topic === topic) || undefined, 10_000, `${topic} told`);
   const gate = () => { let free = () => {}; const p = new Promise<void>((r) => (free = r)); return { p, free }; };
 
-  before(() => {
+  before(async () => {
     home = process.env.KURULTAY_HOME ?? '';
     process.env.KURULTAY_HOME = tmpProject({}, { prefix: 'k-jira-looks-' });
     svc = new DesktopService({ fetch: doFetch, issueReadMs: 600, jiraFirstMs: 800 });
     svc.on('change', (c: { topic: string; id?: string }) => void changes.push(c));
+    await settings({ url: 'http://two.test' });
   });
   afterEach(() => {
     for (const x of [one, two]) Object.assign(x, { ms: 0, down: undefined, hold: undefined });
@@ -63,7 +64,7 @@ describe('the looks at Jira', () => {
 
   it('the first look, and Jira is silent: the list says that it is being read, and what it says follows – also when that is that there is none', { timeout: 30_000 }, async () => {
     const g = gate();
-    one.hold = g.p;
+    Object.assign(one, { list: {}, hold: g.p, reads: [] });
     await settings({});
     const l = await within(2500, list());
     assert.deepEqual([l.issues, l.reading, l.fetchedAt, l.error], [[], true, undefined, undefined]);
@@ -77,7 +78,8 @@ describe('the looks at Jira', () => {
 
   it('the address is changed while the old one is asked: the new one is asked at once, and the old one\'s answer – or its error – is nowhere', { timeout: 30_000 }, async () => {
     Object.assign(one, { list: { 'ABC-1': 'of the old one' }, hidden: { 'ABC-9': 'only in the old one' } });
-    Object.assign(two, { list: { 'ABC-1': 'of the new one' } });
+    Object.assign(two, { list: { 'ABC-1': 'of the new one' }, hidden: {} });
+    await settings({});
     await list(true);
     assert.deepEqual([await titles(), await summary('ABC-9')], [['of the old one'], 'only in the old one']);
     for (const down of [undefined, 500]) {
@@ -100,9 +102,25 @@ describe('the looks at Jira', () => {
       await assert.rejects(view('ABC-9'), /404/, 'an issue the new one does not have');
       Object.assign(one, { down: undefined, ms: 0 });
     }
+    // the new one is slower than the old one: nothing of the old one is shown meanwhile
+    await settings({});
+    await list(true);
+    assert.equal(await summary('ABC-9'), 'only in the old one');
+    one.ms = 500;
+    two.ms = 2500;
+    const old = list(true);
+    await wait(50);
+    await settings({ url: 'http://two.test' });
+    const l = await within(2000, list());
+    assert.deepEqual([l.issues, l.reading], [[], true]);
+    await assert.rejects(view('ABC-9'), /404/);
+    await old;
+    await until(async () => !(await list()).reading, 5000, 'the new one');
+    assert.deepEqual(await titles(), ['of the new one']);
   });
 
   it('a setting that is not Jira\'s is saved: Jira is not asked again and nothing waits; another token: it is asked, and the issues stay on the screen meanwhile', { timeout: 30_000 }, async () => {
+    two.list = { 'ABC-1': 'of the new one' };
     await settings({ url: 'http://two.test' });
     await list(true);
     two.reads.length = 0;
@@ -120,6 +138,8 @@ describe('the looks at Jira', () => {
   });
 
   it('an issue changed in Jira, read by itself: that is what every screen shows from then on – never the older one again', { timeout: 30_000 }, async () => {
+    two.list = { 'ABC-1': 'first' };
+    await settings({ url: 'http://two.test' });
     await list(true);
     await wait(700);
     two.list['ABC-1'] = 'renamed';
@@ -143,6 +163,8 @@ describe('the looks at Jira', () => {
   });
 
   it('a Jira that takes longer than an answer is kept: the page asks once more, shows it, and rests', { timeout: 30_000 }, async () => {
+    two.list = { 'ABC-1': 'first' };
+    await settings({ url: 'http://two.test' });
     await list(true);
     await wait(700);
     two.list['ABC-1'] = 'slow news';
@@ -158,11 +180,12 @@ describe('the looks at Jira', () => {
       n = c;
       shown.push(await summary('ABC-1'));
     }
-    assert.deepEqual([shown, two.reads], [['renamed again', 'slow news'], ['ABC-1']]);
+    assert.deepEqual([shown, two.reads], [['first', 'slow news'], ['ABC-1']]);
   });
 
   it('Jira does not give an issue any more: one that is in the list stays, with why; another one is not shown from memory; a Jira that is down says so beside what is known', { timeout: 40_000 }, async () => {
-    two.hidden['ABC-9'] = 'moved on';
+    Object.assign(two, { list: { 'ABC-1': 'listed' }, hidden: { 'ABC-9': 'moved on' } });
+    await settings({ url: 'http://two.test' });
     await list(true);
     assert.equal(await summary('ABC-9'), 'moved on');
     await wait(700);
@@ -170,7 +193,7 @@ describe('the looks at Jira', () => {
     two.down = 500;
     for (const key of ['ABC-1', 'ABC-9']) {
       const v = await view(key);
-      assert.deepEqual([v.issue.summary, /HTTP 500/.test(v.error ?? '')], [key === 'ABC-1' ? 'slow news' : 'moved on', true]);
+      assert.deepEqual([v.issue.summary, /HTTP 500/.test(v.error ?? '')], [key === 'ABC-1' ? 'listed' : 'moved on', true]);
     }
     two.ms = 1300;
     changes.length = 0;
@@ -189,7 +212,7 @@ describe('the looks at Jira', () => {
     await assert.rejects(view('ABC-9'), /404/);
     two.down = 401;
     const listed = await view('ABC-1');
-    assert.deepEqual([listed.issue.summary, /HTTP 401/.test(listed.error ?? '')], ['slow news', true]);
+    assert.deepEqual([listed.issue.summary, /HTTP 401/.test(listed.error ?? '')], ['listed', true]);
     // it answers again: nothing is left of the error
     two.down = undefined;
     assert.deepEqual([(await view('ABC-1')).error, (await list(true)).error], [undefined, undefined]);

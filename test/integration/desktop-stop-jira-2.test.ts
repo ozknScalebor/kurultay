@@ -105,7 +105,11 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     ctl.script = () => ({ content: 'heard' });
     await svc.call('jira.run', { key: 'ABC-12', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'manual' });
     await until(async () => (await session(sid)).running, 30_000, 'its turn');
-    fake.hook.route = async (_m, url) => { if (url.startsWith('/rest/api/2/search')) await slow; return undefined; };
+    let asked = 0;
+    fake.hook.route = async (_m, url) => { if (url.startsWith('/rest/api/2/search')) { asked++; await slow; } return undefined; };
+    // (a read that began before the work ended does not know what it wrote: it is asked again)
+    const early = list(true);
+    await until(() => asked === 1, 10_000, 'the read');
     await svc.call('jira.stop', { key: 'ABC-12' });
     try {
       for (let i = 0; i < 5; i++) {
@@ -114,9 +118,13 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
         assert.ok(Date.now() - Date.parse(r.fetchedAt ?? '') < 60_000, String(r.fetchedAt));
         await wait(100);
       }
+      await until(async () => (await quick(1700)).row?.state !== 'running', 10_000, 'the end of the work');
+      await quick(1700);
+      assert.equal(asked, 2);
     } finally {
       open();
     }
+    await early;
     await settled('ABC-12');
   });
 

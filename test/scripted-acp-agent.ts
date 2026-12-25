@@ -117,7 +117,11 @@ const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffe
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
   const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
-  if (m.method && process.env.TEST_AGENT_DEAF === m.method) goDeaf();
+  if (m.method && process.env.TEST_AGENT_DEAF === m.method) {
+    // (what an agent tells of itself beside any message – its commands are known now – says nothing of one it heard)
+    if (m.method === 'session/prompt') update(String(p.sessionId), { sessionUpdate: 'available_commands_update', availableCommands: [] });
+    goDeaf();
+  }
   switch (m.method) {
     case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'test-agent', version: '1.0.0' }, authMethods: [] });
     case 'session/new': {
@@ -147,8 +151,6 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
     case 'session/set_config_option': {
       const s = sessions.get(String(p.sessionId));
       if (s && p.configId === 'model') { s.model = String(p.value); save(s); }
-      // (as OpenCode does: it tells of its settings before it has heard any message)
-      if (s) update(s.id, { sessionUpdate: 'config_option_update', configOptions: [] });
       return reply({});
     }
     case 'session/cancel': cancels.get(String(p.sessionId))?.abort(); return;

@@ -45,7 +45,7 @@ describe('What became of a comment that got no answer, and answers that come lat
   const lines = (n: number) => host.posts().filter((p) => p.iid === n && p.kind === 'line').map((p) => [p.line, /\*\* (.*)/.exec(p.body)![1]]);
   const notes = (n: number) => host.posts().filter((p) => p.iid === n && p.kind === 'note').length;
   const states = (st: ReviewState) => [st.status, st.findings.map((f) => f.state)];
-  const service = () => kit.service({ reviewListTtlMs: 0, reviewLateMs: LATE, localLookMs: 3000, fetch: net.fetch });
+  const service = (localLookMs = 3000) => kit.service({ reviewListTtlMs: 0, reviewLateMs: LATE, localLookMs, fetch: net.fetch });
 
   before(async () => {
     kit = await desktopAgentKit('k-desktop-stop-publish-2');
@@ -189,7 +189,12 @@ describe('What became of a comment that got no answer, and answers that come lat
     fail();
     await old;
     await wait(100);
-    let d = await get(7);
+    // (what is shown while the server is asked again, and then)
+    net.fetch = async (input, init) => { await wait(1500); return was(input, init); };
+    let d = await get(7, true);
+    assert.deepEqual([said(d), d.error], [['first', 'second'], undefined]);
+    await wait(3500);
+    d = await get(7);
     assert.deepEqual([said(d), d.error], [['first', 'second'], undefined]);
     // a push since the list was read, and a server that needs more than a second: the screen, told of what is new,
     // asks again as it does – and ends on what is newest
@@ -209,6 +214,30 @@ describe('What became of a comment that got no answer, and answers that come lat
     net.fetch = was;
     d = await get(7);
     assert.equal(d.mr.sha, host.head(7));
+  });
+
+  it('the first look at a project, and git takes long: the screen says that the folder is read, and what git says follows', { skip: !posix, timeout: 60_000 }, async () => {
+    await svc.dispose();
+    svc = service(20_000);
+    const root = kit.project({ 'src/math.js': MATH });
+    await svc.call('projects.add', { path: root });
+    let news = 0;
+    svc.on('change', (c: { topic: string }) => void (news += c.topic === 'local-review' ? 1 : 0));
+    const slow = slowGit();
+    try {
+      slow.hold('status');
+      const t0 = Date.now();
+      const p = (await svc.call('local.get', { root }) as Local).project;
+      assert.ok(Date.now() - t0 < 7000, `${Date.now() - t0} ms`);
+      assert.deepEqual([p.git, p.reading, p.error], [true, true, undefined]);
+      news = 0;
+      slow.free();
+      await until(() => news > 0, 5000, 'the news');
+      const then = (await svc.call('local.get', { root }) as Local).project;
+      assert.deepEqual([then.reading, then.changed], [undefined, 0]);
+    } finally {
+      slow.close();
+    }
   });
 
   it('git hangs over one project: the list of projects does not wait for it, it is said, and when git is well again it is looked at anew', { skip: !posix, timeout: 60_000 }, async () => {
