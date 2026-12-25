@@ -1014,8 +1014,11 @@ select.lrtarget:disabled { opacity: 0.55; }
 .goal .gt, .rvpnote .txt { display: flex; flex-direction: column; gap: 6px; }
 .goal .fchip .fname small, .rvpnote .fchip .fname small { display: none; }
 .details .files { --fh: 60px; }
-.details .files.others { --fh: 40px; flex-direction: column; gap: 6px; }
+.details .files.others { --fh: 44px; flex-direction: column; gap: 6px; }
 .details .files.others .fchip { max-width: 100%; }
+.details .fchip.says { height: auto; min-height: 44px; }
+.details .fchip.says .fopen { padding-block: 5px; }
+.details .fchip.says .fname small { white-space: normal; overflow-wrap: anywhere; }
 .details .files.others .fopen { width: 100%; }
 .notebox .attached { padding: 12px 12px 0; }
 .dropping { outline: 2px dashed var(--primary); outline-offset: -2px; }

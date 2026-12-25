@@ -17,6 +17,7 @@ import { _electron } from 'playwright-core';
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '..', '..');
 const { startMockServer } = await import(pathToFileURL(join(repo, 'dist', 'src', 'mock', 'server.js')).href);
+const { jiraFiles } = await import(pathToFileURL(join(repo, 'dist', 'test', 'jira-attachments.js')).href);
 const { fakeHost } = await import(pathToFileURL(join(repo, 'dist', 'test', 'fake-git-host.js')).href);
 const FX = join(repo, 'test', 'fixtures', 'attachments');
 const shots = process.env.KURULTAY_UI_SHOTS ? join(here, '..', 'test-output') : undefined;
@@ -64,9 +65,11 @@ const fx = (name) => join(FX, name);
 
 /** a Jira with these issues: enough of it for the list, an issue and its comments */
 async function fakeJira() {
-  const issues = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4'].map((key) => ({ key, fields: { summary: `Issue ${key}`, description: 'Do it as the files say.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } }));
+  const files = jiraFiles();
+  const issues = ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-4', 'ABC-5', 'ABC-6'].map((key) => ({ key, fields: { summary: `Issue ${key}`, description: 'Do it as the files say.', status: { name: 'To Do' }, updated: '2026-12-15', project: { key: 'ABC' }, comment: { comments: [] } } }));
   const comments = [];
   const server = createServer((req, res) => {
+    if (files.answer(req, res)) return;
     let raw = '';
     req.on('data', (d) => (raw += d));
     req.on('end', () => {
@@ -85,7 +88,7 @@ async function fakeJira() {
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return { url: `http://127.0.0.1:${server.address().port}`, comments, close: () => { server.closeAllConnections?.(); server.close(); } };
+  return { url: `http://127.0.0.1:${server.address().port}`, comments, files, issue: (key) => issues.find((i) => i.key === key), close: () => { server.closeAllConnections?.(); server.close(); } };
 }
 
 const FILES = { 'src/math.js': 'export const add = (a, b) => a + b;\n', 'README.md': '# app\n' };
@@ -387,6 +390,110 @@ test('Jira: the note under an issue, the window of Add note, the first note of R
   await call('jira.clean', { key: 'ABC-3' });
   await gone([...three, ...four], 'the files of a cleaned work gone');
   assert.doesNotMatch(JSON.stringify(jira.comments), /\[\[file:/);
+});
+
+test('Jira: what is attached to an issue stands under its description – pictures small, other files by their name; a click shows them, what the agent does not get says why; the agent gets the pictures as a model reads them', async () => {
+  const it = jira.issue('ABC-5');
+  const attach = (name, data, type) => jira.files.attach(it, name, data, { type });
+  const big = made('ekran 4K.png', png(3840, 2160, { stripe: true }));
+  const pics = { 'ekran 4K.png': attach('ekran 4K.png', readFileSync(big), 'image/png'), 'old.bmp': attach('old.bmp', readFileSync(fx('old.bmp')), 'image/bmp'), 'picture.avif': attach('picture.avif', readFileSync(fx('picture.avif')), 'image/avif'), 'çizim.svg': attach('çizim.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#1f6feb"/></svg>', 'image/svg+xml') };
+  attach('word.docx', readFileSync(fx('word.docx')), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  attach('kayıt.mp4', Buffer.alloc(3000), 'video/mp4');
+  attach('gizli.pdf', readFileSync(fx('password.pdf')), 'application/pdf');
+  const broken = attach('yarım.png', Buffer.concat([readFileSync(fx('picture.png')).subarray(0, 60), Buffer.alloc(900, 7)]), 'image/png');
+  await call('jira.list', { refresh: true });
+  await go('#/jira/ABC-5');
+  const box = w.locator('[data-issue-part="files"]');
+  await box.getByText('ATTACHMENTS · 8').waitFor();
+  const thumbs = () => box.locator('.fchip.pic img').evaluateAll((l) => l.map((i) => ({ name: i.alt, w: i.naturalWidth, h: i.getBoundingClientRect().height })));
+  const l = await until(async () => { const t = await thumbs(); return t.length === 4 && t; }, 'the small pictures').catch(async (e) => { throw new Error(`${e.message}: ${JSON.stringify(await thumbs())} ${await box.innerText()}`, { cause: e }); });
+  assert.deepEqual(l.map((t) => t.name), Object.keys(pics));
+  assert.ok(l.every((t) => t.w > 0 && t.h > 40 && t.h <= 60), JSON.stringify(l));
+  // the order on the screen: under the description, over the notes
+  const parts = await w.locator('aside [data-issue-part]').evaluateAll((x) => x.map((e) => e.dataset.issuePart));
+  assert.equal(parts.indexOf('files'), parts.indexOf('description') + 1, parts.join(', '));
+  // others by their name; one that cannot be read says why, and is no button
+  const others = await box.locator('.others .fchip').evaluateAll((x) => x.map((e) => [e.querySelector('b').textContent, !!e.querySelector('button'), e.querySelector('small').textContent]));
+  assert.deepEqual(others.map((x) => x.slice(0, 2)), [['word.docx', true], ['kayıt.mp4', false], ['gizli.pdf', true]]);
+  assert.match(others[0][2], /^\d+ KB$/);
+  assert.equal(others[1][2], 'a video');
+  await until(async () => /could not be opened/.test(await box.locator(`[data-issue-file="${broken}"] small`).textContent()), 'the damaged one says so');
+  await shot('jira-attachments');
+  // a click: the picture as it is, a document's text
+  const view = w.locator('.fileview');
+  await box.getByRole('button', { name: 'Show ekran 4K.png' }).click();
+  await view.waitFor();
+  assert.match(await view.locator('header').textContent(), /ekran 4K\.png3840 × 2160/);
+  assert.equal(await view.locator('img').evaluate((i) => i.naturalWidth), 3840);
+  await w.keyboard.press('Escape');
+  await view.waitFor({ state: 'detached' });
+  await box.getByRole('button', { name: 'Show word.docx' }).click();
+  await view.waitFor();
+  assert.match(await view.locator('pre').textContent(), /# Ödeme Servisi Şartnamesi/);
+  await shot('jira-attachment-open');
+  await w.keyboard.press('Escape');
+  await view.waitFor({ state: 'detached' });
+  await box.getByRole('button', { name: 'Show gizli.pdf' }).click();
+  await w.getByText(/gizli\.pdf: it is protected with a password/).first().waitFor();
+  assert.equal(await view.count(), 0);
+  assert.deepEqual(kept(), [], 'looking at them keeps nothing');
+  // the screen drawn again: nothing is asked for again, and the pictures are the same ones
+  const first = await box.locator('.fchip.pic').first().elementHandle();
+  await call('goals.add', { key: 'ABC-5', text: 'bir not' });
+  await w.locator('aside .goal', { hasText: 'bir not' }).waitFor();
+  assert.ok(await first.evaluate((e) => e.isConnected));
+  await go('#/jira');
+  await w.getByText('Issue ABC-5').first().waitFor();
+  await go('#/jira/ABC-5');
+  await until(async () => (await thumbs()).length === 4, 'the small pictures again');
+  assert.equal(jira.files.asked(pics['old.bmp']), 1);
+  // the work: each picture as a model reads it, made here in the window
+  await call('jira.run', { key: 'ABC-5', source: { kind: 'local', dir: project }, mode: 'manual' });
+  const r = await asked(/ABC-5: Issue ABC-5/);
+  assert.equal(r.images.length, 4, r.text.slice(-1500));
+  const sizes = Object.fromEntries((await Promise.all(r.images.map(sizeOf))).map((s) => [`${s.w}x${s.h}`, s.type]));
+  assert.ok(sizes['2024x1138'], `the large one made smaller: ${JSON.stringify(sizes)}`);
+  assert.match(r.text, /Not read: [^\n]*yarım\.png \(the picture could not be opened/);
+  assert.match(r.text, /kayıt\.mp4 \(a video\)/);
+  assert.match(r.text, /# Ödeme Servisi Şartnamesi/);
+  // now the window shows what the agent got, and why it did not get the rest
+  await until(async () => /could not be opened/.test((await call('jira.issue', { key: 'ABC-5' })).files.find((f) => f.id === broken).why ?? ''), 'why it is not read');
+  await until(async () => (await w.locator('.issuemid .turn .bubble .fchip').count()) === 5, 'the files in the first message');
+  await until(async () => !(await call('sessions.get', { id: (await call('jira.issue', { key: 'ABC-5' })).session })).running, 'the turn');
+  await shot('jira-attachments-running');
+  assert.equal(kept().length, 5);
+  await call('jira.clean', { key: 'ABC-5' });
+  assert.deepEqual(kept(), []);
+  await call('goals.remove', { id: (await call('goals.list', { key: 'ABC-5' })).goals[0].id });
+});
+
+test('Jira: pictures are attached to the issue and its model sees none: said under them and in Run\'s window; a picture Jira does not give says why, and a click asks again', async () => {
+  const it = jira.issue('ABC-6');
+  const no = jira.files.attach(it, 'yasak.png', readFileSync(fx('picture.png')), { type: 'image/png', how: [{ status: 403 }] });
+  await call('jira.list', { refresh: true });
+  const blind = (await call('models.list')).models.map((m) => m.name).find((m) => /reader/.test(m));
+  await call('jira.setModel', { key: 'ABC-6', model: blind });
+  await go('#/jira/ABC-6');
+  const box = w.locator('[data-issue-part="files"]');
+  await box.getByText('ATTACHMENTS · 1').waitFor();
+  await until(async () => /your account may not read it/.test(await box.locator('.fchip small').textContent().catch(() => '')), 'why there is no picture');
+  const SAYS = /^reader.* does not see pictures: it is told that the issue has one\. Pick another model, or Auto\.$/;
+  assert.match(await box.locator('.fwarn').textContent(), SAYS);
+  await w.getByRole('button', { name: 'Run', exact: true }).first().click();
+  const run = w.locator('.rundlg');
+  await run.waitFor();
+  assert.match(await run.locator('.fwarn').textContent(), SAYS);
+  assert.ok(await run.locator('.fwarn').isVisible());
+  await shot('jira-run-blind');
+  await run.getByRole('button', { name: 'Cancel' }).click();
+  await run.waitFor({ state: 'detached' });
+  // it came right meanwhile
+  await box.getByRole('button', { name: 'Show yasak.png' }).click();
+  await w.locator('.fileview img').waitFor();
+  await w.keyboard.press('Escape');
+  assert.equal(jira.files.asked(no), 2);
+  await call('jira.setModel', { key: 'ABC-6', model: 'auto' });
+  await until(async () => (await box.locator('.fwarn').textContent()) === '', 'the word about the model gone');
 });
 
 test('Review: the notes of a merge request and of the project\'s own changes, and the chat of Fix with AI', async () => {

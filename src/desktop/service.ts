@@ -58,7 +58,7 @@ import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, ty
 import { replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
 import { hasPicture, kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
-import { attachmentOf, attachmentsOf, noText, type KeptFiles } from '../integrations/jira-files.js';
+import { attachmentOf, attachmentsOf, looksLikePicture, noText, type KeptFiles } from '../integrations/jira-files.js';
 import { WindowEyes } from './window-eyes.js';
 import { isPicture } from '../attachments/extract.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
@@ -4789,6 +4789,8 @@ export class DesktopService extends EventEmitter {
       choice: all[key],
       // the model that works on it ('' or auto: Auto)
       model: readModel(key) || this.jiraModelChoice() || '',
+      // pictures attached to it: the window says when that model sees none
+      pictures: issue?.files?.filter((f) => looksLikePicture(f) && !noText(f)).length ?? 0,
       sibling,
       fromIssue: fromIssue ? { repo: fromIssue, target: issue ? targetBranchFor(issue, mention) : undefined } : undefined,
       projects,
@@ -6365,7 +6367,7 @@ export class DesktopService extends EventEmitter {
         const kept = attachmentOf(st?.files, f.id);
         const no = st?.files?.[f.id];
         const why = kept ? undefined : no?.startsWith('!') ? no.slice(1) : noText(f);
-        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : {}) };
+        return { id: f.id, name: f.name, size: f.size, at: f.created, ...(f.type ? { type: f.type } : {}), ...(f.author ? { by: f.author } : {}), ...(why ? { why } : looksLikePicture(f) ? { picture: true } : {}) };
       }),
       // (Jira did not give it now: what it said before is shown)
       ...(error ? { error } : {}),

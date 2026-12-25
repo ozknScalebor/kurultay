@@ -92,12 +92,6 @@ const dataUrl = (blob) => new Promise((resolve, reject) => {
   r.readAsDataURL(blob);
 });
 
-/** a picture's bytes as an address the window shows (undefined: it opens none of that kind) */
-export async function pictureAddress(bytes, name) {
-  const is = pictureType(bytes, name);
-  return is && dataUrl(new Blob([bytes], { type: is.type === 'svg' ? 'image/svg+xml' : `image/${is.type}` }));
-}
-
 /** an SVG is drawn by an <img>, in a size its lines can be seen in; what it links to is not loaded */
 async function svgPicture(blob) {
   const img = new Image();
@@ -106,6 +100,17 @@ async function svgPicture(blob) {
   const [w, h] = [img.naturalWidth || 300, img.naturalHeight || 150];
   const k = Math.max(1, 1000 / Math.max(w, h));
   return { img, width: Math.round(w * k), height: Math.round(h * k) };
+}
+
+/** a picture opened, or an error: a damaged one is none (an <img> shows what there is of it, or nothing) */
+const openPicture = async (is, bytes) => (is.type === 'svg' ? svgPicture(new Blob([bytes])) : createImageBitmap(new Blob([bytes])).then((img) => ({ img, width: img.width, height: img.height })));
+
+/** a picture as it is, for the window: its address and its size (undefined: it is none, or damaged) */
+export async function wholePicture(bytes, name) {
+  const is = pictureType(bytes, name);
+  const src = is && (await openPicture(is, bytes).catch(() => undefined));
+  src?.img.close?.();
+  return src && { url: await dataUrl(new Blob([bytes], { type: is.type === 'svg' ? 'image/svg+xml' : `image/${is.type}` })), width: src.width, height: src.height };
 }
 
 /** is anything in it see-through – and is what one sees mostly light: on white it would be lost */
@@ -132,7 +137,7 @@ export async function seePicture(file) {
   if (!is) return undefined;
   let src;
   try {
-    src = is.type === 'svg' ? await svgPicture(file) : await createImageBitmap(new Blob([bytes])).then((img) => ({ img, width: img.width, height: img.height }));
+    src = await openPicture(is, bytes);
     const s = sizeFor(src.width, src.height);
     if (is.plain && file.size <= BYTES && s.w === src.width && s.cw === s.w && s.ch === s.h) return { width: src.width, height: src.height };
     const canvas = new OffscreenCanvas(s.cw, s.ch);

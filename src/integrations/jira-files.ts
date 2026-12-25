@@ -41,6 +41,9 @@ export function noText(f: JiraFile): string | undefined {
   return undefined;
 }
 
+/** a picture the app's window can open, by what Jira says of it */
+export const looksLikePicture = (f: JiraFile): boolean => /^image\/(png|jpe?g|gif|webp|avif|bmp|x-ms-bmp|svg\+xml)$/i.test(f.type ?? '') || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(f.name);
+
 export const attachmentOf = (kept: KeptFiles | undefined, id: string): string | undefined => {
   const v = kept?.[id];
   return v && !v.startsWith('!') ? v : undefined;

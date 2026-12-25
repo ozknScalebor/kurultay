@@ -1,7 +1,7 @@
 // Kurultay desktop window. Plain DOM, no framework: every screen asks the main process for its data
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
-import { filesIn, filesOf, pictureAddress, seePicture, smallPicture, titleOf, wordsOf } from './files.js';
+import { filesIn, filesOf, seePicture, smallPicture, titleOf, wholePicture, wordsOf } from './files.js';
 import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
@@ -1630,15 +1630,13 @@ async function viewFile(read) {
   shut.focus();
 }
 
-/** A file attached to an issue in Jira: as the agent got it, or from Jira. A picture comes as it is: its address is made here. */
+/** A file attached to an issue in Jira: as the agent got it, or from Jira. A picture comes as it is and is opened here. */
 async function issueFile(key, id) {
   const { data, ...f } = await call('jira.file', { key, id });
   if (!data) return f;
-  const url = await pictureAddress(data, f.name);
-  const img = new Image();
-  img.src = url;
-  await img.decode().catch(() => { throw new Error(`${f.name}: the picture could not be opened – it is damaged or not complete`); });
-  return { ...f, url, width: img.naturalWidth || undefined, height: img.naturalHeight || undefined };
+  const picture = await wholePicture(data, f.name);
+  if (!picture) throw new Error(`${f.name}: the picture could not be opened – it is damaged or not complete`);
+  return { ...f, ...picture };
 }
 /** the small pictures of the files attached to issues, by Jira's id: each fetched once, two at a time */
 const PREVIEWS = new Map();
@@ -1666,20 +1664,20 @@ function issuePreview(key, f, still) {
   return PREVIEWS.get(f.id);
 }
 
+const READING = 'Reading …';
 /** What is attached to an issue in Jira, under its description: pictures small, anything else by its name; a click shows it. */
 function issueFiles(key, list, still) {
-  const picture = (f) => !f.why && f.size <= PREVIEW_BYTES && (/^image\/(png|jpe?g|gif|webp|avif|bmp|x-ms-bmp|svg\+xml)$/i.test(f.type ?? '') || /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i.test(f.name));
   const chip = (f, small, thumb) => {
     const about = [sizeText(f.size), f.by, f.at ? relTime(f.at) : ''].filter(Boolean).join(' · ');
     const body = thumb ? h('img', { src: thumb, alt: f.name }) : [icon(small ? 'file' : 'fileText', 'ficon'), h('span', { class: 'fname' }, h('b', {}, f.name), h('small', {}, small ?? sizeText(f.size)))];
-    return h('span', { class: `fchip${thumb ? ' pic' : ''}`, role: 'listitem', 'data-issue-file': f.id, title: [f.name, about, f.why ? `The agent does not get it: ${f.why}` : ''].filter(Boolean).join('\n') },
+    return h('span', { class: `fchip${thumb ? ' pic' : small && small !== READING ? ' says' : ''}`, role: 'listitem', 'data-issue-file': f.id, title: [f.name, about, f.why ? `The agent does not get it: ${f.why}` : ''].filter(Boolean).join('\n') },
       f.why ? h('span', { class: 'fopen' }, body) : h('button', { class: 'fopen', type: 'button', 'aria-label': `Show ${f.name}`, onclick: () => void viewFile(() => issueFile(key, f.id)) }, body));
   };
-  const pics = list.filter(picture);
+  const pics = list.filter((f) => f.picture && f.size <= PREVIEW_BYTES);
   const others = list.filter((f) => !pics.includes(f));
   return [
     pics.length ? h('div', { class: 'files', role: 'list', 'aria-label': 'Pictures' }, pics.map((f) => {
-      const wait = chip(f, 'Reading …');
+      const wait = chip(f, READING);
       issuePreview(key, f, still).then((thumb) => wait.replaceWith(chip(f, undefined, thumb)), (e) => wait.replaceWith(chip(f, e.message.replace(`${f.name}: `, ''))));
       return wait;
     })) : null,
@@ -1693,8 +1691,10 @@ const saidEl = (text, cls) => {
   return files ? h('div', { class: `${cls} withfiles` }, blocksEl(parseMarkdown(wordsOf(text))), files) : markdownEl(text, cls);
 };
 
-/** What it means that the model picked (none or auto: Auto) sees no pictures ('': it does, or nobody knows yet). */
-function blindText(model, there = 'there is one') {
+/** What it means for these pictures that the model picked (none or auto: Auto) sees none ('': it does, or nobody knows yet); `issue`: they are attached to the issue in Jira. */
+function blindText(model, pictures, issue = false) {
+  if (!pictures) return '';
+  const there = issue ? `the issue has ${pictures === 1 ? 'one' : 'some'}` : pictures === 1 ? 'there is one' : 'there are some';
   const all = S.status?.models ?? [];
   const own = model && model !== 'auto' ? model : '';
   const blind = own ? all.find((m) => m.name === own || m.key === own)?.images === false : all.length > 0 && all.every((m) => m.images === false);
@@ -1717,9 +1717,10 @@ function leftBoxes() {
  * What goes with a box one writes in: + (Skills, File – the file chooser at once where no skill applies), a file pasted
  * into the box or dropped on `zone`, and what is attached so far above the text. `skills`: reads the skills that apply;
  * `model`: the model picked for what is written here ('' or none: Auto); `changed`: other files are attached now;
- * `tell`: whoever keeps what is in the box is told now – a file is let go of after this.
+ * `tell`: whoever keeps what is in the box is told now – a file is let go of after this; `pictures`: how many go along
+ * from elsewhere (those attached to the issue).
  */
-function attachments(input, { skills, model, changed, tell } = {}) {
+function attachments(input, { skills, model, changed, tell, pictures } = {}) {
   let items = [];
   let n = 0;
   /** what is written here is on its way */
@@ -1755,8 +1756,9 @@ function attachments(input, { skills, model, changed, tell } = {}) {
   };
   /** a model that sees no pictures is told of before anything is sent */
   function look() {
-    warn.textContent = items.some((x) => x.f?.kind === 'image') ? blindText(model?.()) : '';
-    el.classList.toggle('has', items.length > 0);
+    const [here, there] = [items.filter((x) => x.f?.kind === 'image').length, pictures?.() ?? 0];
+    warn.textContent = blindText(model?.(), here + there, !here);
+    el.classList.toggle('has', items.length > 0 || !!warn.textContent);
   }
   const remove = (x) => {
     items = items.filter((y) => y !== x);
@@ -1909,8 +1911,8 @@ for (const type of ['dragover', 'drop']) window.addEventListener(type, (e) => {
 });
 
 /** A note's box in a window: the files, the text, with + (Skills, File) under it. */
-function noteBox(text, skills, model) {
-  const files = attachments(text, { skills, model });
+function noteBox(text, skills, model, pictures) {
+  const files = attachments(text, { skills, model, pictures });
   const el = h('div', { class: 'notebox' }, files.el, text, h('div', { class: 'row' }, files.plus));
   files.dropOn(el);
   return { el, files };
@@ -3855,7 +3857,8 @@ async function runDialog(row, agent, opts = {}) {
   branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
   const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
-  const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model);
+  const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model, () => place.pictures);
+  noted.files.look();
   /** where the work is done, as the window shows it now */
   const sourceNow = () => (where === 'local' ? { kind: 'local', dir: projSel.value, ...(inPlace ? { inPlace: true } : {}) } : { kind: 'git', repo: repoSel.value, target: branchSel.value });
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
@@ -5161,12 +5164,12 @@ function issueScreen(key) {
     if (sig !== attachedSig) {
       attachedSig = sig;
       const parts = issueFiles(key, list, () => el.isConnected);
-      pictures = parts[0]?.childElementCount ?? 0;
+      pictures = list.filter((f) => f.picture).length;
       set(attached, h('h2', { class: 'cap' }, `ATTACHMENTS · ${list.length}`), parts, blind);
     }
     lookBlind();
   }
-  const lookBlind = () => { blind.textContent = pictures ? blindText(issueModel, pictures === 1 ? 'there is one' : 'there are some') : ''; };
+  const lookBlind = () => { blind.textContent = blindText(issueModel, pictures, true); };
   let partsSig = '';
   const refresh = oneAtATime(async () => {
     let d;
