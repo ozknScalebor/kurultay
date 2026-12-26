@@ -779,6 +779,9 @@ test('a model picked by hand that sees no pictures: said before it is sent, gone
     const cells = (m) => w.locator(`.pickrow[data-model^="${m}"] > span`).allTextContents();
     await w.locator('.pickrow[data-model^="reader"]').waitFor();
     assert.deepEqual([(await cells('seer'))[6], (await cells('reader'))[6]], ['yes', 'no'], 'which one sees is in the list of the models');
+    // one under the other, and what is under Pictures is of Pictures
+    const at = await w.locator('.modelgrid.pick .tr').evaluateAll((rows) => rows.map((r) => ({ y: r.getBoundingClientRect().y, x: r.children[6]?.getBoundingClientRect().x })));
+    assert.ok(at.length === 4 && at.every((r, i) => !i || r.y > at[i - 1].y) && at[0].x === at[2].x && at[2].x === at[3].x, JSON.stringify(at));
     await w.locator(`.pickrow[data-model="${name}"]`).click();
     await w.locator('.modal[aria-label="Choose the model"]').waitFor({ state: 'detached' });
   };
