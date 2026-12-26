@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { describe, it } from 'node:test';
-import { opencodeOutputs, removeFiles } from '../../src/agents/records.js';
+import { opencodeOutputs, qwenPrograms, removeFiles } from '../../src/agents/records.js';
 
 /** The long outputs OpenCode writes into files: which of them go with a conversation. Its database is written here as it writes it. */
 const sqlite = await import('node:sqlite').catch(() => undefined);
@@ -103,5 +103,22 @@ describe('the files of long outputs OpenCode keeps', () => {
       const over = records([['ses_a']], [{ session: 'ses_a', start: NOW - 2000, end: NOW - 1000 }], { tool_other: LONG });
       assert.deepEqual(await goes(over, 'ses_a'), []);
     });
+  });
+});
+
+describe('what a program of Qwen Code left about itself when it was ended by force', () => {
+  it('goes with the conversation it had; those of others, and what is no such note, stay', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'k-unit-records-'));
+    assert.deepEqual(qwenPrograms(home, 'talk-1'), []);
+    mkdirSync(join(home, 'sessions', 'folder.json'), { recursive: true });
+    const note = (f: string, id: string): void => writeFileSync(join(home, 'sessions', f), JSON.stringify({ schemaVersion: 1, pid: 1, sessionId: id, cwd: '/p' }, null, 2));
+    note('1-a.json', 'talk-1');
+    note('2-b.json', 'talk-1');
+    note('3-c.json', 'talk-11');
+    writeFileSync(join(home, 'sessions', 'talk.txt'), '"talk-1"');
+    const its = qwenPrograms(home, 'talk-1');
+    assert.deepEqual(its.map((f) => basename(f)).sort(), ['1-a.json', '2-b.json']);
+    await removeFiles(its);
+    assert.deepEqual(readdirSync(join(home, 'sessions')).sort(), ['3-c.json', 'folder.json', 'talk.txt']);
   });
 });

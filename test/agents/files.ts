@@ -55,7 +55,8 @@ export function agentFiles(id: AgentId): void {
       if (!tool) return { content: 'A title' };
       seen.push(r);
       const at = r.messages.map((m) => m.role).lastIndexOf('user');
-      const print = /^PRINT (\S+)/m.exec(text(r.messages[at]))?.[1];
+      // (not at the start of a line: a notice of the agent's own – its tool server was late – stands right before the person's words)
+      const print = /PRINT (\S+)/.exec(text(r.messages[at]))?.[1];
       if (print && r.messages.at(-1)!.role === 'user') {
         const shell = r.tools!.map((t) => (t as { function: { name: string } }).function.name).find((n) => /^(bash|run_shell_command)$/.test(n))!;
         return { content: '', toolCall: { name: shell, args: { command: `node "${join(base, 'print.mjs')}" "${print}"`, description: 'prints the document', is_background: false } } };
@@ -174,7 +175,7 @@ export function agentFiles(id: AgentId): void {
         v = await turn(sid);
       }
       assert.match(v.turns.at(-1)!.result?.status ?? '', /^(answered|done)$/, v.turns.at(-1)!.result?.error);
-      assert.ok(outputs().length > 0, 'its file is there');
+      assert.ok(outputs().length > 0, `its file is there: ${JSON.stringify(v.turns.at(-1)).slice(0, 2000)}`);
     });
 
     it('the session deleted: its picture and the document are in none of the agent\'s records any more; another conversation is left as it is', async () => {

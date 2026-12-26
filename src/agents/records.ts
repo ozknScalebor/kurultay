@@ -62,6 +62,16 @@ export function qwenOutputs(qhome: string, id: string): string[] {
   return readdirSync(tmp, { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => readdirSync(join(tmp, d.name)).filter((f) => names.has(f)).map((f) => join(tmp, d.name, f)));
 }
 
+/** Qwen Code: what a program of it that was ended by force left about itself, sessions/<pid>-….json – the conversation it had, by its id */
+export function qwenPrograms(qhome: string, id: string): string[] {
+  const dir = join(qhome, 'sessions');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => join(dir, f)).filter((f) => {
+    // (it takes its own away when it ends by itself: perhaps just now)
+    try { return readFileSync(f, 'utf8').includes(`"${id}"`); } catch { return false; }
+  });
+}
+
 export async function removeFiles(files: string[]): Promise<void> {
   for (const f of files) await rm(f, { force: true, maxRetries: 5, retryDelay: 100 });
 }
