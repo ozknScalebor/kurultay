@@ -133,9 +133,10 @@ export interface JiraRunOptions {
   fromIssueOnly?: boolean;
   /**
    * goals the user adds in the app on top of the issue: `pending` are not handed over yet; `take`
-   * marks them handed to the agent; `done` when the issue's work ends (they were worked on)
+   * marks them handed to the agent; `done` when the issue's work ends (they were worked on – but for these requests:
+   * nobody did them, a note among them is pending again)
    */
-  goals?: { pending: (key: string) => string[]; take: (key: string) => void; done: (key: string) => void };
+  goals?: { pending: (key: string) => string[]; take: (key: string) => void; done: (key: string, not: string[]) => void };
   /** for tests */
   fetch?: typeof fetch;
   home?: string;
@@ -315,6 +316,11 @@ interface IssueState {
   target?: string;
   /** the commit the work in the work tree began at; none once it is handed on */
   workStart?: string;
+  /**
+   * In project, kept as long: whose the changes in the person's folder are. `theirs`: from before the work, or made between
+   * its runs; `wrote`: what its last run left beside them, by its content (none: that run was cut off).
+   */
+  folder?: { dir: string; theirs: string[]; wrote?: Record<string, string> };
   /** the work was pushed straight to the target branch, with no merge request (Manual: the person's choice) */
   pushed?: { target: string; sha: string };
   /** the "no model answers" comment was written for this pause */
@@ -810,6 +816,7 @@ ${mine[0].excerpt.slice(-1500)}
       this.save(issue.key, cur);
     };
     let letGo: (() => void) | undefined;
+    let leaves: (() => Promise<void>) | undefined;
     let undone: string[] = [];
     const finish = (s: Pick<IssueState, 'status' | 'mr' | 'error' | 'pushed' | 'told'>) => {
       // a work tree of the person's folder lets go of the branch: they can check it out there (an IDE) – a later
@@ -817,8 +824,9 @@ ${mine[0].excerpt.slice(-1500)}
       if (letGo && s.status === 'merge-request') letGo();
       const over = s.status !== 'failed' && s.status !== 'no-repo';
       // the goals handed over are done with the work (a failed one gives them again next time)
-      if (over) this.opts.goals?.done(issue.key);
-      write({ pushed: undefined, ...s, requests: over ? undone : cur.requests, stopped: undefined, notified: over ? false : cur.notified, ciFixRound: undefined, ...(over ? { unfinished: undefined, workStart: undefined } : {}), ...(s.status === 'merge-request' ? { merged: undefined } : {}) });
+      if (over) this.opts.goals?.done(issue.key, undone);
+      const waits = (r: string) => !!this.opts.goals?.pending(issue.key).some((g) => goalText(g) === r);
+      write({ pushed: undefined, ...s, requests: over ? undone.filter((r) => !waits(r)) : cur.requests, stopped: undefined, notified: over ? false : cur.notified, ciFixRound: undefined, ...(over ? { unfinished: undefined, workStart: undefined, folder: undefined } : {}), ...(s.status === 'merge-request' ? { merged: undefined } : {}) });
       return s;
     };
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
@@ -901,7 +909,7 @@ ${mine[0].excerpt.slice(-1500)}
         opened = await this.inRepo(repoKey, async () => {
           await shared.sync(url!);
           // (Manual: what the person has there and did not send stays – it is not reset to the server's)
-          return shared.issueTree(treeDir, branch, resuming || (manual && !!prev), manual);
+          return shared.issueTree(treeDir, branch, resuming || (manual && !!prev), manual, cur.told);
         });
         this.log(`repo\t${url}`, 'info');
         const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
@@ -992,9 +1000,12 @@ ${mine[0].excerpt.slice(-1500)}
       else if (resuming) this.log(`resume\tthe interrupted work goes on${prev?.stopped ? ` (it stopped: ${prev.stopped})` : ''}`, 'info');
       for (const r of cur.requests!) this.log(`request\t${firstLine(r)}`, 'info');
 
-      // In project: the person's own changes, there before the work began – theirs, not committed with it (unless the work
-      // changed such a file further)
-      const before = inPlace ? await changedContents(tree.dir, this.opts.signal) : new Map<string, string>();
+      // In project: the person's own changes, there before the work began – theirs, not committed with it (unless this run
+      // changes such a file further). What an earlier run of the work wrote is the work's, as that left it
+      const had = resuming && cur.folder?.dir === tree.dir ? cur.folder : undefined;
+      const works = (f: string, content: string) => !!had && !had.theirs.includes(f) && (!had.wrote || had.wrote[f] === content);
+      const was = await changedContents(tree.dir, this.opts.signal);
+      const before = new Map(inPlace ? [...was].filter(([f, c]) => !works(f, c)) : []);
       // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
       // taken up again (Auto in the person's own folder: the target may have been pulled meanwhile, what came with it is not)
       const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
@@ -1007,6 +1018,14 @@ ${mine[0].excerpt.slice(-1500)}
         if (base && (await within(startHead, base))) startHead = base;
       }
       write({ workStart: startHead, unfinished: true });
+      if (inPlace && !manual) {
+        const folder = { dir: tree.dir, theirs: [...before.keys()] };
+        write({ folder });
+        leaves = async () => {
+          const now = await changedContents(tree.dir, AbortSignal.timeout(HAND_ON_MS)).catch(() => undefined);
+          if (now) write({ folder: { ...folder, wrote: Object.fromEntries([...now].filter(([f]) => !before.has(f))) } });
+        };
+      }
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), given, { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
       // the agent did not end its work: nothing of it is delivered – no commit, no push, no merge request, nothing on the
       // issue; the work tree stays as it is and the next Run goes on from there (the reason is in the app)
@@ -1075,10 +1094,10 @@ ${mine[0].excerpt.slice(-1500)}
           /* as the agent wrote it */
         }
       }
-      // (In project: the person's own changes from before the work are no trace of a build – said apart)
+      // (In project: what was changed there before this run is no trace of a build – said apart)
       const persons = hand ? [] : leftovers.filter((f) => before.has(f));
       const rest = leftovers.filter((f) => !persons.includes(f));
-      if (persons.length) this.log(`not committed – your own changes from before the work, they stay in your folder: ${listed(persons)}`, 'info');
+      if (persons.length) this.log(`not committed – changed before this run began, they stay in your folder: ${listed(persons)}`, 'info');
       if (rest.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(rest)}` : `not committed – left in ${inPlace ? 'your folder' : 'the work tree'} by the build/test commands: ${listed(rest)}`, 'info');
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
@@ -1098,7 +1117,9 @@ ${mine[0].excerpt.slice(-1500)}
         // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found
         this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request`, 'warn');
         await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
-        await tree.git(['--literal-pathspecs', 'checkout', '--', ...files], { allowFail: true });
+        // (taken back – but not in a file that was changed already when the run began: git would take that back, too)
+        const back = files.filter((f) => !was.has(f));
+        if (back.length) await tree.git(['--literal-pathspecs', 'checkout', '--', ...back], { allowFail: true });
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
@@ -1191,6 +1212,7 @@ ${mine[0].excerpt.slice(-1500)}
       return finish({ status: 'failed', error });
     } finally {
       working.get(repoKey)?.delete(issue.key);
+      if (cur.unfinished) await leaves?.();
       if (this.opts.filesGo) this.filesGo(prev, cur, write);
     }
   }

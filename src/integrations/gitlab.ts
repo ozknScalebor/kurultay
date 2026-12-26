@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../analyze/submodules.js';
 import { kurultayHome, type GitLabConfig } from '../config.js';
@@ -433,21 +433,20 @@ export class GitRepo {
   /**
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
-   * on), otherwise it is reset to where the branch is on the server. `detached`: no branch yet (Manual work – the
-   * person is asked for it at the first commit), unless it is there already.
+   * on), otherwise it is put where the branch is on the server – unless something in it would be lost by that: what is not
+   * committed, or was committed on the branch after `sent` (the commit that was last handed on). `detached`: no branch yet
+   * (Manual work – the person is asked for it at the first commit), unless it is there already.
    */
-  async issueTree(dir: string, branch: string, keep: boolean, detached = false): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
+  async issueTree(dir: string, branch: string, keep: boolean, detached = false, sent?: string): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
     const tree = new GitRepo(dir, this.cfg, this.signal);
     const noBranch = detached && !continued;
     let [kept, made] = [false, false];
     if (await this.hasTree(dir)) {
-      if (keep) {
+      if (keep || (await tree.changed()).length || (await tree.onTop(branch, sent))) {
         kept = true;
         if (detached) await tree.upTo(branch);
       } else {
-        await tree.git(['reset', '--quiet', '--hard']);
-        await tree.git(['clean', '-fdq', '-e', '.kurultay']);
         await tree.git(noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start]);
       }
     } else {
@@ -574,6 +573,12 @@ export class GitRepo {
     return (await this.git(['merge-base', '--is-ancestor', commit, ref], { allowFail: true })).code === 0;
   }
 
+  /** the branch is out here, with commits made since this one */
+  private async onTop(branch: string, last: string | undefined): Promise<boolean> {
+    if (!last || (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() !== branch) return false;
+    return Number((await this.git(['rev-list', '--count', `${last}..HEAD`], { allowFail: true })).stdout.trim()) > 0;
+  }
+
   /** all of a commit was merged already */
   async over(commit: string): Promise<boolean> {
     return !!this.merged && (commit === this.merged || (await this.within(commit, this.merged)));
@@ -654,7 +659,8 @@ export class GitRepo {
 
   /**
    * Commit everything but `exclude` (submodules: their commits live in their own repositories);
-   * with `only`, just those paths (changed, added or deleted).
+   * with `only`, just those paths (changed, added or deleted): what is staged beside them – by the person, by their
+   * IDE – is not in it and stays staged.
    */
   async commit(message: string, exclude: string[] = [], only?: string[]): Promise<boolean> {
     // .kurultay is in info/exclude, so `add -A` skips it; naming it in a pathspec would make git refuse
@@ -664,11 +670,24 @@ export class GitRepo {
     } else await this.git(['add', '-A']);
     await this.git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.kurultay'], { allowFail: true });
     if (exclude.length) await this.git(['reset', '-q', '--', ...exclude], { allowFail: true });
-    if ((await this.git(['diff', '--cached', '--quiet'], { allowFail: true })).code === 0) return false;
-    const name = (await this.git(['config', 'user.name'], { allowFail: true })).stdout.trim() || 'Kurultay';
-    const email = (await this.git(['config', 'user.email'], { allowFail: true })).stdout.trim() || 'kurultay@localhost';
-    await this.git(['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '--quiet', '-m', message]);
-    return true;
+    const staged = (await this.git(['diff', '--cached', '--name-only', '--no-renames', '-z'])).stdout.split('\0').filter(Boolean);
+    const beside = only ? staged.filter((f) => !only.includes(f) && !f.startsWith('.kurultay/')) : [];
+    if (staged.length === beside.length) return false;
+    const at = beside.length ? gitDirOf(this.dir) : undefined;
+    const index = at && join(at, 'index.kurultay');
+    const env = index ? { GIT_INDEX_FILE: index } : undefined;
+    try {
+      if (index) {
+        copyFileSync(join(at, 'index'), index);
+        for (let i = 0; i < beside.length; i += 200) await this.git(['--literal-pathspecs', 'reset', '-q', '--', ...beside.slice(i, i + 200)], { env });
+      }
+      const name = (await this.git(['config', 'user.name'], { allowFail: true })).stdout.trim() || 'Kurultay';
+      const email = (await this.git(['config', 'user.email'], { allowFail: true })).stdout.trim() || 'kurultay@localhost';
+      await this.git(['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '--quiet', '-m', message], { env });
+      return true;
+    } finally {
+      if (index) rmSync(index, { force: true });
+    }
   }
 
   /**

@@ -39,7 +39,7 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     assert.deepEqual(theirs(local), ['?? mine.txt', 'M DEV.md']);
     assert.equal(readFileSync(join(local, 'DEV.md'), 'utf8').replace(/\r\n/g, '\n'), 'dev – my own unfinished words\n');
     // …and the log says whose they are: nothing a build or a test left there
-    assert.deepEqual(lines(v.log).map((l) => l.trim()).filter((l) => /^not committed/.test(l)), ['not committed – your own changes from before the work, they stay in your folder: DEV.md, mine.txt'], lines(v.log).join('\n'));
+    assert.deepEqual(lines(v.log).map((l) => l.trim()).filter((l) => /^not committed/.test(l)), ['not committed – changed before this run began, they stay in your folder: DEV.md, mine.txt'], lines(v.log).join('\n'));
     // the server: the branch from dev with the work's file only; the merge request to dev
     assert.deepEqual(git(bare, 'diff', '--name-only', 'dev...kurultay/ABC-60').split('\n'), ['src/gauge.js']);
     assert.match(git(bare, 'log', '-1', '--format=%B', 'kurultay/ABC-60'), /^Refs: ABC-60$/m);

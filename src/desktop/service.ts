@@ -5231,7 +5231,7 @@ export class DesktopService extends EventEmitter {
       goals: {
         pending: (k) => this.goals().filter((g) => g.key === k && g.state === 'waiting').map((g) => g.text),
         take: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'waiting' && Object.assign(g, { state: 'in-use', at: new Date().toISOString() }))),
-        done: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'in-use' && Object.assign(g, { state: 'done', at: new Date().toISOString() }))),
+        done: (k, not) => this.goalsOver(k, (g) => not.includes(goalText(g.text))),
       },
       // the repository and target branch come from the issue; Settings › Git › GitLab is only for the connection test
       fromIssueOnly: true,
@@ -6067,6 +6067,11 @@ export class DesktopService extends EventEmitter {
     this.changed('jira', '', 300);
   }
 
+  /** The notes the agent of an issue had are done with its work – or wait again. */
+  private goalsOver(key: string, waits: (g: JiraGoal) => boolean): void {
+    this.editGoals((gs) => gs.forEach((g) => g.key === key && g.state === 'in-use' && Object.assign(g, { state: waits(g) ? 'waiting' : 'done', at: new Date().toISOString() })));
+  }
+
   private goalsView(key?: string) {
     const title = (k: string) => this.jiraIssues.find((i) => i.key === k)?.summary;
     const goals = this.goals()
@@ -6404,6 +6409,8 @@ export class DesktopService extends EventEmitter {
       all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target', 'merged']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
+    // (a note Auto had not done yet: the start from the start has it – Manual's had their answer in the conversation)
+    this.goalsOver(key, () => readChoice(key)?.mode !== 'manual');
     this.notesOver(key, prev, prev?.files);
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
     const choice = readChoice(key);

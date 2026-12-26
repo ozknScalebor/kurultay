@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
 import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/integrations/inbox.js';
-import { installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
+import { goalText, installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
 import { tmpProject } from '../helpers.js';
 import { closers, configFile, fakeServers, git, ok, remote, until, type FakeIssue } from './jira-fixtures.js';
 
@@ -454,6 +454,27 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(said(), /^feat: Rename a\.txt to c\.txt, and nothing else in the whole project\n\nnotes\n\n[\s\S]*\nFollow-up: Rename a\.txt to c\.txt, and [^\n]* twice\nDone by Kurultay/);
     assert.equal(mr().title, 'feat: notes');
     assert.ok(![git(bare, 'log', '--format=%B', 'main..kurultay/NT-1'), mr().description, ...fake.comments('NT-1')].join('\n').includes('Note added by'), 'the sentence for the agent stays with the agent');
+  });
+
+  it('a note the agent never had waits again, another request it never had stays with the issue; an "@all" of a note is code in the merge request', async () => {
+    const bare = remote();
+    const issue: FakeIssue = { key: 'NT-2', summary: 'notes', description: '@kurultay make a.txt' };
+    const fake = await fakeServers([issue]);
+    const home = tmpProject({});
+    let waiting = ['@all: `x` closes #5', 'Then b.txt'];
+    let had: string[] = [];
+    const tasks: string[] = [];
+    const goals = { pending: () => [...waiting], take: () => void ([had, waiting] = [waiting, []]), done: (_key: string, not: string[]) => void (waiting = had.filter((g) => not.includes(goalText(g)))) };
+    const worker = new JiraWorker({ handedOver: () => true, config: configFile(home, fake.url, bare), home, goals, run: async (root, task) => {
+      tasks.push(task);
+      writeFileSync(join(root, `${tasks.length}.txt`), 'x\n');
+      return { ...ok([`${tasks.length}.txt`]), ...(tasks.length === 1 ? { left: [goalText('Then b.txt'), 'A comment asks:\nand c.txt'] } : {}) };
+    } });
+    await worker.pass();
+    assert.match((fake.calls.find((c) => c.method === 'POST' && c.url.includes('/merge_requests'))!.body as { description: string }).description, /\nAlso asked:\n- `` @all: `x` closes #5 ``\n\n/);
+    assert.deepEqual([waiting, JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['NT-2'].requests], [['Then b.txt'], ['A comment asks:\nand c.txt']]);
+    await worker.pass();
+    assert.deepEqual([tasks[1].split('Then b.txt').length - 1, tasks[1].split('and c.txt').length - 1, waiting], [1, 1, []]);
   });
 
   it('no model answers: keeps trying, comments after maxWaitMinutes, goes on with the next issue and later continues from where it stopped', async () => {
