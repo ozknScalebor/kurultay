@@ -50,6 +50,16 @@ export function truncateTokens(text: string, maxTokens: number): string {
   return truncateMiddle(text, Math.floor(maxTokens * 3.6));
 }
 
+/** What a program or a server said, as it may be shown: without the passwords in its addresses, and without keys and tokens. */
+export function withoutSecrets(text: string): string {
+  return text
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/"'<>]+@/gi, '$1***@')
+    .replace(/\b(bearer|basic)\s+[\w.~+/=-]{8,}/gi, '$1 ***')
+    .replace(/((?:api[-_ ]?key|token|secret|password|passwd|authorization)(?: provided| passed)?["']?\s*[:=]\s*["']?)(?!(?:bearer|basic)\s)[^\s"'&,;)*]{6,}/gi, '$1***')
+    // keys that are known by how they begin: of model servers, of GitLab and GitHub, and Kurultay's own of a run
+    .replace(/\b(?:sk|pk|hf|glpat|gh[a-z]|kurultay-[a-z]+)[-_][\w-]{12,}/g, '***');
+}
+
 /** Strip <think>…</think> reasoning blocks some local models emit. */
 export function stripThinking(text: string): { content: string; thinking: string } {
   let thinking = '';

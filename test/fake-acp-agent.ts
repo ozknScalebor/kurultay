@@ -11,6 +11,7 @@
  *   "deaf"        → starts a command (its process id is told) and hears nothing any more – not even the end of its input
  *   with FAKE_DEAF=<method> it stops hearing at that request (initialize, session/new, session/load, session/set_config_option)
  *   "crash"       → writes to stderr and exits with code 3
+ *   "fail <JSON>" → ends with this error ({ code, message, data })
  *   "callme"      → sends the client an unknown request and reports the error code it got
  *   "plan"        → a plan update and a usage update
  */
@@ -116,6 +117,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         return;
       }
       if (t === 'crash') { process.stderr.write('boom: out of memory\n'); process.exit(3); }
+      if (t.startsWith('fail ')) return out({ jsonrpc: '2.0', id: m.id, error: JSON.parse(t.slice(5)) as unknown });
       if (t === 'callme') { const r = await ask('fs/read_text_file', { sessionId: sid, path: '/etc/hosts' }); text(sid, `code:${r.error?.code}`); return reply({ stopReason: 'end_turn' }); }
       if (t === 'plan') {
         update(sid, { sessionUpdate: 'plan', entries: [{ content: 'Read', status: 'completed', priority: 'high' }, { content: 'Write', status: 'pending', priority: 'high' }] });

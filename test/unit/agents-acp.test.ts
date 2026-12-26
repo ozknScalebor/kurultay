@@ -135,6 +135,30 @@ describe('ACP client', () => {
     await c.close();
   });
 
+  it('the reason an agent sends beside its error is what is said – with no key and no password in it', async (t) => {
+    const c = client();
+    t.after(() => c.close());
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    const said = async (error: unknown): Promise<string> => {
+      const e = await c.prompt(s.sessionId, `fail ${JSON.stringify(error)}`).then(() => undefined, (x: Error & { data?: unknown }) => x);
+      assert.equal(e?.name, 'AcpError');
+      return e.message;
+    };
+    // as Qwen Code sends every error of its own (the ACP library's internalError)
+    assert.equal(await said({ code: -32603, message: 'Internal error', data: { details: '400 the prompt is too long' } }), '400 the prompt is too long');
+    assert.equal(await said({ code: -32603, message: 'Internal error', data: 'the disk is full' }), 'the disk is full');
+    assert.equal(await said({ code: -32603, message: 'Internal error', data: { message: 'no such session' } }), 'no such session');
+    // a message that says something stands before it; one that says it already is not said twice
+    assert.equal(await said({ code: -32602, message: 'Invalid params', data: { details: 'cwd is missing' } }), 'Invalid params: cwd is missing');
+    assert.equal(await said({ code: -32000, message: 'aborted: by the user', data: { details: 'by the user' } }), 'aborted: by the user');
+    // nothing that can be read beside it
+    for (const data of [undefined, null, {}, 7, [], { details: { a: 1 } }]) assert.equal(await said({ code: -32603, message: 'Internal error', data }), 'Internal error');
+    const secret = await said({ code: -32603, message: 'Internal error', data: { details: `HTTP 401 http://ali:S3cret@Pass@models.firma.local/v1?api_key=QWERTY123456&x=1: Incorrect API key provided: sk-abcdef1234567890. authorization: Bearer eyJhbGciOi.J9.abc, kurultay-review-${'0123456789ab'.repeat(3)}` } });
+    assert.doesNotMatch(secret, /S3cret|Pass|QWERTY123456|abcdef1234567890|eyJhbGciOi|0123456789ab/);
+    assert.match(secret, /^HTTP 401 http:\/\/\*\*\*@models\.firma\.local\/v1\?api_key=\*\*\*&x=1: Incorrect API key provided: \*\*\*/);
+  });
+
   it('a program that is not there fails the first request with a clear message', async () => {
     const c = new AcpClient({ command: join(cwd, 'no-such-agent'), args: [], cwd, env: process.env });
     c.start();
