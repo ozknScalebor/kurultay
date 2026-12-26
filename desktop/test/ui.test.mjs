@@ -5485,12 +5485,12 @@ test('a long conversation keeps its place: read further up while the agent works
 async function madeSession(second, s) {
   await second.evaluate(({ ipcMain, BrowserWindow }, made) => {
     const core = ipcMain._invokeHandlers.get('call');
-    const mine = { 'sessions.get': () => made.s, 'sessions.live': () => ({}), 'sessions.stream': () => ({}), 'sessions.reply': (p) => { made.replies.push(p.answers); return { ok: true }; }, 'sessions.send': (p) => { made.sent.push(p.text); return { ok: true }; } };
+    const mine = { 'sessions.get': () => made.s, 'sessions.live': () => ({}), 'sessions.stream': () => (made.s.streaming ? { turn: made.s.turns.at(-1).id, text: made.s.streaming } : {}), 'sessions.reply': (p) => { made.replies.push(p.answers); return { ok: true }; }, 'sessions.send': (p) => { made.sent.push(p.text); return { ok: true }; } };
     Object.assign(made, { replies: [], sent: [] });
     ipcMain.removeHandler('call');
     ipcMain.handle('call', (e, method, params) => (params?.id === made.s.id && mine[method] ? { ok: true, value: mine[method](params) } : core(e, method, params)));
     globalThis.__made = made;
-    made.tell = () => BrowserWindow.getAllWindows()[0].webContents.send('change', { topic: 'session', id: made.s.id });
+    made.tell = (topic = 'session') => BrowserWindow.getAllWindows()[0].webContents.send('change', { topic, id: made.s.id });
   }, { s });
 }
 const madeTurn = (id, more) => ({ id, text: id, at: '2026-01-01T00:00:00.000Z', mode: 'task', todos: [], log: { kind: 'session', startedAt: 1, endedAt: 2, stages: [] }, result: { status: 'answered', applied: false, files: [] }, ...more });
@@ -5625,6 +5625,86 @@ test('$ in the box: the skills this message can use as a list – filtered while
     await send('a$u');
     await send('$unit-tests', true);
     await gone();
+  } finally {
+    await second.close();
+  }
+});
+
+test('what the agent asks stays in its place while steps come in above it: in a short conversation and in a long one – and a press on its button counts whatever is drawn meanwhile', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-card-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const ask = { questions: [{ question: 'Run this command: npm test?', header: 'Permission', options: [{ label: 'Allow', description: 'this time' }, { label: 'Reject', description: 'the agent hears that you said no' }] }] };
+    const live = (n) => madeTurn('live', { result: undefined, log: { kind: 'session', startedAt: 1, stages: [{ id: 'work', name: 'Work', st: 'running', summary: `${n} steps`, time: '3s', lines: Array.from({ length: n }, (_, i) => ({ t: '10:00:00', k: 'read', what: `read src/f${i}.js`, logs: [] })) }] } });
+    await madeSession(second, { id: 'card', title: 'Card', name: 'p', project: '/p', running: true, ask, turns: [live(1)] });
+    const change = (more, topic) => second.evaluate((_, [m, t]) => { Object.assign(globalThis.__made.s, m); globalThis.__made.tell(t); }, [more, topic]);
+    const settled = () => w.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => r()))));
+    await w.evaluate(() => (location.hash = '#/s/card'));
+    const allow = w.getByRole('button', { name: 'Allow', exact: true });
+    await allow.waitFor();
+    let before = [];
+    let steps = 1;
+    /** one step more, on the screen */
+    const step = async () => {
+      await change({ turns: [...before, live(++steps)] });
+      await w.waitForFunction((n) => document.querySelector('.turn[data-turn="live"] .sth .sum')?.textContent === `${n} steps`, steps);
+    };
+    let said = '';
+    const word = async () => {
+      said += `${said && '\n\n'}One paragraph more.`;
+      await change({ streaming: said }, 'stream');
+      await w.waitForFunction((n) => document.querySelectorAll('.turn[data-turn="live"] [data-streaming] p').length === n, said.split('\n\n').length);
+    };
+    const top = () => allow.evaluate((b) => b.getBoundingClientRect().top);
+    const scrolled = () => w.evaluate(() => { const t = document.querySelector('.turns'); return { top: Math.round(t.scrollTop), end: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight) }; });
+    const stays = async (what, draw) => {
+      await settled();
+      const was = await top();
+      for (let i = 1; i <= 5; i++) {
+        await draw();
+        await settled();
+        const now = await top();
+        assert.ok(Math.abs(now - was) <= 1, `${what}, ${i}: it is at ${now}, it was at ${was}`);
+      }
+    };
+    await stays('a step in a short conversation', step);
+    await stays('the words of the agent', word);
+    // answered: the room that held it goes
+    await change({ ask: undefined });
+    await allow.waitFor({ state: 'detached' });
+    assert.equal(await w.evaluate(() => document.querySelector('.turns').style.paddingBottom), '');
+    // at the end of a long one, and scrolled up a little with the question still in sight
+    before = Array.from({ length: 20 }, (_, i) => madeTurn(`t${i}`, { answer: 'An answer.\n\nWith two paragraphs.' }));
+    await change({ turns: [...before, live(steps)], ask });
+    await allow.waitFor();
+    await settled();
+    assert.ok((await scrolled()).end < 2, 'the question is shown when it comes');
+    await stays('a step in a long conversation', step);
+    await w.evaluate(() => { document.querySelector('.turns').scrollTop -= 60; });
+    await stays('a step while one looked a little further up', step);
+    // a message written meanwhile comes under it, and is seen
+    await w.evaluate(() => { const t = document.querySelector('.turns'); t.scrollTop = t.scrollHeight; });
+    await settled();
+    await change({ pending: ['Look at the tests, too'] });
+    await w.locator('.pending').waitFor();
+    await settled();
+    assert.ok((await scrolled()).end < 2, 'the message that waits is on the screen');
+    // read further up, the question out of sight: what is read stays
+    await w.evaluate(() => { document.querySelector('.turns').scrollTop = 100; });
+    await settled();
+    await step();
+    await settled();
+    assert.equal((await scrolled()).top, 100);
+    // pressed, and a step comes in before the button is let go
+    await allow.scrollIntoViewIfNeeded();
+    const box = await allow.boundingBox();
+    await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await w.mouse.down();
+    await step();
+    await w.mouse.up();
+    await w.getByText('Sending your answers …').waitFor();
+    assert.deepEqual(await second.evaluate(() => globalThis.__made.replies), [['Allow']]);
   } finally {
     await second.close();
   }

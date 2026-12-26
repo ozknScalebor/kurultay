@@ -2494,6 +2494,38 @@ function sessionScreen(id, projectArg, opts = {}) {
     room = roomNow();
     if (following) turns.scrollTop = turns.scrollHeight;
   }).observe(turns);
+  // (a scroll is in whole pixels, a step is not: the part of one that is missing is made up for at the next step)
+  let off = 0;
+  /**
+   * Before the conversation is drawn: how to put its place right after. What waits for an answer stays where it is on the
+   * screen – a step that came in above it moved its buttons away from under the pointer –; else, at its end, the
+   * conversation follows what comes. (One too short to scroll gets room at its end for it, until the answer.)
+   */
+  function holdPlace() {
+    const atEnd = nearEnd();
+    const box = turns.getBoundingClientRect();
+    const card = turns.querySelector('.qmsg, .result.wait');
+    const was = card?.getBoundingClientRect();
+    const seen = !!was && was.top < box.bottom && was.bottom > box.top;
+    const endOf = () => turns.lastElementChild.getBoundingClientRect().bottom;
+    const under = seen ? endOf() - was.bottom : 0;
+    return () => {
+      const now = seen && turns.contains(card) ? card.getBoundingClientRect() : undefined;
+      // (something new under it, like a message that waits: that is what one wants to see)
+      if (!now || (atEnd && endOf() - now.bottom > under + 1)) {
+        off = 0;
+        turns.style.paddingBottom = '';
+        if (atEnd) turns.scrollTop = turns.scrollHeight;
+        return;
+      }
+      const moved = now.top - was.top + off;
+      // (no more than it needs: the end is where it stands then, and what follows the end leaves it there)
+      const room = Math.floor(moved + box.bottom - endOf());
+      turns.style.paddingBottom = room > 24 ? `${room}px` : '';
+      turns.scrollTop += moved;
+      off = card.getBoundingClientRect().top - was.top + off;
+    };
+  }
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => opts.fix ? `Write to the agent about these comments … · ${sendHint()}` : `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
   const input = h('textarea', { rows: '2', placeholder: placeholder(), 'aria-label': 'Message' });
@@ -2734,10 +2766,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   function askBar() {
     const qs = data.ask.questions;
     const key = JSON.stringify(qs);
-    if (asking?.key === key) {
-      asking.paint();
-      return asking.el;
-    }
+    // (as it is: a button drawn anew between press and release loses the click)
+    if (asking?.key === key) return asking.el;
     const picked = qs.map(() => new Set());
     const answers = qs.map(() => undefined);
     const cur = () => answers.findIndex((a) => a === undefined);
@@ -3516,7 +3546,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project in the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
-    const atEnd = nearEnd();
+    const place = holdPlace();
     const nodes = data.turns.map((t, i) => {
       const live = data.running && i === data.turns.length - 1;
       let v = views.get(t.id);
@@ -3557,7 +3587,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
     for (const t of data.turns) views.get(t.id)?.wl.stick();
-    if (atEnd) turns.scrollTop = turns.scrollHeight;
+    place();
   }
   /** the place of the running turn's answer as it comes */
   const streamSlot = (v, t) => v.part('slot', '', () => h('div', { 'data-stream-slot': t.id }));
@@ -3585,9 +3615,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     const slot = streamSlot(v, t);
     // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
     if (slot.parentElement !== v.el) return renderTurns();
-    const atEnd = nearEnd();
+    const place = holdPlace();
     streamInto(slot, text);
-    if (atEnd) turns.scrollTop = turns.scrollHeight;
+    place();
   });
 
   /** what the running turn's log said last: which log, up to where it was read, its steps by their numbers */
