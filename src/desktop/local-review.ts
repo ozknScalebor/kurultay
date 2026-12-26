@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, ut
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
-import type { ReviewComment } from '../review/comment.js';
+import { indented, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
@@ -235,12 +235,18 @@ const textOf = (file: string): string | undefined => {
 
 const fixLines = (fix: string) => fix === '' ? 0 : fix.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
 
+/** how many of the file's lines a fix may be meant for, from its own line down: as many as it has – one that ends with its own line only adds lines before it */
+const reach = (f: Pick<LocalFinding, 'text' | 'suggestion'>): number => {
+  const fix = f.suggestion ?? '';
+  return fix.trimEnd().split('\n').at(-1)!.trim() === f.text.trim() ? 1 : fixLines(fix);
+};
+
 const ROLE = (language: ReviewLanguage, what: string) => `You review a change in a project on the user's computer (${what}); you do not change it. You cannot change files, and you do not build or run the project here: you read.
 
 How to work:
 1. Read the whole change below.
 2. Read the changed methods whole, not only their changed lines. They are given with the change, with the outline of their class and the places that use them; what else you need to know, open – only the lines that answer your question.
-3. Give each real problem as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the file as it is now). Give a suggestion – the corrected text of that one line, or the lines that replace it – only when the fix is short and certain: the user can apply it with one click.
+3. Give each real problem as soon as you are sure of it. Line numbers are the numbers in front of the diff's lines (the file as it is now). Give a suggestion only when the fix is short and certain: the user can apply it with one click.
 
 Rules:
 - Comment only on what this change changes, and only on what you have checked in the code. If you are not sure, read on until you are – or leave it out.
@@ -573,12 +579,12 @@ export class LocalReviews {
         text: at.text,
         severity: rc.severity,
         body: rc.comment,
-        ...(rc.suggestion ? { suggestion: rc.suggestion } : {}),
+        ...(rc.suggestion && at.line === rc.line ? { suggestion: indented(rc.suggestion, at.text) } : {}),
         code: excerpt(f, at.line),
         state: 'open',
       });
       this.save(st);
-      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
+      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it${rc.suggestion ? ', without the suggestion: that one is for another line' : ''})` : ''}.` };
     };
     show('reviewing');
     const r = await this.deps.review({
@@ -676,7 +682,11 @@ export class LocalReviews {
     return st;
   }
 
-  /** Every open finding with a fix, in its file – not the unsure ones: those are applied one by one. The ones whose line changed since the review are named. */
+  /**
+   * Every open finding with a fix, in its file – not the unsure ones: those are applied one by one. Named and left open:
+   * one whose line changed since the review, and one that rewrites a line another fix changes – both in the file would
+   * have the same work in it twice.
+   */
   applyAll(root: string): LocalReviewState & { done: number; skipped: Array<{ id: string; why: string }>; session?: string } {
     const st = this.editable(root);
     if (this.deps.busy(st.root)) throw new Error('a session works in this folder now – apply when it is done');
@@ -686,7 +696,18 @@ export class LocalReviews {
     todo.sort((a, b) => a.path.localeCompare(b.path) || b.line - a.line);
     const done: LocalFinding[] = [];
     const skipped: Array<{ id: string; why: string }> = [];
+    // (by the lines of the review: those of the file move with every fix)
+    const covers = (a: LocalFinding, b: LocalFinding) => a.path === b.path && b.reviewedLine > a.reviewedLine && b.reviewedLine < a.reviewedLine + reach(a);
+    const applied = st.findings.filter((f) => f.state === 'applied');
+    const twice = new Map(todo.map((f) => [f, [...todo, ...applied].some((g) => covers(f, g))
+      ? `the fix for line ${f.line} of ${f.path} has several lines and may rewrite those below it, which have fixes of their own – look at it and apply it by itself`
+      : applied.some((g) => covers(g, f)) ? `line ${f.line} of ${f.path}: a fix applied above it may have rewritten it already – look at it and apply it by itself` : undefined]));
     for (const f of todo) {
+      const why = twice.get(f);
+      if (why) {
+        skipped.push({ id: f.id, why });
+        continue;
+      }
       try {
         this.applyOne(st, f);
         done.push(f);
@@ -710,13 +731,15 @@ export class LocalReviews {
     } catch {
       throw new Error(`${f.path} is not there any more`);
     }
-    const next = replaceLine(content, f.line, f.text, f.suggestion);
+    // (a review kept by an earlier Kurultay has the fix as the model wrote it)
+    const fix = indented(f.suggestion, f.text);
+    const next = replaceLine(content, f.line, f.text, fix);
     if (next === undefined) throw new Error(`line ${f.line} of ${f.path} changed since the review – review again`);
     writeFileSync(file, encodeText(next, encoding));
     st.applied ??= {};
     const was = st.applied[f.path];
     st.applied[f.path] = { before: was ? was.before : content, after: next, encoding };
-    const delta = fixLines(f.suggestion) - 1;
+    const delta = fixLines(fix) - 1;
     if (delta) for (const g of st.findings) if (g !== f && g.path === f.path && g.line > f.line) g.line += delta;
     f.state = 'applied';
   }

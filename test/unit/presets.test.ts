@@ -79,6 +79,36 @@ describe('quick structured answers: thinking off for plans and localisation', ()
     assert.equal(off.quickThinking(off.get('qwen3-coder@e')!, { messages: [], purpose: 'plan.draft' }), undefined);
   });
 
+  it('a commit message and a branch name are such answers too', () => {
+    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://e/v1' }] }), [caps('qwen3.5-9b', 'e')]);
+    for (const purpose of ['commit.message', 'branch.name']) assert.deepEqual(r.quickThinking(r.get('qwen3.5-9b@e')!, { messages: [], purpose }), { chat_template_kwargs: { enable_thinking: false } }, purpose);
+  });
+
+  it('a model that thinks all the same: an answer cut before its first word is asked for again with room for the thinking, one cut in the middle is gone on with', async () => {
+    const { startMockServer } = await import('../../src/mock/server.js');
+    let need = 5000;
+    // (its thinking is not in the answer, as some servers leave it out)
+    const s = await startMockServer([{ id: 'thinker', quality: 'good', tools: true, ctx: 32768, handler: (q) => (Number(q.body.max_tokens) < need ? { content: need === 5000 ? '' : 'fix: a', finish: 'length' } : { content: 'fix: the total is rounded' }) }]);
+    try {
+      const ask = async (ctx?: number) => {
+        s.log.length = 0;
+        const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('thinker', 'e', ctx ? { contextWindow: ctx } : {})]);
+        const a = await r.chat({ messages: [{ role: 'user', content: 'x' }], purpose: 'commit.message', maxTokens: 600 }, { attemptsPerModel: 1 });
+        return [a.content, s.log.map((l) => (l.body as { max_tokens?: number }).max_tokens)];
+      };
+      assert.deepEqual(await ask(), ['fix: the total is rounded', [600, 8192]]);
+      // never more than the window has room for
+      const [none, asked] = await ask(4096);
+      assert.equal(none, '');
+      assert.ok((asked as number[]).length === 2 && (asked as number[])[1]! > 3000 && (asked as number[])[1]! < 4096 - 256, String(asked));
+      // text that was cut: gone on with, the room stays what was asked for
+      need = 1e6;
+      assert.deepEqual(await ask(), ['fix: afix: afix: a', [600, 600, 600]]);
+    } finally {
+      await s.close();
+    }
+  });
+
   it('a server that rejects the switch is asked again without it, once', async () => {
     const { startMockServer } = await import('../../src/mock/server.js');
     const s = await startMockServer([{ id: 'qwen3-32b', quality: 'good', tools: true, ctx: 32768, rejectTemplateKwargs: true, handler: () => ({ content: '{"files":[]}' }) }]);

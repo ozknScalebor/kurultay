@@ -3251,7 +3251,7 @@ export class DesktopService extends EventEmitter {
           temperature: 0.2,
           maxTokens: 600,
           purpose: 'commit.message',
-          signal: AbortSignal.timeout(120_000),
+          signal: AbortSignal.timeout(300_000),
         },
         { role: 'fast', attemptsPerModel: 1 },
       );

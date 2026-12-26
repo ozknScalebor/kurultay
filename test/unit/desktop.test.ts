@@ -663,7 +663,7 @@ describe('desktop: checks', () => {
         for (const [k, st] of Object.entries(over)) if (u.includes(k)) return new Response('', { status: st });
         if (u.endsWith('/api/v4/version')) return Response.json({ version: '19.2.7-ee' });
         if (u.endsWith('/personal_access_tokens/self')) return Response.json({ scopes: ['api'], expires_at: null });
-        if (u.includes('/api/v4/merge_requests?')) return new Response('[]', { status: 200, headers: { 'x-total': '7' } });
+        if (u.includes('/api/v4/merge_requests?')) return Response.json(Array.from({ length: 7 }, (_, i) => ({ iid: i + 1, project_id: 1 })));
         return new Response('', { status: 404 });
       }) as typeof fetch;
     const git = async () => {
@@ -675,7 +675,8 @@ describe('desktop: checks', () => {
     assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok']]);
     assert.match(r.rows[2].detail, /7 open merge requests in your projects/);
     assert.ok(seen.every((u) => u.startsWith('https://gitlab.local/gitlab/api/v4/')), seen.join(' '));
-    assert.ok(seen.some((u) => u.includes('scope=all') && u.includes('state=opened')));
+    // the very list Review reads: a smaller question – one merge request of it – was answered by a server that gave the list up
+    assert.deepEqual(seen.filter((u) => u.includes('/merge_requests?')).map((u) => u.split('?')[1]), ['state=opened&scope=all&order_by=updated_at&sort=desc&per_page=100&page=1']);
     assert.ok(!seen.some((u) => u.includes('/projects/')), 'no project is asked about');
     // a token that may not read them: said as a failure
     const denied = await testGitLab({ url: 'https://gitlab.local', token: 'x' }, { fetch: server({ '/merge_requests?': 403 }), git });
@@ -786,7 +787,8 @@ describe('desktop: checks', () => {
       git,
       timeoutMs: 1000,
     });
-    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'warn']);
+    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'fail']);
+    assert.match(errs.rows[6].detail, /^cannot be read: /);
   });
 
   it('names the role of every model', () => {

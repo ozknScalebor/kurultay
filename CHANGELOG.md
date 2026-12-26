@@ -4,6 +4,11 @@
 
 - **Projects marks one row, in a light tone**: the open session. Its project is no longer marked with it – only when the project's own page is open, or when it is closed over that session.
 - A project's **+** shows when the pointer is on its row, as the delete button does. A click on a row no longer leaves its buttons there.
+- **Review shows the merge requests on gitlab.com.** Kurultay asked for every open merge request the token can see, which there is everybody's: GitLab gave up after a quarter of a minute ("Request timed out") and the list stayed empty. It shows those of the projects you are a member of now, and those you opened, are assigned to or are to review elsewhere. On your own GitLab server nothing changes; one that gives the whole list up, too, shows those of your projects and says that it has more.
+- *Settings › Git › Test* asks for the very list Review shows. It asked for one merge request of it, and was green while the list could not be read.
+- **Apply and Apply all keep the indentation.** A fix the model wrote at the very left goes in where its line stands – a Python file did not run any more –, on the screen, in the file and in the suggestion on a merge request. A fix of several lines that may rewrite a line another fix changes stays open with *Apply all*, and is named: both were put in, and the same work stood there twice. A comment that was moved to the nearest line of the change has no fix to apply: that one was for another line.
+- **A turn's changes are counted as they are in a project with a `.gitattributes`.** With `* text=auto` and Windows line ends, a file with one changed line was shown as changed from its first line to its last, and *Discard* wrote it back with other line ends, so that Git showed a change that was none. Files that git changes when it stores them (Git LFS, `$Id$`) come back as they were, too. The first turn after the update reads the project's files once more.
+- **"Write it with the agent" writes the commit message with a model that thinks first**, too: the thinking is switched off for it, and a model that does not listen gets room to come to its end. It answered "the model gave no message". The same for the branch name Jira issues can have.
 
 ## v0.6.0
 

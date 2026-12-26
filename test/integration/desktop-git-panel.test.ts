@@ -536,5 +536,8 @@ describe('Git panel through the service', () => {
     assert.match(asked, /Conventional Commits form/);
     assert.match(asked, /Files: stock\.js/);
     assert.match(asked, /\+export const remove = \(s, n\) => \(s < n \? false : s - n\);/, 'the staged diff is in the request');
+    // a model that thinks first, and longer than a commit message is: its message comes all the same
+    kit.script = ({ req }) => (Number(req.body.max_tokens) < 4000 ? { content: '<think>The diff changes remove: when s is', finish: 'length' } : say('<think>Long thoughts.</think>fix: keep the stock at zero or above'));
+    assert.equal(((await svc.call('git.message', { project: root })) as { message: string }).message, 'fix: keep the stock at zero or above');
   });
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
+import { indented } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
 /** The parts of a local review that need no model: the rows of a diff, a fix put in a file, what git status counts, the branch to compare with. */
@@ -79,6 +80,24 @@ describe('local review: a fix put in a file', () => {
   it('an empty fix takes the line out, as an empty suggestion does in GitLab; a fix of one empty line leaves an empty line', () => {
     assert.equal(replaceLine('a\nb\nc\n', 2, 'b', ''), 'a\nc\n');
     assert.equal(replaceLine('a\nb\nc\n', 2, 'b', '\n'), 'a\n\nc\n');
+  });
+});
+
+describe('a suggestion in the indentation of its line', () => {
+  it('written at the very left for a line that is further in: every line goes in, the ones below the first keep their steps', () => {
+    assert.equal(indented('for i in range(len(values)):', '    for i in range(len(values) + 1):'), '    for i in range(len(values)):');
+    assert.equal(indented('if not values:\n    raise ValueError("empty")\n\nreturn total / len(values)', '    return total / len(values)'), '    if not values:\n        raise ValueError("empty")\n\n    return total / len(values)');
+    assert.equal(indented('with connect(p) as con:\n    cur = con.cursor()\n    return cur', '    con = connect(p)'), '    with connect(p) as con:\n        cur = con.cursor()\n        return cur');
+    assert.equal(indented('for x in y:  # every one\n    z(x)', '    for x in w:'), '    for x in y:  # every one\n        z(x)');
+    assert.equal(indented('if (a) {\n\tb();\n}', '\tb();'), '\tif (a) {\n\t\tb();\n\t}');
+  });
+  it('only its first line lost it (the start of the text was cut): the others stay', () => {
+    assert.equal(indented('for v in values:\n        total += v', '    for v in value:'), '    for v in values:\n        total += v');
+    assert.equal(indented('total = 0\n    count = 0', '    total = 1'), '    total = 0\n    count = 0');
+    assert.equal(indented('if (a) {\r\n    b();\r\n  }', '  if (c) {'), '  if (a) {\r\n    b();\r\n  }');
+  });
+  it('one with an indentation of its own stays as it is (moving the line may be the fix), and so does one for a line at the left', () => {
+    for (const [fix, line] of [['    return total', '        return total'], ['        a();', '    a();'], ['\ta();', '    a();'], ['a();\n  b();', 'a();'], ['', '    a();'], ['\n', '    a();']]) assert.equal(indented(fix!, line!), fix);
   });
 });
 

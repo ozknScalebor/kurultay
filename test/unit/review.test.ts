@@ -477,6 +477,71 @@ describe('review: the GitLab client', () => {
     assert.ok(s.calls.every((x) => x.token === 'glpat-secret'), 'the token goes in the header');
   });
 
+  /** a merge request as the server lists it */
+  const raw = (project: number, iid: number, over: Record<string, unknown> = {}) => ({ iid, project_id: project, title: `MR ${iid}`, author: { username: 'ali', name: 'Ali' }, source_branch: `f/${iid}`, target_branch: 'main', updated_at: '2026-12-01T10:00:00Z', sha: `sha${iid}`, references: { full: `p${project}/app!${iid}` }, ...over });
+
+  it('gitlab.com: the merge requests of the user\'s projects and those that are the user\'s – never those of the whole world', async () => {
+    const s = server({
+      'GET /api/v4/user': () => ({ body: { username: 'özkan.k', name: 'Özkan' } }),
+      'GET /api/v4/projects': () => ({ body: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] }),
+      'GET /api/v4/merge_requests': (url) => {
+        if (url.searchParams.get('scope') === 'created_by_me') return { body: [raw(1, 5, { updated_at: '2026-12-03T10:00:00Z' }), raw(90, 1, { updated_at: '2026-12-02T10:00:00Z' })] };
+        if (url.searchParams.get('scope') === 'assigned_to_me') return { body: [raw(91, 2)] };
+        if (url.searchParams.get('reviewer_username') === 'özkan.k') return { body: [raw(92, 3)] };
+        // (what gitlab.com says after a quarter of a minute)
+        return { status: 408, body: { message: { error: 'Request timed out' } } };
+      },
+      'GET /api/v4/projects/1/merge_requests': (url) => (url.searchParams.get('page') === '1' ? { body: [raw(1, 5, { updated_at: '2026-12-03T10:00:00Z' })], headers: { 'x-next-page': '2' } } : { body: [raw(1, 4, { updated_at: '2026-12-04T10:00:00Z' })] }),
+      'GET /api/v4/projects/2/merge_requests': () => ({ body: [] }),
+      // a guest there; a project deleted meanwhile
+      'GET /api/v4/projects/3/merge_requests': () => ({ status: 403, body: { message: '403 Forbidden' } }),
+    });
+    const r = await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, s.doFetch).open();
+    assert.deepEqual(r.items.map((m) => [m.id, m.project]), [['1!4', 'p1/app'], ['1!5', 'p1/app'], ['90!1', 'p90/app'], ['91!2', 'p91/app'], ['92!3', 'p92/app']], 'each once, the last changed first');
+    assert.equal(r.more, false);
+    const asked = s.calls.map((c) => new URL(c.path, 'https://x'));
+    assert.ok(asked.filter((u) => u.pathname.endsWith('/merge_requests')).every((u) => u.searchParams.get('state') === 'opened' && u.searchParams.get('order_by') === 'updated_at'));
+    assert.ok(!asked.some((u) => u.searchParams.get('scope') === 'all' && !u.searchParams.get('reviewer_username')), 'the whole server is not asked for');
+    assert.deepEqual(asked.filter((u) => u.pathname === '/api/v4/projects').map((u) => [u.searchParams.get('membership'), u.searchParams.get('archived')]), [['true', 'false']]);
+  });
+
+  it('gitlab.com: another answer than "not for you" from a project is an error, not an empty list; more projects than are read is said', async () => {
+    const at = (status: number) => server({
+      'GET /api/v4/user': () => ({ body: { username: 'oz' } }),
+      'GET /api/v4/projects': () => ({ body: [{ id: 1 }], headers: { 'x-next-page': '2' } }),
+      'GET /api/v4/merge_requests': () => ({ body: [] }),
+      'GET /api/v4/projects/1/merge_requests': () => ({ status, body: status === 200 ? [] : { message: 'busy' } }),
+    });
+    const down = new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, at(503).doFetch);
+    await assert.rejects(() => down.open(), (e: GitLabError) => e.status === 503 && e.message === 'GitLab: HTTP 503 for /projects/1/merge_requests – busy');
+    assert.deepEqual(await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, at(200).doFetch).open(), { items: [], more: true });
+    // whose the token is is not said: nobody's name is asked for (it would be everybody's merge requests)
+    const nobody = server({ 'GET /api/v4/user': () => ({ body: {} }), 'GET /api/v4/projects': () => ({ body: [] }), 'GET /api/v4/merge_requests': () => ({ body: [] }) });
+    await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, nobody.doFetch).open();
+    assert.deepEqual(nobody.calls.filter((c) => c.path.startsWith('/api/v4/merge_requests')).map((c) => new URL(c.path, 'https://x').searchParams.get('scope')), ['created_by_me', 'assigned_to_me']);
+  });
+
+  it('a company\'s server that gives the whole list up: the user\'s projects instead, said as not all, and it is not asked for the whole again at once', async () => {
+    const s = server({
+      'GET /api/v4/user': () => ({ body: { username: 'oz' } }),
+      'GET /api/v4/projects': () => ({ body: [{ id: 1 }] }),
+      'GET /api/v4/merge_requests': (url) => (url.searchParams.get('scope') === 'all' && !url.searchParams.get('reviewer_username') ? { status: 408, body: { message: { error: 'Request timed out' } } } : { body: [] }),
+      'GET /api/v4/projects/1/merge_requests': () => ({ body: [raw(1, 5)] }),
+    });
+    const big = { url: 'https://big.example', token: 't' };
+    const whole = () => s.calls.filter((c) => /scope=all&order_by/.test(c.path)).length;
+    for (let i = 0; i < 2; i++) {
+      // (Review makes a client for every look)
+      const r = await new GitLabMrs(big, s.doFetch).open();
+      assert.deepEqual([r.items.map((m) => m.id), r.more], [['1!5'], true]);
+    }
+    assert.equal(whole(), 1);
+    // any other trouble is that server's error, as before
+    const broken = server({ 'GET /api/v4/merge_requests': () => ({ status: 500, body: { message: '500 Internal Server Error' } }) });
+    await assert.rejects(() => new GitLabMrs({ url: 'https://other.example', token: 't' }, broken.doFetch).open(), /^Error: GitLab: HTTP 500 for \/merge_requests – 500 Internal Server Error$/);
+    assert.equal(broken.calls.length, 1);
+  });
+
   it('reads what people said: discussions with their replies, without the server\'s own notes', async () => {
     const note = (id: number, body: string, over: Record<string, unknown> = {}) => ({ id, body, author: { username: 'ali', name: 'Ali' }, created_at: `2026-12-01T10:0${id}:00Z`, system: false, ...over });
     const s = server({

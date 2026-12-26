@@ -104,7 +104,7 @@ export function reviewTool(onComment: ReviewRunRequest['onComment'], counted?: {
         line: { type: 'integer', description: 'the line number in front of the diff line (the file as it is after the change)' },
         severity: { type: 'string', enum: SEVERITIES, description: 'blocker: must not be merged; major: a real bug or risk; minor: worth fixing; nit: small' },
         comment: { type: 'string', description: 'what is wrong and why, for the author' },
-        suggestion: { type: 'string', description: 'optional: the corrected text of that line (or the lines that replace it), only when the fix is short and certain' },
+        suggestion: { type: 'string', description: 'optional, only when the fix is short and certain: the text that takes the place of that ONE line, with its indentation. Every other line of the file stays, so do not repeat or rewrite the lines after it: when they must change too, say it in the comment and give no suggestion' },
       },
       required: ['path', 'line', 'severity', 'comment'],
     },

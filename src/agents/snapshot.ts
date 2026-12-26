@@ -7,7 +7,7 @@
  * The project's .gitignore files apply, so build output and dependencies are left out.
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { CheckpointRecorder } from './checkpoint.js';
@@ -31,6 +31,13 @@ export const SLICE_MS = 12;
 // core.untrackedCache: the folders that did not change are not read again for new files (each record looked
 // through the whole folder: seconds in a big project on Windows)
 const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.quotepath=off', '-c', 'core.longpaths=true', '-c', 'gc.auto=0', '-c', 'core.untrackedCache=true', ...(process.platform === 'win32' ? ['-c', 'core.fscache=true'] : [])];
+
+/**
+ * The files as they are on the disk, byte for byte: no rule of the project's .gitattributes changes what is recorded
+ * (`* text=auto` kept a file with CRLF as LF: a changed line showed as the whole file, and Discard wrote LF back; a
+ * filter such as Git LFS keeps a pointer in place of the file). The store's own attributes come before the project's.
+ */
+const AS_IT_IS = '* -text -filter -ident !working-tree-encoding\n';
 
 export interface SnapshotDiff {
   /** `unkept`: what was in it is not in the checkpoint (binary, too large, or too much in one turn) – Discard cannot put it back */
@@ -76,17 +83,28 @@ export class FolderSnapshot {
   }
 
   private async record(anew: boolean): Promise<string> {
-    if (!existsSync(join(this.gitDir, 'HEAD'))) {
+    const first = !existsSync(join(this.gitDir, 'HEAD'));
+    if (first) {
       mkdirSync(this.gitDir, { recursive: true });
       await this.git(['init', '-q']);
     }
     // the store's own exclude file: never the agent's or Kurultay's state, wherever it lives
     mkdirSync(join(this.gitDir, 'info'), { recursive: true });
     writeFileSync(join(this.gitDir, 'info', 'exclude'), `${(await this.projectIgnores()).join('\n')}\n.git\n.kurultay/\n`);
+    // (never between a record and its comparison: what an older Kurultay recorded is compared the way it was recorded)
+    if (first || anew) this.asItIs();
     if (anew) await this.forget().catch(() => undefined);
     await this.seed().catch(() => undefined);
     await this.git(['add', '-A', '--ignore-errors', '.']).catch(async () => this.git(['add', '-A', '.']));
     return (await this.git(['write-tree'])).trim();
+  }
+
+  /** A store of an older Kurultay, which followed the project's .gitattributes, reads every file anew – once. */
+  private asItIs(): void {
+    const file = join(this.gitDir, 'info', 'attributes');
+    if (existsSync(file) && readFileSync(file, 'utf8') === AS_IT_IS) return;
+    rmSync(join(this.gitDir, 'index'), { force: true });
+    writeFileSync(file, AS_IT_IS);
   }
 
   /**

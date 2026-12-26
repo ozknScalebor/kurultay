@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { primaryModelOf, type GitLabConfig, type JiraConfig, type KurultayConfig } from '../config.js';
 import { AzureDevOps, AzureError, azureRepoOf, CONNECTION_DATA, type AzureRepoRef } from '../integrations/azure.js';
 import { GitRepo, projectOf } from '../integrations/gitlab.js';
+import { GitLabError, GitLabMrs } from '../integrations/gitlab-mr.js';
 import { JiraClient } from '../integrations/jira.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
@@ -134,15 +135,16 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
       head.push(row('warn', 'Token', `could not be read (${why(e, timeout)})`));
     }
   } else head.push(row('warn', 'Token', 'not set – git asks the system for credentials, merge requests go through git push options'));
-  // The review reads the merge requests of the whole server: no repository is needed for it.
+  // The very list Review reads (no repository is needed for it), with the time it has there: a smaller question may be
+  // answered where that one is not
   const mergeRequests = async (): Promise<void> => {
     if (!gl.token) return;
+    const wait = opts.timeoutMs ?? 60_000;
     try {
-      const r = await doFetch(`${base}/api/v4/merge_requests?state=opened&scope=all&per_page=1`, { headers: { 'private-token': gl.token, accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
-      const total = r.headers?.get?.('x-total');
-      head.push(r.ok ? row('ok', 'Merge requests', `${total ? `${plural(Number(total), 'open merge request')} in your projects` : 'the open ones of your projects can be read'} – the Review screen shows them`) : row('fail', 'Merge requests', `cannot be read (HTTP ${r.status})${r.status === 401 || r.status === 403 ? ' – the token needs the scope api' : ''}`));
+      const open = await new GitLabMrs({ ...gl, url: base }, doFetch, wait).open();
+      head.push(row('ok', 'Merge requests', `${open.more ? 'more than ' : ''}${plural(open.items.length, 'open merge request')} in your projects – the Review screen shows them`));
     } catch (e) {
-      head.push(row('warn', 'Merge requests', `could not be read (${why(e, timeout)})`));
+      head.push(row('fail', 'Merge requests', `cannot be read: ${e instanceof GitLabError ? e.message : why(e, wait)}`));
     }
   };
   if (!gl.repo) {

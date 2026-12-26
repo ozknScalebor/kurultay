@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ReviewComment } from '../review/comment.js';
+import { indented, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
 import { GitRepo, repoSlug } from '../integrations/gitlab.js';
@@ -911,12 +911,12 @@ export class Reviews {
         ...(at.line !== rc.line ? { asked: rc.line } : {}),
         severity: rc.severity,
         body: rc.comment,
-        ...(rc.suggestion ? { suggestion: rc.suggestion } : {}),
+        ...(rc.suggestion && at.line === rc.line ? { suggestion: indented(rc.suggestion, at.text) } : {}),
         code: excerpt(f, at.line),
         state: 'draft',
       });
       this.save(st);
-      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
+      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it${rc.suggestion ? ', without the suggestion: that one is for another line' : ''})` : ''}.` };
     };
 
     show('reviewing');

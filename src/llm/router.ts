@@ -29,7 +29,9 @@ const PRIMARY_ROLES = new Set<Role>(['coder', 'planner']);
 const NO_MODELS: ReadonlySet<string> = new Set();
 
 /** Short structured answers that do not need hidden reasoning (see Router.quickThinking). */
-const QUICK_PURPOSE = /^(plan\.(draft|judge)|localize\.|summary\.|analyze\.|condense$|ask\.chair$|toolshim$)/;
+const QUICK_PURPOSE = /^(plan\.(draft|judge)|localize\.|summary\.|analyze\.|condense$|ask\.chair$|toolshim$|commit\.message$|branch\.name$)/;
+/** what a model gets for an answer it only thought about until it was cut: enough to come to its end, whatever little was asked for */
+const THOUGHT_OUT = 8192;
 
 export interface ModelHandle {
   caps: ModelCapabilities;
@@ -564,7 +566,9 @@ export class Router {
   /**
    * The answer hit max_tokens (finish_reason "length"). Structured answers
    * (JSON, tool calls) or answers that are only reasoning are retried once
-   * with a larger budget; plain text is continued up to two times. Without
+   * with a larger budget (one that was only reasoning with room to finish it: a
+   * commit message of 600 tokens, thought about by a model that cannot be told not
+   * to); plain text is continued up to two times. Without
    * this a cut-off JSON plan looks like a "bad model" and triggers failover.
    */
   private async recoverTruncation(h: ModelHandle, req: ChatRequest, first: ChatResult, maxTokens: number, send: (tokens: number, messages?: ChatRequest['messages']) => Promise<ChatResult>): Promise<ChatResult> {
@@ -582,7 +586,8 @@ export class Router {
     });
     try {
       if (structured) {
-        const bigger = Math.min(ceiling, maxTokens * 2);
+        const onlyThought = !first.content.trim() && !first.toolCalls.length;
+        const bigger = Math.min(ceiling, Math.max(maxTokens * 2, onlyThought ? THOUGHT_OUT : 0));
         if (bigger <= maxTokens * 1.2) return first;
         this.bus?.debug('router', `${h.caps.key} answer was cut at ${maxTokens} tokens; asking again with ${bigger}`);
         h.outputBoost = Math.min(4, (h.outputBoost ?? 1) * 2);

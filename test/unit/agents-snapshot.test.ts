@@ -274,6 +274,58 @@ describe('folder snapshot', () => {
     await assert.rejects(new FolderSnapshot(root, store).take(stop.signal), /Stop/);
   });
 
+  describe('the files as they are on the disk, whatever the project\'s .gitattributes say', () => {
+    const storeOf = (root: string) => join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const crlf = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\r\n') + '\r\n';
+    const lines = (diff: string) => diff.split('\n').filter((l) => /^[+-](?![+-])/.test(l));
+
+    it('* text=auto and CRLF: a changed line is one line, in the look while it works too, and Discard writes the same bytes back', async () => {
+      const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, { prefix: 'k-snap-crlf-' });
+      const store = storeOf(root);
+      const snap = new FolderSnapshot(root, store);
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.ino'), crlf.replace('line 5\r\n', 'line 5\r\nnew\r\n'));
+      assert.deepEqual(lines(await snap.preview(before)).map((l) => l.trimEnd()), ['+new']);
+      const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
+      assert.deepEqual(lines(d.diff).map((l) => l.trimEnd()), ['+new']);
+      assert.deepEqual(rewindCheckpoint(root, join(store, 'cp.json')), { restored: ['a.ino'], skipped: [], failed: [] });
+      assert.equal(readFileSync(join(root, 'a.ino'), 'utf8'), crlf);
+    });
+
+    it('a filter (Git LFS), $Id$ and another encoding of the work tree: the file itself is kept, not what git would store of it', async () => {
+      const utf16 = Buffer.from('\ufeffone\r\n', 'utf16le');
+      const root = tmpProject({ '.gitattributes': '*.dat filter=short\n*.id ident\n*.u16 text working-tree-encoding=UTF-16\n', 'a.dat': 'the whole text\n', 'b.id': '$Id: abc $\n' }, { prefix: 'k-snap-filter-' });
+      writeFileSync(join(root, 'c.u16'), utf16);
+      const store = storeOf(root);
+      const snap = new FolderSnapshot(root, store);
+      await snap.take();
+      // (as Git LFS is set up: a filter of the user's own settings)
+      execFileSync('git', ['--git-dir', store, 'config', 'filter.short.clean', 'echo pointer']);
+      writeFileSync(join(root, 'a.dat'), 'the whole text, changed\n');
+      const rec = await snap.take();
+      assert.equal(String(await snap.raw(rec, 'a.dat')), 'the whole text, changed\n');
+      assert.equal(String(await snap.raw(rec, 'b.id')), '$Id: abc $\n');
+      assert.ok((await snap.raw(rec, 'c.u16'))!.equals(utf16));
+    });
+
+    it('a store of an earlier Kurultay, which had kept LF: its files are read anew with the next record, not between a record and its comparison', async () => {
+      const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': crlf }, { prefix: 'k-snap-old-' });
+      const store = storeOf(root);
+      const old = tree(root, store);
+      assert.equal(execFileSync('git', ['--git-dir', store, 'cat-file', 'blob', `${old}:a.ino`], { encoding: 'utf8' }).includes('\r'), false, 'as it was kept');
+      // the app was updated while a turn had begun: only what the turn changed
+      const snap = new FolderSnapshot(root, store);
+      writeFileSync(join(root, 'a.ino'), `${crlf}new\r\n`);
+      assert.deepEqual((await snap.since(old)).files, [{ path: 'a.ino', status: 'modified' }]);
+      const before = await snap.take();
+      assert.equal(String(await snap.raw(before, 'b.ino')), crlf, 'a file nobody touched since');
+      writeFileSync(join(root, 'b.ino'), `${crlf}new\r\n`);
+      const d = await snap.since(before);
+      assert.deepEqual(d.files, [{ path: 'b.ino', status: 'modified' }]);
+      assert.deepEqual(lines(d.diff).map((l) => l.trimEnd()), ['+new']);
+    });
+  });
+
   describe('what the project ignores is not recorded, wherever its rule is', () => {
     const git = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, stdio: 'ignore' });
     const paths = (d: { files: Array<{ path: string }> }) => d.files.map((f) => f.path).sort();
