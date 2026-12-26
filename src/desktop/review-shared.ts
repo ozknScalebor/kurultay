@@ -1,5 +1,5 @@
 import type { App } from '../app.js';
-import type { ReviewComment } from '../review/comment.js';
+import { fitted, type ReviewComment } from '../review/comment.js';
 import { git } from './local-review.js';
 import type { Verdict } from './review-flow.js';
 
@@ -49,6 +49,13 @@ export function withCode(comment: string, code: string): string {
   // a fence longer than any in the code, so the code cannot close it
   const fence = '`'.repeat(Math.max(3, ...(code.match(/`+/g) ?? []).map((x) => x.length + 1)));
   return `${comment}\n\n${fence}\n${code}\n${fence}`;
+}
+
+/** A finding kept by an earlier Kurultay may offer a fix that would break the file, or take away what its line (`text`) does: its code goes into the comment. */
+export function refit(f: { path: string; line: number; body: string; suggestion?: string }, text: string | undefined): void {
+  if (!f.suggestion || text === undefined || 'fix' in fitted(f.suggestion, { line: f.line, text }, f.path)) return;
+  f.body = withCode(f.body, f.suggestion);
+  delete f.suggestion;
 }
 
 /** the same comment once more, by how it begins (the code `withCode` put below it does not count) */

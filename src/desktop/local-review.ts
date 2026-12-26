@@ -3,7 +3,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
-import { covers, fitted, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
+import { covers, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
@@ -15,7 +15,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { judge, refit, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -321,12 +321,7 @@ export class LocalReviews {
         st.error = 'Kurultay was closed while the review ran';
         st.phase = undefined;
       }
-      // (a review kept by an earlier Kurultay may have a fix that would break the file, or take away what its line does)
-      for (const f of st.findings) {
-        if (!f.suggestion || f.state === 'applied' || 'fix' in fitted(f.suggestion, f, f.path)) continue;
-        f.body = withCode(f.body, f.suggestion);
-        delete f.suggestion;
-      }
+      for (const f of st.findings) if (f.state !== 'applied') refit(f, f.text);
       return st;
     } catch {
       return undefined;

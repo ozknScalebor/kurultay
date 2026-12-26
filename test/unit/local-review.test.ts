@@ -250,8 +250,8 @@ describe('a suggestion takes the place of one line', () => {
   const put = (path: string, text: string, suggestion: string) => fixFor({ path, line: 7, severity: 'major', comment: 'x', suggestion }, { line: 7, text }, () => undefined);
   it('one that only adds lines is left out: its line would be gone – and the reviewer is told to repeat it', () => {
     // (as a model gave them on 2026-12-26: the return and the load were gone)
-    assert.deepEqual(put('a.py', '    return cur.fetchone()[0]', 'con.close()'), { without: 'it takes the place of line 7 and does not do what that line does, which would be gone: return cur.fetchone()[0] – give the same comment once more, with that line in the suggestion, too, changed or as it is' });
-    assert.match(put('a.py', '        self.store[key] = self.load(key)', 'if len(self.store) > 100:\n    self.store.clear()').without ?? '', /^it takes the place of line 7 /);
+    assert.deepEqual(put('a.py', '    return cur.fetchone()[0]', 'con.close()'), { without: 'it takes the place of line 7, and too little of that line is in it: return cur.fetchone()[0] – if that line is to stay, give the same comment once more, with it in the suggestion, too, changed or as it is' });
+    assert.match(put('a.py', '        self.store[key] = self.load(key)', 'if len(self.store) > 100:\n    self.store.clear()').without ?? '', /^it takes the place of line 7, /);
     for (const [path, line, fix] of [
       // a check before a way out: it does not always leave
       ['a.py', '    return a / b', '    if not b:\n        return 0'],
@@ -265,14 +265,25 @@ describe('a suggestion takes the place of one line', () => {
       ['a.go', '\tf, err := os.Open(name)', 'defer f.Close()'],
       ['a.js', '  let count = 0;', 'let total = 0;'],
       ['a.py', '    n += len(x)', 'log(n)'],
+      // … a value that it only gets under a condition; a check of what the line uses
+      ['a.py', '    mean = sum(xs) / len(xs)', '    if not xs:\n        mean = 0'],
+      ['a.cpp', '  int avg = total / n;', '  if (n == 0) {\n    avg = 0;\n  }'],
+      ['a.cpp', '  use(items[index]);', '  assert(index < items.size());'],
       // a note, a text or another import only
       ['a.js', 'function save(user) {', '/** Saves the user. */'],
       ['A.java', '  int sum(int a) { return a; }', '  int twice(int b) { return 2 * b; }'],
       ['a.c', '#include <stdio.h>', '#include <string.h>'],
       ['a.py', 'import os', 'import ast'],
+      ['A.java', 'import java.util.List;', 'import java.util.Map;'],
+      ['a.ts', "import type { A } from './a.js';", "import type { B } from './a.js';"],
+      ['a.c', '#include "lib/a.h"', '#include "lib/b.h"'],
+      ['a.yml', '      - run: npm test', '      - run: npm ci'],
+      ['a.yml', '      - uses: actions/checkout@v4', '      - uses: actions/setup-node@v4'],
       ['a.yml', '  image: node:22', 'timeout-minutes: 10'],
       ['a.css', '  outline: none;', 'border: 1px solid red;'],
-    ]) assert.match(put(path!, line!, fix!).without ?? 'taken', /^it (takes the place of line 7 and does not do|does not open and close)/, fix);
+      ['a.md', 'Run `npm test` before you push.', 'The tests need Node 22.'],
+      ['a.md', '# Install', 'Kurultay needs git.'],
+    ]) assert.match(put(path!, line!, fix!).without ?? 'taken', /^it (takes the place of line 7, and too little|does not open and close)/, fix);
   });
   it('… one that does the work of its line another way is taken', () => {
     for (const [path, line, fix] of [
@@ -281,6 +292,7 @@ describe('a suggestion takes the place of one line', () => {
       ['a.py', '    return a / b', '    if b:\n        return a / b\n    else:\n        return 0'],
       ['a.js', '  return total;', '  if (!total) {\n    return 0;\n  } else {\n    return round(sum);\n  }'],
       ['a.js', '  return a;', '  throw new Error("not here");'],
+      ['a.c', 'long v7;', 'short v7;'],
       ['a.py', '        self.store[key] = self.load(key)', '        if len(self.store) > 100:\n            self.store.clear()\n        self.store[key] = self.load(key)'],
       ['a.py', '    f = open(path)', '    with open(path) as f:\n        data = f.read()'],
       ['a.py', '    n += len(x)', '    n = n + size(x)'],
@@ -294,15 +306,23 @@ describe('a suggestion takes the place of one line', () => {
       ['a.py', '    def stls(self, keyfile=None, certfile=None):', '    def stls(self, context=None):'],
       ['A.java', '  String ad() { return "Odeme"; }', '  String ad() { return "Ödeme"; }'],
       ['a.py', '        pass', '        log.exception("failed")'],
+      ['a.py', '    n = parse(x)', '    if x:\n        n = read(x)\n    else:\n        n = 0'],
+      ['a.py', '    assert x', '    assert x, "no x"'],
+      ['a.py', 'from os.path import join, basename', 'from os.path import join'],
+      ['a.ts', "import { a } from './x.js';", "import { a } from './y.js';"],
+      ['A.java', 'import java.util.*;', 'import java.util.List;'],
       ['a.yml', '  image: node', '  image: python:3'],
+      ['a.yml', '      - uses: actions/checkout@v3', '      - uses: actions/checkout@v4'],
       ['a.json', '  "version": "1.0.0",', '  "version": "2.4.1",'],
       ['a.go', '\tf, _ := os.Open(name)', '\tf, err := os.Open(name)\n\tif err != nil {\n\t\treturn err\n\t}'],
       ['a.html', '<img src="a.png">', '<img src="a.png" alt="The plan">'],
-      // nothing is lost with a note or an empty line, and a sentence may be written anew
+      // nothing is lost with a note or an empty line
       ['a.py', '    # todo: close it', '    con.close()'],
       ['a.js', '  // todo: close it', '  con.close();'],
       ['a.js', '', 'con.close();'],
-      ['a.md', 'The old words.', 'A new sentence'],
+      ['a.md', '# Instalation of the server', '# Installation of the server'],
+      ['a.md', 'Wrong line', 'Right line'],
+      ['a.md', '---', 'More of it.'],
     ]) assert.deepEqual(put(path!, line!, fix!), { suggestion: fix }, fix);
   });
   it('one that does not open and close what its line does is left out: the lines around it would not fit', () => {
@@ -319,11 +339,15 @@ describe('a suggestion takes the place of one line', () => {
       ['    a = b(c)', '    if c:\n    a = b(c, d)'],
       ['    a = b(c)', '    if c:\n        a = b(c)\n      d()'],
       ['    a = b(c)', '    if c:\n\t\ta = b(c)'],
+      ['    a = b(c)', '    try:\n        a = b(c)'],
+      ['    for c in cs:', '    for c in cs:\n        if c:'],
     ]) assert.match(put('a.py', line!, fix!).without ?? 'taken', /^it is no Python in place of line 7, which begins with 4 spaces: /, fix);
     for (const [line, fix] of [
       ['    def get(self, key, store={}):', '    def get(self, key, store=None):\n        if store is None:\n            store = {}'],
       ['    with open(path) as f:', '    with open(\n            path,\n            encoding="utf-8") as f:'],
       ['    if a', '    if a:'],
+      ['    a = b(c)', '    try:\n        a = b(c)\n    except E:\n        a = 0'],
+      ['    try:', '    a = 0\n    try:'],
       ['    a = b(c)', '    a = {\n        "b": b(c),\n    }'],
       ['    a = b(c)', '    a = """\n  b:\n        c\n"""'],
       ['    a = b(c)', '    a = b(c) + \\\n        d'],

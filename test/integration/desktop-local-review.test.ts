@@ -386,7 +386,7 @@ describe('desktop service: a local review', () => {
     const review = async () => ((await svc.call('local.get', { root })) as Get).review;
     await svc.call('local.start', { root });
     const r = await until(async () => { const x = await review(); return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
-    const gone = 'Its suggestion was left out: it takes the place of line 9 and does not do what that line does, which would be gone: return cur.fetchone()[0] – give the same comment once more, with that line in the suggestion, too, changed or as it is.';
+    const gone = 'Its suggestion was left out: it takes the place of line 9, and too little of that line is in it: return cur.fetchone()[0] – if that line is to stay, give the same comment once more, with it in the suggestion, too, changed or as it is.';
     assert.deepEqual(said.slice(1), [
       'Taken: stats.py:4.',
       `Taken: stats.py:9. ${gone}`,

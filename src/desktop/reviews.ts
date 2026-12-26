@@ -16,7 +16,7 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { judge, refit, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -57,6 +57,8 @@ export interface Finding {
   severity: Severity;
   body: string;
   suggestion?: string;
+  /** the suggestion is as the person wrote it */
+  suggestionEdited?: true;
   /** a second look could not tell whether it is a problem: published as a question */
   unsure?: true;
   /** the lines of the change around it */
@@ -233,6 +235,13 @@ const left = (st: ReviewState): ReviewState => {
 
 /** is this what was sent? (a server may change the spaces and the line ends of a text) */
 const says = (d: MrDiscussion, body: string) => d.notes.some((n) => n.body.replace(/\s+/g, ' ').trim() === body.replace(/\s+/g, ' ').trim());
+/** what is not published yet offers only fixes that fit their lines (one the person wrote is theirs) */
+const refitted = (st: ReviewState): ReviewState => {
+  for (const f of st.findings) if (f.state !== 'published' && !f.suggestionEdited) refit(f, f.code?.find((l) => l.line === f.line)?.text);
+  if (st.before) refitted(st.before);
+  return st;
+};
+
 const langKey = (language: string): string => (/^t(ü|u)rk/i.test(language.trim()) ? 'turkish' : 'english');
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
 
@@ -396,7 +405,7 @@ export class Reviews {
       st.error = CLOSED_WHILE;
       st.phase = undefined;
     }
-    return st && left(st);
+    return st && left(refitted(st));
   }
 
   private save(st: ReviewState): void {
@@ -1088,7 +1097,10 @@ export class Reviews {
         f.body = change.body.trim();
       }
       if (change.suggestion === null || change.suggestion === '') delete f.suggestion;
-      else if (typeof change.suggestion === 'string') f.suggestion = change.suggestion.replace(/\s+$/, '');
+      else if (typeof change.suggestion === 'string' && change.suggestion.replace(/\s+$/, '') !== f.suggestion) {
+        f.suggestion = change.suggestion.replace(/\s+$/, '');
+        f.suggestionEdited = true;
+      }
       if (change.severity) f.severity = change.severity;
       if (f.state === 'failed') {
         f.state = 'draft';

@@ -210,6 +210,30 @@ describe('desktop service: a review, and the one after it', () => {
     assert.deepEqual(gl.posts().slice(n).map((p) => /Benim sözüm|Benim özetim/.exec(p.body)?.[0]), ['Benim sözüm', 'Benim özetim']);
   });
 
+  it('a draft kept by an earlier Kurultay offers no fix that takes its line away; one the person wrote stays theirs', async () => {
+    const svc = await service();
+    gl.commit('feat/old', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 8, title: 'Mean, an old draft', author: 'ali', branch: 'feat/old' });
+    const id = gl.id(8);
+    script = (step) => [finding('tools/mean.py', 7, 'major', 'Kapatılmıyor.'), finding('tools/mean.py', 11, 'major', 'Boş olabilir.'), finish('Tamam.')][step];
+    const st = await review(svc, 8);
+    const file = join(home, 'reviews', 'state', `${id.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
+    // (as v0.6.1 kept them)
+    st.findings[0]!.suggestion = '    con.close()';
+    st.findings[1]!.suggestion = '    return max(marks, default=0)';
+    writeFileSync(file, JSON.stringify({ ...st, before: { ...st, status: 'draft' } }));
+    const fixes = (r?: ReviewState) => r?.findings.map((f) => [f.body, f.suggestion]);
+    const want = [['Kapatılmıyor.\n\n```\n    con.close()\n```', undefined], ['Boş olabilir.', '    return max(marks, default=0)']];
+    const read = (await get(svc, 8)).review!;
+    assert.deepEqual([fixes(read), fixes(read.before)], [want, want]);
+    await svc.call('reviews.edit', { id, finding: 'f1', body: 'Kapat.', suggestion: '    con.close()' });
+    await svc.call('reviews.edit', { id, finding: 'f2', body: 'Boş olabilir.', suggestion: '    return max(marks, default=0)' });
+    assert.deepEqual((await get(svc, 8)).review!.findings.map((f) => [f.suggestion, f.suggestionEdited]), [['    con.close()', true], ['    return max(marks, default=0)', undefined]]);
+    const n = gl.posts().length;
+    await svc.call('reviews.publish', { id });
+    assert.match(gl.posts()[n]!.body, /Kapat\.\n\n```suggestion:-0\+0\n {4}con\.close\(\)\n```/);
+  });
+
   it('a review that comes to its end takes the place of the draft before it', async () => {
     const svc = await service();
     gl.commit('feat/twice', { 'tools/mean.py': MEAN }, 'Mean');

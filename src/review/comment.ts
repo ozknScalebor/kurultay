@@ -115,7 +115,7 @@ export function redoes(fix: string, line: string): boolean {
 /** files whose notes begin with # (in them // is a division, or a part of an address) */
 const HASH = /\.(pyi?|rb|sh|bash|ya?ml|toml|r|pl|ps1|cmake|mk)$|(^|\/)(Dockerfile|Makefile|CMakeLists\.txt)$/i;
 const PYTHON = /\.pyi?$/i;
-/** files of sentences: one that is written anew has other words, and nothing breaks */
+/** files of sentences: there are no brackets and no notes to keep */
 const PROSE = /\.(md|markdown|mdx|rst|adoc|txt)$/i;
 /** the pieces of a code: a text (1), a note (2), any other sign */
 const QUOTED = /"""[^]*?"""|'''[^]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\\n])*`/.source;
@@ -152,8 +152,8 @@ const COMMON = /^(\d+|self|this|cls|super|const|let|var|val|await|async|new|if|f
 const OUT = /^(return|throw|raise|break|continue|yield|exit|abort|panic|die|sys\.exit|process\.exit)\b(?!\s*=)/;
 /** what stands under it is not always done */
 const MAYBE = /^\W*(if|elif|else if|elsif|unless|for|foreach|while|until|case|when|catch|except|rescue)\b/;
-/** a condition: all of its line when it is the head of a block, else what stands in its brackets */
-const ASKS = /^\W*(if|elif|else if|elsif|unless|while|until)\b(.*[:{]$|\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))/;
+/** what is only asked: of a condition all of its line when it is the head of a block, else what stands in its brackets; all of an assert */
+const ASKS = /^\W*(if|elif|else if|elsif|unless|while|until)\b(.*[:{]$|\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))|^\W*((static_|console\.)?assert\b).*/;
 /** … or, with this beside it, one of the two is */
 const OTHERWISE = /^\W*(else(?!\s+if)|default|finally|ensure)\b/;
 /** a head whose words may all change: it holds the same lines as before */
@@ -164,7 +164,18 @@ const METHOD = /^(?:async\s+)?def\s+([\w.?!]+)|^(?!\W*(?:if|elif|else|for|foreac
 const HEAD = /^(async\s+)?(if|elif|else|for|while|with|try|except|finally|def|class|match|case)\b/;
 /** "key: value", with or without a value */
 const KEY = /^(?:- )?(["']?[\w.$@/-]+["']?)\s*(?::|=>)(?:\s+(.*))?$/;
+/** a line that brings something of another file in */
+const BRINGS = /^\W*(import|from|using|use|include|require|require_relative)\b(\s+(type|static)\b)?(?!\s*[(=?])/;
+/** … and what it brings: not where from, nor how its file ends */
+const brought = (l: string): string => l.slice(0, 1000).replace(/\bfrom\s+\S+/, '').replace(BRINGS, '').replace(/\.\w+(?=["'>]\W*$)/, '').replace(/[\w$-]+(?:\.|\/|::)(?=[\w$*{])/g, '');
 const step = (l: string): number => /^[ \t]*/.exec(l)![0].length;
+/** the words of a text that say something */
+const words = (t: string): Set<string> => new Set((t.match(/[\p{L}\p{N}_$]+/gu) ?? []).filter((w) => !COMMON.test(w)));
+/** how many of the words of a text that say something are among these, of 1 */
+const share = (t: string, has: Set<string>): number => {
+  const w = [...words(t)];
+  return w.length ? w.filter((x) => has.has(x)).length / w.length : 0;
+};
 
 /** the lines of a fix can be read as Python in place of their line: one goes further in only under a head, and a head holds something – the last one what its line held */
 function stands(lines: string[], line: string): boolean {
@@ -181,44 +192,46 @@ function stands(lines: string[], line: string): boolean {
     if (!levels.length) levels.push(at);
     if (at !== levels.at(-1)) return false;
   }
-  if (line.endsWith(':')) return lines.filter((l) => step(l) <= levels[0]!).at(-1)!.endsWith(':');
+  const last = lines.at(-1)!;
+  // (what is tried has its except below it – in the file, when the line is that try)
+  if (line !== 'try:' && lines.some((l, i) => l.trim() === 'try:' && !lines.slice(i + 1).some((x) => step(x) === step(l) && /^\s*(except|finally)\b/.test(x)))) return false;
+  // (what stands under the line stands under the fix's last line at its level: a head further in holds nothing)
+  if (line.endsWith(':')) return lines.filter((l) => step(l) <= levels[0]!).at(-1)!.endsWith(':') && (!last.endsWith(':') || step(last) <= levels[0]!);
   // (a head that lacked its colon has one now)
-  return !lines.at(-1)!.endsWith(':') || HEAD.test(line);
+  return !last.endsWith(':') || HEAD.test(line);
 }
 
 /**
  * Whether what a line does is still in the fix that takes its place – or the fix only adds lines, and the line would be
- * gone: a way out (return, throw) is one that is always taken, what a line gives a value to has one, and otherwise more
- * than half of the words that say something are there. Where such lines belong – before their line, after it, around it –
- * is not known, so they are not put anywhere.
+ * gone: a way out (return, throw) is one that is always taken, what a line gives a value to always has one, something of
+ * what an import brings is still brought, and otherwise more than half of the words that say something are there. (A line
+ * much like its own, beside it – the next entry of a list, the same call for something else – looks like a change of it.)
+ * Where such lines belong – before their line, after it, around it – is not known, so they are not put anywhere.
  */
 function keeps(fix: string[], line: string): boolean {
   const l = line.trim();
   if (!/[\p{L}\p{N}_$]/u.test(l) || l === 'pass' || fix.some((x) => x.trim() === l)) return true;
-  if (OUT.test(l)) {
-    // (the lines it stands under, one step out after the other)
-    const sure = (i: number): boolean => {
-      let at = step(fix[i]!);
-      return !fix.slice(0, i).reverse().some((x) => step(x) < at && ((at = step(x)), MAYBE.test(x)));
-    };
-    return fix.some((x, i) => OUT.test(x.trim()) && (sure(i) || fix.some((y) => OTHERWISE.test(y))));
-  }
-  const words = (t: string) => new Set((t.match(/[\p{L}\p{N}_$]+/gu) ?? []).filter((w) => !COMMON.test(w)));
-  // (what a condition only asks is not done – unless the line is one itself)
-  const has = words(fix.map((x) => (MAYBE.test(l) ? x : x.replace(ASKS, ''))).join('\n'));
-  const most = (t: string): boolean => {
-    const w = [...words(t)];
-    return w.filter((x) => has.has(x)).length * 2 > w.length;
+  // (the lines it stands under, one step out after the other)
+  const sure = (i: number): boolean => {
+    let at = step(fix[i]!);
+    return !fix.slice(0, i).reverse().some((x) => step(x) < at && ((at = step(x)), MAYBE.test(x)));
   };
+  const always = (is: (x: string) => boolean): boolean => fix.some((x, i) => is(x) && (sure(i) || fix.some((y) => OTHERWISE.test(y))));
+  if (OUT.test(l)) return always((x) => OUT.test(x.trim()));
+  // (what is only asked is not done – unless the line asks itself)
+  const has = words(fix.map((x) => (MAYBE.test(l) || ASKS.test(l) ? x : x.replace(ASKS, ''))).join('\n'));
   // (`a += b` gives a value, too)
   const plain = (t: string) => t.trim().replace(/\s*(\*\*|\/\/|<<|>>>?|\?\?|&&|\|\||[-+*/%&|^~])=(?![=>~])/, ' =');
   const name = target(plain(l));
-  if (name) return fix.some((x) => target(plain(x)) === name || x.includes(` as ${name}`)) || most(plain(l).replace(/^.*?(:=|(?<![=!<>])=(?![=>~]))/, ''));
+  if (name) return always((x) => target(plain(x)) === name || x.includes(` as ${name}`)) || share(plain(l).replace(/^.*?(:=|(?<![=!<>])=(?![=>~]))/, ''), has) > 0.5;
   const key = KEY.exec(l);
-  if (key && !MAYBE.test(l)) return fix.some((x) => KEY.exec(x.trim())?.[1] === key[1]) || most(key[2] ?? '');
+  // (a list may have the same key in its next item: the value is there, too – its version may be another one)
+  if (key && !MAYBE.test(l)) return (!l.startsWith('- ') && fix.some((x) => KEY.exec(x.trim())?.[1] === key[1])) || share((key[2] ?? '').replace(/@\S+/, ''), has) > 0.5;
+  const brings = BRINGS.test(l) ? [...words(brought(l))] : [];
+  if (brings.length) return brings.some((x) => has.has(x));
   // (what a head is, or the method it declares)
   const head = (t: string) => HOLDS.exec(t)?.[1] ?? METHOD.exec(t.trim().slice(0, 300))?.slice(1).join('');
-  return (!!head(l) && fix.some((x) => head(x) === head(l))) || most(l);
+  return (!!head(l) && fix.some((x) => head(x) === head(l))) || share(l, has) > 0.5;
 }
 
 /**
@@ -230,15 +243,18 @@ export function fitted(fix: string, at: { line: number; text: string }, path: st
   const begins = `begins with ${far ? `${far} ${at.text.startsWith('\t') ? 'tab' : 'space'}${far === 1 ? '' : 's'}` : 'no space'}`;
   const text = at.text.trim().slice(0, 200);
   const again = 'give the same comment once more, with';
+  const gone = { without: `it takes the place of line ${at.line}, and too little of that line is in it: ${text} – if that line is to stay, ${again} it in the suggestion, too, changed or as it is` };
   const put = indented(fix, at.text, path);
   if (put === undefined) return { without: `line ${at.line} ${begins}, and it is not clear how far in its lines belong there – ${again} the suggestion as it is to stand in the file` };
+  // (a sentence written anew: half of its words are enough)
+  if (fix && PROSE.test(path) && !HASH.test(path)) return !words(at.text).size || share(at.text, words(put)) >= 0.5 ? { fix: put } : gone;
   const its = read(at.text, path);
   const line = its.lines[0]?.trim();
   // (a line that is empty or only a note: nothing is lost with it)
-  if (!fix || !line || (NOTE.test(text) && !/^(#\w|--\S)/.test(text)) || (PROSE.test(path) && !HASH.test(path))) return { fix: put };
+  if (!fix || !line || (NOTE.test(text) && !/^(#\w|--\S)/.test(text))) return { fix: put };
   const { lines, left } = read(put, path);
   if (left !== its.left) return { without: `it does not open and close the same brackets as line ${at.line}, and the lines around it stay as they are: ${text} – ${again} all of that line in the suggestion, changed or as it is` };
-  if (!lines.length || !keeps(lines, line)) return { without: `it takes the place of line ${at.line} and does not do what that line does, which would be gone: ${text} – ${again} that line in the suggestion, too, changed or as it is` };
+  if (!lines.length || !keeps(lines, line)) return gone;
   // (a line within brackets, of a list or of a text stands as far in as it likes)
   if (PYTHON.test(path) && !left && !/^["']|,$/.test(line) && !stands(lines, line)) return { without: `it is no Python in place of line ${at.line}, which ${begins}: a line stands further in only under one that ends with a colon, and that one holds something – ${again} the suggestion as it is to stand in the file` };
   return { fix: put };
