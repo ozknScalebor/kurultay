@@ -5238,7 +5238,6 @@ export class DesktopService extends EventEmitter {
     const host = await abortable(this.agentHost(), ctx.signal);
     const router = this.agentRouter();
     const chosen = this.issueModel(run.key);
-    router.tryPicturesAgain();
     const taken = jiraModel(router, chosen, host.held(), hasPicture(task));
     // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
     if (!router.size) throw new ModelsDownError('no model could be reached');
@@ -5302,7 +5301,7 @@ export class DesktopService extends EventEmitter {
           let now = router;
           try { now = this.agentRouter(); } catch { /* as it was */ }
           const other = seeingModel(now, pick, chosen, host.held());
-          if (!other) return void now.tryPicturesAgain();
+          if (!other) return undefined;
           warn(`${other.model} goes on with it: there is a picture now, and ${pick.model} ${sight(now.get(pick.key)?.caps ?? pick) > 1 ? 'does not see pictures' : 'was not asked yet whether it sees them'}`);
           pick = other;
           run.model = other.model;

@@ -3,6 +3,7 @@ import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { OpenAICompatClient, clientFor } from './client.js';
 import { NO_EYES, LEFT_OUT, blindReason, chatTokens, imageRefusal, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
+import { PictureMemory, PictureSearch } from './picture-search.js';
 import type { ModelStats } from './stats.js';
 import { defaultCapabilities, NON_CHAT_MODEL, type ModelCapabilities } from './models.js';
 import { knownContextWindow } from './known-windows.js';
@@ -489,9 +490,9 @@ export class Router {
 
   /**
    * A model whose server refused a picture may be given the next one: the server may have been started anew since, with
-   * what the model needs to see. Each work asks for it when it begins; a server that still takes none says so at once, and
-   * the request goes on without. (It keeps why it was taken for blind: see triedAgain.) Not a model that answered without
-   * seeing, or one the settings speak of.
+   * what the model needs to see. Each message to an agent asks for it, and each question; a server that still takes none
+   * says so at once, and the request goes on without. (It keeps why it was taken for blind: see triedAgain.) Not a model
+   * that answered without seeing, or one the settings speak of.
    */
   tryPicturesAgain(): void {
     for (const h of this.models.values()) if (h.caps.images === false && h.caps.blind?.why === 'refused' && h.override.images === undefined) h.caps.images = undefined;
@@ -640,6 +641,9 @@ export class Router {
     }
   }
 
+  /** what the servers did with the pictures of Kurultay's own requests, by the model (the agents': the gateway's) */
+  private readonly pictures = new Map<string, PictureMemory>();
+
   /** Call one specific model with retries (no fallback). */
   async callModel(h: ModelHandle, req: ChatRequest, attempts = 3, retryBaseMs = 1000, /** another model may see the pictures of the request */ seeing = false): Promise<ChatResult> {
     const slots = this.slotsFor(h.caps.endpoint);
@@ -647,11 +651,15 @@ export class Router {
     const promptEstimate = chatTokens(req.messages, true);
     const limits = this.timeoutsFor(h, promptEstimate);
     let timeouts = 0;
-    const count = req.messages.reduce((n, m) => n + (m.images?.length ?? 0), 0);
-    const pictures = count > 0;
+    const urls = req.messages.flatMap((m) => m.images ?? []);
+    const count = urls.length;
     // the server did not take all the pictures of this request (too many, one it cannot read), though the model sees
-    let out: LeftOut = {};
-    let refusals = 0;
+    const memory = this.pictures.get(h.caps.key) ?? new PictureMemory();
+    this.pictures.set(h.caps.key, memory);
+    memory.again();
+    const search = new PictureSearch(memory, urls);
+    let most = count;
+    let goes: ReturnType<PictureSearch['pick']> = [];
     let first: LlmError | undefined;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (h.health.circuitOpenUntil > Date.now()) {
@@ -687,6 +695,7 @@ export class Router {
         ? Math.max(req.maxTokens ?? 0, thinkingFloor)
         : (req.maxTokens ?? Math.min(h.caps.maxOutputTokens, 8192));
       const maxTokens = h.outputBoost && req.maxTokens ? Math.round(Math.min(asked * h.outputBoost, Math.max(asked, h.caps.contextWindow - promptEstimate - 256))) : asked;
+      goes = h.caps.images === false ? urls.map(() => false) : search.pick(most);
       try {
         const send = async (tokens: number, messages = req.messages): Promise<ChatResult> => {
           // prompt estimate + window: the console shows how full each model's context is while it works
@@ -697,7 +706,7 @@ export class Router {
             h.caps.model,
             {
               ...req,
-              messages: shown(sampling.noThink ? withNoThink(messages) : messages, h, out),
+              messages: shown(sampling.noThink ? withNoThink(messages) : messages, h, goes),
               timeoutMs: req.timeoutMs ?? limits.timeoutMs,
               firstTokenTimeoutMs: req.firstTokenTimeoutMs ?? limits.firstTokenTimeoutMs,
               idleTimeoutMs: req.idleTimeoutMs ?? limits.idleTimeoutMs,
@@ -710,11 +719,16 @@ export class Router {
             },
             sampling.body || h.override.extraBody ? { ...sampling.body, ...h.override.extraBody } : undefined,
           );
-          if (pictures) {
-            const left = given(h, out, count).flatMap((ok, k) => (ok ? [] : [count - 1 - k])).reverse();
-            if (left.length < count && (res.content.trim() || res.toolCalls.length)) this.notePictures(h);
+          if (count) {
+            const left = goes.flatMap((ok, k) => (ok === true ? [] : [count - 1 - k])).reverse();
+            if (left.length < count && (res.content.trim() || res.toolCalls.length)) {
+              search.took();
+              this.notePictures(h);
+            }
             const blind = h.caps.images === false;
-            this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { taken: true, left, of: count, ...(left.length ? { blind, why: blind ? blindReason(h.caps.blind) : `its server did not take ${left.length === 1 ? 'it' : 'them'}: “${serverWords(first?.message ?? '')}”` } : {}) } satisfies PicturesTold });
+            // (what it said of the newest one; `false`: it takes only so many)
+            const said = goes.findLast((ok) => ok !== true) || serverWords(first?.message ?? '');
+            this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { taken: true, left, of: count, ...(left.length ? { blind, why: blind ? blindReason(h.caps.blind) : `its server did not take ${left.length === 1 ? 'it' : 'them'}: “${said}”` } : {}) } satisfies PicturesTold });
           }
           this.bus?.emitEvent('llm.response', {
             source: h.caps.key,
@@ -730,21 +744,24 @@ export class Router {
       } catch (e) {
         const err = e instanceof LlmError ? e : new LlmError(String(e), 'network', undefined, h.caps.key);
         // server takes no pictures → remember it; a model that may see them is asked before this one answers without
-        const refused = pictures && h.caps.images !== false && !out.all && refusals < 4 ? imageRefusal(err) : undefined;
+        const sent = goes.filter((x) => x === true).length;
+        const refused = sent ? imageRefusal(err) : undefined;
         if (refused) {
-          refusals++;
           first ??= err;
-          if (this.saysBlind(h, refused.why, err, count === 1 || !!out.newest)) {
+          if (this.saysBlind(h, refused.why, err, search.none)) {
+            search.forget();
             this.noteBlind(h, err);
             if (seeing) throw new BlindError(err.message, 'bad_request', err.status, h.caps.key);
-          } else if (refused.why === 'most' && refused.most < (out.keep ?? count)) out = { ...out, keep: refused.most };
-          // the newest is the one that was not there before; refused again: none of them
-          else out = out.newest || count === 1 ? { all: true } : { ...out, newest: true };
+          } else if (refused.why === 'most' && refused.most < sent) most = refused.most;
+          else search.refused(serverWords(err.message));
           attempt--;
           continue;
         }
         // (refused without the pictures too: they were not what it did not like)
-        if (first && err.kind === 'bad_request') throw first;
+        if (first && err.kind === 'bad_request') {
+          search.forget();
+          throw first;
+        }
         // server rejected the preset's sampling fields (top_k, min_p…) → drop them and retry
         if (err.kind === 'bad_request' && h.preset && !h.presetRejected && req.agentic && /top_k|top_p|min_p|repetition|repeat_penalty|unrecognized|unknown|extra/i.test(err.message)) {
           h.presetRejected = true;
@@ -889,28 +906,15 @@ export class Router {
 /** the model takes no pictures, which nobody knew, and another one may */
 class BlindError extends LlmError {}
 
-/** the pictures of a request its server did not take: all but the newest `keep`, the newest one, all */
-interface LeftOut { keep?: number; newest?: boolean; all?: boolean }
-
-/** which of the `count` pictures of a request (oldest first) a model gets */
-function given(h: ModelHandle, out: LeftOut, count: number): boolean[] {
-  const none = h.caps.images === false || out.all;
-  // (the newest ones it can take, of those it can read)
-  const end = out.newest ? count - 1 : count;
-  const from = end - (out.keep ?? end);
-  return Array.from({ length: count }, (_, k) => !none && k >= from && k < end);
-}
-
 /** the messages as a model gets them: a line in the place of the pictures it does not see, or its server did not take */
-function shown(messages: ChatMessage[], h: ModelHandle, out: LeftOut): ChatMessage[] {
-  const gets = given(h, out, messages.reduce((n, m) => n + (m.images?.length ?? 0), 0));
-  if (gets.every(Boolean)) return messages;
+function shown(messages: ChatMessage[], h: ModelHandle, goes: ReturnType<PictureSearch['pick']>): ChatMessage[] {
+  if (goes.every((x) => x === true)) return messages;
   const say = h.caps.images === false ? NO_EYES : LEFT_OUT;
   let n = 0;
   return messages.map((m) => {
     if (!m.images?.length) return m;
     const { images, ...rest } = m;
-    const kept = images.filter((_url, k) => gets[n + k]);
+    const kept = images.filter((_url, k) => goes[n + k] === true);
     n += images.length;
     if (kept.length === images.length) return m;
     return { ...rest, ...(kept.length ? { images: kept } : {}), content: [m.content ?? '', ...images.slice(kept.length).map(() => say)].filter(Boolean).join('\n\n') };

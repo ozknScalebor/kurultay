@@ -310,7 +310,6 @@ async function cmdJira(args: Args) {
       const agent = agentFor(typeof args.flags.agent === 'string' ? args.flags.agent : typeof cfg.agents?.jira === 'string' ? cfg.agents.jira : undefined);
       // the model chosen for the issue in the desktop app, else the one of the settings
       const chosen = jw.modelFor(jw.readModel(rctx.key), typeof cfg.agents?.jiraModel === 'string' ? cfg.agents.jiraModel : undefined);
-      app.router.tryPicturesAgain();
       const model = jiraModel(app.router, chosen, undefined, hasPicture(task));
       // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
       if (!app.router.size) throw new jw.ModelsDownError('no model could be reached');

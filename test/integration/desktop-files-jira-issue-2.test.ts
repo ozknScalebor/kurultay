@@ -105,6 +105,33 @@ describe('a picture attached to a Jira issue, and the model', () => {
     await over('ABC-413');
     await useModels([BLIND]);
   });
+
+  it('its server took no pictures, and is started anew while the agent works: a note gives it the issue\'s picture, too', async () => {
+    await useModels([SECOND]);
+    const i = put(issue('ABC-414', 'Look at it', 'As in the picture.'));
+    fake.files.attach(i, 'ekran.png', bytesOf('picture.png'), PNG);
+    let eyes = false;
+    let given!: () => void;
+    const note = new Promise<void>((r) => { given = r; });
+    ctl.script = (user, step) => {
+      if (!/ABC-414|look again/.test(user)) return undefined;
+      if (asked.at(-1)!.images.length && !eyes) return { status: 500, error: 'image input is not supported' };
+      return step === 0 && !/look again/.test(user) ? { ...write('a.txt', 'a\n'), after: note } : say('Done.');
+    };
+    const from = asked.length;
+    const mine = () => asked.slice(from).filter((a) => /ABC-414|look again/.test(a.user));
+    await svc.call('jira.run', { key: 'ABC-414', source: fromServer(repoUrl(), 'main'), mode: 'auto' });
+    await until(() => mine().length === 2, 60_000, 'the first request, without the picture');
+    eyes = true;
+    await svc.call('goals.add', { key: 'ABC-414', text: 'look again' });
+    given();
+    await settled('ABC-414');
+    assert.deepEqual(mine().map((a) => [/look again/.test(a.user), a.images.length]).slice(0, 2), [[false, 1], [false, 0]]);
+    assert.deepEqual(mine().find((a) => /look again/.test(a.user))?.images, [PICTURE]);
+    assert.equal(warned(lines((await view('ABC-414')).log)).length, 1);
+    await over('ABC-414');
+    await useModels([BLIND]);
+  });
 });
 
 describe('the files of a Jira issue, wherever it is worked on', () => {

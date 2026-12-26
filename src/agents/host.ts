@@ -260,10 +260,7 @@ export class AgentHost {
   async run(agent: AgentId, scope: string, o: RunOptions): Promise<RunHandle> {
     o.signal?.throwIfAborted();
     try {
-      const h = await abortable(this.ready(agent, scope, o), o.signal);
-      this.routerRef?.tryPicturesAgain();
-      this.gateway?.picturesAgain(h.key);
-      return h;
+      return await abortable(this.ready(agent, scope, o), o.signal);
     } catch (e) {
       // (up already – the stop came in the same moment –: it serves the next message)
       if (o.signal?.aborted && !this.alive(agent, scope)) void this.end(agent, scope).catch(() => undefined);
@@ -318,6 +315,7 @@ export class AgentHost {
       unattendedRoot: o.unattendedRoot,
       unattended: !!o.unattendedRoot || o.permissions === 'read-only',
       askPermission: o.askPermission,
+      onMessage: () => g.picturesAgain(key),
       activity: () => g.activity(key),
       window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
@@ -348,10 +346,9 @@ export class AgentHost {
    */
   async interactive(agent: AgentId, cwd: string, mcpServers: McpStdio[] = []): Promise<number> {
     const g = await this.gw();
-    this.routerRef?.tryPicturesAgain();
     const spec = this.spec(agent);
     if (!spec.interactive) throw new Error(`${spec.title} has no terminal interface Kurultay can open`);
-    const key = g.issueKey({ purpose: 'session', label: 'tui' });
+    const key = g.issueKey({ purpose: 'session', label: 'tui', ownScreen: true });
     const home = agentHomeFor(cwd, agent);
     try {
       const l = spec.prepare({

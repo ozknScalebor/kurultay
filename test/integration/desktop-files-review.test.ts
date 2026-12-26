@@ -223,6 +223,31 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       await call('projects.remove', { path: project });
     });
 
+    it('its server is started anew while the review runs: a note that comes then gives it the pictures of the others, too', async () => {
+      const project = kit.project({ 'src/math.js': MATH });
+      writeFileSync(join(project, 'src/math.js'), `${MATH}export var three = 3;\n`);
+      await call('projects.add', { path: project });
+      await call('reviews.addNote', { root: project, text: `buna göre ${(await add('picture.png')).mark}` });
+      let given!: () => void;
+      const note = new Promise<void>((r) => { given = r; });
+      script = () => (seen.length === 1 ? { ...finish('Baktım.'), after: note } : finish('Yine baktım.'));
+      const get = (): Promise<{ review?: Review }> => call('local.get', { root: project });
+      seen.length = 0;
+      kit.models[0]!.images = 'mmproj';
+      try {
+        await call('local.start', { root: project });
+        await until(() => seen.length, 30_000, 'the first request');
+        kit.models[0]!.images = true;
+        await call('reviews.addNote', { root: project, text: 'bir daha bak' });
+        given();
+        const r = await ended(get);
+        assert.deepEqual([seen[0].images, seen.at(-1)!.images, r.unseen], [[], [PICTURE], undefined], JSON.stringify(r).slice(0, 1000));
+      } finally {
+        kit.models[0]!.images = true;
+      }
+      await call('projects.remove', { path: project });
+    });
+
     it('only the pictures of the notes are said on the review\'s screen: not one the agent opened, nor one the model got before it', async () => {
       const project = kit.project({ 'src/math.js': MATH });
       copyFileSync(file('photo.jpg'), join(project, 'photo.jpg'));
