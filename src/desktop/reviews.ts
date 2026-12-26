@@ -218,6 +218,8 @@ export const REVIEW_MARK = '— Kurultay';
 const isEmpty = (st: ReviewState): boolean => (st.status === 'failed' || (st.status === 'stopped' && !st.summary?.trim())) && !st.findings.length;
 /** the last review that is on the merge request: this one, or one before it whose place it did not take yet */
 const lastPublished = (st: ReviewState | undefined): ReviewState | undefined => (!st || st.status === 'published' ? st : lastPublished(st.before));
+/** the drafts behind each other with this published review as the last one */
+const behind = (st: ReviewState, last: ReviewState): ReviewState => ({ ...st, before: st.before && st.before.status !== 'published' ? behind(st.before, last) : last });
 /** An older review is the current one again: what is to be put right on the merge request, and what may still get there, is known by the newer one. */
 const comeBack = (old: ReviewState, from: ReviewState, newer?: string): ReviewState => {
   const { byHand: _b, takenOut: _t, newer: _n, ...st } = old;
@@ -1145,12 +1147,10 @@ export class Reviews {
     const st = this.editable(id);
     const kept = st.findings.filter((f) => f.state === 'published');
     if (kept.length || st.summaryPublished) {
-      st.findings = kept;
-      st.status = 'published';
-      delete st.error;
-      delete st.before;
-      delete st.newer;
-      this.save(st);
+      const { before, error: _e, newer: _n, ...rest } = st;
+      const there: ReviewState = { ...rest, findings: kept, status: 'published' };
+      // (what got to the merge request is the last published review now, also behind the draft that comes back)
+      this.save(before && before.status !== 'published' ? comeBack(behind(before, there), st) : there);
     } else if (st.before) {
       this.save(comeBack(st.before, st));
     } else {

@@ -210,6 +210,36 @@ describe('desktop service: a review, and the one after it', () => {
     assert.deepEqual(gl.posts().slice(n).map((p) => /Benim sözüm|Benim özetim/.exec(p.body)?.[0]), ['Benim sözüm', 'Benim özetim']);
   });
 
+  it('a draft comes back also when some comments of the review after it are on the merge request already: those are the last published review then', async () => {
+    const svc = await service();
+    gl.commit('feat/half', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 7, title: 'Mean, half sent', author: 'ali', branch: 'feat/half' });
+    const id = gl.id(7);
+    script = (step) => [finding('tools/mean.py', 7, 'major', 'Bölme tam sayı değil.'), finish('Ortalama ekleniyor.')][step];
+    await review(svc, 7);
+    await svc.call('reviews.edit', { id, finding: 'f1', body: 'Benim sözüm.' });
+    const mine = (await svc.call('reviews.summary', { id, summary: 'Benim özetim.' })) as ReviewState;
+    // the next one is stopped with two findings, of which the server takes one
+    const { reply, release } = silent();
+    script = (step) => [finding('tools/mean.py', 4, 'nit', 'Ad kısa.'), finding('tools/mean.py', 11, 'minor', 'max() boş listede hata verir.')][step] ?? reply;
+    await stopped(svc, 7, (st) => st.status === 'running' && st.findings.length === 2);
+    release();
+    gl.fail({ note: 500 });
+    gl.refuseLines.add(11);
+    const half = (await svc.call('reviews.publish', { id }).catch(async () => (await get(svc, 7)).review)) as ReviewState;
+    gl.fail(undefined);
+    gl.refuseLines.clear();
+    assert.deepEqual([half.findings.map((f) => f.state), half.before?.summary], [['published', 'failed'], 'Benim özetim.']);
+    await svc.call('reviews.discard', { id });
+    const back = await get(svc, 7);
+    assert.deepEqual({ ...back.review, before: undefined }, { ...mine, before: undefined });
+    assert.deepEqual([back.group, back.review?.before?.status, back.review?.before?.findings.map((f) => f.body)], ['draft', 'published', ['Ad kısa.']]);
+    // thrown away as well: what is on the merge request is left
+    await svc.call('reviews.discard', { id });
+    const last = await get(svc, 7);
+    assert.deepEqual([last.review?.status, last.review?.before, last.group], ['published', undefined, 'reviewed']);
+  });
+
   it('a draft kept by an earlier Kurultay offers no fix that takes its line away; one the person wrote stays theirs', async () => {
     const svc = await service();
     gl.commit('feat/old', { 'tools/mean.py': MEAN }, 'Mean');
