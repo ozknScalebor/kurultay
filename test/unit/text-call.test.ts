@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { calledInText } from '../../src/agents/text-call.js';
+import { calledInText, type ToolNames } from '../../src/agents/text-call.js';
 
 /** A tool call written as text: the forms models use, what is none, and how early a text is known to be none. */
 
-const TOOLS = ['read', 'edit', 'write', 'bash', 'glob', 'task', 'todowrite', 'kurultay_review_comment'];
+// (as the agents give them)
+const TOOLS: ToolNames[] = [
+  ['read', 'filePath', 'offset limit'], ['edit', 'filePath oldString newString', 'replaceAll'], ['write', 'content filePath'], ['bash', 'command', 'timeout workdir description'], ['glob', 'pattern', 'path'],
+  ['task', 'description prompt subagent_type', 'task_id'], ['todowrite', 'todos'], ['skill', 'name'], ['kurultay_review_comment', 'path line'],
+].map(([name, needs, more]) => ({ name, needs: needs.split(' '), takes: [...needs.split(' '), ...(more?.split(' ') ?? [])] }));
 
 describe('a tool call written as text', () => {
   const calls: Array<[string, string]> = [
@@ -12,14 +16,14 @@ describe('a tool call written as text', () => {
     ['read', '\n[read{filePath: "tools/stats.py"}]\n'],
     ['read', '[read(filePath="tools/stats.py")]'],
     ['read', 'read(filePath="a.py")'],
-    ['read', 'read("a.py")'],
     ['bash', 'bash({"command": "ls (all)", "description": "it\'s a list"})'],
     ['read', 'read {"filePath": "a.py"}'],
     ['read', 'read\n```json\n{"filePath": "a.py"}\n```'],
     ['read', '<tool_call>\n{"name": "read", "arguments": {"filePath": "a.py"}}\n</tool_call>'],
     ['read', '<tool_call>\n{"name": "read", "arguments": {"filePath": "a.py"}}'],
-    ['read', '<tool_call>{"name": "read", "arguments": {}}</tool_call>\n<tool_call>{"name": "glob", "arguments": {"pattern": "*"}}</tool_call>'],
+    ['read', '<tool_call>{"name": "read", "arguments": {"filePath": "a.py"}}</tool_call>\n<tool_call>{"name": "glob", "arguments": {"pattern": "*"}}</tool_call>'],
     ['read', '<tool_call><function=read><parameter=filePath>a.py</parameter></function></tool_call>'],
+    ['read', '<function=read>{"filePath": "a.py", "limit": 5}</function>'],
     ['read', '<function_calls><invoke name="read"><parameter name="filePath">a.py</parameter></invoke></function_calls>'],
     ['read', '<|tool_call>call:read{filePath:<|"|>tools/stats.py<|"|>}<tool_call|>'],
     ['read', '<read>\n<filePath>a.py</filePath>\n</read>'],
@@ -29,8 +33,8 @@ describe('a tool call written as text', () => {
     ['read', '```tool_code\nprint(default_api.read(filePath="a.py"))\n```'],
     ['read', '{"tool": "read", "tool_input": {"filePath": "a.py"}}'],
     ['read', '{"type": "function", "function": {"name": "read", "arguments": "{\\"filePath\\": \\"a.py\\"}"}}'],
-    ['read', '{"tool_calls": [{"id": "1", "type": "function", "function": {"name": "read", "arguments": "{}"}}]}'],
-    ['read', "[{'name': 'read', 'parameters': {'filePath': 'a.py'}}, {'name': 'glob', 'parameters': {}}]"],
+    ['read', '{"tool_calls": [{"id": "1", "type": "function", "function": {"name": "read", "arguments": "{\\n  \\"filePath\\": \\"a.py\\"}"}}]}'],
+    ['read', "[{'name': 'read', 'parameters': {'filePath': 'a.py'}}, {'name': 'glob', 'parameters': {'pattern': '*'}}]"],
     ['read', '[TOOL_CALLS][{"name": "read", "arguments": {"filePath": "a.py"}}]'],
     ['read', '[TOOL_CALLS]read[ARGS]{"filePath": "a.py"}'],
     ['read', '<|python_tag|>{"name": "read", "parameters": {"filePath": "a.py"}}<|eom_id|>'],
@@ -67,6 +71,28 @@ describe('a tool call written as text', () => {
     ['<div>one</div>', 2],
     ['1. read the file\n2. edit it', 1],
     ['delete{filePath: "a.py"}', 3],
+    // a line of code, a piece of XML, a JSON object that shares a name with a tool: the answer that was asked for
+    ['```php\nforeach (glob("*.php") as $f) echo $f;\n```', 7],
+    ['```php\nglob("*.php");\n```', 7],
+    ['glob("*.php")', 7],
+    ['```python\nread(filePath="a.py")\n```', 10],
+    ['print(read("a"))', 15],
+    ['write({ a: 1 });', 10],
+    ['```xml\n<Task version="1.4" xmlns="x">\n  <Triggers/>\n</Task>\n```', 7],
+    ['<Task version="1.4">\n  <Triggers/>\n</Task>', 6],
+    ['<Edit id={3} />', 6],
+    ['<task><title>Milk</title></task>', 13],
+    ['<task><description>Milk</description></task>', undefined],
+    ['{"action": "edit", "id": 5}', 23],
+    ['{"id": 1, "name": "task"}', 25],
+    ['{"name": "read", "arguments": {}}', 32],
+    ['{"type": "function", "function": {"name": "read", "description": "Reads a file", "parameters": {"type": "object"}}}', 67],
+    ['{"name": "read", "parameters": {"type": "object", "properties": {"filePath": {"type": "string"}}}}', 39],
+    // … and a name that only begins as one, or begins with a sign no tool has
+    ['[{"id": 1, "name": "Özkan 1", "city": "Ankara"}]', 21],
+    ['[{"id": 1, "name": "Gül", "city": "Ankara"}]', 22],
+    ['{"name": "@acme/app", "version": "1.0.0"}', 11],
+    ['[{"name": "Write tests", "done": false}]', 17],
     ['Writing is done: {"a": 1}', 6],
     ['', undefined],
   ];

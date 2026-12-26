@@ -623,7 +623,7 @@ describe('LLM gateway', () => {
       const again = sa.log[1].body.messages as Array<{ role: string; content: string }>;
       assert.deepEqual(again.map((m) => m.role), ['user', 'assistant', 'user']);
       assert.equal(again[1].content, TEXT);
-      assert.match(again[2].content, /the tool read written as text: nothing was run/);
+      assert.match(again[2].content, /the tool read written as text: nothing was run\. If you meant to use the tool, call it\. If the text is your answer .* call no tool/, 'no order: the person may have asked to see it only');
       assert.equal(g.textCall(k), undefined, 'the answer is a call');
       assert.deepEqual(bus.ofType('llm.textcall').map((e) => [e.source, e.data?.tool, e.data?.label]), [['gemma@a', 'read', 's1']]);
       assert.equal(bus.ofType('llm.request').length, bus.ofType('llm.response').length, 'both answers count');
@@ -654,22 +654,24 @@ describe('LLM gateway', () => {
       assert.equal(one.g.textCall(o), undefined);
     });
 
-    it('after some thinking: that is with the agent at once, the call as text is not – the answer of the second request goes on from there', async () => {
+    for (const refused of [false, true]) it(`after some thinking: that is with the agent at once, the call as text is not – ${refused ? 'it is, when the second request is refused: the answer there is' : 'the answer of the second request goes on from there'}`, async () => {
       const piece = (delta: Record<string, unknown>, finish: string | null = null): string => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
       const [thinks, reads] = [piece({ role: 'assistant', reasoning_content: 'I read it.' }), piece({ role: 'assistant', tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' } }] }, 'tool_calls')];
+      const call = [piece({ content: '[read{file' }), piece({ content: 'Path: "a.py"}]' }, 'stop')];
       let asked = 0;
       let letGo: () => void = () => undefined;
       const seen = new Promise<void>((r) => (letGo = r));
       const srv = createServer((req, res) => {
         req.resume();
         void (async () => {
+          if (++asked > 1 && refused) return void res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":{"message":"roles must alternate"}}');
           res.writeHead(200, { 'content-type': 'text/event-stream' });
-          if (++asked > 1) return void res.end(`${reads}data: [DONE]\n\n`);
+          if (asked > 1) return void res.end(`${reads}data: [DONE]\n\n`);
           res.write(thinks);
           // (written only once the agent has the thinking)
           await seen;
-          res.write(piece({ content: '[read{file' }));
-          res.end(`${piece({ content: 'Path: "a.py"}]' }, 'stop')}data: [DONE]\n\n`);
+          res.write(call[0]);
+          res.end(`${call[1]}data: [DONE]\n\n`);
         })();
       });
       await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -678,14 +680,16 @@ describe('LLM gateway', () => {
         const g = new LlmGateway(routerFor(cfg, [caps('thinker', 'a', { contextWindow: 64_000, nativeTools: true })], recordingBus()));
         gateways.push(g);
         await g.start();
-        const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${g.issueKey({ purpose: 'session' })}` }, body: JSON.stringify({ model: 'auto', messages: msg(), tools, stream: true }) });
+        const k = g.issueKey({ purpose: 'session' });
+        const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ model: 'auto', messages: msg(), tools, stream: true }) });
         const reader = res.body!.getReader();
         let text = Buffer.from((await reader.read()).value!).toString('utf8');
         assert.equal(text, thinks);
         letGo();
         for (let r = await reader.read(); !r.done; r = await reader.read()) text += Buffer.from(r.value).toString('utf8');
-        assert.equal(text, `${thinks}${reads}data: [DONE]\n\n`);
+        assert.equal(text, `${thinks}${refused ? call.join('') : reads}data: [DONE]\n\n`);
         assert.equal(asked, 2);
+        assert.equal(g.textCall(k)?.tool, refused ? 'read' : undefined);
       } finally {
         srv.closeAllConnections();
         srv.close();
@@ -693,7 +697,7 @@ describe('LLM gateway', () => {
     });
 
     it('an answer that says it with words, one with no such tool, a request with no tools: as they come', async () => {
-      for (const [content, more] of [[`I would read it: ${TEXT}`, { tools }], [`${TEXT} opens the file.`, { tools }], ['[delete{filePath: "a"}]', { tools }], [TEXT, {}]] as Array<[string, Record<string, unknown>]>) {
+      for (const [content, more] of [[`I would read it: ${TEXT}`, { tools }], [`${TEXT} opens the file.`, { tools }], ['[delete{filePath: "a"}]', { tools }], ['read("a.py")', { tools }], ['[read{path: "a"}]', { tools }], [TEXT, {}]] as Array<[string, Record<string, unknown>]>) {
         const { g, sa } = await setup({ a: [good('m', { handler: () => ({ content }) })] });
         const k = g.issueKey({ purpose: 'session' });
         const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true, ...more });

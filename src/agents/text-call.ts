@@ -3,12 +3,16 @@
  * ```json block, `read(filePath="a.py")` – where the call itself belongs. Nothing is run then, and an agent takes the
  * text for the model's last word: its turn ended as if the work were done. The gateway (gateway.ts) asks the model again.
  *
- * Only an answer that is nothing else counts, and only the name of a tool of the request: an answer that explains a call,
- * or shows one, is an answer. What is read here is never run.
+ * Only an answer that is nothing else counts, and only one the tool could take: its values are named as the request
+ * itself names them, those the tool needs among them. A line of code (`glob("*.php")`), a piece of XML or a JSON object
+ * that shares a name with a tool is an answer. What is read here is never run.
  */
 
+/** a tool of a request: the names its values can have, and those it needs */
+export interface ToolNames { name: string; takes: string[]; needs: string[] }
+
 /** what models put before a call: a code fence, the tags of their own formats, a list's bracket, where the tools are */
-const BEFORE = /^(?:\s+|```[\w-]*\s+|```(?=[[{<])|`|\[TOOL_CALLS\]|\[(?!TOOL_CALLS)|<\|?tool_calls?\|?>|<function_calls>|<\|python_tag\|>|<｜[^｜>]*｜>|call:|functions\.|default_api\.|print\()/i;
+const BEFORE = /^(?:\s+|```(?:json|tool_code|tool_calls?)?(?:\s+|(?=[[{<]))|`|\[TOOL_CALLS\]|\[(?!TOOL_CALLS)|<\|?tool_calls?\|?>|<function_calls>|<\|python_tag\|>|<｜[^｜>]*｜>|call:|functions\.|default_api\.|print\()/i;
 /** … and after it */
 const AFTER = /^(?:\s+|```|`|[\]),;]|<\|?\/?tool_calls?\|?>|<\/function_calls>|\[\/TOOL_CALLS\]|<\|\w+\|>|<｜[^｜>]*｜>)/i;
 const OPENERS = ['[tool_calls]', '<tool_call>', '<tool_calls>', '<|tool_call|>', '<|tool_calls|>', '<|tool_call>', '<function_calls>', '<|python_tag|>', 'call:', 'functions.', 'default_api.', 'print(', '<function=', '<invoke name="'];
@@ -17,11 +21,19 @@ const CLOSERS = ['</tool_call>', '</tool_calls>', '<tool_call|>', '</function_ca
 const GAP = /^(?:\s|```\w*|\[ARGS\]|<｜[^｜>]*｜>)*/;
 /** the keys of a call written as JSON; those that name the tool */
 const NAME_KEYS = ['name', 'tool', 'tool_name', 'function', 'recipient_name', 'action'];
-const KEYS = [...NAME_KEYS, 'arguments', 'args', 'parameters', 'params', 'input', 'tool_input', 'action_input', 'tool_calls', 'id', 'type'];
+const ARGS_KEYS = ['arguments', 'args', 'parameters', 'params', 'input', 'tool_input', 'action_input'];
+const KEYS = [...NAME_KEYS, ...ARGS_KEYS, 'tool_calls', 'id', 'type'];
 const JSON_NAME = new RegExp(`[{,\\s]["']?(?:${NAME_KEYS.join('|')})["']?\\s*:\\s*["'](?:functions\\.|default_api\\.)?([\\w.:-]*)(["']?)`);
 
-/** where the bracket a text starts with is closed (the place after it); -1: it is still open */
-function closedAt(s: string): number {
+/** the name of a value: `filePath: …`, `"filePath": …`, `filePath=…` */
+const VALUE_NAME = /\s*(["']?)([\w-]+)\1\s*[:=]/y;
+
+/**
+ * The bracket a text starts with: the names of its values, and the place after it (-1: it is still open). Undefined: it
+ * begins with a value that has no name, or with none.
+ */
+function inBracket(s: string): { names: string[]; end: number } | undefined {
+  const names: string[] = [];
   let depth = 0;
   let quote = '';
   for (let i = 0; i < s.length; i++) {
@@ -29,26 +41,38 @@ function closedAt(s: string): number {
     if (quote) {
       if (c === '\\') i++;
       else if (c === quote) quote = '';
-    } else if (c === '"' || c === "'" || c === '`') quote = c;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c;
     else if (c === '(' || c === '[' || c === '{') depth++;
-    else if ((c === ')' || c === ']' || c === '}') && --depth === 0) return i + 1;
+    else if ((c === ')' || c === ']' || c === '}') && --depth === 0) return { names, end: i + 1 };
+    if (depth !== 1 || !'([{,'.includes(c)) continue;
+    VALUE_NAME.lastIndex = i + 1;
+    const m = VALUE_NAME.exec(s);
+    if (m) {
+      names.push(m[2]);
+      i += m[0].length;
+    } else if (!names.length && !/^\s*["']?[\w-]*["']?\s*$/.test(s.slice(i + 1))) return undefined;
   }
-  return -1;
+  return { names, end: -1 };
 }
 
 /**
  * The tool a text calls, when it is nothing but calls of the given tools (one whose end is missing counts too); '': it may
  * still become one, as far as it goes; undefined: it is something else.
  */
-export function calledInText(text: string, tools: readonly string[]): string | undefined {
+export function calledInText(text: string, tools: readonly ToolNames[]): string | undefined {
   let s = text.replace(/<\|"\|>/g, '"');
   /** the start of one of those things before a call, not written to its end yet */
   const opens = (): boolean => /^`{1,3}[\w-]*$|^<｜[^｜>]*$/.test(s) || OPENERS.some((x) => x.startsWith(s.toLowerCase()));
   for (let m = BEFORE.exec(s); m && !opens(); m = BEFORE.exec(s)) s = s.slice(m[0].length);
   if (opens()) return '';
-  const tool = (name: string): string | undefined => tools.find((t) => t.toLowerCase() === name.toLowerCase());
+  const tool = (name: string): ToolNames | undefined => tools.find((t) => t.name.toLowerCase() === name.toLowerCase());
   /** a name that is not written to its end yet */
-  const begins = (name: string): '' | undefined => (tools.some((t) => t.toLowerCase().startsWith(name.toLowerCase())) ? '' : undefined);
+  const begins = (name: string): '' | undefined => (tools.some((t) => t.name.toLowerCase().startsWith(name.toLowerCase())) ? '' : undefined);
+  /** the values of a call, as far as they are written (`whole`: there come no more) */
+  const takes = (t: ToolNames, names: string[], whole: boolean): string | undefined =>
+    (!names.every((n) => t.takes.includes(n)) ? undefined : names.length && t.needs.every((n) => names.includes(n)) ? t.name : whole ? undefined : '');
   /** the call has ended: nothing else may come but another one */
   const ends = (name: string, rest: string): string | undefined => {
     let r = rest;
@@ -61,55 +85,71 @@ export function calledInText(text: string, tools: readonly string[]): string | u
     const key = /^\{\s*["']?(\w*)/.exec(s)!;
     if (key[0].length === s.length) return KEYS.some((k) => k.startsWith(key[1])) ? '' : undefined;
     if (!KEYS.includes(key[1])) return undefined;
-    const named = JSON_NAME.exec(s);
-    const end = closedAt(s);
-    if (!named) return end < 0 && s.length < 400 ? '' : undefined;
-    if (!named[2]) return begins(named[1]);
-    const name = tool(named[1]);
-    const next = /^\s*,\s*["']?(\w+)["']?\s*:/.exec(s.slice(named.index + named[0].length));
+    const all = inBracket(s);
     // (a package.json has a name, too)
-    if (!name || (next && !KEYS.includes(next[1]))) return undefined;
-    return end < 0 ? name : ends(name, s.slice(end));
+    if (!all?.names.every((k) => KEYS.includes(k))) return undefined;
+    const named = JSON_NAME.exec(s);
+    if (!named) return all.end < 0 && s.length < 400 ? '' : undefined;
+    const rest = s.slice(named.index + named[0].length);
+    // (one that goes on with another sign – "Özkan", "@scope/x", "write tests" – is no tool's)
+    if (!named[2]) return rest ? undefined : begins(named[1]);
+    const t = tool(named[1]);
+    const next = /^\s*(?:,\s*["']?(\w*)["']?\s*(?::\s*(["']?)\s*)?)?/.exec(rest)!;
+    if (!t) return undefined;
+    if (next[0].length === rest.length) return ARGS_KEYS.some((k) => k.startsWith(next[1] ?? '')) ? '' : undefined;
+    const args = rest.slice(next[0].length);
+    if (!ARGS_KEYS.includes(next[1]) || args[0] !== '{') return undefined;
+    // (some write them as a text: "{\"filePath\": …}")
+    const values = inBracket(next[2] ? args.replace(/\\(.?)/g, (_m, c: string) => ('nrt'.includes(c) ? ' ' : c)) : args);
+    const name = values && takes(t, values.names, values.end >= 0);
+    return name && all.end >= 0 ? ends(name, s.slice(all.end)) : name;
   }
   if (s.startsWith('<')) {
     const [all, form, word] = /^<(function=|invoke name="|)([\w.-]*)/.exec(s)!;
     if (all.length === s.length) return begins(word);
-    const name = tool(word);
-    if (!name) return undefined;
+    const t = tool(word);
+    if (!t) return undefined;
+    // (attributes – `<Task version="1.4">` – are none of a call)
+    const body = /^"?(?:>\s*(.*))?$/s.exec(s.slice(all.length));
+    if (!body) return undefined;
+    const inner = body[1] ?? '';
+    if (/^(?:<[\w= "-]*)?$/.test(inner)) return '';
     const close = form ? `</${/^\w+/.exec(form)![0]}>` : `</${word}>`;
-    const end = s.indexOf(close);
-    return end < 0 ? name : ends(name, s.slice(end + close.length));
+    const end = inner.indexOf(close);
+    const first = /^<(?:parameter=|parameter name="|)([\w-]+)"?>/.exec(inner)?.[1];
+    const names = inner[0] === '{' ? inBracket(inner)?.names : first ? [first, ...t.needs.filter((n) => inner.includes(`${n}>`) || inner.includes(`${n}">`))] : undefined;
+    const name = names && takes(t, names, end >= 0);
+    return name && end >= 0 ? ends(name, inner.slice(end + close.length)) : name;
   }
   const word = /^[\w.-]*/.exec(s)![0];
   if (!word) return undefined;
   if (word.length === s.length) return begins(word);
-  const name = tool(word);
-  if (!name) return undefined;
+  const t = tool(word);
+  if (!t) return undefined;
   const rest = s.slice(word.length);
   const gap = GAP.exec(rest)![0];
   const args = rest.slice(gap.length);
   if (!args || '[ARGS]'.startsWith(args) || /^`{1,2}$/.test(args)) return '';
-  // (`read (the file)` and `read(path)` are words about a tool: a call has names or values in it)
+  // (`read (the file)` is words about a tool)
   if (args[0] !== '{' && (args[0] !== '(' || gap)) return undefined;
-  const first = args.slice(1).trimStart();
-  if (/^[\w-]*\s*$/.test(first)) return '';
-  if (!/^(?:["'{[}]|[\w-]+\s*[:=])/.test(first)) return undefined;
-  const end = closedAt(args);
-  return end < 0 ? name : ends(name, args.slice(end));
+  const call = args.replace(/^\(\s*(?=\{)/, '');
+  const values = inBracket(call);
+  const name = values && takes(t, values.names, values.end >= 0);
+  return name && values.end >= 0 ? ends(name, call.slice(values.end)) : name;
 }
 
 /** a tool call a model wrote as text, as its whole answer: the model (its router key), the tool, and what it wrote */
 export interface TextCall { model: string; tool: string; text: string }
 
-/** why a turn that ended with one did not do its work */
-export const textCallError = (c: TextCall): string => `the model wrote its tool call as text (${c.tool}, ${c.model.split('@')[0]}): nothing was run. Send the message again, or choose another model.`;
+/** what is said of a turn that ended with one: it did not do its work – or the person asked to see just that */
+export const textCallError = (c: TextCall): string => `the model's last answer is a tool call written as text (${c.tool}, ${c.model.split('@')[0]}): nothing of it was run. If you did not ask for just that, send the message again, or choose another model.`;
 
 /** longer than this, an answer is not held back any more (a call is seen all the same when it ends) */
 const HOLD_CHARS = 20_000;
 
 /** Reads the answer to a request with tools as it comes, and says whether it is a tool call written as text. */
 export class TextCallWatch {
-  private readonly tools: string[];
+  private readonly tools: ToolNames[];
   private readonly dec = new TextDecoder();
   /** what came and is not read yet: the line that is not whole, or an answer that does not stream */
   private rest = '';
@@ -119,7 +159,11 @@ export class TextCallWatch {
   text = '';
 
   constructor(tools: unknown[] | undefined, private readonly stream: boolean) {
-    this.tools = (tools ?? []).map((t) => (t as { function?: { name?: unknown } } | null)?.function?.name).filter((n): n is string => typeof n === 'string' && !!n);
+    type Given = { function?: { name?: unknown; parameters?: { properties?: Record<string, unknown>; required?: unknown } } } | null;
+    this.tools = (tools as Given[] ?? []).flatMap((t) => {
+      const { name, parameters: p } = t?.function ?? {};
+      return typeof name === 'string' && name ? [{ name, takes: Object.keys(p?.properties ?? {}), needs: Array.isArray(p?.required) ? p.required as string[] : [] }] : [];
+    });
     this.other = !this.tools.length;
   }
 

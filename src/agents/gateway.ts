@@ -807,6 +807,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         }
         errors.push(r.message);
         if (asked !== 'fast') instead = { model: h.caps.key, why: r.message.split('\n')[0].slice(0, 200) };
+        // (asked once more after a call written as text, and refused: that text is the answer there is)
+        if (r.kind === 'bad_request' && empty?.call) break;
         if (r.kind === 'bad_request') return json(r.status ?? 400, { error: { message: r.message, type: 'invalid_request_error' } });
         if (r.kind === 'context_length') tooLongAt = Math.max(tooLongAt, h.caps.contextWindow);
         this.emit('fallback', { from: h.caps.key, reason: r.message, key });
@@ -882,8 +884,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
-    // (the thinking before a call that was written as text is with the agent already: this answer goes on from there)
-    let sent = res.headersSent;
+    let sent = false;
     const search = new PictureSearch(this.memoryOf(key, h), pictures);
     try {
       let up: Response;
@@ -933,7 +934,6 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         }
         const said = refused?.kind === 'bad_request' && err.kind === 'bad_request' ? refused : err;
         this.fail(h, said, key);
-        if (sent) { res.destroy(said); return 'done'; }
         return said;
       }
       const ctype = up.headers.get('content-type') ?? 'application/json';
@@ -951,7 +951,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       /** what the agent does not have yet: an answer that may turn out to be nothing but a tool call written as text */
       const kept: Uint8Array[] = [];
       const give = (): void => {
-        if (!sent) res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
+        // (the thinking before a call that was written as text is with the agent already: this answer goes on from there)
+        if (!res.headersSent) res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
         sent = true;
         for (const c of kept.splice(0)) res.write(c);
       };
@@ -1142,8 +1143,8 @@ interface EmptyAnswer {
   call?: TextCall;
 }
 
-/** the same request once more, after an answer that was a tool call written as text: with that answer and what was wrong with it */
-const askedAgain = (body: ChatBody, call: TextCall): ChatBody => ({ ...body, messages: [...(body.messages ?? []), { role: 'assistant', content: call.text.slice(0, 1000) }, { role: 'user', content: `[Kurultay] That was the call of the tool ${call.tool} written as text: nothing was run. Call the tool itself, not in text.` }] });
+/** the same request once more, after an answer that was a tool call written as text: with that answer, and a question – the text may be just what the person asked for, and an order would have it run */
+const askedAgain = (body: ChatBody, call: TextCall): ChatBody => ({ ...body, messages: [...(body.messages ?? []), { role: 'assistant', content: call.text.slice(0, 1000) }, { role: 'user', content: `[Kurultay] That was the call of the tool ${call.tool} written as text: nothing was run. If you meant to use the tool, call it. If the text is your answer – the person asked to see it, not to have it run –, call no tool and give it again with a sentence of words before it.` }] });
 
 /** a time as the router's watchdog says it (connectionText reads it) */
 const secs = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);

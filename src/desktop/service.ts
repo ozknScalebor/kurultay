@@ -3893,9 +3893,8 @@ export class DesktopService extends EventEmitter {
         stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal);
       }
       if (said.text.trim()) t.answer = said.text.trim();
-      // the model's last word was a tool call written as text: no answer, and no work that ended
+      // the model's last word was a tool call written as text: no work that ended (it stays to be read: the person may have asked for just that)
       const written = stop === 'end_turn' && !ctl.signal.aborted ? host.textCall(h) : undefined;
-      if (written && t.answer?.endsWith(written.text)) t.answer = t.answer.slice(0, -written.text.length).trim() || undefined;
       if (h.rt.forced) log.step('warn', h.rt.forced, [], { stage: 'agent' });
       if (r && stop !== 'cancelled' && !ctl.signal.aborted && silent()) {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
@@ -3929,7 +3928,7 @@ export class DesktopService extends EventEmitter {
       } else if (written) {
         t.result.status = 'failed';
         t.result.error = textCallError(written);
-        log.step('fail', t.result.error, written.text.slice(0, 2000).split('\n'));
+        log.step('fail', t.result.error);
         log.finish('failed');
         s.status = 'failed';
       } else {
@@ -5773,7 +5772,9 @@ export class DesktopService extends EventEmitter {
         say: async (text) => {
           word = new ClosingWord();
           const stop = await run.rt.prompt(sid, text, r.signal);
-          return { text: word.text.trim(), stop };
+          const said = word.text.trim();
+          // (a tool call written as text is no word of a review)
+          return { text: host.textCall(run)?.text === said ? '' : said, stop };
         },
       };
     };
