@@ -4531,9 +4531,9 @@ function wideDiff(cls, rows) {
   return [box, bar];
 }
 
-/** A comment's text as it is shown: GitLab's suggestion block as a code block, Kurultay's mark as a badge (not as text). */
-function commentText(body) {
-  return body.replace(/<sub>— Kurultay[^<]*<\/sub>\s*$/, '').replace(/(```|~~~)suggestion(?::[-+\d]+)?\n/g, '$1\n').trim();
+/** A comment's text as it is shown: GitLab's suggestion block as a code block in the language of the file it is on (`path`), Kurultay's mark as a badge (not as text). */
+function commentText(body, path) {
+  return body.replace(/<sub>— Kurultay[^<]*<\/sub>\s*$/, '').replace(/(```|~~~)suggestion(?::[-+\d]+)?\n/g, `$1${langOfPath(path)}\n`).trim();
 }
 
 /** Review: the open merge requests; one of them with what was said on it and Kurultay's review. */
@@ -4792,8 +4792,8 @@ function reviewScreen(id) {
         c.done ? h('span', { class: 'pill s-done' }, h('i'), 'Done') : null,
         h('span', { class: 'seg', role: 'group', 'aria-label': `Comment ${c.n}` }, seg(c.do === true, 'Do it', true), seg(c.do === false, 'Skip', false))),
       lines,
-      h('div', { class: 'fixsaid' }, h('b', {}, `${c.by}: `), markdownEl(commentText(d?.notes[0]?.body ?? c.text), 'md rvbody')),
-      (d?.notes ?? []).slice(1).map((n) => h('div', { class: 'fixsaid' }, h('b', {}, `${n.author.name || n.author.username}: `), markdownEl(commentText(n.body), 'md rvbody'))),
+      h('div', { class: 'fixsaid' }, h('b', {}, `${c.by}: `), markdownEl(commentText(d?.notes[0]?.body ?? c.text, d?.path), 'md rvbody')),
+      (d?.notes ?? []).slice(1).map((n) => h('div', { class: 'fixsaid' }, h('b', {}, `${n.author.name || n.author.username}: `), markdownEl(commentText(n.body, d?.path), 'md rvbody'))),
       c.agent ? h('div', { class: 'fixsaid muted', 'data-agent-says': '' }, h('b', {}, 'Agent: '), markdownEl(c.agent, 'md rvbody')) : c.silent ? h('div', { class: 'muted', 'data-silent': '' }, 'The agent gave no answer for this comment.') : busy ? h('div', { class: 'muted' }, 'The agent is weighing it …') : null,
       c.anyway ? h('div', { class: 'fwarn', 'data-anyway': c.anyway }, `It is on Skip, but the agent ${c.anyway === 'said' ? 'says that it did it' : 'changed the line it is on'} – View diff shows what it changed.`) : null,
       why);
@@ -4887,13 +4887,13 @@ function reviewScreen(id) {
           d.outdated ? h('span', { class: 'chip', title: 'made on an earlier commit of the merge request' }, 'earlier commit') : null,
           d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null,
           waiting.has(d.id) ? h('span', { class: 'chip', 'data-waiting': '', title: 'not answered by Kurultay yet' }, 'Not answered') : null,
-          d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body).trim()}`) : null,
+          d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body, d.path).trim()}`) : null,
           waiting.has(d.id) && d.url ? h('button', { class: 'btn small', title: `Open this comment in ${gitName()}`, onclick: () => api.openExternal(d.url) }, `Open in ${gitName()}`) : null),
         // the lines of the change the comment stands on, as on the merge request's page: the commented line last
         d.code?.length ? hunkLines(d.code, d.path) : null,
         d.notes.map((n, i) => h('div', { class: `rvnote${i ? ' reply' : ''}` },
           h('div', { class: 'rvwho' }, h('b', {}, n.author.name || n.author.username), h('small', {}, n.at ? [' · ', since(n.at)] : '')),
-          markdownEl(commentText(n.body), 'md rvbody'))))));
+          markdownEl(commentText(n.body, d.path), 'md rvbody'))))));
   }
 
   // (as in the local review: a finding, a discussion is made anew only when it changed)

@@ -6621,6 +6621,8 @@ test('what the screens say of a work that is done: its merge request and where t
   git(root, 'config', `url.${pathToFileURL(bare).href}.pushInsteadOf`, `${fake.url}/team/app.git`);
   git(root, 'remote', 'set-url', 'origin', `${fake.url}/team/app.git`);
   const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  // (a suggestion as Kurultay publishes it: the block says "suggestion", not what language its code is in)
+  mrTalk[40] = [{ id: 'k1', notes: [{ id: 801, body: '**Major:** Catch what is meant only.\n\n```suggestion:-0+0\n    except ZeroDivisionError:\n```\n\n<sub>— Kurultay</sub>', author: 'oz', position: { new_path: 'tools/stats.py', old_path: 'tools/stats.py', new_line: 4 } }] }];
   const said = { summary: 'Say the mean', description: 'Write tools/stats.py.' };
   fake.issues.push({ key: 'ABC-70', fields: { ...said, status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
   const { issueHash } = await import(pathToFileURL(join(repo, 'dist', 'src', 'integrations', 'jira-worker.js')).href);
@@ -6691,6 +6693,13 @@ test('what the screens say of a work that is done: its merge request and where t
     await w.locator('.empty', { hasText: 'No skills yet.' }).waitFor();
     assert.match(await w.locator('.empty', { hasText: 'No skills yet.' }).textContent(), /Kurultay brings only the rules of its reviews \(general, C, C\+\+ and Java\)/);
     await snap('62-no-skills');
+
+    // a suggestion on the merge request: its code is in the language of the file it is on
+    await w.evaluate(() => { location.hash = `#/review/${encodeURIComponent('7!40')}`; });
+    const block = w.locator('.rvd[data-discussion="k1"] .md .cb');
+    await block.waitFor({ timeout: 20_000 });
+    assert.equal(await block.locator('.cbh span').first().textContent(), 'Python');
+    await snap('63-suggestion');
   } finally {
     await second.close();
     delete MRS[40];
