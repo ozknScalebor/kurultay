@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { _electron } from 'playwright-core';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -6108,12 +6109,22 @@ test('Fix with AI with a small model: its words are read in its own form, a comm
     await w.locator('[data-fix-ai]').click({ timeout: 30_000 });
     const row = (n) => w.locator('.fixlist [data-fix]').nth(n - 1);
     const button = (n, name) => row(n).getByRole('button', { name, exact: true });
+    // the way is gone to its end whatever is wrong on it: what the person saw at each place is held against what is due there
+    const seen = {};
+    const due = {};
+    const see = async (what, want, read) => {
+      due[what] = want;
+      for (const end = Date.now() + 30_000; ;) {
+        seen[what] = await read();
+        if (isDeepStrictEqual(seen[what], want) || Date.now() > end) return;
+        await w.waitForTimeout(100);
+      }
+    };
+    const says = (at) => at.locator('[data-agent-says]').allTextContents();
     // weighed: its words on two of them, nothing chosen for the person, and nothing on the third
-    await row(3).getByText('No answer for this comment could be read – see the conversation.').waitFor({ timeout: 60_000 });
-    assert.equal(await row(1).locator('[data-agent-says]').textContent(), 'Agent: eval() güvenli değil, ast.literal_eval() kullanılmalı.');
-    assert.equal(await row(2).locator('[data-agent-says]').textContent(), 'Agent: SQL injection riski var, parametreli sorgu kullanılmalı.');
-    assert.equal(await w.locator('.fixlist .seg [aria-pressed="true"]').count(), 0);
-    assert.equal(await w.locator('.fixlist [data-silent]').count(), 1);
+    await w.getByText('İkisi de doğru.').waitFor({ timeout: 60_000 });
+    await see('weighed', [['Agent: eval() güvenli değil, ast.literal_eval() kullanılmalı.'], ['Agent: SQL injection riski var, parametreli sorgu kullanılmalı.'], ['No answer for this comment could be read – see the conversation.'], 1, 0], async () =>
+      [await says(row(1)), await says(row(2)), await row(3).locator('[data-silent]').allTextContents(), await w.locator('.fixlist [data-silent]').count(), await w.locator('.fixlist .seg [aria-pressed="true"]').count()]);
     await snap('mrsmall-1-weighed');
     await button(1, 'Do it').click();
     await w.getByRole('button', { name: 'Do what I chose (1)' }).waitFor();
@@ -6125,12 +6136,10 @@ test('Fix with AI with a small model: its words are read in its own form, a comm
     await w.getByRole('button', { name: 'Do what I chose (2)' }).click();
     await row(2).getByText('Done', { exact: true }).waitFor({ timeout: 60_000 });
     // what the agent says of the comment it was to leave is its word: the reason stays empty
-    assert.equal(await row(3).locator('[data-agent-says]').textContent(), 'Agent: İstenmedi.');
-    assert.deepEqual([await why.inputValue(), await button(3, 'Skip').getAttribute('aria-pressed')], ['', 'true']);
-    assert.equal(await row(3).locator('[data-anyway]').textContent(), 'It is on Skip, but the agent changed the line it is on – View diff shows what it changed.');
-    assert.equal(await w.locator('.fixlist [data-anyway]').count(), 1);
+    await see('done', ['', 'true', ['Agent: İstenmedi.'], ['It is on Skip, but the agent changed the line it is on – View diff shows what it changed.'], 1], async () =>
+      [await why.inputValue(), await button(3, 'Skip').getAttribute('aria-pressed'), await says(row(3)), await row(3).locator('[data-anyway]').allTextContents(), await w.locator('.fixlist [data-anyway]').count()]);
     // (beside "Done" and a long path the choice keeps its one line)
-    assert.equal(await button(1, 'Do it').evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().height === document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().height && e.getBoundingClientRect().width >= document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().width - 1), true);
+    await see('choice', true, () => button(1, 'Do it').evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().height === document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().height && e.getBoundingClientRect().width >= document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().width - 1));
     await row(3).scrollIntoViewIfNeeded();
     await snap('mrsmall-2-done');
     const { dir } = (await w.evaluate(async () => (await window.kurultay.call('reviews.get', { id: '7!34' })).value.fix.work));
@@ -6139,16 +6148,18 @@ test('Fix with AI with a small model: its words are read in its own form, a comm
     const panel = w.locator('aside.details .gitp');
     await panel.getByRole('button', { name: 'Stage all' }).click({ timeout: 20_000 });
     await panel.getByRole('button', { name: 'Commit 1 file' }).click();
-    const push = panel.locator('[data-git-act="git.push"]:not([disabled])', { hasText: 'Push and answer (2)' });
-    await push.click({ timeout: 30_000 });
+    const push = panel.locator('[data-git-act="git.push"]:not([disabled])', { hasText: /Push and answer \(\d\)/ });
+    await push.waitFor({ timeout: 30_000 });
+    await see('push', 'Push and answer (2)', async () => (await push.textContent()).trim());
+    await push.click();
     const box = w.getByRole('alertdialog', { name: 'Push and answer – !34' });
     await box.waitFor();
     // the comments read as on the merge request: no marks, no suggested block; the file and its line can be read
     const first = box.locator('[data-comment="s1"]');
-    assert.equal(await first.locator('.finrow .muted').textContent(), 'Blocker: eval(data) kullanımı kritik güvenlik açığıdır. ast.literal_eval() kullanın.');
-    assert.deepEqual([await first.locator('.finrow .muted b').textContent(), await first.locator('.finrow .muted code').allTextContents()], ['Blocker:', ['eval(data)', 'ast.literal_eval()']]);
-    const cut = await first.locator('.finrow .mono').evaluate((e) => {
-      const text = e.querySelector('bdi').firstChild;
+    const asked = first.locator('.finrow .muted');
+    await see('comment', ['Blocker: eval(data) kullanımı kritik güvenlik açığıdır. ast.literal_eval() kullanın.', ['Blocker:'], ['eval(data)', 'ast.literal_eval()']], async () => [await asked.textContent(), await asked.locator('b').allTextContents(), await asked.locator('code').allTextContents()]);
+    await see('file', { long: true, end: true, start: false, title: `${STATS_PATH}:9` }, () => first.locator('.finrow .mono').evaluate((e) => {
+      const text = (e.querySelector('bdi') ?? e).firstChild;
       const at = (from, to) => {
         const range = document.createRange();
         range.setStart(text, from);
@@ -6157,15 +6168,15 @@ test('Fix with AI with a small model: its words are read in its own form, a comm
       };
       const [all, end] = [e.getBoundingClientRect(), at(text.length - 'stats.py:9'.length, text.length)];
       return { long: e.scrollWidth > e.clientWidth, end: end.left >= all.left - 1 && end.right <= all.right + 1, start: at(0, 3).right > all.left, title: e.title };
-    });
-    assert.deepEqual(cut, { long: true, end: true, start: false, title: `${STATS_PATH}:9` });
-    assert.deepEqual([await box.getByLabel('Comment 2 done').isChecked(), await box.getByLabel('Comment 3 done').isChecked(), await box.getByLabel('Why comment 3 was not done').inputValue()], [true, false, '']);
+    }));
+    await see('answers', [true, false, ''], async () => [await box.getByLabel('Comment 2 done').isChecked(), await box.getByLabel('Comment 3 done').isChecked(), await box.getByLabel('Why comment 3 was not done').inputValue()]);
     await snap('mrsmall-3-answers');
     await box.getByRole('button', { name: 'Push and answer' }).click();
     await w.locator('[data-fix-ended]').waitFor({ timeout: 60_000 });
     // written in the language of the reviews; nothing on the one that was skipped
     const sha = git(bare, 'rev-parse', '--short=8', 'feat/stats').trim();
-    assert.deepEqual(mrReplies.filter((x) => x.iid === 34).map((x) => [x.discussion, x.body]), ['s1', 's2'].map((d) => [d, `Yapıldı (${sha}): \`${STATS_PATH}\`.\n\n— Kurultay`]));
+    await see('written', ['s1', 's2'].map((d) => [d, `Yapıldı (${sha}): \`${STATS_PATH}\`.\n\n— Kurultay`]), () => mrReplies.filter((x) => x.iid === 34).map((x) => [x.discussion, x.body]));
+    assert.deepEqual(seen, due);
     assert.deepEqual(wrong, []);
   } finally {
     await second.close().catch(() => undefined);
