@@ -4367,8 +4367,8 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await w.locator('[data-fix-ended]').waitFor({ timeout: 60_000 });
   const sha = git(bare, 'rev-parse', '--short=8', MRS[20].branch).trim();
   assert.deepEqual(mrReplies.filter((r) => r.iid === 20).map((r) => [r.discussion, r.body]), [
-    ['r1', `Done in ${sha}: \`src/mathutil.js\`.\n\n— Kurultay`],
-    ['r2', 'Not changed: no test framework in this project yet – it is planned\n\n— Kurultay'],
+    ['r1', `Yapıldı (${sha}): \`src/mathutil.js\`.\n\n— Kurultay`],
+    ['r2', 'Değiştirilmedi: no test framework in this project yet – it is planned\n\n— Kurultay'],
   ]);
   assert.match(git(bare, 'show', `${MRS[20].branch}:src/mathutil.js`), /export const LIMIT = 10;/, 'the same branch – its merge request updated');
   await talk.locator('[data-jira-of="ABC-20"]', { hasText: 'every comment is answered' }).waitFor({ timeout: 30_000 });
@@ -4387,7 +4387,7 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await w.locator('a.item', { hasText: '!20' }).waitFor({ timeout: 30_000 });
   await noBadge('a.item', '!20');
   await w.locator('a.item', { hasText: '!20' }).click();
-  await talk.locator('[data-discussion="r1"]', { hasText: `Done in ${sha}` }).waitFor({ timeout: 30_000 });
+  await talk.locator('[data-discussion="r1"]', { hasText: `Yapıldı (${sha})` }).waitFor({ timeout: 30_000 });
   assert.equal(await w.locator('.side .wkind[data-work="fix"]').count(), 0);
   assert.deepEqual(errors, []);
 });
@@ -5673,8 +5673,8 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
     await snap('mrfix-6-closed');
     const sha = git(bare, 'rev-parse', '--short=8', 'feat/limit').trim();
     assert.deepEqual(mrReplies.filter((x) => x.iid === 30).map((x) => [x.discussion, x.body]), [
-      ['x1', `Done in ${sha}: \`src/mathutil.js\`.\n\n— Kurultay`],
-      ['x2', 'Not changed: no test framework here\n\n— Kurultay'],
+      ['x1', `Yapıldı (${sha}): \`src/mathutil.js\`.\n\n— Kurultay`],
+      ['x2', 'Değiştirilmedi: no test framework here\n\n— Kurultay'],
     ]);
     assert.match(git(bare, 'show', 'feat/limit:src/mathutil.js'), /export const LIMIT = 10;/);
     // the person's folder was never touched; the work tree is gone, and its row on the left

@@ -12,6 +12,7 @@ import { writeFileAtomic } from '../util/replace-file.js';
 import { plural } from '../util/text.js';
 import { git } from './git-fresh.js';
 import { takeIn } from './git-panel.js';
+import { reviewLanguage, type ReviewLanguage } from './review-agent.js';
 import { parseReviewId, REVIEW_MARK } from './reviews.js';
 
 /**
@@ -186,8 +187,14 @@ export function fixRows(mr: Pick<MrWork, 'round' | 'fromTurn'>, turns: FixTurn[]
   });
 }
 
-/** the answers a push writes: "Done in …" on what was done, the reason on what is skipped; a comment with neither goes on waiting */
+/** the answers a push writes: the commit on what was done, the reason on what is skipped; a comment with neither goes on waiting */
 export const fixAnswers = (rows: FixRow[]): MrAnswer[] => rows.filter((r) => r.done || (r.do === false && r.why?.trim())).map((r) => ({ id: r.id, done: r.done === true, ...(r.done ? {} : { why: r.why!.trim() }) }));
+
+/** what stands before the commit and before the person's reason, in the language the reviews are written in */
+const ANSWER: Record<ReviewLanguage, { done: (commit: string) => string; not: string }> = {
+  Turkish: { done: (commit) => `Yapıldı (${commit})`, not: 'Değiştirilmedi' },
+  English: { done: (commit) => `Done in ${commit}`, not: 'Not changed' },
+};
 
 export class MrFixes {
   /** what is being done now for a merge request (its comments are on their way to a session), and what stops it */
@@ -568,13 +575,14 @@ export class MrFixes {
     const says = (given ?? fixAnswers(rows)).filter((a) => a.done || a.why?.trim());
     const { projectId, iid } = parseReviewId(mr.id);
     const c = this.api();
-    const done = `Done in ${(mr.sent ?? mr.start).slice(0, 8)}${changed.length ? `: ${changed.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${changed.length > 10 ? ` (+${changed.length - 10})` : ''}` : ''}.`;
+    const words = ANSWER[reviewLanguage(this.deps.config().review?.language)];
+    const done = `${words.done((mr.sent ?? mr.start).slice(0, 8))}${changed.length ? `: ${changed.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${changed.length > 10 ? ` (+${changed.length - 10})` : ''}` : ''}.`;
     const failed: string[] = [];
     const answered: string[] = [];
     const keep = new Set(rows.filter((r) => !says.some((a) => a.id === r.id) && (r.do === undefined || r.do)).map((r) => r.id));
     for (const a of says) {
       try {
-        const n = await c.reply(projectId, iid, a.id, `${a.done ? done : `Not changed: ${a.why!.trim()}`}\n\n— Kurultay`);
+        const n = await c.reply(projectId, iid, a.id, `${a.done ? done : `${words.not}: ${a.why!.trim()}`}\n\n— Kurultay`);
         if (n.id) this.keepAnswer(mr.id, n.id);
         answered.push(a.id);
       } catch (e) {

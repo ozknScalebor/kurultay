@@ -24,6 +24,9 @@ const TWICE = `${MATH}export var twice = (a) => a * 2;\n`;
 const FIXED = `${MATH}export const twice = (a) => a * 2;\n`;
 const FILES = { 'src/math.js': MATH, 'README.md': '# app\n', 'notes.md': 'one\n' };
 const SIGN = '\n\n— Kurultay';
+/** what Push writes under a comment, in the language of the reviews (Turkish when nothing is set) */
+const doneIn = (sha: string, ...files: string[]) => `Yapıldı (${sha.slice(0, 8)}): ${files.map((f) => `\`${f}\``).join(', ')}.${SIGN}`;
+const notDone = (why: string) => `Değiştirilmedi: ${why}${SIGN}`;
 
 type Row = { id: string; n: number; where: string; text: string; by: string; agent?: string; do?: boolean; why?: string; done?: boolean };
 type Fix = { waiting: string[]; phase?: string; work?: { session: string; dir: string; rows: Row[]; running: boolean; todo: number } };
@@ -207,7 +210,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const sha = tip();
       assert.equal(`${onServer('src/math.js')}\n`, FIXED);
       assert.equal(host.git(['rev-parse', `refs/heads/${branch}~1`], host.bare), was, 'one commit on top');
-      assert.deepEqual(host.replies(iid), new Map([[d1, `Done in ${sha.slice(0, 8)}: \`src/math.js\`.${SIGN}`], [d2, `Not changed: nobody needs it${SIGN}`]]));
+      assert.deepEqual(host.replies(iid), new Map([[d1, doneIn(sha, 'src/math.js')], [d2, notDone('nobody needs it')]]));
       // closed: the work tree, the conversation and the row in the left panel are gone; the merge request is not
       assert.equal(existsSync(s.project), false);
       assert.deepEqual(await nowWorks(), []);
@@ -291,8 +294,8 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.deepEqual(await rows(), [[1, true, undefined, true], [2, false, 'the file is generated', undefined]]);
       await commit();
       await send();
-      assert.equal(host.replies(iid).get(d2), `Not changed: the file is generated${SIGN}`);
-      assert.match(host.replies(iid).get(d1)!, /^Done in /);
+      assert.equal(host.replies(iid).get(d2), notDone('the file is generated'));
+      assert.match(host.replies(iid).get(d1)!, /^Yapıldı \(/);
     });
 
     it('only reasons: nothing to commit, the answers are sent alone and the work closes', async () => {
@@ -309,7 +312,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const u = await send();
       assert.deepEqual([u.closed, u.text], [true, '2 comments answered. The work is closed.']);
       assert.equal(tip(), was);
-      assert.deepEqual(host.replies(iid), new Map([[d1, `Not changed: taste${SIGN}`], [d2, `Not changed: nobody needs it${SIGN}`]]));
+      assert.deepEqual(host.replies(iid), new Map([[d1, notDone('taste')], [d2, notDone('nobody needs it')]]));
       await assert.rejects(call('sessions.get', { id: r.session }));
     });
 
@@ -458,7 +461,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.match(u.text!, /^2 commits pushed/);
       assert.equal(onServer('src/other.js'), 'theirs');
       assert.equal(`${onServer('src/math.js')}\n`, FIXED);
-      assert.equal(host.replies(iid).get(d1), `Done in ${tip().slice(0, 8)}: \`src/math.js\`, \`src/ölçü.js\`.${SIGN}`, 'only what we changed is named');
+      assert.equal(host.replies(iid).get(d1), doneIn(tip(), 'src/math.js', 'src/ölçü.js'), 'only what we changed is named');
       // again, now in the same file
       host.git(['fetch', '-q', 'origin']);
       host.git(['branch', '-f', branch, `origin/${branch}`]);
@@ -507,7 +510,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const v = await send();
       assert.deepEqual([v.closed, v.text], [true, '2 comments answered. The work is closed.']);
       assert.equal(tip(), sent);
-      assert.match(host.replies(iid).get(d1)!, new RegExp(`^Done in ${sent.slice(0, 8)}`));
+      assert.match(host.replies(iid).get(d1)!, new RegExp(`^Yapıldı \\(${sent.slice(0, 8)}\\)\\.`));
     });
 
     it(`the ${word} is merged meanwhile: nothing is sent; Fix with AI is not there any more, and the work can be stopped`, async () => {
@@ -573,7 +576,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
         assert.deepEqual(await rows(), [[1, true, undefined, true], [2, false, 'my own reason', undefined]]);
         assert.equal((await nowWorks()).length, 1);
         assert.equal((await send()).closed, true);
-        assert.equal(host.replies(iid).get(d2), `Not changed: my own reason${SIGN}`);
+        assert.equal(host.replies(iid).get(d2), notDone('my own reason'));
       } finally {
         await svc.dispose();
         svc = old;
@@ -652,6 +655,19 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       await session(ok.value.session);
       await until(async () => ((await work())?.rows.length === 2 ? true : undefined), 10_000, 'the comments with the agent');
       assert.equal((await nowWorks()).length, 1);
+    });
+
+    it('the reviews are written in English: so are the answers, and the person\'s own words stay as they are', async () => {
+      await mine();
+      await call('settings.save', { values: { 'review.language': 'English' } });
+      try {
+        await fixed();
+        await choose(d2, { why: 'Gerek yok' });
+        assert.equal((await send()).closed, true);
+        assert.deepEqual(host.replies(iid), new Map([[d1, `Done in ${tip().slice(0, 8)}: \`src/math.js\`.${SIGN}`], [d2, `Not changed: Gerek yok${SIGN}`]]));
+      } finally {
+        await call('settings.save', { values: { 'review.language': 'Turkish' } });
+      }
     });
   });
 }

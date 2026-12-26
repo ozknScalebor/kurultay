@@ -320,7 +320,7 @@ interface AnswersQuestion {
   commits: number;
   /** files that are not committed: they stay */
   files: number;
-  /** "Done in …" can be said: there is a commit to name */
+  /** "done" can be said: there is a commit to name */
   canSayDone: boolean;
   rows: FixRow[];
 }

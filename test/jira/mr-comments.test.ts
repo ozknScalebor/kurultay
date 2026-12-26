@@ -87,7 +87,7 @@ describe('Jira: a reviewer\'s comments on the merge request', () => {
     assert.deepEqual([r.ok, r.closed], [true, true], r.error);
     assert.match(r.told, /## The Jira issue it is for\nABC-85: Add a greeting\n\nWrite src\/greet\.js\. The words come from marketing\./);
     const sha = git(bare, 'rev-parse', '--short=8', branch);
-    assert.deepEqual(replies('ABC-85'), { [d1]: `Done in ${sha}: \`src/greet.js\`.${SIGN}`, [d2]: `Not changed: the text comes from the product team${SIGN}` });
+    assert.deepEqual(replies('ABC-85'), { [d1]: `Yapıldı (${sha}): \`src/greet.js\`.${SIGN}`, [d2]: `Değiştirilmedi: the text comes from the product team${SIGN}` });
     assert.deepEqual(onServer(branch, 'main').bodies[0], 'refactor: as the review says\n\nRefs: ABC-85');
     assert.equal(fake.mrs.filter((m) => m.source_branch === branch).length, 1, 'the same merge request');
     assert.deepEqual([(await rowOf('ABC-85'))?.comments, ((await svc.call('reviews.list')) as { items: ReviewItem[] }).items.find((m) => m.iid === iidOf('ABC-85'))?.jira?.comments], [undefined, 0], 'the badge goes at once, before the server is read again');
