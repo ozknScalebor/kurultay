@@ -1150,12 +1150,13 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.equal(await w.getByLabel('Message').isDisabled(), false);
   await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Message').press('Control+Enter');
-  // the agent asks before it runs a command: Always allow – for the rest of this session
+  // the agent asks before it runs a command: the button says what it allows, and for how long
   const asks = w.getByRole('group', { name: 'The agent asks' });
   await asks.waitFor({ timeout: 60_000 });
   assert.match(await asks.textContent(), /The agent wants to run: node test\.js/);
-  assert.equal(await asks.getByRole('button', { name: /^Always allow/ }).getAttribute('title'), 'every command for the rest of this session');
-  await asks.getByRole('button', { name: /^Always allow/ }).click();
+  assert.deepEqual((await asks.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Allow all commands for this session', 'Reject']);
+  await shot('09i-permission');
+  await asks.getByRole('button', { name: 'Allow all commands for this session' }).click();
   // nothing waits to be applied: the work ends with the change in the folder, and Discard under it
   await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\.$/).waitFor({ timeout: 120_000 });
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
@@ -2033,7 +2034,7 @@ test('one flow: an edit is shown where it happened, a question of the agent is a
   assert.equal(await dv.locator('button.lc').count(), 0);
   await dv.getByRole('button', { name: 'Close' }).click();
   await shot('09d-one-flow');
-  await box.getByRole('button', { name: /^Allow/ }).click();
+  await box.getByRole('button', { name: 'Allow', exact: true }).click();
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   await discardLast(turn);
   await turn.locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
@@ -2050,7 +2051,7 @@ test('the agent asks before it acts; the question is a message of the session an
   assert.equal(await w.locator('.turn').last().locator('.flow + .qmsg').count(), 1);
   const q = box.getByRole('group', { name: /^The agent wants to do this: Should clamp also accept min > max \(swap them\)\?$/ });
   await q.waitFor();
-  assert.deepEqual((await q.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Always allow', 'Reject']);
+  assert.deepEqual((await q.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Allow all steps like this for this session', 'Reject']);
   // the box under the conversation answers it; Esc writes to the agent instead, Answer the agent brings it back
   const composer = w.locator('.composer');
   await w.locator('.composer.answering').waitFor();
@@ -2061,7 +2062,7 @@ test('the agent asks before it acts; the question is a message of the session an
   await composer.getByRole('button', { name: 'Answer the agent' }).click();
   await w.locator('.composer.answering').waitFor();
   await shot('09e-agent-asks');
-  await q.getByRole('button', { name: /^Allow/ }).click();
+  await q.getByRole('button', { name: 'Allow', exact: true }).click();
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   assert.equal(await box.count(), 0);
   assert.equal(await w.locator('.composer.answering').count(), 0);
@@ -2775,7 +2776,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.deepEqual(await acts(), { 'git.push': 'Push (off)', 'git.request': 'Create merge request (off)', finish: 'Finish (off)' });
   assert.match(await w.locator('[data-finish]').getAttribute('title'), /The agent is working/);
   await shot('14-jira-manual-asks');
-  await box.getByRole('button', { name: /^Allow/ }).click();
+  await box.getByRole('button', { name: 'Allow', exact: true }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1; }, undefined, { polling: 100, timeout: 60_000 });
   // the person writes more
   await w.getByLabel('Message').fill('Add a line about it to README.md');

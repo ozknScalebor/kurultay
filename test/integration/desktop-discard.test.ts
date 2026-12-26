@@ -47,7 +47,7 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     // the command is asked first (ask before commands): the answer is given in the session
     const asked = await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the permission question');
     assert.match(asked.questions[0].question, /^The agent wants to run: node -e/);
-    assert.deepEqual(asked.questions[0].options.map((o) => o.label), ['Allow', 'Always allow', 'Reject']);
+    assert.deepEqual(asked.questions[0].options.map((o) => o.label), ['Allow', 'Allow all commands for this session', 'Reject']);
     await svc.call('sessions.reply', { id, answers: ['Allow'] });
     const done = await ended(id);
     assert.equal(done.status, 'done');

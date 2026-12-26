@@ -106,7 +106,7 @@ describe('desktop sessions with a bundled agent', () => {
     await ended(id, 4);
   });
 
-  it('a permission refused: the agent does not run it and goes on; "Always allow" is not asked again in the session', async () => {
+  it('a permission refused: the agent does not run it and goes on; every command allowed is not asked again in the session', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     kit.script = ({ step, last }) => (step === 0 ? runCmd(nodeCmd("require('fs').writeFileSync('ran.txt','1')")) : step === 1 ? say(`the command: ${last}`) : undefined);
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Run it' })) as { id: string };
@@ -118,7 +118,7 @@ describe('desktop sessions with a bundled agent', () => {
     assert.doesNotMatch(one.turns[0].answer ?? '', /You rejected/, 'the agent said it itself: Kurultay adds nothing');
     await svc.call('sessions.send', { id, text: 'Run it now' });
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question again');
-    await svc.call('sessions.reply', { id, answers: ['Always allow'] });
+    await svc.call('sessions.reply', { id, answers: ['Allow all commands for this session'] });
     const two = await ended(id, 2);
     assert.deepEqual(two.turns[1].result?.files.map((f) => f.path), ['ran.txt']);
     await svc.call('sessions.send', { id, text: 'Run it once more' });
@@ -126,7 +126,7 @@ describe('desktop sessions with a bundled agent', () => {
     assert.ok(!steps(three.turns[2].log).some((l) => /the agent asks/.test(l.what)), 'allowed for the rest of the session: not asked');
   });
 
-  it('the agent\'s plan is the person\'s to approve: asked with the plan even after "Always allow"; keep planning is no refusal, start runs the changes', async () => {
+  it('the agent\'s plan is the person\'s to approve: asked with the plan even after every such step was allowed; keep planning is no refusal, start runs the changes', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     const plan = '1. Remove the Last modified column from RotateSelectionPane\n2. Add a test that the column is gone';
     const exitPlan: MockReply = { toolCall: { name: 'exit_plan_mode', args: { plan } } };
@@ -137,7 +137,7 @@ describe('desktop sessions with a bundled agent', () => {
     // every step of the plan's kind ("think", as Qwen Code reports it) allowed before
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Ask first' })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
-    await svc.call('sessions.reply', { id, answers: ['Always allow'] });
+    await svc.call('sessions.reply', { id, answers: ['Allow all steps like this for this session'] });
     await ended(id);
     assert.deepEqual((await kit.session(svc, id) as { allowed?: string[] }).allowed, ['think']);
     // the plan: asked, with the plan in the question and the two answers of a plan
@@ -158,7 +158,7 @@ describe('desktop sessions with a bundled agent', () => {
     assert.equal(three.turns[2].answer, 'plan answer: restore_previous');
   });
 
-  it('"Always allow" covers every command of the session, not only the one the agent remembers – also after a restart', async () => {
+  it('"Allow all commands for this session" says and does so: every command, not only the one the agent remembers – also after a restart', async () => {
     const root = kit.project({ 'a.txt': 'a\n' });
     let asked = 0;
     kit.script = ({ step, user }) => {
@@ -168,8 +168,8 @@ describe('desktop sessions with a bundled agent', () => {
     const { id } = (await svc.call('sessions.start', { project: root, text: 'Run the first' })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the question');
     const q = (await kit.session(svc, id)).ask!.questions[0];
-    assert.deepEqual(q.options.map((o) => [o.label, o.description]), [['Allow', 'this time'], ['Always allow', 'every command for the rest of this session'], ['Reject', 'the agent does not do it']]);
-    await svc.call('sessions.reply', { id, answers: ['Always allow'] });
+    assert.deepEqual(q.options.map((o) => [o.label, o.description]), [['Allow', 'this time'], ['Allow all commands for this session', 'any command, not only this one – none is asked again in this session'], ['Reject', 'the agent does not do it']]);
+    await svc.call('sessions.reply', { id, answers: ['Allow all commands for this session'] });
     const one = await ended(id);
     assert.deepEqual(one.turns[0].result?.files.map((f) => f.path), ['ran1.txt']);
     assert.deepEqual((await kit.session(svc, id) as { allowed?: string[] }).allowed, ['execute']);

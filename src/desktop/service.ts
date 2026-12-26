@@ -406,7 +406,7 @@ export interface SessionData {
   agent?: { id: AgentId; sessionId?: string; guide?: string; skills?: string[] };
   /** comments on lines of the last changes (View diff), not sent yet */
   diffComments?: DiffComment[];
-  /** kinds of steps allowed for the rest of the session ("Always allow"): not asked again, whatever the agent remembers */
+  /** kinds of steps allowed for the rest of the session ("Allow all commands for this session"): not asked again, whatever the agent remembers */
   allowed?: string[];
   /** the conversation of a Jira issue's work in manual mode */
   jira?: { key: string };
@@ -3985,7 +3985,7 @@ export class DesktopService extends EventEmitter {
 
   /**
    * The agent asks before an action (a command, an edit outside the folder…): asked in the
-   * session like the agent's questions – Allow, Always allow (for the rest of the session), Reject.
+   * session like the agent's questions – Allow, Allow all … for this session, Reject.
    */
   private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
     // the step it asks for comes after its edits: they are first put back in their encoding (a command must not see the file as the edit tool wrote it)
@@ -4006,17 +4006,19 @@ export class DesktopService extends EventEmitter {
       return pick === 'Start the changes' ? 'allow' : 'reject';
     }
     const verb = a.step.kind === 'execute' ? 'run' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'change files' : a.step.kind === 'fetch' ? 'reach the network' : 'do this';
-    // "Always allow" holds for every step of that kind in this session: an agent remembers it only
+    // the second answer holds for every step of that kind in this session: an agent remembers it only
     // for the same command (OpenCode, Qwen Code), so the next command would be asked again
     if (s.allowed?.includes(a.step.kind)) return 'always';
-    const every = a.step.kind === 'execute' ? 'every command' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'every file change' : a.step.kind === 'fetch' ? 'every network request' : 'every step like this';
+    // it opens far more than the step asked about: the button itself says what, and for how long – not only its tooltip
+    const [one, all] = ({ execute: ['command', 'commands'], edit: ['edit', 'edits'], delete: ['deletion', 'deletions'], move: ['move', 'moves'], fetch: ['network request', 'network requests'] } as Record<string, [string, string]>)[a.step.kind] ?? ['step like this', 'steps like this'];
+    const every = `Allow all ${all} for this session`;
     const options = [
       { label: 'Allow', description: 'this time' },
-      { label: 'Always allow', description: `${every} for the rest of this session` },
+      { label: every, description: `any ${one}, not only this one – none is asked again in this session` },
       { label: 'Reject', description: 'the agent does not do it' },
     ];
     const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
-    const answer = pick === 'Allow' ? 'allow' : pick === 'Always allow' ? 'always' : 'reject';
+    const answer = pick === 'Allow' ? 'allow' : pick === every ? 'always' : 'reject';
     if (answer === 'always') {
       s.allowed = [...new Set([...(s.allowed ?? []), a.step.kind])];
       this.save(s);
