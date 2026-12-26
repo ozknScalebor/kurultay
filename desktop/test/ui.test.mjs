@@ -6621,11 +6621,16 @@ test('what the screens say of a work that is done: its merge request and where t
   git(root, 'config', `url.${pathToFileURL(bare).href}.pushInsteadOf`, `${fake.url}/team/app.git`);
   git(root, 'remote', 'set-url', 'origin', `${fake.url}/team/app.git`);
   const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const said = { summary: 'Say the mean', description: 'Write tools/stats.py.' };
+  fake.issues.push({ key: 'ABC-70', fields: { ...said, status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
+  const { issueHash } = await import(pathToFileURL(join(repo, 'dist', 'src', 'integrations', 'jira-worker.js')).href);
   write(own, {
     'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
     'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: at }], history: [] }),
     'branches.json': JSON.stringify({ [root]: { [branch]: { into: 'feat/other' } } }),
     'sessions/says-1.json': JSON.stringify({ id: 'says-1', project: root, title: 'A question', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+    'sessions/says-2.json': JSON.stringify({ id: 'says-2', project: root, title: `ABC-70: ${said.summary}`, jira: { key: 'ABC-70' }, createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+    'jira-state.json': JSON.stringify({ issues: { 'ABC-70': { hash: issueHash(said), status: 'merge-request', mr: 'https://gitlab.local/team/app/-/merge_requests/40', branch, at } }, choices: { 'ABC-70': { mode: 'manual', source: { kind: 'local', dir: root, inPlace: true } } } }),
   });
   const second = await _electron.launch(launchOptions(own));
   try {
@@ -6633,6 +6638,30 @@ test('what the screens say of a work that is done: its merge request and where t
     await w.setViewportSize({ width: 1280, height: 860 });
     await w.locator('.side').waitFor();
     const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+
+    // Home: an issue worked on in the project's folder is one work – its conversation is not a second one
+    const done = w.locator('.side .wgroup[data-group="done"] .wk .wt');
+    await done.filter({ hasText: 'ABC-70' }).first().waitFor({ timeout: 20_000 });
+    assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
+    await snap('60-one-work');
+    // …which is its row only while it goes on (a fix of a local review, the issue is done): in work, not under Done as well
+    const goesOn = (on) => second.evaluate(({ ipcMain, BrowserWindow }, on) => {
+      const core = (globalThis.__core ??= ipcMain._invokeHandlers.get('call'));
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', async (e, method, params) => {
+        const r = await core(e, method, params);
+        if (on && method === 'projects.list') for (const x of r.value.flatMap((p) => p.sessions)) if (x.id === 'says-2') x.status = 'running';
+        return r;
+      });
+      BrowserWindow.getAllWindows()[0].webContents.send('change', { topic: 'projects' });
+    }, on);
+    await goesOn(true);
+    const working = w.locator('.side .wgroup[data-group="work"] .wk .wt');
+    await working.waitFor();
+    assert.deepEqual([await working.allTextContents(), await done.allTextContents()], [['ABC-70: Say the mean'], ['A question']]);
+    await goesOn(false);
+    await working.waitFor({ state: 'detached' });
+    assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
 
     // the Git panel: the branch its merge request goes into – not the one the branch was made from
     await w.evaluate(() => { location.hash = '#/s/says-1'; });
@@ -6660,6 +6689,7 @@ test('what the screens say of a work that is done: its merge request and where t
     await second.close();
     delete MRS[40];
     delete mrTalk[40];
+    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-70'), 1);
   }
 });
 

@@ -795,18 +795,23 @@ const sendHint = () => (S.info?.sendKey !== 'ctrl-enter' ? 'Enter sends · Shift
 function workRows(r) {
   const rows = [];
   const queue = S.queue?.items ?? [];
+  // issues that are done while their conversation goes on: that is their row then
+  const goOn = new Set();
   for (const p of S.projects ?? []) {
     for (const x of p.sessions) {
       const st = x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting';
       // the conversation of a Jira issue is that issue's work: its row says it, not a second one beside it
-      if (x.issue && (st === 'running' || x.status === 'waiting') && (S.jira?.issues ?? []).some((i) => i.key === x.issue && jiraGroup(i) === 'work')) continue;
+      const of = x.issue && (S.jira?.issues ?? []).find((i) => i.key === x.issue);
+      const group = of && jiraGroup(of);
+      if (group === 'work' || (group === 'done' && st !== 'running' && x.status !== 'waiting')) continue;
+      if (group === 'done') goOn.add(x.issue);
       rows.push({ kind: 'session', work: x.issue ? 'jira' : 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' || x.status === 'waiting' ? 'work' : 'done', right: st === 'running' ? 'working' : x.status === 'waiting' ? 'your turn' : ago(x.updatedAt), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
     }
   }
   for (const i of S.jira?.issues ?? []) {
     const q = queue.find((y) => !y.review && y.key === i.key);
     const group = jiraGroup(i);
-    if (group === 'waiting') continue;
+    if (group === 'waiting' || (group === 'done' && goOn.has(i.key))) continue;
     const mr = mrNumber(i.mr);
     rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
