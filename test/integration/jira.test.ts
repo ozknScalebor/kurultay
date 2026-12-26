@@ -827,6 +827,10 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const into = (target: string, list: unknown[]) => openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target, title: 't', description: 'd' }, open(list));
     assert.deepEqual([await into('dev', [fork, own]), asked.splice(0)], [{ url: 'https://g/mr/5', iid: 5, existed: true, target: 'main' }, ['GET']]);
     assert.deepEqual([await into('dev', [fork]), asked.splice(0)], [{ url: 'https://g/mr/9', iid: 9 }, ['GET', 'POST']]);
+    // … a server in trouble (a proxy's page) is not one that has none: a second one would be opened beside it
+    const busy = (async (u: string, o?: { method?: string }) => (asked.push(o?.method ?? 'GET'), o?.method === 'POST' ? res(201, { web_url: 'https://g/mr/9', iid: 9 }) : new Response('<html><h1>502 Bad Gateway</h1></html>', { status: 502 }))) as unknown as typeof fetch;
+    await assert.rejects(openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'dev', title: 't', description: 'd' }, busy), /could not open the merge request: HTTP 502/);
+    assert.deepEqual(asked.splice(0), ['GET']);
     // … of two open ones of the branch, the one into the same target (the newest stands first)
     const two = (async (u: string) => (u.includes('source_branch=') ? res(200, [{ web_url: 'https://g/mr/6', iid: 6, target_branch: 'dev' }, { web_url: 'https://g/mr/3', iid: 3, target_branch: 'main' }]) : res(409, { message: 'exists' }))) as unknown as typeof fetch;
     assert.deepEqual(await openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, two), { url: 'https://g/mr/3', iid: 3, existed: true });

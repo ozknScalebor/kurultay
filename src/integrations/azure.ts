@@ -2,7 +2,7 @@ import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
 import { abortAfter, parallel } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
-import { GitError, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
+import { GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
@@ -611,7 +611,11 @@ export async function openPullRequest(
     const into = unref(x?.targetRefName);
     return x && { ...made(x.pullRequestId, true), ...(into && into !== pr.target ? { target: into } : {}) };
   };
-  const there = await active().catch(() => undefined);
+  const there = await active().catch((e: unknown) => {
+    // (a server in trouble is not one that has none: a second one would be opened beside the one that is there)
+    if (e instanceof AzureError && inTrouble(e.status ?? 0)) throw new GitError(`azure: could not open the pull request: ${e.message}`);
+    return undefined;
+  });
   if (there) return there;
   try {
     const r = await api.request(path, { method: 'POST', body: { sourceRefName: ref(pr.branch), targetRefName: ref(pr.target), title: pr.title.slice(0, 400), description: pr.description.slice(0, 4000) } });

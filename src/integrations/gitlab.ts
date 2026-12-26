@@ -829,6 +829,9 @@ function newRequestPage(repoUrl: string, cfg: GitLabConfig, mr: Pick<RequestToOp
   }
 }
 
+/** An answer that says nothing of what was asked for: the server is busy or down (a time-out, too many requests, an error of its own). */
+export const inTrouble = (status: number): boolean => status === 408 || status === 429 || status >= 500;
+
 /**
  * Open (or find) the merge request of a branch. With a token through the API; without one the branch is pushed with
  * GitLab's push options, which open it on the server – a push that has nothing to send opens none: then it is the page
@@ -848,6 +851,8 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   // – 409 – only a second one into the same branch.) Not one of a fork, whose branch may have the same name
   const open = async (): Promise<MergeRequest | undefined> => {
     const q = await doFetch(`${api}?state=opened&source_branch=${encodeURIComponent(mr.branch)}`, { headers, signal: AbortSignal.timeout(60_000) });
+    // (a server in trouble is not one that has none: a second one would be opened beside the one that is there)
+    if (inTrouble(q.status)) throw new GitError(`gitlab: could not open the merge request: HTTP ${q.status} when asked which one of ${mr.branch} is open: ${(await q.text()).slice(0, 300)}`);
     const said = q.ok ? ((await q.json()) as unknown) : [];
     const list = (Array.isArray(said) ? said : []) as Array<{ web_url: string; iid: number; target_branch?: string; source_project_id?: number; target_project_id?: number }>;
     const own = list.filter((m) => m.source_project_id === m.target_project_id);

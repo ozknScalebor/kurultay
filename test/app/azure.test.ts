@@ -488,6 +488,9 @@ describe('Azure DevOps: opening the pull request of a branch', () => {
     assert.equal((await openPullRequest(r, url, { url: COLL, token: 'pat' }, { branch: 'f', target: 'main', title: 't', description: 'd' }, two.fetchFn))?.iid, 12);
     const none = server([[/repositories\/App/, () => json({ id: 'r1' })], [/searchCriteria/, () => json({})], [/pullrequests/, () => json({ message: 'c' }, 409)]]);
     await assert.rejects(openPullRequest(r, url, { url: COLL, token: 'pat' }, { branch: 'f', target: 'main', title: 't', description: 'd' }, none.fetchFn), (e: unknown) => e instanceof GitError && /azure: could not open the pull request: Azure DevOps: HTTP 409/.test((e as Error).message));
+    // (a server in trouble is not one that has none: a second one would be opened beside it)
+    const busy = server([[/repositories\/App/, () => json({ id: 'r1' })], [/searchCriteria/, () => json({}, 503)], [/pullrequests/, () => json({ pullRequestId: 31 }, 201)]]);
+    await assert.rejects(openPullRequest(r, url, { url: COLL, token: 'pat' }, { branch: 'f', target: 'main', title: 't', description: 'd' }, busy.fetchFn), /azure: could not open the pull request: Azure DevOps: HTTP 503/);
     const other = server([[/repositories\/App/, () => json({ id: 'r1' })], [/pullrequests/, () => json({ message: 'TF401398: The pull request cannot be activated because the source and/or the target branch no longer exists' }, 400)]]);
     await assert.rejects(openPullRequest(r, url, { url: COLL, token: 'pat' }, { branch: 'f', target: 'main', title: 't', description: 'd' }, other.fetchFn), /azure: could not open the pull request: .*TF401398/);
   });
