@@ -1858,7 +1858,7 @@ function issueFiles(key, list, still) {
 /** The person's own words in a message with its files under them. */
 const saidEl = (text, cls) => {
   const files = filesRow(text);
-  return files ? h('div', { class: `${cls} withfiles` }, blocksEl(parseMarkdown(wordsOf(text))), files) : markdownEl(text, cls);
+  return h('div', { class: `${cls}${files ? ' withfiles' : ''}` }, blocksEl(parseMarkdown(files ? wordsOf(text) : text), true), files);
 };
 
 /** What it means for these pictures that the model picked (none or auto: Auto) sees none, and why it does not ('': it does, or nobody knows yet); `issue`: they are attached to the issue in Jira. */
@@ -2395,16 +2395,19 @@ function codeBlock(code, lang) {
   return h('div', { class: 'cb', 'data-lang': lang || 'text' }, h('div', { class: 'cbh' }, h('span', {}, langLabel(lang) || 'Text'), copy), h('pre', {}, tokensEl(highlight(code, lang))));
 }
 
-/** Inline parts (bold, code, links …); a mention (@kurultay{…}) is marked as a whole, its link included. */
+/**
+ * Inline parts (bold, code, links …). `mention`: a person's own text, a formula in it stays as it was written – true, or
+ * the mention it has (@kurultay{…}), which is marked as a whole, its link included.
+ */
 function inlineEl(text, mention) {
-  const parts = (t) => inline(t).map((p) => {
+  const parts = (t) => inline(t, !!mention).map((p) => {
     if (p.k === 'code') return h('code', {}, p.v);
     if (p.k === 'b') return h('b', {}, p.v);
     if (p.k === 'i') return h('i', {}, p.v);
     if (p.k === 'a') return h('a', { href: p.href, title: p.href }, p.v);
     return document.createTextNode(p.v);
   });
-  if (!mention) return parts(text);
+  if (!mention || mention === true) return parts(text);
   const out = [];
   let last = 0;
   for (const m of text.matchAll(mentionRe(mention))) {

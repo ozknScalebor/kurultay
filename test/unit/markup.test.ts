@@ -14,7 +14,7 @@ const M = (await import(pathToFileURL(join(dir, 'desktop', 'renderer', 'markup.j
   guessLang: (code: string) => string;
   langOfPath: (p: string) => string;
   normLang: (n: string) => string;
-  inline: (t: string) => Array<{ k: string; v: string; href?: string }>;
+  inline: (t: string, own?: boolean) => Array<{ k: string; v: string; href?: string }>;
   parseMarkdown: (t: string) => Block[];
   parseJira: (t: string) => Block[];
   asksPlan: (t: string) => boolean;
@@ -71,15 +71,21 @@ describe('desktop: formatted text and coloured code', () => {
       ['$2\\pi r$, $2\\sin x$, $a \\cdot b$, $x \\leq 5\\%$', '2πr, 2 sin x, a · b, x ≤ 5%'],
       ['$O(n \\log n)$ with $n > 0$ and \\(x\\)', 'O(n log n) with n > 0 and x'],
       ['$\\left(\\frac{1}{2}\\right)$ and $\\hat{y} = \\bar{x}$', '(1/2) and y\u0302 = x\u0304'],
+      ['$1/\\frac{a}{b}$ – $w_1x_1 + b$ ($|x - y|^2$)', '1/(a/b) – w₁x₁ + b (|x - y|²)'],
+      ['$n$\'in karesi: $a^2 + 2ab$, $2x + 3$, \\( k \\) “$x$”.', 'n\'in karesi: a² + 2ab, 2x + 3, k “x”.'],
     ]) assert.equal(text(tex), want, tex);
     assert.deepEqual(shown('see $$\\foo{x} + 1$$ and $\\begin{matrix}a\\end{matrix}$'), ['see ', { code: '$$\\foo{x} + 1$$' }, ' and ', { code: '$\\begin{matrix}a\\end{matrix}$' }]);
     assert.deepEqual(shown('**area $x^2$** of *$\\alpha$*, __$\\foo$__'), [{ b: 'area x²' }, ' of ', { i: 'α' }, ', ', { b: '$\\foo$' }]);
   });
 
   it('what only looks like a formula stays: money, variables of a shell, patterns, brackets, code', () => {
-    for (const t of ['It costs $5 and $10.', '$5-$10, US$5/US$6, 10$ - 20$', '\\$5 and \\$6^2', 'echo $$ and $$', 'set $HOME and $PATH, "$a_b/$c"', '$skill_a and ($b_c)', 'the pattern \\(\\d+\\)', '\\[1\\] and \\[x\\] and \\[ \\]', 'from $total_price$ on', '$(".row").on("#a_b")', 'a $ b $ c'])
+    for (const t of ['It costs $5 and $10.', '$5-$10, US$5/US$6, 10$ - 20$', '\\$5 and \\$6^2', 'echo $$ and $$', 'set $HOME and $PATH, "$a_b/$c"', '$skill_a and ($b_c)', 'the pattern \\(\\d+\\)', '\\[1\\] and \\[x\\] and \\[ \\]', 'from $total_price$ on', '$(".row").on("#a_b")', 'a $ b $ c',
+      'the name is ${ID_A}-${ID_B}, the path $A_1/${B_1} or "$A_1"-"$B_1"', '^\\s*$|^#.*$ and ^$|^a_b$', '$$ ya da $$', '$5 ya da 5$, $5 - 10$ or $5 (US$)', '$1/$@', '$_ =~ /x$/', 's/\\(a\\)/\\1/ and \\([a-z]\\)',
+      'C:\\(x86\\)\\a and C:\\Program Files \\(x86\\)', 'Linux \\(x86_64\\), \\(my_fn\\), \\[a_b\\]', '$2^10$'])
       assert.deepEqual(M.inline(t), [{ k: 'text', v: t }]);
     assert.deepEqual(M.inline('`$x^2$` is x'), [{ k: 'code', v: '$x^2$' }, { k: 'text', v: ' is x' }]);
+    // a person's own words are shown as they were written
+    assert.deepEqual(M.inline('$x^2$ in **the $x$ row**', true), [{ k: 'text', v: '$x^2$ in ' }, { k: 'b', v: 'the $x$ row' }]);
     // what is around it is formatted as ever
     assert.deepEqual(M.inline('$5 for **two** and $9'), [{ k: 'text', v: '$5 for ' }, { k: 'b', v: 'two' }, { k: 'text', v: ' and $9' }]);
   });

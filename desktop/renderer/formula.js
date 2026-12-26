@@ -101,6 +101,8 @@ export function mathText(tex) {
     let apart;
     const put = ({ v, apart: next }) => {
       if (!v) return;
+      // (1/(a/b) is not 1/a/b)
+      if (next === 'fraction' && /[/÷]\s*$/.test(out)) v = `(${v})`;
       if ((next && /[\p{L}\d)]$/u.test(out)) || (apart && (apart === 'name' ? /^[\p{L}\d√∑∫]/u : /^[\p{L}\d(√∑∫]/u).test(v))) out += ' ';
       out += v;
       apart = next;
@@ -137,15 +139,23 @@ export function mathText(tex) {
   }
 }
 
+/** what no formula has beside its commands: a word, a name (my_fn, ID_1, x86), two characters high or low without braces, a pattern's [a-z], signs of code */
+const CODE = /\p{L}{3,}|\p{L}{2}_|\p{L}\d|[_^](?:\p{L}{2}|\d\d)|\[\^?\w-\w\]|["`#@?]/u;
+
 /**
  * Is what stands between two marks of a formula one? Money ("$5 and $10"), a shell's variables and a pattern
  * (`\(\d+\)`) are not: a formula has a command, something high or low, or is no more than letters, numbers and signs –
- * and no words beside what a command or an index names.
+ * and no words beside what a command or an index names. When it can be something else it is none: a formula shown as it
+ * was written is still read, code or an amount that lost a character is not.
  */
 export function isMath(tex, mark) {
-  const bare = String(tex).replace(/\\(?:text\w*|mbox|operatorname|math\w+|begin|end)\s*\{[^{}]*\}|[_^]\s*\{[^{}]*\}|\\[A-Za-z]{2,}/g, ' ');
-  if (/\p{L}{3,}/u.test(bare)) return false;
-  if (bare !== tex || /[_^]/.test(tex)) return !/^[_^\s]*$/.test(tex);
-  // (\[1\] and \[x\] are a text's own brackets)
-  return /[A-Za-z\d]/.test(tex) && /^[A-Za-z\d\s+\-*/=<>()[\].,!|:;'%]+$/.test(tex.replace(/\\[%,;]/g, '')) && (mark !== '\\[' || /[+=<>]/.test(tex));
+  // (longer than a simple one; begun or ended in the middle of something)
+  if (tex.length > 2000 || /^\s*[_^]|(?<![_^\\])[-+*/=<>(,:;]\s*$/.test(tex)) return false;
+  const bare = tex.replace(/\\(?:text\w*|mbox|operatorname|math\w+|begin|end)\s*\{[^{}]*\}|[_^]\s*\{[^{}]*\}|\\[A-Za-z]{2,}/g, ' ');
+  if (CODE.test(bare)) return false;
+  if (bare !== tex) return true;
+  // nothing of LaTeX but a sign or two: \[1\] and \[x\] are a text's own brackets, "$5 - 10$" is money
+  if (mark === '\\[' && !/[+=<>]/.test(tex)) return false;
+  if (/[_^]/.test(tex)) return true;
+  return /[A-Za-z]/.test(tex) && !/[A-Za-z]{2}/.test(tex) && !(mark[0] === '$' && /^\d[\d.,]*(?![\d.,A-Za-z])/.test(tex)) && /^[A-Za-z\d\s+\-*/=<>()[\].,!|:;'%]+$/.test(tex.replace(/\\[%,;]/g, ''));
 }

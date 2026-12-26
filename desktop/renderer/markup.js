@@ -268,8 +268,11 @@ export function highlight(code, lang) {
 
 // ---------- Markdown ----------
 
-/** a formula in LaTeX: $$…$$, \[…\], \(…\), $…$ (isMath: not the $ of money or of a variable) */
-const FORMULA = /\$\$((?:[^$\\]|\\[\s\S])+?)\$\$|(?<!\\)\\\[([\s\S]{1,2000}?)\\\]|(?<!\\)\\\(([\s\S]{1,2000}?)\\\)|(?<![\w$\\])\$(?![\s$])((?:[^$\\\n]|\\[^\n])+?)(?<!\s)\$(?![\w$])/;
+/**
+ * A formula in LaTeX: $$…$$, \[…\], \(…\), $…$ – as a word of the text, with a blank or a mark of the sentence beside it
+ * or a suffix ($n$'in). In the middle of something – a path, a pattern, ${A}-${B} – it is none (nor is money: isMath).
+ */
+const FORMULA = new RegExp(`(?<![^\\s(\\[“«–—-])(?:${/\$\$((?:[^$\\]|\\[\s\S])+?)\$\$|\\\[([\s\S]{1,2000}?)\\\]|\\\(([\s\S]{1,2000}?)\\\)|\$(?![\s${])((?:[^$\\\n]|\\[^\n])+?)(?<!\s)\$/.source})(?=$|[\\s.,;:!?…)\\]”»–—-]|['’]\\S)`);
 /** the formulas within bold or italic words, or a link's: as text, one that is not known as it was written */
 const readable = (v) => v.replace(new RegExp(FORMULA, 'g'), (all, ...of) => {
   const tex = of.slice(0, 4).find((x) => x !== undefined);
@@ -279,11 +282,13 @@ const readable = (v) => v.replace(new RegExp(FORMULA, 'g'), (all, ...of) => {
 /**
  * Inline Markdown as parts: {k:'text'|'code'|'b'|'i'|'a', v, href?}. Code spans first (nothing inside
  * them is formatted), then formulas as text (code, as written, when one is not known), links, bold, italic, bare URLs.
+ * `own`: a person's own words – they stand there as written, a formula too.
  */
-export function inline(text) {
+export function inline(text, own = false) {
   const out = [];
   const s = String(text ?? '');
-  const re = new RegExp(`${/(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<![\w_])_([^_\s][^_\n]*?)_(?![\w_])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/.source}|${FORMULA.source}`, 'g');
+  const re = new RegExp(`${/(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<![\w_])_([^_\s][^_\n]*?)_(?![\w_])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/.source}${own ? '' : `|${FORMULA.source}`}`, 'g');
+  const inner = own ? (v) => v : readable;
   let last = 0;
   for (let m = re.exec(s); m; m = re.exec(s)) {
     const tex = m[10] ?? m[11] ?? m[12] ?? m[13];
@@ -297,9 +302,9 @@ export function inline(text) {
       const v = mathText(tex);
       out.push(v === undefined ? { k: 'code', v: m[0] } : { k: 'text', v });
     } else if (m[1]) out.push({ k: 'code', v: m[2].replace(/^ (.*) $/, '$1') });
-    else if (m[3]) out.push({ k: 'a', v: readable(m[3]), href: m[4] });
-    else if (m[5] ?? m[6]) out.push({ k: 'b', v: readable(m[5] ?? m[6]) });
-    else if (m[7] ?? m[8]) out.push({ k: 'i', v: readable(m[7] ?? m[8]) });
+    else if (m[3]) out.push({ k: 'a', v: inner(m[3]), href: m[4] });
+    else if (m[5] ?? m[6]) out.push({ k: 'b', v: inner(m[5] ?? m[6]) });
+    else if (m[7] ?? m[8]) out.push({ k: 'i', v: inner(m[7] ?? m[8]) });
     else if (m[9]) out.push({ k: 'a', v: m[9], href: m[9] });
     last = m.index + m[0].length;
   }
