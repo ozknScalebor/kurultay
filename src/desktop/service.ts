@@ -13,7 +13,7 @@ import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from 
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, goalText, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -6048,7 +6048,11 @@ export class DesktopService extends EventEmitter {
     const title = (k: string) => this.jiraIssues.find((i) => i.key === k)?.summary;
     const goals = this.goals()
       .filter((g) => !key || g.key === key)
-      .map((g) => ({ ...g, title: title(g.key), running: this.jira?.key === g.key || this.manualRuns.has(g.key) }))
+      .map((g) => {
+        const running = this.jira?.key === g.key || this.manualRuns.has(g.key);
+        // (its work was stopped, failed or was cut off: nobody has it now – it waits for the issue's next run)
+        return { ...g, title: title(g.key), running, ...(g.state === 'in-use' && !running ? { state: 'waiting' as const } : {}) };
+      })
       .sort((a, b) => b.added.localeCompare(a.added));
     return { goals };
   }
@@ -6067,8 +6071,20 @@ export class DesktopService extends EventEmitter {
     if (!g) throw new Error('no such note');
     if (g.state === 'in-use' && this.jira?.key === g.key) throw new Error('the agent is working on this note – it can be deleted when the work ends');
     this.editGoals((gs) => gs.splice(gs.findIndex((x) => x.id === id), 1));
+    if (g.state === 'in-use') this.notAskedAgain(g);
     this.forgetFiles([g.text]);
     return this.goalsView();
+  }
+
+  /** A note of a work that was stopped is deleted: what the issue's next run goes on with does not have it any more either. */
+  private notAskedAgain(g: JiraGoal): void {
+    if (this.manualRuns.has(g.key)) return;
+    const all = this.issueState();
+    const st = all.issues[g.key] as { requests?: string[] } | undefined;
+    const left = st?.requests?.filter((r) => r !== goalText(g.text));
+    if (!st || left?.length === st.requests?.length) return;
+    st.requests = left;
+    writeJson(join(kurultayHome(), 'jira-state.json'), all);
   }
 
   // ---------- the queue: issues done one after another ----------

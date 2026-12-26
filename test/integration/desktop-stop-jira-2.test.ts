@@ -381,6 +381,36 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     assert.deepEqual([s.turns.length, s.running, s.unsent], [1, false, 'make it blue']);
   });
 
+  it('Auto, stopped with notes: no note is "in use" any more; the next Run has them again – but for one deleted meanwhile –, and they are done with the work', { timeout: 60_000 }, async () => {
+    await add('ABC-32', 'Add a sign');
+    const notes = async () => ((await svc.call('goals.list', { key: 'ABC-32' })) as { goals: Array<{ id: string; text: string; state: string }> }).goals.sort((a, b) => a.text.localeCompare(b.text));
+    await svc.call('goals.add', { key: 'ABC-32', text: 'Blue, please' });
+    await svc.call('goals.add', { key: 'ABC-32', text: 'Keep it small' });
+    ctl.script = (_user, step) => [file('src/sign.js'), { content: '', toolCall: { name: 'deaf', args: {} } }][step];
+    await svc.call('jira.run', { key: 'ABC-32', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto' });
+    const sid = await until(async () => (await view('ABC-32')).session, 30_000, 'its conversation');
+    await until(async () => JSON.stringify((await session(sid)).turns).includes('build in') || undefined, 30_000, 'the command');
+    assert.deepEqual((await notes()).map((g) => [g.text, g.state]), [['Blue, please', 'in-use'], ['Keep it small', 'in-use']]);
+    await svc.call('jira.stop', { key: 'ABC-32' });
+    await idle();
+    assert.deepEqual((await notes()).map((g) => [g.text, g.state]), [['Blue, please', 'waiting'], ['Keep it small', 'waiting']], 'nobody works on them now');
+    assert.equal((await row('ABC-32')).state, 'paused');
+    // (the same after the app was closed in the middle of it)
+    await restartApp();
+    await list(true);
+    assert.deepEqual((await notes()).map((g) => g.state), ['waiting', 'waiting']);
+    await svc.call('goals.remove', { id: (await notes())[0]!.id });
+    const before = prompts.length;
+    ctl.script = (_user, step) => (step === 0 ? file('src/more.js') : undefined);
+    await svc.call('jira.run', { key: 'ABC-32', source: { kind: 'git', repo: repoUrl(), target: 'dev' }, mode: 'auto' });
+    await settled('ABC-32');
+    assert.equal((await row('ABC-32')).state, 'mr', lines((await view('ABC-32')).log).join('\n'));
+    const told = prompts.slice(before).join('\n');
+    assert.equal(told.split('Keep it small').length - 1, 1, told);
+    assert.ok(!told.includes('Blue, please'), told);
+    assert.deepEqual((await notes()).map((g) => [g.text, g.state]), [['Keep it small', 'done']]);
+  });
+
   it('the app closes while an Auto turn works and its folder cannot be compared in time: it closes, what the agent said is kept, and what it changed is found when it opens again', { skip: !posix, timeout: 90_000 }, async () => {
     await add('ABC-30', 'Add a gauge');
     let open = () => {};

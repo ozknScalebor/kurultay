@@ -1741,7 +1741,7 @@ function commentText(c: JiraComment, mention: string): string {
 
 /** The task of a run: the issue, what was asked since, and where an interrupted attempt stopped. */
 /** A goal the user added in the app, as a request to the agent. */
-function goalText(goal: string): string {
+export function goalText(goal: string): string {
   return `Note added by the user in Kurultay – a clarification or an extra goal; follow it on top of the issue:\n${goal.trim()}`;
 }
 
