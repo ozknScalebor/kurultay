@@ -802,12 +802,15 @@ function workRows(r) {
   const queue = S.queue?.items ?? [];
   // issues that are done while their conversation goes on: that is their row then
   const goOn = new Set();
+  // the conversations of the issues that are done
+  const talks = new Map();
   for (const p of S.projects ?? []) {
     for (const x of p.sessions) {
       const st = x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting';
       // the conversation of a Jira issue is that issue's work: its row says it, not a second one beside it
       const of = x.issue && (S.jira?.issues ?? []).find((i) => i.key === x.issue);
       const group = of && jiraGroup(of);
+      if (group === 'done') talks.set(x.issue, x);
       if (group === 'work' || (group === 'done' && st !== 'running' && x.status !== 'waiting')) continue;
       if (group === 'done') goOn.add(x.issue);
       rows.push({ kind: 'session', work: x.issue ? 'jira' : 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' || x.status === 'waiting' ? 'work' : 'done', right: st === 'running' ? 'working' : x.status === 'waiting' ? 'your turn' : since(x.updatedAt, ago), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
@@ -818,7 +821,11 @@ function workRows(r) {
     const group = jiraGroup(i);
     if (group === 'waiting' || (group === 'done' && goOn.has(i.key))) continue;
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'merged' ? 'merged' : since(i.at, ago), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    // (its conversation went on after the work was done: when, and whether that failed)
+    const talk = talks.get(i.key)?.updatedAt > (i.at ?? '') ? talks.get(i.key) : undefined;
+    const failed = talk?.status === 'failed';
+    const at = talk?.updatedAt ?? i.at;
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : failed ? 'failed' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'merged' && !failed ? 'merged' : since(at, ago), at: at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
   // merge requests: being reviewed now, or in the queue; then the local reviews that run
   const { merge = [], local = [], fixes = [] } = S.reviewing ?? {};

@@ -6681,22 +6681,28 @@ test('what the screens say of a work that is done: its merge request and where t
     assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
     await snap('60-one-work');
     // …which is its row only while it goes on (a fix of a local review, the issue is done): in work, not under Done as well
-    const goesOn = (on) => second.evaluate(({ ipcMain, BrowserWindow }, on) => {
+    const goesOn = (more) => second.evaluate(({ ipcMain, BrowserWindow }, more) => {
       const core = (globalThis.__core ??= ipcMain._invokeHandlers.get('call'));
       ipcMain.removeHandler('call');
       ipcMain.handle('call', async (e, method, params) => {
         const r = await core(e, method, params);
-        if (on && method === 'projects.list') for (const x of r.value.flatMap((p) => p.sessions)) if (x.id === 'says-2') x.status = 'running';
+        if (method === 'projects.list') Object.assign(r.value.flatMap((p) => p.sessions).find((x) => x.id === 'says-2'), more);
         return r;
       });
       BrowserWindow.getAllWindows()[0].webContents.send('change', { topic: 'projects' });
-    }, on);
-    await goesOn(true);
+    }, more);
+    await goesOn({ status: 'running' });
     const working = w.locator('.side .wgroup[data-group="work"] .wk .wt');
     await working.waitFor();
     assert.deepEqual([await working.allTextContents(), await done.allTextContents()], [['ABC-70: Say the mean'], ['A question']]);
-    await goesOn(false);
+    // …and when that failed, the one row says so, and when it was
+    await goesOn({ status: 'failed', updatedAt: new Date().toISOString() });
     await working.waitFor({ state: 'detached' });
+    assert.deepEqual(await done.allTextContents(), ['ABC-70 Say the mean', 'A question']);
+    const row = w.locator('.side .wk', { hasText: 'ABC-70' });
+    assert.deepEqual([await row.locator('.wr').textContent(), await row.getByRole('img').getAttribute('aria-label')], ['now', 'failed']);
+    await goesOn({});
+    await row.getByRole('img', { name: 'done' }).waitFor();
     assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
 
     // the Git panel: the branch its merge request goes into – not the one the branch was made from
