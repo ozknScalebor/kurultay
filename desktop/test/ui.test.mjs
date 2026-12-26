@@ -5481,6 +5481,48 @@ test('a long conversation keeps its place: read further up while the agent works
   }
 });
 
+/** One session whose core's answers are made in the test (`s`: what sessions.get gives), in an app of its own: `change(s)` and the screen is told. */
+async function madeSession(second, s) {
+  await second.evaluate(({ ipcMain, BrowserWindow }, made) => {
+    const core = ipcMain._invokeHandlers.get('call');
+    const mine = { 'sessions.get': () => made.s, 'sessions.live': () => ({}), 'sessions.stream': () => ({}), 'sessions.reply': (p) => { made.replies.push(p.answers); return { ok: true }; }, 'sessions.send': (p) => { made.sent.push(p.text); return { ok: true }; } };
+    Object.assign(made, { replies: [], sent: [] });
+    ipcMain.removeHandler('call');
+    ipcMain.handle('call', (e, method, params) => (params?.id === made.s.id && mine[method] ? { ok: true, value: mine[method](params) } : core(e, method, params)));
+    globalThis.__made = made;
+    made.tell = () => BrowserWindow.getAllWindows()[0].webContents.send('change', { topic: 'session', id: made.s.id });
+  }, { s });
+}
+const madeTurn = (id, more) => ({ id, text: id, at: '2026-01-01T00:00:00.000Z', mode: 'task', todos: [], log: { kind: 'session', startedAt: 1, endedAt: 2, stages: [] }, result: { status: 'answered', applied: false, files: [] }, ...more });
+
+test('a numbered list in an answer is a plan only when one was asked for, or the answer says so – the headings of a README are a list, beside the conversation too', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-lists-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const heads = 'README.md dosyasında toplam **3 başlık** bulunmaktadır:\n\n1. SimpleLora\n2. Introduction\n3. Hardware';
+    await madeSession(second, { id: 'lists', title: 'Lists', name: 'p', project: '/p', turns: [
+      madeTurn('asked', { text: 'tools/stats.py için yalnızca plan yap, dosyayı değiştirme', answer: '1. find_user None döndürsün\n2. mean boş listede 0 döndürsün' }),
+      madeTurn('said', { text: 'clamp nasıl düzelir?', answer: '## Plan\n\n1. Write a test\n2. Return the value' }),
+      madeTurn('heads', { text: '$deneme-imza README.md dosyasında kaç başlık var?', answer: heads }),
+    ] });
+    await w.evaluate(() => (location.hash = '#/s/lists'));
+    const turn = (id) => w.locator(`.turn[data-turn="${id}"]`);
+    await turn('heads').locator('.answer ol li').nth(2).waitFor();
+    assert.deepEqual(await w.locator('.turn .plancard').evaluateAll((els) => els.map((e) => e.dataset.plan)), ['asked', 'said']);
+    assert.equal(await turn('said').locator('li.pstep').count(), 2);
+    const aside = w.locator('aside.details');
+    await aside.waitFor();
+    assert.equal(await aside.locator('[data-plan-steps]').count(), 0, 'no Plan in the Session card');
+    if (shots) await w.screenshot({ path: join(shots, '09j-lists.png') });
+    // the last turn is a plan: the card beside it says it too
+    await second.evaluate(() => { globalThis.__made.s.turns.splice(2); globalThis.__made.tell(); });
+    await aside.locator('[data-plan-steps="said"] .todo').nth(1).waitFor();
+  } finally {
+    await second.close();
+  }
+});
+
 test('a model that does not answer: the question in the conversation and in a review – its countdown, tried again in its place, another model picked and kept', async () => {
   const own = tmp('k-ui-stuck-home-');
   const root = write(tmp('k-ui-stuck-'), { 'a.js': 'export const a = 1;\n' });

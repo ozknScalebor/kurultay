@@ -17,7 +17,8 @@ const M = (await import(pathToFileURL(join(dir, 'desktop', 'renderer', 'markup.j
   inline: (t: string) => Array<{ k: string; v: string; href?: string }>;
   parseMarkdown: (t: string) => Block[];
   parseJira: (t: string) => Block[];
-  planSteps: (t: string) => Array<{ n: number; text: string; block: number; item: number }>;
+  asksPlan: (t: string) => boolean;
+  planSteps: (t: string, asked?: boolean) => Array<{ n: number; text: string; block: number; item: number }>;
   parseDiff: (t: string) => Array<{ path: string; oldPath: string; lines: Array<{ kind: string; text: string; old?: number; new?: number }> }>;
 };
 const kinds = (toks: Tok[], c: string) => toks.filter((t) => t.c === c).map((t) => t.v.trim());
@@ -123,6 +124,37 @@ describe('desktop: the steps of a plan in an answer', () => {
     assert.deepEqual(texts('```\n1. not\n2. a plan\n```'), []);
     assert.deepEqual(texts('- a\n  1. x\n  2. y'), [], 'numbered items under a bullet are not top-level steps');
     assert.deepEqual(texts(''), []);
+  });
+
+  it('a list is a plan when the message asks for one or the words over it say so – any other list is a list', () => {
+    const not = (t: string) => assert.deepEqual(M.planSteps(t, false), [], t);
+    const is = (t: string, n = 2) => assert.equal(M.planSteps(t, false).length, n, t);
+    // the headings of a README, numbered in an answer
+    not('README.md dosyasında toplam **6 başlık** bulunmaktadır:\n\n1. SimpleLora\n2. 1. Introduction\n3. 2. Hardware\n4. 3. Software\n5. 4. Tutorial\n6. 5. References\n\nIMZA-42');
+    not('1. a\n2. b');
+    not('The files:\n\n1. a.ts\n2. b.ts\n\nShall I make a plan?');
+    not('PLAN.md has two headings:\n1. a\n2. b');
+    not('`plan` is used in:\n1. a\n2. b');
+    not('## Planned features\n1. a\n2. b');
+    not('Planlanan özellikler:\n1. a\n2. b');
+    not('The plant needs:\n1. water\n2. light');
+    not('The test has 3 steps in all:\n1. a\n2. b');
+    is('## Plan\n\nFirst the test, then the code.\n\n1. a\n2. b');
+    is('## Steps\n1. a\n2. b');
+    is('**Plan:**\n1. a\n2. b');
+    is('İşte planım:\n1. a\n2. b');
+    is('## UYGULAMA ADIMLARI\n\nPLANLAMA\n\n1. a\n2. b');
+    is('## Önerilen adımlar\n1. a\n2. b');
+    is('Here is how to do it step by step:\n1. a\n2. b');
+    // the plan, not the longer list beside it – also when a plan was asked for
+    const two = 'The files:\n1. a.ts\n2. b.ts\n3. c.ts\n\n## Plan\n1. x\n2. y';
+    assert.deepEqual(M.planSteps(two, false).map((x) => x.text), ['x', 'y']);
+    assert.deepEqual(texts(two), ['1:x', '2:y']);
+  });
+
+  it('a message that asks for a plan (Turkish and English), and one that does not', () => {
+    for (const t of ['Make a plan to fix clamp', 'tools/stats.py için yalnızca plan yap, dosyayı değiştirme', 'bunu planla', 'PLANLA', 'Planı değiştir: önce testi yaz', 'Nasıl yapacağını planlar mısın?', 'Bunu adım adım nasıl yaparım?', 'ADIM ADIM anlat', 'What are the steps to add a column?', 'Explain step-by-step', 'planning only, no edits']) assert.equal(M.asksPlan(t), true, t);
+    for (const t of ['README.md dosyasında kaç başlık var?', '$deneme-imza README.md dosyasında kaç başlık var?', '$plan-check list the files', 'PLAN.md dosyasında kaç başlık var?', 'What is in docs/plan?', 'List the planets', 'benim adım ne?', 'Which tests are planned?', 'plansız yapılan işleri say', 'What does `plan` do?', '']) assert.equal(M.asksPlan(t), false, t);
   });
 });
 

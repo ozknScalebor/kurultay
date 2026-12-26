@@ -402,27 +402,45 @@ export function parseMarkdown(text) {
   return blocks;
 }
 
+/** what no word of a text is about: code, a file or a path, a $skill, an address ("PLAN.md dosyasında kaç başlık var?") */
+const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|https?:\/\/\S+|(?<![\p{L}\d])[$@][\w-]+|\S*[\\/]\S*|\S*\w\.\w\S*/gu;
+/** the words without Turkish and English differing in their i ("ADIM ADIM", "Planı") */
+const plainWords = (text) => String(text ?? '').replace(NOT_WORDS, ' ').replace(/[İIı]/g, 'i').toLowerCase().replace(/[*_]/g, '');
+// "plan" with what Turkish puts at its end (planı, planla, planlar mısın) – not planned, planlanan, plansız, planet, plant
+const PLAN = /(?<!\p{L})(?:planning|plan(?![sntekcö]|lan|ör)\p{L}*)|(?<!\p{L})(?:adim adim|step[ -]by[ -]step|steps to)(?!\p{L})/u;
+/** a line that names the list under it: "Steps", "Önerilen adımlar:" */
+const STEPS_HEAD = /^(?:(?:the|next|proposed|suggested|implementation|sonraki|önerilen|uygulama) )*(?:steps|adimlari?)\s*:?$/u;
+
+/** Does a message ask for a plan, or how something is done step by step (Turkish and English)? */
+export const asksPlan = (text) => PLAN.test(plainWords(text));
+
 /**
- * The steps of a plan in an answer: its numbered list – the longest run of top-level items numbered
- * 1, 2, 3 … (a blank line or the details under a step do not break it; a list that starts again at 1
- * is another one). Each step names its block and item, so the window can put its comment beside it.
- * Fewer than two steps: no plan.
+ * The steps of a plan in an answer: a numbered list – top-level items numbered 1, 2, 3 … (a blank line or
+ * the details under a step do not break it; a list that starts again at 1 is another one). A list is not a
+ * plan by itself (the headings of a file, numbered): the message asked for one (`asked`), or the words over
+ * the list – its heading, the lines right above it – speak of one. Of several, one that is spoken of so,
+ * then the longest. Each step names its block and item, so the window can mark that list item. Fewer than
+ * two steps: no plan.
  */
-export function planSteps(text) {
+export function planSteps(text, asked = true) {
   const blocks = parseMarkdown(text);
-  let best = [];
-  let cur = [];
+  const runs = [];
+  let cur;
+  /** the heading the blocks read now stand under */
+  let head = '';
   blocks.forEach((b, bi) => {
+    if (b.k === 'h') head = b.text;
     if (b.k !== 'ol') return;
+    const over = [head, blocks[bi - 1]?.k === 'p' ? blocks[bi - 1].text : ''].map(plainWords);
     b.items.forEach((it, ii) => {
       if (it.depth) return;
-      if (it.n === 1 || !cur.length) cur = [];
-      if (!cur.length ? it.n === 1 : it.n === cur[cur.length - 1].n + 1) cur.push({ n: it.n, text: it.text.split('\n')[0].trim(), block: bi, item: ii });
-      else cur = [];
-      if (cur.length > best.length) best = cur;
+      if (it.n === 1) runs.push((cur = { steps: [], told: over.some((x) => PLAN.test(x) || STEPS_HEAD.test(x.trim())) }));
+      else if (cur && it.n !== cur.steps.length + 1) cur = undefined;
+      cur?.steps.push({ n: it.n, text: it.text.split('\n')[0].trim(), block: bi, item: ii });
     });
   });
-  return best.length >= 2 ? best : [];
+  const plans = runs.filter((r) => r.steps.length >= 2 && (asked || r.told));
+  return plans.sort((a, b) => Number(b.told) - Number(a.told) || b.steps.length - a.steps.length)[0]?.steps ?? [];
 }
 
 // ---------- diffs ----------

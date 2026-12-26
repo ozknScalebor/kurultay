@@ -2,7 +2,7 @@
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
 import { DAMAGED, filesIn, filesOf, pictureType, previewOf, seePicture, smallPicture, titleOf, wholePicture, wordsOf } from './files.js';
-import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
+import { asksPlan, highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
 
@@ -3362,8 +3362,8 @@ function sessionScreen(id, projectArg, opts = {}) {
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
-  /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list */
-  const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer) : []);
+  /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list that is a plan (the message asked for one, or the answer says so) */
+  const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer, t.mode === 'plan' || asksPlan(wordsOf(t.text))) : []);
   /**
    * A plan in a turn's answer as a card: its steps. It has no buttons: what should change in it, and when to do it,
    * is written in the message box – the conversation goes on.

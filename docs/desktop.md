@@ -34,7 +34,7 @@ They come from Jira with the sign-in of *Settings › Jira*, only from that addr
 
 ## A plan and its comments
 
-When the agent answers with a numbered list and changes nothing, the answer is shown as a **plan card**: its steps (also in the Session card's *Plan*). It has no buttons: what should change in a plan, and doing it ("do steps 1 and 3", "do it"), are written in the message box – the conversation goes on.
+When the agent answers with a plan and changes nothing, the answer is shown as a **plan card**: its steps (also in the Session card's *Plan*). A plan is a numbered list your message asked for (*plan*, *planla*, *adım adım nasıl …*, *steps to …*), or one the words over it call so (*Plan*, *Steps*, *Adımlar*); any other numbered list – the headings of a file, the tests of a project – is a list. It has no buttons: what should change in a plan, and doing it ("do steps 1 and 3", "do it"), are written in the message box – the conversation goes on.
 
 ## Comments on lines of a change
 
