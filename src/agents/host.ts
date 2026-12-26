@@ -17,6 +17,7 @@ import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, windowOf, type GatewayKey, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, removeNamed, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
 import type { TextCall } from './text-call.js';
+import { leastWindow } from './window.js';
 import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
@@ -311,7 +312,7 @@ export class AgentHost {
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),
       home: o.home ?? agentHomeFor(o.cwd, agent),
-      baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
+      baseUrl: g.baseUrl, apiKey: key, models: g.models(leastWindow(agent, o.permissions === 'read-only' ? 'review' : 'session')), fenceEnv: this.fence.env(),
       permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
       unattendedRoot: o.unattendedRoot,
       unattended: !!o.unattendedRoot || o.permissions === 'read-only',

@@ -365,8 +365,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** models that may take agent work: they call tools natively and their window holds an agent's prompt */
-  agentModels(): ModelHandle[] {
-    return this.router.list().filter((h) => h.caps.reachable && h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+  agentModels(least = MIN_AGENT_WINDOW): ModelHandle[] {
+    return this.router.list().filter((h) => h.caps.reachable && h.caps.nativeTools && h.caps.contextWindow >= least);
   }
 
   /**
@@ -374,15 +374,17 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * A run that moves to a model with another window is told so before its next message (one virtual model per window,
    * see windowFor); in the middle of a turn a request too long for the new model is answered so, and the agent
    * shortens its conversation then – not beforehand, only because a smaller model could have to step in.
-   * `fast` is the fastest model's; every agent model is also offered by its key (a pinned session).
+   * `fast` is the fastest model's; every agent model is also offered by its key (a pinned session). `least`: the window
+   * from which on the agent may be started on a model the person chose for it – it can be told that one too.
    */
-  models(): GatewayModel[] {
+  models(least = MIN_AGENT_WINDOW): GatewayModel[] {
     const list = this.agentModels();
     const all = list.length ? list : this.router.list();
     const now = this.router.rankForAgents().find((h) => all.includes(h)) ?? all[0];
     const autoWindow = now?.caps.contextWindow ?? 32_768;
-    const windows = [...new Set(list.map((h) => h.caps.contextWindow))].sort((a, b) => b - a);
-    const outOf = (w: number): number => Math.min(...list.filter((h) => h.caps.contextWindow === w).map((h) => out(h, w)));
+    const chosen = this.agentModels(least);
+    const windows = [...new Set(chosen.map((h) => h.caps.contextWindow))].sort((a, b) => b - a);
+    const outOf = (w: number): number => Math.min(...chosen.filter((h) => h.caps.contextWindow === w).map((h) => out(h, w)));
     const fastest = this.fastOrder(all)[0];
     const out = (h: ModelHandle | undefined, ctx: number): number => Math.min(h?.caps.maxOutputTokens || 8192, Math.max(1024, Math.floor(ctx / 4)));
     return [

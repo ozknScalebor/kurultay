@@ -68,6 +68,23 @@ describe('agent host', () => {
     assert.deepEqual([host.alive('opencode', 's'), (await get(next.key)).status], [false, 401]);
   });
 
+  it('a model with a small window the person may choose for this work: the agent can be told its window too, beside a larger model\'s', async () => {
+    const router = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), [['wide', 65_536], ['mid', 16_000], ['small', 10_000], ['tiny', 7000]].map(([m, contextWindow]) => caps(String(m), 'e', { contextWindow: Number(contextWindow) })));
+    const { host, run } = await setup({}, { router });
+    const offered = async (scope: string, o: Partial<RunOptions> = {}) => {
+      const h = await run(scope, o);
+      const g = await host.gw();
+      host.active(h, true);
+      host.pin(h, 'mid@e');
+      const chosen = g.windowFor(h.key);
+      host.pin(h, undefined);
+      return [chosen, host.launches.at(-1)!.models.map((m) => m.id).filter((m) => m !== 'auto' && m !== 'fast')];
+    };
+    // (Auto itself counts on the large one only)
+    assert.deepEqual(await offered('session'), [16_000, ['auto-65536', 'auto-16000', 'wide@e']]);
+    assert.deepEqual(await offered('review', { permissions: 'read-only' }), [16_000, ['auto-65536', 'auto-16000', 'auto-10000', 'wide@e']]);
+  });
+
   it('an agent that runs already works on the models as they are now: settings saved or models tested since it started', async () => {
     const now = { router: routerOf('old') };
     const { host, run } = await setup({}, now);
