@@ -87,12 +87,14 @@ describe('quick structured answers: thinking off for plans and localisation', ()
   it('a model that thinks all the same: an answer cut before its first word is asked for again with room for the thinking, one cut in the middle is gone on with', async () => {
     const { startMockServer } = await import('../../src/mock/server.js');
     let need = 5000;
+    let most = Infinity;
+    let cut = '';
     // (its thinking is not in the answer, as some servers leave it out)
-    const s = await startMockServer([{ id: 'thinker', quality: 'good', tools: true, ctx: 32768, handler: (q) => (Number(q.body.max_tokens) < need ? { content: need === 5000 ? '' : 'fix: a', finish: 'length' } : { content: 'fix: the total is rounded' }) }]);
+    const s = await startMockServer([{ id: 'thinker', quality: 'good', tools: true, ctx: 32768, handler: (q) => (Number(q.body.max_tokens) > most ? { status: 400, error: `max_tokens must be at most ${most}` } : Number(q.body.max_tokens) < need ? { content: cut, finish: 'length' } : { content: 'fix: the total is rounded' }) }]);
     try {
-      const ask = async (ctx?: number) => {
+      const ask = async (ctx?: number, models?: Record<string, { maxOutputTokens: number }>) => {
         s.log.length = 0;
-        const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }] }), [caps('thinker', 'e', ctx ? { contextWindow: ctx } : {})]);
+        const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], ...(models ? { models } : {}) }), [caps('thinker', 'e', ctx ? { contextWindow: ctx } : {})]);
         const a = await r.chat({ messages: [{ role: 'user', content: 'x' }], purpose: 'commit.message', maxTokens: 600 }, { attemptsPerModel: 1 });
         return [a.content, s.log.map((l) => (l.body as { max_tokens?: number }).max_tokens)];
       };
@@ -101,8 +103,17 @@ describe('quick structured answers: thinking off for plans and localisation', ()
       const [none, asked] = await ask(4096);
       assert.equal(none, '');
       assert.ok((asked as number[]).length === 2 && (asked as number[])[1]! > 3000 && (asked as number[])[1]! < 4096 - 256, String(asked));
+      // a server that lets no answer be that long: twice as much, as before; the user's own limit counts, too
+      need = 900;
+      most = 4096;
+      assert.deepEqual(await ask(), ['fix: the total is rounded', [600, 8192, 1200]]);
+      assert.deepEqual(await ask(undefined, { thinker: { maxOutputTokens: 4096 } }), ['fix: the total is rounded', [600, 4096]]);
+      // (refused then, too: what came first is the answer, as nothing better is there)
+      most = 1000;
+      assert.deepEqual(await ask(), ['', [600, 8192, 1200]]);
       // text that was cut: gone on with, the room stays what was asked for
-      need = 1e6;
+      need = most = 1e6;
+      cut = 'fix: a';
       assert.deepEqual(await ask(), ['fix: afix: afix: a', [600, 600, 600]]);
     } finally {
       await s.close();

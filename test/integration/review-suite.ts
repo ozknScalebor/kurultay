@@ -244,7 +244,7 @@ export function reviewSuite(kind: HostKind): void {
     // what the reviewer was told about each call
     assert.match(answers[0], /^Taken: src\/total\.cpp:12\.$/);
     assert.match(answers[1], /Line 25 of src\/total\.cpp is not part of the change\. The lines the merge request shows in this file: 9-15, 38-41\./);
-    assert.match(answers[2], /^Taken: src\/total\.cpp:15 \(line 17 is not in the change; the comment stands on the nearest line of it, without the suggestion: that one is for another line\)\.$/);
+    assert.match(answers[2], /^Taken: src\/total\.cpp:15 \(line 17 is not in the change; the comment stands on the nearest line of it\)\. Its suggestion was left out: it is for another line\.$/);
     assert.match(answers[3], /You already gave this comment on this line/);
     assert.match(answers[4], /src\/nope\.cpp is not a file of this merge request\. Its files: src\/total\.cpp/);
     assert.match(answers[5], /line: give the line number/);

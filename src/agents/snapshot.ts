@@ -8,6 +8,7 @@
  */
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { CheckpointRecorder } from './checkpoint.js';
@@ -17,6 +18,7 @@ import { KeyedQueue } from '../util/async.js';
 import { decodeText } from '../util/encoding.js';
 import { gitContents } from '../util/git-contents.js';
 import { LEFT, pastLocks } from '../util/git-lock.js';
+import { gitProcess } from '../util/git-process.js';
 
 const run = promisify(execFile);
 
@@ -35,9 +37,10 @@ const GIT_OPTS = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c'
 /**
  * The files as they are on the disk, byte for byte: no rule of the project's .gitattributes changes what is recorded
  * (`* text=auto` kept a file with CRLF as LF: a changed line showed as the whole file, and Discard wrote LF back; a
- * filter such as Git LFS keeps a pointer in place of the file). The store's own attributes come before the project's.
+ * filter such as Git LFS keeps a pointer in place of the file; `-diff` hid the lines of a text file while the turn
+ * worked). The store's own attributes come before the project's.
  */
-const AS_IT_IS = '* -text -filter -ident !working-tree-encoding\n';
+const AS_IT_IS = '* -text -filter -ident !working-tree-encoding !diff\n';
 
 export interface SnapshotDiff {
   /** `unkept`: what was in it is not in the checkpoint (binary, too large, or too much in one turn) – Discard cannot put it back */
@@ -50,6 +53,11 @@ export interface SnapshotDiff {
 
 export class FolderSnapshot {
   constructor(private readonly root: string, private readonly gitDir: string) {}
+
+  /** the next record reads the whole folder (the first one, or the first of a store an older Kurultay made) */
+  get reads(): 'all' | 'changes' {
+    return existsSync(join(this.gitDir, 'HEAD')) && existsSync(join(this.gitDir, 'info', 'attributes')) ? 'changes' : 'all';
+  }
 
   private async git(args: string[], opts: { maxBuffer?: number } = {}): Promise<string> {
     const once = () => run('git', ['--git-dir', this.gitDir, '--work-tree', this.root, ...GIT_OPTS, ...args], { cwd: this.root, maxBuffer: opts.maxBuffer ?? 256 * 1024 * 1024, windowsHide: true, encoding: 'utf8', env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
@@ -79,7 +87,9 @@ export class FolderSnapshot {
   /** the changes since a record, as a diff – a look while the work goes on (nothing is kept, no file is touched) */
   async preview(before: string): Promise<string> {
     const after = await this.now();
-    return after === before ? '' : this.git(['diff', '--no-renames', before, after]);
+    if (after === before) return '';
+    const changed = (await this.git(['diff', '--no-renames', '--name-only', '-z', before, after])).split('\0').filter(Boolean);
+    return this.git(['diff', '--no-renames', ...((await this.evened(changed)).size ? ['--ignore-cr-at-eol'] : []), before, after]);
   }
 
   private async record(anew: boolean): Promise<string> {
@@ -99,12 +109,28 @@ export class FolderSnapshot {
     return (await this.git(['write-tree'])).trim();
   }
 
+  /**
+   * Those of the files whose line ends the project's git makes the same when it stores them (.gitattributes, or
+   * core.autocrlf): written with other ones – an agent's tool writes LF, git checked out CRLF –, their lines are the same.
+   */
+  private async evened(paths: string[]): Promise<Set<string>> {
+    if (!paths.length) return new Set();
+    const ask = async (args: string[], input?: string) => String((await gitProcess(args, { cwd: this.root, ...(input ? { input } : {}) })).stdout);
+    const said = (await ask(['check-attr', '-z', '--stdin', 'text', 'eol'], `${paths.join('\0')}\0`)).split('\0');
+    const of = new Map<string, string[]>();
+    for (let i = 0; i + 2 < said.length; i += 3) of.set(said[i]!, [...(of.get(said[i]!) ?? []), said[i + 2]!]);
+    const plain = [...of].some(([, [text, eol]]) => text === 'unspecified' && eol === 'unspecified') && /^(true|input|yes|on|1)/i.test(await ask(['config', 'core.autocrlf']));
+    return new Set([...of].filter(([, [text, eol]]) => text === 'set' || text === 'auto' || (text === 'unspecified' && (eol !== 'unspecified' || plain))).map(([p]) => p));
+  }
+
   /** A store of an older Kurultay, which followed the project's .gitattributes, reads every file anew – once. */
   private asItIs(): void {
     const file = join(this.gitDir, 'info', 'attributes');
     if (existsSync(file) && readFileSync(file, 'utf8') === AS_IT_IS) return;
     rmSync(join(this.gitDir, 'index'), { force: true });
     writeFileSync(file, AS_IT_IS);
+    // (what Git LFS had put aside there for its pointers: nothing reads it any more)
+    void rm(join(this.gitDir, 'lfs'), { recursive: true, force: true }).catch(() => undefined);
   }
 
   /**
@@ -192,16 +218,20 @@ export class FolderSnapshot {
     }
     const rec = new CheckpointRecorder(this.root);
     const chunks: string[] = [];
+    // files whose line ends were turned over: how their lines are compared is known at the end
+    const turned = new Map<number, { path: string; old: string; now: string }>();
     const reencoded: NonNullable<SnapshotDiff['reencoded']> = [];
     let slice = performance.now();
+    const breathe = async () => {
+      if (performance.now() - slice <= SLICE_MS) return;
+      await new Promise<void>((r) => setImmediate(r));
+      slice = performance.now();
+    };
     let all = 0;
     let i = 0;
     for await (const old of gitContents(['--git-dir', this.gitDir, ...GIT_OPTS], this.root, olds, MAX_FILE)) {
       const f = files[i++]!;
-      if (performance.now() - slice > SLICE_MS) {
-        await new Promise<void>((r) => setImmediate(r));
-        slice = performance.now();
-      }
+      await breathe();
       const abs = join(this.root, f.path);
       if (f.status === 'modified' && old) {
         try {
@@ -222,7 +252,14 @@ export class FolderSnapshot {
       }
       // the bytes go to the checkpoint (a Windows-1254 file comes back as it was); the diff shows the text
       rec.record(f.path, old, now);
-      chunks.push(unifiedDiff(f.path, old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined));
+      const [was, is] = [old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined];
+      if (was !== undefined && is !== undefined && was.includes('\r\n') !== is.includes('\r\n')) turned.set(chunks.push('') - 1, { path: f.path, old: was, now: is });
+      else chunks.push(unifiedDiff(f.path, was, is));
+    }
+    const even = await this.evened([...turned.values()].map((t) => t.path));
+    for (const [n, t] of turned) {
+      await breathe();
+      chunks[n] = even.has(t.path) ? unifiedDiff(t.path, lf(t.old), lf(t.now)) : unifiedDiff(t.path, t.old, t.now);
     }
     const diff = chunks.filter(Boolean).join('');
     if (out) {
@@ -243,6 +280,8 @@ export class FolderSnapshot {
     }
   }
 }
+
+const lf = (text: string) => text.replaceAll('\r\n', '\n');
 
 /** a file as it is now (null: it is gone – also in this very moment; undefined: binary, too large or not readable) */
 function readBytes(abs: string): Buffer | null | undefined {

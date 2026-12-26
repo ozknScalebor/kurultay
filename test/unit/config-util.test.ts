@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { ConfigError, findConfigFile, loadConfig, modelKey, parseConfig } from '../../src/config.js';
 import { renderCapabilitiesMarkdown } from '../../src/probe/probe.js';
-import { mapLimit, Semaphore, settle, sleep, withTimeout, errorMessage } from '../../src/util/async.js';
+import { mapLimit, parallel, Semaphore, settle, sleep, withTimeout, errorMessage } from '../../src/util/async.js';
 import { EventBus } from '../../src/util/events.js';
 import { estimateTokens, indent, slug, stripThinking, tokensAtMost, truncateMiddle, truncateTokens, tryExtractJson, extractJson } from '../../src/util/text.js';
 import { caps, tmpProject } from '../helpers.js';
@@ -189,6 +189,17 @@ describe('async utils', () => {
     assert.deepEqual(await mapLimit([30, 1, 10], 3, async (ms, i) => { await sleep(ms); return i; }), [0, 1, 2]);
     assert.deepEqual(await mapLimit([], 3, async () => 1), []);
     assert.equal(errorMessage('plain'), 'plain');
+  });
+  it('parallel: at most n at a time, every one – and once one fails, no other is begun', async () => {
+    let now = 0;
+    let most = 0;
+    const seen: number[] = [];
+    await parallel([1, 2, 3, 4, 5], 2, async (x) => { most = Math.max(most, ++now); await sleep(1); now--; seen.push(x); });
+    assert.deepEqual([most, seen.sort()], [2, [1, 2, 3, 4, 5]]);
+    const begun: number[] = [];
+    await assert.rejects(parallel([1, 2, 3, 4, 5, 6], 2, async (x) => { begun.push(x); await sleep(x); if (x === 1) throw new Error('no'); }), /^Error: no$/);
+    await sleep(20);
+    assert.deepEqual(begun, [1, 2]);
   });
 });
 

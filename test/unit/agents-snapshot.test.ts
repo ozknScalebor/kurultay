@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { CheckpointRecorder, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
@@ -292,6 +292,52 @@ describe('folder snapshot', () => {
       assert.equal(readFileSync(join(root, 'a.ino'), 'utf8'), crlf);
     });
 
+    it('a file written anew with the other line ends (an agent\'s tool writes LF), where git makes them the same: only the lines whose text changed are shown; Discard has the bytes', async () => {
+      const lf = crlf.replaceAll('\r\n', '\n');
+      const count = (diff: string) => Object.fromEntries(diff.split(/^(?=--- )/m).filter((x) => x.startsWith('--- ')).map((x) => [/^\+\+\+ b\/(\S+)/m.exec(x)![1], ['+', '-'].map((c) => lines(x).filter((l) => l[0] === c).length).join('/')]));
+      const turn = async (files: Record<string, string>, config: string[] = []) => {
+        const root = tmpProject(files, { prefix: 'k-snap-ends-' });
+        execFileSync('git', ['init', '-q'], { cwd: root });
+        for (const [k, v] of [['core.autocrlf', 'false'], ...config.map((c) => c.split('='))]) execFileSync('git', ['config', k!, v!], { cwd: root });
+        const store = storeOf(root);
+        const snap = new FolderSnapshot(root, store);
+        const before = await snap.take();
+        for (const [name, text] of Object.entries(files)) if (text.includes('line 5')) writeFileSync(join(root, name), (text.includes('\r') ? lf : crlf).replace(/line 5\r?\n/, (l) => l + l.replace('line 5', 'new')));
+        const look = count(await snap.preview(before));
+        const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
+        rewindCheckpoint(root, join(store, 'cp.json'));
+        for (const [name, text] of Object.entries(files)) assert.equal(readFileSync(join(root, name), 'utf8'), text);
+        return [look, count(d.diff)];
+      };
+      const auto = { 'a.ino': '1/0', 'b.ino': '1/0' };
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': lf }), [auto, auto]);
+      // … by git's own setting, by an end that is said for them
+      assert.deepEqual(await turn({ 'a.ino': crlf }, ['core.autocrlf=true']), [{ 'a.ino': '1/0' }, { 'a.ino': '1/0' }]);
+      assert.deepEqual(await turn({ '.gitattributes': '*.bat eol=crlf\n', 'a.bat': crlf }), [{ 'a.bat': '1/0' }, { 'a.bat': '1/0' }]);
+      // where git keeps them as they are, every line is another one – as git says
+      assert.deepEqual(await turn({ 'a.ino': crlf }), [{ 'a.ino': '41/40' }, { 'a.ino': '41/40' }]);
+      assert.deepEqual((await turn({ '.gitattributes': '*.ino text\n*.dat -text\n', 'a.ino': crlf, 'b.dat': crlf }))[1], { 'a.ino': '1/0', 'b.dat': '41/40' });
+    });
+
+    it('only the line ends of a file changed: it is one of the changed files, no line of it is', async () => {
+      const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, { prefix: 'k-snap-ends-only-' });
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.ino'), crlf.replaceAll('\r\n', '\n'));
+      assert.deepEqual(lines(await snap.preview(before)), []);
+      const d = await snap.since(before);
+      assert.deepEqual([d.files, lines(d.diff)], [[{ path: 'a.ino', status: 'modified' }], []]);
+    });
+
+    it('a file git shows no lines of (-diff): the look while the turn works has them', async () => {
+      const root = tmpProject({ '.gitattributes': '*.lock -diff\n', 'a.lock': 'one\n' }, { prefix: 'k-snap-nodiff-' });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.lock'), 'one\ntwo\n');
+      assert.deepEqual(lines(await snap.preview(before)), ['+two']);
+    });
+
     it('a filter (Git LFS), $Id$ and another encoding of the work tree: the file itself is kept, not what git would store of it', async () => {
       const utf16 = Buffer.from('\ufeffone\r\n', 'utf16le');
       const root = tmpProject({ '.gitattributes': '*.dat filter=short\n*.id ident\n*.u16 text working-tree-encoding=UTF-16\n', 'a.dat': 'the whole text\n', 'b.id': '$Id: abc $\n' }, { prefix: 'k-snap-filter-' });
@@ -311,18 +357,31 @@ describe('folder snapshot', () => {
     it('a store of an earlier Kurultay, which had kept LF: its files are read anew with the next record, not between a record and its comparison', async () => {
       const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': crlf }, { prefix: 'k-snap-old-' });
       const store = storeOf(root);
+      // (older than the store: git takes what it knows of them for true)
+      const past = new Date(Date.now() - 60_000);
+      for (const f of ['.gitattributes', 'a.ino', 'b.ino']) utimesSync(join(root, f), past, past);
       const old = tree(root, store);
       assert.equal(execFileSync('git', ['--git-dir', store, 'cat-file', 'blob', `${old}:a.ino`], { encoding: 'utf8' }).includes('\r'), false, 'as it was kept');
+      // (Git LFS had put the files aside there)
+      mkdirSync(join(store, 'lfs', 'objects'), { recursive: true });
       // the app was updated while a turn had begun: only what the turn changed
       const snap = new FolderSnapshot(root, store);
+      assert.equal(snap.reads, 'all', 'said before the next record');
       writeFileSync(join(root, 'a.ino'), `${crlf}new\r\n`);
       assert.deepEqual((await snap.since(old)).files, [{ path: 'a.ino', status: 'modified' }]);
       const before = await snap.take();
       assert.equal(String(await snap.raw(before, 'b.ino')), crlf, 'a file nobody touched since');
+      assert.deepEqual([snap.reads, new FolderSnapshot(root, join(store, 'none')).reads], ['changes', 'all']);
+      for (let i = 0; i < 100 && existsSync(join(store, 'lfs')); i++) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(existsSync(join(store, 'lfs')), false);
       writeFileSync(join(root, 'b.ino'), `${crlf}new\r\n`);
       const d = await snap.since(before);
       assert.deepEqual(d.files, [{ path: 'b.ino', status: 'modified' }]);
       assert.deepEqual(lines(d.diff).map((l) => l.trimEnd()), ['+new']);
+      // once: the next record goes by what git knows of the files
+      execFileSync('git', ['--git-dir', store, '--work-tree', root, 'update-index', '--assume-unchanged', 'b.ino'], { cwd: root });
+      writeFileSync(join(root, 'b.ino'), 'other\r\n');
+      assert.equal(String(await snap.raw(await snap.take(), 'b.ino')), `${crlf}new\r\n`);
     });
   });
 

@@ -587,11 +587,16 @@ export class Router {
     try {
       if (structured) {
         const onlyThought = !first.content.trim() && !first.toolCalls.length;
-        const bigger = Math.min(ceiling, Math.max(maxTokens * 2, onlyThought ? THOUGHT_OUT : 0));
+        const twice = Math.min(ceiling, maxTokens * 2);
+        const bigger = Math.min(ceiling, Math.max(twice, onlyThought ? Math.min(THOUGHT_OUT, h.override.maxOutputTokens ?? THOUGHT_OUT) : 0));
         if (bigger <= maxTokens * 1.2) return first;
         this.bus?.debug('router', `${h.caps.key} answer was cut at ${maxTokens} tokens; asking again with ${bigger}`);
         h.outputBoost = Math.min(4, (h.outputBoost ?? 1) * 2);
-        const again = await send(bigger);
+        // (a server that lets no answer be that long says so: twice as much is what it was asked for before)
+        const again = await send(bigger).catch((e: unknown) => {
+          if (bigger > twice && e instanceof LlmError && (e.kind === 'bad_request' || e.kind === 'context_length')) return send(twice);
+          throw e;
+        });
         return { ...again, usage: { promptTokens: first.usage.promptTokens + again.usage.promptTokens, completionTokens: first.usage.completionTokens + again.usage.completionTokens } };
       }
       let r = first;

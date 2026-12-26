@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { indented, type ReviewComment } from '../review/comment.js';
+import { fixFor, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
 import { GitRepo, repoSlug } from '../integrations/gitlab.js';
@@ -902,6 +902,7 @@ export class Reviews {
       if (st.findings.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'You already gave this comment on this line.' };
       if (earlier.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
       const fid = `f${++ids}`;
+      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
       st.findings.push({
         id: fid,
         path: f.path,
@@ -911,12 +912,12 @@ export class Reviews {
         ...(at.line !== rc.line ? { asked: rc.line } : {}),
         severity: rc.severity,
         body: rc.comment,
-        ...(rc.suggestion && at.line === rc.line ? { suggestion: indented(rc.suggestion, at.text) } : {}),
+        ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'draft',
       });
       this.save(st);
-      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it${rc.suggestion ? ', without the suggestion: that one is for another line' : ''})` : ''}.` };
+      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
     };
 
     show('reviewing');

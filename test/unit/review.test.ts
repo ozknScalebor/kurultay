@@ -505,41 +505,76 @@ describe('review: the GitLab client', () => {
     assert.deepEqual(asked.filter((u) => u.pathname === '/api/v4/projects').map((u) => [u.searchParams.get('membership'), u.searchParams.get('archived')]), [['true', 'false']]);
   });
 
-  it('gitlab.com: another answer than "not for you" from a project is an error, not an empty list; more projects than are read is said', async () => {
-    const at = (status: number) => server({
+  it('gitlab.com: a project that does not answer is asked once more, then left out – said as not all; none answering, or a token that is none, is an error; more projects than are read is said', async () => {
+    const at = (answers: Record<number, number[]>, projects: number[], next = '') => {
+      const s = server({
+        'GET /api/v4/user': () => ({ body: { username: 'oz' } }),
+        'GET /api/v4/projects': () => ({ body: projects.map((id) => ({ id })), headers: { 'x-next-page': next } }),
+        'GET /api/v4/merge_requests': () => ({ body: [] }),
+        ...Object.fromEntries(projects.map((id) => [`GET /api/v4/projects/${id}/merge_requests`, () => {
+          const status = answers[id]?.shift() ?? 200;
+          return { status, body: status === 200 ? [raw(id, 5)] : { message: 'busy' } };
+        }])),
+      });
+      return { open: () => new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, s.doFetch).open(), asked: (id: number) => s.calls.filter((c) => c.path.startsWith(`/api/v4/projects/${id}/`)).length };
+    };
+    const list = async (o: ReturnType<typeof at>) => { const r = await o.open(); return [r.items.map((m) => m.id).sort(), r.more]; };
+    // (one project's own list may be longer than is read, too)
+    const long = server({
       'GET /api/v4/user': () => ({ body: { username: 'oz' } }),
-      'GET /api/v4/projects': () => ({ body: [{ id: 1 }], headers: { 'x-next-page': '2' } }),
+      'GET /api/v4/projects': () => ({ body: [{ id: 1 }] }),
       'GET /api/v4/merge_requests': () => ({ body: [] }),
-      'GET /api/v4/projects/1/merge_requests': () => ({ status, body: status === 200 ? [] : { message: 'busy' } }),
+      'GET /api/v4/projects/1/merge_requests': (url) => ({ body: [raw(1, Number(url.searchParams.get('page')))], headers: { 'x-next-page': String(Number(url.searchParams.get('page')) + 1) } }),
     });
-    const down = new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, at(503).doFetch);
-    await assert.rejects(() => down.open(), (e: GitLabError) => e.status === 503 && e.message === 'GitLab: HTTP 503 for /projects/1/merge_requests – busy');
-    assert.deepEqual(await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, at(200).doFetch).open(), { items: [], more: true });
+    assert.equal((await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, long.doFetch).open()).more, true);
+    for (const status of [500, 408]) {
+      const once = at({ 2: [status] }, [1, 2]);
+      assert.deepEqual([await list(once), once.asked(1), once.asked(2)], [[['1!5', '2!5'], false], 1, 2]);
+    }
+    assert.deepEqual(await list(at({ 2: [500, 500] }, [1, 2])), [['1!5'], true]);
+    assert.deepEqual(await list(at({ 2: [500, 404] }, [1, 2])), [['1!5'], false], 'gone meanwhile');
+    const busy = at({ 2: [429] }, [1, 2]);
+    assert.deepEqual([await list(busy), busy.asked(2)], [[['1!5'], true], 1], 'too many requests: not one more');
+    await assert.rejects(() => at({ 1: [500, 500], 2: [500, 500] }, [1, 2]).open(), (e: GitLabError) => e.status === 500 && /^GitLab: HTTP 500 for \/projects\/[12]\/merge_requests – busy$/.test(e.message));
+    const down = (n: number) => at(Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, [502, 408]])), Array.from({ length: 20 }, (_, i) => i + 1)).open();
+    assert.deepEqual(await down(3).then((r) => [r.items.length, r.more]), [17, true]);
+    await assert.rejects(() => down(4), (e: GitLabError) => e.status === 408, 'the server is in trouble: no half list');
+    const expired = at({ 1: [401, 401] }, [1, 2]);
+    await assert.rejects(() => expired.open(), (e: GitLabError) => e.status === 401);
+    assert.equal(expired.asked(1), 1);
+    assert.deepEqual(await list(at({}, [1], '2')), [['1!5'], true]);
+    // no answer within the time is not waited for at each of them
+    const slow = server({ 'GET /api/v4/user': () => ({ body: { username: 'oz' } }), 'GET /api/v4/projects': () => ({ body: [{ id: 1 }, { id: 2 }] }), 'GET /api/v4/merge_requests': () => ({ body: [] }), 'GET /api/v4/projects/1/merge_requests': () => ({ body: [] }) });
+    const doFetch = ((input: string, init: RequestInit) => (/\/projects\/2\//.test(input) ? Promise.reject(new DOMException('The operation was aborted due to timeout', 'TimeoutError')) : slow.doFetch(input, init))) as typeof fetch;
+    await assert.rejects(() => new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, doFetch).open(), /timeout/);
     // whose the token is is not said: nobody's name is asked for (it would be everybody's merge requests)
     const nobody = server({ 'GET /api/v4/user': () => ({ body: {} }), 'GET /api/v4/projects': () => ({ body: [] }), 'GET /api/v4/merge_requests': () => ({ body: [] }) });
-    await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, nobody.doFetch).open();
+    assert.deepEqual(await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, nobody.doFetch).open(), { items: [], more: false });
     assert.deepEqual(nobody.calls.filter((c) => c.path.startsWith('/api/v4/merge_requests')).map((c) => new URL(c.path, 'https://x').searchParams.get('scope')), ['created_by_me', 'assigned_to_me']);
   });
 
-  it('a company\'s server that gives the whole list up: the user\'s projects instead, said as not all, and it is not asked for the whole again at once', async () => {
+  it('gitlab.com: a look that was given up asks for no other project', async () => {
+    const ctl = new AbortController();
     const s = server({
       'GET /api/v4/user': () => ({ body: { username: 'oz' } }),
-      'GET /api/v4/projects': () => ({ body: [{ id: 1 }] }),
-      'GET /api/v4/merge_requests': (url) => (url.searchParams.get('scope') === 'all' && !url.searchParams.get('reviewer_username') ? { status: 408, body: { message: { error: 'Request timed out' } } } : { body: [] }),
-      'GET /api/v4/projects/1/merge_requests': () => ({ body: [raw(1, 5)] }),
+      'GET /api/v4/projects': () => ({ body: Array.from({ length: 50 }, (_, i) => ({ id: i + 1 })) }),
+      'GET /api/v4/merge_requests': () => ({ body: [] }),
     });
-    const big = { url: 'https://big.example', token: 't' };
-    const whole = () => s.calls.filter((c) => /scope=all&order_by/.test(c.path)).length;
-    for (let i = 0; i < 2; i++) {
-      // (Review makes a client for every look)
-      const r = await new GitLabMrs(big, s.doFetch).open();
-      assert.deepEqual([r.items.map((m) => m.id), r.more], [['1!5'], true]);
+    const doFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
+      if (/\/projects\/\d+\//.test(String(input))) ctl.abort();
+      init.signal?.throwIfAborted();
+      return s.doFetch(input as string, init);
+    }) as typeof fetch;
+    await assert.rejects(() => new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, doFetch).open(ctl.signal));
+    assert.ok(s.calls.filter((c) => /\/projects\/\d+\//.test(c.path)).length === 0, 'none went out');
+  });
+
+  it('any other server: all the token can see, as one list – and what it answers is its answer', async () => {
+    for (const status of [408, 500, 504]) {
+      const s = server({ 'GET /api/v4/merge_requests': () => ({ status, body: { message: { error: 'Request timed out' } } }) });
+      await assert.rejects(() => new GitLabMrs({ url: 'https://big.example', token: 't' }, s.doFetch).open(), new RegExp(`^Error: GitLab: HTTP ${status} for /merge_requests – Request timed out$`));
+      assert.deepEqual(s.calls.map((c) => c.path.split('&order_by')[0]), ['/api/v4/merge_requests?state=opened&scope=all']);
     }
-    assert.equal(whole(), 1);
-    // any other trouble is that server's error, as before
-    const broken = server({ 'GET /api/v4/merge_requests': () => ({ status: 500, body: { message: '500 Internal Server Error' } }) });
-    await assert.rejects(() => new GitLabMrs({ url: 'https://other.example', token: 't' }, broken.doFetch).open(), /^Error: GitLab: HTTP 500 for \/merge_requests – 500 Internal Server Error$/);
-    assert.equal(broken.calls.length, 1);
   });
 
   it('reads what people said: discussions with their replies, without the server\'s own notes', async () => {

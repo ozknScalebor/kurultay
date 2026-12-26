@@ -61,5 +61,8 @@ describe('the Git panel reads git\'s own output', () => {
     assert.equal(commitMessageOf('<think>hmm</think>\n```\nfix: stock never below zero\n\nReturns false instead.\n```'), 'fix: stock never below zero\n\nReturns false instead.');
     assert.equal(commitMessageOf('Commit message: "feat: order import"'), 'feat: order import');
     assert.equal(commitMessageOf('   '), '');
+    // the template began the thinking: only its end is in the answer
+    assert.equal(commitMessageOf('The stock\ngoes below zero.\n</think>\n\nfix: stock never below zero'), 'fix: stock never below zero');
+    assert.equal(commitMessageOf('fix: take the </think> mark out of an answer'), 'fix: take the </think> mark out of an answer');
   });
 });

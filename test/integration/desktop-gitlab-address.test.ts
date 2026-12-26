@@ -29,7 +29,7 @@ describe('desktop service: GitLab by its address alone', () => {
       const json = (body: unknown, headers: Record<string, string> = {}) => void res.writeHead(200, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
       if (req.url === '/gitlab/api/v4/version') return json({ version: '19.2.7-ee' });
       if (req.url === '/gitlab/api/v4/personal_access_tokens/self') return json({ scopes: ['api'], expires_at: null });
-      if (req.url?.startsWith('/gitlab/api/v4/merge_requests?')) return json([], { 'x-total': '3' });
+      if (req.url?.startsWith('/gitlab/api/v4/merge_requests?')) return json([1, 2, 3].map((iid) => ({ iid, project_id: 1 })));
       res.writeHead(404).end();
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));

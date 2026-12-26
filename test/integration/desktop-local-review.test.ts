@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { stateDirFor } from '../../src/config.js';
 import { DesktopService } from '../../src/desktop/service.js';
 import type { LocalProject, LocalReviewState } from '../../src/desktop/local-review.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
@@ -246,7 +247,7 @@ describe('desktop service: a local review', () => {
     writeFileSync(join(proj, 'src/new.js'), neu);
   });
 
-  it('Apply all where spaces count (Python): a fix written without the line\'s indentation gets it; one of several lines that reaches the line of another fix is left open and named', async () => {
+  it('Apply all where spaces count (Python): a fix written without the line\'s indentation gets it; one of several lines that reaches the line of another finding is left open and named; one with the lines below it in it is no fix', async () => {
     const root = tmpProject({ 'average.py': '' }, { prefix: 'k-local-review-py-' });
     g(root, 'init', '-q');
     g(root, 'add', '.');
@@ -255,22 +256,30 @@ describe('desktop service: a local review', () => {
     writeFileSync(join(root, 'average.py'), code.join('\n'));
     await svc.call('projects.add', { path: root });
     // as a model gave them (the real ones of 2026-12-26): every fix at the very left, the one for line 12 with what lines 13 and 14 do
-    script = (step) =>
-      [
+    const said: string[] = [];
+    script = (step, req) => {
+      said[step] = String(req.messages.at(-1)?.content ?? '');
+      return [
         comment('average.py', 6, 'major', 'One step too many.', { suggestion: 'for i in range(len(values)):' }),
         comment('average.py', 8, 'major', 'An empty list.', { suggestion: 'if not values:\n    raise ValueError("empty")\nreturn total / len(values)' }),
-        comment('average.py', 12, 'minor', 'The connection stays open.', { suggestion: 'with sqlite3.connect(path) as con:\n    cur = con.execute("SELECT id FROM nodes WHERE name = ?", (name,))\n    return cur.fetchone()[0]' }),
+        comment('average.py', 12, 'minor', 'The connection stays open.', { suggestion: 'with sqlite3.connect(path) as con:\n    cur = con.execute("SELECT id FROM nodes WHERE name = ?", (name,))\n    return next(iter(cur.fetchone()), None)' }),
         comment('average.py', 13, 'blocker', 'SQL injection.', { suggestion: 'cur = con.execute("SELECT id FROM nodes WHERE name = ?", (name,))' }),
         comment('average.py', 14, 'major', 'No such node.', { suggestion: 'row = cur.fetchone()\nreturn row[0] if row else None' }),
-        call('finish', { summary: 'five' }),
+        comment('average.py', 11, 'minor', 'No help text.', { suggestion: 'def find_node(path, name):\n    """The id of a node."""\n    con = sqlite3.connect(path)' }),
+        call('finish', { summary: 'six' }),
       ][step];
+    };
     const review = async () => ((await svc.call('local.get', { root })) as Get).review;
     await svc.call('local.start', { root });
     const r = await until(async () => { const x = await review(); return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
-    assert.equal(r.findings[0]!.suggestion, '    for i in range(len(values)):', 'shown as it is applied');
+    assert.equal(r.findings.find((f) => f.line === 6)!.suggestion, '    for i in range(len(values)):', 'shown as it is applied');
+    // (its line 12 would be there twice: Fix with AI is offered for it instead)
+    assert.equal(r.findings.find((f) => f.line === 11)!.suggestion, undefined);
+    assert.equal(said[6], 'Taken: average.py:11. Its suggestion was left out: it has line 12 in it, which stays in the file.');
     const all = (await svc.call('local.applyAll', { root })) as Applied;
     assert.equal(all.done, 4);
-    assert.deepEqual(all.skipped, [{ id: 'f3', why: 'the fix for line 12 of average.py has several lines and may rewrite those below it, which have fixes of their own – look at it and apply it by itself' }]);
+    // (line 13 now: two lines came in above it)
+    assert.deepEqual(all.skipped, [{ id: 'f3', why: 'line 14 of average.py: its fix has several lines and may do the work of the ones below it once more – look at it before you apply it' }]);
     const fixed = ['import sqlite3', '', '', 'def average(values):', '    total = 0', '    for i in range(len(values)):', '        total += values[i]', '    if not values:', '        raise ValueError("empty")', '    return total / len(values)', '', '', 'def find_node(path, name):', '    con = sqlite3.connect(path)', '    cur = con.execute("SELECT id FROM nodes WHERE name = ?", (name,))', '    row = cur.fetchone()', '    return row[0] if row else None', ''];
     assert.equal(readFileSync(join(root, 'average.py'), 'utf8'), fixed.join('\n'));
     // asked once more: still not beside the ones that are in the file now
@@ -282,9 +291,80 @@ describe('desktop service: a local review', () => {
     await svc.call('local.apply', { root, finding: 'f3' });
     const rest = (await svc.call('local.applyAll', { root })) as Applied;
     assert.equal(rest.done, 2);
-    assert.deepEqual(rest.skipped.map((x) => [x.id, x.why]), [['f5', 'line 16 of average.py: a fix applied above it may have rewritten it already – look at it and apply it by itself'], ['f4', 'line 15 of average.py: a fix applied above it may have rewritten it already – look at it and apply it by itself']]);
+    assert.deepEqual(rest.skipped, [['f5', 18], ['f4', 17]].map(([id, line]) => ({ id, why: `line ${line} of average.py: a fix for this line or one above it is in the file and may have done its work – look at it before you apply it` })));
     // a fix that ends with its own line only adds some before it (f2): the one below it is applied with it
     assert.match(readFileSync(join(root, 'average.py'), 'utf8'), /\n {4}if not values:\n {8}raise ValueError\("empty"\)\n {4}return total \/ len\(values\)\n/);
+    // a finding the agent has is worked on there, one that was passed over is a line that fix may rewrite all the same: it waits
+    await svc.call('local.discard', { root });
+    const { session } = (await svc.call('local.toAgent', { root, finding: 'f4' })) as { session: string };
+    await until(async () => !((await svc.call('sessions.get', { id: session })) as { running: boolean }).running, 60_000, 'the session turn');
+    for (const finding of ['f1', 'f2', 'f5']) await svc.call('local.skip', { root, finding });
+    const ids = async () => { const x = (await svc.call('local.applyAll', { root })) as Applied; return [x.done, x.skipped.map((k) => k.id)]; };
+    assert.deepEqual(await ids(), [0, ['f3']]);
+    await svc.call('local.skip', { root, finding: 'f4' });
+    assert.deepEqual(await ids(), [0, ['f3']]);
+    await svc.call('projects.remove', { path: root });
+  });
+
+  it('Apply all: a guard before its own line and the fix of the line below it, the same lines of another file, two fixes for one line; a review of an earlier Kurultay gets the indentation when it is applied', async () => {
+    const root = tmpProject({ 'a.py': '', 'b.py': '' }, { prefix: 'k-local-review-lines-' });
+    g(root, 'init', '-q');
+    g(root, 'add', '.');
+    g(root, 'commit', '-qm', 'base');
+    const code = ['def f(a, b):', '    c = a / b', '    d = c * 2', '    return d', ''];
+    for (const f of ['a.py', 'b.py']) writeFileSync(join(root, f), code.join('\n'));
+    await svc.call('projects.add', { path: root });
+    script = (step) =>
+      [
+        comment('a.py', 2, 'major', 'Zero.', { suggestion: 'if not b:\n    return 0\nc = a / b' }),
+        comment('a.py', 3, 'minor', 'Three.', { suggestion: 'd = c * 3' }),
+        comment('b.py', 1, 'nit', 'No help text.', { suggestion: 'def f(a, b):\n    """Halves."""\n    # by b' }),
+        comment('b.py', 4, 'major', 'First words.', { suggestion: 'print(d)\nreturn d' }),
+        comment('b.py', 4, 'major', 'Other words.', { suggestion: 'print(d)\nreturn d' }),
+        comment('b.py', 3, 'nit', 'Why twice?'),
+        call('finish', { summary: 'six' }),
+      ][step];
+    await svc.call('local.start', { root });
+    const r = await until(async () => { const x = ((await svc.call('local.get', { root })) as Get).review; return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+    assert.equal(r.findings.length, 6);
+    const all = (await svc.call('local.applyAll', { root })) as Applied;
+    assert.deepEqual([all.done, all.skipped], [4, [{ id: 'f5', why: 'line 6 of b.py: a fix for this line or one above it is in the file and may have done its work – look at it before you apply it' }]]);
+    assert.equal(readFileSync(join(root, 'a.py'), 'utf8'), ['def f(a, b):', '    if not b:', '        return 0', '    c = a / b', '    d = c * 3', '    return d', ''].join('\n'));
+    assert.equal(readFileSync(join(root, 'b.py'), 'utf8'), ['def f(a, b):', '    """Halves."""', '    # by b', '    c = a / b', '    d = c * 2', '    print(d)', '    return d', ''].join('\n'));
+    await svc.call('local.discard', { root });
+    // the line the agent has a question about is one of those the fix above it may rewrite
+    const { session } = (await svc.call('local.toAgent', { root, finding: 'f6' })) as { session: string };
+    await until(async () => !((await svc.call('sessions.get', { id: session })) as { running: boolean }).running, 60_000, 'the session turn');
+    for (const finding of ['f1', 'f2', 'f4', 'f5']) await svc.call('local.skip', { root, finding });
+    assert.deepEqual([(await svc.call('local.applyAll', { root })) as Applied].map((x) => [x.done, x.skipped.map((k) => k.id)]), [[0, ['f3']]]);
+    await svc.call('local.skip', { root, finding: 'f2', on: false });
+    // (as an earlier Kurultay kept it)
+    const kept = join(stateDirFor(root), 'local-review.json');
+    writeFileSync(kept, readFileSync(kept, 'utf8').replace('"    d = c * 3"', '"d = c * 3"'));
+    assert.ok(readFileSync(kept, 'utf8').includes('"d = c * 3"'));
+    await svc.call('local.apply', { root, finding: 'f2' });
+    assert.equal(readFileSync(join(root, 'a.py'), 'utf8'), code.join('\n').replace('c * 2', 'c * 3'));
+    await svc.call('projects.remove', { path: root });
+  });
+
+  it('files git writes with CRLF (core.autocrlf, as Git for Windows sets it): the changed line is one line, not the whole file', async () => {
+    const lf = Array.from({ length: 30 }, (_, i) => `int v${i + 1};`).join('\n') + '\n';
+    const root = tmpProject({ 'a.c': lf }, { prefix: 'k-local-review-crlf-' });
+    g(root, 'init', '-q');
+    g(root, 'add', '.');
+    g(root, 'commit', '-qm', 'base');
+    execFileSync('git', ['config', 'core.autocrlf', 'true'], { cwd: root });
+    execFileSync('git', ['config', 'core.safecrlf', 'true'], { cwd: root });
+    // (one file as git checked it out, one new one an agent's tool wrote with LF)
+    writeFileSync(join(root, 'a.c'), lf.replaceAll('\n', '\r\n').replace('int v7;', 'long v7;'));
+    writeFileSync(join(root, 'b.c'), 'int b;\n');
+    await svc.call('projects.add', { path: root });
+    script = (step) => [comment('a.c', 7, 'major', 'Too long.', { suggestion: 'short v7;' }), call('finish', { summary: 'one' })][step];
+    await svc.call('local.start', { root });
+    const r = await until(async () => { const x = ((await svc.call('local.get', { root })) as Get).review; return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+    assert.deepEqual([r.status, r.error, r.added, r.removed, r.files.map((f) => [f.path, f.added, f.removed])], ['done', undefined, 2, 1, [['a.c', 1, 1], ['b.c', 1, 0]]]);
+    await svc.call('local.apply', { root, finding: 'f1' });
+    assert.equal(readFileSync(join(root, 'a.c'), 'utf8'), lf.replaceAll('\n', '\r\n').replace('int v7;', 'short v7;'));
     await svc.call('projects.remove', { path: root });
   });
 
@@ -303,7 +383,7 @@ describe('desktop service: a local review', () => {
     await svc.call('local.start', { root });
     const r = await until(async () => { const x = ((await svc.call('local.get', { root })) as Get).review; return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
     assert.deepEqual(r.findings.map((f) => [f.line, f.suggestion]), [[13, undefined]]);
-    assert.match(said[1]!, /^Taken: a\.js:13 \(line 15 is not in the change; the comment stands on the nearest line of it, without the suggestion: that one is for another line\)\.$/);
+    assert.match(said[1]!, /^Taken: a\.js:13 \(line 15 is not in the change; the comment stands on the nearest line of it\)\. Its suggestion was left out: it is for another line\.$/);
     await svc.call('projects.remove', { path: root });
   });
 

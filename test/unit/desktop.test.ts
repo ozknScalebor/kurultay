@@ -678,6 +678,9 @@ describe('desktop: checks', () => {
     // the very list Review reads: a smaller question – one merge request of it – was answered by a server that gave the list up
     assert.deepEqual(seen.filter((u) => u.includes('/merge_requests?')).map((u) => u.split('?')[1]), ['state=opened&scope=all&order_by=updated_at&sort=desc&per_page=100&page=1']);
     assert.ok(!seen.some((u) => u.includes('/projects/')), 'no project is asked about');
+    // more than Review reads
+    const many = (async (input: string | URL | Request) => (String(input).includes('/merge_requests?') ? Response.json([{ iid: 1, project_id: 1 }], { headers: { 'x-next-page': String(Number(new URL(String(input)).searchParams.get('page')) + 1) } }) : server()(input))) as typeof fetch;
+    assert.match((await testGitLab({ url: 'https://gitlab.local/gitlab/', token: 'x' }, { fetch: many, git })).rows[2].detail, /^more than \d+ open merge requests in your projects – the Review screen shows them/);
     // a token that may not read them: said as a failure
     const denied = await testGitLab({ url: 'https://gitlab.local', token: 'x' }, { fetch: server({ '/merge_requests?': 403 }), git });
     assert.deepEqual(denied.rows.find((x) => x.label === 'Merge requests')?.st, 'fail');

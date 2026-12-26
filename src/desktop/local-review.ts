@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, ut
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
-import { indented, type ReviewComment } from '../review/comment.js';
+import { fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
@@ -169,7 +169,9 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 const MAX_ROWS = 6000;
 
 export async function git(root: string, args: string[], env: NodeJS.ProcessEnv = {}, signal?: AbortSignal): Promise<{ code: number; stdout: string; stderr: string }> {
-  const r = await gitProcess(['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, signal });
+  // (the line ends as the person's own git has them – core.autocrlf –, or a file it writes with CRLF would be changed from
+  // its first line to its last; core.safecrlf: that is no reason to refuse a file)
+  const r = await gitProcess(['-c', 'core.quotepath=false', '-c', 'core.safecrlf=false', ...args], { cwd: root, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...NO_INDEX_WRITES, ...env }, maxBuffer: 256 * 1024 * 1024, signal });
   // the output as bytes: a diff holds lines of files in UTF-8 and of older ones in Windows-1254, each decoded as it is
   return { code: r.code, stdout: decodeLines(r.stdout), stderr: r.stderr.length ? decodeLines(r.stderr) : String(r.err?.message ?? '') };
 }
@@ -234,12 +236,6 @@ const textOf = (file: string): string | undefined => {
 };
 
 const fixLines = (fix: string) => fix === '' ? 0 : fix.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
-
-/** how many of the file's lines a fix may be meant for, from its own line down: as many as it has – one that ends with its own line only adds lines before it */
-const reach = (f: Pick<LocalFinding, 'text' | 'suggestion'>): number => {
-  const fix = f.suggestion ?? '';
-  return fix.trimEnd().split('\n').at(-1)!.trim() === f.text.trim() ? 1 : fixLines(fix);
-};
 
 const ROLE = (language: ReviewLanguage, what: string) => `You review a change in a project on the user's computer (${what}); you do not change it. You cannot change files, and you do not build or run the project here: you read.
 
@@ -571,6 +567,7 @@ export class LocalReviews {
       const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       if (st.findings.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'You already gave this comment on this line.' };
       const id = `f${++ids}`;
+      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
       st.findings.push({
         id,
         path: f.path,
@@ -579,12 +576,12 @@ export class LocalReviews {
         text: at.text,
         severity: rc.severity,
         body: rc.comment,
-        ...(rc.suggestion && at.line === rc.line ? { suggestion: indented(rc.suggestion, at.text) } : {}),
+        ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'open',
       });
       this.save(st);
-      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it${rc.suggestion ? ', without the suggestion: that one is for another line' : ''})` : ''}.` };
+      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
     };
     show('reviewing');
     const r = await this.deps.review({
@@ -694,27 +691,26 @@ export class LocalReviews {
     if (!todo.length) throw new Error('no open finding has a fix to apply');
     // from the bottom of each file up: a fix never moves the line of the next one
     todo.sort((a, b) => a.path.localeCompare(b.path) || b.line - a.line);
-    const done: LocalFinding[] = [];
-    const skipped: Array<{ id: string; why: string }> = [];
     // (by the lines of the review: those of the file move with every fix)
-    const covers = (a: LocalFinding, b: LocalFinding) => a.path === b.path && b.reviewedLine > a.reviewedLine && b.reviewedLine < a.reviewedLine + reach(a);
-    const applied = st.findings.filter((f) => f.state === 'applied');
-    const twice = new Map(todo.map((f) => [f, [...todo, ...applied].some((g) => covers(f, g))
-      ? `the fix for line ${f.line} of ${f.path} has several lines and may rewrite those below it, which have fixes of their own – look at it and apply it by itself`
-      : applied.some((g) => covers(g, f)) ? `line ${f.line} of ${f.path}: a fix applied above it may have rewritten it already – look at it and apply it by itself` : undefined]));
+    const covers = (a: LocalFinding, b: LocalFinding) => a.path === b.path && b.reviewedLine > a.reviewedLine && b.reviewedLine < a.reviewedLine + reach(a.suggestion ?? '', a.text);
+    const over = new Set(todo.filter((f) => st.findings.some((g) => (g.suggestion !== undefined || g.state === 'sent') && covers(f, g))));
+    const under = (f: LocalFinding) => st.findings.some((g) => g !== f && g.state === 'applied' && (covers(g, f) || (g.path === f.path && g.reviewedLine === f.reviewedLine)));
+    const done: LocalFinding[] = [];
+    const left = new Map<LocalFinding, string>();
     for (const f of todo) {
-      const why = twice.get(f);
-      if (why) {
-        skipped.push({ id: f.id, why });
-        continue;
-      }
+      if (over.has(f) || under(f)) continue;
       try {
         this.applyOne(st, f);
         done.push(f);
       } catch (e) {
-        skipped.push({ id: f.id, why: errorMessage(e) });
+        left.set(f, errorMessage(e));
       }
     }
+    // (said with the lines as they are now)
+    const why = (f: LocalFinding) => left.get(f)
+      ?? (over.has(f) ? `line ${f.line} of ${f.path}: its fix has several lines and may do the work of the ones below it once more – look at it before you apply it`
+        : `line ${f.line} of ${f.path}: a fix for this line or one above it is in the file and may have done its work – look at it before you apply it`);
+    const skipped = todo.filter((f) => f.state !== 'applied').map((f) => ({ id: f.id, why: why(f) }));
     return { ...(done.length ? this.said(st, done) : st), done: done.length, skipped };
   }
 

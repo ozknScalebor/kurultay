@@ -201,6 +201,8 @@ const NEWEST = 'order_by=updated_at&sort=desc';
 const PROJECT_PAGES = 2;
 /** … so many at a time */
 const PARALLEL_PROJECTS = 6;
+/** … and so many of them may be left out because the server has an error there */
+const MAY_FAIL = 3;
 
 /** gitlab.com: "every merge request the token can see" is those of the whole world there – GitLab gives the list up (HTTP 408) */
 const isWorld = (base: string): boolean => {
@@ -210,9 +212,6 @@ const isWorld = (base: string): boolean => {
     return false;
   }
 };
-/** a server that gave that list up: not asked for it again for this long (it took a quarter of a minute to say so) */
-const GAVE_UP_MS = 60 * 60_000;
-const gaveUp = new Map<string, number>();
 
 /** what a server says of an error, without the JSON around it ({"message":{"error":"Request timed out"}}) */
 const said = (text: string): string => {
@@ -309,23 +308,14 @@ export class GitLabMrs {
   }
 
   /**
-   * The open merge requests for Review, the last changed first. A company's server is asked for all the token can see;
-   * gitlab.com – where that is every public project there is – and a server that gives such a list up, for those of the
-   * user's projects and those that are the user's. `more`: the server has more than were read.
+   * The open merge requests for Review, the last changed first: all the token can see – on gitlab.com, where that is
+   * every public project there is, those of the user's projects and those that are the user's. `more`: there are more
+   * than were read.
    */
   async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
     if (isWorld(this.base)) return this.openOfMine(signal);
-    if (!(Date.now() - (gaveUp.get(this.base) ?? -Infinity) < GAVE_UP_MS)) {
-      try {
-        const r = await this.pages<RawMr>(`/merge_requests?state=opened&scope=all&${NEWEST}`, signal);
-        return { items: r.items.map((m) => info(m, this.base)), more: r.more };
-      } catch (e) {
-        // 408: GitLab stopped its own search; 504: the proxy in front of it did not wait for it
-        if (!(e instanceof GitLabError) || (e.status !== 408 && e.status !== 504)) throw e;
-        gaveUp.set(this.base, Date.now());
-      }
-    }
-    return { ...(await this.openOfMine(signal)), more: true };
+    const r = await this.pages<RawMr>(`/merge_requests?state=opened&scope=all&${NEWEST}`, signal);
+    return { items: r.items.map((m) => info(m, this.base)), more: r.more };
   }
 
   /** The open merge requests of the projects the user is a member of, and – of any project – those the user opened or is to look at. */
@@ -336,20 +326,29 @@ export class GitLabMrs {
     ]);
     let more = projects.more;
     const found = new Map<string, MergeRequestInfo>();
-    const lists = [
-      `/merge_requests?state=opened&scope=created_by_me&${NEWEST}`,
-      `/merge_requests?state=opened&scope=assigned_to_me&${NEWEST}`,
-      ...(me.username ? [`/merge_requests?state=opened&scope=all&reviewer_username=${encodeURIComponent(me.username)}&${NEWEST}`] : []),
-      ...projects.items.map((p) => `/projects/${p.id}/merge_requests?state=opened&${NEWEST}`),
-    ];
-    await parallel(lists, PARALLEL_PROJECTS, async (path) => {
+    const read = async (path: string): Promise<void> => {
+      const r = await this.pages<RawMr>(`${path}&${NEWEST}`, signal);
+      more ||= r.more;
+      for (const m of r.items) found.set(`${m.project_id}!${m.iid}`, info(m, this.base));
+    };
+    const mine = ['scope=created_by_me', 'scope=assigned_to_me', ...(me.username ? [`scope=all&reviewer_username=${encodeURIComponent(me.username)}`] : [])];
+    await Promise.all(mine.map((q) => read(`/merge_requests?state=opened&${q}`)));
+    // a server error at one of many projects does not take the list away: that one is asked once more, then left out
+    // (with some more of them the server is in trouble: half a list is not given for the whole)
+    let lost = 0;
+    await parallel(projects.items, PARALLEL_PROJECTS, async (p) => {
+      const list = () => read(`/projects/${p.id}/merge_requests?state=opened`);
       try {
-        const r = await this.pages<RawMr>(path, signal);
-        more ||= r.more;
-        for (const m of r.items) found.set(`${m.project_id}!${m.iid}`, info(m, this.base));
+        await list().catch((e: unknown) => {
+          if (e instanceof GitLabError && (e.status === 408 || (e.status ?? 0) >= 500)) return list();
+          throw e;
+        });
       } catch (e) {
-        // a project whose merge requests this user may not see (a guest), or that is gone since: the others are read
-        if (!path.startsWith('/projects/') || !(e instanceof GitLabError) || (e.status !== 403 && e.status !== 404)) throw e;
+        // not for this user (a guest), or gone since: nothing is missing
+        if (e instanceof GitLabError && (e.status === 403 || e.status === 404)) return;
+        // (no answer at all would be waited for at each of them)
+        if (!(e instanceof GitLabError) || e.status === 401 || ++lost > Math.min(MAY_FAIL, projects.items.length - 1)) throw e;
+        more = true;
       }
     });
     return { items: [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), more };
