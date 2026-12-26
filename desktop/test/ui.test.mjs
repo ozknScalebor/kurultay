@@ -5485,7 +5485,7 @@ test('a long conversation keeps its place: read further up while the agent works
 async function madeSession(second, s) {
   await second.evaluate(({ ipcMain, BrowserWindow }, made) => {
     const core = ipcMain._invokeHandlers.get('call');
-    const mine = { 'sessions.get': () => made.s, 'sessions.live': () => ({}), 'sessions.stream': () => (made.s.streaming ? { turn: made.s.turns.at(-1).id, text: made.s.streaming } : {}), 'sessions.reply': (p) => { made.replies.push(p.answers); return { ok: true }; }, 'sessions.send': (p) => { made.sent.push(p.text); return { ok: true }; } };
+    const mine = { 'sessions.get': () => made.s, 'sessions.live': () => ({}), 'sessions.stream': () => (made.s.streaming ? { turn: made.s.turns.at(-1).id, text: made.s.streaming } : {}), 'sessions.reply': (p) => { made.replies.push(p.answers); return { ok: true }; }, 'sessions.send': (p) => { made.sent.push(p.text); return { ok: true }; }, 'ask.get': () => made.s.asked };
     Object.assign(made, { replies: [], sent: [] });
     ipcMain.removeHandler('call');
     ipcMain.handle('call', (e, method, params) => (params?.id === made.s.id && mine[method] ? { ok: true, value: mine[method](params) } : core(e, method, params)));
@@ -5705,6 +5705,31 @@ test('what the agent asks stays in its place while steps come in above it: in a 
     await w.mouse.up();
     await w.getByText('Sending your answers …').waitFor();
     assert.deepEqual(await second.evaluate(() => globalThis.__made.replies), [['Allow']]);
+  } finally {
+    await second.close();
+  }
+});
+
+test('a simple formula a model writes is text one can read, in a session and in Ask; one that is not known is shown as it was written, and money stays', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-formula-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const answer = 'The mean of the squares, with $n > 0$:\n\n$$\n\\sigma^2 = \\frac{1}{n} \\sum_{i=1}^{n} (x_i - \\mu)^2\n$$\n\n- the root: \\(\\sqrt{x^2 + y^2}\\)\n- in **all $\\alpha$ cases** it costs $5 and $10\n\n\\[\\begin{matrix} a & b \\end{matrix}\\]';
+    await madeSession(second, { id: 'formula', title: 'Formulas', name: 'p', project: '/p', turns: [madeTurn('one', { text: 'Which formula is it?', answer })],
+      asked: { id: 'formula', title: 'Formulas', turns: [{ at: '2026-01-01T00:00:00.000Z', q: 'Which formula is it?', a: answer }] } });
+    for (const [at, shot] of [['#/s/formula', '09l-formula-session'], ['#/ask/formula', '09m-formula-ask']]) {
+      await w.evaluate((hash) => (location.hash = hash), at);
+      const said = w.locator('.answer');
+      await said.locator('li').nth(1).waitFor();
+      assert.deepEqual(await said.locator('p, li').allTextContents(), [
+        'The mean of the squares, with n > 0:', 'σ² = 1/n ∑ᵢ₌₁ⁿ (xᵢ - μ)²', 'the root: √(x² + y²)', 'in all α cases it costs $5 and $10', '\\[\\begin{matrix} a & b \\end{matrix}\\]',
+      ], at);
+      assert.deepEqual(await said.locator('code').allTextContents(), ['\\[\\begin{matrix} a & b \\end{matrix}\\]']);
+      if (shots) await w.screenshot({ path: join(shots, shot + '.png') });
+      await w.evaluate(() => (location.hash = '#/home'));
+      await said.waitFor({ state: 'detached' });
+    }
   } finally {
     await second.close();
   }

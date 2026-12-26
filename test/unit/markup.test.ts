@@ -55,6 +55,42 @@ describe('desktop: formatted text and coloured code', () => {
     assert.ok(kinds(x, 'k').includes('dependency') && kinds(x, 't').includes('scope') && kinds(x, 's').includes('"test"'));
   });
 
+  it('a simple formula of LaTeX is text one can read; one that is not known stays as it was written, as code', () => {
+    const shown = (t: string) => M.inline(t).map((p) => (p.k === 'text' ? p.v : { [p.k]: p.v }));
+    const text = (t: string) => { const r = M.inline(t); assert.ok(r.every((p) => p.k === 'text'), JSON.stringify(r)); return r.map((p) => p.v).join(''); };
+    for (const [tex, want] of [
+      ['$$\\frac{a}{b}$$', 'a/b'],
+      ['$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$', 'x = (-b ± √(b² - 4ac))/(2a)'],
+      ['\\[ E = mc^2 \\]', 'E = mc²'],
+      ['\\(\\alpha + \\beta_1\\) ile', 'α + β₁ ile'],
+      ['$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$', '∑ᵢ₌₁ⁿ i = n(n+1)/2'],
+      ['$\\sigma^2 = \\frac{1}{N}\\sum_{i=1}^{N}(x_i-\\mu)^2$', 'σ² = 1/N ∑ᵢ₌₁ᴺ(xᵢ-μ)²'],
+      ['$\\frac{\\partial L}{\\partial w}$, $\\frac{a}{b}^2$, $\\sqrt[3]{8} = 2$', '∂L/∂w, (a/b)², ∛8 = 2'],
+      ['$\\text{precision} = \\frac{\\text{TP}}{\\text{TP} + \\text{FP}}$', 'precision = TP/(TP + FP)'],
+      ['$e^{-x/2}$, $d_{model}$, $a_{ij}$, $10^{-3}$, $90^\\circ$', 'e^(-x/2), d_model, aᵢⱼ, 10⁻³, 90°'],
+      ['$2\\pi r$, $2\\sin x$, $a \\cdot b$, $x \\leq 5\\%$', '2πr, 2 sin x, a · b, x ≤ 5%'],
+      ['$O(n \\log n)$ with $n > 0$ and \\(x\\)', 'O(n log n) with n > 0 and x'],
+      ['$\\left(\\frac{1}{2}\\right)$ and $\\hat{y} = \\bar{x}$', '(1/2) and y\u0302 = x\u0304'],
+    ]) assert.equal(text(tex), want, tex);
+    assert.deepEqual(shown('see $$\\foo{x} + 1$$ and $\\begin{matrix}a\\end{matrix}$'), ['see ', { code: '$$\\foo{x} + 1$$' }, ' and ', { code: '$\\begin{matrix}a\\end{matrix}$' }]);
+    assert.deepEqual(shown('**area $x^2$** of *$\\alpha$*, __$\\foo$__'), [{ b: 'area x²' }, ' of ', { i: 'α' }, ', ', { b: '$\\foo$' }]);
+  });
+
+  it('what only looks like a formula stays: money, variables of a shell, patterns, brackets, code', () => {
+    for (const t of ['It costs $5 and $10.', '$5-$10, US$5/US$6, 10$ - 20$', '\\$5 and \\$6^2', 'echo $$ and $$', 'set $HOME and $PATH, "$a_b/$c"', '$skill_a and ($b_c)', 'the pattern \\(\\d+\\)', '\\[1\\] and \\[x\\] and \\[ \\]', 'from $total_price$ on', '$(".row").on("#a_b")', 'a $ b $ c'])
+      assert.deepEqual(M.inline(t), [{ k: 'text', v: t }]);
+    assert.deepEqual(M.inline('`$x^2$` is x'), [{ k: 'code', v: '$x^2$' }, { k: 'text', v: ' is x' }]);
+    // what is around it is formatted as ever
+    assert.deepEqual(M.inline('$5 for **two** and $9'), [{ k: 'text', v: '$5 for ' }, { k: 'b', v: 'two' }, { k: 'text', v: ' and $9' }]);
+  });
+
+  it('a formula over several lines is one: a line of it that starts with + or - is no list', () => {
+    const b = M.parseMarkdown('So:\n\n$$\ny = a_1\n+ b_2 \\\\\n- c\n$$\n\n- one\n- two');
+    assert.deepEqual(b.map((x) => x.k), ['p', 'p', 'ul']);
+    assert.deepEqual(M.inline(String(b[1].text)), [{ k: 'text', v: 'y = a₁ + b₂\n- c' }]);
+    assert.deepEqual(M.parseMarkdown('$$ is the shell\n- a\n- b\nand $$ again').map((x) => x.k), ['p', 'ul', 'p']);
+  });
+
   it('an apostrophe in text is not a string to the end of the code; unknown languages stay plain', () => {
     const t = M.highlight("echo it's done\nls -la", 'shell');
     assert.ok(!t.some((x) => x.c === 's'), JSON.stringify(t));
