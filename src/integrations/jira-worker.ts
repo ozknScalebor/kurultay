@@ -1889,25 +1889,133 @@ export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'old
   return out.join('\n');
 }
 
-/** the agent's word on a numbered comment: a proposal (do, skip), or a report of its work (done, not done) */
+/** the agent's word on a numbered comment: a proposal (do, skip), or a report of its work (done, not done) – or words that decide nothing (no `do`) */
 export interface CommentWord {
-  do: boolean;
+  do?: boolean;
   report: boolean;
   why?: string;
+  /** what it said of the comment without deciding anything (after its proposal or report, when it has one) */
+  says?: string;
   /** the turn it said it in */
   turn: number;
 }
 
-/** what the agent said of each comment ("Comment 2: skip – …"), from a turn on: the last word counts */
-export function mrSays(answers: string[], from = 0): Map<number, CommentWord> {
+/** what may stand around a word: bold, code, quotation marks, a tick */
+const MARKS = String.raw`[\s*_\x60"“”\p{Extended_Pictographic}\uFE0F]*`;
+/** the end of a word, also of one with letters \b does not know (yapıldı) */
+const WORD_END = String.raw`(?![\p{L}\p{N}_]|-\p{L})`;
+/** what comes between a comment's name and what is said of it (a hyphen inside a name is none) */
+const GAP = String.raw`(?:[:–—→|]|-+(?=\s|$)|\.(?=\s|$))`;
+/** a line that names comments: "Comment 2", "## Comment 2", "- **Comment #2", "1. Yorum 2", "2. yorum", "Comments 1, 2 and 3" */
+const COMMENT_LINE = new RegExp(String.raw`^[\s>|#*_\x60•+\p{Extended_Pictographic}\uFE0F-]*(?:\[[ x]\]\s*)?(?:\d+[.)]\s+${MARKS})?(?:(?:comments?|yorum(?:lar)?)\s*(#?\d{1,4}(?:(?:\s*(?:,|&|and\b|ve\b)\s*|[-–])#?\d{1,4})*)|(\d{1,4})\.${MARKS}(?:comment|yorum))${WORD_END}(.*)$`, 'iu');
+/** after the name: where the comment is (in brackets, a file and its line, "on …"), then what is said – or nothing: it is on the lines below */
+const COMMENT_SAID = new RegExp(String.raw`^${MARKS}(?:(?:[:–—|-]${MARKS})?(?:\([^()]*\)|\[[^\]]*\]|(?:on\s+)?[^\s:|]+\.\w+:\d+(?:-\d+)?|on\s+(?:the (?:merge|pull) request|\S+(?:\s+line\s+\d+)?)(?:\s+\([^()]*\))?|(?:satır|lines?)\s*\d+)${MARKS})?(?:${GAP}(.*))?$`, 'iu');
+/** the four words, as asked for and as models write them in Turkish; alone or with the reason after them */
+const DECISION = new RegExp(String.raw`^${MARKS}(?:(?:my\s+|final\s+)?(?:decision|proposal|recommendation|verdict|status|karar(?:ım)?|öneri(?:m)?|durum)${MARKS}:${MARKS})?(?:(not\s+done|skipped|yapılmadı|yapılamadı|uygulanmadı|atlandı)|(done|yapıldı|uygulandı|tamamlandı)|(skip|atla(?:nsın|nacak)?)|(do(?:\s+(?:it|this))?|yap(?:ılsın|ılacak)?|uygula(?:nsın|nacak)?))${WORD_END}${MARKS}(?:[:–—→.,;!|-]+(.*)|(\(.*|(?:because|since|çünkü)${WORD_END}.*))?$`, 'iu');
+/** a number alone ("2. skip – …", "| 2 | skip | … |") */
+const NUMBER_LINE = new RegExp(String.raw`^[\s>|*_\x60-]*#?(\d{1,4})${MARKS}[.):|–—-]+(.*)$`, 'u');
+
+/** the comments a line names: "1, 2 and 4-6" */
+function numbersOf(list: string): number[] {
+  const out: number[] = [];
+  for (const m of list.matchAll(/(\d+)(?:[-–]#?(\d+))?/g)) {
+    const from = Number(m[1]);
+    for (let n = from; n <= Math.min(Number(m[2] ?? from), from + 99); n++) out.push(n);
+  }
+  return out;
+}
+
+/** a comment's words without the other half of a mark that was before them ("**Comment 2: skip – no need**") and the end of a table's row */
+function wordsOf(text = ''): string {
+  let s = text.trim();
+  if (s.endsWith('|')) s = s.slice(0, -1).trim();
+  for (const mark of ['**', '`']) if ((s.split(mark).length - 1) % 2) s = s.replace(mark, '');
+  if ((s.split('*').length - 1) % 2) s = s.replace(/^\*\s+|\*$/, '');
+  return s.trim().replace(/^\(([^()]*)\)$/, '$1');
+}
+
+/** one of the four words at the beginning of a text, and the reason after it */
+function decisionOf(text: string): Pick<CommentWord, 'do' | 'report' | 'why'> | undefined {
+  const m = DECISION.exec(text);
+  if (!m) return undefined;
+  const why = wordsOf(m[5] ?? m[6]);
+  return { do: !!(m[2] ?? m[4]), report: !!(m[1] ?? m[2]), ...(why ? { why } : {}) };
+}
+
+/**
+ * What the agent said of each comment, from a turn on: the last word counts. Asked for is a line "Comment 2: skip – …";
+ * models write it their own way (bold, a heading with the words under it, where it is in brackets, a table, in Turkish),
+ * and it is read as long as it is certain which comment is meant. Whether it is to be done is only taken from one of the
+ * four words, never guessed from a sentence: that stays the agent's words, and they turn no proposal or report.
+ * `told`: was it told to do that comment then? "Not done" of one it was to leave decides nothing either.
+ */
+export function mrSays(answers: string[], from = 0, told: (n: number, turn: number) => boolean = () => true): Map<number, CommentWord> {
   const out = new Map<number, CommentWord>();
   answers.forEach((answer, turn) => {
     if (turn < from) return;
-    for (const m of answer.matchAll(/^[ \t>*_-]*\**comment\s+#?(\d+)\**\s*[:–—-]\s*\**\s*(not done|done|do|skip)\b(?!-\w)\**[ \t]*(?:[:–—.-][ \t]*(.*))?$/gim)) {
-      const word = m[2]!.toLowerCase();
-      const why = (m[3] ?? '').replace(/\*+$/, '').trim();
-      out.set(Number(m[1]), { do: word === 'do' || word === 'done', report: word === 'done' || word === 'not done', ...(why ? { why } : {}), turn });
+    /** its words on a comment in this answer: they stay beside a bare "do" that comes after them */
+    const now = new Map<number, string>();
+    const says = (ns: number[], text: string) => {
+      const words = wordsOf(text);
+      if (!/\p{L}/u.test(words)) return;
+      for (const n of ns) {
+        out.set(n, { ...(out.get(n) ?? { report: false, turn }), says: words });
+        now.set(n, words);
+      }
+    };
+    const decides = (ns: number[], d: NonNullable<ReturnType<typeof decisionOf>>) => {
+      for (const n of ns) {
+        if (d.report && !d.do && !told(n, turn)) says([n], d.why ?? '');
+        else out.set(n, { ...d, ...(!d.why && now.has(n) ? { says: now.get(n) } : {}), turn });
+      }
+    };
+    const named = new Set<number>();
+    const numbered: Array<[number, NonNullable<ReturnType<typeof decisionOf>>]> = [];
+    /** the comment whose lines these are: under a heading (or a name in bold) to the next one, else to the next empty line */
+    let open: { ns: number[]; heading: boolean; said: boolean; gap?: true } | undefined;
+    let code = false;
+    for (const line of answer.split(/\r?\n/)) {
+      const name = COMMENT_LINE.exec(line);
+      const said = name && COMMENT_SAID.exec(name[3]!);
+      if (said) {
+        const ns = numbersOf(name[1] ?? name[2]!);
+        const d = decisionOf(said[1] ?? '');
+        if (d) decides(ns, d);
+        else says(ns, said[1] ?? '');
+        if (d) for (const n of ns) named.add(n);
+        open = d ? undefined : { ns, heading: /^[\s>\d.)+•-]*(?:#|\*\*|__)/.test(line), said: !!wordsOf(said[1]) };
+        continue;
+      }
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        code = !code;
+        continue;
+      }
+      if (code) continue;
+      // (a number alone: only with one of the words – "done" is left out, a list of steps says it of them)
+      const number = NUMBER_LINE.exec(line);
+      const alone = number && decisionOf(number[2]!);
+      if (alone && !(alone.report && alone.do)) {
+        numbered.push([Number(number[1]), alone]);
+        continue;
+      }
+      if (!open) continue;
+      if (/^\s*(?:#{1,6}\s|([-*_])(?:\s*\1){2,}\s*$)/.test(line) || (!line.trim() && !open.heading)) {
+        open = undefined;
+        continue;
+      }
+      if (!line.trim()) open.gap = true;
+      const d = decisionOf(line.replace(/^[\s>•+-]*/, ''));
+      // (words, an empty line, "Done.": that is said of the whole work, not of the last comment)
+      if (d && (!open.said || !open.gap || (!(d.report && d.do) && (d.why || line.includes(':'))))) {
+        decides(open.ns, d);
+        for (const n of open.ns) named.add(n);
+        open = undefined;
+      } else if (!open.said && wordsOf(line)) {
+        says(open.ns, line.replace(/^\s*(?:[>•+-]\s*)*/, ''));
+        open.said = true;
+      }
     }
+    for (const [n, d] of numbered) if (!named.has(n)) decides([n], d);
   });
   return out;
 }

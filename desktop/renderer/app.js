@@ -4608,7 +4608,8 @@ function reviewScreen(id) {
       lines,
       h('div', { class: 'fixsaid' }, h('b', {}, `${c.by}: `), markdownEl(commentText(d?.notes[0]?.body ?? c.text), 'md rvbody')),
       (d?.notes ?? []).slice(1).map((n) => h('div', { class: 'fixsaid' }, h('b', {}, `${n.author.name || n.author.username}: `), markdownEl(commentText(n.body), 'md rvbody'))),
-      c.agent ? h('div', { class: 'fixsaid muted', 'data-agent-says': '' }, h('b', {}, 'Agent: '), markdownEl(c.agent, 'md rvbody')) : busy ? h('div', { class: 'muted' }, 'The agent is weighing it …') : null,
+      c.agent ? h('div', { class: 'fixsaid muted', 'data-agent-says': '' }, h('b', {}, 'Agent: '), markdownEl(c.agent, 'md rvbody')) : c.silent ? h('div', { class: 'muted', 'data-silent': '' }, 'The agent gave no answer for this comment.') : busy ? h('div', { class: 'muted' }, 'The agent is weighing it …') : null,
+      c.anyway ? h('div', { class: 'fwarn', 'data-anyway': c.anyway }, `It is on Skip, but the agent ${c.anyway === 'said' ? 'says that it did it' : 'changed the line it is on'} – View diff shows what it changed.`) : null,
       why);
   }
   function drawFixes() {

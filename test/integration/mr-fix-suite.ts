@@ -28,7 +28,7 @@ const SIGN = '\n\n— Kurultay';
 const doneIn = (sha: string, ...files: string[]) => `Yapıldı (${sha.slice(0, 8)}): ${files.map((f) => `\`${f}\``).join(', ')}.${SIGN}`;
 const notDone = (why: string) => `Değiştirilmedi: ${why}${SIGN}`;
 
-type Row = { id: string; n: number; where: string; text: string; by: string; agent?: string; do?: boolean; why?: string; done?: boolean };
+type Row = { id: string; n: number; where: string; text: string; by: string; agent?: string; do?: boolean; why?: string; done?: boolean; silent?: true; anyway?: string };
 type Fix = { waiting: string[]; phase?: string; work?: { session: string; dir: string; rows: Row[]; running: boolean; todo: number } };
 type Detail = { fix?: Fix; jira?: unknown; mr: { state?: string }; discussions: Array<{ id: string; notes: Array<{ body: string }> }> };
 type Started = { session: string; comments: number };
@@ -655,6 +655,25 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       await session(ok.value.session);
       await until(async () => ((await work())?.rows.length === 2 ? true : undefined), 10_000, 'the comments with the agent');
       assert.equal((await nowWorks()).length, 1);
+    });
+
+    it('a small model\'s own form of answering: its words stand on the card and nothing is chosen for the person; a comment it says nothing of is named. Skip with no reason stays that – the agent reports on it and changes its line all the same: the card says so, and nothing is written on it', async () => {
+      await mine();
+      kit.script = ({ user, step }) => (/# Review comments/.test(user) ? say('**Comment 1 (satır 2):** `twice` hiç yeniden atanmıyor, `const` olmalı.\n\nHepsi bu.')
+        : /What I chose/.test(user) ? [write('src/math.js', FIXED), write('src/thrice.js', 'export {};\n')][step] ?? say('Comment 1: not done – İstenmedi.\nComment 2: done') : say('OK'));
+      await fix();
+      const first = (await work())!;
+      assert.deepEqual(first.rows.map((x) => [x.n, x.agent, x.do, x.silent]), [[1, '`twice` hiç yeniden atanmıyor, `const` olmalı.', undefined, undefined], [2, undefined, undefined, true]]);
+      assert.equal(first.todo, 0);
+      await choose(d1, { do: false });
+      await choose(d2, { do: true });
+      assert.match((await go()).s.turns.at(-1)!.text, /only these:\n- Comment 2 [\s\S]*Leave these as they are:\n- Comment 1 \(src\/math\.js:2\): var → const: twice is never reassigned\n/);
+      assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.why, x.done, x.anyway]), [[1, false, '', undefined, 'line'], [2, true, undefined, true, undefined]]);
+      await commit();
+      assert.equal((await panel()).flow.push.text, 'Push and answer (1)');
+      const u = await send();
+      assert.deepEqual([u.closed, u.text], [true, `1 commit pushed to ${branch}, 1 comment answered. The work is closed.`], u.error);
+      assert.deepEqual([[...host.replies(iid).keys()], (await detail()).fix], [[d2], { waiting: [d1] }]);
     });
 
     it('the reviews are written in English: so are the answers, and the person\'s own words stay as they are', async () => {

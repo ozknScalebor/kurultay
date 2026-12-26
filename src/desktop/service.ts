@@ -910,7 +910,7 @@ export class DesktopService extends EventEmitter {
       config: () => this.userConfig(),
       fetch: this.opts.fetch,
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
-      sessions: () => [...this.sessions.values()].filter((s) => s.mr).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((s): FixSession => ({ id: s.id, project: s.project, mr: s.mr, turns: s.turns.map((t) => ({ answer: t.answer ?? '', ok: !!t.result && !['failed', 'stopped'].includes(t.result.status) })), running: this.running.has(s.id) })),
+      sessions: () => [...this.sessions.values()].filter((s) => s.mr).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((s): FixSession => ({ id: s.id, project: s.project, mr: s.mr, turns: s.turns.map((t, i) => ({ answer: t.answer ?? '', ok: !!t.result && !['failed', 'stopped'].includes(t.result.status), running: this.running.has(s.id) && i === s.turns.length - 1, diff: () => (t.result?.diffPath && !t.result.discarded ? readDiff(t.result.diffPath) : '') })), running: this.running.has(s.id) })),
       issueOf: (url) => this.issueForReview(url),
       tell: (o) => this.tellMrComments(o),
       update: (id, mr) => {
