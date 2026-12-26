@@ -2509,8 +2509,13 @@ function sessionScreen(id, projectArg, opts = {}) {
   // (a step opened at the end makes the conversation longer with no scroll: read there, it is not at its end)
   turns.addEventListener('click', () => window.requestAnimationFrame(look));
   new window.ResizeObserver(() => {
+    const was = Number(room.split(' ')[1]);
     room = roomNow();
-    if (following) turns.scrollTop = turns.scrollHeight;
+    if (!following) return;
+    // (the room made under a question gets lower and higher with it: the question stays where it is, in sight)
+    const under = parseFloat(turns.style.paddingBottom) + turns.clientHeight - was;
+    turns.style.paddingBottom = under > 24 ? `${under}px` : '';
+    turns.scrollTop = turns.scrollHeight;
   }).observe(turns);
   // (a scroll is in whole pixels, a step is not: the part of one that is missing is made up for at the next step)
   let off = 0;

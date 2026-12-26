@@ -5693,6 +5693,15 @@ test('what the agent asks stays in its place while steps come in above it: in a 
       }
     };
     await stays('a step in a short conversation', step);
+    // the window gets lower, and higher again: the room that held it goes and comes with it
+    const held = await top();
+    for (const height of [660, 420, 900]) {
+      await w.setViewportSize({ width: 1280, height });
+      await settled();
+      const seen = await w.evaluate(() => { const [c, t] = ['.turns .qmsg', '.turns'].map((x) => document.querySelector(x).getBoundingClientRect()); return { above: Math.round(c.top - t.top), under: Math.round(t.bottom - c.bottom) }; });
+      assert.ok(seen.under >= 0 && (height < 500 || seen.above >= 0), `the question is in sight at ${height}: ${JSON.stringify(seen)}`);
+      if (height === 660) assert.ok(Math.abs((await top()) - held) <= 1, `it is at ${await top()}, it was at ${held}`);
+    }
     await stays('the words of the agent', word);
     // answered: the room that held it goes
     await change({ ask: undefined });
