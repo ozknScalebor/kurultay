@@ -5529,11 +5529,12 @@ test('a numbered list in an answer is a plan only when one was asked for, or the
 });
 
 test('$ in the box: the skills this message can use as a list – filtered while one types, by the keys and the pointer; Esc leaves the text, and "$" alone is not sent while it is open', async () => {
+  const root = tmp('k-ui-dollar-');
   const second = await _electron.launch(launchOptions(tmp('k-ui-dollar-home-')));
   try {
     const w = await second.firstWindow();
     await w.setViewportSize({ width: 1280, height: 900 });
-    await madeSession(second, { id: 'dollar', title: 'Dollar', name: 'p', project: '/p', turns: [madeTurn('one', { answer: 'Hello.' })] });
+    await madeSession(second, { id: 'dollar', title: 'Dollar', name: 'p', project: root, turns: [madeTurn('one', { answer: 'Hello.' })] });
     await w.evaluate(() => (location.hash = '#/s/dollar'));
     const box = w.getByLabel('Message');
     const list = w.getByRole('listbox', { name: 'Skills' });
@@ -5565,19 +5566,21 @@ test('$ in the box: the skills this message can use as a list – filtered while
     });
     await list.waitFor();
     assert.deepEqual(await sent(), [], 'Enter while they are read sends nothing');
-    // the ones that are on, with what they are for, over the box, which keeps the focus; the first one is marked
+    // the ones that are on, with what they are for, over the box, which keeps the focus; none is marked yet
     await box.fill('Look at this ');
     await gone();
     await w.keyboard.type('$');
     await list.waitFor();
     assert.deepEqual(await names(), ['$review-notes', '$sum-table', '$unit-tests']);
     assert.deepEqual(await list.locator('.sd').allTextContents(), ['How to look at a change', 'A table of the sums', 'When a unit test is written']);
-    assert.equal(await marked(), '$review-notes');
+    assert.equal(await list.locator('.selopt.act').count(), 0);
     assert.ok(await box.evaluate((el) => document.activeElement === el));
     const at = await w.evaluate(() => { const l = document.querySelector('#skill-list').getBoundingClientRect(); const b = document.querySelector('.composer textarea').getBoundingClientRect(); return { over: l.bottom <= b.top, inside: l.top >= 0 && l.left >= 0 && l.right <= window.innerWidth }; });
     assert.deepEqual(at, { over: true, inside: true });
     if (shots) await w.screenshot({ path: join(shots, '09k-skill-list.png') });
     // the keys: ↓ marks, Enter puts it in
+    await w.keyboard.press('ArrowDown');
+    assert.equal(await marked(), '$review-notes');
     await w.keyboard.press('ArrowDown');
     assert.equal(await marked(), '$sum-table');
     await w.keyboard.press('Enter');
@@ -5630,6 +5633,22 @@ test('$ in the box: the skills this message can use as a list – filtered while
     await send('a$u');
     await send('$unit-tests', true);
     await gone();
+    // the list is open, but nothing was chosen in it: an amount and a variable are sent as they are
+    await send('fiyat 100 $', true);
+    await send('echo $R', true);
+    // a name begun is chosen – one that is there in full is that skill, whatever longer one stands before it
+    for (const [method, p] of [['projects.add', { path: root }], ['skills.save', { target: root, name: 'unit', body: '---\nname: unit\ndescription: Of this project\n---\n# unit\n', enabled: true, always: false, keywords: [], tag: 'general' }]]) {
+      const r = await w.evaluate(([m, x]) => window.kurultay.call(m, x), [method, p]);
+      assert.ok(r.ok, r.error);
+    }
+    await box.fill('With ');
+    await w.keyboard.type('$uni');
+    await list.waitFor();
+    assert.deepEqual((await names()).map((x) => x.split(' ')[0]), ['$unit-tests', '$unit']);
+    assert.equal(await marked(), '$unit-tests');
+    await w.keyboard.press('Enter');
+    assert.equal(await box.inputValue(), 'With $unit-tests ');
+    await send('With $unit', true);
   } finally {
     await second.close();
   }

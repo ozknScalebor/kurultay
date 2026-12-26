@@ -1576,7 +1576,8 @@ function skillItems(input, all) {
 /**
  * `$` at the start of a word opens the skills of a box as a list, over it or under it: what is typed after the `$` filters
  * them, ↑ ↓ and Enter or Tab (or a click) put one in the text as $name, Esc closes the list and leaves the text. The box
- * keeps the focus; a word no skill has in its name (`$5`) shows no list and keeps its keys.
+ * keeps the focus; a word no skill has in its name (`$5`) shows no list and keeps its keys. Enter takes the marked one:
+ * after other words none is until a name is begun or ↑ ↓ mark it – "100 $" and "echo $R" are sent as they are.
  */
 function skillList(input, skills) {
   /** the list: { from: where its $ is, all: the skills (none yet: they are being read), pop, up, q, items: [{ el, k }], at: the marked one } */
@@ -1586,7 +1587,7 @@ function skillList(input, skills) {
   const word = () => {
     const at = input.selectionStart;
     const m = at === input.selectionEnd && /(?:^|[\s(`])\$([\w-]*)$/.exec(input.value.slice(0, at));
-    return m ? { from: at - m[1].length - 1, q: m[1].toLowerCase() } : undefined;
+    return m ? { from: at - m[1].length - 1, q: m[1] } : undefined;
   };
   const hide = () => {
     cur.pop?.remove();
@@ -1629,13 +1630,18 @@ function skillList(input, skills) {
     input.selectionStart = input.selectionEnd = from + k.name.length + 2;
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
   };
+  const whole = (k) => k.name.toLowerCase() === cur.q.toLowerCase();
+  /** the message is only the word begun here */
+  const alone = () => /^\$[\w-]*$/.test(input.value.trim());
   function paint(q) {
     hide();
     cur.q = q;
-    const starts = (k) => k.name.toLowerCase().startsWith(q);
-    const hits = cur.all.filter((k) => k.name.toLowerCase().includes(q));
+    const at = (k) => k.name.toLowerCase().indexOf(q.toLowerCase());
+    // the one whose whole name is there, those that begin with it, those that have it
+    const rank = (k) => (whole(k) ? 0 : at(k) ? 2 : 1);
+    const hits = cur.all.filter((k) => at(k) >= 0).sort((a, b) => rank(a) - rank(b));
     if (!hits.length && (cur.all.length || q)) return;
-    cur.items = [...hits.filter(starts), ...hits.filter((k) => !starts(k))].map((k, i) => {
+    cur.items = hits.map((k, i) => {
       const el = h('div', { class: 'selopt', role: 'option', id: `skill-option-${i}`, 'aria-selected': 'false', title: k.description || undefined },
         h('span', { class: 'sv' }, `$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`), h('span', { class: 'sd' }, k.description));
       const x = { el, k };
@@ -1649,7 +1655,7 @@ function skillList(input, skills) {
     cur.pop.addEventListener('mousedown', (e) => e.preventDefault());
     document.body.append(cur.pop);
     input.setAttribute('aria-controls', 'skill-list');
-    if (hits.length) mark(cur.items[0]);
+    if (hits.length && (alone() || (q && hits[0].name.startsWith(q)))) mark(cur.items[0]);
     place();
   }
   function key(e) {
@@ -1658,24 +1664,23 @@ function skillList(input, skills) {
     if (e.isComposing) return;
     const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
     // nothing to pick yet, or at all: Enter does not send a message that is only the word begun here
-    const alone = e.key === 'Enter' && /^\$[\w-]*$/.test(input.value.trim());
-    if (!cur.all) return void (alone && stop());
+    const wait = () => { if (e.key === 'Enter' && alone()) stop(); };
+    if (!cur.all) return wait();
     if (!cur.pop) return;
     if (e.key === 'Escape') {
       stop();
       closed = cur.from;
       close();
-    } else if (!cur.at) {
-      if (alone) stop();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    } else if (!cur.items.length) wait();
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       stop();
       const i = cur.items.indexOf(cur.at) + (e.key === 'ArrowDown' ? 1 : -1);
       mark(cur.items[Math.max(0, Math.min(cur.items.length - 1, i))]);
     } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
-      // (its name is there already: Enter is the box's)
-      if (e.key === 'Enter' && cur.at.k.name.toLowerCase() === cur.q) return close();
+      // (none is chosen, or its name is there already: Enter is the box's)
+      if (e.key === 'Enter' && (!cur.at || whole(cur.at.k))) return close();
       stop();
-      put(cur.at);
+      put(cur.at ?? cur.items[0]);
     }
   }
   /** `typed`: only what is typed opens it – a caret that goes to a `$` does not */
