@@ -1017,8 +1017,8 @@ select.lrtarget:disabled { opacity: 0.55; }
 .fchip .foff { all: unset; cursor: pointer; position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--panel); color: var(--text2); box-shadow: 0 0 0 1px var(--line); }
 .fchip .foff:hover { color: var(--text); background: var(--chip); }
 .fchip .foff svg { width: 11px; height: 11px; }
-.fwarn { min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--yellow); overflow-wrap: anywhere; }
-.fwarn:empty { display: none; }
+.fwarn, .wwarn { min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--yellow); overflow-wrap: anywhere; }
+.fwarn:empty, .wwarn:empty { display: none; }
 .fwarn.unseen { align-self: flex-end; max-width: 640px; text-align: right; }
 .bubble.withfiles { display: flex; flex-direction: column; gap: 8px; }
 .bubble.withfiles > * { margin: 0; }

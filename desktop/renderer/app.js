@@ -3901,7 +3901,7 @@ function agentsList() {
  * window is too small for that agent, or only just large enough. `look`: another one was chosen.
  */
 function windowLine(work, chosen) {
-  const el = h('div', { class: 'fwarn', role: 'status', 'data-window': '' });
+  const el = h('div', { class: 'wwarn', role: 'status', 'data-window': '' });
   let asked = 0;
   const look = async () => {
     const mine = ++asked;
