@@ -91,6 +91,13 @@ describe('desktop: formatted text and coloured code', () => {
     assert.deepEqual(M.parseMarkdown('$$ is the shell\n- a\n- b\nand $$ again').map((x) => x.k), ['p', 'ul', 'p']);
   });
 
+  it('a long pasted text without a blank, and many lines that only begin like a formula, are read at once', () => {
+    const quick = (what: string, read: () => unknown) => { const at = Date.now(); read(); assert.ok(Date.now() - at < 1500, `${what}: ${Date.now() - at} ms`); };
+    for (const x of ['4f3a9b', 'aGVsbG8_', '12,abc;', '$a', '\\(']) quick(x, () => [M.asksPlan(x.repeat(60_000 / x.length)), M.planSteps(x.repeat(60_000 / x.length), false)]);
+    quick('\\[', () => M.parseMarkdown('\\[\n'.repeat(30_000)));
+    quick('a long formula', () => M.inline(`$$${'\\alpha '.repeat(15_000)}$$`));
+  });
+
   it('an apostrophe in text is not a string to the end of the code; unknown languages stay plain', () => {
     const t = M.highlight("echo it's done\nls -la", 'shell');
     assert.ok(!t.some((x) => x.c === 's'), JSON.stringify(t));

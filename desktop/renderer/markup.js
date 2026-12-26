@@ -369,10 +369,12 @@ export function parseMarkdown(text) {
     const tex = /^\s*(\$\$|\\\[)(?!.*(?:\$\$|\\\]))/.exec(l);
     if (tex) {
       const close = tex[1] === '$$' ? '$$' : '\\]';
-      const end = lines.findIndex((x, n) => n > i && x.includes(close));
-      if (end > 0 && isMath([l.replace(tex[0], ''), ...lines.slice(i + 1, end), lines[end].split(close)[0]].join('\n'), tex[1])) {
-        para.push(...lines.slice(i, end + 1));
-        i = end + 1;
+      // (no longer than this: the lines are not read to the end for each one that only begins so)
+      const more = lines.slice(i + 1, i + 40);
+      const end = more.findIndex((x) => x.includes(close));
+      if (end >= 0 && isMath([l.replace(tex[0], ''), ...more.slice(0, end), more[end].split(close)[0]].join('\n'), tex[1])) {
+        para.push(l, ...more.slice(0, end + 1));
+        i += end + 2;
         continue;
       }
     }
@@ -432,10 +434,14 @@ export function parseMarkdown(text) {
   return blocks;
 }
 
-/** what no word of a text is about: code, a file or a path, a $skill, an address ("PLAN.md dosyasında kaç başlık var?") */
-const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|https?:\/\/\S+|(?<![\p{L}\d])[$@][\w-]+|\S*[\\/]\S*|\S*\w\.\w\S*/gu;
-/** the words without Turkish and English differing in their i ("ADIM ADIM", "Planı") */
-const plainWords = (text) => String(text ?? '').replace(NOT_WORDS, ' ').replace(/[İIı]/g, 'i').toLowerCase().replace(/[*_]/g, '');
+/** what no word of a text is about: code, a $skill – and an address, a file or a path ("PLAN.md dosyasında kaç başlık var?") */
+const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|(?<![\p{L}\d])[$@][\w-]+/gu;
+const PLACE = /[\\/]|\w\.\w/;
+/**
+ * The words without Turkish and English differing in their i ("ADIM ADIM", "Planı"). (Each word is looked at once: a
+ * pattern that is tried from every character of one takes a minute for a pasted dump of 60,000.)
+ */
+const plainWords = (text) => String(text ?? '').replace(NOT_WORDS, ' ').replace(/\S+/g, (w) => (PLACE.test(w) ? ' ' : w)).replace(/[İIı]/g, 'i').toLowerCase().replace(/[*_]/g, '');
 // "plan" with what Turkish puts at its end (planı, planla, planlar mısın) – not planned, planlanan, plansız, planet, plant
 const PLAN = /(?<!\p{L})(?:planning|plan(?![sntekcö]|lan|ör)\p{L}*)|(?<!\p{L})(?:adim adim|step[ -]by[ -]step|steps to)(?!\p{L})/u;
 /** a line that names the list under it: "Steps", "Önerilen adımlar:" */
