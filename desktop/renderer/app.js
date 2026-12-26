@@ -4276,8 +4276,8 @@ function gitlabPanel(r) {
     for (const m of reviewsInScope(cur.scope)) counts.set(m.project, (counts.get(m.project) ?? 0) + 1);
     // a chosen project with no merge request (of this kind, or any more) stays in the list: it is still the filter
     const names = [...new Set([...counts.keys(), ...(cur.project ? [cur.project] : [])])].sort((a, b) => a.localeCompare(b));
-    const all = [...counts.values()].reduce((a, b) => a + b, 0);
-    set(project, h('option', { value: '', selected: !cur.project }, `All projects (${all})`), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
+    // (no number at "All projects": it reads as that many projects; how many merge requests there are is under the filter)
+    set(project, h('option', { value: '', selected: !cur.project }, 'All projects'), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
     project.value = cur.project;
   };
   project.addEventListener('change', () => {
@@ -4306,7 +4306,7 @@ function gitlabPanel(r) {
         return [foldHead(key, { cls: 'day', name: label, open, data: { 'data-group': g } }, `${label} `, h('span', { class: 'badge' }, String(items.length))),
           !open && SHUT.has(key) ? null : items.map((m) => h('a', { class: `item${r.name === 'review' && r.arg === m.id ? ' on' : ''}`, href: `#/review/${encodeURIComponent(m.id)}`, title: `${m.project}!${m.iid} · ${m.author.name} · ${m.sourceBranch} → ${m.targetBranch}` },
             mark(reviewMark(m), m.running ? 'being reviewed' : label),
-            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', {}, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
+            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', { class: 'whole' }, ' · draft') : null, m.userNotes ? h('small', { class: 'whole' }, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', { class: 'whole' }, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
             m.jira?.comments ? h('span', { class: 'badge', 'data-comments': String(m.jira.comments), title: `${plural(m.jira.comments, 'comment')} not answered – Kurultay's work for ${m.jira.key}` }, String(m.jira.comments)) : null))];
       }),
       shown.length || data.error || (data.missing && !data.items.length) ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));

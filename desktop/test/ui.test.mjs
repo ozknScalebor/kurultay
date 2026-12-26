@@ -3473,6 +3473,16 @@ test('review: the open merge requests in their groups, what was said on one, a r
   const groups = () => side.locator('.day').evaluateAll((els) => els.map((e) => e.textContent.trim()));
   assert.deepEqual(await groups(), ['Unreviewed 2', 'Reviewed 1']);
   assert.match(await side.locator('a.item', { hasText: 'Add a readme' }).textContent(), /app!2 · 3 comments\s*Add a readme/);
+  // in a row too narrow for all of it the number of comments stays with its word, and nothing is cut off
+  for (const width of [145, 165, 185]) {
+    assert.deepEqual(await side.locator('a.item', { hasText: 'Add a readme' }).evaluate((e, px) => {
+      e.style.width = `${px}px`;
+      const at = e.querySelector('.txt').getBoundingClientRect();
+      const out = [...e.querySelectorAll('.key small')].map((s) => [s.textContent, s.getClientRects().length, s.getBoundingClientRect().right <= at.right + 1 && s.getBoundingClientRect().bottom <= at.bottom + 1]);
+      e.style.width = '';
+      return out;
+    }, width), [[' · 3 comments', 1, true]], `${width}px`);
+  }
   await shot('47-review-list');
   // the filter: by words, and "mine"
   await side.getByLabel('Filter merge requests').fill('clamp');
@@ -3492,7 +3502,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   const kind = side.getByLabel('Which merge requests');
   assert.deepEqual(await side.locator('.rvfilter > *').evaluateAll((els) => els.map((e) => `${e.tagName}.${e.className}`)), ['SELECT.rvproject', 'SELECT.rvscope', 'INPUT.rvfind']);
   const options = () => project.locator('option').allTextContents();
-  assert.deepEqual(await options(), ['All projects (3)', 'team/app (3)']);
+  assert.deepEqual(await options(), ['All projects', 'team/app (3)']);
   await project.selectOption('team/app');
   assert.equal(await project.inputValue(), 'team/app');
   assert.equal(await side.locator('a.item').count(), 3);
@@ -3501,7 +3511,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await side.getByLabel('Filter merge requests').fill('');
   // a kind with fewer merge requests: the counts follow it, the project stays chosen
   await kind.selectOption('mine');
-  assert.deepEqual(await options(), ['All projects (1)', 'team/app (1)']);
+  assert.deepEqual(await options(), ['All projects', 'team/app (1)']);
   assert.equal(await project.inputValue(), 'team/app');
   assert.equal(await side.locator('a.item').count(), 1);
   await kind.selectOption('all');
@@ -3531,7 +3541,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await w.reload();
   await w.locator('.side .rvproject').waitFor();
   await side.getByText('0 of 3').waitFor();
-  assert.deepEqual(await options(), ['All projects (3)', 'old/gone (0)', 'team/app (3)']);
+  assert.deepEqual(await options(), ['All projects', 'old/gone (0)', 'team/app (3)']);
   assert.equal(await project.inputValue(), 'old/gone');
   await project.selectOption('');
   await side.getByText('3 merge requests').waitFor();

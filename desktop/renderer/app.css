@@ -852,6 +852,9 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .side .rvfilter select:focus, .side .rvfilter input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px var(--glow); }
 .side .day .badge { margin-left: 4px; text-transform: none; letter-spacing: 0; }
 .side .item .key small { color: var(--dim); font-family: inherit; }
+/* (what stands beside the name goes to the next line as it is: "4" on one and "comments" on the next read as nothing) */
+.side .item .key .whole { white-space: nowrap; }
+.side .item .key:has(.whole) { overflow-wrap: anywhere; }
 .rvsub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rvsub .mono { color: var(--cyan); }
 .rvacts { display: flex; align-items: center; gap: 8px; flex: none; }
