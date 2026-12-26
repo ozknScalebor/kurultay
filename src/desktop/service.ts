@@ -6576,9 +6576,8 @@ export class DesktopService extends EventEmitter {
       branch = errorMessage(e);
     }
     // (no merge request is known for it, but its branch has one that is open – opened by somebody, or before Clean: the
-    // work updates it, unless it goes into another branch than this one)
-    const found = !st?.mr && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, {}, () => this.changed('jira')) : undefined;
-    const theirs = found && (!goes || found.into === goes) ? found : undefined;
+    // work updates it, whatever branch it goes into)
+    const theirs = !st?.mr && goes !== branch && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, {}, () => this.changed('jira')) : undefined;
     const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
     const lacks = missingSettings(issue, mention);
     return {
@@ -6645,7 +6644,7 @@ export class DesktopService extends EventEmitter {
         ? `The description does not give ${lacks.join(' and ')}. Write ${mention}{repo:<url>,target_branch:<branch>} in it${lacks.includes('repo') && !repo ? ' – without a repository the work cannot start' : lacks.includes('repo') ? ` – the repository is taken from the configuration (jira.repos): ${repo}` : ''}${lacks.includes('target_branch') ? `${lacks.includes('repo') ? '; ' : ' – '}without target_branch the default branch of the repository is used` : ''}.`
         : undefined,
       details: [
-        { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${goes ?? 'default branch'}` },
+        { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${theirs?.into ?? goes ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },

@@ -1168,8 +1168,8 @@ ${mine[0].excerpt.slice(-1500)}
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
       if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
       follow(mr?.iid);
-      // (one that was open already: into what it goes is not said here)
-      write({ told: isOpen ? head || undefined : undefined, ...(mr ? { mrInto: !mr.existed ? target : mr.url === cur.mr ? cur.mrInto : undefined } : {}) });
+      // (`target` is the merge request's own by now, also of one that was open already)
+      write({ told: isOpen ? head || undefined : undefined, ...(mr ? { mrInto: target } : {}) });
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);
