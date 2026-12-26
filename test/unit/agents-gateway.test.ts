@@ -654,6 +654,25 @@ describe('LLM gateway', () => {
       const asked = sa.log.at(-1)!.body.max_tokens as number;
       assert.ok(asked >= 1024 && asked < 16_384, String(asked));
     });
+
+    it('an answer of a few tokens is no answer of an agent at work (Qwen Code asks for 1 in a small window until it was counted once): the room there is counts', async () => {
+      const { g, router, sa } = await setup({ a: [good('small', { ctx: 16_384 })] }, { 'small@a': { maxOutputTokens: 4000 } });
+      const k = g.issueKey({ purpose: 'review' });
+      const asked = async (body: Record<string, unknown>) => {
+        assert.equal((await chat(g, k, { model: 'auto-16384', ...body })).status, 200);
+        return sa.log.at(-1)!.body;
+      };
+      assert.equal((await asked({ messages: msg(), tools, max_tokens: 1 })).max_tokens, 4000, 'as much as the model answers');
+      const beside = (await asked({ messages: talk(9000), tools, max_completion_tokens: 1023 })).max_completion_tokens as number;
+      assert.ok(beside >= 1024 && beside < 4000, `… and as there is room for: ${beside}`);
+      // one that is long enough stays as it was asked; so does a short one without tools (a title), and none is made up
+      assert.equal((await asked({ messages: msg(), tools, max_tokens: 1024 })).max_tokens, 1024);
+      assert.equal((await asked({ messages: msg(), max_tokens: 30 })).max_tokens, 30);
+      assert.deepEqual(Object.keys(await asked({ messages: msg(), tools })).filter((x) => x.startsWith('max_')), []);
+      // the person's own for this model
+      router.get('small@a')!.override.extraBody = { max_tokens: 700 };
+      assert.equal((await asked({ messages: msg(), tools, max_tokens: 1 })).max_tokens, 700);
+    });
   });
 
   it('models offered to agents: auto with the window of the model it takes now, fast, one per window, and each agent model; tiny and tool-less models are left out', async () => {

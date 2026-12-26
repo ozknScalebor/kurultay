@@ -42,8 +42,10 @@ export const windowOf = (id: string): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
+/** an answer of an agent at work (a step, an edit) is not asked shorter than this */
+const LEAST_ANSWER = 1024;
 /** what a request must leave free of a model's window for the answer */
-const answerRoom = (window: number): number => Math.max(1024, Math.min(4096, Math.floor(window / 8)));
+const answerRoom = (window: number): number => Math.max(LEAST_ANSWER, Math.min(4096, Math.floor(window / 8)));
 const fitsIn = (h: ModelHandle, promptTokens: number): boolean => h.caps.contextWindow >= promptTokens + answerRoom(h.caps.contextWindow);
 
 /** a tool of Kurultay's own MCP server for one run: it only records something in Kurultay (a review finding, …) */
@@ -814,9 +816,15 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const upstream: ChatBody = { ...body, model: h.caps.model, ...(stream ? { stream_options: { ...(body.stream_options ?? {}), include_usage: true } } : {}), ...(h.override.extraBody ?? {}) };
     // an answer as long as the agent allows it may not fit behind the prompt (it goes by the window of the model it was
     // told, this one may be smaller): a server refuses the whole request then, and shortening it would not help
+    // … and one of a few tokens is no answer of an agent at work: until a server has counted a conversation once, Qwen Code
+    // adds 20,000 tokens to its own estimate of it, and what that left of a small window was 1 – the model said one token,
+    // and the conversation's first turn ended with it. The room there is counts then (as far as the model answers at all)
     const answer = (tokens: number): ChatBody => {
-      const room = Math.max(1024, Math.floor(h.caps.contextWindow - tokens * 1.1));
-      return Object.fromEntries(['max_tokens', 'max_completion_tokens'].filter((k) => typeof upstream[k] === 'number' && (upstream[k] as number) > room).map((k) => [k, room]));
+      const room = Math.max(LEAST_ANSWER, Math.floor(h.caps.contextWindow - tokens * 1.1));
+      const lengths = ['max_tokens', 'max_completion_tokens'].map((k) => [k, upstream[k]]).filter((x): x is [string, number] => typeof x[1] === 'number');
+      // (one the person set for the model stays as it is)
+      const few = (k: string, n: number): boolean => tools && n < LEAST_ANSWER && h.override.extraBody?.[k] === undefined;
+      return Object.fromEntries(lengths.map(([k, n]) => [k, Math.min(room, few(k, n) ? h.caps.maxOutputTokens || 8192 : n)]));
     };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
