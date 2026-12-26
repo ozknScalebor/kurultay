@@ -1,6 +1,6 @@
 import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
-import { abortAfter } from '../util/async.js';
+import { abortAfter, parallel } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { GitError, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
@@ -613,12 +613,4 @@ export async function openPullRequest(
     if (list[0]) return made(list[0].pullRequestId, true);
     throw new GitError(`azure: could not open the pull request: ${e.message}`);
   }
-}
-
-/** f over the items, at most n at a time */
-async function parallel<T>(items: T[], n: number, f: (x: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (next < items.length) await f(items[next++]);
-  }));
 }

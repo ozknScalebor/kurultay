@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
+import { covers, fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
 /** The parts of a local review that need no model: the rows of a diff, a fix put in a file, what git status counts, the branch to compare with. */
@@ -73,12 +74,158 @@ describe('local review: a fix put in a file', () => {
   it('a file with CRLF line ends keeps them, also on the lines of the fix', () => {
     assert.equal(replaceLine('a\r\nb\r\nc\r\n', 2, 'b', 'B1\nB2'), 'a\r\nB1\r\nB2\r\nc\r\n');
     assert.equal(replaceLine('a\r\nb\r\nc\r\n', 2, 'b\r', 'B'), 'a\r\nB\r\nc\r\n');
+    // its last line has no line end: the fix has none, either
+    assert.equal(replaceLine('a\r\nb', 2, 'b', 'B1\nB2'), 'a\r\nB1\r\nB2');
     // LF files get no CR
     assert.equal(replaceLine('a\nb\nc', 2, 'b', 'B1\r\nB2'), 'a\nB1\nB2\nc');
   });
   it('an empty fix takes the line out, as an empty suggestion does in GitLab; a fix of one empty line leaves an empty line', () => {
     assert.equal(replaceLine('a\nb\nc\n', 2, 'b', ''), 'a\nc\n');
     assert.equal(replaceLine('a\nb\nc\n', 2, 'b', '\n'), 'a\n\nc\n');
+  });
+});
+
+describe('a suggestion in the indentation of its line', () => {
+  it('written at the very left for a line that is further in: every line goes in, the ones below the first keep their steps', () => {
+    assert.equal(indented('for i in range(len(values)):', '    for i in range(len(values) + 1):'), '    for i in range(len(values)):');
+    assert.equal(indented('if not values:\n    raise ValueError("empty")\n\nreturn total / len(values)', '    return total / len(values)'), '    if not values:\n        raise ValueError("empty")\n\n    return total / len(values)');
+    assert.equal(indented('with connect(p) as con:\n    cur = con.cursor()\n    return cur', '    con = connect(p)'), '    with connect(p) as con:\n        cur = con.cursor()\n        return cur');
+    assert.equal(indented('for x in y:  # every one\n    z(x)', '    for x in w:'), '    for x in y:  # every one\n        z(x)');
+    assert.equal(indented('if (a) {\n\tb();\n}', '\tb();'), '\tif (a) {\n\t\tb();\n\t}');
+  });
+  it('only its first line lost it (the start of the text was cut): the others stay', () => {
+    assert.equal(indented('for v in values:\n        total += v', '    for v in value:'), '    for v in values:\n        total += v');
+    assert.equal(indented('total = 0\n    count = 0', '    total = 1'), '    total = 0\n    count = 0');
+    assert.equal(indented('if (a) {\r\n    b();\r\n  }', '  if (c) {'), '  if (a) {\r\n    b();\r\n  }');
+  });
+  it('a note, a head of several lines, a list: what goes further in under them', () => {
+    // a first line that is only a note opens nothing: the others have their indentation
+    for (const note of ['# at most (one', '// a, b or', '* the total:', '-- see', '<!-- a -->']) assert.equal(indented(`${note}\n    a = 1`, '    a = 2'), `    ${note}\n    a = 1`);
+    assert.equal(indented('a = 1  # of (two\n    b = 2', '    a = 2'), '    a = 1  # of (two\n    b = 2');
+    // … a pointer is no note
+    assert.equal(indented('*p = add(\n    a, b);', '    *p = a;'), '    *p = add(\n        a, b);');
+    // the head goes over two lines: what it holds would stand beside it
+    assert.equal(indented('if (a and\n        b):\n    return 1', '    if a:'), '    if (a and\n            b):\n        return 1');
+    // else: at the level of its if, and what it holds further in: they had it
+    assert.equal(indented('if a:\n        b()\n    else:\n        c()', '    if x:'), '    if a:\n        b()\n    else:\n        c()');
+    // YAML: what belongs to an item stands beside its first word
+    assert.equal(indented('- name: build\n      run: make', '    - name: test'), '    - name: build\n      run: make');
+    assert.equal(indented('- name: build\n  run: make', '    - name: test'), '    - name: build\n      run: make');
+    assert.equal(indented('- a\n    - b', '    - c'), '    - a\n    - b');
+    assert.equal(indented('- run: |\n    npm ci\n    npm test', '  - run: npm test'), '  - run: |\n      npm ci\n      npm test');
+    assert.equal(indented('- project: x\n  file: y', '  - local: a.yml'), '  - project: x\n    file: y');
+    assert.equal(indented('a: 1\n    b:\n    - c', '    a: 2'), '    a: 1\n    b:\n    - c');
+    // … a key with its value opens nothing, one that a list or a text of several lines follows does; a list may stand at the level of its key
+    assert.equal(indented('image: node:20\n  tag: x', '  image: node'), '  image: node:20\n  tag: x');
+    assert.equal(indented('path: a/\n  tag: x', '  path: b'), '  path: a/\n  tag: x');
+    assert.equal(indented('run: |\n  npm ci', '  run: npm ci'), '  run: |\n    npm ci');
+    assert.equal(indented('args: [\n  a]', '  args: a'), '  args: [\n    a]');
+    assert.equal(indented('steps:\n  - a\n  - b', '  steps: a'), '  steps:\n  - a\n  - b');
+    // … a list of an item's key belongs to it; an item that ends with a sign is whole; a name for a value is none
+    assert.equal(indented('- changes:\n    - src/**/*\n    - package.json', '    - changes: [src]'), '    - changes:\n        - src/**/*\n        - package.json');
+    assert.equal(indented('- from:\n  - podSelector:\n      a: b', '  - from: []'), '  - from:\n    - podSelector:\n        a: b');
+    assert.equal(indented('- rm -rf dist/*\n    - npm run build', '    - rm -r dist'), '    - rm -rf dist/*\n    - npm run build');
+    assert.equal(indented('- if: $B =~ /^release/\n      when: manual', '    - if: $B'), '    - if: $B =~ /^release/\n      when: manual');
+    assert.equal(indented('web: &web\n  build: .', '  web: {}'), '  web: &web\n    build: .');
+    // a sentence ends with a point, a number, too
+    assert.equal(indented('x = 1.\n    y = 2', '    x = 1'), '    x = 1.\n    y = 2');
+    // lines that stand at the very left whatever is around them – the first of them, too
+    assert.equal(indented('#ifdef A\n    b();\n#endif', '    b();'), '#ifdef A\n    b();\n#endif');
+    assert.equal(indented('{{ if .a }}\n    b: 1\n{{ end }}', '    b: 1'), '{{ if .a }}\n    b: 1\n{{ end }}');
+    assert.equal(indented('ifdef A\n\tb\nendif', '\tb'), 'ifdef A\n\tb\nendif');
+    assert.equal(indented('ifeq ($(CC),gcc)\n\t@a\nelse ifeq ($(CC),clang)\n\t@b\nelse # other\n\t@c\nendif  # CC', '\t@d'), 'ifeq ($(CC),gcc)\n\t@a\nelse ifeq ($(CC),clang)\n\t@b\nelse # other\n\t@c\nendif  # CC');
+    assert.equal(indented('<% if a %>\n  host: <%= a %>\n<% end %>', '  host: b'), '<% if a %>\n  host: <%= a %>\n<% end %>');
+    assert.equal(indented('<%= a %>\n  b', '  c'), '  <%= a %>\n  b');
+    // … a tag that is closed holds nothing further, an open one does
+    for (const tag of ['<br/>', '<p>a</p>', '</div>', '<img src="a">', '<?php a() ?>']) assert.equal(indented(`${tag}\n    <i>b</i>`, '    <b>'), `    ${tag}\n    <i>b</i>`);
+    for (const head of ['<div class="a">', 'x.map((a) =>', 'x.forEach(a ->']) assert.equal(indented(`${head}\n    b`, '    <b>'), `    ${head}\n        b`);
+    assert.equal(indented('{{ a }}\nb', '    c'), '    {{ a }}\n    b', 'not when the others have lost it');
+    // a note above a line at the head's level
+    assert.equal(indented('if a:\n        x = 1\n        # todo:\n    x = 2', '    if b:'), '    if a:\n        x = 1\n        # todo:\n    x = 2');
+    // // is a division in Python, an address has one, a note in C ends with it
+    assert.equal(indented('if n // 2 == 0:\n    n = 1', '    if n:'), '    if n // 2 == 0:\n        n = 1');
+    assert.equal(indented('url = "https://x"\n    timeout = 5', '    url = ""'), '    url = "https://x"\n    timeout = 5');
+    assert.equal(indented('if (a) { // when a is set\n    b();', '    if (c) {'), '    if (a) { // when a is set\n        b();');
+  });
+  it('the text of a heredoc and its end word stay at the left', () => {
+    assert.equal(indented('cat > "$f" <<EOF\na: 1\nEOF\nchmod 600 "$f"', '    touch "$f"'), '    cat > "$f" <<EOF\na: 1\nEOF\n    chmod 600 "$f"');
+    // … not in YAML, where it is a text of the file like any other
+    assert.equal(indented('cat <<EOF > f\na: 1\nEOF', '      touch f', 'ci/a.yml'), '      cat <<EOF > f\n      a: 1\n      EOF');
+    // (no heredoc: a shift, a stream)
+    assert.equal(indented('x = a << b\ny = x', '    x = a'), '    x = a << b\n    y = x');
+  });
+  it('one with an indentation of its own stays as it is (moving the line may be the fix), and so does one for a line at the left', () => {
+    for (const [fix, line] of [['    return total', '        return total'], ['        a();', '    a();'], ['\ta();', '    a();'], ['a();\n  b();', 'a();'], ['', '    a();'], ['\n', '    a();'], ['return total', '        return total'], ['a();\n', '    a();\r']]) assert.equal(indented(fix!, line!), fix);
+    // (spaces at the end of the line are no indentation)
+    assert.equal(indented('a();', '    a();   '), '    a();');
+  });
+});
+
+describe('a suggestion takes the place of one line', () => {
+  const file = ['def f(path):', '    con = connect(path)', '    cur = con.execute(q)', '    return cur.fetchone()[0]', '    return'];
+  const at = (line: number) => ({ line, text: file[line - 1]! });
+  const fix = (line: number, suggestion?: string, asked = line) => fixFor({ path: 'a.py', line: asked, severity: 'major', comment: 'x', suggestion }, at(line), (n) => file[line - 1 + n]);
+  const without = (n: number) => ({ without: `it has line ${n} in it, which stays in the file` });
+  it('one that does the work of the line below it once more is left out, and why is said: it would be done twice', () => {
+    assert.deepEqual(fix(2, 'with connect(path) as con:\n    cur = con.execute(q)\n    return cur.fetchone()'), without(3));
+    // the next line, wherever it is; one further down, in its place
+    assert.deepEqual(fix(2, 'log(path)\r\ncheck(path)\r\ncur = con.execute(q)'), without(3));
+    assert.deepEqual(fix(2, 'with connect(path) as con:\r\n    row = con.one(q2)\r\n    return cur.fetchone()[0]\r\n'), without(4));
+    // … also when it gives the same thing another value
+    assert.deepEqual(fix(2, 'con = connect(path)\ncur = con.execute(q2)'), without(3));
+    // the lines below as they are, however short
+    assert.deepEqual(fix(4, 'return cur.fetchone()\nreturn'), without(5));
+    assert.deepEqual(fixFor({ path: 'a.yaml', line: 1, severity: 'major', comment: 'x', suggestion: 'cat <<A\nb\nA' }, { line: 1, text: '  touch a' }, () => undefined), { suggestion: '  cat <<A\n  b\n  A' });
+  });
+  it('… and no other: a line that may well stand there twice, one that is not below it, the lines that are not known', () => {
+    assert.deepEqual(fix(2, 'x = 1\nreturn cur.fetchone()[0]'), { suggestion: '    x = 1\n    return cur.fetchone()[0]' });
+    assert.deepEqual(fix(4, 'if a: b()\nreturn\nc()'), { suggestion: '    if a: b()\n    return\n    c()' });
+    assert.deepEqual(fix(5, 'a.b()\nc.d()'), { suggestion: '    a.b()\n    c.d()' });
+    // a check that the file has further down once more
+    const go = ['a, err := f()', 'b, err := g()', 'if err != nil {', '\treturn err', '}'];
+    const check = 'a, err := f()\nif err != nil {\n\treturn err\n}';
+    assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: check }, { line: 1, text: go[0]! }, (n) => go[n]), { suggestion: check });
+    // … a call with its check before the line, which is changed; a check of its own before the one that follows
+    const req = 'req, err := newRequest(ctx)\nif err != nil {\n\treturn err\n}\nresp, err := do(req)';
+    assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: req }, { line: 1, text: 'resp, err := get(url)' }, (n) => ['', 'if err != nil {', '\treturn err', '}'][n]), { suggestion: req });
+    const valid = 'log(x)\nif err := validate(x); err != nil {\n\treturn err\n}';
+    assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: valid }, { line: 1, text: 'log(x)' }, (n) => ['', 'if err := save(x); err != nil {', '\treturn err', '}'][n]), { suggestion: valid });
+    // … but one that gives its own thing a value twice, or does the next line's work with it, is none of these
+    assert.deepEqual(fixFor({ path: 'a.py', line: 1, severity: 'major', comment: 'x', suggestion: 'n = f(a)\nm = g(n)\nn = h(m)' }, { line: 1, text: 'n = f()' }, (k) => ['', 'm = g(n)'][k]), without(2));
+    assert.deepEqual(fixFor({ path: 'a.py', line: 1, severity: 'major', comment: 'x', suggestion: 'log()\nn = g(1)' }, { line: 1, text: 'n = f()' }, (k) => ['', 'n = g()'][k]), without(2));
+    // the same name on both: the line it is for gives that one its value, too
+    const js = ['let n = 1;', 'n = f(n);'];
+    assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'let n = 2;\nn = g();' }, { line: 1, text: js[0]! }, (k) => js[k]), { suggestion: 'let n = 2;\nn = g();' });
+  });
+  it('does the work of a line: has it, gives the same thing a value, or is much the same line', () => {
+    const redo = (l: string, line: string, own = 'x()') => redoes(`${own}\n${l}`, line);
+    assert.equal(redo('  a.b()', 'a.b()'), true);
+    assert.equal(redo('}', '}'), false);
+    for (const [a, b] of [['max = 1', 'max = f(2)'], ['const max: number = 1;', 'const max = 2;'], ['b, err := f()', 'b, err := g(1)'], ['this.a[0] = 1', 'this.a[0] = 2'], ['std::string b = f(a);', 'std::string b = trim(a);'], ['let n: Map<a::b> = f()', 'n = 1']]) assert.equal(redo(a!, b!), true, a);
+    for (const [a, b] of [['max == 1', 'max == 2'], ['if (max = f()) {', 'if (max = g()) {'], ['max = 1', 'min = 1'], ['max => 1', 'max => 2'], ['f("a = 1")', 'f("a = 2")'], ['<a href="1">', '<a href="2">'], ['max += 1', 'max -= 2'], ['std::string a = "1";', 'std::string b = "2";'], ['- run: CI=true npm ci', '- run: NODE_ENV=test npm run build'], ['COPY --from=build /a/x.json ./', 'COPY --from=build /b/dist ./dist']]) assert.equal(redo(a!, b!), false, a);
+    assert.equal(redo('max = 1', 'max = 2', 'max = 3'), false);
+    assert.equal(redo('return row.fetch(name, id)', 'return row.fetch(name)'), true);
+    for (const [a, b] of [['return row.fetch(name, id)', 'return col.find(id)'], ['return row.fetch(name, id)', 'if (row && name) return [row, name, other, more]'], ['return d;', 'return d']]) assert.equal(redo(a!, b!), false, a);
+    assert.equal(redoes('return row.fetch(name)', 'return row.fetch(name)'), false, 'its first line is the one it is for');
+  });
+  it('… and of a finding on it: of the line, or of its fix – a way out they share does not count', () => {
+    assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.send(rows);', suggestion: 'res.json(rows);' }), true);
+    assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.send(rows);' }), false);
+    assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.json(rows);', suggestion: 'x();' }), true);
+    assert.equal(covers('if a is None:\n    return None', { text: 'c = b.d', suggestion: 'if b is None:\n    return None\nc = b.d' }), false);
+  });
+  it('a very long line below it (a packed file) takes no time', () => {
+    const long = `${'a'.repeat(200_000)};`;
+    const t = performance.now();
+    assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'b();\nc();' }, { line: 1, text: 'a();' }, () => long), { suggestion: 'b();\nc();' });
+    assert.equal(redoes('b();\nc();', long), false);
+    assert.ok(performance.now() - t < 2000);
+  });
+  it('one that ends with its own line adds lines before it; one for another line, and none at all', () => {
+    assert.deepEqual(fix(3, 'cur = con.execute(q)\nreturn cur.fetchone()[0]\ncur = con.execute(q)'), { suggestion: '    cur = con.execute(q)\n    return cur.fetchone()[0]\n    cur = con.execute(q)' });
+    assert.deepEqual(fix(3, 'x', 9), { without: 'it is for another line' });
+    assert.deepEqual([fix(3), fix(3, '')], [{}, {}]);
+    assert.deepEqual([reach('', 'a'), reach('b', 'a'), reach('b\r\nc\r\n', 'a'), reach('b\n  a\n', '\ta')], [1, 1, 2, 1]);
   });
 });
 

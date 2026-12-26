@@ -90,7 +90,10 @@ export function toComment(a: Record<string, unknown>): ReviewComment | string {
   if (!path) return 'path: give the file of the change the comment is on';
   if (!Number.isInteger(line) || line < 1) return 'line: give the line number in the new version of the file (a whole number from 1)';
   if (!comment) return 'comment: say what goes wrong and what to do instead';
-  const suggestion = typeof a.suggestion === 'string' && a.suggestion.trim() ? a.suggestion.replace(/\s+$/, '') : undefined;
+  const given = typeof a.suggestion === 'string' && a.suggestion.trim() ? a.suggestion.replace(/\s+$/, '') : undefined;
+  // (written as a block of Markdown, its fences are not of the file)
+  const block = given && !/\.(md|markdown|mdx)$/i.test(path) ? /^\s*(```+|~~~+)[\w+#.:-]*[ \t]*\r?\n(?:([^]*?)\r?\n)?[ \t]*\1$/.exec(given) : undefined;
+  const suggestion = block ? block[2] : given;
   return { path, line, severity: SEVERITIES.includes(sev) ? sev : 'minor', comment, ...(suggestion ? { suggestion } : {}) };
 }
 
@@ -106,7 +109,7 @@ export function reviewTool(onComment: ReviewRunRequest['onComment'], counted?: {
         line: { type: 'integer', description: 'the line number in front of the diff line (the file as it is after the change)' },
         severity: { type: 'string', enum: SEVERITIES, description: 'blocker: must not be merged; major: a real bug or risk; minor: worth fixing; nit: small' },
         comment: { type: 'string', description: 'what is wrong and why, for the author' },
-        suggestion: { type: 'string', description: 'optional: the corrected text of that line (or the lines that replace it), only when the fix is short and certain' },
+        suggestion: { type: 'string', description: 'optional, only when the fix is short and certain: the text that takes the place of that ONE line, with its indentation. Every other line of the file stays, so do not repeat or rewrite the lines after it: when they must change too, say it in the comment and give no suggestion' },
       },
       required: ['path', 'line', 'severity', 'comment'],
     },

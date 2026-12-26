@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
-import { branchName, branchProblem, commitHeader, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
+import { branchName, branchProblem, commitHeader, CONVENTIONAL, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
 import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from '../integrations/git-host.js';
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
@@ -3311,12 +3311,14 @@ export class DesktopService extends EventEmitter {
           temperature: 0.2,
           maxTokens: 600,
           purpose: 'commit.message',
-          signal: AbortSignal.timeout(120_000),
+          signal: AbortSignal.timeout(300_000),
         },
-        { role: 'fast', attemptsPerModel: 1 },
+        // (a server that only answers errors is not waited for as long as a model may think: then what it says is shown)
+        { role: 'fast', attemptsPerModel: 1, recoveryWaitMs: 60_000 },
       );
       const message = commitMessageOf(r.content);
-      if (!message) throw new Error('the model gave no message – write it yourself');
+      // (cut all the same: what is no header is a thought)
+      if (!message || (r.finishReason === 'length' && !CONVENTIONAL.test(message))) throw new Error('the model gave no message – write it yourself');
       return { message, model: short(r.model) };
     } finally {
       this.endUsage('git:message');
@@ -3663,7 +3665,7 @@ export class DesktopService extends EventEmitter {
       // a folder that could not be recorded (git missing, a folder git cannot read): not tried again on each turn –
       // it would cost the same time and say the same; said once in a session
       const unrecorded = this.unrecorded.get(root);
-      if (!unrecorded && !existsSync(join(stateDir, 'snapshot.git', 'HEAD'))) log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
+      if (!unrecorded && warm.reads === 'all') log.step('run', 'recording the project folder before the first turn (the next turns are quicker)', [], { stage: 'agent' });
       const warming = unrecorded ? undefined : warm.take().catch(() => undefined);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');

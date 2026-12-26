@@ -30,7 +30,11 @@ const PRIMARY_ROLES = new Set<Role>(['coder', 'planner']);
 const NO_MODELS: ReadonlySet<string> = new Set();
 
 /** Short structured answers that do not need hidden reasoning (see Router.quickThinking). */
-const QUICK_PURPOSE = /^(plan\.(draft|judge)|localize\.|summary\.|analyze\.|condense$|ask\.chair$|toolshim$)/;
+const QUICK_PURPOSE = /^(plan\.(draft|judge)|localize\.|summary\.|analyze\.|condense$|ask\.chair$|toolshim$|commit\.message$|branch\.name$)/;
+/** what a model gets for an answer it only thought about until it was cut: enough to come to its end, whatever little was asked for */
+const THOUGHT_OUT = 8192;
+/** answers of a line or a few: one that is cut is a thought (its start is not marked where the model's template began it) */
+const ONE_LINER = /^(commit\.message|branch\.name)$/;
 
 export interface ModelHandle {
   caps: ModelCapabilities;
@@ -601,14 +605,17 @@ export class Router {
   /**
    * The answer hit max_tokens (finish_reason "length"). Structured answers
    * (JSON, tool calls) or answers that are only reasoning are retried once
-   * with a larger budget; plain text is continued up to two times. Without
+   * with a larger budget (one that was only reasoning with room to finish it: a
+   * commit message of 600 tokens, thought about by a model that cannot be told not
+   * to); plain text is continued up to two times. Without
    * this a cut-off JSON plan looks like a "bad model" and triggers failover.
    */
   private async recoverTruncation(h: ModelHandle, req: ChatRequest, first: ChatResult, maxTokens: number, send: (tokens: number, messages?: ChatRequest['messages']) => Promise<ChatResult>): Promise<ChatResult> {
     const promptTokens = chatTokens(req.messages, true);
     const room = h.caps.contextWindow - promptTokens - 256;
     const ceiling = Math.min(room, Math.max(h.override.maxOutputTokens ?? h.caps.maxOutputTokens, 16_384));
-    const structured = !!req.jsonMode || !!req.tools?.length || first.toolCalls.length > 0 || !first.content.trim();
+    const onlyThought = !first.toolCalls.length && (!first.content.trim() || ONE_LINER.test(req.purpose ?? ''));
+    const structured = !!req.jsonMode || !!req.tools?.length || first.toolCalls.length > 0 || onlyThought;
     this.bus?.emitEvent('llm.truncated', { source: h.caps.key, data: { purpose: req.purpose, maxTokens, structured } });
     const add = (a: ChatResult, b: ChatResult): ChatResult => ({
       ...b,
@@ -619,11 +626,16 @@ export class Router {
     });
     try {
       if (structured) {
-        const bigger = Math.min(ceiling, maxTokens * 2);
+        const twice = Math.min(ceiling, maxTokens * 2);
+        const bigger = Math.min(ceiling, Math.max(twice, onlyThought ? Math.min(THOUGHT_OUT, h.override.maxOutputTokens ?? THOUGHT_OUT) : 0));
         if (bigger <= maxTokens * 1.2) return first;
         this.bus?.debug('router', `${h.caps.key} answer was cut at ${maxTokens} tokens; asking again with ${bigger}`);
         h.outputBoost = Math.min(4, (h.outputBoost ?? 1) * 2);
-        const again = await send(bigger);
+        // (a server that lets no answer be that long says so: twice as much is what it was asked for before)
+        const again = await send(bigger).catch((e: unknown) => {
+          if (bigger > twice && e instanceof LlmError && (e.kind === 'bad_request' || e.kind === 'context_length')) return send(twice);
+          throw e;
+        });
         return { ...again, usage: { promptTokens: first.usage.promptTokens + again.usage.promptTokens, completionTokens: first.usage.completionTokens + again.usage.completionTokens } };
       }
       let r = first;

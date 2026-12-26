@@ -372,3 +372,16 @@ export class KeyedQueue {
     return this.tails.size;
   }
 }
+
+/** f over the items, at most n at a time; once one fails no other is begun */
+export async function parallel<T>(items: T[], n: number, f: (x: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    try {
+      while (next < items.length) await f(items[next++]!);
+    } catch (e) {
+      next = items.length;
+      throw e;
+    }
+  }));
+}

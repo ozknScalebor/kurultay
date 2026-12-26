@@ -29,7 +29,7 @@ describe('desktop service: GitLab by its address alone', () => {
       const json = (body: unknown, headers: Record<string, string> = {}) => void res.writeHead(200, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
       if (req.url === '/gitlab/api/v4/version') return json({ version: '19.2.7-ee' });
       if (req.url === '/gitlab/api/v4/personal_access_tokens/self') return json({ scopes: ['api'], expires_at: null });
-      if (req.url?.startsWith('/gitlab/api/v4/merge_requests?')) return json([], { 'x-total': '3' });
+      if (req.url?.startsWith('/gitlab/api/v4/merge_requests?')) return json([1, 2, 3].map((iid) => ({ iid, project_id: 1 })));
       res.writeHead(404).end();
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -50,6 +50,32 @@ describe('desktop service: GitLab by its address alone', () => {
       const st = (await svc.call('status.get')) as { git: string; gitOk: boolean; gitKind: string };
       assert.deepEqual([st.git, st.gitOk, st.gitKind], ['GitLab 19.2', true, 'gitlab']);
     } finally {
+      await svc.dispose();
+    }
+  });
+
+  it('gitlab.com, one of whose projects does not answer: Review shows the others and says what is missing', async () => {
+    config({ url: 'https://gitlab.com', token: 'tok' });
+    const real = globalThis.fetch;
+    let down = true;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      if (u.hostname !== 'gitlab.com') return real(input, init);
+      const p = u.pathname.replace('/api/v4', '');
+      if (p === '/user') return Response.json({ username: 'oz' });
+      if (p === '/projects') return Response.json([{ id: 1 }, { id: 2 }]);
+      if (p === '/projects/2/merge_requests' && down) return Response.json({ message: 'busy' }, { status: 500 });
+      if (p === '/projects/1/merge_requests') return Response.json([{ iid: 4, project_id: 1, title: 'one', references: { full: 'a/b!4' } }]);
+      return Response.json([]);
+    }) as typeof fetch;
+    const svc = new DesktopService({ startupRetryMs: 1, updateExe: null });
+    try {
+      const list = async () => { const r = (await svc.call('reviews.list', { refresh: true })) as { items: Array<{ iid: number }>; more: boolean; missing?: string; error?: string }; return [r.items.map((m) => m.iid), r.more, r.missing, r.error]; };
+      assert.deepEqual(await list(), [[4], true, '1 project could not be read – GitLab: HTTP 500 for /projects/2/merge_requests – busy', undefined]);
+      down = false;
+      assert.deepEqual(await list(), [[4], false, undefined, undefined]);
+    } finally {
+      globalThis.fetch = real;
       await svc.dispose();
     }
   });

@@ -871,7 +871,7 @@ test('settings: Jira and GitLab with their tests', async () => {
   // saved as gitlab.url, without the slash at the end
   assert.deepEqual([saved().gitlab.url, saved().gitlab.token, saved().gitlab.repo], [fake.url, 'gl-token', undefined]);
   await w.getByRole('button', { name: 'Test' }).click();
-  await w.getByText('Merge requests').waitFor({ timeout: 30_000 });
+  await w.getByText(/^3 open merge requests in your projects/).waitFor({ timeout: 30_000 });
   const gl = (await w.locator('.testpanel .r').allTextContents()).join('\n');
   assert.match(gl, /GitLab answers.*19\.2\.7/);
   assert.doesNotMatch(gl, /Repository access|git over HTTPS|Test repository/);
@@ -5528,6 +5528,8 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
     assert.equal(await panel.locator('.gbranchbtn').count(), 0);
     assert.equal(await panel.getByLabel('Commit text').inputValue(), 'fix: address the review comments of !30');
     const push = panel.locator('[data-git-act="git.push"]');
+    // (the panel is there before it knows what is to be answered)
+    await push.filter({ hasText: 'Push and answer (1)' }).waitFor({ timeout: 20_000 });
     assert.deepEqual([(await push.textContent()).trim(), await push.isDisabled()], ['Push and answer (1)', true]);
     assert.equal((await panel.locator('[data-flow-note]').textContent()).trim(), 'Commit first. Push sends to feat/limit and answers the comments.');
     // no tabs beside it, and what was handed to the agent is folded
