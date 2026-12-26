@@ -63,6 +63,10 @@ describe('the Git panel reads git\'s own output', () => {
     assert.equal(commitMessageOf('   '), '');
     // the template began the thinking: only its end is in the answer
     assert.equal(commitMessageOf('The stock\ngoes below zero.\n</think>\n\nfix: stock never below zero'), 'fix: stock never below zero');
+    for (const m of ['fix: models without an opening tag\n\nOnly the end is marked: </think>\nIt is cut there.', 'feat(llm)!: drop all up to </think>']) assert.equal(commitMessageOf(m), m);
+    assert.equal(commitMessageOf('Goal: a message.\nfix: draft\n</think>\n\nfix: the real one'), 'fix: the real one');
+    assert.equal(commitMessageOf('Update the </think> parser'), 'Update the </think> parser');
+    assert.equal(commitMessageOf('Only a thought.\n</think>'), '');
     assert.equal(commitMessageOf('fix: take the </think> mark out of an answer'), 'fix: take the </think> mark out of an answer');
   });
 });

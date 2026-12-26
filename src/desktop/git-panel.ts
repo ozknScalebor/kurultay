@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { CONVENTIONAL } from '../integrations/gitlab.js';
 import { mainRemote } from '../util/git-remote.js';
 import { plural, unthought } from '../util/text.js';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
@@ -725,7 +726,8 @@ function newFileDiff(root: string, path: string): string {
 
 /** A model's answer as a commit message: no thinking, fences, quotes or "Commit message:" in front. */
 export function commitMessageOf(answer: string): string {
-  let t = unthought(answer).trim();
+  // (one that begins with its header is no thought: it may speak of the mark)
+  let t = (CONVENTIONAL.test(answer.trimStart()) ? answer : unthought(answer)).trim();
   const fence = /```[a-z]*\n([\s\S]*?)```/i.exec(t);
   if (fence) t = fence[1].trim();
   t = t.replace(/^(commit message|message)\s*:\s*/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();

@@ -90,7 +90,8 @@ export function toComment(a: Record<string, unknown>): ReviewComment | string {
   if (!comment) return 'comment: say what goes wrong and what to do instead';
   const given = typeof a.suggestion === 'string' && a.suggestion.trim() ? a.suggestion.replace(/\s+$/, '') : undefined;
   // (written as a block of Markdown, its fences are not of the file)
-  const suggestion = given && !/\.(md|markdown|mdx)$/i.test(path) ? /^\s*(```+|~~~+)[\w+#.:-]*[ \t]*\r?\n([^]*)\n[ \t]*\1$/.exec(given)?.[2] ?? given : given;
+  const block = given && !/\.(md|markdown|mdx)$/i.test(path) ? /^\s*(```+|~~~+)[\w+#.:-]*[ \t]*\r?\n(?:([^]*?)\r?\n)?[ \t]*\1$/.exec(given) : undefined;
+  const suggestion = block ? block[2] : given;
   return { path, line, severity: SEVERITIES.includes(sev) ? sev : 'minor', comment, ...(suggestion ? { suggestion } : {}) };
 }
 

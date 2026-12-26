@@ -341,6 +341,57 @@ describe('folder snapshot', () => {
       assert.deepEqual((await turn({ '.gitattributes': '*.ino text\n', [name]: crlf })).map((x) => Object.values(x)), [['1/0'], ['1/0']]);
     });
 
+    it('git has the file with CRLF, and the turn stages or commits what it wrote with LF: every line is another one, as git says; so in a merge conflict that is resolved', async () => {
+      const lf = crlf.replaceAll('\r\n', '\n').replace('line 5', 'new');
+      const g = (root: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const project = (prefix: string) => {
+        const root = tmpProject({ 'a.txt': crlf }, { prefix });
+        g(root, 'init', '-q', '-b', 'main');
+        g(root, 'config', 'core.autocrlf', 'false');
+        g(root, 'add', '.');
+        g(root, 'commit', '-qm', 'one');
+        return root;
+      };
+      const counts = async (root: string, turn: () => void) => {
+        g(root, 'config', 'core.autocrlf', 'true');
+        const before = await new FolderSnapshot(root, storeOf(root)).take();
+        turn();
+        // (another reader of the store: the look at a stopped turn)
+        const snap = new FolderSnapshot(root, storeOf(root));
+        return [await snap.preview(before), (await snap.since(before)).diff].map((d) => ['+', '-'].map((c) => lines(d).filter((l) => l[0] === c).length).join('/'));
+      };
+      for (const then of [['add', '.'], ['commit', '-qam', 'two']]) {
+        const root = project('k-snap-staged-');
+        assert.deepEqual(await counts(root, () => { writeFileSync(join(root, 'a.txt'), lf); g(root, ...then); }), ['40/40', '40/40'], then[0]);
+      }
+      const root = project('k-snap-conflict-');
+      g(root, 'checkout', '-qb', 'other');
+      writeFileSync(join(root, 'a.txt'), crlf.replace('line 5', 'theirs'));
+      g(root, 'commit', '-qam', 'theirs');
+      g(root, 'checkout', '-q', 'main');
+      writeFileSync(join(root, 'a.txt'), crlf.replace('line 5', 'ours'));
+      g(root, 'commit', '-qam', 'ours');
+      assert.throws(() => g(root, 'merge', '-q', 'other'));
+      assert.deepEqual(await counts(root, () => writeFileSync(join(root, 'a.txt'), lf)), ['40/44', '40/44']);
+    });
+
+    it('the look while the turn works: a name git quotes, git set up to write no a/ and b/, a file that became a link', { skip: process.platform === 'win32' && 'neither such a name nor a link without rights' }, async () => {
+      const files = { '.gitattributes': '*.txt text\n', 'a.txt': crlf, 'q"x.txt': crlf, 'z.txt': crlf, 'run.bat': crlf, 'l.md': 'one\ntwo\n' };
+      const root = tmpProject(files, { prefix: 'k-snap-names-' });
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      const before = await snap.take();
+      for (const name of ['a.txt', 'q"x.txt', 'z.txt']) writeFileSync(join(root, name), crlf.replaceAll('\r\n', '\n').replace('line 5', 'new'));
+      writeFileSync(join(root, 'run.bat'), crlf.replace('line 5', 'new'));
+      rmSync(join(root, 'l.md'));
+      symlinkSync('a.txt', join(root, 'l.md'));
+      const count = async () => (await snap.preview(before)).split(/^(?=diff --git )/m).map((x) => ['+', '-'].map((c) => lines(x).filter((l) => l[0] === c).length).join('/'));
+      const all = ['1/1', '0/2', '1/0', '1/1', '1/1', '1/1'];
+      assert.deepEqual(await count(), all);
+      execFileSync('git', ['--git-dir', storeOf(root), 'config', 'diff.noprefix', 'true']);
+      assert.deepEqual(await count(), all);
+    });
+
     it('only the line ends of a file changed: it is one of the changed files, no line of it is', async () => {
       const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, { prefix: 'k-snap-ends-only-' });
       execFileSync('git', ['init', '-q'], { cwd: root });

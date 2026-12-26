@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
-import { fixFor, indented, reach, redoes } from '../../src/review/comment.js';
+import { covers, fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
 /** The parts of a local review that need no model: the rows of a diff, a fix put in a file, what git status counts, the branch to compare with. */
@@ -121,12 +121,24 @@ describe('a suggestion in the indentation of its line', () => {
     assert.equal(indented('run: |\n  npm ci', '  run: npm ci'), '  run: |\n    npm ci');
     assert.equal(indented('args: [\n  a]', '  args: a'), '  args: [\n    a]');
     assert.equal(indented('steps:\n  - a\n  - b', '  steps: a'), '  steps:\n  - a\n  - b');
+    // … a list of an item's key belongs to it; an item that ends with a sign is whole; a name for a value is none
+    assert.equal(indented('- changes:\n    - src/**/*\n    - package.json', '    - changes: [src]'), '    - changes:\n        - src/**/*\n        - package.json');
+    assert.equal(indented('- from:\n  - podSelector:\n      a: b', '  - from: []'), '  - from:\n    - podSelector:\n        a: b');
+    assert.equal(indented('- rm -rf dist/*\n    - npm run build', '    - rm -r dist'), '    - rm -rf dist/*\n    - npm run build');
+    assert.equal(indented('- if: $B =~ /^release/\n      when: manual', '    - if: $B'), '    - if: $B =~ /^release/\n      when: manual');
+    assert.equal(indented('web: &web\n  build: .', '  web: {}'), '  web: &web\n    build: .');
     // a sentence ends with a point, a number, too
     assert.equal(indented('x = 1.\n    y = 2', '    x = 1'), '    x = 1.\n    y = 2');
     // lines that stand at the very left whatever is around them – the first of them, too
     assert.equal(indented('#ifdef A\n    b();\n#endif', '    b();'), '#ifdef A\n    b();\n#endif');
     assert.equal(indented('{{ if .a }}\n    b: 1\n{{ end }}', '    b: 1'), '{{ if .a }}\n    b: 1\n{{ end }}');
     assert.equal(indented('ifdef A\n\tb\nendif', '\tb'), 'ifdef A\n\tb\nendif');
+    assert.equal(indented('ifeq ($(CC),gcc)\n\t@a\nelse ifeq ($(CC),clang)\n\t@b\nelse # other\n\t@c\nendif  # CC', '\t@d'), 'ifeq ($(CC),gcc)\n\t@a\nelse ifeq ($(CC),clang)\n\t@b\nelse # other\n\t@c\nendif  # CC');
+    assert.equal(indented('<% if a %>\n  host: <%= a %>\n<% end %>', '  host: b'), '<% if a %>\n  host: <%= a %>\n<% end %>');
+    assert.equal(indented('<%= a %>\n  b', '  c'), '  <%= a %>\n  b');
+    // … a tag that is closed holds nothing further, an open one does
+    for (const tag of ['<br/>', '<p>a</p>', '</div>', '<img src="a">', '<?php a() ?>']) assert.equal(indented(`${tag}\n    <i>b</i>`, '    <b>'), `    ${tag}\n    <i>b</i>`);
+    for (const head of ['<div class="a">', 'x.map((a) =>', 'x.forEach(a ->']) assert.equal(indented(`${head}\n    b`, '    <b>'), `    ${head}\n        b`);
     assert.equal(indented('{{ a }}\nb', '    c'), '    {{ a }}\n    b', 'not when the others have lost it');
     // a note above a line at the head's level
     assert.equal(indented('if a:\n        x = 1\n        # todo:\n    x = 2', '    if b:'), '    if a:\n        x = 1\n        # todo:\n    x = 2');
@@ -137,6 +149,8 @@ describe('a suggestion in the indentation of its line', () => {
   });
   it('the text of a heredoc and its end word stay at the left', () => {
     assert.equal(indented('cat > "$f" <<EOF\na: 1\nEOF\nchmod 600 "$f"', '    touch "$f"'), '    cat > "$f" <<EOF\na: 1\nEOF\n    chmod 600 "$f"');
+    // … not in YAML, where it is a text of the file like any other
+    assert.equal(indented('cat <<EOF > f\na: 1\nEOF', '      touch f', 'ci/a.yml'), '      cat <<EOF > f\n      a: 1\n      EOF');
     // (no heredoc: a shift, a stream)
     assert.equal(indented('x = a << b\ny = x', '    x = a'), '    x = a << b\n    y = x');
   });
@@ -161,6 +175,7 @@ describe('a suggestion takes the place of one line', () => {
     assert.deepEqual(fix(2, 'con = connect(path)\ncur = con.execute(q2)'), without(3));
     // the lines below as they are, however short
     assert.deepEqual(fix(4, 'return cur.fetchone()\nreturn'), without(5));
+    assert.deepEqual(fixFor({ path: 'a.yaml', line: 1, severity: 'major', comment: 'x', suggestion: 'cat <<A\nb\nA' }, { line: 1, text: '  touch a' }, () => undefined), { suggestion: '  cat <<A\n  b\n  A' });
   });
   it('… and no other: a line that may well stand there twice, one that is not below it, the lines that are not known', () => {
     assert.deepEqual(fix(2, 'x = 1\nreturn cur.fetchone()[0]'), { suggestion: '    x = 1\n    return cur.fetchone()[0]' });
@@ -170,6 +185,14 @@ describe('a suggestion takes the place of one line', () => {
     const go = ['a, err := f()', 'b, err := g()', 'if err != nil {', '\treturn err', '}'];
     const check = 'a, err := f()\nif err != nil {\n\treturn err\n}';
     assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: check }, { line: 1, text: go[0]! }, (n) => go[n]), { suggestion: check });
+    // … a call with its check before the line, which is changed; a check of its own before the one that follows
+    const req = 'req, err := newRequest(ctx)\nif err != nil {\n\treturn err\n}\nresp, err := do(req)';
+    assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: req }, { line: 1, text: 'resp, err := get(url)' }, (n) => ['', 'if err != nil {', '\treturn err', '}'][n]), { suggestion: req });
+    const valid = 'log(x)\nif err := validate(x); err != nil {\n\treturn err\n}';
+    assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: valid }, { line: 1, text: 'log(x)' }, (n) => ['', 'if err := save(x); err != nil {', '\treturn err', '}'][n]), { suggestion: valid });
+    // … but one that gives its own thing a value twice, or does the next line's work with it, is none of these
+    assert.deepEqual(fixFor({ path: 'a.py', line: 1, severity: 'major', comment: 'x', suggestion: 'n = f(a)\nm = g(n)\nn = h(m)' }, { line: 1, text: 'n = f()' }, (k) => ['', 'm = g(n)'][k]), without(2));
+    assert.deepEqual(fixFor({ path: 'a.py', line: 1, severity: 'major', comment: 'x', suggestion: 'log()\nn = g(1)' }, { line: 1, text: 'n = f()' }, (k) => ['', 'n = g()'][k]), without(2));
     // the same name on both: the line it is for gives that one its value, too
     const js = ['let n = 1;', 'n = f(n);'];
     assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'let n = 2;\nn = g();' }, { line: 1, text: js[0]! }, (k) => js[k]), { suggestion: 'let n = 2;\nn = g();' });
@@ -178,12 +201,18 @@ describe('a suggestion takes the place of one line', () => {
     const redo = (l: string, line: string, own = 'x()') => redoes(`${own}\n${l}`, line);
     assert.equal(redo('  a.b()', 'a.b()'), true);
     assert.equal(redo('}', '}'), false);
-    for (const [a, b] of [['max = 1', 'max = f(2)'], ['const max: number = 1;', 'const max = 2;'], ['b, err := f()', 'b, err := g(1)'], ['this.a[0] = 1', 'this.a[0] = 2']]) assert.equal(redo(a!, b!), true, a);
-    for (const [a, b] of [['max == 1', 'max == 2'], ['if (max = f()) {', 'if (max = g()) {'], ['max = 1', 'min = 1'], ['max => 1', 'max => 2'], ['f("a = 1")', 'f("a = 2")'], ['<a href="1">', '<a href="2">'], ['max += 1', 'max -= 2']]) assert.equal(redo(a!, b!), false, a);
+    for (const [a, b] of [['max = 1', 'max = f(2)'], ['const max: number = 1;', 'const max = 2;'], ['b, err := f()', 'b, err := g(1)'], ['this.a[0] = 1', 'this.a[0] = 2'], ['std::string b = f(a);', 'std::string b = trim(a);'], ['let n: Map<a::b> = f()', 'n = 1']]) assert.equal(redo(a!, b!), true, a);
+    for (const [a, b] of [['max == 1', 'max == 2'], ['if (max = f()) {', 'if (max = g()) {'], ['max = 1', 'min = 1'], ['max => 1', 'max => 2'], ['f("a = 1")', 'f("a = 2")'], ['<a href="1">', '<a href="2">'], ['max += 1', 'max -= 2'], ['std::string a = "1";', 'std::string b = "2";'], ['- run: CI=true npm ci', '- run: NODE_ENV=test npm run build'], ['COPY --from=build /a/x.json ./', 'COPY --from=build /b/dist ./dist']]) assert.equal(redo(a!, b!), false, a);
     assert.equal(redo('max = 1', 'max = 2', 'max = 3'), false);
     assert.equal(redo('return row.fetch(name, id)', 'return row.fetch(name)'), true);
     for (const [a, b] of [['return row.fetch(name, id)', 'return col.find(id)'], ['return row.fetch(name, id)', 'if (row && name) return [row, name, other, more]'], ['return d;', 'return d']]) assert.equal(redo(a!, b!), false, a);
     assert.equal(redoes('return row.fetch(name)', 'return row.fetch(name)'), false, 'its first line is the one it is for');
+  });
+  it('… and of a finding on it: of the line, or of its fix – a way out they share does not count', () => {
+    assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.send(rows);', suggestion: 'res.json(rows);' }), true);
+    assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.send(rows);' }), false);
+    assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.json(rows);', suggestion: 'x();' }), true);
+    assert.equal(covers('if a is None:\n    return None', { text: 'c = b.d', suggestion: 'if b is None:\n    return None\nc = b.d' }), false);
   });
   it('a very long line below it (a packed file) takes no time', () => {
     const long = `${'a'.repeat(200_000)};`;

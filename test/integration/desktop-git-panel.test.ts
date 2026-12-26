@@ -543,7 +543,7 @@ describe('Git panel through the service', () => {
     kit.script = ({ req }) => (Number(req.body.max_tokens) < 4000 ? { content: 'The diff changes remove: when s is', finish: 'length' } : say('Long thoughts.\n</think>\n\nfix: keep the stock at zero'));
     assert.equal(((await svc.call('git.message', { project: root })) as { message: string }).message, 'fix: keep the stock at zero');
     // one that never comes to its end gives no message; a message whose end is cut is one
-    kit.script = () => ({ content: 'The diff changes remove: when s is', finish: 'length' });
+    kit.script = () => ({ content: 'Goal: the diff changes remove, when s is', finish: 'length' });
     await assert.rejects(() => svc.call('git.message', { project: root }), /the model gave no message – write it yourself/);
     kit.script = () => ({ content: 'fix(stock)!: keep it at zero\n\nThe', finish: 'length' });
     assert.equal(((await svc.call('git.message', { project: root })) as { message: string }).message, 'fix(stock)!: keep it at zero\n\nThe');

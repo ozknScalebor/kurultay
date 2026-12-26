@@ -24,6 +24,9 @@ describe('review by an agent: its findings', () => {
     // a suggestion in a block of Markdown: what is in it – in a Markdown file the block may be the fix
     const fix = (suggestion: string, path = 'a.py') => (toComment({ path, line: 1, comment: 'x', suggestion }) as { suggestion?: string }).suggestion;
     for (const [open, close] of [['```python', '```'], ['```', '```\n'], ['~~~ ', '~~~'], ['```suggestion:-0+0\r', '  ```']]) assert.equal(fix(`${open}\n    a = 1\n    b = 2\n${close}`), '    a = 1\n    b = 2');
+    // (Windows line ends go with them; a block of nothing is no fix)
+    assert.equal(fix('```\r\na = 1\r\nb = 2\r\n```'), 'a = 1\r\nb = 2');
+    assert.equal(fix('```suggestion\n```'), undefined);
     for (const s of ['```\na', 'a\n```\nb\n```', '````\n```\na\n```']) assert.equal(fix(s), s);
     assert.equal(fix('```sh\nmake\n```', 'README.md'), '```sh\nmake\n```');
     assert.match(String(toComment({ line: 1, comment: 'x' })), /^path:/);

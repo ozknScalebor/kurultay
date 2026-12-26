@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, ut
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
-import { fixFor, indented, reach, redoes, type ReviewComment } from '../review/comment.js';
+import { covers, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
@@ -703,10 +703,9 @@ export class LocalReviews {
     // the findings on the lines below that a fix may be meant for, too: when it does the work of one of them, it was
     // written for all of them (by the lines of the review: those of the file move with every fix)
     const below = (f: LocalFinding) => st.findings.filter((g) => g.path === f.path && g.reviewedLine > f.reviewedLine && g.reviewedLine < f.reviewedLine + reach(f.suggestion ?? '', f.text));
-    const covered = new Map(st.findings.map((f) => [f, f.suggestion && below(f).some((g) => redoes(f.suggestion!, g.text)) ? below(f) : []]));
-    const covers = (f: LocalFinding, g: LocalFinding) => covered.get(f)!.includes(g);
+    const covered = new Map(st.findings.map((f) => [f, f.suggestion && below(f).some((g) => covers(f.suggestion!, g)) ? below(f) : []]));
     const over = new Set(todo.filter((f) => covered.get(f)!.length));
-    const under = (f: LocalFinding) => st.findings.some((g) => g !== f && g.state === 'applied' && (covers(g, f) || (g.path === f.path && g.reviewedLine === f.reviewedLine)));
+    const under = (f: LocalFinding) => st.findings.some((g) => g !== f && g.state === 'applied' && (covered.get(g)!.includes(f) || (g.path === f.path && g.reviewedLine === f.reviewedLine)));
     const done: LocalFinding[] = [];
     const left = new Map<LocalFinding, (line: number) => string>();
     for (const f of todo) {
@@ -741,7 +740,7 @@ export class LocalReviews {
       throw new Error(`${f.path} is not there any more`);
     }
     // (a review kept by an earlier Kurultay has the fix as the model wrote it)
-    const fix = indented(f.suggestion, f.text);
+    const fix = indented(f.suggestion, f.text, f.path);
     const next = replaceLine(content, f.line, f.text, fix);
     if (next === undefined) throw new Error(`line ${f.line} of ${f.path} changed since the review – review again`);
     writeFileSync(file, encodeText(next, encoding));

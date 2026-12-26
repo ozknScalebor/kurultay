@@ -860,7 +860,7 @@ function shortText(text: string, max: number): string {
  * model's words: the type guessed from the summary, and the summary, shortened.
  */
 /** a Conventional Commits header: `fix: …`, `feat(ui)!: …` */
-const CONVENTIONAL = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\(([^)]*)\\))?!?: \\S`);
+export const CONVENTIONAL = new RegExp(`^(${COMMIT_TYPES.join('|')})(\\(([^)]*)\\))?!?: \\S`);
 
 /** Branches a commit on which is most likely a slip: the shared ones (main, master, dev, develop) and the merge requests' target. */
 export function sharedBranch(branch: string | undefined, target?: string): boolean {

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/checkpoint.js';
 import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
-import { branchName, branchProblem, commitHeader, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
+import { branchName, branchProblem, commitHeader, CONVENTIONAL, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
 import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from '../integrations/git-host.js';
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
@@ -3258,7 +3258,7 @@ export class DesktopService extends EventEmitter {
       );
       const message = commitMessageOf(r.content);
       // (cut all the same: what is no header is a thought)
-      if (!message || (r.finishReason === 'length' && !/^[a-z]+(\([^)]*\))?!?: /i.test(message))) throw new Error('the model gave no message – write it yourself');
+      if (!message || (r.finishReason === 'length' && !CONVENTIONAL.test(message))) throw new Error('the model gave no message – write it yourself');
       return { message, model: short(r.model) };
     } finally {
       this.endUsage('git:message');

@@ -319,7 +319,7 @@ describe('desktop service: a local review', () => {
     g(root, 'commit', '-qm', 'base');
     const code = ['def f(a, b):', '    c = a / b', '    d = c * 2', '    return d', ''];
     for (const f of ['a.py', 'b.py']) writeFileSync(join(root, f), code.join('\n'));
-    writeFileSync(join(root, 'c.py'), 'a = 1\nb = 2\nc = 3\n');
+    writeFileSync(join(root, 'c.py'), 'a = 1\nb = 2\nc = 3\nfor i in range(9):\n    t += v[i]\n');
     await svc.call('projects.add', { path: root });
     script = (step) =>
       [
@@ -331,13 +331,20 @@ describe('desktop service: a local review', () => {
         comment('b.py', 3, 'nit', 'Why twice?'),
         // (it does what the line of a finding in another file does)
         comment('c.py', 1, 'nit', 'More.', { suggestion: 'a = 1\nprint(a)\nd = c * 2' }),
-        call('finish', { summary: 'seven' }),
+        // the fix of the line below is in the one above it: only that one goes in
+        comment('c.py', 4, 'major', 'Too far.', { suggestion: 'for x in v:\n    t += x' }),
+        comment('c.py', 5, 'major', 'With it.', { suggestion: '    t += x' }),
+        call('finish', { summary: 'nine' }),
       ][step];
     await svc.call('local.start', { root });
     const r = await until(async () => { const x = ((await svc.call('local.get', { root })) as Get).review; return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
-    assert.equal(r.findings.length, 7);
+    assert.equal(r.findings.length, 9);
     const all = (await svc.call('local.applyAll', { root })) as Applied;
-    assert.deepEqual([all.done, all.skipped], [5, [{ id: 'f5', why: 'line 6 of b.py: a fix for this line or one above it is in the file and may have done its work – look at it before you apply it' }]]);
+    assert.deepEqual([all.done, all.skipped], [6, [
+      { id: 'f5', why: 'line 6 of b.py: a fix for this line or one above it is in the file and may have done its work – look at it before you apply it' },
+      { id: 'f8', why: 'line 6 of c.py: its fix has several lines and may do the work of the ones below it once more – look at it before you apply it' },
+    ]]);
+    assert.equal(readFileSync(join(root, 'c.py'), 'utf8'), 'a = 1\nprint(a)\nd = c * 2\nb = 2\nc = 3\nfor i in range(9):\n    t += x\n');
     assert.equal(readFileSync(join(root, 'a.py'), 'utf8'), ['def f(a, b):', '    if not b:', '        return 0', '    c = a / b', '    d = c * 3', '    return d', ''].join('\n'));
     assert.equal(readFileSync(join(root, 'b.py'), 'utf8'), ['def f(a, b):', '    """Halves."""', '    # by b', '    c = a / b', '    d = c * 2', '    print(d)', '    return d', ''].join('\n'));
     await svc.call('local.discard', { root });
