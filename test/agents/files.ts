@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -185,6 +185,8 @@ export function agentFiles(id: AgentId): void {
       const kept = outputs();
       const theirs = join(home, kept[0], '..', id === 'opencode' ? 'tool_other' : 'other.output');
       writeFileSync(theirs, 'of another conversation');
+      // (a command that ends while OpenCode begins the file of its output leaves one more, of the same moment, that nothing names)
+      if (id === 'opencode') copyFileSync(join(home, kept[0]), join(home, kept[0]).replace(/\w{14}$/, 'x'.repeat(14)));
       const talk = (await view(sid)).agent!.sessionId!;
       await svc.call('sessions.remove', { id: sid });
       const end = Date.now() + 60_000;
