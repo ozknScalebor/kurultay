@@ -455,7 +455,7 @@ const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${k
 const BESIDE_RUN = ' – choose another model beside Run';
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; kept?: string; note?: string } }>;
+  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
   choices?: Record<string, IssueChoice>;
 }
 
@@ -5101,7 +5101,7 @@ export class DesktopService extends EventEmitter {
       if (!stay) delete prev.files;
       const { mrNotes: _n, ci: _c, ciFixRound: _f, requests: _q, stopped: _s, unfinished: _u, ...rest } = prev;
       if (all.choices?.[key]) all.choices[key] = withoutBranch(all.choices[key]);
-      all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
+      all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), sha: m.sha, ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
       writeJson(file, all);
       if (!kept) this.notesOver(key, prev, stay ? undefined : files);
       this.mrWaiting.delete(key);
@@ -6400,7 +6400,7 @@ export class DesktopService extends EventEmitter {
     const all = this.issueState();
     const prev = all.issues[key];
     if (prev) {
-      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target']) } as IssueStateFile['issues'][string];
+      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target', 'merged']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
     this.notesOver(key, prev, prev?.files);

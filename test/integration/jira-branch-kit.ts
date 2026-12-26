@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { bare, ctl, fake, git, issue, lines, repoUrl, session, settled, svc, until, view } from '../jira-modes-kit.js';
 import { tmpProject } from '../helpers.js';
 
@@ -29,6 +29,18 @@ export function agent(key: string, file?: [path: string, content: string], meanw
     if (!told) meanwhile?.();
     told = true;
     return write(...file);
+  };
+}
+/** the agent has written `half.js`, and the run is stopped (`first`: what it does before) */
+export function stopped(key: string, first?: ReturnType<typeof write>, then?: () => void): void {
+  let over = false;
+  ctl.script = (user, step) => {
+    if (!user.includes(key) || over) return undefined;
+    if (step === 0) return first ?? write('src/half.js', 'export const half = 0;\n');
+    over = true;
+    then?.();
+    void svc.call('jira.stop', { key });
+    return write('src/half.js', 'export const half = 1;\n');
   };
 }
 export async function run(key: string, source: Record<string, unknown>, mode = 'auto') {
@@ -64,7 +76,11 @@ export const kurultayClone = () => {
   const work = join(process.env.KURULTAY_HOME!, 'jira-work');
   return join(work, readdirSync(work).find((f) => existsSync(join(work, f, '.git')))!);
 };
+/** the work tree of an issue in Kurultay's clone (Git) */
+export const treeOf = (key: string) => git(kurultayClone(), 'worktree', 'list', '--porcelain').split('\n').find((l) => l.startsWith('worktree ') && l.endsWith(key))!.slice(9);
 export const branchOf = (dir: string) => git(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+/** a merge is open there */
+export const merging = (dir: string) => existsSync(resolve(dir, git(dir, 'rev-parse', '--git-path', 'MERGE_HEAD')));
 /** what is not committed in the person's folder: theirs, as localProject made it */
 export const THEIRS = ['?? mine.txt', 'M DEV.md'];
 export const changes = (dir: string) => git(dir, 'status', '--porcelain').split('\n').map((l) => l.trim()).filter(Boolean).sort();

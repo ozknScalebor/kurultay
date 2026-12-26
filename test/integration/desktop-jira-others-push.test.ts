@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { bare, ctl, fake, git, localProject, prompts, svc, useJiraKit } from '../jira-modes-kit.js';
-import { agent, branchOf, changes, kurultayClone, LOCAL, next, ok, onServer, PLACES, push, run, sourceOf, subjects, ten, THEIRS, write } from './jira-branch-kit.js';
+import { bare, fake, git, localProject, prompts, useJiraKit } from '../jira-modes-kit.js';
+import { agent, branchOf, changes, kurultayClone, LOCAL, merging, next, ok, onServer, PLACES, push, run, sourceOf, stopped, subjects, ten, THEIRS, treeOf, write } from './jira-branch-kit.js';
 
 /**
  * Somebody pushes to the branch of an issue while it is worked on, or before a follow-up: their commits stay on the
@@ -68,11 +68,15 @@ describe('somebody pushes to the branch of the issue', () => {
     assert.deepEqual([branchOf(local), changes(local)], ['dev', THEIRS]);
     // by hand, where it was said
     const at = place === 'In project' ? local : / in (\S+) \(git merge\)/.exec(r.detail)![1]!;
-    assert.equal(existsSync(resolve(at, git(at, 'rev-parse', '--git-path', 'MERGE_HEAD'))), false);
+    assert.equal(merging(at), false);
     if (place === 'In project') git(local, 'checkout', '-q', w.branch);
     assert.equal(branchOf(at), w.branch);
     assert.throws(() => git(at, '-c', 'user.name=P', '-c', 'user.email=p@p', 'merge', '-q', `origin/${w.branch}`), /./);
     writeFileSync(join(at, 'src', 'list.txt'), ten({ 5: 'both' }));
+    // (run before it is committed: what they resolved is theirs, and stays)
+    git(at, 'add', 'src/list.txt');
+    assert.match((await run(w.key, sourceOf(place, local))).detail, /^a merge is not finished in .* – commit it or take it back \(git merge --abort\) there first$/);
+    assert.deepEqual([readFileSync(join(at, 'src', 'list.txt'), 'utf8'), merging(at)], [ten({ 5: 'both' }), true]);
     git(at, '-c', 'user.name=P', '-c', 'user.email=p@p', 'commit', '-qam', 'merge: by hand');
     ok(await run(w.key, sourceOf(place, local)));
     assert.match(prompts.at(-1)!, /# Follow-up[\s\S]*Count them, too\./, 'what the issue said meanwhile is still asked for');
@@ -85,21 +89,22 @@ describe('somebody pushes to the branch of the issue', () => {
     agent(w.key, ['src/list.txt', ten()]);
     ok(await run(w.key, sourceOf('Git', '')));
     let tree = '';
-    let stopped = false;
-    ctl.script = (user, step) => {
-      if (!user.includes(w.key) || stopped) return undefined;
-      if (step === 0) return write('src/list.txt', ten({ 10: 'the agent\'s' }));
-      stopped = true;
-      tree = git(kurultayClone(), 'worktree', 'list', '--porcelain').split('\n').find((l) => l.startsWith('worktree ') && l.endsWith(w.key))!.slice(9);
+    stopped(w.key, write('src/list.txt', ten({ 10: 'the agent\'s' })), () => {
+      tree = treeOf(w.key);
       git(tree, 'add', 'src/list.txt');
       git(tree, '-c', 'user.name=Agent', '-c', 'user.email=a@a', 'commit', '-qm', 'feat: the agent\'s own');
-      void svc.call('jira.stop', { key: w.key });
-      return write('src/half.js', 'export const half = 1;\n');
-    };
+    });
     assert.equal((await run(w.key, sourceOf('Git', ''))).state, 'paused');
     push(w.branch, 'fix: of the mate', { 'src/list.txt': ten({ 1: 'the mate\'s' }) });
-    agent(w.key, ['src/half.js', 'export const half = 2;\n']);
+    // (the server is not there for a run in between: what was half done is still not thrown away by the next one)
+    writeFileSync(join(tree, 'src', 'half.js'), 'an hour of work\n');
+    git(kurultayClone(), 'config', 'remote.origin.uploadpack', 'no-such-program');
+    assert.match((await run(w.key, sourceOf('Git', ''))).detail, /^git fetch of .* failed/);
+    git(kurultayClone(), 'config', '--unset', 'remote.origin.uploadpack');
+    let half = '';
+    agent(w.key, ['src/half.js', 'export const half = 2;\n'], () => (half = readFileSync(join(tree, 'src', 'half.js'), 'utf8')));
     ok(await run(w.key, sourceOf('Git', '')));
+    assert.equal(half, 'an hour of work\n');
     const all = subjects(w.branch);
     assert.deepEqual([all.length, all.includes('fix: of the mate'), all.includes('feat: the agent\'s own')], [4, true, true], all.join(' | '));
     assert.equal(onServer(w.branch, 'src/list.txt'), ten({ 1: 'the mate\'s', 10: 'the agent\'s' }).trim());
@@ -111,14 +116,7 @@ describe('somebody pushes to the branch of the issue', () => {
     const local = localProject(bare);
     agent(w.key, ['src/list.txt', ten()]);
     ok(await run(w.key, sourceOf('Work tree', local)));
-    let stopped = false;
-    ctl.script = (user, step) => {
-      if (!user.includes(w.key) || stopped) return undefined;
-      if (step === 0) return write('src/list.txt', ten({ 10: 'half' }));
-      stopped = true;
-      void svc.call('jira.stop', { key: w.key });
-      return write('src/half.js', 'export const half = 1;\n');
-    };
+    stopped(w.key, write('src/list.txt', ten({ 10: 'half' })));
     assert.equal((await run(w.key, sourceOf('Work tree', local))).state, 'paused');
     push(w.branch, 'fix: of the mate', { 'src/list.txt': ten({ 1: 'the mate\'s' }) });
     agent(w.key, ['src/list.txt', ten({ 10: 'the agent\'s' })]);
