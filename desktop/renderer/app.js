@@ -3092,7 +3092,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const list = h('div', { class: 'selitems', role: 'group', 'aria-label': 'Branches' }, h('div', { class: 'selnone' }, 'Reading the branches …'));
     const item = (label, sub, on, { disabled = false, current = false, role = 'menuitem' } = {}) => h('div', { class: 'selopt', role, tabindex: '-1', 'aria-disabled': disabled ? 'true' : undefined, 'aria-checked': role === 'menuitemradio' ? String(current) : undefined, title: sub || undefined, onclick: () => { if (disabled) return; close(); on(); } },
       h('span', { class: 'ck' }, current ? icon('check') : null), h('span', { class: 'sv' }, label));
-    const pop = h('div', { class: 'selpop gmenu', role: 'menu', 'aria-label': 'Branch', style: `left:${Math.max(8, r.left)}px;top:${r.bottom + 4}px;min-width:${Math.max(240, r.width)}px` },
+    const pop = h('div', { class: 'selpop gmenu', role: 'menu', 'aria-label': 'Branch', style: `top:${r.bottom + 4}px;min-width:${Math.max(240, r.width)}px` },
       item('Update project', st.upstream ? `Fetch ${st.upstream} and bring ${st.branch} up to it (fast-forward only)` : 'the branch has no upstream', () => gitAct(null, 'git.pull'), { disabled: busy || !st.upstream }),
       item(`New branch from ${st.branch ?? 'here'} …`, 'A new branch from this one, switched to – the changes not committed go with it', () => { G.newBranch = ''; renderAside(); document.querySelector('.gitp input[aria-label="New branch name"]')?.focus(); }, { disabled: busy || G.newBranch !== null }),
       item('Force push …', 'Replace the server\'s branch with this one (git push --force-with-lease) – only when it is as last fetched', () => forcePush(st), { disabled: busy || !st.remotes.length || !!st.flow?.asks || !pushedTo(st) || (!!st.flow?.stay && !st.branch) }),
@@ -3108,9 +3108,12 @@ function sessionScreen(id, projectArg, opts = {}) {
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', esc, true);
     document.body.append(pop);
+    // (as wide as its longest name, which is there once the branches are read: moved in from the window's right edge)
+    const fit = () => { pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`; };
+    fit();
     void call('git.branches', { project: data.project }).then((b) => {
       set(list, b.branches.length ? b.branches.map((name) => item(name, name === st.branch ? 'checked out now' : `Switch to ${name}`, () => (name === st.branch ? undefined : gitAct(null, 'git.checkout', { branch: name })), { disabled: busy && name !== st.branch, current: name === st.branch, role: 'menuitemradio' })) : h('div', { class: 'selnone' }, 'no branch'));
-    }).catch((e) => set(list, h('div', { class: 'selnone' }, e.message)));
+    }).catch((e) => set(list, h('div', { class: 'selnone' }, e.message))).then(fit);
   }
 
   /** the checked files – staged, nothing of them left unstaged – put back as in the last commit, asked first */

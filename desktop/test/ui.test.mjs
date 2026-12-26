@@ -6599,6 +6599,59 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
   }
 });
 
+test('what the screens say of a work that is done: its merge request and where that goes, the branches, how long ago', async () => {
+  // a start of its own: an issue done in the project's folder, on a branch with a long name that was made from another one,
+  // its merge request open into main
+  const own = tmp('k-ui-says-home-');
+  const branch = 'docs/add-a-test-note-from-an-issue-with-many-words';
+  openMr(40, branch, { 'tools/stats.py': 'def mean(xs):\n    try:\n        return sum(xs) / len(xs)\n    except:\n        return 0\n' }, 'Add the mean');
+  const root = join(tmp('k-ui-says-'), 'stats');
+  git(tmpdir(), 'clone', '-q', pathToFileURL(bare).href, root);
+  git(root, 'config', 'user.name', 'Dev');
+  git(root, 'config', 'user.email', 'dev@example.com');
+  git(root, 'switch', '-q', '-c', 'feat/other', 'origin/main');
+  git(root, 'switch', '-q', branch);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'docs: said now');
+  // (the list names the repository by its path on the server)
+  git(root, 'config', `url.${pathToFileURL(bare).href}.pushInsteadOf`, `${fake.url}/team/app.git`);
+  git(root, 'remote', 'set-url', 'origin', `${fake.url}/team/app.git`);
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  write(own, {
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
+    'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: at }], history: [] }),
+    'branches.json': JSON.stringify({ [root]: { [branch]: { into: 'feat/other' } } }),
+    'sessions/says-1.json': JSON.stringify({ id: 'says-1', project: root, title: 'A question', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 860 });
+    await w.locator('.side').waitFor();
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+
+    // the Git panel: the branch its merge request goes into – not the one the branch was made from
+    await w.evaluate(() => { location.hash = '#/s/says-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    const panel = w.locator('aside.details .gitp');
+    await panel.locator('[data-goes]', { hasText: '!40' }).waitFor({ timeout: 20_000 });
+    assert.equal((await panel.locator('[data-goes]').textContent()).trim(), '!40 into main');
+    await snap('60-request-into');
+
+    // its branch menu is in the window as a whole, however long the names are
+    await panel.locator('.gbranchbtn').click();
+    const menu = w.getByRole('menu', { name: 'Branch' });
+    await menu.getByRole('menuitemradio', { name: branch }).waitFor();
+    const past = await menu.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left >= 0, r.right <= window.innerWidth, r.bottom <= window.innerHeight]; });
+    assert.deepEqual(past, [true, true, true], 'the menu is inside the window');
+    await snap('61-branch-menu');
+    await w.keyboard.press('Escape');
+  } finally {
+    await second.close();
+    delete MRS[40];
+    delete mrTalk[40];
+  }
+});
+
 test('Stop while something does not come back: a Jira that is silent when the app opens, the comments of a review on their way to the server, a git server that is silent, a stopped turn whose folder is still compared (nothing to discard until it is)', async () => {
   const posix = process.platform !== 'win32';
   const slow = posix ? (await import(pathToFileURL(join(repo, 'dist', 'test', 'slow-git.js')).href)).slowGit() : undefined;
