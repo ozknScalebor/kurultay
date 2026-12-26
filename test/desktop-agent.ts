@@ -12,7 +12,7 @@ import { COMPUTER_NOTE, ENCODING_NOTE, GUIDANCE_HEAD, HELPER_NOTE, LANGUAGE_NOTE
 import { kurultayHome, stateDirFor } from '../src/config.js';
 import { DesktopService, type SessionData } from '../src/desktop/service.js';
 import type { WorkLogSnapshot } from '../src/desktop/worklog.js';
-import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
+import { startMockServer, type MockModel, type MockReply, type MockRequest, type MockServerHandle } from '../src/mock/server.js';
 import { TEST_NUMBER, TEST_PICTURE } from '../src/probe/test-picture.js';
 import { tmpProject } from './helpers.js';
 
@@ -46,6 +46,8 @@ export const git = (root: string, ...args: string[]) => execFileSync('git', ['-c
 
 export interface DesktopAgentKit {
   mock: MockServerHandle;
+  /** the models of its server, to change while it runs (`images`: started anew with what the model needs to see) */
+  models: MockModel[];
   home: string;
   /** what the model does; replace per test */
   script: Script;
@@ -59,9 +61,9 @@ export interface DesktopAgentKit {
 }
 
 /** call once per test file, before anything reads KURULTAY_HOME */
-export async function desktopAgentKit(prefix: string, given: Array<string | { id: string; ctx: number; /** it sees pictures */ images?: boolean }> = ['m1']): Promise<DesktopAgentKit> {
+export async function desktopAgentKit(prefix: string, given: Array<string | { id: string; ctx: number; /** it sees pictures, or how its server refuses them (mock/server.ts) */ images?: MockModel['images'] }> = ['m1']): Promise<DesktopAgentKit> {
   const models = given.map((m) => (typeof m === 'string' ? m : m.id));
-  const sees = (id: string): boolean => given.some((m) => typeof m !== 'string' && m.id === id && m.images === true);
+  const sees = (id: string): MockModel['images'] => given.flatMap((m) => (typeof m !== 'string' && m.id === id ? [m.images] : []))[0] ?? false;
   const ctxOf = (id: string): number => given.map((m) => (typeof m === 'string' ? { id: m, ctx: 65_536 } : m)).find((m) => m.id === id)!.ctx;
   const home = tmpProject({}, { prefix: `${prefix}-home-` });
   process.env.KURULTAY_HOME = home;
@@ -69,6 +71,7 @@ export async function desktopAgentKit(prefix: string, given: Array<string | { id
   const kit: DesktopAgentKit = {
     home,
     script: () => undefined,
+    models: [],
     turns: [],
     mock: undefined as unknown as MockServerHandle,
     service: (opts) => {
@@ -96,7 +99,7 @@ export async function desktopAgentKit(prefix: string, given: Array<string | { id
     },
   };
   const svcs: DesktopService[] = [];
-  kit.mock = await startMockServer(models.map((id) => ({
+  kit.models = models.map((id) => ({
     id, quality: 'good' as const, tools: true, ctx: ctxOf(id), images: sees(id),
     handler: (req: MockRequest) => {
       // the model test's picture: read by a model that sees, whatever the script says
@@ -110,7 +113,8 @@ export async function desktopAgentKit(prefix: string, given: Array<string | { id
       const user = String(msgs[lastUserAt]?.content ?? '');
       return kit.script({ step, last, user, req, turnMessages: turn.length }) ?? say('Done.');
     },
-  })));
+  }));
+  kit.mock = await startMockServer(kit.models);
   mkdirSync(home, { recursive: true });
   // a window given is known to Kurultay too (as the quick test of the models finds it)
   writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'REAL', models: given.map((m) => (typeof m === 'string' ? m : { id: m.id, contextWindow: m.ctx })) }], skills: { includeUser: false } }, null, 2));

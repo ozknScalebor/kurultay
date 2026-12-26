@@ -1721,14 +1721,28 @@ const saidEl = (text, cls) => {
   return files ? h('div', { class: `${cls} withfiles` }, blocksEl(parseMarkdown(wordsOf(text))), files) : markdownEl(text, cls);
 };
 
-/** What it means for these pictures that the model picked (none or auto: Auto) sees none ('': it does, or nobody knows yet); `issue`: they are attached to the issue in Jira. */
+/** What it means for these pictures that the model picked (none or auto: Auto) sees none, and why it does not ('': it does, or nobody knows yet); `issue`: they are attached to the issue in Jira. */
 function blindText(model, pictures, issue = false) {
   if (!pictures) return '';
   const there = issue ? `the issue has ${pictures === 1 ? 'one' : 'some'}` : pictures === 1 ? 'there is one' : 'there are some';
   const all = S.status?.models ?? [];
   const own = model && model !== 'auto' ? model : '';
-  const blind = own ? all.find((m) => m.name === own || m.key === own)?.images === false : all.length > 0 && all.every((m) => m.images === false);
-  return !blind ? '' : own ? `${modelLabel(own)} does not see pictures: it is told that ${there}. Pick another model, or Auto.` : `None of your models sees pictures: the model is told that ${there}.`;
+  const mine = own ? all.filter((m) => m.name === own || m.key === own) : all;
+  if (!mine.length || mine.some((m) => m.images !== false)) return '';
+  // (of several models each has its own reason: the table of Settings › Models says it)
+  const u = mine.length === 1 ? mine[0].unseeing : undefined;
+  // its server may have been started anew since
+  if (u?.tried) return `${modelLabel(mine[0].name)} did not see pictures so far: ${u.why}. ${pictures === 1 ? 'This one is' : 'These are'} tried all the same; refused again, the model is only told that ${there}.`;
+  if (mine.some((m) => m.unseeing?.tried)) return `${own ? `${modelLabel(own)} did not see pictures` : 'None of your models saw pictures'} so far (Settings › Models says why): it may be that the model is only told that ${there}.`;
+  const what = own ? `${modelLabel(own)} does not see pictures: it is told that ${there}. Pick another model, or Auto.` : `None of your models sees pictures: the model is told that ${there}.`;
+  return u ? `${what} Why: ${u.why}.` : what;
+}
+
+/** Under a message: the model works on it without these pictures, and why. */
+function unseenText(t) {
+  const { model, n, of, why, blind } = t.unseen;
+  const what = n < of ? `${n} of the ${of} pictures` : n === 1 ? 'the picture' : 'the pictures';
+  return `${modelLabel(model)} did not get ${what}${blind ? `: it does not see pictures${why ? ` (${why})` : ''}` : why ? ` – ${why}` : ''}.`;
 }
 
 /** the boxes files were attached in: a box that left the screen lets go of what was attached there and not sent */
@@ -2464,7 +2478,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       const cell = (st, text) => h('span', { class: `c-${st}` }, text);
       set(body,
         h('div', { class: 'modelgrid pick' },
-          h('div', { class: 'tr th' }, ...['Model', 'Role', 'In use', 'Speed', 'First token', 'Tool calls', 'Code edit', 'Context'].map((x) => h('span', {}, x))),
+          h('div', { class: 'tr th' }, ...['Model', 'Role', 'In use', 'Speed', 'First token', 'Tool calls', 'Pictures', 'Code edit', 'Context'].map((x) => h('span', {}, x))),
           h('button', { class: `tr pickrow${chosen ? '' : ' on'}`, 'data-model': 'auto', onclick: () => act(null, () => choose('')) }, h('b', {}, 'Auto'), h('span', { class: 'muted', style: 'grid-column:2/-1' }, `the best free model${d.best ? ` – now ${d.best}` : ''}`)),
           d.models.map((m) => {
             const u = m.usage;
@@ -2477,6 +2491,7 @@ function sessionScreen(id, projectArg, opts = {}) {
               m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
               m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
               m.nativeTools === undefined ? cell('dash', '–') : m.nativeTools ? cell('ok', 'native') : cell('warn', 'text'),
+              h('span', { title: m.unseeing?.why ?? '' }, m.images === undefined ? cell('dash', '–') : m.images ? cell('ok', 'yes') : cell('warn', 'no')),
               m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
               m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'));
           })),
@@ -3388,6 +3403,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       return setInPlace(v.el,
         // (beside the comments in Review: what was handed to the agent is folded – it is the list above)
         v.part('text', t.text, () => (opts.fix && (t.weigh || /^# What I chose\n/.test(t.text)) ? h('details', { class: 'bubble md handed' }, h('summary', {}, t.weigh ? 'Weigh the comments' : 'Do what I chose'), markdownEl(t.text, 'md')) : saidEl(asWritten(t.text), 'bubble md'))),
+        t.unseen ? v.part('unseen', JSON.stringify([t.unseen, modelLabel(t.unseen.model)]), () => h('div', { class: 'fwarn unseen', role: 'status' }, unseenText(t))) : null,
         // (what Kurultay did itself – a fix of the local review applied – has no steps)
         q || t.told ? null : v.wl.el,
         reply,
@@ -4515,6 +4531,7 @@ function reviewScreen(id) {
         // (a comment open in its editor: what was typed there would not be sent)
         canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      review.unseen ? h('div', { class: 'fwarn' }, review.unseen) : null,
       facts(review),
       review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
       open.filter((f) => !f.unsure).map(findingPart),
@@ -4915,6 +4932,7 @@ function localReviewScreen(root) {
         !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); if (r.done) toProject(r.session, 'git'); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
+      rv.unseen ? h('div', { class: 'fwarn' }, rv.unseen) : null,
       h('div', { class: 'rvfacts' },
         rv.languages.map((l) => h('span', { class: 'chip' }, `${l.label}${l.version ? ` ${l.version}` : ''}`)),
         rv.skills.map((k) => h('span', { class: 'chip' }, icon('skills'), k.name)),
@@ -5779,7 +5797,7 @@ function settingsScreen(tabArg) {
   function showModels(rows, at) {
     const cell = (st, text) => h('span', { class: `c-${st}` }, h('span', { 'aria-hidden': 'true' }, { ok: '✓ ', warn: '! ', fail: '✕ ', dash: '– ' }[st]), text);
     set(grid, 
-      h('div', { class: 'tr th' }, ...['Model', 'Role', 'Answers', 'First token', 'Speed', 'Tool calls', 'Code edit', 'Context'].map((x) => h('span', {}, x))),
+      h('div', { class: 'tr th' }, ...['Model', 'Role', 'Answers', 'First token', 'Speed', 'Tool calls', 'Pictures', 'Code edit', 'Context'].map((x) => h('span', {}, x))),
       rows.length ? rows.map((m) => h('div', { class: 'tr', 'data-model': m.name },
         h('span', { class: 'mono', style: 'font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', title: m.key }, m.name),
         h('span', { style: 'color:var(--text2)' }, roleWord(m.role)),
@@ -5787,10 +5805,13 @@ function settingsScreen(tabArg) {
         m.ttftMs !== undefined ? cell(m.ttftMs > 2000 ? 'warn' : 'ok', `${(m.ttftMs / 1000).toFixed(1)} s`) : cell('dash', '–'),
         m.tokensPerSec ? cell(m.tokensPerSec < 20 ? 'warn' : 'ok', `${Math.round(m.tokensPerSec)} tok/s`) : cell('dash', '–'),
         m.nativeTools === undefined ? cell('dash', '–') : m.nativeTools ? cell('ok', 'native') : cell('warn', 'text'),
+        m.images === undefined ? cell('dash', '–') : m.images ? cell('ok', 'yes') : cell('warn', 'no'),
         m.editFormat ? cell(m.editFormat === 'whole' ? 'warn' : 'ok', m.editFormat === 'tool' ? 'edit_file' : m.editFormat === 'whole' ? 'whole file' : m.editFormat) : cell('dash', 'not measured'),
         m.contextWindow ? cell('ok', `${Math.round(m.contextWindow / 1024)}K`) : cell('dash', '–'),
         // why it could not be reached, under the row
         m.error && !m.testing ? h('span', { class: 'c-fail', 'data-error': m.name, title: m.detail ?? '', style: 'grid-column:1/-1;font-size:12px;line-height:1.5;white-space:normal;overflow-wrap:anywhere' }, m.error) : null,
+        // … and why it is taken for one that does not see
+        m.unseeing && !m.testing ? h('span', { class: 'why', 'data-unseeing': m.name }, `Pictures: ${m.unseeing.why}.${m.unseeing.tried ? ' If the model can see, its server runs without its vision part (llama.cpp: start it with the model\'s mmproj file, and without --no-mmproj).' : ''}`) : null,
       )) : h('div', { class: 'tr' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, 'Not measured yet – Quick test checks every model in about 30 seconds.')),
     );
     if (at && !testRuns) progress.textContent = `measured ${relTime(at)}`;

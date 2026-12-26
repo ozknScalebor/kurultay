@@ -31,6 +31,21 @@ describe('the model state shown', () => {
     assert.deepEqual([r?.reachable, r?.error, r?.tokensPerSec], [false, 'refused', 55]);
     assert.equal(currentRow('other@z', probe, undefined), undefined);
   });
+  it('whether it sees pictures, and why not: from the newest of the probe, the quick test and what the work found since', () => {
+    const [no, other] = [{ why: 'refused' as const, said: 'no mmproj' }, { why: 'unread' as const, said: 'a cat' }];
+    const probed = (o: Partial<ModelRow>) => [row(true, '2026-12-09T09:00:00Z', o)];
+    const quick = (at: string, o: Partial<ModelRow>) => ({ at: `2026-12-09T${at}:00Z`, rows: [row(true, '', o)] });
+    const eyes = (p: ModelRow[], q: ReturnType<typeof quick>) => { const r = currentRow('glm@z', p, q)!; return [r.images, r.blind]; };
+    assert.deepEqual(eyes(probed({ images: false, blind: no }), quick('08:00', { images: true })), [false, no], 'the probe is newer');
+    assert.deepEqual(eyes(probed({ images: false, blind: no }), quick('10:00', { images: true })), [true, undefined], 'its reason goes with it');
+    assert.deepEqual(eyes(probed({ images: true }), quick('10:00', { images: false, blind: other })), [false, other]);
+    assert.deepEqual(eyes(probed({ images: false, blind: no }), quick('10:00', { sightOpen: true })), [false, no], 'the quick test left it open');
+    // the work found it after the probe, though the quick test was before
+    assert.deepEqual(eyes(probed({ images: false, blind: no }), quick('08:00', { images: true, sightAt: '2026-12-09T09:30:00Z' })), [true, undefined]);
+    assert.deepEqual(eyes(probed({}), quick('08:00', { images: false, blind: no, sightAt: '2026-12-09T09:30:00Z' })), [false, no]);
+    assert.deepEqual(eyes(probed({ images: true }), quick('07:00', { images: false, blind: no, sightAt: '2026-12-09T08:30:00Z' })), [true, undefined]);
+    assert.equal(currentRow('glm@z', probed({ tokensPerSec: 55 }), quick('08:00', { tokensPerSec: 1 }))!.tokensPerSec, 55);
+  });
 });
 
 describe('desktop: work log', () => {

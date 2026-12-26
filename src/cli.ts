@@ -8,6 +8,7 @@ import { AGENT_IDS, AGENTS } from './agents/specs.js';
 import { jiraAgentRun, jiraModel, seeingModel } from './agents/jira-run.js';
 import { createApp, type App } from './app.js';
 import { ConfigError, SAMPLE_CONFIG, ensureSettingsFile, kurultayHome, loadConfig, stateDirFor } from './config.js';
+import { unseenText } from './llm/images.js';
 import { SKILL_TEMPLATE, SkillRegistry } from './skills/skills.js';
 import { DEFAULT_MOCK_MODELS, startMockServer } from './mock/server.js';
 import { detectVerifyCommands } from './analyze/verify.js';
@@ -17,7 +18,7 @@ import { wordsOf } from './attachments/store.js';
 import { hasPicture } from './attachments/tell.js';
 import { startDashboard } from './ui/dashboard.js';
 import { attachTerminal, color, fmtSeconds } from './ui/terminal.js';
-import { EventBus } from './util/events.js';
+import { EventBus, type KEvent } from './util/events.js';
 import { forTerminal, setUnicode } from './ui/symbols.js';
 import { plural } from './util/text.js';
 
@@ -315,7 +316,11 @@ async function cmdJira(args: Args) {
       if (!model) throw new Error('no model can work with an agent (a model needs native tool calls and a window of 16K tokens)');
       const host = new AgentHost({ router: () => app.router, bus: app.bus, clientVersion: 'cli', settings: (a) => cfg.agentCore?.[a] });
       const skills = { extraPaths: cfg.skills.paths, disabled: cfg.skills.disabled, includeUser: cfg.skills.includeUser !== false };
-      if (model.images === false && hasPicture(task)) out(color.yellow(`  ${model.model} does not see pictures: it is told that they are there, not what is on them`));
+      const unseen = new Set<string>();
+      app.bus.on('llm.pictures', (e: KEvent) => {
+        const what = unseenText(e, unseen);
+        if (what) out(color.yellow(`  ${what}`));
+      });
       // the conversation, once files of the issue went into it: it is never taken up again, the agent keeps no copy of them
       let talk = '';
       try {

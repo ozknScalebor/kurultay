@@ -12,11 +12,14 @@ import { settingsPath } from '../../src/config.js';
 import type { DesktopService } from '../../src/desktop/service.js';
 import type { MockReply } from '../../src/mock/server.js';
 import { desktopAgentKit, reviewerTurn, say, until, type DesktopAgentKit, type Session } from '../desktop-agent.js';
+import { file } from '../attachment-files.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
 
 type Stuck = { run: string; text: string; model: string; others: Array<{ key: string; name: string }>; leftMs: number; tryingMs?: number };
 type Asked = Session & { stuck?: Stuck };
 const HANG: MockReply = { hangMs: 60_000 } as MockReply;
+/** the answer begins (its headers, an empty piece), and then nothing comes */
+const STALL: MockReply = { stallAfter: [''], stallMs: 60_000 } as MockReply;
 const FAIL: MockReply = { status: 500, error: 'the server is down' } as MockReply;
 
 describe('desktop service: a model that does not answer', () => {
@@ -111,6 +114,38 @@ describe('desktop service: a model that does not answer', () => {
       assert.equal(((await kit.ended(svc, id)) as Asked).turns[0].answer, 'hello from m2');
     });
   }
+
+  it('one that sees takes the request and is silent, the person picks one that sees none: said under the message', async () => {
+    const cfg = join(kit.home, 'config.json');
+    const was = readFileSync(cfg, 'utf8');
+    try {
+      writeFileSync(cfg, JSON.stringify({ ...JSON.parse(was) as object, models: { 'm1@e': { images: true }, 'm2@e': { images: false } } }));
+      const { mark } = (await svc.call('files.add', { name: 'picture.png', path: file('picture.png') })) as { mark: string };
+      does = { m1: () => STALL };
+      const { id } = (await svc.call('sessions.start', { project: proj, text: `Say hello ${mark}`, model: 'm1' })) as { id: string };
+      const q = await question(id);
+      await svc.call('models.answer', { run: id, model: q.others[0].key });
+      const s = (await kit.ended(svc, id)) as Asked;
+      assert.deepEqual([asked, s.turns[0].answer, s.turns[0].unseen], [['m1', 'm2'], 'hello from m2', { model: 'm2', n: 1, of: 1, blind: true }]);
+    } finally {
+      writeFileSync(cfg, was);
+    }
+  });
+
+  it('something is saved in Settings while it is silent: the one that does not answer is not offered as another one', async () => {
+    does = { m1: () => HANG };
+    const id = await start('m1');
+    await until(() => count('m1') > 0, 20_000, 'the request');
+    try {
+      await svc.call('models.save', { models: ['m1', 'm2'], aliases: { m1: 'bir' } });
+      const q = await question(id);
+      assert.deepEqual(q.others.map((o) => o.key), ['m2@e']);
+      await svc.call('models.answer', { run: id, model: q.others[0].key });
+      assert.equal(((await kit.ended(svc, id)) as Asked).turns[0].answer, 'hello from m2');
+    } finally {
+      await svc.call('models.save', { models: ['m1', 'm2'], aliases: {} });
+    }
+  });
 
   it('nobody answers: the same model is tried again and again; the question keeps its place, said and notified once, and goes when the model answers', async () => {
     does = { m1: (n) => (n < 3 ? HANG : undefined) };

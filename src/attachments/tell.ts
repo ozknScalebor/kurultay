@@ -17,7 +17,7 @@ const missing = (a: Attachment): string[] => [
   ...(a.text?.notes ?? []),
 ];
 /** a picture the agent opens itself: the file, or – where no model's server takes its format – the picture made of it */
-const eyes = (a: Attachment): string => (/\.(png|jpe?g|webp|gif)$/i.test(a.file) || !a.view ? 'it' : pathIn(a, a.view.file));
+const eyes = (a: Attachment): string => (/\.(png|jpe?g|gif)$/i.test(a.file) || !a.view ? 'it' : pathIn(a, a.view.file));
 const attr = (s: string): string => s.replace(/["\n]/g, "'");
 /** what is in a file stays in its tag: it cannot close it and go on as if it were said by somebody else */
 const inTag = (s: string): string => s.replace(/<(?=\/?file\b)/gi, '&lt;');
@@ -54,8 +54,9 @@ export interface Told {
 /** the characters of all texts that may stand in one message: of what the agent leaves of a small window about a third */
 export const roomFor = (window?: number): number => (window ? Math.max(1_000, Math.min(LIMITS.inlineAllChars, window - LIMITS.agentTokens)) : LIMITS.inlineAllChars);
 
-/** is there a picture among the files of a text */
-export const hasPicture = (text: string): boolean => filesIn(text).some((f) => getAttachment(f.id)?.kind === 'image');
+/** how many of the files of a text are pictures */
+export const picturesIn = (text: string): number => filesIn(text).filter((f) => getAttachment(f.id)?.kind === 'image').length;
+export const hasPicture = (text: string): boolean => picturesIn(text) > 0;
 
 /** how many pictures stand in one message: they take at most half of what the agent leaves of the window */
 export const picturesFor = (window?: number): number => (window ? Math.max(1, Math.min(LIMITS.perMessage, Math.floor((window - LIMITS.agentTokens) / 2 / IMAGE_TOKENS))) : LIMITS.perMessage);

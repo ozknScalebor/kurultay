@@ -15,8 +15,9 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { classifyHttp, toLlmError } from '../llm/client.js';
-import { IMAGE_TOKENS, LEFT_OUT, imageRefusal, imagesOf, messageTokens, sight, withoutImages } from '../llm/images.js';
+import { classifyHttp, streamedError, toLlmError } from '../llm/client.js';
+import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverFailed, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
+import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../llm/picture-search.js';
 import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
@@ -78,6 +79,8 @@ const TELL_SMALLER = 3;
 export interface GatewayKey {
   purpose: GatewayPurpose;
   label?: string;
+  /** the agent has its own screen (kurultay tui): what the person writes there is not seen by Kurultay */
+  ownScreen?: boolean;
   /** the model the user pinned for this run (a router key) */
   pinned?: string;
   /** the model the person went on with instead of the run's own, until the turn ends */
@@ -154,7 +157,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly cameTo = new WeakMap<GatewayKey, number>();
   private arrivals = 0;
   /** how long the conversation of a run was at its last request (tokens, estimated) */
-  private readonly lastPrompt = new WeakMap<GatewayKey, { tokens: number; pictures: number }>();
+  private readonly lastPrompt = new WeakMap<GatewayKey, { tokens: number; pictures: readonly string[] }>();
   /** how often in a row a run was told that its conversation is too long for the model that answers now */
   private readonly toldSmaller = new WeakMap<GatewayKey, number>();
   /** models that were too slow for a run: it does not use them for a while – the other runs do */
@@ -176,8 +179,25 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   /** the app's router was rebuilt (settings saved, models measured): new requests use the new one */
   setRouter(r: Router): void {
     this.router = r;
-    // (a server may take more pictures now)
-    this.most.clear();
+    // (a server may take more pictures now, or some it did not take before)
+    r.tryPicturesAgain();
+    for (const key of this.keys.values()) {
+      for (const memory of this.memories.get(key)?.values() ?? []) memory.again();
+    }
+  }
+
+  /**
+   * A message goes to the agent of a run: the pictures its models' servers did not take are given to them once more – a
+   * server may have been started anew since.
+   */
+  picturesAgain(key: string): void {
+    const k = this.keys.get(key);
+    if (k) this.giveAgain(k);
+  }
+
+  private giveAgain(k: GatewayKey): void {
+    this.router.tryPicturesAgain();
+    for (const memory of this.memories.get(k)?.values() ?? []) memory.again();
   }
 
   get baseUrl(): string {
@@ -369,10 +389,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * When the first model that would take a request – reachable, its window and tools enough – is back from a pause
    * (one stopped answering a moment ago); 0 when none is only paused.
    */
-  backAt(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, pictures = 0): number {
+  backAt(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, pictures: readonly string[] = []): number {
     const now = Date.now();
     const back = this.router.list()
-      .filter((h) => h.caps.reachable !== false && fitsIn(h, this.costs(h, promptTokens, pictures)) && (!tools || h.caps.nativeTools))
+      .filter((h) => h.caps.reachable !== false && fitsIn(h, this.costs(h, key, promptTokens, pictures)) && (!tools || h.caps.nativeTools))
       .map((h) => this.pausedUntil(h, asked, key))
       .filter((t) => t > now);
     return back.length ? Math.min(...back) : 0;
@@ -426,7 +446,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const ctl = new AbortController();
       const ms = this.opts.retryMs ?? RETRY_MS;
       const now = Date.now();
-      const others = this.router.rankForAgents().filter((x) => x !== h && this.agentModels().includes(x)).map((x) => x.caps.key);
+      const others = this.router.rankForAgents().filter((x) => x.caps.key !== h.caps.key && this.agentModels().includes(x)).map((x) => x.caps.key);
       const answer = new Promise<StuckAnswer>((resolve) => {
         const t = setTimeout(() => resolve('retry'), ms);
         ctl.signal.addEventListener('abort', () => clearTimeout(t), { once: true });
@@ -460,7 +480,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * Why a request does not go to the model the run is on – its chosen one, or the one Auto puts first – but to `first`:
    * said in the turn (a big request went to another model, and the turn still named the first one).
    */
-  whyNot(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, first: ModelHandle, pictures = 0): { model: string; why: string } | undefined {
+  whyNot(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, first: ModelHandle, pictures: readonly string[] = []): { model: string; why: string } | undefined {
     if (asked === 'fast') return undefined;
     const pinnedKey = this.router.get(asked) ? asked : key.pinned;
     const all = this.router.rankForAgents();
@@ -469,25 +489,25 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const from = key.switched ? key.left : undefined;
     if (from && first.caps.key === key.switched) return { model: from, why: 'it did not answer, and you chose to go on with another model' };
     const want = (pinnedKey ? this.router.get(pinnedKey) : undefined) ?? all.map((h, i) => ({ h, i })).sort((a, b) => load(a.h) - load(b.h) || a.i - b.i)[0]?.h;
-    if (!want || want === first) return undefined;
+    if (!want || want.caps.key === first.caps.key) return undefined;
     const k = (n: number): string => (n >= 1024 ? `${Math.round(n / 1024)}K` : String(n));
-    const costs = this.costs(want, promptTokens, pictures);
+    const costs = this.costs(want, key, promptTokens, pictures);
     const why = !fitsIn(want, costs)
       ? `its window (${k(want.caps.contextWindow)} tokens) is too small for this request (about ${k(costs)} tokens)`
       : tools && !want.caps.nativeTools
         ? 'it cannot call tools'
         : this.pausedUntil(want, asked, key) > Date.now()
           ? 'it stopped answering a moment ago (paused)'
-          : pictures && sight(want.caps) > sight(first.caps)
-            ? want.caps.images === false ? 'it does not see pictures, and there is one in the conversation' : 'there is a picture in the conversation, and whether it sees them was not tested yet'
+          : pictures.length && sight(want.caps) > sight(first.caps)
+            ? want.caps.images === false || want.caps.blind ? 'it does not see pictures, and there is one in the conversation' : 'there is a picture in the conversation, and whether it sees them was not tested yet'
             : '';
     return why ? { model: want.caps.key, why } : undefined;
   }
 
   /** the models to try for a request, in order */
-  candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, /** how many pictures the request has */ pictures = 0): ModelHandle[] {
+  candidates(asked: string, key: GatewayKey, promptTokens: number, tools: boolean, /** the pictures of the request (pictureId) */ pictures: readonly string[] = []): ModelHandle[] {
     const now = Date.now();
-    const fits = (h: ModelHandle): boolean => fitsIn(h, this.costs(h, promptTokens, pictures)) && (!tools || h.caps.nativeTools) && this.pausedUntil(h, asked, key) <= now;
+    const fits = (h: ModelHandle): boolean => fitsIn(h, this.costs(h, key, promptTokens, pictures)) && (!tools || h.caps.nativeTools) && this.pausedUntil(h, asked, key) <= now;
     const ranked = this.router.rankForAgents().filter(fits);
     const best = asked === 'fast' ? this.fastOrder(ranked) : ranked;
     // Auto takes the model with the fewest other works on it, the better one of those first: a free one while there is
@@ -506,12 +526,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // works that just left it make it the least used one – the others would follow them into the same failure
     const sick = (h: ModelHandle): number => (this.router.failing(h, now) ? 1 : 0);
     // work with a picture: a model that sees it, however busy – for the others there is only a line in its place
-    const eyes = (h: ModelHandle): number => (pictures ? sight(h.caps) : 0);
+    const eyes = (h: ModelHandle): number => (pictures.length ? sight(h.caps) : 0);
     const ordered = best.map((h, i) => ({ h, i })).sort((a, b) => eyes(a.h) - eyes(b.h) || sick(a.h) - sick(b.h) || load(a.h) - load(b.h) || own(a.h) - own(b.h) || a.i - b.i).map((x) => x.h);
     const pinnedKey = this.settled(asked, key);
     // (the model Auto took for the turn before the picture came is no choice of the person's)
     const chosen = pinnedKey ? this.router.get(pinnedKey) : undefined;
-    const pinned = chosen && pictures && !this.named(asked, key) && ordered[0] && eyes(ordered[0]) < eyes(chosen) ? undefined : chosen;
+    const pinned = chosen && pictures.length && !this.named(asked, key) && ordered[0] && eyes(ordered[0]) < eyes(chosen) ? undefined : chosen;
     const list = !pinned ? ordered : fits(pinned) ? [pinned, ...ordered.filter((h) => h !== pinned)] : ordered.filter((h) => h !== pinned);
     // the others are the backups, so the work does not stop when the first does – where the person is asked, they say
     // what takes over
@@ -604,8 +624,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const named = String(body.model ?? 'auto').replace(/^kurultay\//, '');
     const asked = windowOf(named) ? 'auto' : named;
     const tools = Array.isArray(body.tools) && body.tools.length > 0;
-    const pictures = imagesOf(body.messages).length;
+    const pictures = imagesOf(body.messages).map(pictureId);
     const promptTokens = messageTokens(body.messages) + (tools ? estimateTokens(JSON.stringify(body.tools)) : 0);
+    // (nobody says when a message is sent: the request after it ends with it, the later ones with what a tool gave)
+    if (key.ownScreen && tools && (body.messages?.at(-1) as { role?: string } | undefined)?.role === 'user') this.giveAgain(key);
     if (tools) this.lastPrompt.set(key, { tokens: promptTokens, pictures });
     const ctrl = new AbortController();
     // the agent hung up (Stop, or it gave up): stop the model too
@@ -638,7 +660,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const next = (key.switched ? this.router.get(key.switched) : undefined) ?? this.agentModels().filter((h) => this.pausedUntil(h, asked, key) <= Date.now()).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow)[0];
       const long = !tools || (body.messages ?? []).some((m) => (m as { role?: string }).role === 'assistant');
       const told = this.toldSmaller.get(key) ?? 0;
-      const costs = next ? this.costs(next, promptTokens, pictures) : 0;
+      const costs = next ? this.costs(next, key, promptTokens, pictures) : 0;
       if (!next || fitsIn(next, costs) || !long || told >= TELL_SMALLER) return undefined;
       this.toldSmaller.set(key, told + 1);
       this.bus?.info('gateway', `the conversation (about ${costs} tokens) is too long for ${next.caps.key}, which answers now: the agent shortens it`);
@@ -668,7 +690,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (!list.length) {
       const able = this.router.list().filter((h) => h.caps.reachable !== false && (!tools || h.caps.nativeTools)).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow);
       const [widest] = able;
-      if (widest && !able.some((h) => fitsIn(h, this.costs(h, promptTokens, pictures)))) return tooLong(`about ${this.costs(widest, promptTokens, pictures)} tokens, and the largest window of the models is ${widest.caps.contextWindow}`);
+      if (widest && !able.some((h) => fitsIn(h, this.costs(h, key, promptTokens, pictures)))) return tooLong(`about ${this.costs(widest, key, promptTokens, pictures)} tokens, and the largest window of the models is ${widest.caps.contextWindow}`);
       return json(503, { error: { message: `No model can take this request now (${promptTokens} tokens${tools ? ', with tools' : ''}): every model is paused or too small`, type: 'server_error' } }, { 'retry-after': '10' });
     }
     const errors: string[] = [];
@@ -686,7 +708,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         const h = list[i];
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
-        const r = await this.tryModel(h, body, key, asked, this.costs(h, promptTokens, pictures), tools, ctrl, res, instead);
+        const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
+        const r = await this.tryModel(h, body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead);
         if (r === 'done') return;
         if ('chunks' in r) {
           empty ??= r;
@@ -747,8 +770,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, promptTokens: number, tools: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
+    const promptTokens = this.costs(h, key, allTokens, pictures);
     if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
     // not for its small requests (fast)
     if (asked !== 'fast') this.hold(key, h.caps.key);
@@ -756,7 +780,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);
     outer.signal.addEventListener('abort', onOuter, { once: true });
-    const limits = this.router.timeoutsFor(h, promptTokens);
+    const limits = this.router.timeoutsFor(h, h.caps.images === false ? promptTokens : Math.min(allTokens, h.caps.contextWindow));
     // (the agent's small requests, a title, wait no longer than the router's own limits; the work waits llm.answerWaitMs: then the person is asked, or (nobody watches the run) the next one takes over)
     const least = asked === 'fast' ? 0 : this.router.config.llm.answerWaitMs;
     const firstMs = this.opts.firstByteMs ?? Math.max(least, limits.firstTokenTimeoutMs ?? 120_000);
@@ -790,61 +814,70 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const upstream: ChatBody = { ...body, model: h.caps.model, ...(stream ? { stream_options: { ...(body.stream_options ?? {}), include_usage: true } } : {}), ...(h.override.extraBody ?? {}) };
     // an answer as long as the agent allows it may not fit behind the prompt (it goes by the window of the model it was
     // told, this one may be smaller): a server refuses the whole request then, and shortening it would not help
-    const room = Math.max(1024, Math.floor(h.caps.contextWindow - promptTokens * 1.1));
-    for (const k of ['max_tokens', 'max_completion_tokens']) if (typeof upstream[k] === 'number' && (upstream[k] as number) > room) upstream[k] = room;
+    const answer = (tokens: number): ChatBody => {
+      const room = Math.max(1024, Math.floor(h.caps.contextWindow - tokens * 1.1));
+      return Object.fromEntries(['max_tokens', 'max_completion_tokens'].filter((k) => typeof upstream[k] === 'number' && (upstream[k] as number) > room).map((k) => [k, room]));
+    };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
+    const search = new PictureSearch(this.memoryOf(key, h), pictures);
     try {
       let up: Response;
-      // the pictures left out because this request was refused, and what it was refused with first
-      const left: string[] = [];
+      // what this request was refused with first
       let refused: LlmError | undefined;
+      // what an answer that began says of its pictures
+      let took = (): void => undefined;
+      let begun!: Begun;
+      const wanted = [upstream.max_tokens, upstream.max_completion_tokens].filter((x) => typeof x === 'number');
       for (;;) {
         arm(firstMs, noFirst);
-        const messages = this.pictured(h, key, body.messages);
-        up = await h.client.post('/chat/completions', { ...upstream, messages }, ctrl.signal);
-        if (up.ok) break;
-        quiet();
-        const text = (await up.text().catch(() => '')).slice(0, 2000);
-        const err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
+        const window = h.caps.contextWindow;
+        const room = roomBeside(window, this.costs(h, key, allTokens, pictures), answerRoom(window), Math.max(0, ...wanted));
+        const { messages, told } = this.pictured(h, key, body.messages, pictures, room, search);
+        const tell = (o: Pick<PicturesTold, 'taken' | 'looking'> = {}): void => void this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { label: key.label, asked, ...told, ...o } });
+        // what it does not get is said when the request goes (a long one is answered minutes later) …
+        if (told.left.length) tell(search.looking ? { looking: true } : {});
+        const given = told.of - told.left.length;
+        up = await h.client.post('/chat/completions', { ...upstream, ...answer(allTokens - told.left.length * IMAGE_TOKENS), messages }, ctrl.signal);
+        let err: LlmError | undefined;
+        if (up.ok) {
+          begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent));
+          // (some servers refuse in a stream that began well)
+          const said = (given > 0 || search.looking) && begun.empty ? streamedError(begun.text) : undefined;
+          if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, classifyHttp(500, said, h.caps.key).kind, undefined, h.caps.key);
+        } else {
+          const text = (await up.text().catch(() => '')).slice(0, 2000);
+          err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
+        }
+        if (err) quiet();
         // the pictures are in the way: the same request goes on without them – a refusal would end the agent's turn
-        const learned = this.refusedPictures(h, key, messages, err, left);
+        const learned = err && given ? this.refusedPictures(h, err, search, given, alone) : undefined;
         if (learned === 'again') { refused ??= err; continue; }
         if (learned) return learned;
         // (it was refused without them too: they were not what it did not like)
-        for (const url of left) this.untaken.get(key)?.delete(`${h.caps.key} ${url}`);
-        const said = refused && err.kind === 'bad_request' ? refused : err;
+        if (err && (err.kind === 'bad_request' || serverFailed(err))) search.forget();
+        if (up.ok || !err) {
+          // … and what it got, once its server answers with them (one that is silent, or says nothing, may not have looked)
+          took = () => {
+            if (told.of) tell({ taken: true });
+            search.took();
+            if (given) this.router.notePictures(h);
+          };
+          break;
+        }
+        const said = refused?.kind === 'bad_request' && err.kind === 'bad_request' ? refused : err;
         this.fail(h, said, key);
         return said;
       }
       const ctype = up.headers.get('content-type') ?? 'application/json';
-      if (!up.body) throw new LlmError(`${h.caps.key} sent an empty answer`, 'server', undefined, h.caps.key);
-      const reader = up.body.getReader();
-      // wait for the first chunk before answering the agent: until then another model can still take over
-      let first = await reader.read();
-      while (!first.done && !first.value?.length) first = await reader.read();
-      arm(idleMs, silent);
-      // a stream is held until it carries something (text, reasoning, a tool call): one that ends with
-      // nothing is an empty answer – a busy model sent them again and again, and an agent that takes an
-      // empty answer for an error (Qwen Code: "Internal error") gave up the turn – so the next model is
-      // asked first; the empty one counts as answered (it may have had nothing to say)
-      const held: Uint8Array[] = [];
-      const heldDec = new TextDecoder();
-      let heldText = '';
-      let ended = first.done;
-      const hold = (c: Uint8Array): void => { held.push(c); heldText += heldDec.decode(c, { stream: true }); };
-      if (!first.done && first.value) hold(first.value);
-      while (stream && !ended && !streamedPieces(heldText)) {
-        const r = await reader.read();
-        if (r.done) ended = true;
-        else if (r.value?.length) { arm(idleMs, silent); hold(r.value); }
-      }
-      if (stream && !streamedPieces(heldText)) {
+      const { reader, held, ended, empty } = begun;
+      if (empty) {
         quiet();
         this.router.noteSuccess(h, { durationMs: Date.now() - started, usage: { promptTokens, completionTokens: 0 } });
         return { chunks: held, ctype, model: h.caps.key };
       }
+      took();
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
       if (asks) key.onAnswer?.();
@@ -897,56 +930,69 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     }
   }
 
-  /** how many pictures a model's server takes in one request, where it said so */
-  private readonly most = new Map<string, number>();
-  /** the pictures a server could not take, by run: `model url` */
-  private readonly untaken = new WeakMap<GatewayKey, Set<string>>();
+  /** what each run knows of its pictures, by the model */
+  private readonly memories = new WeakMap<GatewayKey, Map<string, PictureMemory>>();
 
-  /** what a request of `promptTokens` costs this model: the pictures it does not get cost nothing */
-  private costs(h: ModelHandle, promptTokens: number, pictures: number): number {
-    const gets = h.caps.images === false ? 0 : Math.min(pictures, this.most.get(h.caps.key) ?? pictures);
-    return promptTokens - (pictures - gets) * IMAGE_TOKENS;
+  /**
+   * What a request of `promptTokens` (with all its pictures) costs this model: only the pictures it is given for sure
+   * count (see PictureMemory.sure).
+   */
+  private costs(h: ModelHandle, key: GatewayKey, promptTokens: number, pictures: readonly string[]): number {
+    const sure = h.caps.images === false || triedAgain(h.caps) ? 0 : this.memories.get(key)?.get(h.caps.key)?.sure(pictures) ?? pictures.length;
+    return promptTokens - (pictures.length - sure) * IMAGE_TOKENS;
   }
 
-  /** the messages as this model gets them: a line in the place of each picture it does not see, or its server does not take */
-  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined): unknown[] | undefined {
-    const urls = imagesOf(messages);
-    if (!messages || !urls.length) return messages;
-    if (h.caps.images === false) return withoutImages(messages);
-    const no = this.untaken.get(key);
-    const some = no?.size ? withoutImages(messages, (url) => no.has(`${h.caps.key} ${url}`), LEFT_OUT) : messages;
-    // (the newest it can take, of those it can read)
-    const from = imagesOf(some).length - (this.most.get(h.caps.key) ?? urls.length);
-    return from > 0 ? withoutImages(some, (_url, i) => i < from, LEFT_OUT) : some;
+  /** the messages as this model gets them: a line in the place of each picture it does not see, or its server does not take; and which these are */
+  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, pictures: readonly string[], room: number, s: PictureSearch): { messages: unknown[] | undefined; told: PicturesTold } {
+    const memory = this.memoryOf(key, h);
+    const again = triedAgain(h.caps);
+    const goes = h.caps.images === false ? s.pick(0, true) : s.pick(room, again);
+    // (one that is tried again and has no room for a picture gets none, as before)
+    const blind = h.caps.images === false || (again && goes.every((x) => x === 'room'));
+    if (blind) memory.without(pictures);
+    /** those left out, by their place (the oldest is 0): why */
+    const out = new Map<number, string>();
+    for (const i of pictures.keys()) {
+      const x = goes[i];
+      if (blind) out.set(i, blindReason(h.caps.blind));
+      else if (x !== true) out.set(i, whyOut(x, memory.most));
+    }
+    const left = [...out.keys()].map((i) => pictures.length - 1 - i).reverse();
+    return {
+      messages: messages && out.size ? withoutImages(messages, (_url, i) => out.has(i), blind ? NO_EYES : LEFT_OUT) : messages,
+      told: { left, of: pictures.length, ...(left.length ? { blind, why: [...out.values()].at(-1) } : {}) },
+    };
   }
 
   /**
-   * A server refused a request with pictures: what that says about the model. 'again': it takes the request with fewer
+   * A server refused a request with pictures: what that says about the model. 'again': it is asked once more with fewer
    * of them. Blind: it takes none, which nobody knew – a model that sees may do it. Undefined: it is not about pictures.
-   * `left`: the pictures left out of this request already.
    */
-  private refusedPictures(h: ModelHandle, key: GatewayKey, sent: unknown[] | undefined, err: LlmError, left: string[]): 'again' | Blind | undefined {
-    const urls = imagesOf(sent);
-    const r = urls.length ? imageRefusal(err) : undefined;
-    if (!r) return undefined;
-    if (r.why === 'most' && r.most < urls.length) {
-      this.most.set(h.caps.key, r.most);
-      return 'again';
-    }
-    // (a model that saw the test's picture sees: this server cannot read one of these)
-    if (r.why === 'blind' && !h.caps.images) {
-      h.caps.images = false;
-      this.bus?.emitEvent('llm.blind', { source: h.caps.key, message: `${h.caps.key} does not take pictures` });
+  private refusedPictures(h: ModelHandle, err: LlmError, s: PictureSearch, given: number, alone: boolean): 'again' | Blind | undefined {
+    if (err.kind === 'context_length') return s.fewer() ? 'again' : undefined;
+    const r = imageRefusal(err);
+    if (!r) return serverFailed(err) && s.failed(serverWords(err.message), alone) ? 'again' : undefined;
+    // (refused with one it never took before, that one may be of a kind it cannot read)
+    if (this.router.saysBlind(h, r.why, err, s.none)) {
+      // (it was none of those left out before)
+      s.forget();
+      this.router.noteBlind(h, err);
       return new Blind(err.message, 'bad_request', err.status, h.caps.key);
     }
-    // the newest is the one that was not there before; refused again: none of them
-    const no = this.untaken.get(key) ?? new Set<string>();
-    this.untaken.set(key, no);
-    for (const url of left.length ? urls : urls.slice(-1)) {
-      no.add(`${h.caps.key} ${url}`);
-      left.push(url);
-    }
+    const said = serverWords(err.message);
+    if (r.why === 'most' && r.most < given) s.limit(r.most);
+    else if (r.why === 'many' && !s.known) s.half(said);
+    else s.refused(said);
     return 'again';
+  }
+
+  /** what this run knows of its pictures and a model */
+  private memoryOf(key: GatewayKey, h: ModelHandle): PictureMemory {
+    const all = this.memories.get(key) ?? new Map<string, PictureMemory>();
+    this.memories.set(key, all);
+    const memory = all.get(h.caps.key) ?? new PictureMemory();
+    all.set(h.caps.key, memory);
+    return memory;
   }
 
   private fail(h: ModelHandle, err: LlmError, key: GatewayKey): void {
@@ -973,6 +1019,34 @@ class Decided extends LlmError {}
 
 /** the model's server takes no pictures, and the request has one */
 class Blind extends LlmError {}
+
+/** an answer up to its first piece that carries something; `empty`: a stream that ended without one */
+interface Begun { reader: ReadableStreamDefaultReader<Uint8Array>; held: Uint8Array[]; text: string; ended: boolean; empty: boolean }
+
+/**
+ * Waits for the first chunk before the agent is answered: until then another model can still take over. A stream is held
+ * until it carries something (text, reasoning, a tool call): one that ends with nothing is an empty answer – a busy model
+ * sent them again and again, and an agent that takes an empty answer for an error (Qwen Code: "Internal error") gave up
+ * the turn – so the next model is asked first; the empty one counts as answered (it may have had nothing to say).
+ */
+async function begin(up: Response, key: string, stream: boolean, heard: () => void): Promise<Begun> {
+  if (!up.body) throw new LlmError(`${key} sent an empty answer`, 'server', undefined, key);
+  const reader = up.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const held: Uint8Array[] = [];
+  const dec = new TextDecoder();
+  let text = '';
+  let ended = false;
+  while (!ended && (!held.length || (stream && !streamedPieces(text)))) {
+    const r = await reader.read();
+    if (r.done) ended = true;
+    else if (r.value?.length) {
+      held.push(r.value);
+      text += dec.decode(r.value, { stream: true });
+    }
+    if (r.done || r.value?.length) heard();
+  }
+  return { reader, held, text, ended, empty: stream && !streamedPieces(text) };
+}
 
 /** a streamed answer with nothing in it, kept to give the agent when no other model says more */
 interface EmptyAnswer {

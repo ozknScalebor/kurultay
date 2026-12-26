@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import type { GatewayKey } from '../../src/agents/gateway.js';
 import { agentFor, AgentHost, type RunHandle, type RunOptions } from '../../src/agents/host.js';
 import type { AgentSpec, LaunchContext } from '../../src/agents/specs.js';
 import { EventBus } from '../../src/util/events.js';
@@ -27,9 +28,9 @@ class FakeHost extends AgentHost {
 describe('agent host', () => {
   const open: FakeHost[] = [];
   afterEach(async () => { for (const h of open.splice(0)) await h.close(); });
-  const setup = async (over: Partial<AgentSpec> = {}) => {
-    const router = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), [caps('m', 'e')]);
-    const host = new FakeHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+  const routerOf = (...models: string[]) => routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), models.map((m) => caps(m, 'e', { images: false, blind: { why: 'refused', said: 'no' } })));
+  const setup = async (over: Partial<AgentSpec> = {}, now: { router: ReturnType<typeof routerOf> } = { router: routerOf('m') }) => {
+    const host = new FakeHost({ router: () => now.router, bus: new EventBus(), clientVersion: 'test' });
     host.over = over;
     open.push(host);
     const root = tmpProject({});
@@ -65,6 +66,54 @@ describe('agent host', () => {
     assert.equal((await get(next.key)).status, 200);
     await host.end('opencode', 's');
     assert.deepEqual([host.alive('opencode', 's'), (await get(next.key)).status], [false, 401]);
+  });
+
+  it('an agent that runs already works on the models as they are now: settings saved or models tested since it started', async () => {
+    const now = { router: routerOf('old') };
+    const { host, run } = await setup({}, now);
+    const names = async () => (await host.gw()).models().map((m) => m.id).filter((m) => m.endsWith('@e'));
+    // (what the gateway has without being asked for: gw() itself brings it up to date)
+    const has = () => (host as unknown as { gateway: { router: ReturnType<typeof routerOf> } }).gateway.router;
+    const first = await run('s');
+    assert.deepEqual(await names(), ['old@e']);
+    now.router = routerOf('new');
+    assert.equal(await run('s'), first, 'the same process');
+    assert.equal(has(), now.router);
+    // … and a turn that goes on, from its next request
+    now.router = routerOf('newer');
+    await host.follow();
+    assert.equal(has(), now.router);
+    const { router } = now;
+    Object.defineProperty(now, 'router', { get: () => { throw new Error('the settings cannot be read'); } });
+    await host.follow();
+    assert.equal(await run('s'), first, 'its next turn, too');
+    assert.equal(has(), router, 'it goes on with what it has');
+  });
+
+  it('each message gives a model whose server refused a picture the next one, and the pictures it did not take before', async () => {
+    const now = { router: routerOf('m') };
+    const { host, run } = await setup({}, now);
+    const g = await host.gw();
+    const again: string[] = [];
+    const real = g.picturesAgain.bind(g);
+    g.picturesAgain = (key) => { again.push(key); real(key); };
+    const caps = now.router.get('m@e')!.caps;
+    const h = await run('s');
+    const { sessionId } = await h.rt.newSession(h.rt.opts.cwd);
+    assert.deepEqual([caps.images, again], [false, []]);
+    // (a turn of its own, and a note in the middle of a work: the same call)
+    for (const n of [1, 2]) {
+      caps.images = false;
+      await h.rt.prompt(sessionId, 'hi');
+      assert.deepEqual([caps.images, again], [undefined, Array(n).fill(h.key)]);
+    }
+  });
+
+  it('nothing to follow before the first run: no gateway is started for it', async () => {
+    const host = new FakeHost({ router: () => { throw new Error('not asked'); }, bus: new EventBus(), clientVersion: 'test' });
+    open.push(host);
+    await host.follow();
+    assert.equal((host as unknown as { gateway?: unknown }).gateway, undefined);
   });
 
   it('an agent started again without its own interface keeps the run\'s key: it reaches the models', async () => {
@@ -163,7 +212,12 @@ describe('agent host', () => {
 
   it('the terminal interface ends with its exit code and its key with it; an agent without one, or not in place, says so', async () => {
     const { host, root, get } = await setup({ interactive: () => ['-e', 'process.exit(7)'] });
+    const g = await host.gw();
+    const keys: GatewayKey[] = [];
+    const real = g.issueKey.bind(g);
+    g.issueKey = (k) => { keys.push(k); return real(k); };
     assert.equal(await host.interactive('opencode', root), 7);
+    assert.deepEqual(keys.map((k) => k.ownScreen), [true]);
     assert.equal((await get(host.launches[0].apiKey)).status, 401);
     host.over = { interactive: (a) => a, prepare: () => ({ command: join(root, 'gone'), args: [], env: {} }) };
     await assert.rejects(host.interactive('opencode', root), /Fake is not installed/);

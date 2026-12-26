@@ -14,7 +14,7 @@ import { MIN_AGENT_WINDOW } from './gateway.js';
 import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
 import type { AgentId } from './specs.js';
-import { sight } from '../llm/images.js';
+import { sight, type Blindness } from '../llm/images.js';
 import type { Router } from '../llm/router.js';
 import type { Inbox } from '../integrations/inbox.js';
 
@@ -82,21 +82,23 @@ export function leastUsed<T>(ranked: readonly T[], key: (x: T) => string, used: 
  * it, else (Auto) of the models an agent can work with the one the fewest other works use now, the better one first –
  * with `pictures` in the issue, of those that see.
  */
-export function jiraModel(router: Router, chosen?: string, used: ReadonlyMap<string, readonly unknown[]> = new Map(), pictures = false): { key: string; model: string; images?: boolean } | undefined {
+export function jiraModel(router: Router, chosen?: string, used: ReadonlyMap<string, readonly unknown[]> = new Map(), pictures = false): { key: string; model: string; images?: boolean; blind?: Blindness } | undefined {
   const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
   const all = router.rankForAgents().filter(fit);
   const best = Math.min(...all.map((h) => sight(h.caps)));
   const ranked = pictures ? all.filter((h) => sight(h.caps) === best) : all;
   const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? leastUsed(ranked, (h) => h.caps.key, used);
-  return pick ? { key: pick.caps.key, model: pick.caps.model, ...(pick.caps.images !== undefined ? { images: pick.caps.images } : {}) } : undefined;
+  return pick ? { key: pick.caps.key, model: pick.caps.model, ...(pick.caps.images !== undefined ? { images: pick.caps.images } : {}), ...(pick.caps.blind ? { blind: pick.caps.blind } : {}) } : undefined;
 }
 
 type Picked = NonNullable<ReturnType<typeof jiraModel>>;
 /** Another model for a work in which a picture turns up, when the one it is on was taken by Auto and one that sees better is there. */
 export function seeingModel(router: Router, on: Picked, chosen: string | undefined, used?: ReadonlyMap<string, readonly unknown[]>): Picked | undefined {
-  if (on.images || chosen === on.model || chosen === on.key) return undefined;
+  // (what is known of it now: its server may have refused a picture, or taken one, since the work began)
+  const now = router.get(on.key)?.caps ?? on;
+  if (now.images || chosen === on.model || chosen === on.key) return undefined;
   const other = jiraModel(router, undefined, used, true);
-  return other && sight(other) < sight(on) ? other : undefined;
+  return other && sight(other) < sight(now) ? other : undefined;
 }
 
 export interface JiraAgentRunOptions {

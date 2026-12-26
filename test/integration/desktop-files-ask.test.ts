@@ -63,8 +63,36 @@ describe('files in a question', () => {
     assert.equal(t.turns[0].a, 'Cevap.', JSON.stringify(t));
     assert.equal(t.title, 'picture.png');
     assert.deepEqual([seen[0].model, seen[0].req.images], ['blind', []]);
+    // … and the person is told so beside the answer, with why
+    assert.equal(t.turns[0].note, 'blind does not see pictures (it did not read the number in the test\'s picture – it answered “Cevap.”): it is told that they are there, not what is on them');
+    const t2 = await ask('Peki?', { id: t.id });
+    assert.deepEqual([t2.turns[1].a, t2.turns[1].note], ['Cevap.', undefined], 'said of the question that has it');
     assert.match(JSON.stringify(seen[0].req.messages), /picture/i);
     await svc.call('ask.remove', { id: t.id });
+  });
+
+  it('one of several pictures that its server cannot read: the next question brings the others', async () => {
+    const all = [await add('photo.jpg'), await add('cmyk.jpg'), await add('photo.webp'), await add('dot.png')];
+    const was = kit.script;
+    let bad = '';
+    kit.script = (o) => {
+      seen.push({ model: o.req.model, req: o.req });
+      bad ||= o.req.images[0] ?? '';
+      return o.req.images.includes(bad) ? { status: 400, error: 'cannot identify image file' } : say(`${o.req.images.length} resim`);
+    };
+    try {
+      const t = await ask(`Ne var? ${all.map((f) => f.mark).join(' ')}`, { model: 'eyes' });
+      const asked = (): number[] => seen.map((x) => x.req.images.length);
+      assert.deepEqual(asked(), [4, 2]);
+      assert.equal(t.turns[0].note, 'eyes did not get 2 of the pictures (its server did not take them: “cannot identify image file”)');
+      for (const text of ['Peki şimdi?', 'Bir daha?']) {
+        await ask(text, { id: t.id });
+        assert.deepEqual(asked(), [4, 3], 'what the question before found is known');
+      }
+      await svc.call('ask.remove', { id: t.id });
+    } finally {
+      kit.script = was;
+    }
   });
 
   it('a document longer than the model takes: the beginning goes, the person and the model are told how much', async () => {

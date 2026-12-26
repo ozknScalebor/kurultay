@@ -78,6 +78,8 @@ export interface RuntimeOptions extends LaunchContext {
   unattendedRoot?: string;
   /** the window of the model the next request goes to: the agent is told when it is another one than before (see fitWindow) */
   window?: () => number | undefined;
+  /** a message goes to the agent */
+  onMessage?: () => void;
   /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
   activity?: () => { open: number; at: number };
   /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
@@ -395,6 +397,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void): Promise<AcpStopReason> {
     if (signal?.aborted) return 'cancelled';
+    this.opts.onMessage?.();
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
     for (const r of roots) this.given.add(r);
     if (roots.length && !this.withFiles.has(sessionId)) {

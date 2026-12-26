@@ -87,6 +87,15 @@ describe('what an agent is told', () => {
     assert.ok(blind.text.includes(`path="${pathIn(a)}">(open it with your file tool)`), blind.text);
   });
 
+  it('a picture in a format that a model\'s server does not read (WebP): the agent opens the one made of it', async () => {
+    const view = `data:image/png;base64,${b64('picture.png')}`;
+    const [w, plain] = [await addAttachment({ name: 'foto.webp', path: file('photo.webp'), view }), await addAttachment({ name: 'b.png', path: file('picture.png') })];
+    const t = tellAgent(markOf(w), { images: false }).text;
+    assert.ok(t.includes(`(open ${pathIn(w, 'view.png')} with your file tool)`), t);
+    assert.equal(pathIn(w, w.view!.file), pathIn(w, 'view.png'));
+    assert.ok(tellAgent(markOf(plain), { images: false }).text.includes('(open it with your file tool)'));
+  });
+
   it('sent without a word: the agent is told to look, and to ask when it is not clear what for', async () => {
     const a = await add('x.txt', 'x');
     assert.match(tellAgent(withWords(markOf(a))).text, /^\[attached: x\.txt\]\n\(The person sent this without a word: look at it, and ask what to do with it when that is not clear\.\)/);

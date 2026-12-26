@@ -241,6 +241,14 @@ export class AgentHost {
     return g;
   }
 
+  /**
+   * The settings were saved or the models tested: the works that go on use the models as they are now from their next
+   * request on, not only those that start later. (Settings that cannot be read change nothing for them.)
+   */
+  async follow(): Promise<void> {
+    if (this.gateway) await this.gw().catch(() => undefined);
+  }
+
   spec(agent: AgentId): AgentSpec {
     return specFor(agent);
   }
@@ -266,6 +274,8 @@ export class AgentHost {
     if (have) {
       const h = await have.catch(() => undefined);
       if (h?.rt.alive) {
+        // (it was started a while ago: the models and what is known of them may be others by now)
+        await this.follow();
         // the same process serves the next turn: its questions go to whoever asks now
         h.rt.opts.askPermission = o.askPermission;
         this.gateway?.setStuck(h.key, o.onStuck, o.onAnswer);
@@ -305,6 +315,7 @@ export class AgentHost {
       unattendedRoot: o.unattendedRoot,
       unattended: !!o.unattendedRoot || o.permissions === 'read-only',
       askPermission: o.askPermission,
+      onMessage: () => g.picturesAgain(key),
       activity: () => g.activity(key),
       window: () => g.windowFor(key),
       ...(this.opts.stuckMs !== undefined ? { stuckMs: this.opts.stuckMs } : {}),
@@ -337,7 +348,7 @@ export class AgentHost {
     const g = await this.gw();
     const spec = this.spec(agent);
     if (!spec.interactive) throw new Error(`${spec.title} has no terminal interface Kurultay can open`);
-    const key = g.issueKey({ purpose: 'session', label: 'tui' });
+    const key = g.issueKey({ purpose: 'session', label: 'tui', ownScreen: true });
     const home = agentHomeFor(cwd, agent);
     try {
       const l = spec.prepare({

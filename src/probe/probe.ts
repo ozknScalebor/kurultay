@@ -4,7 +4,7 @@ import type { EndpointConfig, KurultayConfig } from '../config.js';
 import { OpenAICompatClient, clientFor } from '../llm/client.js';
 import { knownContextWindow } from '../llm/known-windows.js';
 import { computeRoleScores, defaultCapabilities, NON_CHAT_MODEL, type CapabilitiesFile, type ModelCapabilities } from '../llm/models.js';
-import { imageRefusal } from '../llm/images.js';
+import { imageRefusal, serverWords } from '../llm/images.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolSpec } from '../llm/types.js';
 import { TEST_NUMBER, TEST_PICTURE } from './test-picture.js';
 import { RateLimiter, abortAfter, errorMessage, mapLimit, sleep } from '../util/async.js';
@@ -209,23 +209,25 @@ class ModelProber {
 
   /**
    * Does it see pictures? It is shown a number. A server that refuses the picture, or an answer without the number (some
-   * servers drop pictures without a word), is a no; no answer – busy, too slow, the time over – leaves it open, and takes
-   * nothing from the model: it did answer the rest.
+   * servers drop pictures without a word), is a no, and it is kept why; no answer – busy, too slow, the time over – leaves
+   * it open, and takes nothing from the model: it did answer the rest.
    */
   private async testPicture(): Promise<void> {
     const c = this.caps;
     this.step('pictures');
     delete c.images;
+    delete c.blind;
     try {
       await this.opts.limiter?.take(this.opts.signal);
       const req: ChatRequest = { messages: [{ role: 'user', content: 'Which number is written in this picture? Answer with the number only.', images: [TEST_PICTURE] }], maxTokens: this.budget(300) };
       const r = await this.client.chat(c.model, { ...this.clocks(req), signal: this.opts.signal, temperature: 0, ...req });
-      // (it was cut before it said anything: it was still thinking)
-      if (!r.content.trim() && r.finishReason === 'length') return;
-      c.images = r.content.replace(/[\s.,]/g, '').includes(TEST_NUMBER);
+      // (one that read it while it was thinking sees, however it answers)
+      if ([r.content, r.thinking].some((x) => x.replace(/[\s.,]/g, '').includes(TEST_NUMBER))) c.images = true;
+      // (cut before it said anything: it was still thinking)
+      else if (r.content.trim() || r.finishReason !== 'length') [c.images, c.blind] = [false, { why: 'unread', said: (r.content.trim() || r.thinking).replace(/\s+/g, ' ').trim().slice(0, 120) }];
     } catch (e) {
       // (the same server has just answered texts: whatever it says of this request, it is the picture it does not take)
-      if (e instanceof LlmError && (e.kind === 'bad_request' || imageRefusal(e)?.why === 'blind')) c.images = false;
+      if (e instanceof LlmError && (e.kind === 'bad_request' || imageRefusal(e)?.why === 'blind')) [c.images, c.blind] = [false, { why: 'refused', said: serverWords(e.message) }];
     }
   }
 

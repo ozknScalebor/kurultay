@@ -31,6 +31,8 @@ export interface ReviewRunRequest {
   onPhase?: (text: string) => void;
   /** what the agent does now (a step that reads or searches) */
   onStep?: (text: string) => void;
+  /** a model reviews without pictures of the person's notes, and why (undefined: it has them all) */
+  onUnseen?: (text: string | undefined) => void;
   /** the gateway's events of the run (the usage bars) */
   onEvent?: (e: KEvent) => void;
   /** the agent to use; default: Settings › Agents › Review */

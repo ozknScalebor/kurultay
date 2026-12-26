@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -17,7 +17,7 @@ import { fakeHost, type FakeHost, type HostKind } from '../fake-git-host.js';
  */
 type File = { id: string; mark: string; name: string };
 type Note = { id: string; text: string };
-type Review = { status: string; findings: Array<{ text?: string; comment?: string; path: string }>; summary?: string; error?: string };
+type Review = { status: string; findings: Array<{ text?: string; comment?: string; path: string }>; summary?: string; error?: string; unseen?: string };
 const PICTURE = `data:image/png;base64,${bytesOf('picture.png').toString('base64')}`;
 const LONG = `${'Bir satır kural metni.\n'.repeat(900)}LIMIT = 4821\n`;
 const MATH = 'export const add = (a, b) => a + b;\n';
@@ -185,6 +185,93 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       await call('projects.remove', { path: project });
       assert.ok(!there(p) && !there(d));
       assert.ok(readFileSync(join(project, 'src/math.js'), 'utf8').includes('three'));
+    });
+
+    it('a note\'s picture that the model does not get: said on the review\'s screen, not to the merge request; its server takes pictures again: seen, and nothing said', async () => {
+      const [a, b] = [await add('picture.png'), await add('picture.png')];
+      const project = kit.project({ 'src/math.js': MATH });
+      writeFileSync(join(project, 'src/math.js'), `${MATH}export var three = 3;\n`);
+      await call('projects.add', { path: project });
+      await call('reviews.addNote', { root: project, text: `buna göre ${a.mark}` });
+      host.commit('feat/3', { 'src/math.js': `${MATH}export var twice = (a) => a * 4;\n` }, 'Add twice');
+      host.open({ iid: 3, title: 'Add twice 3', description: 'Doubles.', author: 'ali', branch: 'feat/3' });
+      const id = host.id(3);
+      await call('reviews.list', { refresh: true });
+      await call('reviews.addNote', { id, text: `buna göre ${b.mark}` });
+      script = () => finish('Baktım.');
+      const runs = [['local.start', { root: project }, () => call<{ review?: Review }>('local.get', { root: project })], ['reviews.start', { id }, () => mr(3)]] as const;
+      kit.models[0]!.images = 'mmproj';
+      try {
+        for (const [start, p, get] of runs) {
+          seen.length = 0;
+          await call(start, p);
+          const r = await ended(get);
+          assert.equal(r.unseen, 'm1 does not see pictures (its server refused one: “image input is not supported - hint: if this is unexpected, you may need to provide the mmproj”): it is told that they are there, not what is on them', start);
+          assert.deepEqual([r.status === 'failed', seen[0].images], [false, []], JSON.stringify(r));
+        }
+        await call('reviews.publish', { id });
+        assert.ok(!/mmproj/.test(JSON.stringify([...host.replies(3)])));
+      } finally {
+        kit.models[0]!.images = true;
+      }
+      for (const [start, p, get] of runs) {
+        seen.length = 0;
+        await call(start, p);
+        const r = await ended(get);
+        assert.deepEqual([r.unseen, seen[0].images], [undefined, [PICTURE]], start);
+      }
+      await call('projects.remove', { path: project });
+    });
+
+    it('its server is started anew while the review runs: a note that comes then gives it the pictures of the others, too', async () => {
+      const project = kit.project({ 'src/math.js': MATH });
+      writeFileSync(join(project, 'src/math.js'), `${MATH}export var three = 3;\n`);
+      await call('projects.add', { path: project });
+      await call('reviews.addNote', { root: project, text: `buna göre ${(await add('picture.png')).mark}` });
+      let given!: () => void;
+      const note = new Promise<void>((r) => { given = r; });
+      script = () => (seen.length === 1 ? { ...finish('Baktım.'), after: note } : finish('Yine baktım.'));
+      const get = (): Promise<{ review?: Review }> => call('local.get', { root: project });
+      seen.length = 0;
+      kit.models[0]!.images = 'mmproj';
+      try {
+        await call('local.start', { root: project });
+        await until(() => seen.length, 30_000, 'the first request');
+        kit.models[0]!.images = true;
+        await call('reviews.addNote', { root: project, text: 'bir daha bak' });
+        given();
+        const r = await ended(get);
+        assert.deepEqual([seen[0].images, seen.at(-1)!.images, r.unseen], [[], [PICTURE], undefined], JSON.stringify(r).slice(0, 1000));
+      } finally {
+        kit.models[0]!.images = true;
+      }
+      await call('projects.remove', { path: project });
+    });
+
+    it('only the pictures of the notes are said on the review\'s screen: not one the agent opened, nor one the model got before it', async () => {
+      const project = kit.project({ 'src/math.js': MATH });
+      copyFileSync(file('photo.jpg'), join(project, 'photo.jpg'));
+      writeFileSync(join(project, 'src/math.js'), `${MATH}export var three = 3;\n`);
+      await call('projects.add', { path: project });
+      script = (n) => (n === 0 ? { toolCall: { name: 'read_file', args: { path: 'photo.jpg' } } } : finish('Baktım.'));
+      const run = async (): Promise<[string | undefined, number[]]> => {
+        seen.length = 0;
+        await call('local.start', { root: project });
+        const r = await ended(() => call<{ review?: Review }>('local.get', { root: project }));
+        return [r.unseen, seen.map((x) => x.images.length)];
+      };
+      try {
+        kit.models[0]!.images = 'mmproj';
+        assert.deepEqual(await run(), [undefined, [0, 0]], 'no note at all');
+        kit.models[0]!.images = 1;
+        await call('reviews.addNote', { root: project, text: `buna göre ${(await add('picture.png')).mark}` });
+        assert.deepEqual(await run(), [undefined, [1, 1]]);
+        assert.deepEqual(seen[0].images, [PICTURE]);
+        assert.notDeepEqual(seen[1].images, [PICTURE], 'the note\'s one was left out then');
+      } finally {
+        kit.models[0]!.images = true;
+        await call('projects.remove', { path: project });
+      }
     });
 
     it('eleven files with a review\'s note are refused; the project\'s folder is never written to', async () => {
