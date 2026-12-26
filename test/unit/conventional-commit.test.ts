@@ -48,7 +48,7 @@ describe('the header of a follow-up\'s commit: what was asked, in the person\'s 
   it('a note, a comment, a changed description or summary: its first line, with the prefix of the issue\'s other commits', () => {
     assert.equal(named(note('Başlığı kısalt.\nİki satır olmasın.')), 'feat: Başlığı kısalt');
     assert.equal(named(note('\n- a list')), 'feat: a list');
-    assert.equal(named(note('2. Move the button')), 'feat: Move the button');
+    assert.equal(named(note('## 1) Move the button')), 'feat: Move the button');
     assert.equal(named(note('2 düğme olsun')), 'feat: 2 düğme olsun');
     assert.equal(named(note('#12 gibi yap')), 'feat: 12 gibi yap', 'no "fix: #12", with which GitLab closes its issue 12');
     assert.equal(named(note('ABC-1: rename it')), 'feat: rename it');
@@ -61,6 +61,12 @@ describe('the header of a follow-up\'s commit: what was asked, in the person\'s 
     assert.equal(named('The description of the issue was changed.\nLines added or changed:\n+ target_branch: dev\n+ - return int64\nLines removed (no longer asked for):\n- return int32'), 'feat: return int64');
     const long = named(note(`${'word '.repeat(40)}`))!;
     assert.ok(long.length <= 72 && long.endsWith(' word'), long);
+  });
+
+  it('only what is surely the sign of a list goes: an ordinal, a number below zero, an option and bold words stay whole; the cut goes through no emoji', () => {
+    for (const t of ['2. sütunu kaldır', '-1 dönerse hata ver', '--verbose seçeneğini ekle', '**Önemli:** başlığı kısalt', '> 5 ise hata ver']) assert.equal(named(note(`- ${t}`)), `feat: ${t}`);
+    assert.equal(named('The description of the issue was changed.\nLines added or changed:\n+ 2. sütun kalksın'), 'feat: 2. sütun kalksın');
+    assert.equal(named(note(`a${'😀'.repeat(80)}`)), `feat: a${'😀'.repeat(32)}`);
   });
 
   it('a failed pipeline is no person\'s words; a file alone and lines only taken out say nothing: the next request, or none', () => {

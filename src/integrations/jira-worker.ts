@@ -16,7 +16,7 @@ import { LlmError } from '../llm/types.js';
 import type { VerifyResult } from '../analyze/verify.js';
 import { copyTree } from '../util/fs-copy.js';
 import { abortable, abortAfter, abortLater, errorMessage, fetchUntil, KeyedQueue, sleep } from '../util/async.js';
-import { plural } from '../util/text.js';
+import { cutAt, plural } from '../util/text.js';
 import { gitNow } from '../util/git-again.js';
 import { gitDirOf, nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
@@ -1119,7 +1119,7 @@ ${mine[0].excerpt.slice(-1500)}
       const message = `${header}\n\n${issue.summary}\n\n${issue.url}\n${said.map((l) => `Follow-up: ${l}\n`).join('')}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
       if (files.length) await tree.commit(message, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
-      const description = `${issue.url}\n\n${issue.summary}\n\n${said.length ? `Also asked:\n${said.map((l) => `- ${l}`).join('\n')}\n\n` : ''}Done by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
+      const description = `${issue.url}\n\n${issue.summary}\n\n${said.length ? `Also asked:\n${said.map((l) => `- ${asCode(l)}`).join('\n')}\n\n` : ''}Done by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
       if (!url) {
         // a local folder with no remote: the work is committed on its branch there, nothing goes anywhere
         rmSync(this.progressPath(issue.key), { force: true });
@@ -1722,24 +1722,32 @@ const LEAD = /^(The description of the issue was changed\.|Lines (added or chang
 /** what a request says in a line (a log, a comment on the issue): its files by their names */
 const firstLine = (t: string) => {
   const all = spelled(t).split('\n');
-  return (all.find((l) => l.trim() && !LEAD.test(l)) ?? all[0]).trim().slice(0, 120);
+  return cutAt((all.find((l) => l.trim() && !LEAD.test(l)) ?? all[0]).trim(), 120);
+};
+/** words of a person as the git server shows them as they are: no link, no list of its own, and an "@all" in them notifies nobody */
+const asCode = (t: string) => {
+  const fence = '`'.repeat(Math.max(0, ...(t.match(/`+/g) ?? []).map((m) => m.length)) + 1);
+  return fence.length > 1 ? `${fence} ${t} ${fence}` : `\`${t}\``;
 };
 /**
- * What a request asks for in a line, in the words it was asked with: without the signs of a list or a heading and
- * without its files. Nothing when it has no such words – a file alone, lines only taken out of the description.
+ * What a request asks for in a line, in the words it was asked with: without what is surely the sign of a list or a
+ * heading ("2. sütun" is the second column, "-1" a number, "--all" an option) and without its files. Nothing when it has
+ * no such words – a file alone, lines only taken out of the description.
  */
 function askedFor(request: string): string | undefined {
   const lines = spelled(request).replace(/\(attached: [^)\n]*\)/g, ' ').split('\n');
   // (of a changed description only what is new, and not where the work is done)
   const said = lines[0] === CHANGED ? lines.filter((l) => l.startsWith('+ ') && !/^\+\s*[*#-]*\s*(repo|repository|target[ _-]?branch)\s*[:=]/i.test(l)) : lines.filter((l) => !LEAD.test(l));
-  return said.map((l) => l.replace(/^The summary is now: /, '').replace(/^(?:[\s>#*+•–-]+|\d+[.)]\s)+/, '').replace(/\s+/g, ' ').trim()).find((l) => /\p{L}/u.test(l))?.slice(0, 120);
+  const line = said.map((l) => l.replace(/^The summary is now: /, '').replace(/^\s*(?:(?:\*+|[+•–-]|#+|\d+\))\s+)+/, '').replace(/\s+/g, ' ').trim()).find((l) => /\p{L}/u.test(l));
+  return line && cutAt(line, 120);
 }
 /** The header of a follow-up's commit: named by what was asked, so that two commits of an issue do not say the same (none: it was not said in words). */
 export function followUpHeader(requests: string[], key: string, type: string): string | undefined {
   for (const r of requests) {
     if (r.startsWith(CI_FAILED)) return 'fix: the failed CI pipeline';
     const words = askedFor(r);
-    if (words) return headerOf(words, key, type);
+    // (no "fix: #12": GitLab closes its issue 12 with that)
+    if (words) return headerOf(words.replace(/^#+(?=\d)/, ''), key, type);
   }
   return undefined;
 }

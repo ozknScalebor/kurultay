@@ -35,6 +35,9 @@ export function tokensAtMost(text: string, max = Infinity): { tokens: number; en
 
 const HIGH = /[\uD800-\uDBFF]/;
 
+/** The first characters of a text; the cut never splits a surrogate pair (an emoji) in halves. */
+export const cutAt = (text: string, max: number): string => text.slice(0, text.length > max && HIGH.test(text[max - 1] ?? '') ? max - 1 : max);
+
 /** The middle of a long text cut out; a cut never splits a surrogate pair (an emoji) in halves. */
 export function truncateMiddle(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;

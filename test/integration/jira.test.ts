@@ -440,7 +440,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const mr = () => fake.calls.filter((c) => c.method === 'POST' && c.url.includes('/merge_requests')).at(-1)!.body as { title: string; description: string };
     assert.match(said(), /^feat: notes\n\n[\s\S]*\nFollow-up: Use UTF-8 without BOM\nFollow-up: Also write b\.txt\nDone by Kurultay[\s\S]*\nRefs: NT-1$/);
     assert.equal(mr().title, 'feat: notes');
-    assert.match(mr().description, /\nAlso asked:\n- Use UTF-8 without BOM\n- Also write b\.txt\n/);
+    assert.match(mr().description, /\nAlso asked:\n- `Use UTF-8 without BOM`\n- `Also write b\.txt`\n/);
     assert.match(fake.comments('NT-1').at(-1)!, /^Done on request: Use UTF-8 without BOM · Also write b\.txt$/m);
     // nothing new: nothing to do
     assert.equal((await worker.pass()).done.length, 0);

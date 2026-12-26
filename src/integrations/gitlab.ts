@@ -7,7 +7,7 @@ import { gitContents } from '../util/git-contents.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, nothingOpen, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
-import { unthought } from '../util/text.js';
+import { cutAt, unthought } from '../util/text.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
@@ -976,7 +976,7 @@ function shortText(text: string, max: number): string {
   if (t.length <= max) return t;
   const cut = t.slice(0, max + 1);
   const at = cut.lastIndexOf(' ');
-  return (at > max / 2 ? cut.slice(0, at) : t.slice(0, max)).replace(/[\s.:;,(–-]+$/, '');
+  return (at > max / 2 ? cut.slice(0, at) : cutAt(t, max)).replace(/[\s.:;,(–-]+$/, '');
 }
 
 /**
