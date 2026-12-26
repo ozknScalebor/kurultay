@@ -39,7 +39,7 @@ export interface Outline {
   fields: Field[];
 }
 
-const CONTROL = new Set('if for while switch catch else do try return synchronized using lock foreach with when match unless until elif elsif except finally throw new delete sizeof typeof await yield case default in not and or defined assert guard select loop super this static_assert alignas __attribute__ __declspec decltype noexcept throws func function fn def fun sub proc'.split(' '));
+export const CONTROL = new Set('if for while switch catch else do try return synchronized using lock foreach with when match unless until elif elsif except finally throw new delete sizeof typeof await yield case default in not and or defined assert guard select loop super this static_assert alignas __attribute__ __declspec decltype noexcept throws func function fn def fun sub proc'.split(' '));
 /** words that are statements in some languages and method names in others: a type in front of one makes it a name */
 const SOFT = new Set('and or not until delete function with when match loop is select proc sub guard unless defined lock super repeat in default'.split(' '));
 const DECLARES = /(?:^|\s)(?:function|func|fun|def|fn|sub|proc)\b/;

@@ -14,7 +14,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, sameComment, textBefore, withCode } from './review-shared.js';
+import { judge, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -105,6 +105,8 @@ export interface LocalReviewState {
   summary?: string;
   /** what was not looked at, and why */
   gaps?: string[];
+  /** what the second look took out, and why: for the person, never published */
+  leftOut?: LeftOut[];
   /** pictures of the person's notes that the model did not get, and why (stays on this computer) */
   unseen?: string;
   error?: string;

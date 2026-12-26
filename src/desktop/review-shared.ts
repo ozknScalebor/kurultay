@@ -1,4 +1,5 @@
 import type { App } from '../app.js';
+import type { ReviewComment } from '../review/comment.js';
 import { git } from './local-review.js';
 import type { Verdict } from './review-flow.js';
 
@@ -19,13 +20,27 @@ export function rulesBudget(app: App): number {
   return Math.max(6000, Math.min(96_000, Math.floor(smallest * 0.45)));
 }
 
-/** What the second look says of a finding, in the review: a wrong one goes, an unsure one is marked, what would settle it in front of it. */
-export function judge<F extends { id: string; body: string; unsure?: true }>(st: { findings: F[] }, id: string, v: Verdict): void {
-  if (v.kind === 'wrong') st.findings = st.findings.filter((f) => f.id !== id);
-  const f = v.kind === 'unsure' ? st.findings.find((x) => x.id === id) : undefined;
-  if (!f) return;
+/** A finding the second look took out: shown with the review, never published. */
+export interface LeftOut {
+  path: string;
+  line: number;
+  severity: ReviewComment['severity'];
+  body: string;
+  /** what makes it wrong */
+  why: string;
+}
+
+/** What the second look says of a finding, in the review: a wrong one is left out (with the reason, for the person to see), an unsure one is marked, what would settle it in front of it. */
+export function judge<F extends Omit<LeftOut, 'why'> & { id: string; unsure?: true }>(st: { findings: F[]; leftOut?: LeftOut[] }, id: string, v: Verdict): void {
+  const f = st.findings.find((x) => x.id === id);
+  if (!f || v.kind === 'right') return;
+  if (v.kind === 'wrong') {
+    st.findings = st.findings.filter((x) => x !== f);
+    st.leftOut = [...(st.leftOut ?? []), { path: f.path, line: f.line, severity: f.severity, body: f.body, why: v.why }];
+    return;
+  }
   f.unsure = true;
-  if (v.kind === 'unsure' && v.question) f.body = `${v.question}\n\n${f.body}`;
+  if (v.question) f.body = `${v.question}\n\n${f.body}`;
 }
 
 /** A comment with the code of a suggestion that cannot take the place of its line, to be read: a plain block, not one that is applied with a click. */

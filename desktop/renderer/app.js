@@ -4113,6 +4113,11 @@ const unsureHead = (n, note) => h('div', { class: 'rvunsure', 'data-unsure': Str
 /** What a review did not look at, and why. */
 const gapsEl = (gaps) => (gaps?.length ? h('details', { class: 'rvgaps', open: gaps.length <= 5 }, h('summary', {}, `Not reviewed (${gaps.length})`), h('ul', {}, gaps.map((g) => h('li', {}, g)))) : null);
 
+/** What the second look took out, and why: one closed line – none of it is published, and a wrong "wrong" can be seen. */
+const leftOutEl = (list) => h('details', { class: 'rvgaps', 'data-left-out': String(list.length) },
+  h('summary', {}, `${plural(list.length, 'finding')} left out by the second look`),
+  h('ul', {}, list.map((f) => h('li', {}, h('span', { class: 'mono' }, `${f.path}:${f.line}`), ` · ${SEVERITIES.find(([v]) => v === f.severity)?.[1] ?? f.severity}`, markdownEl(f.body, 'md'), markdownEl(`Left out because: ${f.why}`, 'md')))));
+
 const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'done' : 'waiting');
 
 /** The filter of the Review panel: kept for the next time the app opens. */
@@ -4562,10 +4567,11 @@ function reviewScreen(id) {
       open.filter((f) => !f.unsure).map(findingPart),
       unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems. They are published as questions; take out the ones you can answer.') : null,
       unsure.map(findingPart),
+      review.leftOut?.length ? part('left out', JSON.stringify(review.leftOut), () => leftOutEl(review.leftOut)) : null,
       gapsEl(review.gaps),
       // what this review already put on the merge request is in the conversation below
       done.length && open.length ? h('small', { style: 'color:var(--muted)' }, `${plural(done.length, 'comment')} of this review ${done.length === 1 ? 'is' : 'are'} already published.`) : null,
-      !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, 'No line comments: the reviewer found nothing to put on a line.') : null);
+      !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, review.leftOut?.length ? 'No line comments: the second look left out what was found.' : 'No line comments: the reviewer found nothing to put on a line.') : null);
   }
 
   /**
@@ -4970,10 +4976,11 @@ function localReviewScreen(root) {
         rv.model ? h('span', { class: 'chip' }, rv.model.split('@')[0]) : null,
         rv.files.length ? h('span', { class: 'chip' }, `${plural(rv.files.length, 'file')} · +${rv.added} −${rv.removed}`) : null),
       rv.summary ? h('div', { class: 'rvsummary' }, h('small', {}, 'Summary'), markdownEl(rv.summary, 'md')) : null,
-      !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, 'No findings: the reviewer found nothing to put on a line.') : null,
+      !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, rv.leftOut?.length ? 'No findings: the second look left out what was found.' : 'No findings: the reviewer found nothing to put on a line.') : null,
       rv.files.map((f) => part(`file ${f.path}`, JSON.stringify([f, rv.findings.filter((x) => x.path === f.path && !x.unsure), rv.files.length <= 3, busy]), () => fileEl(f, rv, busy))),
       unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems: you may know.') : null,
       unsure.map((f) => part(`unsure ${f.id}`, JSON.stringify([f, busy]), () => findingEl(f, rv, busy))),
+      rv.leftOut?.length ? part('left out', JSON.stringify(rv.leftOut), () => leftOutEl(rv.leftOut)) : null,
       gapsEl(rv.gaps));
   }
 
