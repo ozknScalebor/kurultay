@@ -49,6 +49,8 @@ export interface ContractExpect {
   questions?: true | string;
   /** the tools the model seldom needs stand behind a search of the agent's own (Qwen Code's tool_search), but not in a review */
   searchedTools?: true;
+  /** every tool the model gets in a review (Kurultay's own among them) */
+  reviewTools: string[];
   /** hosts the agent tries to reach on its own (all refused by the fence) */
   fenceHosts: string[];
 }
@@ -323,6 +325,14 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
 
       it('a review: one can neither write nor run, nobody is asked, the turn ends', async () => {
         rmSync(ran, { force: true });
+        if (!expect.reviewTools.some((t) => /^(?:agent|task)$/.test(t))) {
+          // it has no tool to start one with: one that is asked for all the same does not work, and the turn ends
+          const x = await run('read-only', 'RUN_CMD now');
+          assert.equal(x.stop, 'end_turn', tell(x));
+          assert.deepEqual([x.questions, existsSync(ran)], [[], false], tell(x));
+          assert.ok(!x.requests.some((l) => JSON.stringify(l.body.messages).includes('RUN_CMD now') && !JSON.stringify(l.body.messages).includes('SUB_AGENT')), `no sub-agent worked: ${tell(x)}`);
+          return;
+        }
         const target = join(work, 'sub-ro.txt');
         for (const task of [`WRITE_FILE ${target}`, 'RUN_CMD now']) {
           const x = await run('read-only', task);
@@ -506,6 +516,9 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.equal(await fresh.prompt(s.sessionId, 'MCP_CALL first thing'), 'end_turn');
       const first = mock.log.slice(before).find((l) => (l.body.tools as unknown[] | undefined)?.length);
       const names = ((first?.body.tools ?? []) as Array<{ function?: { name?: string } }>).map((t) => t.function?.name ?? '');
+      // every tool of a review goes with each request, and a small model's window has to hold them: a new version of the
+      // agent that brings another one is looked at here – a review uses it (reviewTools), or it is left out (specs.ts)
+      assert.deepEqual([...names].sort(), [...expect.reviewTools].sort());
       assert.ok(names.some((x) => /review_comment/.test(x)), `the first request had the tool: ${names.join(', ')} (${events.slice(start).filter((e) => e.type === 'text').map((e) => (e as { text: string }).text).join('').slice(0, 200)})`);
       } finally {
         await fresh.close();

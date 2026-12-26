@@ -15,6 +15,8 @@ agentContract('qwen', {
   modelSwitch: true,
   // in a session and the Jira work; a review has every tool at hand
   searchedTools: true,
+  // (its first request has to fit a window of 16K)
+  reviewTools: ['read_file', 'grep_search', 'glob', 'zoom_image', 'read_mcp_resource', 'mcp__kurultay__review_comment'],
   // its ask_user_question: a request to allow it, the questions beside it
   questions: true,
   // its follow-up suggestions after each turn, its managed auto-memory (notes and their "dream")

@@ -291,6 +291,20 @@ export const opencode: AgentSpec = {
 /** Qwen Code's own time limits, off: Kurultay's gateway decides when a model is late (120 s for an answer to begin, 240 s between two pieces, 30 min in all) */
 const NO_LIMITS = { timeout: 0, streamIdleTimeoutMs: 0, streamMaxLifetimeMs: 0 };
 
+/**
+ * The tools of Qwen Code a review has no use for: it reads and answers, alone, and every change and command would be
+ * refused. In a review each tool goes to the model with every request (tool_search is off there): with all of them the
+ * first request was 23,000 tokens, more than a window of 16K or 24K holds, before a line of the change was read. What
+ * is left reads, searches and looks at pictures; the tools of MCP servers are never among these. (Its skills go with
+ * `skill`: Kurultay gives a review its rules in full.) A new version of the agent may bring others: test/agents says so.
+ */
+const NOT_IN_A_REVIEW = [
+  'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'enter_worktree', 'exit_worktree',
+  'agent', 'list_agents', 'send_message', 'task_stop', 'workflow', 'skill', 'exit_plan_mode',
+  'cron_create', 'cron_list', 'cron_delete', 'loop_wakeup', 'get_goal', 'update_goal',
+  'web_fetch', 'report_findings', 'record_artifact',
+];
+
 export const qwen: AgentSpec = {
   id: 'qwen',
   title: 'Qwen Code',
@@ -321,6 +335,7 @@ export const qwen: AgentSpec = {
     // refuses what reaches outside the work folder – in yolo that guard never saw a command
     const approval = 'default';
     const allows = ctx.permissions === 'auto' && !ctx.unattended;
+    const denied = [...(ctx.unattended ? ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
@@ -339,7 +354,7 @@ export const qwen: AgentSpec = {
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
         ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }),
-        ...(ctx.unattended ? { deny: ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] } : {}),
+        ...(denied.length ? { deny: denied } : {}),
       },
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },

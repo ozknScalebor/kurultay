@@ -122,6 +122,16 @@ describe('bundled agents', () => {
     assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
     assert.deepEqual(json(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH), { tools: { approvalMode: 'default' }, permissions: rules, disableAllHooks: false }, 'the project\'s own settings do not change that');
     assert.equal(l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, undefined, 'watched: the project\'s settings count');
+    // a review is given only the tools it can use: with all of them its first request did not fit a window of 16K
+    for (const unattended of [false, true]) {
+      const review = AGENTS.qwen.prepare(ctx({ permissions: 'read-only', unattended })).env;
+      const { deny } = json(join(review.QWEN_HOME, 'settings.json')).permissions as { deny: string[] };
+      for (const name of ['edit', 'write_file', 'run_shell_command', 'agent', 'skill', 'web_fetch']) assert.ok(deny.includes(name), name);
+      for (const name of ['read_file', 'grep_search', 'glob', 'zoom_image', 'read_mcp_resource']) assert.ok(!deny.includes(name), name);
+      assert.ok(!deny.some((d) => /mcp__|kurultay|\*/.test(d)), 'no tool of an MCP server: review_comment is one');
+      assert.equal(deny.includes('enter_plan_mode'), unattended);
+      if (unattended) assert.deepEqual(json(review.QWEN_CODE_SYSTEM_SETTINGS_PATH).permissions.deny, deny);
+    }
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
     // no requests to the model beside the work: its follow-up suggestions, its auto memory and its "dream" – also
