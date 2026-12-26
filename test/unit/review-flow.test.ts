@@ -139,7 +139,7 @@ describe('a review, step by step: a small change', () => {
         return 'done';
       }
       if (turn) {
-        assert.match(t, /No answer came for: F6\./);
+        assert.match(t, /No answer came for: F6\. .*a " or a \\ in code you quote there is written \\" or \\\\\.$/);
         return 'I do not know';
       }
       return json({ findings: [
@@ -151,6 +151,32 @@ describe('a review, step by step: a small change', () => {
       ] });
     } });
     assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong', why: 'rate is called with 3 only' }, { kind: 'unsure' }, { kind: 'unsure' }, { kind: 'unsure', question: 'Can b be zero?' }, { kind: 'wrong', why: 'the same problem as src/calc.ts:1' }, { kind: 'right' }]);
+  });
+
+  it('an answer that is no JSON because of the code it quotes is read all the same, finding by finding; only one that cannot be read is asked for again', async () => {
+    const lines = ['if (mode != "r") {', 'const re = /^\\d+\\s$/;', 'const opts = {"path": "a", "b": {"c": "d"}};', 'const s = `a', 'b`;'];
+    const at = (id: string, line: number, code: string, why = 'mode, re, opts and s are set there') => `{"id": "${id}", "verdict": "wrong", "why": "${why}", "proof": {"path": "src/q.ts", "line": ${line}, "code": "${code}"}}`;
+    const x = await flow({ ...small, change: { ...small.change, 'src/q.ts': `${lines.join('\n')}\n` }, say: (t, { find, turn }) => {
+      if (!isCheck(t) && !/No answer came/.test(t)) {
+        for (let i = 1; i <= 7; i++) find({ path: 'src/calc.ts', line: 1, comment: `c${i}` });
+        return 'done';
+      }
+      if (turn) {
+        assert.match(t, /No answer came for: F6\./);
+        return '{"id": "F6", "verdict": "unsure", "question": "Is \\d meant?"}';
+      }
+      return `They are:\n\`\`\`json\n{"findings": [\n${[
+        at('F1', 1, lines[0]!, 'mode is "r" or "w" here'),
+        at('F2', 2, lines[1]!),
+        at('F3', 3, lines[2]!),
+        at('F4', 4, `${lines[3]}\n${lines[4]}`),
+        '{"id": "F5", "verdict": "unsure", "question": "Is "w" given?"}',
+        '{"id": "F6", "verdict" "wrong"}',
+        '{"id": "F7", "verdict": "right"}',
+      ].join(',\n')}\n]}\n\`\`\`\nThat is all of them.`;
+    } });
+    const why = 'mode, re, opts and s are set there';
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong', why: 'mode is "r" or "w" here' }, { kind: 'wrong', why }, { kind: 'wrong', why }, { kind: 'wrong', why }, { kind: 'unsure', question: 'Is "w" given?' }, { kind: 'unsure', question: 'Is \\d meant?' }, { kind: 'right' }]);
   });
 
   it('a proof outside the project, or on an empty line, proves nothing', async () => {
@@ -212,6 +238,30 @@ describe('a review, step by step: a small change', () => {
     assert.equal(proves(lines, { line: 5, code: '' }, 'the value is never zero'), false);
     assert.equal(proves(lines, { line: 3, code: 'return a;' }, 'a person would see it'), false);
     assert.equal(proves(lines, { line: 900, code: 'if (rows$ == null) return 0;' }, 'rows$ is checked'), false);
+  });
+
+  it('… a text of one word is a name, too: a line of a JSON file, an include, a setting', () => {
+    for (const [line, why, file = [line]] of [
+      ['  "lodash": "^4.17.21",', 'package.json lists lodash in its dependencies', ['{', '  "lodash": "^4.17.21",', '}']],
+      ['#include "total.h"', 'total.h declares it', ['#include "total.h"', 'int f() { return 1; }']],
+      ['    "timeout": 30,', 'the timeout is 30 by default'],
+      ['- name: "TIMEOUT"', 'TIMEOUT is set for every job'],
+    ] as Array<[string, string, string[]?]>) {
+      assert.equal(proves(file, { line: 1, code: line }, why), true, line);
+      assert.equal(proves(file, { line: 1, code: line }, 'it works as intended'), false, line);
+    }
+    // … not in a note, and not what describes a method
+    assert.equal(proves(['int a = 1; // "total" is set'], { line: 1, code: '' }, 'total is set'), false);
+    assert.equal(proves(['def f():', '    """total"""'], { line: 2, code: '' }, 'total is right'), false);
+  });
+
+  it('the line the finding is about cannot vouch for itself, also when its number is off: it is the nearest one the finding speaks of', () => {
+    const lines = ['total = sum(marks)', 'count = max(1, len(marks))', '', 'mean = total / count', 'return mean', '}'];
+    const why = 'mean is total divided by count, count is at least 1';
+    const proof = (n: number, line: number, comment = 'count may be 0: the division fails') => proves(lines, { line: n, code: lines[n - 1]!, of: { line, comment } }, why);
+    for (const line of [4, 5, 6]) assert.deepEqual([proof(4, line), proof(2, line)], [false, true], `given for line ${line}`);
+    // (one that names nothing near it: only the line it was given for)
+    assert.deepEqual([proof(4, 5, 'an empty list fails'), proof(5, 5, 'an empty list fails')], [true, false]);
   });
 
   it('two findings that name each other as the same: one of them stays', async () => {
@@ -284,11 +334,11 @@ describe('a review, step by step: the closing word when the second look took fin
     assert.equal(x.findings.size, 4);
   });
 
-  it('nothing comes back, or it fails: a plain sentence with what stays, in the review\'s language', async () => {
-    assert.equal((await run(['F1', 'F3'], () => '')).r.summary, 'There are 2 findings: 1 major, 1 minor.');
+  it('nothing comes back, or it fails: no word is better than one that does not fit; with no finding left, that is said', async () => {
+    assert.equal((await run(['F1', 'F3'], () => '')).r.summary, '');
     const failed = await run(['F1', 'F2', 'F4'], () => { throw new Error('connection refused'); }, 'Turkish');
     assert.equal(failed.r.status, 'done');
-    assert.equal(failed.r.summary, '1 bulgu var: 1 major.');
+    assert.equal(failed.r.summary, '');
     assert.equal((await run(['F1', 'F2', 'F3', 'F4'], () => '', 'Turkish')).r.summary, 'Bulgu yok: değişiklik sağlam görünüyor.');
   });
 
@@ -306,7 +356,7 @@ describe('a review, step by step: the closing word when the second look took fin
       return `${f} has a grave problem.`;
     } });
     assert.equal(x.r.status, 'done');
-    assert.match(x.r.summary, /^The change was reviewed in 3 parts\.\nThere are 2 findings: 2 major\./);
+    assert.match(x.r.summary, /^The change was reviewed in 3 parts\.(?:\n\n|$)/);
     assert.doesNotMatch(x.r.summary, /grave/);
   });
 });

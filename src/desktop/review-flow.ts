@@ -74,7 +74,7 @@ const CHECK_AT_ONCE = 8;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
 
-const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string; left: (n: number, counts: string) => string }> = {
+const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string }> = {
   Turkish: {
     breaks: 'Bu değişiklik kullanıldığı yerleri bozuyor:',
     maybe: 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:',
@@ -89,7 +89,6 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     nothingNew: 'Son review\'dan bu yana gelen commit\'ler bu merge request\'in kendi değişikliklerine dokunmuyor, review edilecek yeni kod yok.',
     sum: (n) => `Değişiklik ${n} parçada review edildi.`,
     same: (at) => `${at} ile aynı sorun`,
-    left: (n, counts) => `${n} bulgu var: ${counts}.`,
   },
   English: {
     breaks: 'This change breaks places that use it:',
@@ -105,7 +104,6 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     nothingNew: 'The commits since the last review touch nothing of what this merge request changes, there is no new code to review.',
     sum: (n) => `The change was reviewed in ${n} parts.`,
     same: (at) => `the same problem as ${at}`,
-    left: (n, counts) => `There ${n === 1 ? 'is 1 finding' : `are ${n} findings`}: ${counts}.`,
   },
 };
 
@@ -153,6 +151,28 @@ const itemsOf = (value: unknown, key: string): Array<Record<string, unknown>> =>
   const v = Array.isArray(value) ? value : (value as Record<string, unknown> | undefined)?.[key];
   return Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [];
 };
+/** the fields of the answers that are asked for by id */
+const FIELD = 'id|verdict|why|question|proof|path|line|code|same|answer|severity|method|affected';
+/** a field's name, or a text: it ends where the next field begins, or the item */
+const FIELD_OR_TEXT = new RegExp(`"(?:${FIELD})"\\s*:|"([^]*?)"(?=\\s*(?:,\\s*"(?:${FIELD})"\\s*:|[}\\]\\s,]*$))`, 'g');
+/**
+ * The items of an answer that is no JSON as a whole, each read by itself, from its id on. What breaks it is most often the
+ * code it quotes: a quote, a backslash or a line break in it that is written as it stands there.
+ */
+function itemsIn(text: string): Array<Record<string, unknown>> {
+  const escaped = (said: string) => said.replace(/\\(?:["\\/bfnrt]|u[\da-f]{4})|["\\\u0000-\u001f]/gi, (c) => (c.length > 1 ? c : JSON.stringify(c).slice(1, -1)));
+  return text.split(/(?=\{\s*"id"\s*:)/).filter((piece) => /^\{\s*"id"/.test(piece)).flatMap((piece) => {
+    // (up to the first bracket it can be read with; one in the code it quotes is not that – and an item is short)
+    for (let end = piece.indexOf('}'); end >= 0 && end < 4000; end = piece.indexOf('}', end + 1)) {
+      try {
+        return [JSON.parse(piece.slice(0, end + 1).replace(FIELD_OR_TEXT, (all, said?: string) => (said === undefined ? all : `"${escaped(said)}"`))) as Record<string, unknown>];
+      } catch {
+        // it goes on
+      }
+    }
+    return [];
+  });
+}
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 /** the closing word in a message: what it says beside the findings, or beside another JSON */
 const wordIn = (text: string): string => {
@@ -168,22 +188,29 @@ const NO_NAME = new Set([...CONTROL, ...'a i o is to on of as at by be it no if 
 const namesIn = (line: string): string[] => [...new Set((line.match(/[\p{L}_$][\p{L}\p{N}_$]*/gu) ?? []).filter((n) => !NO_NAME.has(n.toLowerCase())))];
 /**
  * Does a second look prove what it says? A line of the code that stands there as it is quoted, another one than the line
- * the finding is about (that one is the problem or it is not – it cannot vouch for itself), and a reason that speaks of
- * that line by a name in it. "It works as intended", with any line of the file beside it, proves nothing.
+ * the finding (`of`) is about (that one is the problem or it is not – it cannot vouch for itself), and a reason that
+ * speaks of that line by a name in it. "It works as intended", with any line of the file beside it, proves nothing.
  */
-export function proves(lines: string[], at: { line: number; code: string; not?: number }, why: string): boolean {
+export function proves(lines: string[], at: { line: number; code: string; of?: { line: number; comment: string } }, why: string): boolean {
   const bare = (t: string) => t.replace(/\s+/g, '');
   const quoted = at.code.split('\n').map(bare).filter((q) => q.length > 2);
-  // (what a comment or a text in quotes says is no code)
   const code = maskCode(lines.join('\n')).split('\n');
-  const near = Array.from({ length: 2 * NEAR + 1 }, (_, i) => at.line - NEAR + i).sort((a, b) => Math.abs(a - at.line) - Math.abs(b - at.line));
-  const spoken = (n: number) => {
-    const text = lines[n - 1] ?? '';
-    // (a quote may hold less than its line, or the line's number before it)
-    const there = quoted.length ? quoted.some((q) => bare(text).includes(q) || (bare(text).length > 2 && q.includes(bare(text)))) : n === at.line;
-    return n !== at.not && there && namesIn(code[n - 1] ?? '').some((name) => new RegExp(`(?<![\\p{L}\\p{N}_$])${name.replace(/\$/g, '\\$')}(?![\\p{L}\\p{N}_$])`, 'iu').test(why));
+  const near = (line: number) => Array.from({ length: 2 * NEAR + 1 }, (_, i) => line - NEAR + i).sort((a, b) => Math.abs(a - line) - Math.abs(b - line));
+  /** a text speaks of a line: by a name in it – also one in quotes ("lodash": …, #include "total.h"), not by what a comment or a sentence in quotes says */
+  const speaks = (text: string, n: number) => {
+    const line = code[n - 1] ?? '';
+    const inQuotes = [...line.matchAll(/"/g)].map((m) => /^(["'`])([^\s"'`]+)\1/.exec(lines[n - 1]!.slice(m.index))?.[2] ?? '');
+    return namesIn([line, ...inQuotes].join(' ')).some((name) => new RegExp(`(?<![\\p{L}\\p{N}_$])${name.replace(/\$/g, '\\$')}(?![\\p{L}\\p{N}_$])`, 'iu').test(text));
   };
-  return near.some(spoken);
+  // (the finding's number may be off as well: it is about the nearest line it speaks of)
+  const { of } = at;
+  const own = of ? [of.line, near(of.line).find((n) => speaks(of.comment, n))] : [];
+  return near(at.line).some((n) => {
+    const text = bare(lines[n - 1] ?? '');
+    // (a quote may hold less than its line, or the line's number before it)
+    const there = quoted.length ? quoted.some((q) => text.includes(q) || (text.length > 2 && q.includes(text))) : n === at.line;
+    return !own.includes(n) && there && speaks(why, n);
+  });
 }
 
 export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<FlowResult> {
@@ -257,14 +284,15 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
   const answers = async (t: Talk, text: string, key: string, ids: string[], others?: (a: Record<string, unknown>) => void): Promise<Map<string, Record<string, unknown>>> => {
     const got = new Map<string, Record<string, unknown>>();
     const read = (said: string) => {
-      for (const a of itemsOf(answerIn(said).value, key)) {
+      const items = itemsOf(answerIn(said).value, key);
+      for (const a of items.length ? items : itemsIn(said)) {
         if (!str(a.id)) others?.(a);
         else if (ids.includes(str(a.id)) && !got.has(str(a.id))) got.set(str(a.id), a);
       }
     };
     read(await ask(t, text));
     const left = ids.filter((i) => !got.has(i));
-    if (left.length) read(await ask(t, `[Kurultay] No answer came for: ${left.join(', ')}. Answer for each of them now, as the same JSON in a \`\`\`json block.`));
+    if (left.length) read(await ask(t, `[Kurultay] No answer came for: ${left.join(', ')}. Answer for each of them now, as the same JSON in a \`\`\`json block – a " or a \\ in code you quote there is written \\" or \\\\.`));
     return got;
   };
 
@@ -542,7 +570,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     const gone: Array<{ f: Candidate; why: string; told?: true }> = [];
     const unsure = new Set<Candidate>();
     /** the closing word made here, when the agent's own does not fit any more */
-    let made = '';
+    let made: string | undefined;
     do {
       await check();
       await wordAgain();
@@ -550,7 +578,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
 
     // ---- 8
     const unused = map.error ? [] : map.cards.filter((c) => c.kind === 'new' && !c.uses.length && !c.maybe.length && c.name !== c.owner && !/^(?:main|constructor|__\w+__)$/.test(c.name) && !c.signature.includes('@') && !/\boverride\b|\bvirtual\b/.test(c.signature) && !/(?:^|[/._-])(?:tests?|specs?)(?:[/._-]|$)|Tests?\.\w+$/i.test(c.path) && /^[A-Za-z_$]/.test(c.name));
-    const said = made || closer?.word || partWords.join('\n');
+    const said = made ?? (closer?.word || partWords.join('\n'));
     const summary = [
       said || (error || found.length ? '' : NO_FINDINGS[language]),
       unplaced.length ? `${w.unplaced}:\n${unplaced.map((u) => `- ${u}`).join('\n')}` : '',
@@ -727,13 +755,13 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       const line = Number(proof?.line);
       if (!path || path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').includes('..') || !Number.isInteger(line)) return unsure;
       const lines = await map.read(path);
-      return lines && proves(lines, { line, code: str(proof?.code), ...(path === f.rc.path ? { not: f.rc.line } : {}) }, why) ? { kind: 'wrong', why } : unsure;
+      return lines && proves(lines, { line, code: str(proof?.code), ...(path === f.rc.path ? { of: f.rc } : {}) }, why) ? { kind: 'wrong', why } : unsure;
     }
     /** The closing word was written before the second look: when that took findings out, it is written again for those that stay. */
     async function wordAgain(): Promise<void> {
       const fresh = gone.filter((g) => !g.told);
       if (!fresh.length) return;
-      made = '';
+      made = undefined;
       const stay = found.filter((f) => !gone.some((g) => g.f === f));
       if (closer && failed < GIVE_UP) {
         phase('writing the closing word again');
@@ -757,8 +785,8 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
           closed = false;
         }
       }
-      const counts = (['blocker', 'major', 'minor', 'nit'] as const).map((s) => [s, stay.filter((f) => f.rc.severity === s).length] as const).filter(([, n]) => n);
-      made = [partWords[0], stay.length ? w.left(stay.length, counts.map(([s, n]) => `${n} ${s}`).join(', ')) : NO_FINDINGS[language]].filter(Boolean).join('\n');
+      // (nothing of the findings: they stand beside it, and the person may still take one out)
+      made = [partWords[0], stay.length ? '' : NO_FINDINGS[language]].filter(Boolean).join('\n');
     }
   } catch (e) {
     if (e instanceof Stopped || signal.aborted) return { status: 'stopped', summary: '', gaps };
