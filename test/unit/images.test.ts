@@ -5,6 +5,7 @@ import { jiraModel, seeingModel } from '../../src/agents/jira-run.js';
 import { classifyHttp } from '../../src/llm/client.js';
 import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, chatTokens, imageRefusal, messageTokens, serverWords, sight, unseenText, wireMessages, withoutImages, type PicturesTold } from '../../src/llm/images.js';
 import type { ModelCapabilities } from '../../src/llm/models.js';
+import { pictureId } from '../../src/llm/picture-search.js';
 import { probeAll } from '../../src/probe/probe.js';
 import { TEST_NUMBER, TEST_PICTURE } from '../../src/probe/test-picture.js';
 import { startMockServer, type MockModel, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
@@ -83,6 +84,8 @@ describe('pictures in a request', () => {
     assert.deepEqual(say('this model is missing data required for image input', 'server', 500), { why: 'blind' });
     assert.equal(say('the model runner is missing memory required for a prompt of this length', 'server', 500), undefined);
     assert.deepEqual(say('No endpoints found that support image input', 'not_found', 404), { why: 'blind' });
+    // (mlx_lm.server)
+    assert.deepEqual(say("Only 'text' content type is supported.", 'not_found', 404), { why: 'blind' });
     assert.deepEqual(say('At most 4 image(s) may be provided in one prompt.'), { why: 'most', most: 4 });
     assert.deepEqual(say('Too many images: the maximum is 8 images'), { why: 'most', most: 8 });
     for (const m of ['cannot identify image file', 'Failed to load image: truncated', 'invalid image: could not be decoded', 'The image data is corrupt']) assert.deepEqual(say(m), { why: 'broken' }, m);
@@ -466,7 +469,7 @@ describe('an agent\'s request with pictures', () => {
       /** one of Kurultay's own requests, not an agent's: each is a new work */
       own: async (pictures: string): Promise<string> => {
         const n = s.log.length;
-        await router.chat({ messages: [{ role: 'user', content: 'bak', images: [...pictures].map(url) }], maxTokens: 50 }).catch((e: Error) => assert.match(e.message, /schema/));
+        await router.chat({ messages: [{ role: 'user', content: 'bak', images: [...pictures].map(url) }], maxTokens: 50 }, { recoveryWaitMs: 0, retryBaseMs: 1 }).catch((e: Error) => assert.match(e.message, /schema|HTTP 500/));
         return s.log.slice(n).map((l) => l.images.map((x) => names.get(x)!).join('') || '-').join(' ');
       },
     };
@@ -553,7 +556,7 @@ describe('an agent\'s request with pictures', () => {
     assert.equal(await much.step('abcd'), 'abcd cd', 'the newest ones');
     assert.equal(await much.work('cd'), 'cd', 'its conversation was shortened');
     // (the older ones once with each message: it may take them now)
-    assert.deepEqual([await much.work('abcde'), await much.step('abcde'), await much.step('abcdef'), await much.own('abcdef')], ['abcde cde', 'cde', 'cdef ef', 'abcdef def']);
+    assert.deepEqual([await much.work('abcde'), await much.step('abcde'), await much.step('abcdef'), await much.own('abcdef')], ['abcde bcde cde', 'cde', 'cdef ef', 'abcdef def']);
     // one that is too large by itself is one it cannot read
     for (const how of ['work', 'own'] as const) {
       const large = await talk((l) => (l.includes('x') ? { status: 413, error: 'Request Entity Too Large' } : undefined));
@@ -717,7 +720,7 @@ describe('an agent\'s request with pictures', () => {
       assert.deepEqual([await t[how]('abc'), await t[how]('abcd')], ['abc bc', 'abcd bcd cd'], how);
       assert.deepEqual(t.bus.ofType('llm.pictures').filter((e) => !e.data?.taken).every((e) => e.data?.looking), true);
       most = 9;
-      assert.equal(await t[how]('abcdx'), 'abcdx cdx dx x abcd', how);
+      assert.equal(await t[how]('abcdx'), 'abcdx bcdx cdx dx x abcd', how);
       assert.equal(await t[how]('abcdxe'), 'abcdxe abcde', how);
     }
   });
@@ -805,6 +808,14 @@ describe('an agent\'s request with pictures', () => {
       if (i) assert.ok(r.sent.length > 1 && r.sent[0].images.length < 9, `tried again, as far as there is room: ${r.sent.map((l) => l.images.length).join()}`);
       g.picturesAgain(k);
     }
+    // … nor those that were all in one message, and of which none was taken: none is known to be the one
+    const t = await setup([m], { m: { images: true } });
+    assert.deepEqual((await t.ask(all, { tools: true })).sent.at(-1)!.images, []);
+    for (let i = 0; i < 2; i++) assert.equal((await t.ask([text, ...all, user('devam')], { tools: true })).status, 200);
+    // … a question of Kurultay's own
+    const images = Array.from({ length: 9 }, (_x, i) => `data:image/png;base64,${Buffer.from(`q${i}`).toString('base64')}`);
+    await t.router.chat({ messages: [{ role: 'user', content: 'bak', images }], maxTokens: 50 });
+    assert.deepEqual([t.s.log.at(-1)!.images.length, t.router.pictures.get('m@a')!.sure(images.map(pictureId))], [0, 0]);
   });
 
   it('a request refused for something else: the pictures it had are not what it did not like', async () => {
@@ -968,10 +979,80 @@ describe('an agent\'s request with pictures', () => {
     long.g.picturesAgain(long.k);
     assert.deepEqual((await long.ask([user('bak', A, B)], { stream: true })).sent.map((l) => l.images), [[A, B], [B]]);
     assert.deepEqual(long.bus.ofType('llm.pictures').map((e) => [e.data?.left, e.data?.looking]), [[[1], true], [[1], undefined]]);
-    const { ask, router, bus } = await setup([refusing({ message: 'the server is overloaded' })], { m: { images: true } });
+    // … that it is about something else: it is the same without the picture, which goes again with the next request
+    let busy = true;
+    const { ask, router, bus } = await setup([model('m', true, { handler: (q) => (busy || q.images.includes(B) ? { raw: `data: ${JSON.stringify({ error: { message: 'the server is overloaded' } })}\n\n`, contentType: 'text/event-stream' } : { content: 'saw it' }) })], { m: { images: true } });
     const r = await ask([user('bak', A)], { stream: true });
-    assert.deepEqual([r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [[[A]], true, 0]);
+    assert.deepEqual([r.status, /overloaded/.test(r.said), r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [200, true, [[A], [A], []], true, 0]);
+    busy = false;
+    assert.deepEqual((await ask([user('bak', A)], { stream: true })).sent.map((l) => l.images), [[A]]);
+    // … and also where its errors are known to be about a picture
+    assert.deepEqual((await ask([user('bak', A, B)], { stream: true })).sent.map((l) => l.images), [[A, B], [A, B], [A]]);
+    busy = true;
+    assert.deepEqual((await ask([user('bak', A)], { stream: true })).sent.map((l) => l.images), [[A], []]);
+    busy = false;
+    assert.deepEqual((await ask([user('bak', A)], { stream: true })).sent.map((l) => l.images), [[A]]);
   });
+
+  it('a server that fails at a picture it cannot read, without a word about it: the turn goes on without it, once the same request failed twice; from then on its failures are refusals – not when it fails without pictures, too', async () => {
+    const FAILS: MockReply = { status: 500, error: 'Internal Server Error' };
+    let [down, once] = [false, false];
+    const start = (): ReturnType<typeof talk> => talk((l) => {
+      const fails = down || once || l.some((x) => x > 'm');
+      once = false;
+      return fails ? FAILS : undefined;
+    });
+    for (const how of ['work', 'own'] as const) {
+      const t = await start();
+      once = true;
+      assert.equal(await t[how]('a'), 'a a', 'a moment\'s trouble: it has the picture');
+      assert.equal(await t[how]('ax'), 'ax ax a', 'the ones it took before stay');
+      const told = t.bus.ofType('llm.pictures').at(-1)!.data!;
+      assert.deepEqual([told.left, told.why], [[0], 'its server did not take it: “Internal Server Error”']);
+      if (how === 'work') assert.deepEqual([t.bus.ofType('llm.pictures').at(-2)!.data!.looking, await t.step('ax')], [true, 'a'], 'it was that one');
+      assert.equal(t.router.get('m@a')!.health.failures, 0);
+      assert.deepEqual([await t[how]('axb'), await t[how]('axbyc'), await t[how]('axbyc')], ['axb ab', 'axbyc abyc abc', 'axbyc axbc abc'], how);
+    }
+    const t = await start();
+    // (none of them was taken before: the next request looks for the one)
+    assert.deepEqual([await t.work('axby'), await t.step('axby'), await t.step('axby'), await t.work('axby')], ['axby axby -', 'axby by y axb xb b', 'ab', 'axby aby ab']);
+    const v = await start();
+    const healed = async (l: string): Promise<string> => {
+      [down, v.router.get('m@a')!.health.circuitOpenUntil] = [false, 0];
+      return v.step(l);
+    };
+    assert.equal(await v.work('ab'), 'ab');
+    down = true;
+    assert.deepEqual([await v.step('abc'), await v.step('abc')], ['abc abc ab -', 'abc abc ab -']);
+    assert.equal(await healed('abc'), 'abc', 'it fails without them too: nothing is remembered');
+    assert.equal(await v.work('abcx'), 'abcx abcx abc');
+    down = true;
+    assert.deepEqual([await v.work('abcx'), await v.step('abcx')], ['abcx abc ab a -', 'abcx abcx abc -']);
+    assert.equal(await healed('abcx'), 'abcx abcx abc');
+    // … a question, whose request is sent again after a while: with all of them
+    const own = await start();
+    assert.equal(await own.own('ab'), 'ab');
+    down = true;
+    assert.equal(await own.own('ab'), 'ab ab - ab ab');
+    down = false;
+  });
+
+  it('… while another model can take the request over, that one gets it with all its pictures; the last one goes on without', async () => {
+    const fails = (id: string, over: Partial<MockModel> = {}): MockModel => model(id, true, { ...over, handler: (r) => (r.images.includes(B) ? { status: 500, error: 'Internal Server Error' } : { content: `${id} saw ${r.images.length}` }) });
+    const sent = (l: Array<Pick<MockRequest, 'model' | 'images'>>): string => l.map((r) => `${r.model}${r.images.length}`).join(' ');
+    const know = { m: { images: true, roleScores: best }, n: { images: true } };
+    for (const [other, asked] of [[model('n', true), 'm2 n2'], [fails('n'), 'm2 n2 n2 n0']] as Array<[MockModel, string]>) {
+      const agent = await (await setup([fails('m'), other], know)).ask([user('bak', A, B)]);
+      assert.deepEqual([agent.status, sent(agent.sent)], [200, asked]);
+      const { router, s } = await setup([fails('m'), other], know);
+      await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 }, { attemptsPerModel: 1 });
+      assert.equal(sent(s.log), asked, 'a question');
+    }
+    // (one whose window is no larger than the one that found it too long does not take it over)
+    const long = await setup([fails('m'), model('l', true, { ctx: 60_000, handler: () => ({ status: 400, error: 'maximum context length is 60000 tokens' }) }), model('n', true, { ctx: 50_000 })], { ...know, l: { images: true, roleScores: best }, m: { images: true } });
+    assert.equal(sent((await long.ask([user('bak', A, B)])).sent), 'l2 m2 m2 m0');
+  });
+
 
   it('a type of picture its server does not take, the only one there is: its model still sees, and gets the next one', async () => {
     const I = 'data:image/x-icon;base64,AAAA';
@@ -1150,6 +1231,12 @@ describe('Kurultay\'s own requests with pictures (Ask)', () => {
     // too long without them, too: that is said
     fit = -1;
     await assert.rejects(ask(), /maximum context length/);
+    // no room for any of them: its server has not said that it takes them now
+    fit = 99;
+    router.get('m@a')!.caps = { ...router.get('m@a')!.caps, images: undefined, blind: { why: 'refused', said: 'x' } };
+    const n = s.log.length;
+    await router.chat({ messages: [{ role: 'user', content: 'word '.repeat(11_500), images: pictures }], maxTokens: 50 });
+    assert.deepEqual([s.log.slice(n).map((l) => l.images.length), router.get('m@a')!.caps.images], [[0], undefined]);
   });
 
   it('the ones a server did not take are told with its words, the newest first', async () => {

@@ -197,7 +197,9 @@ describe('the pictures of a request that a server refuses', () => {
     const s = by(m, 'abcdefgh', 2);
     assert.equal(s.goes(), 'bcdefgh');
     s.s.half('too large');
-    assert.equal(s.goes(), 'defgh', 'nor does the one before them take their place');
+    assert.equal(s.goes(), 'cdefgh', 'nor does the one before them take their place');
+    s.s.half('too large');
+    assert.equal(s.goes(), 'defgh');
     assert.equal(m.sure([...'abcdefgh']), 5, 'no more than these count from here on');
     s.s.half('too large');
     assert.deepEqual([s.goes(), m.sure([...'abcdefgh'])], ['fgh', 3]);
@@ -234,6 +236,42 @@ describe('the pictures of a request that a server refuses', () => {
     u.goes();
     u.s.half('too large');
     assert.equal(u.goes(), '');
+  });
+
+  it('too large together, whichever they are: what fits comes back with the next works, one of them with each, and the one that is too large holds up none of the others', () => {
+    for (const n of [3, 5, 7]) {
+      const all = letters(n);
+      for (let large = 0; large < 2 ** n; large++) {
+        // (a large one alone is too much; of the others `limit` at once)
+        for (const limit of [2, 3, Infinity]) {
+          const size = (x: string): number => (large & (1 << (x.charCodeAt(0) - 97)) ? 99 : 1);
+          const fits = (l: string): boolean => [...l].reduce((sum, x) => sum + size(x), 0) <= Math.min(limit, 98);
+          const m = new PictureMemory();
+          const works: string[][] = [];
+          // (all in one message, or one more with each)
+          for (const first of [n, 1]) {
+            works.length = 0;
+            for (let w = 0; w < 3 * n; w++) {
+              const now = all.slice(0, first + w);
+              m.again();
+              const { s, goes } = by(m, now);
+              const sent = [goes()];
+              while (sent.at(-1) && !fits(sent.at(-1)!)) {
+                if (sent.at(-1)!.length > 1 && !s.known) s.half('no');
+                else s.refused('no');
+                sent.push(goes());
+                assert.ok(sent.length < 30, sent.join(' '));
+              }
+              s.took();
+              works.push(sent);
+            }
+            const what = `${all}, too large ${[...all].filter((x) => size(x) > 1).join('')}, ${limit} at once: ${works.map((w) => w.join(' ')).join(' | ')}`;
+            assert.equal(works.at(-1)!.at(-1)!.length, Math.min(limit, [...all].filter((x) => size(x) === 1).length), what);
+            assert.ok(works.every((w) => w.length <= 10) && works.slice(-3).every((w) => w.length <= 5), what);
+          }
+        }
+      }
+    }
   });
 
   it('two of them too large by themselves, or one that it cannot read beside too many: each is found once', () => {

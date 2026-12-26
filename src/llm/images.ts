@@ -143,16 +143,21 @@ export const chatTokens = (messages: ChatMessage[], toolCalls = false): number =
  */
 export type ImageRefusal = { why: 'blind' } | { why: 'most'; most: number } | { why: 'many' } | { why: 'broken' } | { why: 'unknown' };
 
+/** a server failed at a request, and it is not that it is busy: a picture it cannot read may do that to it, too (vLLM: a bare "Internal Server Error") */
+export const serverFailed = (e: Pick<LlmError, 'kind' | 'status'>): boolean => e.kind === 'server' && (e.status === 500 || e.status === undefined);
+
 export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): ImageRefusal | undefined {
   // the server's own words: before them stands which model it was, and many are called "vision"
   const [prefix = '', model = ''] = /^(?:HTTP \d+|stream error) \(([^\n]*?)(?:@[^\n@]*?)?\): /.exec(e.message) ?? [];
   const named = [model, model.split('/').pop()!].filter((m) => /image|vision|modal/i.test(m));
   const t = named.reduce((x, m) => x.replaceAll(m, ''), e.message.slice(prefix.length)).trim();
   // (Ollama, a model whose file for its eyes is not there: "this model is missing data required for image input")
-  const none = /not support|missing [^\n]{1,40}required for|no (?:endpoints?|models?|providers?)\b[^\n]{0,40}support|does ?n[o']t support|unsupported|only supported by|text[- ]only|only (?:supports? )?text|not a multi-?modal|multi-?modal[^.\n]{0,30}(?:disabled|not enabled)|unknown variant/i.test(t) && /image|multi-?modal|vision|modalit/i.test(t);
+  const none = /not support|missing [^\n]{1,40}required for|no (?:endpoints?|models?|providers?)\b[^\n]{0,40}support|does ?n[o']t support|unsupported|only supported by|text[- ]only|only (?:supports? )?text|not a multi-?modal|multi-?modal[^.\n]{0,30}(?:disabled|not enabled)|unknown variant/i.test(t) && /image|multi-?modal|vision|modalit/i.test(t)
+    // (mlx_lm.server, with 404)
+    || /only ['"`]?text['"`]? content/i.test(t);
   // (llama.cpp answers "image input is not supported" with 500; some say it in a stream that began well)
   const asked = e.kind === 'bad_request';
-  if (!asked && !(e.kind === 'server' && (e.status === 500 || e.status === undefined)) && !(e.kind === 'not_found' && none)) return undefined;
+  if (!asked && !serverFailed(e) && !(e.kind === 'not_found' && none)) return undefined;
   const most = /at most (\d+) (?:image|picture)/i.exec(t) ?? /(?:image|picture) count \d+ exceeds limit (\d+)/i.exec(t) ?? /exceeds? max(?:imum)? input (?:image|picture) number (\d+)/i.exec(t) ?? /up to (\d+) (?:image|picture)/i.exec(t) ?? /(?:maximum|max|limit)\D{0,30}?(\d+) (?:image|picture)/i.exec(t)
     ?? /(?:many|number of) (?:image|picture)s[^\n]{0,40}?\d+\)? ?(?:>|exceeds?|is (?:more|greater|larger) than|is over)\D{0,40}(\d+)/i.exec(t);
   if (most) return Number(most[1]) > 0 ? { why: 'most', most: Number(most[1]) } : { why: 'blind' };

@@ -2,7 +2,7 @@ import { ALL_ROLES, DEFAULT_CONFIG, primaryModelOf, type KurultayConfig, type Ll
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { OpenAICompatClient, clientFor } from './client.js';
-import { IMAGE_TOKENS, NO_EYES, blindReason, chatTokens, imageRefusal, leftOut, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
+import { IMAGE_TOKENS, NO_EYES, blindReason, chatTokens, imageRefusal, leftOut, serverFailed, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
 import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut, type Out } from './picture-search.js';
 import type { ModelStats } from './stats.js';
 import { defaultCapabilities, NON_CHAT_MODEL, type ModelCapabilities } from './models.js';
@@ -645,7 +645,7 @@ export class Router {
   pictures = new Map<string, PictureMemory>();
 
   /** Call one specific model with retries (no fallback). */
-  async callModel(h: ModelHandle, req: ChatRequest, attempts = 3, retryBaseMs = 1000, /** another model may see the pictures of the request */ seeing = false): Promise<ChatResult> {
+  async callModel(h: ModelHandle, req: ChatRequest, attempts = 3, retryBaseMs = 1000, /** another model may see the pictures of the request */ seeing = false, /** no other one takes over when it fails */ alone = true): Promise<ChatResult> {
     const slots = this.slotsFor(h.caps.endpoint);
     let lastErr: LlmError | undefined;
     const promptEstimate = chatTokens(req.messages, true);
@@ -699,7 +699,7 @@ export class Router {
       if (blind) memory.without(ids);
       const again = triedAgain(h.caps);
       const costs = promptEstimate - (count - (again ? 0 : memory.sure(ids))) * IMAGE_TOKENS;
-      goes = blind ? urls.map(() => 'room') : search.pick(roomBeside(h.caps.contextWindow, costs, Math.min(1024, h.caps.contextWindow / 8), maxTokens), again);
+      goes = blind ? search.pick(0, true) : search.pick(roomBeside(h.caps.contextWindow, costs, Math.min(1024, h.caps.contextWindow / 8), maxTokens), again);
       try {
         const send = async (tokens: number, messages = req.messages): Promise<ChatResult> => {
           // prompt estimate + window: the console shows how full each model's context is while it works
@@ -725,9 +725,9 @@ export class Router {
           );
           if (count) {
             const left = goes.flatMap((ok, k) => (ok === true ? [] : [count - 1 - k])).reverse();
-            if (left.length < count && (res.content.trim() || res.toolCalls.length)) {
+            if (res.content.trim() || res.toolCalls.length) {
               search.took();
-              this.notePictures(h);
+              if (left.length < count) this.notePictures(h);
             }
             const blind = h.caps.images === false;
             const newest = goes.findLast((ok) => ok !== true);
@@ -766,6 +766,12 @@ export class Router {
           attempt--;
           continue;
         }
+        // it failed, and does not say why
+        if (sent && serverFailed(err) && search.failed(serverWords(err.message), alone)) {
+          attempt--;
+          continue;
+        }
+        if (serverFailed(err)) search.forget();
         // (refused without the pictures too: they were not what it did not like)
         if (first && err.kind === 'bad_request') {
           search.forget();
@@ -866,8 +872,8 @@ export class Router {
       for (const h of [...candidates]) {
         if (req.signal?.aborted) throw new LlmError('aborted', 'aborted');
         try {
-          const others = !this.isPinned(h) && candidates.some((x) => x !== h && !tried.has(x.caps.key) && sight(x.caps) < 2);
-          const r = await this.callModel(h, req, opts.attemptsPerModel ?? 3, opts.retryBaseMs ?? 1000, others);
+          const next = candidates.filter((x) => x !== h && !tried.has(x.caps.key));
+          const r = await this.callModel(h, req, opts.attemptsPerModel ?? 3, opts.retryBaseMs ?? 1000, !this.isPinned(h) && next.some((x) => sight(x.caps) < 2), !next.length);
           this.outageSince = undefined;
           return r;
         } catch (e) {

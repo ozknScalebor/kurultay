@@ -16,7 +16,7 @@ import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { classifyHttp, streamedError, toLlmError } from '../llm/client.js';
-import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
+import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverFailed, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
 import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../llm/picture-search.js';
 import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
@@ -708,7 +708,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         const h = list[i];
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
-        const r = await this.tryModel(h, body, key, asked, promptTokens, pictures, tools, ctrl, res, instead);
+        const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
+        const r = await this.tryModel(h, body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead);
         if (r === 'done') return;
         if ('chunks' in r) {
           empty ??= r;
@@ -769,7 +770,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     const promptTokens = this.costs(h, key, allTokens, pictures);
     if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
@@ -843,7 +844,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (up.ok) {
           begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent));
           // (some servers refuse in a stream that began well)
-          const said = given > 0 && begun.empty ? streamedError(begun.text) : undefined;
+          const said = (given > 0 || search.looking) && begun.empty ? streamedError(begun.text) : undefined;
           if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, classifyHttp(500, said, h.caps.key).kind, undefined, h.caps.key);
         } else {
           const text = (await up.text().catch(() => '')).slice(0, 2000);
@@ -851,21 +852,20 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         }
         if (err) quiet();
         // the pictures are in the way: the same request goes on without them – a refusal would end the agent's turn
-        const learned = err && given ? this.refusedPictures(h, err, search, given) : undefined;
+        const learned = err && given ? this.refusedPictures(h, err, search, given, alone) : undefined;
         if (learned === 'again') { refused ??= err; continue; }
         if (learned) return learned;
+        // (it was refused without them too: they were not what it did not like)
+        if (err && (err.kind === 'bad_request' || serverFailed(err))) search.forget();
         if (up.ok || !err) {
           // … and what it got, once its server answers with them (one that is silent, or says nothing, may not have looked)
           took = () => {
             if (told.of) tell({ taken: true });
-            if (!given) return;
             search.took();
-            this.router.notePictures(h);
+            if (given) this.router.notePictures(h);
           };
           break;
         }
-        // (it was refused without them too: they were not what it did not like)
-        if (err.kind === 'bad_request') search.forget();
         const said = refused?.kind === 'bad_request' && err.kind === 'bad_request' ? refused : err;
         this.fail(h, said, key);
         return said;
@@ -946,7 +946,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, pictures: readonly string[], room: number, s: PictureSearch): { messages: unknown[] | undefined; told: PicturesTold } {
     const memory = this.memoryOf(key, h);
     const again = triedAgain(h.caps);
-    const goes = h.caps.images === false ? [] : s.pick(room, again);
+    const goes = h.caps.images === false ? s.pick(0, true) : s.pick(room, again);
     // (one that is tried again and has no room for a picture gets none, as before)
     const blind = h.caps.images === false || (again && goes.every((x) => x === 'room'));
     if (blind) memory.without(pictures);
@@ -968,10 +968,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * A server refused a request with pictures: what that says about the model. 'again': it is asked once more with fewer
    * of them. Blind: it takes none, which nobody knew – a model that sees may do it. Undefined: it is not about pictures.
    */
-  private refusedPictures(h: ModelHandle, err: LlmError, s: PictureSearch, given: number): 'again' | Blind | undefined {
+  private refusedPictures(h: ModelHandle, err: LlmError, s: PictureSearch, given: number, alone: boolean): 'again' | Blind | undefined {
     if (err.kind === 'context_length') return s.fewer() ? 'again' : undefined;
     const r = imageRefusal(err);
-    if (!r) return undefined;
+    if (!r) return serverFailed(err) && s.failed(serverWords(err.message), alone) ? 'again' : undefined;
     // (refused with one it never took before, that one may be of a kind it cannot read)
     if (this.router.saysBlind(h, r.why, err, s.none)) {
       // (it was none of those left out before)

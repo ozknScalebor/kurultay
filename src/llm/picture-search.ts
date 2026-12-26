@@ -16,8 +16,9 @@ export type Out = { said: string } | 'most' | 'room';
  * What is known of a picture: its server took it (`good`); it is left out until the next work begins, and why (`out`).
  * `found`: it was the one that is refused, and no other (0: it was not) – when, or when it was tried again (a count).
  * `extra`: it was left out once, the conversation went on without it: it goes only as far as there is room for it.
+ * `went`: it was in the request its server answered last. `added`: when it was tried again beside those (a count).
  */
-interface Known { good: boolean; out?: Out; found: number; extra: boolean }
+interface Known { good: boolean; out?: Out; found: number; extra: boolean; went?: boolean; added?: number }
 const NEW: Known = { good: false, found: 0, extra: false };
 
 /** what the server of one model did with the pictures of a conversation */
@@ -29,6 +30,8 @@ export class PictureMemory {
   more = false;
   /** so many go at most: with more of them, that were only tried, a request was too long for the model's window (until the next work begins) */
   fit = Infinity;
+  /** it fails at a picture it cannot read, without a word about it: its failures are refusals */
+  fails = false;
 
   /**
    * A new work begins (a message, a question): the pictures that were left out go once more – the server may have been
@@ -73,6 +76,13 @@ export class PictureMemory {
     return id;
   }
 
+  /** … of these, that were too much together with the ones that went last: one more with each work, the newest first */
+  add(ids: readonly string[]): string {
+    const id = [...ids].reverse().sort((a, b) => (this.of(a).added ?? 0) - (this.of(b).added ?? 0))[0];
+    this.set(id, { added: ++this.count });
+    return id;
+  }
+
   /** its server took these, and none of `but`, which it refused a moment ago */
   take(ids: ReadonlySet<string>, but: ReadonlySet<string>): void {
     // one that was found to be refused, and is not (its server took none then?): the others may be good, too
@@ -110,6 +120,8 @@ export class PictureSearch {
   /** while one is looked for: no other ones go than these */
   private only?: ReadonlySet<string>;
   private halvings = 0;
+  /** how often its server failed without a word */
+  private failures = 0;
   /** those found by this request; those left out because they were too much together */
   private readonly found = new Set<string>();
   private readonly much = new Set<string>();
@@ -180,15 +192,20 @@ export class PictureSearch {
     return more;
   }
 
-  /** they were too many, or too large together: those that were not only tried go; else the newest half of them */
+  /**
+   * They were too many, or too large together. Those that went last and the new ones go, and one more of the others: with
+   * each work another one, so all that fit come back and the one that is too large does not hold up the rest. There are
+   * no others: the newest half of them.
+   */
   half(said: string): void {
     // (one picture, twice)
     if (this.now.length === 1) return this.refused(said);
     [this.last, this.said, this.looking] = [[], said, true];
     const half = this.now.length >> 1;
     const enough = ++this.halvings > MOST_REFUSALS;
-    const sure = this.now.filter((id) => !this.tried.has(id));
-    const stay = new Set(enough ? this.before(half) : sure.length && this.tried.size ? sure : this.now.slice(half));
+    const sure = this.now.filter((id) => !this.tried.has(id) || this.memory.of(id).went);
+    const others = this.now.filter((id) => !sure.includes(id));
+    const stay = new Set(enough ? this.before(half) : !sure.length || !others.length ? this.now.slice(half) : others.length > 1 ? [...sure, this.memory.add(others)] : sure);
     if (enough) this.only = stay;
     // (nor do those go instead that had no place beside them)
     for (const id of this.all.filter((x) => !stay.has(x) && !this.memory.of(x).out)) {
@@ -239,6 +256,24 @@ export class PictureSearch {
     this.only = enough ? new Set(this.before()) : undefined;
   }
 
+  /**
+   * Its server failed, and does not say why. A picture it cannot read may do that: the same once more (it was a moment's
+   * trouble?), then without those it never took, then without any. When it answers then, each failure is a refusal from
+   * there on. False: they are not what it fails at. `alone`: no other model takes the request over.
+   */
+  failed(said: string, alone: boolean): boolean {
+    if (this.memory.fails) {
+      this.refused(said);
+      return true;
+    }
+    if (!alone || this.failures === Infinity) return false;
+    if (!this.failures++) return true;
+    const good = this.now.filter((id) => this.memory.of(id).good);
+    [this.last, this.said, this.looking] = [this.now, said, true];
+    this.only = new Set(good.length < this.now.length ? good : []);
+    return true;
+  }
+
   /** its server answered with the pictures that went last */
   took(): void {
     const m = this.memory;
@@ -251,12 +286,17 @@ export class PictureSearch {
     // the conversation goes on without the others, and without those that were only tried where there is no room for them
     m.without(this.all.filter((id) => this.tried.has(id) || !ids.has(id)));
     m.take(ids, this.found);
+    for (const id of this.all) m.set(id, { went: ids.has(id) });
+    if (this.failures > 1) m.fails = true;
   }
 
-  /** it was refused without pictures, too: they were not what its server did not like */
+  /** it was refused, or its server failed, without pictures, too: they were not what it did not like */
   forget(): void {
     for (const id of this.was.keys()) this.back(id);
     this.memory.fit = this.fit;
+    this.memory.fails = false;
+    this.failures = Infinity;
+    this.only = undefined;
   }
 
   /** what is known of it is what was known before this request */
