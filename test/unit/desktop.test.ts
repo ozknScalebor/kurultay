@@ -207,6 +207,12 @@ describe('desktop: work log', () => {
     assert.deepEqual([line?.what, line?.logs], ['not run – nobody watches this work and the command rm on something outside the work folder', ['$ rm -rf ~/projects']]);
   });
 
+  it('the log says that the agent shortens the conversation: nothing else shows for the time that takes', () => {
+    const log = new WorkLog('session', () => 0);
+    log.onAgentEvent({ type: 'shortened' }, 'OpenCode');
+    assert.deepEqual(log.snapshot().stages.flatMap((st) => st.lines).map((l) => [l.k, l.what]), [['info', 'OpenCode shortens the conversation: it became too long for the model\'s window']]);
+  });
+
   it('an agent that writes its todo list with a tool (OpenCode todowrite, no ACP plan) shows that list, once the tool took it', () => {
     const log = new WorkLog('session', () => 0);
     const todos = [{ content: 'read src/cart.js', status: 'completed', priority: 'high' }, { content: 'fix total()', status: 'in_progress', priority: 'high' }];

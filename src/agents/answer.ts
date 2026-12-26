@@ -10,7 +10,7 @@ export class AnswerText {
 
   /** takes an event of the turn; returns the text to add ('' when there is none) */
   add(e: AgentEvent): string {
-    if (e.type === 'tool') {
+    if (e.type === 'tool' || e.type === 'shortened') {
       this.afterStep = true;
       return '';
     }

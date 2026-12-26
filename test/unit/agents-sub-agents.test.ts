@@ -383,6 +383,51 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.equal(await turn, 'max_tokens');
   });
 
+  /** a message of the agent as OpenCode tells of it; the summary it writes of a conversation that became too long has a mark of its own */
+  const message = (id: string, sessionID: string, summary = false) => ({ sessionID, info: { id, sessionID, role: 'assistant', ...(summary ? { mode: 'compaction', agent: 'compaction', summary: true } : { mode: 'build', agent: 'build' }) } });
+
+  it('the summary the agent writes for itself when the conversation is too long is no part of its answer; that it shortens it is told once', async () => {
+    const { api, rt, sid, evs, said } = await lossy();
+    const shortened = () => evs.filter((e) => e.type === 'shortened').length;
+    rt.opts.askPermission = async () => {
+      api.send('message.updated', message('m1', sid));
+      api.send('message.updated', { sessionID: sid, info: { id: 'u1', sessionID: sid, role: 'user', summary: { diffs: [] } } });
+      api.send('message.updated', message('other', 'a sub-agent', true));
+      api.send('message.updated', message('m2', sid, true));
+      api.send('message.updated', message('m2', sid, true));
+      await until('the shortening', () => shortened() > 0);
+      return 'allow';
+    };
+    const texts = [{ messageId: 'm1', text: 'I look at it.' }, { messageId: 'm2', text: '## Objective\n' }, { messageId: 'm2', text: '- the task' }, { messageId: 'm3', text: '## Objective of the class: it adds.' }];
+    assert.equal(await rt.prompt(sid, `messages ${JSON.stringify(texts)}`), 'end_turn');
+    assert.deepEqual(said(), ['I look at it.', '## Objective of the class: it adds.'], 'known by its mark, not by its words');
+    assert.equal(shortened(), 1);
+  });
+
+  it('… also one it began while Kurultay\'s own stream was away, and in what it said last when the end of the turn was lost', async () => {
+    const { api, rt, sid, evs, said } = await lossy();
+    api.statuses = { [sid]: { type: 'busy' } };
+    api.messages[sid] = [
+      { info: { ...message('m0', sid, true).info, finish: 'stop' }, parts: [{ type: 'text', text: '## Objective', messageID: 'm0' }] },
+      { info: { id: 'u1', role: 'user' }, parts: [] },
+      { info: message('m1', sid, true).info, parts: [{ type: 'text', text: '## Objective', messageID: 'm1' }] },
+      { info: message('m2', sid).info, parts: [{ type: 'text', text: 'All tests pass.', messageID: 'm2' }] },
+    ];
+    rt.opts.askPermission = async () => {
+      api.drop();
+      await until('the shortening', () => evs.some((e) => e.type === 'shortened'));
+      return 'allow';
+    };
+    assert.equal(await rt.prompt(sid, `messages ${JSON.stringify([{ messageId: 'm1', text: '## Objective' }])}`), 'end_turn');
+    assert.deepEqual(said(), []);
+    assert.equal(evs.filter((e) => e.type === 'shortened').length, 1, 'the one of an earlier turn is not told again');
+    (api.messages[sid][2] as { info: object }).info = message('m9', sid, true).info;
+    const turn = rt.prompt(sid, 'slow');
+    api.send('session.status', status(sid, 'idle'));
+    assert.equal(await turn, 'end_turn');
+    assert.deepEqual(said(), ['All tests pass.']);
+  });
+
   it('what was not said yet of a text', () => {
     assert.deepEqual([unsaid('', 'All good.'), unsaid('All go', 'All good.'), unsaid('First. All go', 'All good.'), unsaid('All good.\n', 'All good.'), unsaid('First.', 'All good.')], ['All good.', 'od.', 'od.', '', 'All good.']);
   });

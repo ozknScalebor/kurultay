@@ -5,6 +5,7 @@
  *   "tool"        → a tool call (edit, with a location) + update + text
  *   "ask <kind>"  → asks permission for a step of that kind (edit|execute|read|read-outside|mcp|mcp-args), reports the chosen option
  *   "ask-step <JSON>" → asks permission for the step given (see below), reports the chosen option
+ *   "messages <JSON>" → asks permission for a command, then says the messages given ([{messageId, text}])
  *   "ask-person <questions JSON>" → asks to allow Kurultay's ask_person tool with these questions
  *   "slow"        → waits until session/cancel, then stopReason cancelled
  *   "late"        → waits until session/cancel, then ends with an error instead of a stop reason
@@ -90,6 +91,11 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         const r = await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: `p-${kind}`, ...(steps[kind] ?? steps.execute) }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'always', name: 'Always', kind: 'allow_always' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }] });
         const o = (r.result as { outcome: { outcome: string; optionId?: string } }).outcome;
         text(sid, `chose:${o.optionId ?? o.outcome}`);
+        return reply({ stopReason: 'end_turn' });
+      }
+      if (t.startsWith('messages ')) {
+        await ask('session/request_permission', { sessionId: sid, toolCall: { toolCallId: 'm1', title: 'npm test', kind: 'execute' }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }] });
+        for (const m of JSON.parse(t.slice(9)) as Array<{ messageId: string; text: string }>) update(sid, { sessionUpdate: 'agent_message_chunk', messageId: m.messageId, content: { type: 'text', text: m.text } });
         return reply({ stopReason: 'end_turn' });
       }
       // a sub-agent's question with Kurultay's own tool: the call is asked to be allowed, its arguments beside it

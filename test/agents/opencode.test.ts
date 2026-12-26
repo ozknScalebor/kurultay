@@ -2,6 +2,7 @@ import { agentContract } from './contract.js';
 import { agentFiles } from './files.js';
 import { agentIdleResume } from './idle-resume.js';
 import { agentWindow } from './window.js';
+import { agentShortened } from './shortened.js';
 import { agentJiraGuard } from './jira-guard.js';
 
 // OpenCode installs @opencode-ai/plugin into its settings folder in the background: the fence refuses it, nothing waits on it
@@ -10,4 +11,5 @@ agentContract('opencode', { mcp: true, modelSwitch: true, questions: true, revie
 agentIdleResume('opencode');
 agentJiraGuard('opencode');
 agentWindow('opencode');
+agentShortened('opencode');
 agentFiles('opencode');

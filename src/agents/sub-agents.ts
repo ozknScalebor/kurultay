@@ -55,12 +55,17 @@ export interface AcpWatch {
   asking(own: string): boolean;
   /** the agent works on the session's message, or is done with it */
   onStatus(own: string, idle: boolean): void;
+  /** the agent shortens the conversation: this message of its is the summary it goes on with, no word to the person (`written`: it was at work on that before) */
+  onSummary(own: string, messageId: string, written: boolean): void;
   /** the sessions whose turn runs, with their folders */
   running(): Array<[own: string, directory: string]>;
 }
 
 /** what the agent said and did for its last message, and the error it ended with */
 export interface LastTurn { parts: Json[]; error?: { name: string; message: string } }
+
+/** Is this message the summary OpenCode writes of a conversation that became too long? (A person's message has a `summary` too, of what it changed.) */
+const isSummary = (info: Json): boolean => info.role === 'assistant' && info.summary === true;
 
 const KIND: Record<string, string> = { bash: 'execute', shell: 'execute', webfetch: 'fetch', edit: 'edit', write: 'edit', patch: 'edit', apply_patch: 'edit', read: 'read', grep: 'search', glob: 'search', list: 'search', task: 'think' };
 const kindOf = (tool: string): string => KIND[tool.toLowerCase()] ?? 'other';
@@ -229,18 +234,29 @@ export class SubAgents {
     for (const [own, directory] of this.hooks.acp?.running() ?? []) {
       const all = await this.request('/session/status', { directory }).then((r) => (r.ok ? r.json() : undefined), () => undefined) as unknown;
       if (all && !(own in obj(all))) this.hooks.acp?.onStatus(own, true);
+      // … and one whose conversation is shortened since
+      for (const m of await this.messages(own, directory)) this.summary(obj(m.info), own);
     }
+  }
+
+  private async messages(session: string, directory?: string): Promise<Json[]> {
+    const list = await this.request(`/session/${encodeURIComponent(session)}/message?limit=100`, { directory }).then((r) => (r.ok ? r.json() : []), () => []) as unknown;
+    return (Array.isArray(list) ? list : []).map(obj);
+  }
+
+  private summary(info: Json, session: string): void {
+    const id = str(info.id);
+    if (id && isSummary(info) && this.hooks.isOwn(session)) this.hooks.acp?.onSummary(session, id, !!info.finish);
   }
 
   /** what the agent said and did since the person's last message in one of Kurultay's sessions */
   async lastTurn(session: string, directory?: string): Promise<LastTurn> {
-    const list = await this.request(`/session/${encodeURIComponent(session)}/message?limit=100`, { directory }).then((r) => (r.ok ? r.json() : []), () => []) as unknown;
-    const all = (Array.isArray(list) ? list : []).map(obj);
+    const all = await this.messages(session, directory);
     const mine = all.slice(all.findLastIndex((m) => obj(m.info).role === 'user') + 1);
     const error = obj(obj(mine.at(-1)?.info).error);
     const name = str(error.name);
     return {
-      parts: mine.flatMap((m) => (Array.isArray(m.parts) ? m.parts.map(obj) : [])),
+      parts: mine.filter((m) => !isSummary(obj(m.info))).flatMap((m) => (Array.isArray(m.parts) ? m.parts.map(obj) : [])),
       ...(name ? { error: { name, message: str(obj(error.data).message) ?? name } } : {}),
     };
   }
@@ -281,6 +297,9 @@ export class SubAgents {
       if (id && parent) this.parents.set(id, parent);
     } else if (e.type === 'session.deleted') {
       this.parents.delete(str(obj(p.info).id) ?? str(p.sessionID) ?? '');
+    } else if (e.type === 'message.updated') {
+      // (told before the model is asked for it: long before its first word comes over ACP)
+      this.summary(obj(p.info), str(p.sessionID) ?? str(obj(p.info).sessionID) ?? '');
     } else if (e.type === 'message.part.updated') {
       const part = obj(p.part);
       const own = this.own(str(part.sessionID) ?? '');

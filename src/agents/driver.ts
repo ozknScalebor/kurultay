@@ -42,6 +42,8 @@ export type AgentEvent =
   | { type: 'plan'; entries: Array<{ content: string; status: string }> }
   | { type: 'usage'; used?: number; size?: number }
   | { type: 'user'; text: string }
+  /** the agent shortens the conversation: it became too long for the window of the model (the summary it writes for that is not told) */
+  | { type: 'shortened' }
   /** Kurultay refused a step without asking anyone (a run nobody watches), and why */
   | { type: 'refused'; step: ToolStep; why: string }
   | { type: 'other'; update: AcpUpdate };
@@ -204,6 +206,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private asking = new Map<string, number>();
   /** requests that came over ACP, by session and step, until the agent's own interface told of them too */
   private acpAsks = new Map<string, number>();
+  /** the messages that are summaries the agent wrote for itself, to go on in a shortened conversation: no part of its answer */
+  private readonly summaries = new Set<string>();
   /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
   private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
   init?: AcpInitResult;
@@ -286,6 +290,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
           },
           asking: (own) => !!this.asking.get(own),
           onStatus: (own, idle) => this.onStatus(own, idle),
+          onSummary: (own, id, written) => this.onSummary(own, id, written),
           running: () => [...this.turns.keys()].map((id) => [id, this.cwds.get(id) ?? this.opts.cwd]),
         },
       }, this.opts.lostMs);
@@ -320,6 +325,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (!turn) return;
     clearTimeout(turn.timer);
     if (idle) turn.timer = setTimeout(() => void this.endLost(sessionId, turn), this.opts.lostMs ?? LOST_MS);
+  }
+
+  /** the agent writes a summary of the conversation and goes on with that: ACP passes it on as if it were said to the person */
+  private onSummary(sessionId: string, messageId: string, written: boolean): void {
+    if (this.summaries.has(messageId)) return;
+    this.summaries.add(messageId);
+    if (this.turns.has(sessionId) && !written) this.emit('event', sessionId, { type: 'shortened' });
   }
 
   private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
@@ -570,7 +582,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
-      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
+      // (nor is the summary of a conversation it shortens)
+      case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
       case 'tool_call':
