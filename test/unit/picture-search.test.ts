@@ -169,6 +169,24 @@ describe('the pictures of a request that a server refuses', () => {
     const n = new PictureMemory();
     n.without([...'ab']);
     assert.deepEqual([n.sure([...'abc']), by(n, 'abc', 0).goes(), by(n, 'abc', 1).goes()], [1, 'c', 'bc']);
+    // one that is refused does not count from then on, whatever becomes of the request
+    const o = new PictureMemory();
+    const refused = by(o, 'a');
+    refused.goes();
+    refused.s.refused('no');
+    assert.equal(o.sure(['a']), 0);
+    // it takes two for sure; the newest is the one it refuses: the two before it take its place, and count
+    const q = new PictureMemory();
+    by(q, 'abcd').s.limit(2);
+    q.again();
+    const { s, goes } = by(q, 'abcd');
+    const sent = [goes()];
+    for (let i = 0; i < 3; i++) {
+      s.refused('no');
+      sent.push(goes());
+    }
+    s.took();
+    assert.deepEqual([sent, q.sure([...'abcd'])], [['abcd', 'cd', 'd', 'abc'], 2]);
   });
 
   it('too long for its window with those that are only tried: half of them, and so on; none was tried: it is too long without them', () => {

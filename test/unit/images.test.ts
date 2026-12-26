@@ -604,6 +604,20 @@ describe('an agent\'s request with pictures', () => {
     assert.equal(await t.step('cxa'), 'ca');
   });
 
+  it('… or one of them finds out that the model sees none while the other one looks: that one takes no picture for one its server took', async () => {
+    let [eyes, go] = [false, (): void => undefined];
+    const late = new Promise<void>((r) => { go = r; });
+    let n = 0;
+    const t = await talk((l) => (!l.length ? undefined : eyes ? (l.includes('x') ? CANNOT : undefined) : n++ ? NONE : { status: 400, error: 'Invalid API parameter', after: late }));
+    const first = t.step('x');
+    while (!n) await new Promise((r) => setTimeout(r, 5));
+    assert.match(await t.step('x'), /x -$/);
+    go();
+    await first;
+    eyes = true;
+    assert.equal(await t.work('xa'), 'xa a');
+  });
+
   it('its server is busy, or finds the conversation too long, after a picture was left out: the retry has the good ones', async () => {
     for (const fail of [{ status: 400, error: 'This model\'s maximum context length is 8192 tokens' }, { status: 429, error: 'slow down' }, { status: 503, error: 'busy' }]) {
       let fails = 1;
@@ -722,6 +736,9 @@ describe('an agent\'s request with pictures', () => {
       most = 9;
       assert.equal(await t[how]('abcdx'), 'abcdx bcdx cdx dx x abcd', how);
       assert.equal(await t[how]('abcdxe'), 'abcdxe abcde', how);
+      // (known to be too large, it is left out before the new one is looked at)
+      const u = await talk((l) => (l.includes('x') ? { status: 413, error: 'Request Entity Too Large' } : l.includes('y') ? CANNOT : undefined));
+      assert.deepEqual([await u[how]('x'), await u[how]('xy')], ['x -', 'xy y -'], how);
     }
   });
 
@@ -812,6 +829,13 @@ describe('an agent\'s request with pictures', () => {
     const t = await setup([m], { m: { images: true } });
     assert.deepEqual((await t.ask(all, { tools: true })).sent.at(-1)!.images, []);
     for (let i = 0; i < 2; i++) assert.equal((await t.ask([text, ...all, user('devam')], { tools: true })).status, 200);
+    // … nor those a model that sees none was not given, though its server did not answer then
+    let busy = true;
+    const u = await setup([model('m', true, { ctx: 32_768, handler: () => (busy ? { status: 503, error: 'busy' } : { content: 'ok' }) })], { m: { images: false, blind: { why: 'unread', said: '3' } } }, { llm: { cooldownMs: 0 } });
+    assert.equal((await u.ask(all, { tools: true })).status, 503);
+    busy = false;
+    u.router.get('m@a')!.caps.images = true;
+    assert.equal((await u.ask([text, ...all, user('devam')], { tools: true })).status, 200);
     // … a question of Kurultay's own
     const images = Array.from({ length: 9 }, (_x, i) => `data:image/png;base64,${Buffer.from(`q${i}`).toString('base64')}`);
     await t.router.chat({ messages: [{ role: 'user', content: 'bak', images }], maxTokens: 50 });
