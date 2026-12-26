@@ -1196,6 +1196,12 @@ test('a server that takes no pictures: why, in Settings and under the message th
     // (the whole table is seen: no column is behind its edge)
     assert.ok(await w.locator('.modelgrid').evaluate((g) => { for (let e = g; e; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 1 && globalThis.getComputedStyle(e).overflowX !== 'visible') return false; return true; }));
     await shot('models-unseeing');
+    // (in the smallest window the table scrolls, the line is read whole)
+    await w.setViewportSize({ width: 1100, height: 680 });
+    const cut = await why.evaluate((el) => { const [a, b] = [el.getBoundingClientRect(), el.closest('.modelgrid').getBoundingClientRect()]; return [el.closest('.modelgrid').scrollWidth > el.closest('.modelgrid').clientWidth, a.left >= b.left && a.right <= b.right]; });
+    assert.deepEqual(cut, [true, true]);
+    await shot('models-unseeing-narrow');
+    await w.setViewportSize({ width: 1280, height: 820 });
     await go(`#/new/${encodeURIComponent(project)}`);
     const { area, input } = composer();
     await choose(area, true, fx('picture.png'));
@@ -1215,6 +1221,31 @@ test('a server that takes no pictures: why, in Settings and under the message th
     assert.deepEqual([(await asked(/and what is SEEN now/)).model, (await asked(/and what is SEEN now/)).images.length], ['reader', 1]);
     await until(async () => !(await call('sessions.get', { id: (await w.evaluate(() => location.hash)).split('/')[2] })).running, 'the end of the turn');
     assert.equal(await under.count(), 1, 'under the first message only');
+    // the person's note on a review: said on the review's screen
+    reader.images = 'mmproj';
+    const { mark } = await call('files.add', { name: 'picture.png', path: fx('picture.png') });
+    const [note] = await call('reviews.addNote', { root: project, text: `as in ${mark}` });
+    await go(`#/review/local/${encodeURIComponent(project)}`);
+    await w.locator('.rvnotes').waitFor();
+    await call('local.start', { root: project, model: 'reader' });
+    await until(async () => /^reader does not see pictures \(its server refused one: .*mmproj”\): it is told that they are there, not what is on them$/.test(await w.locator('.rvsection[aria-label="Local review"] .fwarn').textContent().catch(() => '')), 'said on the review');
+    await until(async () => !(await call('local.get', { root: project })).project.running, 'the end of the review');
+    await shot('review-unseen');
+    await call('reviews.removeNote', { root: project, note: note.id });
+    // none of the models: Auto says that they may be told only
+    const seer = served.find((m) => m.id === 'seer');
+    seer.images = 'mmproj';
+    try {
+      await call('test.models', { kind: 'quick' });
+      await go(`#/new/${encodeURIComponent(project)}`);
+      await choose(composer().area, true, fx('picture.png'));
+      await until(async () => (await composer().area.locator('.fwarn').textContent()) === 'None of your models saw pictures so far (Settings › Models says why): it may be that the model is only told that there is one.', 'said of Auto');
+      await composer().area.getByRole('button', { name: 'Remove picture.png' }).click();
+    } finally {
+      seer.images = true;
+    }
+    reader.images = true;
+    await call('test.models', { kind: 'quick' });
     await go('#/settings/models');
     await until(async () => (await cell()) === '✓ yes', 'in Settings, too');
     assert.equal(await why.count(), 0);

@@ -112,6 +112,21 @@ describe('desktop service: a model that does not answer', () => {
     });
   }
 
+  it('something is saved in Settings while it is silent: the one that does not answer is not offered as another one', async () => {
+    does = { m1: () => HANG };
+    const id = await start('m1');
+    await until(() => count('m1') > 0, 20_000, 'the request');
+    try {
+      await svc.call('models.save', { models: ['m1', 'm2'], aliases: { m1: 'bir' } });
+      const q = await question(id);
+      assert.deepEqual(q.others.map((o) => o.key), ['m2@e']);
+      await svc.call('models.answer', { run: id, model: q.others[0].key });
+      assert.equal(((await kit.ended(svc, id)) as Asked).turns[0].answer, 'hello from m2');
+    } finally {
+      await svc.call('models.save', { models: ['m1', 'm2'], aliases: {} });
+    }
+  });
+
   it('nobody answers: the same model is tried again and again; the question keeps its place, said and notified once, and goes when the model answers', async () => {
     does = { m1: (n) => (n < 3 ? HANG : undefined) };
     const id = await start('m1');

@@ -209,8 +209,8 @@ class ModelProber {
 
   /**
    * Does it see pictures? It is shown a number. A server that refuses the picture, or an answer without the number (some
-   * servers drop pictures without a word), is a no, and it is kept why; no answer – busy, too slow, the time over, nothing
-   * said – leaves it open, and takes nothing from the model: it did answer the rest.
+   * servers drop pictures without a word), is a no, and it is kept why; no answer – busy, too slow, the time over – leaves
+   * it open, and takes nothing from the model: it did answer the rest.
    */
   private async testPicture(): Promise<void> {
     const c = this.caps;
@@ -222,9 +222,9 @@ class ModelProber {
       const req: ChatRequest = { messages: [{ role: 'user', content: 'Which number is written in this picture? Answer with the number only.', images: [TEST_PICTURE] }], maxTokens: this.budget(300) };
       const r = await this.client.chat(c.model, { ...this.clocks(req), signal: this.opts.signal, temperature: 0, ...req });
       // (one that read it while it was thinking sees, however it answers)
-      c.images = [r.content, r.thinking].some((x) => x.replace(/[\s.,]/g, '').includes(TEST_NUMBER)) || undefined;
-      // (it said nothing: it was cut while it was still thinking, or had no answer – that is no word about the picture)
-      if (!c.images && r.content.trim()) [c.images, c.blind] = [false, { why: 'unread', said: r.content.replace(/\s+/g, ' ').trim().slice(0, 120) }];
+      if ([r.content, r.thinking].some((x) => x.replace(/[\s.,]/g, '').includes(TEST_NUMBER))) c.images = true;
+      // (cut before it said anything: it was still thinking)
+      else if (r.content.trim() || r.finishReason !== 'length') [c.images, c.blind] = [false, { why: 'unread', said: (r.content.trim() || r.thinking).replace(/\s+/g, ' ').trim().slice(0, 120) }];
     } catch (e) {
       // (the same server has just answered texts: whatever it says of this request, it is the picture it does not take)
       if (e instanceof LlmError && (e.kind === 'bad_request' || imageRefusal(e)?.why === 'blind')) [c.images, c.blind] = [false, { why: 'refused', said: serverWords(e.message) }];

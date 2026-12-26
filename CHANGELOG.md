@@ -7,9 +7,9 @@
 - **An open session goes on with the models as they are now.** After its first message a session kept the models, and what the tests had found of them, as they were when its agent started: a model changed in *Settings › Models*, or a server started anew and tested again, counted for new sessions only – and a picture sent in the open one went to the old model, or to none. A turn that is under way follows, too, from its next request on.
 - **A server that refused a picture is asked again**, once with every new message that has one in its conversation: started anew with what the model needs to see (for llama.cpp its mmproj file), it gets the pictures – those sent before as well – without another test, in the session that is open.
 - **Why a model sees no pictures is said**: *Settings › Models* has a column *Pictures*, and under the model the server's own words, or what the model answered when it was shown the test's picture. The list that a session's model is chosen from has the column, too.
-- **A picture the model did not get is said under the message**, with the reason, and in the turn's log; Ask says it beside the answer.
+- **A picture the model did not get is said under the message**, with the reason, and in the turn's log; Ask says it beside the answer, a review (the picture of a note) on its screen.
 - The list that a session's model is chosen from had all its models side by side in one row that had to be scrolled; they stand one under the other again.
-- A model that wrote the number of the test's picture only while it was thinking counts as one that sees; one that said nothing at all is asked again later instead of being taken for one that does not.
+- A model that wrote the number of the test's picture only while it was thinking counts as one that sees.
 
 ## v0.6.0
 

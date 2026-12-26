@@ -1733,6 +1733,7 @@ function blindText(model, pictures, issue = false) {
   const u = mine.length === 1 ? mine[0].unseeing : undefined;
   // its server may have been started anew since
   if (u?.tried) return `${modelLabel(mine[0].name)} did not see pictures so far: ${u.why}. ${pictures === 1 ? 'This one is' : 'These are'} tried all the same; refused again, the model is only told that ${there}.`;
+  if (mine.some((m) => m.unseeing?.tried)) return `${own ? `${modelLabel(own)} did not see pictures` : 'None of your models saw pictures'} so far (Settings › Models says why): it may be that the model is only told that ${there}.`;
   const what = own ? `${modelLabel(own)} does not see pictures: it is told that ${there}. Pick another model, or Auto.` : `None of your models sees pictures: the model is told that ${there}.`;
   return u ? `${what} Why: ${u.why}.` : what;
 }
@@ -4529,6 +4530,7 @@ function reviewScreen(id) {
         // (a comment open in its editor: what was typed there would not be sent)
         canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
       review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      review.unseen ? h('div', { class: 'fwarn' }, review.unseen) : null,
       facts(review),
       review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
       open.filter((f) => !f.unsure).map(findingPart),
@@ -4929,6 +4931,7 @@ function localReviewScreen(root) {
         !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); if (r.done) toProject(r.session, 'git'); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
+      rv.unseen ? h('div', { class: 'fwarn' }, rv.unseen) : null,
       h('div', { class: 'rvfacts' },
         rv.languages.map((l) => h('span', { class: 'chip' }, `${l.label}${l.version ? ` ${l.version}` : ''}`)),
         rv.skills.map((k) => h('span', { class: 'chip' }, icon('skills'), k.name)),

@@ -85,18 +85,24 @@ describe('agent host', () => {
     const { router } = now;
     Object.defineProperty(now, 'router', { get: () => { throw new Error('the settings cannot be read'); } });
     await host.follow();
+    assert.equal(await run('s'), first, 'its next turn, too');
     assert.equal(has(), router, 'it goes on with what it has');
   });
 
-  it('each run gives a model whose server refused a picture the next one', async () => {
+  it('each run gives a model whose server refused a picture the next one, and the pictures it did not take before', async () => {
     const now = { router: routerOf('m') };
-    const { run } = await setup({}, now);
+    const { host, run } = await setup({}, now);
+    await host.gw();
+    const again: string[] = [];
+    (host as unknown as { gateway: { picturesAgain: (key: string) => void } }).gateway.picturesAgain = (key) => void again.push(key);
     const caps = now.router.get('m@e')!.caps;
+    const keys: string[] = [];
     for (let i = 0; i < 2; i++) {
       caps.images = false;
-      await run('s');
+      keys.push((await run('s')).key);
       assert.equal(caps.images, undefined, i ? 'the next turn of the same process, too' : 'the first');
     }
+    assert.deepEqual(again, keys);
   });
 
   it('nothing to follow before the first run: no gateway is started for it', async () => {

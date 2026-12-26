@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { LlmGateway } from '../../src/agents/gateway.js';
+import { jiraModel, seeingModel } from '../../src/agents/jira-run.js';
 import { classifyHttp } from '../../src/llm/client.js';
-import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, chatTokens, imageRefusal, messageTokens, serverWords, unseenText, wireMessages, withoutImages, type PicturesTold } from '../../src/llm/images.js';
+import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, chatTokens, imageRefusal, messageTokens, serverWords, sight, unseenText, wireMessages, withoutImages, type PicturesTold } from '../../src/llm/images.js';
 import type { ModelCapabilities } from '../../src/llm/models.js';
 import { probeAll } from '../../src/probe/probe.js';
 import { TEST_NUMBER, TEST_PICTURE } from '../../src/probe/test-picture.js';
@@ -103,6 +104,17 @@ describe('pictures in a request', () => {
     assert.equal(words('  text only,\n sorry '), 'text only, sorry');
     // a long answer is cut in its middle: what is there of the words
     assert.ok(words(`{"error":{"message":"${'uzun '.repeat(200)}"}}`).startsWith('uzun uzun') && words(`{"error":{"message":"${'uzun '.repeat(200)}"}}`).length <= 300);
+  });
+
+  it('… with their escapes read, one that was cut dropped; without the page around them, or the picture given back', () => {
+    const http = (body: string): string => serverWords(classifyHttp(400, body, 'm@a').message);
+    assert.equal(http('{"error":{"message":"\\u6a21\\u578b\\u4e0d\\u652f\\u6301"}}'), '模型不支持');
+    assert.equal(http('{"error":{"message":"The model \\u0027m\\u0027 does not\\tsupport \\"image\\" input'), 'The model \'m\' does not support "image" input');
+    assert.equal(serverWords('{"message":"no pictures\\u00'), 'no pictures');
+    assert.equal(http('<html><head><style>p { color: red }</style></head><body><h1>Bad Request</h1><p>no pictures</p></body></html>'), 'Bad Request no pictures');
+    assert.equal(http(`{"detail":[{"loc":["body"],"msg":"Input should be a valid string","input":"${A}"}]}`), 'Input should be a valid string');
+    assert.equal(serverWords(`cannot take ${A.slice(0, 400)} here`), 'cannot take data:image/png… here');
+    assert.equal(serverWords('stream error (vision@a): no'), 'no');
   });
 
   it('why a model is taken for one that sees none, in words', () => {
@@ -324,6 +336,115 @@ describe('an agent\'s request with pictures', () => {
     assert.deepEqual(bus.ofType('llm.sees').map((e) => e.source), ['only@a']);
   });
 
+  it('… and it is no reason to leave a better model for it: one that is tried again counts as one that sees none until its server takes a picture', async () => {
+    const no = { images: false, blind: { why: 'refused', said: 'x' } } as const;
+    assert.deepEqual([{ images: true }, {}, { blind: no.blind }, no].map(sight), [0, 1, 2, 2]);
+    // none sees: the best does the work, asked once more for each turn – not the last one nobody has asked yet in this turn
+    for (const first of [no, { images: false, blind: { why: 'unread', said: 'a cat' } }] as const) {
+      const { ask, router, s } = await setup([model('better', 'mmproj'), model('worse', 'mmproj')], { better: { roleScores: best, ...first }, worse: no });
+      for (let turn = 0; turn < 3; turn++) {
+        router.tryPicturesAgain();
+        const n = s.log.length;
+        await ask([user('bak', A)]);
+        await ask([user('bak', A), user('devam')]);
+        assert.deepEqual(s.log.slice(n).map((l) => `${l.model} ${l.images.length}`), first === no ? ['better 1', 'better 0', 'better 0'] : ['better 0', 'better 0']);
+      }
+      router.tryPicturesAgain();
+      const pick = jiraModel(router, undefined, undefined, true)!;
+      assert.equal(pick.model, 'better');
+      assert.equal(seeingModel(router, pick, undefined), undefined);
+    }
+    // one nobody asked yet may see: before one that is tried again
+    const { router } = await setup([model('better', 'mmproj'), model('new', true)], { better: { roleScores: best, ...no } });
+    router.tryPicturesAgain();
+    assert.equal(jiraModel(router, undefined, undefined, true)?.model, 'new');
+    assert.equal(seeingModel(router, { key: 'better@a', model: 'better' }, undefined)?.model, 'new', 'what is known of it now, not when the work began');
+  });
+
+  it('… nor to shorten a conversation: the pictures count only once its server takes them; the newest there is room for are tried', async () => {
+    const m = model('only', 'mmproj', { ctx: 32_768 });
+    const { ask, router, bus } = await setup([m], { only: { images: false, blind: { why: 'refused', said: 'x' } } });
+    const pics = Array.from({ length: 12 }, (_, i) => `data:image/png;base64,${String(i).padStart(4, 'A')}`);
+    const text = 'x '.repeat(28_500);
+    router.tryPicturesAgain();
+    const r = await ask([user(text, ...pics)]);
+    assert.deepEqual([r.status, r.sent.map((l) => l.images.length)], [200, [6, 0]], r.said);
+    assert.ok((bus.ofType('llm.request')[0].data as { prompt: number }).prompt < 32_768 - 4096);
+    // no room for one: as if it saw none, and nothing is tried
+    router.tryPicturesAgain();
+    const full = await ask([user('x '.repeat(50_000), ...pics)]);
+    assert.deepEqual([full.status, full.sent.map((l) => l.images.length)], [200, [0]]);
+    assert.ok(textOf(full.sent[0].body).includes(NO_EYES));
+    // its server takes them now: the newest, and why the others did not go
+    m.images = true;
+    const now = await ask([user(text, ...pics)]);
+    assert.deepEqual(now.sent.map((l) => l.images), [pics.slice(-6)]);
+    assert.deepEqual(bus.ofType('llm.pictures').at(-1)!.data, { label: undefined, asked: 'auto', left: [6, 7, 8, 9, 10, 11], of: 12, blind: false, why: 'there is no room for it in its window beside the rest', taken: true });
+    assert.equal(router.get('only@a')!.caps.images, true);
+  });
+
+  it('a model that saw the test\'s picture, its server started anew without what it needs: Auto goes on with one that sees; alone it is told in words, and sees again – the same pictures – when the server is as before', async () => {
+    const m = model('better', 'mmproj');
+    const two = await setup([m, model('sees', true)], { better: { roleScores: best, images: true }, sees: { images: true } });
+    const r = await two.ask([user('bak', A)]);
+    assert.deepEqual([r.said, r.sent.map((l) => l.model)], ['sees saw 1', ['better', 'sees']]);
+    assert.deepEqual(two.bus.ofType('llm.blind').map((e) => e.source), ['better@a']);
+
+    const { ask, router, g, k } = await setup([m], { better: { images: true } });
+    // (all of them, before it is believed)
+    assert.deepEqual((await ask([user('bak', A), user('ve bu', B)])).sent.map((l) => l.images.length), [2, 1, 0]);
+    assert.equal(router.get('better@a')!.caps.images, false);
+    m.images = true;
+    router.tryPicturesAgain();
+    g.picturesAgain(k);
+    assert.equal((await ask([user('bak', A), user('ve bu', B)])).said, 'better saw 2');
+    assert.equal(router.get('better@a')!.caps.images, true);
+    // the settings say that it sees: a refusal is this picture's
+    const told = await setup([model('m', 'mmproj')], { m: { images: true } }, { models: { 'm@a': { images: true } } });
+    assert.equal((await told.ask([user('bak', A)])).said, 'm saw 0');
+    assert.deepEqual([told.router.get('m@a')!.caps.images, told.bus.ofType('llm.blind').length], [true, 0]);
+  });
+
+  it('the pictures a server did not take are given to it again when the next work begins, or its models are known anew; still refused, they are left out first, not the new one', async () => {
+    let cannot = [A];
+    const m = model('m', true, { handler: (r) => (r.images.some((x) => cannot.includes(x)) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) });
+    const { ask, g, k, router } = await setup([m], { m: { images: true } });
+    assert.equal((await ask([user('bak', A)])).said, 'saw 0');
+    assert.equal((await ask([user('bak', A), user('devam')])).sent.length, 1, 'not within the work');
+    g.picturesAgain(k);
+    const next = await ask([user('bak', A), user('ve bu', B)]);
+    assert.deepEqual(next.sent.map((l) => l.images), [[A, B], [B]]);
+    assert.equal(next.said, 'saw 1');
+    cannot = [];
+    assert.equal((await ask([user('bak', A), user('ve bu', B)])).said, 'saw 1');
+    g.setRouter(router);
+    assert.equal((await ask([user('bak', A), user('ve bu', B)])).said, 'saw 2');
+    cannot = [B];
+    assert.deepEqual((await ask([user('bak', A), user('ve bu', B)])).sent.map((l) => l.images), [[A, B], [A]], 'one it took is a new one again');
+  });
+
+  it('refused with the words the test\'s picture was refused with, though they say nothing of pictures: at once', async () => {
+    const says = (error: string): MockModel => model('m', true, { handler: (r) => (r.images.length ? { status: 400, error } : { content: 'saw 0' }) });
+    const blind = { images: false, blind: { why: 'refused', said: 'Invalid API parameter' } } as const;
+    for (const [error, sent] of [['Invalid API parameter', [2, 0]], ['temperature is out of range', [2, 1, 0]]] as const) {
+      const { ask, router } = await setup([says(error)], { m: blind });
+      router.tryPicturesAgain();
+      const r = await ask([user('bak', A), user('ve bu', B)]);
+      assert.deepEqual([r.said, r.sent.map((l) => l.images.length)], ['saw 0', sent], error);
+      assert.deepEqual(router.get('m@a')!.caps.blind, blind.blind);
+    }
+  });
+
+  it('an answer with nothing in it does not say that its server takes pictures now', async () => {
+    const m = model('m', true, { handler: () => ({ content: '' }) });
+    const { ask, router, bus } = await setup([m], { m: { images: false, blind: { why: 'refused', said: 'x' } } });
+    router.tryPicturesAgain();
+    await ask([user('bak', A)], { stream: true });
+    assert.deepEqual([router.get('m@a')!.caps.images, bus.ofType('llm.sees').length], [undefined, 0]);
+    await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A] }], maxTokens: 50 }).catch(() => undefined);
+    assert.deepEqual([router.get('m@a')!.caps.images, bus.ofType('llm.sees').length], [undefined, 0]);
+  });
+
   it('… not a model that answered without seeing, nor one the person\'s settings say it of', async () => {
     const { ask, router } = await setup([model('unread', true), model('told', true)], { unread: { images: false, blind: { why: 'unread', said: 'a cat' } }, told: { images: false, blind: { why: 'refused', said: 'x' } } }, { models: { 'told@a': { images: false } } });
     router.tryPicturesAgain();
@@ -426,6 +547,20 @@ describe('Kurultay\'s own requests with pictures (Ask)', () => {
     assert.deepEqual([told(), router.get('only@a')!.caps.images], [{ taken: true, left: [], of: 2 }, true]);
   });
 
+  it('none sees and each is tried again: the first one answers, no other is asked for that; one that saw the test\'s picture and refuses them all counts as one that sees none', async () => {
+    const no = { images: false, blind: { why: 'refused', said: 'x' } } as const;
+    const { router, s } = await setup([model('better', 'mmproj'), model('worse', 'mmproj')], { better: { roleScores: best, ...no }, worse: no });
+    router.tryPicturesAgain();
+    const ask = async (on: typeof router) => (await on.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 })).content;
+    assert.equal(await ask(router), 'better saw 0');
+    assert.deepEqual(s.log.map((l) => `${l.model} ${l.images.length}`), ['better 2', 'better 0']);
+
+    const two = await setup([model('better', 'mmproj'), model('sees', true)], { better: { roleScores: best, images: true }, sees: { images: true } });
+    assert.equal(await ask(two.router), 'sees saw 2');
+    assert.deepEqual(two.s.log.map((l) => `${l.model} ${l.images.length}`), ['better 2', 'better 1', 'sees 2']);
+    assert.equal(two.router.get('better@a')!.caps.images, false);
+  });
+
   it('the ones a server did not take are told with its words, the newest first', async () => {
     const { router, bus } = await setup([model('m', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) })], { m: { images: true } });
     await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 });
@@ -459,11 +594,25 @@ describe('the test of a model: does it see pictures', () => {
     assert.equal(yes.c.blind, undefined);
   });
 
-  it('the number only in its thinking: it sees; no word at all: not known (it was no answer about the picture)', async () => {
-    for (const [content, images] of [[`<think>I see ${TEST_NUMBER}.</think>`, true], [`<think>I see 4,827 here</think>The picture shows a number.`, true], ['', undefined], ['<think>hm</think>', undefined], ['<think>hm</think>A cat', false]] as const) {
+  it('the number only in its thinking: it sees; an answer that ends without it, or with no word at all: it does not (with every request that has one it would be so)', async () => {
+    for (const [content, images, said] of [[`<think>I see ${TEST_NUMBER}.</think>`, true], [`<think>I see 4,827 here</think>The picture shows a number.`, true], ['', false, ''], ['<think>There is no picture.</think>', false, 'There is no picture.'], ['<think>hm</think>A cat', false, 'A cat']] as const) {
       const { c } = await probe(plain('m', { images: true, handler: (r) => (r.images.length ? { content } : undefined) }));
-      assert.deepEqual([c.images, c.blind], [images, images === false ? { why: 'unread', said: 'A cat' } : undefined], content);
+      assert.deepEqual([c.images, c.blind], [images, images ? undefined : { why: 'unread', said }], content);
     }
+    // … a body that is no answer; and a refusal in a stream that began well
+    for (const [raw, contentType, blind] of [
+      ['{"code":1210,"msg":"no"}', 'application/json', { why: 'unread', said: '' }],
+      ['data: {"error":{"message":"Model does not support images."}}\n\n', 'text/event-stream', { why: 'refused', said: 'Model does not support images.' }],
+    ] as const) {
+      const { c } = await probe(plain('m', { images: true, handler: (r) => (r.images.length ? { raw, contentType } : undefined) }));
+      assert.deepEqual([c.images, c.blind, c.reachable], [false, blind, true], raw);
+    }
+  });
+
+  it('cut while it was still thinking: not known', async () => {
+    const cut = `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: 'Let me look' }, finish_reason: 'length' }] })}\n\ndata: [DONE]\n\n`;
+    const { c } = await probe(plain('m', { images: true, handler: (r) => (r.images.length ? { raw: cut, contentType: 'text/event-stream' } : undefined) }));
+    assert.deepEqual([c.images, c.blind, c.reachable], [undefined, undefined, true]);
   });
 
   it('refused in words nobody knows, just after it answered texts: it takes none', async () => {

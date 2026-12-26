@@ -62,7 +62,7 @@ import { attachmentOf, attachmentsOf, looksLikePicture, noText, type KeptFiles }
 import { WindowEyes } from './window-eyes.js';
 import { isPicture } from '../attachments/extract.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
-import { blindReason, IMAGE_TOKENS, unseenText, type Blindness, type PicturesTold } from '../llm/images.js';
+import { blindReason, IMAGE_TOKENS, sight, unseenText, type Blindness, type PicturesTold } from '../llm/images.js';
 import { LlmError, type ChatMessage } from '../llm/types.js';
 
 /**
@@ -569,8 +569,9 @@ function pictureWatch(turn: () => Turn, warn: (what: string) => void): (e: KEven
     const left = new Set(d.left.map((i) => i - added));
     const of = picturesIn(t.text);
     const own = Array.from({ length: of }, (_, i) => i);
-    if (d.taken) for (const i of own) if (!left.has(i)) at.got.add(i);
-    const n = own.filter((i) => left.has(i) && !at!.got.has(i)).length;
+    if (d.taken) for (const i of own) if (i < d.of && !left.has(i)) at.got.add(i);
+    // (of many pictures only the first ones are in the request, the agent may open the others: one that sees none sees none of them)
+    const n = own.filter((i) => (d.blind || left.has(i)) && !at!.got.has(i)).length;
     if (n) t.unseen = { model: short(e.source), n, of, ...(d.why ? { why: d.why } : {}), ...(d.blind ? { blind: true } : {}) };
     else delete t.unseen;
   };
@@ -1742,7 +1743,7 @@ export class DesktopService extends EventEmitter {
             // (of the models that are still set up: a row of a removed model is not carried on)
             this.saveCheck('models', { at: r.at, rows: [...before.filter((x) => !finished.has(x.key) && (r.rows.some((y) => y.key === x.key) || (only && setUp(all, x.key)))), ...done] });
           }
-          const rows = r.rows.map((x) => (finished.has(x.key) ? x : { name: x.name, key: x.key, role: x.role, reachable: false, stopped: true, notes: [] }));
+          const rows = r.rows.map((x) => (finished.has(x.key) ? { ...x, ...this.sight(all, x.key, x) } : { name: x.name, key: x.key, role: x.role, reachable: false, stopped: true, notes: [] }));
           return { ...r, rows, error: errorMessage(ctl.signal.reason) };
         }
         for (const x of r.rows) this.tested.set(x.key, Date.now());
@@ -2414,8 +2415,7 @@ export class DesktopService extends EventEmitter {
     const row = c.models?.rows.find((r) => r.key === e.source);
     const sees = e.type === 'llm.sees';
     const blind = sees ? undefined : (e.data as unknown as Blindness);
-    // (a model that saw the test's picture sees, whatever one refusal says)
-    if (!row || row.images === true || (!sees && row.images === false && row.blind?.said === blind?.said)) return;
+    if (!row || (row.images === sees && row.blind?.said === blind?.said)) return;
     Object.assign(row, { images: sees, blind, sightAt: new Date().toISOString() });
     writeJson(checksFile(), c);
     this.changed('status');
@@ -5298,12 +5298,12 @@ export class DesktopService extends EventEmitter {
         // a picture that comes while it works, and Auto took a model that sees none: one that does goes on
         modelFor: (text) => {
           if (!hasPicture(text)) return undefined;
-          const now = this.agentRouter();
-          const on = now.get(pick.key)?.caps;
-          pick = { ...pick, images: on?.images };
+          // (settings that cannot be read now change nothing for it)
+          let now = router;
+          try { now = this.agentRouter(); } catch { /* as it was */ }
           const other = seeingModel(now, pick, chosen, host.held());
           if (!other) return void now.tryPicturesAgain();
-          warn(`${other.model} goes on with it: there is a picture now, and ${pick.model} ${pick.images === false || on?.blind ? 'does not see pictures' : 'was not asked yet whether it sees them'}`);
+          warn(`${other.model} goes on with it: there is a picture now, and ${pick.model} ${sight(now.get(pick.key)?.caps ?? pick) > 1 ? 'does not see pictures' : 'was not asked yet whether it sees them'}`);
           pick = other;
           run.model = other.model;
           this.changed('usage', '', 0);
@@ -5612,9 +5612,14 @@ export class DesktopService extends EventEmitter {
     const agent = this.runnable(agentFor(r.agent ?? this.agentChoice('review'))).agent;
     const host = await abortable(this.agentHost(), r.signal);
     let model: string | undefined;
+    const unseen = new Set<string>();
     this.runEvents.set(r.label, (e) => {
       r.onEvent?.(e);
       if (e.type === 'llm.request' && e.source) model = short(e.source);
+      if (e.type !== 'llm.pictures' || e.data?.asked === 'fast') return;
+      const what = unseenText(e, unseen);
+      if (what) r.onStep?.(what);
+      r.onUnseen?.(unseenText(e, new Set()));
     });
     let h: RunHandle | undefined;
     /** the conversations open in the agent, and what takes their events */
@@ -6678,14 +6683,15 @@ function setUp(cfg: KurultayConfig, key: string): boolean {
 
 /**
  * The models the app tests when it opens: the ones that did not answer at the last test (red) and the ones never
- * measured – or never shown a picture, or found to see none without a word why (by the versions before that; Auto would
- * give one to a model that does not see) – the others keep their result. An endpoint without a list of models (every
+ * measured – or never shown a picture, found to see none without a word why (by the versions before that; Auto would
+ * give one to a model that does not see), or taken for one that sees because its server took a picture in the work, which
+ * is no proof – the others keep their result. An endpoint without a list of models (every
  * model its server reports) is tested whole ("*@name") when one of its models is to be tested or none was measured yet.
  */
-export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean; images?: boolean; blind?: Blindness; sightOpen?: boolean }>): Set<string> {
+export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean; images?: boolean; blind?: Blindness; sightAt?: string; sightOpen?: boolean }>): Set<string> {
   const out = new Set<string>();
   const told = (key: string): boolean => (cfg.models[key] ?? cfg.models[key.slice(0, key.lastIndexOf('@'))])?.images !== undefined;
-  const open = (r: (typeof rows)[number]): boolean => !r.reachable || (!told(r.key) && (r.images === undefined ? !r.sightOpen : !r.images && !r.blind));
+  const open = (r: (typeof rows)[number]): boolean => !r.reachable || (!told(r.key) && (r.images === undefined ? !r.sightOpen : r.images ? !!r.sightAt : !r.blind));
   for (const e of cfg.endpoints.filter((x) => !x.disabled)) {
     const mine = rows.filter((r) => r.key.endsWith(`@${e.name}`));
     if (!e.models?.length) {

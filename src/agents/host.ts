@@ -262,6 +262,7 @@ export class AgentHost {
     try {
       const h = await abortable(this.ready(agent, scope, o), o.signal);
       this.routerRef?.tryPicturesAgain();
+      this.gateway?.picturesAgain(h.key);
       return h;
     } catch (e) {
       // (up already – the stop came in the same moment –: it serves the next message)
@@ -277,7 +278,7 @@ export class AgentHost {
       const h = await have.catch(() => undefined);
       if (h?.rt.alive) {
         // (it was started a while ago: the models and what is known of them may be others by now)
-        await this.gw();
+        await this.follow();
         // the same process serves the next turn: its questions go to whoever asks now
         h.rt.opts.askPermission = o.askPermission;
         this.gateway?.setStuck(h.key, o.onStuck, o.onAnswer);

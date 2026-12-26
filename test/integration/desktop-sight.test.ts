@@ -27,7 +27,7 @@ describe('a picture in an open session', () => {
   let root: string;
   const asked: Array<{ model: string; images: string[] }> = [];
   before(async () => {
-    kit = await desktopAgentKit('k-int-sight', [{ id: 'old', ctx: 65_536 }, { id: 'new', ctx: 65_536, images: true }, { id: 'local', ctx: 65_536, images: 'mmproj' }, { id: 'one', ctx: 65_536, images: 1 }]);
+    kit = await desktopAgentKit('k-int-sight', [{ id: 'old', ctx: 65_536 }, { id: 'new', ctx: 65_536, images: true }, { id: 'local', ctx: 65_536, images: 'mmproj' }, { id: 'one', ctx: 65_536, images: 1 }, { id: 'small', ctx: 32_768, images: 'mmproj' }]);
     // the script speaks to the agent; the models' test is answered as a good model does
     for (const m of kit.models) {
       const script = m.handler!;
@@ -105,6 +105,38 @@ describe('a picture in an open session', () => {
     assert.deepEqual([(await shown('local')).images, (await shown('local')).unseeing], [true, undefined]);
   });
 
+  it('the test found that it sees, and then its server was started without what it needs: the other one that sees goes on; when it is as before, the same pictures reach it in the same session', async () => {
+    const local = kit.models.find((m) => m.id === 'local')!;
+    local.images = true;
+    await models('local', 'new');
+    assert.equal(row('local@e').images, true);
+    local.images = 'mmproj';
+    let s = await start(`Bu ne?\n\n${await mark('picture.png')}`);
+    assert.deepEqual([asked, last(s).model, last(s).unseen], [[{ model: 'new', images: [PNG] }], 'new', undefined]);
+    assert.deepEqual([row('local@e').images, row('local@e').blind], [false, { why: 'refused', said: SAID }]);
+
+    local.images = true;
+    await models('local');
+    local.images = 'mmproj';
+    s = await start(`Bu ne?\n\n${await mark('picture.png')}`);
+    assert.deepEqual([asked, last(s).unseen], [[{ model: 'local', images: [] }], { model: 'local', n: 1, of: 1, why: WHY, blind: true }]);
+    local.images = true;
+    s = await send(s, 'Şimdi?');
+    assert.deepEqual([asked, last(s).unseen], [[{ model: 'local', images: [PNG] }], undefined]);
+  });
+
+  it('a small window: pictures its server does not take shorten nothing, message after message; of many in one message none is said to be seen', async () => {
+    await models('small');
+    let s = await start(`${'kelime '.repeat(4_000)}\n\n${await mark('picture.png')} ${await mark('photo.jpg')}`);
+    for (let i = 0; i < 6; i++) {
+      s = await send(s, `Ya bu?\n\n${await mark('picture.png')} ${await mark('photo.jpg')}`);
+      assert.deepEqual([s.status, asked], ['done', [{ model: 'small', images: [] }]], `message ${i + 2}: ${JSON.stringify(last(s)).slice(0, 1500)}`);
+    }
+    const six = (await Promise.all(Array.from({ length: 6 }, () => mark('picture.png')))).join(' ');
+    s = await start(`Karşılaştır\n\n${six}`);
+    assert.deepEqual([last(s).unseen?.n, last(s).unseen?.of], [6, 6]);
+  });
+
   /** a turn on the model `old`, which sees none: it waits for the person's answer, `change` is done, and it goes on */
   const during = async (change: () => Promise<unknown>): Promise<Session> => {
     kit.script = seen((step) => (step === 0 ? runCmd(nodeCmd('1')) : say('Tamam.')));
@@ -134,6 +166,25 @@ describe('a picture in an open session', () => {
     } finally {
       delete old.images;
     }
+  });
+
+  it('its server, started anew, takes the picture while something is saved in Settings: the rest of the turn has it, too', async () => {
+    const local = kit.models.find((m) => m.id === 'local')!;
+    local.images = 'mmproj';
+    await models('local');
+    local.images = true;
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => { answer = resolve; });
+    kit.script = seen((step) => (step === 0 ? { ...runCmd(nodeCmd('1')), after: held } as MockReply : say('Tamam.')));
+    asked.length = 0;
+    const { id } = (await svc.call('sessions.start', { project: root, text: `Bu ne?\n\n${await mark('picture.png')}` })) as { id: string };
+    await until(() => asked.length > 0, 20_000, 'the request');
+    await svc.call('models.save', { models: ['local'], aliases: { local: 'yerel' } });
+    answer();
+    await until(async () => (await kit.session(svc, id)).ask, 20_000, 'the question');
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    const s = await kit.ended(svc, id);
+    assert.deepEqual([asked.map((x) => x.images), last(s).unseen, lines(s)], [[[PNG], [PNG]], undefined, []]);
   });
 
   it('a picture its server cannot read, and then one the agent opens that it can: the one of the message is still said', async () => {

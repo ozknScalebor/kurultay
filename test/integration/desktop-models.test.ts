@@ -16,7 +16,7 @@ const home = tmpProject({}, { prefix: 'k-desktop-models-home-' });
 process.env.KURULTAY_HOME = home;
 process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
-type Row = { name: string; reachable: boolean; error?: string; stopped?: boolean };
+type Row = { name: string; reachable: boolean; error?: string; stopped?: boolean; images?: boolean; unseeing?: { why: string } };
 type Status = { models: Array<{ name: string; ok?: boolean; error?: string }> };
 
 async function until<T>(fn: () => T | Promise<T>, ms: number, what: string): Promise<NonNullable<T>> {
@@ -104,6 +104,8 @@ describe('desktop service: models that stop answering', () => {
     assert.match(r.error ?? '', /stopped/);
     assert.deepEqual(r.rows.map((x) => [x.name, x.reachable, !!x.stopped]), [['last', true, false], ['mute', false, true], ['good', false, true]]);
     assert.equal(r.rows[1].error, undefined, 'no error is made up for a model that was not tested');
+    // … whether it sees pictures and why not, as the table says it
+    assert.deepEqual([r.rows[0].images, r.rows[0].unseeing], [false, { why: 'it did not read the number in the test\'s picture – it answered “mock(last) reply”' }]);
     // the finished model has its mark; the others were not tested in this run of the app: grey
     const st = (await svc.call('status.get')) as Status;
     assert.deepEqual(st.models.map((m) => [m.name, m.ok]), [['last', true], ['mute', undefined], ['good', undefined]]);

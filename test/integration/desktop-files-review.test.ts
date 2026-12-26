@@ -17,7 +17,7 @@ import { fakeHost, type FakeHost, type HostKind } from '../fake-git-host.js';
  */
 type File = { id: string; mark: string; name: string };
 type Note = { id: string; text: string };
-type Review = { status: string; findings: Array<{ text?: string; comment?: string; path: string }>; summary?: string; error?: string };
+type Review = { status: string; findings: Array<{ text?: string; comment?: string; path: string }>; summary?: string; error?: string; unseen?: string };
 const PICTURE = `data:image/png;base64,${bytesOf('picture.png').toString('base64')}`;
 const LONG = `${'Bir satır kural metni.\n'.repeat(900)}LIMIT = 4821\n`;
 const MATH = 'export const add = (a, b) => a + b;\n';
@@ -185,6 +185,42 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       await call('projects.remove', { path: project });
       assert.ok(!there(p) && !there(d));
       assert.ok(readFileSync(join(project, 'src/math.js'), 'utf8').includes('three'));
+    });
+
+    it('a note\'s picture that the model does not get: said on the review\'s screen, not to the merge request; its server takes pictures again: seen, and nothing said', async () => {
+      const [a, b] = [await add('picture.png'), await add('picture.png')];
+      const project = kit.project({ 'src/math.js': MATH });
+      writeFileSync(join(project, 'src/math.js'), `${MATH}export var three = 3;\n`);
+      await call('projects.add', { path: project });
+      await call('reviews.addNote', { root: project, text: `buna göre ${a.mark}` });
+      host.commit('feat/3', { 'src/math.js': `${MATH}export var twice = (a) => a * 4;\n` }, 'Add twice');
+      host.open({ iid: 3, title: 'Add twice 3', description: 'Doubles.', author: 'ali', branch: 'feat/3' });
+      const id = host.id(3);
+      await call('reviews.list', { refresh: true });
+      await call('reviews.addNote', { id, text: `buna göre ${b.mark}` });
+      script = () => finish('Baktım.');
+      const runs = [['local.start', { root: project }, () => call<{ review?: Review }>('local.get', { root: project })], ['reviews.start', { id }, () => mr(3)]] as const;
+      kit.models[0]!.images = 'mmproj';
+      try {
+        for (const [start, p, get] of runs) {
+          seen.length = 0;
+          await call(start, p);
+          const r = await ended(get);
+          assert.equal(r.unseen, 'm1 does not see pictures (its server refused one: “image input is not supported - hint: if this is unexpected, you may need to provide the mmproj”): it is told that they are there, not what is on them', start);
+          assert.deepEqual([r.status === 'failed', seen[0].images], [false, []], JSON.stringify(r));
+        }
+        await call('reviews.publish', { id });
+        assert.ok(!/mmproj/.test(JSON.stringify([...host.replies(3)])));
+      } finally {
+        kit.models[0]!.images = true;
+      }
+      for (const [start, p, get] of runs) {
+        seen.length = 0;
+        await call(start, p);
+        const r = await ended(get);
+        assert.deepEqual([r.unseen, seen[0].images], [undefined, [PICTURE]], start);
+      }
+      await call('projects.remove', { path: project });
     });
 
     it('eleven files with a review\'s note are refused; the project\'s folder is never written to', async () => {

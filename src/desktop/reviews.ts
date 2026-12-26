@@ -109,6 +109,8 @@ export interface ReviewState {
   summary?: string;
   /** what was not looked at, and why */
   gaps?: string[];
+  /** pictures of the person's notes that the model did not get, and why (stays on this computer) */
+  unseen?: string;
   summaryPublished?: boolean;
   /** the closing note: sent, no answer yet (see Finding.sending) */
   closing?: { sending?: Sent };
@@ -942,6 +944,11 @@ export class Reviews {
       onPhase: show,
       signal,
       onEvent: track,
+      onUnseen: (text) => {
+        if (st.unseen === text) return;
+        st.unseen = text;
+        this.save(st);
+      },
       onStep: (text) => {
         st.activity = [...(st.activity ?? []), text].slice(-6);
         st.steps = (st.steps ?? 0) + 1;

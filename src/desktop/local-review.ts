@@ -105,6 +105,8 @@ export interface LocalReviewState {
   summary?: string;
   /** what was not looked at, and why */
   gaps?: string[];
+  /** pictures of the person's notes that the model did not get, and why (stays on this computer) */
+  unseen?: string;
   error?: string;
   /** what the applied fixes changed, file by file: the content before the first fix and after the last (and the file's encoding) */
   applied?: Record<string, { before: string; after: string; encoding?: TextEncodingName }>;
@@ -603,6 +605,11 @@ export class LocalReviews {
       onPhase: show,
       signal,
       onEvent: track,
+      onUnseen: (text) => {
+        if (st.unseen === text) return;
+        st.unseen = text;
+        this.save(st);
+      },
       onStep: (text) => {
         st.activity = [...(st.activity ?? []), text].slice(-6);
         st.steps = (st.steps ?? 0) + 1;
