@@ -1070,7 +1070,11 @@ ${mine[0].excerpt.slice(-1500)}
           /* as the agent wrote it */
         }
       }
-      if (leftovers.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(leftovers)}` : `not committed – left in the work tree by the build/test commands: ${listed(leftovers)}`, 'info');
+      // (In project: the person's own changes from before the work are no trace of a build – said apart)
+      const persons = hand ? [] : leftovers.filter((f) => before.has(f));
+      const rest = leftovers.filter((f) => !persons.includes(f));
+      if (persons.length) this.log(`not committed – your own changes from before the work, they stay in your folder: ${listed(persons)}`, 'info');
+      if (rest.length) this.log(hand ? `not committed – they stay in ${inPlace ? 'your folder' : 'the work tree'}: ${listed(rest)}` : `not committed – left in ${inPlace ? 'your folder' : 'the work tree'} by the build/test commands: ${listed(rest)}`, 'info');
       if (scratch.length) this.log(`not committed – throwaway checks of the agent: ${listed(scratch)}`, 'info');
       const verify = report.finalVerify ? (report.finalVerify.skipped ? (report.finalVerify.note ? `not run – ${report.finalVerify.note}` : 'not run (no build/test commands)') : report.finalVerify.ok ? 'passed' : 'FAILED') : 'not run';
       const done = cur.requests!.filter((r) => !undone.includes(r));
