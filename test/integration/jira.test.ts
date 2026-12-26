@@ -806,6 +806,9 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const into = (target: string, list: unknown[]) => openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target, title: 't', description: 'd' }, open(list));
     assert.deepEqual([await into('dev', [fork, own]), asked.splice(0)], [{ url: 'https://g/mr/5', iid: 5, existed: true, target: 'main' }, ['GET']]);
     assert.deepEqual([await into('dev', [fork]), asked.splice(0)], [{ url: 'https://g/mr/9', iid: 9 }, ['GET', 'POST']]);
+    // … of two open ones of the branch, the one into the same target (the newest stands first)
+    const two = (async (u: string) => (u.includes('source_branch=') ? res(200, [{ web_url: 'https://g/mr/6', iid: 6, target_branch: 'dev' }, { web_url: 'https://g/mr/3', iid: 3, target_branch: 'main' }]) : res(409, { message: 'exists' }))) as unknown as typeof fetch;
+    assert.deepEqual(await openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, two), { url: 'https://g/mr/3', iid: 3, existed: true });
     await assert.rejects(openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, (async () => res(500, {})) as unknown as typeof fetch), /could not open the merge request: HTTP 500/);
   });
 
