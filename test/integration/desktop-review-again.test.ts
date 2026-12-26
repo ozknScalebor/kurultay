@@ -394,6 +394,44 @@ if __name__ == "__main__":
     assert.doesNotMatch(briefs.at(-1)!, /The app|three/);
   });
 
+  it('what the new commits took out again is part of what they change: a file deleted, one put back, a change lost to the target branch', async () => {
+    const svc = await service();
+    const HELPER = 'def greet(name):\n    return "Hello " + name\n';
+    const APP = 'from helper import greet\n\n\nprint(greet("Ada"))\n';
+    // (the tests before this one changed them)
+    const onMain = (path: string) => `${gl.git(['show', `main:${path}`]).trimEnd()}\n`;
+    const first = async (iid: number, branch: string, files: Record<string, string>) => {
+      gl.commit(branch, files, 'First');
+      gl.open({ iid, title: branch, author: 'ali', branch });
+      script = (step) => [finish('Tamam.')][step];
+      await review(svc, iid);
+      await svc.call('reviews.publish', { id: gl.id(iid) });
+      return gl.head(iid);
+    };
+    const old = await first(15, 'feat/gone', { 'tools/helper.py': HELPER, 'tools/app.py': APP, 'other.txt': 'mine\n' });
+    gl.commit('feat/gone', { 'tools/helper.py': null, 'other.txt': onMain('other.txt') }, 'No helper');
+    gl.sync(15);
+    script = (step) => [finding('tools/helper.py', 1, 'major', 'Silindi.'), finding('tools/app.py', 1, 'blocker', 'helper.py silindi, import çalışmaz.'), finish('helper.py siliniyor.')][step];
+    const st = await review(svc, 15);
+    assert.deepEqual([st.since, st.files, st.removed, st.findings.map((f) => f.path), st.summary], [old, 2, 3, ['tools/app.py'], 'helper.py siliniyor.']);
+    const b = briefs.at(-1)!;
+    assert.ok(b.includes('Review what changed since then: 0 of its 1 files and 2 files it no longer changes, shown below.'), b.slice(b.indexOf('This merge request was'), b.indexOf('This merge request was') + 900));
+    assert.ok(b.includes('The new commits took out again what it had changed in other.txt, tools/helper.py: does the rest still need it?'));
+    assert.match(b, /### tools\/helper\.py \(deleted\)\n@@ line 0\n- {7}def greet\(name\):\n/);
+    assert.match(b, /M1 greet \(removed\), tools\/helper\.py/);
+
+    // the target branch was taken in, and its line won
+    const mine = await first(16, 'feat/lost', { 'README.md': onMain('README.md').replace('Tools.', 'Tools, checked.'), 'tools/app2.py': 'print(1)\n' });
+    gl.commit('main', { 'README.md': onMain('README.md').replace('Tools.', 'Tools and more.'), 'other.txt': 'four\n' }, 'main: README');
+    work('feat/lost', ['merge', '-q', '--no-edit', '-X', 'theirs', 'main']);
+    gl.sync(16);
+    const n = briefs.length;
+    script = (step) => [finish('Kontrol gitti.')][step];
+    const lost = await review(svc, 16);
+    assert.deepEqual([lost.since, lost.files, lost.added, lost.removed, briefs.length, lost.summary], [mine, 1, 0, 1, n + 1, 'Kontrol gitti.']);
+    assert.match(briefs.at(-1)!, /### README\.md\n@@ line 1\n {5}1 {2}# .*\n {5}2 {2}\n- {7}Tools, checked\.\n {5}3 {2}Tools and more\./);
+  });
+
   it('a branch pushed anew: compared with the commit that was reviewed as long as it is anywhere; gone everywhere, all of it is reviewed and that is said', async () => {
     const svc = await service();
     const old = await published(svc, 13, 'feat/c');

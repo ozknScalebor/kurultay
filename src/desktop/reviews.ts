@@ -235,8 +235,6 @@ const left = (st: ReviewState): ReviewState => {
   return comeBack(old, st, st.error === CLOSED_WHILE ? 'Kurultay was closed while a new review ran' : st.status === 'stopped' ? 'The new review was stopped before it found anything' : `The new review failed: ${st.error ?? 'it gave no reason'}`);
 };
 
-/** is this what was sent? (a server may change the spaces and the line ends of a text) */
-const says = (d: MrDiscussion, body: string) => d.notes.some((n) => n.body.replace(/\s+/g, ' ').trim() === body.replace(/\s+/g, ' ').trim());
 /** what is not published yet offers only fixes that fit their lines (one the person wrote is theirs) */
 const refitted = (st: ReviewState): ReviewState => {
   for (const f of st.findings) if (f.state !== 'published' && !f.suggestionEdited) refit(f, f.code?.find((l) => l.line === f.line)?.text);
@@ -244,6 +242,8 @@ const refitted = (st: ReviewState): ReviewState => {
   return st;
 };
 
+/** is this what was sent? (a server may change the spaces and the line ends of a text) */
+const says = (d: MrDiscussion, body: string) => d.notes.some((n) => n.body.replace(/\s+/g, ' ').trim() === body.replace(/\s+/g, ' ').trim());
 const langKey = (language: string): string => (/^t(ü|u)rk/i.test(language.trim()) ? 'turkish' : 'english');
 const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, '_');
 
@@ -936,6 +936,8 @@ export class Reviews {
     let focus = files;
     /** the target branch was taken in since: what others wrote there is not looked at */
     let moved = false;
+    /** what the merge request had changed and the new commits took out again: files that are not in its diff any more */
+    let out: string[] = [];
     if (old) {
       const d = await diff(old.sha, mr.sha, true);
       if (d.code === 0) {
@@ -943,7 +945,10 @@ export class Reviews {
         moved = old.refs?.base_sha !== base;
         const now = new Map(files.map((f) => [f.path, f]));
         const then = new Map((moved && old.refs ? parseDiff((await diff(old.refs.base_sha, old.sha, true)).stdout) : []).map((f) => [f.path, f]));
-        focus = parseDiff(d.stdout).filter((f) => now.has(f.path)).flatMap((f) => (moved ? (ownHunks(f, now.get(f.path), then.get(f.oldPath)) ?? []) : f));
+        // (with the target branch as it was, all of it is the merge request's own – also what is not in its diff any more)
+        focus = parseDiff(d.stdout).flatMap((f) => (!moved ? f : now.has(f.path) || then.has(f.oldPath) ? (ownHunks(f, now.get(f.path), then.get(f.oldPath)) ?? []) : []));
+        const shown = new Set(files.flatMap((f) => [f.path, f.oldPath]));
+        out = focus.map((f) => f.path).filter((p) => !shown.has(p));
       } else st.sinceGone = old.sha;
     }
     st.files = focus.length;
@@ -981,7 +986,7 @@ export class Reviews {
       `Author: ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch} · ${mr.project}`,
       mr.description.trim() ? `Description:\n${mr.description.trim().slice(0, 4000)}` : 'Description: (none)',
       st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ' (standard not found in the build files – do not assume a new one)'}`).join('; ')}` : '',
-      st.since ? `This merge request was reviewed before, at commit ${st.since.slice(0, 10)}. Review what changed since then: ${focus.length} of its ${files.length} files, shown below. The change below goes from that commit to the new one: a "-" line is what that commit had, so a problem in it may be settled now.${moved ? ' What only came in from the target branch is left out.' : ''}` : '',
+      st.since ? `This merge request was reviewed before, at commit ${st.since.slice(0, 10)}. Review what changed since then: ${focus.length - out.length} of its ${files.length} files${out.length ? ` and ${plural(out.length, 'file')} it no longer changes` : ''}, shown below. The change below goes from that commit to the new one: a "-" line is what that commit had, so a problem in it may be settled now.${moved ? ' What only came in from the target branch is left out.' : ''}${out.length ? ` The new commits took out again what it had changed in ${out.slice(0, 20).join(', ')}${out.length > 20 ? ` and ${out.length - 20} more` : ''}: does the rest still need it? No comment can stand there – put it on the changed line that needs what is gone, or say it in the closing word.` : ''}` : '',
       said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}${older ? '\nWhat was made on an older commit speaks of the code as it was then, its line numbers too, and may be settled since. Do not take it for a problem that is still there, and do not write that it is, unless the code as it is now shows it.' : ''}` : '',
       overview ? `Project overview (from an analysis of this repository):\n${overview}` : '',
     ]

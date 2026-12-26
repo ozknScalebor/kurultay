@@ -148,7 +148,7 @@ describe('review: the diff of a merge request', () => {
 describe('review: what the commits since the last review change of the merge request itself', () => {
   const lines = (n: number, change: Record<number, string | null> = {}) => Array.from({ length: n }, (_, i) => (i + 1 in change ? change[i + 1] : `line ${i + 1}`)).filter((l) => l !== null).join('\n') + '\n';
   /** base and head at the last review, base and head now: the hunks that are left of the diff between the two heads */
-  const own = (v: { base: string; head: string; base2: string; head2: string }): string[] | undefined => {
+  const left = (v: { base: string; head: string; base2: string; head2: string }) => {
     const dir = tmpProject({}, { git: true, prefix: 'k-own-' });
     const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
     const at = Object.fromEntries(Object.entries(v).map(([name, text]) => {
@@ -158,7 +158,10 @@ describe('review: what the commits since the last review change of the merge req
       return [name, git('rev-parse', 'HEAD').trim()];
     }));
     const diff = (from: string, to: string) => parseDiff(git('diff', '-M', '--unified=3', at[from]!, at[to]!))[0];
-    const f = ownHunks(diff('head', 'head2')!, diff('base2', 'head2'), diff('base', 'head'));
+    return ownHunks(diff('head', 'head2')!, diff('base2', 'head2'), diff('base', 'head'));
+  };
+  const own = (v: Parameters<typeof left>[0]): string[] | undefined => {
+    const f = left(v);
     if (!f) return undefined;
     assert.equal(f.added, [...f.text.matchAll(/^\+(?!\+\+)/gm)].length);
     return f.text.split('\n').filter((l) => /^[+-](?![+-]{2} )/.test(l));
@@ -166,9 +169,19 @@ describe('review: what the commits since the last review change of the merge req
 
   it('a hunk that only the target branch brought in is left out, one of the merge request stays', () => {
     const v = { base: lines(60), head: lines(60, { 10: 'mine' }), base2: lines(60, { 40: 'theirs', 5: null }), head2: '' };
-    assert.deepEqual(own({ ...v, head2: lines(60, { 10: 'mine, again', 40: 'theirs', 5: null }) }), ['-line 5', '-mine', '+mine, again'], 'beside a line of its own, theirs stays: it is one place');
+    assert.deepEqual(own({ ...v, head2: lines(60, { 10: 'mine, again', 40: 'theirs', 5: null }) }), ['-mine', '+mine, again']);
     assert.deepEqual(own({ ...v, base2: lines(60, { 40: 'theirs' }), head2: lines(60, { 10: 'mine, again', 40: 'theirs' }) }), ['-mine', '+mine, again']);
     assert.equal(own({ ...v, base2: lines(60, { 40: 'theirs' }), head2: lines(60, { 10: 'mine', 40: 'theirs' }) }), undefined);
+  });
+
+  it('within a hunk that stays, what others wrote is shown as it is now, unchanged; every line keeps its number, before and after', () => {
+    const base = lines(20);
+    const text = left({ base, head: lines(20, { 8: 'mine' }), base2: lines(20, { 8: 'theirs', 11: 'theirs, near' }), head2: lines(20, { 8: 'both', 11: 'theirs, near' }) })!;
+    assert.deepEqual([text.added, text.removed], [1, 1]);
+    assert.match(numbered(text), /\n- {7}mine\n\+ {4}8 {2}both\n {5}9 {2}line 9\n {4}10 {2}line 10\n {4}11 {2}theirs, near\n {4}12 {2}line 12\n/);
+    // two lines of theirs in front of one that it removes: its place in the old file is told again
+    const more = left({ base, head: lines(20, { 8: 'mine' }), base2: lines(20, { 6: 'line 6\nnew\nnew 2' }), head2: lines(20, { 6: 'line 6\nnew\nnew 2', 8: null }) })!;
+    assert.deepEqual(more.text.split('\n').filter((l) => /^(@@|-m| new)/.test(l)), ['@@ -4,8 +4,9 @@ line 3', ' new', ' new 2', '@@ -7 +9 @@', '-mine']);
   });
 
   it('what the merge request took back since is its own too: a line it had added, one it had removed, one it removes now', () => {
