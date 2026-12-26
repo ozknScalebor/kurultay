@@ -159,8 +159,8 @@ export interface LocalReviewsDeps {
   tell(root: string, o: { title: string; text: string; answer: string; note: string }, session?: string): { id: string };
   /** the agent of a session changed files after that time */
   fixedSince(session: string, at: string): boolean;
-  /** the branch the open merge request of this branch goes into (none: there is none, or the server has not said it yet) */
-  requestInto?(root: string, branch: string, url: string): string | undefined;
+  /** the branch the open merge request of this branch goes into (none: there is none, or the server has not said it yet); `usual`: where works go here */
+  requestInto?(root: string, branch: string, url: string, usual?: string): string | undefined;
   /** how long a look of git at a project may take (default LOOK_MS) */
   lookMs?: number;
   /** … and its count of what changed there (default COUNT_MS) */
@@ -358,7 +358,7 @@ export class LocalReviews {
     const nothing: GitSide = { git: true, ...(live?.branch ? { branch: live.branch } : {}), changed: 0, branches: [], reading: true };
     const { from, ...side } = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
     // (its merge request says what the branch is compared with – not the branch works go into here usually)
-    const into = from && side.branch ? this.deps.requestInto?.(key, side.branch, from.url) : undefined;
+    const into = from && side.branch ? this.deps.requestInto?.(key, side.branch, from.url, side.target?.replace(`${from.remote}/`, '')) : undefined;
     const target = into && [`${from!.remote}/${into}`, into].find((b) => side.branches.includes(b));
     return { ...side, ...(target ? { target } : {}), ...this.own(key) };
   }

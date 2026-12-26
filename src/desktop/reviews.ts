@@ -518,9 +518,12 @@ export class Reviews {
     return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), ...(c.missing ? { missing: c.missing } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
   }
 
-  /** The open merge request from a branch of a repository, as the list has it (an old list is read again in the background). */
-  openFrom(path: string, branch: string, tell?: () => void): MergeRequestInfo | undefined {
-    return this.listed((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path, tell);
+  /**
+   * The open merge request from a branch of a repository, as the list has it (an old list is read again in the
+   * background). There are several: the one into `into`, where the work goes, else the first – the one the work updates.
+   */
+  openFrom(path: string, branch: string, into?: string, tell?: () => void): MergeRequestInfo | undefined {
+    return this.listed((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path, tell, (m) => m.targetBranch === into);
   }
 
   /** The open merge request at an address, the same way. */
@@ -529,15 +532,18 @@ export class Reviews {
     return this.listed((m) => clean(m.webUrl) === clean(url), tell);
   }
 
-  /** one of the list; `tell`: the list read in the background says another one, or another target of it */
-  private listed(is: (m: MergeRequestInfo) => boolean, tell = () => this.deps.changed('projects')): MergeRequestInfo | undefined {
+  /** one of the list (`first`: this one of several); `tell`: the list being read in the background says another one, or another target of it */
+  private listed(is: (m: MergeRequestInfo) => boolean, tell = () => this.deps.changed('projects'), first: (m: MergeRequestInfo) => boolean = () => true): MergeRequestInfo | undefined {
     try {
       this.client();
     } catch {
       return undefined;
     }
-    const now = () => this.cache?.items.find(is);
-    if ((!this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000)) && !this.listing) {
+    const now = () => {
+      const all = this.cache?.items.filter(is) ?? [];
+      return all.find(first) ?? all[0];
+    };
+    if (!this.cache || this.listing || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000)) {
       const said = (m = now()) => m && `${m.id} ${m.targetBranch}`;
       const before = said();
       void this.list().then(() => {

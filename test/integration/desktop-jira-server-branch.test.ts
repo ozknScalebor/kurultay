@@ -25,6 +25,7 @@ describe('the branch of the issue is on the server already', () => {
       assert.deepEqual(subjects(w.branch), ['feat: from the other PC', 'feat: Add numbers'], `fetched: ${fetched}`);
       assert.deepEqual(w.mrs(), ['main']);
       assert.ok(r.log.some((l) => /\(goes on from the server\)/.test(l)) && r.log.some((l) => /merge request updated/.test(l)), r.log.join('\n'));
+      assert.ok(!r.log.some((l) => l.includes(`${w.branch} → `)), 'no branch it would go into is named: it is main\'s, as the merge request says');
       assert.match(fake.comments.filter((c) => c.key === w.key).at(-1)!.body, new RegExp(`Branch: \\{\\{${w.branch}\\}\\} → \\{\\{main\\}\\}`), 'the issue is told where it goes');
       assert.deepEqual([branchOf(local), changes(local)], [place === 'In project' ? w.branch : 'dev', THEIRS]);
     }

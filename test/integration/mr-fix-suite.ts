@@ -32,7 +32,7 @@ type Row = { id: string; n: number; where: string; text: string; by: string; age
 type Fix = { waiting: string[]; phase?: string; work?: { session: string; dir: string; rows: Row[]; running: boolean; todo: number } };
 type Detail = { fix?: Fix; jira?: unknown; mr: { state?: string }; discussions: Array<{ id: string; notes: Array<{ body: string }> }> };
 type Started = { session: string; comments: number };
-type Flow = { branch?: string; asks: boolean; change: boolean; push: { on: boolean; text: string; title: string }; create?: unknown; finish?: unknown; note: string; mr?: { label: string } };
+type Flow = { branch?: string; asks: boolean; change: boolean; push: { on: boolean; text: string; title: string }; create?: unknown; finish?: unknown; note: string; mr?: { label: string }; into?: string };
 type Panel = { flow: Flow; files: Array<{ path: string }>; ahead: number };
 type Ask = { label: string; branch: string; commits: number; files: number; canSayDone: boolean; rows: Row[] };
 type Pushed = { ok: boolean; closed?: boolean; text?: string; error?: string; answers?: Ask; ask?: unknown; status?: Panel };
@@ -768,6 +768,18 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       await go();
       assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.anyway]), [[1, true, undefined], [2, undefined, undefined], [3, false, undefined]]);
       await call('reviews.fixStop', { id: id(), force: true });
+    });
+
+    it('its target is changed on the server while the work goes on: the panel names the one it has now', async () => {
+      await mine();
+      await fix();
+      const goes = async () => { const { flow } = await panel(); return [flow.mr?.label, flow.into]; };
+      assert.deepEqual(await goes(), [`!${iid}`, 'main']);
+      host.commit('release', { 'notes.md': 'release\n' }, 'Release', 'main');
+      host.retarget(iid, 'release');
+      await call('reviews.list', { refresh: true });
+      assert.deepEqual(await goes(), [`!${iid}`, 'release']);
+      await call('reviews.fixStop', { id: id() });
     });
   });
 }

@@ -73,6 +73,7 @@ describe('what a Run finds', () => {
     const r = await run(w.key, sourceOf('Git', ''));
     ok(r);
     assert.deepEqual([own, 'src/b.js', 'mine.txt'].map((f) => onServer(w.branch, f)), ['export const a = 2;', 'export const b = 1;', 'an hour of work']);
+    assert.ok(r.log.some((l) => /^branch: \S+ \(goes on from its work tree: it has changes that are only there\)/.test(l)), r.log.join('\n'));
     if (!merged) assert.equal(onServer(w.branch, `${w.key}-mate.txt`), 'mate');
   });
 

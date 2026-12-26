@@ -907,7 +907,7 @@ export class DesktopService extends EventEmitter {
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       busy: (root) => this.worksIn(root) || this.folderBusy.has(resolve(root)),
-      requestInto: (root, branch, url) => (this.foreign(url, false) ? undefined : this.openRequestOf(root, url, branch, branchNote(root, branch), () => this.changed('local-review', root))?.into),
+      requestInto: (root, branch, url, usual) => (this.foreign(url, false) ? undefined : this.openRequestOf(root, url, branch, branchNote(root, branch).into ?? usual, branchNote(root, branch), () => this.changed('local-review', root))?.into),
       lookMs: opts.localLookMs,
       countMs: opts.localCountMs,
       toAgent: (root, text, session) => ({ id: this.weigh(this.sessionIn(root, session) ?? this.newSession(root, text.split('\n').find((l) => l.includes(' – ')) ?? text), text) }),
@@ -1149,6 +1149,8 @@ export class DesktopService extends EventEmitter {
         return this.setIssueModel(named(s('key'), 'issue'), s('model').trim());
       case 'jira.place':
         return this.jiraPlace(s('key'));
+      case 'jira.request':
+        return this.jiraRequest(s('key'), p.source as IssueSource | undefined);
       case 'jira.repos':
         return this.jiraRepos(s('search'));
       case 'jira.branches':
@@ -2731,7 +2733,8 @@ export class DesktopService extends EventEmitter {
     const here = async (mr?: Work['mr']) => (mr?.into && (await refs.has(`refs/remotes/${remote}/${mr.into}`)) ? mr.into : undefined);
     if (s?.mr && !key) {
       const { answers, ...left } = this.mrFixes.decided(s.id);
-      return make({ session: s, fix: s.mr, tree: true, branch: s.mr.branch, into: s.mr.target, mr: { label: `!${s.mr.iid}`, url: s.mr.webUrl, id: s.mr.id, into: s.mr.target } }, { review: { answers: answers.length, ...left } });
+      const into = this.reviews.openAt(s.mr.webUrl)?.targetBranch ?? s.mr.target;
+      return make({ session: s, fix: s.mr, tree: true, branch: s.mr.branch, into, mr: { label: `!${s.mr.iid}`, url: s.mr.webUrl, id: s.mr.id, into } }, { review: { answers: answers.length, ...left } });
     }
     if (key) {
       const is = this.issueRecord(key);
@@ -2770,10 +2773,11 @@ export class DesktopService extends EventEmitter {
       const live = this.manualRuns.get(key);
       const begun = manual && (!!live?.manual || (!live && !!is && ['working', 'waiting', 'failed'].includes(is.status)));
       const start = this.workStart(key);
+      const wanted = stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began);
       // (also one somebody opened on the server, from the Review list: Finish writes its link on the issue)
-      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr!, into: this.reviews.openAt(is!.mr!)?.targetBranch ?? is!.mrInto } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at) : undefined;
+      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr!, into: this.reviews.openAt(is!.mr!)?.targetBranch ?? is!.mrInto } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at, wanted) : undefined;
       const real = await here(mr);
-      const into = stay ?? real ?? (stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began));
+      const into = stay ?? real ?? wanted;
       return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, ...home, ...(real && home.homeInto && home.home === at ? { homeInto: real } : {}), into, ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
         ...(!on && !tree ? { nowhere: true } : {}),
         ...(choice?.mode !== 'manual' ? { auto: true } : {}),
@@ -2788,8 +2792,9 @@ export class DesktopService extends EventEmitter {
     const given = s?.branch ?? (s?.stay ? { name: s.stay } : undefined);
     const chosen = !!on && given?.name === on;
     const note = on && !shared ? branchNote(root, on) : {};
-    const mr = on && !shared && !noServer ? this.openRequestOf(root, from, on, note) : undefined;
-    const goes = shared ? on : (await here(mr)) ?? note.into ?? (usual === on ? undefined : usual);
+    const wanted = note.into ?? (usual === on ? undefined : usual);
+    const mr = on && !shared && !noServer ? this.openRequestOf(root, from, on, wanted, note) : undefined;
+    const goes = shared ? on : (await here(mr)) ?? wanted;
     // (the branch it was made from in the window: the commits can go back to it)
     const home = (chosen && !shared && given?.from) || on;
     const homeInto = !home || sharedBranch(home, usual) ? undefined : home === on ? goes : branchNote(root, home).into ?? usual;
@@ -2857,8 +2862,8 @@ export class DesktopService extends EventEmitter {
   /** whether a merge request opened from a project session is still open, as last read (by its address) */
   private readonly requestLooks = new Map<string, number>();
 
-  /** The open merge request of a branch of a project: the one Kurultay opened, else one of the Review list from it. */
-  private openRequestOf(root: string, from: string | undefined, branch: string, note: BranchNote = {}, tell?: () => void): Work['mr'] {
+  /** The open merge request of a branch of a project: the one Kurultay opened, else one of the Review list from it (`into`: where its work goes). */
+  private openRequestOf(root: string, from: string | undefined, branch: string, into: string | undefined, note: BranchNote = {}, tell?: () => void): Work['mr'] {
     const { kind, cfg } = this.gitServer();
     if (note.mr) {
       const { url, iid, path } = note.mr;
@@ -2890,7 +2895,7 @@ export class DesktopService extends EventEmitter {
     } catch {
       return undefined;
     }
-    const m = this.reviews.openFrom(path, branch, tell);
+    const m = this.reviews.openFrom(path, branch, into, tell);
     return m ? { label: `!${m.iid}`, url: m.webUrl, id: m.id, into: m.targetBranch } : undefined;
   }
 
@@ -4962,6 +4967,20 @@ export class DesktopService extends EventEmitter {
     };
   }
 
+  /**
+   * The merge request that is open for an issue's branch at a place (Run's window): Run goes on on that branch and updates
+   * it, wherever it goes. `known`: it is the one of the issue's work – Manual goes on with that one only.
+   */
+  private async jiraRequest(key: string, src: IssueSource | undefined): Promise<{ mr?: { label: string; into?: string; known: boolean } }> {
+    if (!key) throw new Error('which issue?');
+    const repo = src?.kind === 'git' ? src.repo : src?.dir ? this.remoteAt(src.dir) : undefined;
+    if (!repo || this.foreign(repo, true)) return {};
+    await this.reviews.list();
+    const into = src?.kind === 'git' ? src.target : readChoice(key)?.into ?? this.issueRecord(key)?.localTarget ?? branchOf(src!.dir);
+    const mr = this.openRequestOf('', repo, this.workBranch(key, this.userConfig()), into);
+    return mr ? { mr: { label: mr.label, into: mr.into, known: this.openMr(key) } } : {};
+  }
+
   /** The repositories of the git server (Run's window): a word of the name to look for. */
   private async jiraRepos(search: string) {
     const { kind, cfg: git } = activeGit(this.userConfig());
@@ -5244,6 +5263,7 @@ export class DesktopService extends EventEmitter {
       // an issue worked on with the person is left alone by the watch and Run all waiting: only its own Run goes on with it
       skip: (k) => readChoice(k)?.mode === 'manual' || this.manualRuns.has(k),
       see: this.eyes.see,
+      pushed: (mr, sha) => this.reviews.pushed(mr, sha),
       signal: ctl.signal,
       fetch: this.opts.fetch,
       onProgress: (line, kind) => {
@@ -6562,6 +6582,19 @@ export class DesktopService extends EventEmitter {
   /** files of issues that are being read for the window: one that is asked for again meanwhile is the same reading */
   private readonly fileReads = new Map<string, Promise<Uint8Array>>();
 
+  /** the branch of an issue's work, as its screen names it (also before there is one) */
+  private workBranch(key: string, cfg: KurultayConfig): string {
+    const st = this.issueRecord(key);
+    const choice = readChoice(key);
+    try {
+      // (worked on with the person: the branch they chose, before the merge request says it)
+      const own = choice?.mode === 'manual' && !/^https?:/i.test(st?.mr ?? '') ? (choice.stay ?? choice.named ?? (choice.on !== st?.localTarget && !sharedBranch(choice.on) ? choice.on : undefined)) : undefined;
+      return own ?? st?.branch ?? `${branchName(key, activeGit(cfg).cfg.branchPrefix)}${cfg.jira?.describeBranch === true ? '-<words of the work>' : ''}`;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  }
+
   /** An issue's screen. `own`: of its log only Kurultay's own steps – the agent's are in the conversation beside them. */
   private async jiraIssue(key: string, own = false) {
     const cfg = this.userConfig();
@@ -6584,17 +6617,10 @@ export class DesktopService extends EventEmitter {
     // (one that is open goes where the server has it: `target` is of the last run, which may have started from another branch)
     const open = this.openMr(key);
     const goes = open ? this.reviews.openAt(st!.mr!, () => this.changed('jira'))?.targetBranch ?? (st as IssueRecord).mrInto : (opened ? (st as IssueRecord).target : undefined) ?? choice?.into ?? target;
-    let branch = '';
-    try {
-      // (worked on with the person: the branch they chose, before the merge request says it)
-      const own = choice?.mode === 'manual' && !opened ? (choice.stay ?? choice.named ?? (choice.on !== (st as IssueRecord | undefined)?.localTarget && !sharedBranch(choice.on) ? choice.on : undefined)) : undefined;
-      branch = own ?? st?.branch ?? `${branchName(key, activeGit(cfg).cfg.branchPrefix)}${cfg.jira.describeBranch === true ? '-<words of the work>' : ''}`;
-    } catch (e) {
-      branch = errorMessage(e);
-    }
+    const branch = this.workBranch(key, cfg);
     // (no merge request is known for it, but its branch has one that is open – opened by somebody, or before Clean: the
     // work updates it, whatever branch it goes into)
-    const theirs = !st?.mr && goes !== branch && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, {}, () => this.changed('jira')) : undefined;
+    const theirs = !st?.mr && goes !== branch && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, goes, {}, () => this.changed('jira')) : undefined;
     const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
     const lacks = missingSettings(issue, mention);
     return {

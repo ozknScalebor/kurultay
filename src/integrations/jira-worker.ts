@@ -146,6 +146,8 @@ export interface JiraRunOptions {
   skip?: (key: string) => boolean;
   /** makes a picture attached to an issue ready for a model (the app's window; none: it goes as it is) */
   see?: SeePicture;
+  /** a merge request's branch was pushed, to this commit */
+  pushed?: (mr: string, sha: string) => void;
   /** nobody goes on with the conversation of a work (the command line): the files of the issue go when it ends */
   filesGo?: boolean;
   /** the notes Kurultay wrote on a merge request beside the ones of its issue (Fix with AI in Review): never read as requests */
@@ -890,6 +892,8 @@ ${mine[0].excerpt.slice(-1500)}
       // may have left it: that one goes on with it)
       if (!manual && (inPlace || !resuming)) nothingOpen(treeDir);
       let opened: Opened;
+      // (one that goes on may have a merge request that is open, into any branch: which one is said when it is updated)
+      const how = (o: Opened) => (o.fromServer ? ' (goes on from the server)' : o.continued ? ' (goes on)' : ` → ${o.target} (new)`);
       if (local && inPlace) {
         // the branch the person gave the work, or theirs it stays on (the Git panel): Auto goes on there, too
         const given = manual || (await this.startedOn(shared, [branch])) ? undefined : await this.startedOn(shared, [choice?.on !== cur.localTarget && !sharedBranch(choice?.on) ? choice?.on : undefined, choice?.into ? choice.stay : undefined]);
@@ -899,12 +903,12 @@ ${mine[0].excerpt.slice(-1500)}
         const on = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
         const now = readChoice(issue.key, this.home);
         if (manual && now && now.on !== on) saveChoice(issue.key, { ...now, on }, this.home);
-        this.log(on === branch ? `branch\t${branch} → ${opened.target}${opened.fromServer ? ' (goes on from the server)' : opened.continued ? ' (goes on)' : ' (new)'} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: you choose it at the first commit (${branch} is ready); your IDE sees the work as it is done`, 'info');
+        this.log(on === branch ? `branch\t${branch}${how(opened)} – in your folder itself (In project): your IDE sees the work as it is done` : `in project\t${local} – on ${on}, no branch yet: you choose it at the first commit (${branch} is ready); your IDE sees the work as it is done`, 'info');
       } else if (local) {
         opened = await this.inRepo(repoKey, () => this.localTree(shared, treeDir, branch, cur, write, manual, stays));
         this.log(`repo\t${local}${url ? ` (remote ${url})` : ' (no remote: the work is committed, not pushed)'}`, 'info');
         const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
-        this.log(bare ? `work tree\t${treeDir} – on ${opened.target}, no branch yet: you choose it at the first commit (${branch} is ready); your folder stays as it is` : `branch\t${branch} → ${opened.target}${opened.fromServer ? ' (goes on from the server)' : opened.continued ? ' (goes on)' : ' (new)'} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
+        this.log(bare ? `work tree\t${treeDir} – on ${opened.target}, no branch yet: you choose it at the first commit (${branch} is ready); your folder stays as it is` : `branch\t${branch}${how(opened)} – in a work tree of your repository (${treeDir}); your folder stays as it is`, 'info');
       } else {
         opened = await this.inRepo(repoKey, async () => {
           await shared.sync(url!);
@@ -913,7 +917,7 @@ ${mine[0].excerpt.slice(-1500)}
         });
         this.log(`repo\t${url}`, 'info');
         const bare = (await opened.tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD';
-        this.log(bare ? `work tree\ton ${opened.target}, no branch yet: you choose it at the first commit (${branch} is ready)` : `branch\t${branch} → ${opened.target}${opened.continued ? ' (goes on from the server)' : ' (new)'}`, 'info');
+        this.log(bare ? `work tree\ton ${opened.target}, no branch yet: you choose it at the first commit (${branch} is ready)` : `branch\t${branch}${opened.kept && !resuming ? ' (goes on from its work tree: it has changes that are only there)' : how({ ...opened, fromServer: opened.continued })}`, 'info');
       }
       const { tree, continued } = opened;
       tree.merged = shared.merged;
@@ -1162,6 +1166,7 @@ ${mine[0].excerpt.slice(-1500)}
       // (read before the push: after it nothing of the work is left to a git command that a stop would end)
       const head = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
       const mr: MergeRequest | undefined = await this.inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: prev?.merged ? header : named, description, ...(hand?.pushed ? { pushed: true } : {}), ...(hand?.url ? { url: hand.url } : {}) }, this.handFetch));
+      if (mr?.url && head) this.opts.pushed?.(mr.url, head);
       if (mr?.target) write({ target: (target = mr.target) });
       const what = requestName(this.gitKind);
       const link = mr?.url ?? `branch ${branch} (the server did not return a ${what} link)`;

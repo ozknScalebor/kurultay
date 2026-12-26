@@ -6624,7 +6624,8 @@ test('what the screens say of a work that is done: its merge request and where t
   // (a suggestion as Kurultay publishes it: the block says "suggestion", not what language its code is in)
   mrTalk[40] = [{ id: 'k1', notes: [{ id: 801, body: '**Major:** Catch what is meant only.\n\n```suggestion:-0+0\n    except ZeroDivisionError:\n```\n\n<sub>— Kurultay</sub>', author: 'oz', position: { new_path: 'tools/stats.py', old_path: 'tools/stats.py', new_line: 4 } }] }];
   const said = { summary: 'Say the mean', description: 'Write tools/stats.py.' };
-  fake.issues.push({ key: 'ABC-70', fields: { ...said, status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
+  // (ABC-71 was done by itself, and something was added to it since)
+  for (const key of ['ABC-70', 'ABC-71']) fake.issues.push({ key, fields: { ...said, status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
   const { issueHash } = await import(pathToFileURL(join(repo, 'dist', 'src', 'integrations', 'jira-worker.js')).href);
   write(own, {
     'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
@@ -6632,7 +6633,10 @@ test('what the screens say of a work that is done: its merge request and where t
     'branches.json': JSON.stringify({ [root]: { [branch]: { into: 'feat/other' } } }),
     'sessions/says-1.json': JSON.stringify({ id: 'says-1', project: root, title: 'A question', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
     'sessions/says-2.json': JSON.stringify({ id: 'says-2', project: root, title: `ABC-70: ${said.summary}`, jira: { key: 'ABC-70' }, createdAt: at, updatedAt: at, status: 'done', turns: [] }),
-    'jira-state.json': JSON.stringify({ issues: { 'ABC-70': { hash: issueHash(said), status: 'merge-request', mr: 'https://gitlab.local/team/app/-/merge_requests/40', branch, at } }, choices: { 'ABC-70': { mode: 'manual', source: { kind: 'local', dir: root, inPlace: true } } } }),
+    'jira-state.json': JSON.stringify({
+      issues: Object.fromEntries([['ABC-70', issueHash(said)], ['ABC-71', 'before']].map(([key, hash]) => [key, { hash, status: 'merge-request', mr: 'https://gitlab.local/team/app/-/merge_requests/40', mrNotes: { repo: `${fake.url}/team/app.git`, iid: 40, seen: {}, mine: [] }, branch, at }])),
+      choices: { 'ABC-70': { mode: 'manual', source: { kind: 'local', dir: root, inPlace: true } }, 'ABC-71': { mode: 'auto', source: { kind: 'local', dir: root }, at } },
+    }),
   });
   const second = await _electron.launch(launchOptions(own));
   try {
@@ -6688,6 +6692,36 @@ test('what the screens say of a work that is done: its merge request and where t
     await w.evaluate(() => { const now = Date.now; Date.now = () => now() + 360_000; });
     await when.filter({ hasText: /^6 min ago/ }).waitFor();
 
+    // Run's window: the merge request that is open is updated, wherever it goes – no branch of its own is made, and none is
+    // opened into the branch chosen (Git: the address of this repository is not the server's, the answer is given here)
+    await w.evaluate(() => { location.hash = '#/jira/ABC-71'; });
+    await w.locator('aside.details').getByRole('button', { name: 'Run', exact: true }).click();
+    const dlg = w.getByRole('dialog', { name: 'Run ABC-71' });
+    const updated = '!40 into main is open: the work goes on on its branch and updates it.';
+    await dlg.locator('[data-pane="local"]', { hasText: updated }).waitFor({ timeout: 20_000 });
+    const says = async (pane) => (await dlg.locator(`[data-pane="${pane}"]`).textContent()).replace(/^.*(?=The work is|Kurultay works)/s, '');
+    assert.equal(await says('local'), `The work is done in a work tree of this repository (git worktree) – stats and its branch stay as they are, so you can go on working there. ${updated}`);
+    await dlg.locator('[data-place="project"]').click();
+    await dlg.locator('[data-mode="manual"]').click();
+    assert.equal(await says('local'), `The work is done in stats itself – your IDE sees it as it is done. ${updated}`);
+    await snap('62-run-updates');
+    await dlg.locator('[data-where="git"]').click();
+    await dlg.locator('[data-pane="git"]', { hasText: 'own copy of team/app: a branch of its own from the branch chosen above' }).waitFor({ timeout: 20_000 });
+    await second.evaluate(({ ipcMain }) => {
+      const core = ipcMain._invokeHandlers.get('call');
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', (e, method, params) => (method === 'jira.request' ? { ok: true, value: { mr: { label: '!40', into: 'main', known: false } } } : core(e, method, params)));
+    });
+    await dlg.locator('[data-mode="auto"]').click();
+    await dlg.getByLabel('Branch', { exact: true }).selectOption(branch);
+    await dlg.locator('[data-pane="git"]', { hasText: updated }).waitFor();
+    assert.equal(await says('git'), `Kurultay works in its own copy of team/app: ${updated}`);
+    // (not the one of the issue's work, as last known: Manual asks for the branch)
+    await dlg.locator('[data-mode="manual"]').click();
+    assert.match(await says('git'), /a branch of its own from the branch chosen above/);
+    await w.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
+
     // no skills yet: what Kurultay brings of its own is said here as Review says it
     await w.getByRole('link', { name: 'Skills', exact: true }).click();
     await w.locator('.empty', { hasText: 'No skills yet.' }).waitFor();
@@ -6704,7 +6738,7 @@ test('what the screens say of a work that is done: its merge request and where t
     await second.close();
     delete MRS[40];
     delete mrTalk[40];
-    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-70'), 1);
+    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-70'), 2);
   }
 });
 

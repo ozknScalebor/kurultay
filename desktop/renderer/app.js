@@ -4029,6 +4029,7 @@ async function runDialog(row, agent, opts = {}) {
       else projects.unshift(p);
       fillProj(p.path);
       paintProj();
+      void lookOpen();
       void loadSide();
     } catch (e) {
       set(err, e.message);
@@ -4043,15 +4044,30 @@ async function runDialog(row, agent, opts = {}) {
     tree: 'Work tree: Kurultay works in a copy of this repository of its own (git worktree), beside your folder. Your folder, its branch and your changes stay as they are – you go on working there meanwhile. To build and try the work, open the work tree in your IDE (the Work tree button on the issue).',
     project: 'In project: Kurultay works in this folder itself – the project your IDE has open sees the work as it is done, to build and try at once. The folder is the work\'s while it runs: no other issue in it, nor a session; your changes not committed stay yours (only the work\'s files are committed). Manual asks at the first commit: a new branch, or the one the folder is on; Auto makes a new one at once.',
   };
+  // the merge request that is open for the issue's branch at the place chosen, once the server said it: Run updates that one
+  let open;
+  let looks = 0;
+  const placeAt = () => (where === 'local' ? projSel.value : repoSel.value);
+  const goesOn = () => (open?.at === placeAt() && (mode === 'auto' || open.known) ? `${open.label}${open.into ? ` into ${open.into}` : ''} is open: the work goes on on its branch and updates it.` : '');
+  const lookOpen = async () => {
+    const n = ++looks;
+    const at = placeAt();
+    const { mr } = await call('jira.request', { key: row.key, source: sourceNow() }).catch(() => ({}));
+    if (n !== looks) return;
+    open = mr && { ...mr, at };
+    paintProj();
+    paintGit();
+  };
   const paintProj = () => {
     const p = projects.find((x) => x.path === projSel.value);
+    const from = p?.branch ?? 'its branch';
     set(placeSeg, ...[['tree', 'Work tree'], ['project', 'In project']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(inPlace === (k === 'project')), title: PLACE_TIP[k], 'data-place': k, onclick: () => { inPlace = k === 'project'; paintProj(); } }, label)));
     const remote = p?.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed, not pushed.';
     set(projInfo, !p ? 'Open the folder of a git repository (Open project…).' : inPlace
-      ? `The work is done in ${p.name} itself, ${mode === 'manual' ? `from ${p.branch ?? 'its branch'}: the first commit asks for its branch` : `on a branch of its own made from ${p.branch ?? 'its branch'}`} – your IDE sees it as it is done. ${remote}`
-      : `The work is done in a work tree of this repository (git worktree), from ${p.branch ?? 'its branch'}${mode === 'manual' ? ': the first commit asks for its branch' : ', on a branch of its own'} – ${p.name} and its branch stay as they are, so you can go on working there. ${remote}`);
+      ? `The work is done in ${p.name} itself${goesOn() ? '' : mode === 'manual' ? `, from ${from}: the first commit asks for its branch` : `, on a branch of its own made from ${from}`} – your IDE sees it as it is done. ${goesOn() || remote}`
+      : `The work is done in a work tree of this repository (git worktree)${goesOn() ? '' : `, from ${from}${mode === 'manual' ? ': the first commit asks for its branch' : ', on a branch of its own'}`} – ${p.name} and its branch stay as they are, so you can go on working there. ${goesOn() || remote}`);
   };
-  projSel.addEventListener('change', paintProj);
+  projSel.addEventListener('change', () => { paintProj(); void lookOpen(); });
   const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), h('div', { class: 'runrow' }, projSel, openProj), placeSeg, projInfo);
   // Git: a repository of the server, and the branch the work goes to
   const search = h('input', { class: 'inp', type: 'search', placeholder: `Look for a repository of ${place.server.name} …`, 'aria-label': 'Look for a repository' });
@@ -4059,6 +4075,9 @@ async function runDialog(row, agent, opts = {}) {
   const branchSel = h('select', { class: 'inp', 'aria-label': 'Branch', style: 'width:100%' });
   const gitInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   let repos = [];
+  /** the repository whose branches are shown */
+  let copy = '';
+  const paintGit = () => copy && set(gitInfo, `Kurultay works in its own copy of ${copy}: ${goesOn() || 'a branch of its own from the branch chosen above, and the merge request to it.'}`);
   const startRepo = start?.source.kind === 'git' ? start.source.repo : undefined;
   const startTarget = start?.source.kind === 'git' ? start.source.target : undefined;
   async function loadRepos() {
@@ -4081,13 +4100,16 @@ async function runDialog(row, agent, opts = {}) {
   }
   async function loadBranches() {
     const repo = repoSel.value;
+    copy = '';
     if (!repo) return set(branchSel, h('option', { value: '' }, '–'));
     set(branchSel, h('option', { value: '' }, 'Reading the branches …'));
     try {
       const b = await call('jira.branches', { repo });
       const want = branchSel.dataset.want || (repo === startRepo ? startTarget : undefined) || b.default;
       set(branchSel, b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
-      set(gitInfo, `Kurultay works in its own copy of ${repos.find((r) => r.url === repo)?.path ?? repo}: a branch of its own from the branch chosen above, and the merge request to it.`);
+      copy = repos.find((r) => r.url === repo)?.path ?? repo;
+      paintGit();
+      void lookOpen();
     } catch (e) {
       set(branchSel, h('option', { value: '' }, 'The branches could not be read'));
       set(gitInfo, e.message);
@@ -4095,8 +4117,8 @@ async function runDialog(row, agent, opts = {}) {
   }
   search.addEventListener('input', debounce(() => void loadRepos(), 300));
   repoSel.addEventListener('change', () => { delete branchSel.dataset.want; void loadBranches(); });
-  branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
-  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
+  branchSel.addEventListener('change', () => { branchSel.dataset.want = branchSel.value; void lookOpen(); });
+  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
   const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model, () => place.pictures);
   noted.files.look();
@@ -4105,8 +4127,8 @@ async function runDialog(row, agent, opts = {}) {
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   const paneHost = h('div');
   function paint() {
-    set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); } }, label)));
-    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); paintProj(); } }, label)));
+    set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); void lookOpen(); } }, label)));
+    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); paintProj(); paintGit(); } }, label)));
     set(modeInfo, MODE_TIP[mode]);
     set(paneHost, where === 'local' ? localPane : gitPane);
     err.style.display = 'none';
@@ -4114,6 +4136,7 @@ async function runDialog(row, agent, opts = {}) {
   paint();
   paintProj();
   void loadRepos();
+  void lookOpen();
   const body = h('div', { class: 'runbody', style: 'display:flex;flex-direction:column;gap:10px' },
     h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, h('b', { class: 'mono', style: 'font-size:13px' }, row.key), h('span', { class: 'muted ell', style: 'font-size:13px;flex:1;min-width:0' }, row.title ?? '')),
     h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'Where'), whereSeg),
