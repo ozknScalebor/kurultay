@@ -224,6 +224,29 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.deepEqual([text(join(dir, 'notes.md')), text(join(dir, 'src/math.js')), git(dir, 'rev-parse', 'HEAD').trim()], ['mine\n', TWICE, was], 'the folder is as it was');
     });
 
+    it('pushed to a merge request Kurultay has reviewed: it is changed since the review at once, not only when the server names the new commit', async () => {
+      const state = join(kit.home, 'reviews', 'state');
+      mkdirSync(state, { recursive: true });
+      const [project, n] = id().split('!') as [string, string];
+      writeFileSync(join(state, `${id().replace(/[^A-Za-z0-9._-]/g, '_')}.json`), JSON.stringify({ id: id(), projectId: project, iid: Number(n), project: 'team/app', title: 'Add twice', webUrl: '', status: 'published', mode: 'manual', startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), sha: tip(), languages: [], skills: [], files: 1, added: 1, removed: 1, findings: [], summaryPublished: true }));
+      const groups = async () => [(await call<{ group: string }>('reviews.get', { id: id(), refresh: true })).group, (await call<{ items: Array<{ id: string; group: string }> }>('reviews.list', { refresh: true })).items.find((m) => m.id === id())!.group];
+      await mine();
+      assert.deepEqual(await groups(), ['reviewed', 'reviewed']);
+      await fixed();
+      assert.deepEqual(await groups(), ['reviewed', 'reviewed']);
+      assert.equal((await send()).ok, true);
+      // (GitLab's server of the test names the new commit only when it is told to)
+      assert.deepEqual(await groups(), ['changed', 'changed']);
+      const old = tip(`${branch}~1`);
+      await call('reviews.start', { id: id() });
+      await new Promise((r) => setTimeout(r, 300));
+      host.git(['fetch', '-q', 'origin']);
+      host.git(['branch', '-f', branch, `origin/${branch}`]);
+      host.sync(iid);
+      const review = await until(async () => { const d = await detail() as Detail & { running: boolean; review?: { sha: string; since?: string; error?: string } }; return d.running ? undefined : d.review; }, 60_000, 'the end of the review');
+      assert.deepEqual([review.sha, review.since, review.error], [tip(), old, undefined], 'what was pushed is reviewed, not the commit before it once more');
+    });
+
     it('a reviewer writes again after the answers: that comment waits, and Fix with AI begins a new work on it alone', async () => {
       await mine(branch);
       const r = await fixed();

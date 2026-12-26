@@ -3025,7 +3025,9 @@ export class DesktopService extends EventEmitter {
       return this.askBranch(w, 'push');
     }
     if (o.pick) w = await this.settle(w, o.pick, who);
-    return this.sendWork(w, who, o.typed, o.force);
+    const r = await this.sendWork(w, who, o.typed, o.force);
+    if (r.ok && w.mr) this.reviews.pushed(w.mr.url, (await new GitRepo(w.root).git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim());
+    return r;
   }
 
   /** After a push: a local review of the folder whose every finding is handled and on the server now is done – it goes. */
@@ -3053,7 +3055,7 @@ export class DesktopService extends EventEmitter {
     if (w.unsent) {
       const r = (await this.gitNet('push', w.root, o.typed, { onto: to.branch, at: to.at, who })) as NetAnswer;
       if (!r.ok) return r;
-      await this.mrFixes.pushed(id);
+      this.reviews.pushed(mr.webUrl, await this.mrFixes.pushed(id));
     }
     const a = await this.mrFixes.answer(id, to.changed, given);
     // the badge of its issue: what was answered does not wait until the server is read again

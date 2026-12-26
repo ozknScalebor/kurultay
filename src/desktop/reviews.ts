@@ -173,6 +173,8 @@ const SENT_MS = 5000;
 const LATE_MS = 20_000;
 /** what the server said of one merge request is good for this long */
 const SIDE_MS = 30_000;
+/** a server that does not name the head Kurultay pushed to a merge request after this long will not any more */
+const PUSHED_MS = 10 * 60_000;
 /** why the work ends when the app does */
 const CLOSED = 'Kurultay was closed';
 const CLOSED_WHILE = 'Kurultay was closed while the review ran';
@@ -425,9 +427,30 @@ export class Reviews {
     if (drafts && st.status !== 'failed') return 'draft';
     // (a review of the changes that failed, was stopped or was thrown away changes nothing of that)
     const last = lastPublished(st);
-    if (last?.sha && mr.sha && last.sha !== mr.sha) return 'changed';
+    const head = this.headOf(mr);
+    if (last?.sha && head && last.sha !== head) return 'changed';
     if (mr.userNotes > 0 || last) return 'reviewed';
     return 'unreviewed';
+  }
+
+  /** the merge requests Kurultay pushed to, by their address: their new head, and what was known as their head until then */
+  private readonly heads = new Map<string, { sha: string; was: Set<string>; at: number }>();
+
+  /**
+   * Kurultay pushed to a merge request: this is its head from now on. The list is good for a while, and a server takes
+   * its time to name the new commit – the person sees at once that it changed since the review.
+   */
+  pushed(webUrl: string, sha: string): void {
+    const mine = [...(this.cache?.items ?? []), ...[...this.known.values()].map((k) => k.mr)].filter((m) => m.webUrl === webUrl);
+    if (!mine.length) return;
+    this.heads.set(webUrl, { sha, was: new Set(mine.map((m) => m.sha)), at: Date.now() });
+    this.deps.changed('reviews', mine[0]!.id);
+  }
+
+  /** the head commit of a merge request: the server's word, unless it is from before Kurultay's own push */
+  private headOf(mr: MergeRequestInfo): string {
+    const own = this.heads.get(mr.webUrl);
+    return own && own.was.has(mr.sha) && Date.now() - own.at < PUSHED_MS ? own.sha : mr.sha;
   }
 
   private async load(signal?: AbortSignal): Promise<void> {
@@ -825,7 +848,12 @@ export class Reviews {
       this.save(st);
     };
     const c = this.client();
-    const mr = await c.detail(st.projectId, st.iid, signal);
+    let mr = await c.detail(st.projectId, st.iid, signal);
+    // (Kurultay pushed to it a moment ago, and the server does not name that commit yet: the one before it was reviewed)
+    for (const end = Date.now() + LATE_MS; this.headOf(mr) !== mr.sha && Date.now() < end;) {
+      await sleep(1000, signal);
+      mr = await c.detail(st.projectId, st.iid, signal);
+    }
     Object.assign(st, { project: mr.project, title: mr.title, webUrl: mr.webUrl, sha: mr.sha, refs: mr.diffRefs });
     if (!mr.sha) throw new Error('the merge request has no commit yet');
     const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => [] as MrDiscussion[]);
