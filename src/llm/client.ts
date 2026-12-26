@@ -60,11 +60,15 @@ export class OpenAICompatClient {
       const body = (await res.json()) as { data?: Array<Record<string, unknown>>; models?: Array<Record<string, unknown>> };
       const items = body.data ?? body.models ?? [];
       return items
-        .map((m) => ({
-          id: String(m.id ?? m.name ?? m.model ?? ''),
-          // vLLM: max_model_len, llama.cpp: meta.n_ctx_train, LM Studio: max_context_length
-          contextWindow: num(m.max_model_len) ?? num(m.context_length) ?? num(m.max_context_length) ?? num((m.meta as Record<string, unknown> | undefined)?.n_ctx_train),
-        }))
+        .map((m) => {
+          const meta = m.meta as Record<string, unknown> | undefined;
+          return {
+            id: String(m.id ?? m.name ?? m.model ?? ''),
+            // vLLM: max_model_len, LM Studio: max_context_length; llama.cpp: what it was started with (-c) and, in every
+            // version, what the model was trained with – that one is often many times larger
+            contextWindow: num(m.max_model_len) ?? num(m.context_length) ?? num(m.max_context_length) ?? num(meta?.n_ctx) ?? num(meta?.n_ctx_train),
+          };
+        })
         .filter((m) => m.id);
     } catch (e) {
       throw toLlmError(e, `${this.endpoint.name}/models`);
@@ -248,7 +252,7 @@ export function classifyHttp(status: number, text: string, model: string, retryA
   if (status === 429) return new LlmError(msg, 'rate_limit', status, model, ra);
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);
   if (
-    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length|maximum model length|max_model_len|model token limit|prompt exceeds max length|longer than the maximum allowed length|range of input length should be/.test(lower)
+    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|exceeds the available context|n_ctx|reduce the length|maximum model length|max_model_len|model token limit|prompt exceeds max length|longer than the maximum allowed length|range of input length should be/.test(lower)
     // ("the number of images (5) exceeds the maximum of 4")
     && !(/(?:image|picture)[^\n]{0,60}exceeds the max/.test(lower) && !/token|context|prompt/.test(lower))
   ) {

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The window of a llama.cpp server is the one it was started with** (`-c`). Kurultay read the window the model was trained with, often many times larger: the agent shortened its conversation only once the server refused a request. It counts with the next *Quick test*.
+
 ## v0.6.1
 
 - **Projects marks one row, in a light tone**: the open session. Its project is no longer marked with it – only when the project's own page is open, or when it is closed over that session.
