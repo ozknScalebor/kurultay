@@ -7,7 +7,7 @@ import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type Kurultay
 import { GitRepo, repoSlug } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
-import { anchor, changedRanges, excerpt, hunkExcerpt, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
+import { anchor, changedRanges, excerpt, hunkExcerpt, ownHunks, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
@@ -86,6 +86,8 @@ export interface ReviewState {
   refs?: DiffRefs;
   /** the head commit of the review before this one (this one looked at what changed since) */
   since?: string;
+  /** … and when what changed since could not be known, as that commit is gone: all of it was looked at */
+  sinceGone?: string;
   phase?: string;
   /** what the reviewer did last (while it runs) */
   activity?: string[];
@@ -838,6 +840,9 @@ export class Reviews {
     const cloneDir = this.cloneDir(project.path || mr.project);
     const clone = new GitRepo(cloneDir, this.gitlab(), signal);
     const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
+    // a review after a published one of an older commit: what changed since is what is looked at
+    const last = lastPublished(st.before);
+    const old = last?.sha && last.sha !== mr.sha ? last : undefined;
     // two reviews of one repository share its clone: their git work on it goes one after the other
     const base = await this.gitQueue.turn(cloneDir, async () => {
       await clone.sync(url);
@@ -846,6 +851,8 @@ export class Reviews {
       if (fetched.code !== 0) await clone.git(['fetch', '--quiet', 'origin', mr.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
       const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
       if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
+      // (the branch was pushed anew, and the clone is a new one: a server keeps such a commit for a while)
+      if (old && !(await has(old.sha))) await clone.git(['fetch', '--quiet', 'origin', old.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
       let from = mr.diffRefs?.base_sha;
       if (!from || !(await has(from))) {
         const mb = await clone.git(['merge-base', `origin/${mr.targetBranch}`, mr.sha], { allowFail: true });
@@ -866,29 +873,30 @@ export class Reviews {
       return from;
     }, signal);
     st.refs = { base_sha: base, start_sha: mr.diffRefs?.start_sha ?? base, head_sha: mr.sha };
-    const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
 
-    const diffText = (await clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', base, mr.sha])).stdout;
-    const files = parseDiff(diffText);
-    st.files = files.length;
-    st.added = files.reduce((n, f) => n + f.added, 0);
-    st.removed = files.reduce((n, f) => n + f.removed, 0);
+    const diff = (from: string, to: string, allowFail = false) => clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', from, to], { allowFail });
+    const files = parseDiff((await diff(base, mr.sha)).stdout);
     if (!files.length) {
       st.status = 'failed';
       st.error = 'the merge request changes nothing against its target branch';
       return;
     }
-    // a review after another one of an older commit: what changed since is what is looked at
-    let since: Set<string> | undefined;
-    const before = lastPublished(st.before);
-    if (before?.sha && before.sha !== mr.sha && (await has(before.sha))) {
-      const names = await clone.git(['diff', '--name-only', '-M', before.sha, mr.sha], { allowFail: true });
-      if (names.code === 0) {
-        since = new Set(names.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
-        st.since = before.sha;
-      }
+    let focus = files;
+    /** the target branch was taken in since: what others wrote there is not looked at */
+    let moved = false;
+    if (old) {
+      const d = await diff(old.sha, mr.sha, true);
+      if (d.code === 0) {
+        st.since = old.sha;
+        moved = old.refs?.base_sha !== base;
+        const now = new Map(files.map((f) => [f.path, f]));
+        const then = new Map((moved && old.refs ? parseDiff((await diff(old.refs.base_sha, old.sha, true)).stdout) : []).map((f) => [f.path, f]));
+        focus = parseDiff(d.stdout).filter((f) => now.has(f.path)).flatMap((f) => (moved ? (ownHunks(f, now.get(f.path), then.get(f.oldPath)) ?? []) : f));
+      } else st.sinceGone = old.sha;
     }
-    const focus = since ? files.filter((f) => since!.has(f.path)) : files;
+    st.files = focus.length;
+    st.added = focus.reduce((n, f) => n + f.added, 0);
+    st.removed = focus.reduce((n, f) => n + f.removed, 0);
     const code = focus.filter((f) => f.status !== 'deleted' && !f.binary);
     st.languages = detectLanguages(dir, code.map((f) => f.path));
     this.save(st);
@@ -907,10 +915,13 @@ export class Reviews {
     st.skills = choice.skills.map((s) => ({ name: s.name, builtin: s.builtin, source: s.source }));
     st.skippedSkills = choice.skipped;
 
+    // (a closing note has no commit of its own: Kurultay's is of its last review)
+    const madeOn = (d: MrDiscussion): string => (d.sha ? (d.sha === mr.sha ? '' : d.sha) : old && d.notes[0]?.body.includes(REVIEW_MARK) ? old.sha : '');
     const said = discussions
       .filter((d) => d.notes.length)
-      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}`)
+      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}${madeOn(d) ? ` (made on the older commit ${madeOn(d).slice(0, 10)})` : ''}`)
       .slice(0, 60);
+    const older = said.some((l) => / \(made on the older commit \w+\)$/.test(l));
     const overview = this.overview(project.path || mr.project);
     const intro = [
       `Review this merge request.`,
@@ -918,8 +929,8 @@ export class Reviews {
       `Author: ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch} · ${mr.project}`,
       mr.description.trim() ? `Description:\n${mr.description.trim().slice(0, 4000)}` : 'Description: (none)',
       st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ' (standard not found in the build files – do not assume a new one)'}`).join('; ')}` : '',
-      since ? `This merge request was reviewed before, at commit ${before!.sha.slice(0, 10)}. Review what changed since then: ${focus.length} of its ${files.length} files, shown below.` : '',
-      said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}` : '',
+      st.since ? `This merge request was reviewed before, at commit ${st.since.slice(0, 10)}. Review what changed since then: ${focus.length} of its ${files.length} files, shown below. The change below goes from that commit to the new one: a "-" line is what that commit had, so a problem in it may be settled now.${moved ? ' What only came in from the target branch is left out.' : ''}` : '',
+      said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}${older ? '\nWhat was made on an older commit speaks of the code as it was then, its line numbers too, and may be settled since. Do not take it for a problem that is still there, and do not write that it is, unless the code as it is now shows it.' : ''}` : '',
       overview ? `Project overview (from an analysis of this repository):\n${overview}` : '',
     ]
       .filter(Boolean)
@@ -974,7 +985,7 @@ export class Reviews {
       role,
       intro,
       files: focus,
-      before: textBefore(dir, base, signal),
+      before: textBefore(dir, st.since ?? base, signal),
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),

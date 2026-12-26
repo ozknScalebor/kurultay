@@ -74,7 +74,7 @@ const CHECK_AT_ONCE = 8;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
 
-const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; sum: (n: number) => string; same: (at: string) => string; left: (n: number, counts: string) => string }> = {
+const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string; left: (n: number, counts: string) => string }> = {
   Turkish: {
     breaks: 'Bu değişiklik kullanıldığı yerleri bozuyor:',
     maybe: 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:',
@@ -86,6 +86,7 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     notReviewed: 'review edilemedi',
     notAnswered: 'kullanım yeri için cevap alınamadı',
     onlyGenerated: 'Değişiklikte yalnız generated dosyalar var, review edilecek kod yok.',
+    nothingNew: 'Son review\'dan bu yana gelen commit\'ler bu merge request\'in kendi değişikliklerine dokunmuyor, review edilecek yeni kod yok.',
     sum: (n) => `Değişiklik ${n} parçada review edildi.`,
     same: (at) => `${at} ile aynı sorun`,
     left: (n, counts) => `${n} bulgu var: ${counts}.`,
@@ -101,6 +102,7 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     notReviewed: 'could not be reviewed',
     notAnswered: 'no answer for this place that uses it',
     onlyGenerated: 'The change has only generated files, there is no code to review.',
+    nothingNew: 'The commits since the last review touch nothing of what this merge request changes, there is no new code to review.',
     sum: (n) => `The change was reviewed in ${n} parts.`,
     same: (at) => `the same problem as ${at}`,
     left: (n, counts) => `There ${n === 1 ? 'is 1 finding' : `are ${n} findings`}: ${counts}.`,
@@ -276,7 +278,8 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       if (why) gaps.push(`${f.path}: ${w.generated}`);
       else files.push(f);
     }
-    if (!files.length) return { status: 'done', summary: w.onlyGenerated, gaps };
+    // (no file at all: a review of what changed since the last one, and only the target branch came in)
+    if (!files.length) return { status: 'done', summary: input.files.length ? w.onlyGenerated : w.nothingNew, gaps };
     const map = await mapChange({ root: input.root, files, before: input.before, signal });
     stopped();
     if (map.error) gaps.push(`${w.noSearch} (${map.error})`);

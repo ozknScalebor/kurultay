@@ -4490,6 +4490,7 @@ function reviewScreen(id) {
       review.model ? h('span', { class: 'chip' }, review.model.split('@')[0]) : null,
       review.files ? h('span', { class: 'chip' }, `${plural(review.files, 'file')} · +${review.added} −${review.removed}`) : null,
       review.since ? h('span', { class: 'chip', title: `what changed since commit ${review.since.slice(0, 10)}` }, 'the changes since the last review') : null,
+      review.sinceGone ? h('span', { class: 'chip', title: `commit ${review.sinceGone.slice(0, 10)}, which was reviewed last, is neither on the server nor on this computer any more: what changed since cannot be told` }, 'the whole merge request – the commit reviewed last is gone') : null,
     ].filter(Boolean);
     return chips.length ? h('div', { class: 'rvfacts' }, chips) : null;
   }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
@@ -244,5 +244,108 @@ describe('desktop service: a review, and the one after it', () => {
     await review(svc, 5);
     const p = (await svc.call('reviews.publish', { id })) as ReviewState;
     assert.deepEqual([p.status, p.sha, p.before, await group(svc, 5)], ['published', gl.head(5), undefined, 'reviewed']);
+  });
+
+  const AVERAGE = `"""Average mark of a student."""
+import sqlite3
+
+
+def connect(path):
+    return sqlite3.connect(path)
+
+
+def average(path, student):
+    db = connect(path)
+    rows = db.execute("SELECT mark FROM marks WHERE student = '" + student + "'").fetchall()
+    return sum(r[0] for r in rows) / len(rows)
+
+
+if __name__ == "__main__":
+    import sys
+    print(average(sys.argv[1], sys.argv[2]))
+`;
+  /** the two problems settled: three lines go, five come */
+  const FIXED = AVERAGE.replace('import sqlite3\n', 'import sqlite3\nfrom contextlib import closing\n')
+    .replace('    db = connect(path)\n', '    with closing(connect(path)) as db:\n        # a parameter: the name is never part of the SQL\n')
+    .replace(/ {4}rows = .*\n/, '        rows = db.execute("SELECT mark FROM marks WHERE student = ?", (student,)).fetchall()\n')
+    .replace('/ len(rows)\n', '/ len(rows) if rows else None\n');
+  /** a merge request of two files – README.md with a line more, tools/average.py new – reviewed, with two comments published; its head then */
+  const published = async (svc: DesktopService, iid: number, branch: string): Promise<string> => {
+    gl.commit(branch, { 'README.md': '# app\n\nTools.\nAverage of the marks.\n', 'tools/average.py': AVERAGE }, 'Average');
+    gl.open({ iid, title: 'Average of the marks', author: 'ali', branch });
+    script = (step) => [finding('tools/average.py', 11, 'blocker', 'SQL injection: the name is put into the SQL text.'), finding('tools/average.py', 10, 'major', 'The connection is never closed.'), finish('Adds a tool; two problems.')][step];
+    await review(svc, iid);
+    assert.equal(((await svc.call('reviews.publish', { id: gl.id(iid) })) as ReviewState).status, 'published');
+    script = (step) => [finish('Tamam.')][step];
+    return gl.head(iid);
+  };
+  /** git work on a branch as its author does it, pushed */
+  const work = (branch: string, ...cmds: string[][]) => {
+    for (const c of [['checkout', '-q', branch], ...cmds, ['push', '-qf', 'origin', branch], ['checkout', '-q', 'main']]) gl.git(c);
+  };
+
+  it('new commits: the reviewer is given what they change, line by line – a file that is new in the merge request too –, and the count is of that', async () => {
+    const svc = await service();
+    const old = await published(svc, 11, 'feat/a');
+    gl.commit('feat/a', { 'tools/average.py': FIXED }, 'Close the connection, a parameter in the query');
+    gl.sync(11);
+    const st = await review(svc, 11);
+    assert.deepEqual([st.since, st.files, st.added, st.removed], [old, 1, 5, 3]);
+    const b = briefs.at(-1)!;
+    assert.ok(b.includes(`This merge request was reviewed before, at commit ${old.slice(0, 10)}. Review what changed since then: 1 of its 2 files, shown below.`));
+    assert.match(b, /Changed files \(1, \+5 −3\):\n- tools\/average\.py \(\+5 −3\)\n/);
+    // the code that was there is seen, and its method is called changed, not new
+    assert.match(b, /\n- {7} {4}db = connect\(path\)\n/);
+    assert.match(b, /M\d+ average \(changed inside\)/);
+    assert.doesNotMatch(b, /average \(new\)|\(new file\)/);
+    // what was said is of the code before
+    assert.ok(b.includes(`- tools/average.py:10 – Ozkan: **Major:** The connection is never closed. <sub>— Kurultay</sub> (made on the older commit ${old.slice(0, 10)})`), b.slice(b.indexOf('Already said'), b.indexOf('Already said') + 900));
+    assert.match(b, /- general – Ozkan: ## Kurultay review Adds a tool[^\n]* \(made on the older commit \w{10}\)\nWhat was made on an older commit speaks of the code as it was then/);
+  });
+
+  it('the target branch was taken in: what others wrote there is not looked at; with nothing else new, it says so', async () => {
+    const svc = await service();
+    const old = await published(svc, 12, 'feat/b');
+    gl.commit('main', { 'README.md': '# The app\n\nTools.\n', 'other.txt': 'one\ntwo\n' }, 'main goes on');
+    work('feat/b', ['merge', '-q', '--no-edit', 'main']);
+    gl.sync(12);
+    const n = briefs.length;
+    const st = await review(svc, 12);
+    assert.equal(st.error, undefined);
+    assert.deepEqual([st.since, st.files, st.added, st.removed, st.status], [old, 0, 0, 0, 'draft']);
+    assert.equal(briefs.length, n, 'nothing to ask a model');
+    assert.equal(st.summary, 'Son review\'dan bu yana gelen commit\'ler bu merge request\'in kendi değişikliklerine dokunmuyor, review edilecek yeni kod yok.');
+    // taken in once more, and a line of its own beside it
+    gl.commit('main', { 'other.txt': 'one\ntwo\nthree\n' }, 'and on');
+    work('feat/b', ['merge', '-q', '--no-edit', 'main']);
+    gl.commit('feat/b', { 'tools/average.py': FIXED }, 'Fix');
+    gl.sync(12);
+    const again = await review(svc, 12);
+    assert.deepEqual([again.since, again.files, again.added, again.removed], [old, 1, 5, 3]);
+    assert.match(briefs.at(-1)!, /What only came in from the target branch is left out\./);
+    assert.doesNotMatch(briefs.at(-1)!, /The app|three/);
+  });
+
+  it('a branch pushed anew: compared with the commit that was reviewed as long as it is anywhere; gone everywhere, all of it is reviewed and that is said', async () => {
+    const svc = await service();
+    const old = await published(svc, 13, 'feat/c');
+    const top = gl.git(['rev-parse', '--show-toplevel']);
+    gl.git(['checkout', '-q', 'feat/c']);
+    writeFileSync(join(top, 'tools', 'average.py'), FIXED);
+    work('feat/c', ['commit', '-qa', '--amend', '-m', 'Average, amended']);
+    gl.sync(13);
+    // Kurultay's own clone is new: the server still has the commit
+    for (const d of ['repos', 'trees']) rmSync(join(home, 'reviews', d), { recursive: true, force: true });
+    const st = await review(svc, 13);
+    assert.deepEqual([st.since, st.sinceGone, st.added, st.removed], [old, undefined, 5, 3]);
+    await svc.call('reviews.discard', { id: gl.id(13) });
+    // … and now nobody has it
+    for (const d of ['repos', 'trees']) rmSync(join(home, 'reviews', d), { recursive: true, force: true });
+    for (const c of [['reflog', 'expire', '--expire=now', '--all'], ['gc', '-q', '--prune=now']]) gl.git(c, gl.bare);
+    const all = await review(svc, 13);
+    assert.equal(all.error, undefined);
+    assert.deepEqual([all.since, all.sinceGone, all.files], [undefined, old, 2]);
+    assert.doesNotMatch(briefs.at(-1)!, /was reviewed before/);
+    assert.match(briefs.at(-1)!, /made on the older commit/);
   });
 });

@@ -118,7 +118,7 @@ each finding is a comment on its line (the suggestion as GitLab's own block: one
 
 ### Again after new commits
 
-: *Review the changes* looks only at the files that changed since the reviewed commit and does not say again what it said before. One that fails, is stopped or is discarded changes nothing: the merge request stays under *Changed since review*, and the next one looks at what changed since the last published review.
+: *Review the changes* looks only at what the new commits change – the difference between the commit that was reviewed and the new one, and the count beside it is of that – and does not say again what it said before; the reviewer is told which comments were made on the older commit. When the branch took in the target branch, what others wrote there is left out; when nothing of the merge request itself changed, the review says so. When the reviewed commit is gone (the branch was pushed anew, and the server no longer keeps it), the whole merge request is reviewed, and the screen says that. One that fails, is stopped or is discarded changes nothing: the merge request stays under *Changed since review*, and the next one looks at what changed since the last published review.
 
 ### Fix with AI: the comments on a merge request
 
