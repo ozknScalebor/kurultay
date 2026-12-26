@@ -52,13 +52,15 @@ function inProject(word: string, root: string, win: boolean): boolean {
   const p = value ?? word;
   const path = win ? win32 : posix;
   if (p.startsWith('~') || /^[\\/]{2}/.test(p)) return false;
+  // Windows: two dots anywhere (it drops a blank behind them), and C:file, a place on another drive (HEAD:src/a.ts is not).
+  // And a bash takes the backslash out of a word there: `.\./x` is a place above, `C:/work/app\2/x` one in app2
+  if (win && /(^|[\\/:=])\s*\.[\s.]*\.\s*([\\/]|$)|(^|[\\/])\.\\\.([\\/]|$)|^[a-z](\\:|:(?![\\/]))/i.test(p)) return false;
+  if (win && path.isAbsolute(p) && p.includes('/') && p.includes('\\')) return false;
   if (path.isAbsolute(p)) {
     const rel = path.relative(root, path.resolve(p));
     return rel === '' || (!/^\.\.([\\/]|$)/.test(rel) && !path.isAbsolute(rel));
   }
-  // C:file is a place on another drive; HEAD:src/a.ts is not
-  // (a bash on Windows takes the backslash out of a word: `.\./x` is a place above)
-  return !(win && /^[a-z]\\?:|(^|[\\/])\.\\\.([\\/]|$)/i.test(p)) && !p.split(/[\\/:=]/).includes('..');
+  return !p.split(/[\\/:=]/).includes('..');
 }
 
 /**
@@ -97,6 +99,8 @@ function looks([verb, ...args]: string[], root: string, win: boolean): boolean {
   const each = win ? args.flatMap((a) => [a, ...a.split(/[,=]/)]) : args;
   const places = win && LOOKS_WIN.test(verb) ? each.filter((a) => !/^\/[a-z]{1,2}$/i.test(a)) : each;
   if (!places.every((a) => inProject(a, root, win))) return false;
+  // (cmd.exe hands what stands behind a `;` to the program before it: `git log --grep x; head --output=y`)
+  if (win && each.some((a) => GIT_NOT.test(a))) return false;
   // (it would never end)
   if (verb === 'tail' && args.some((a) => /^(-\w*[fF]|--(f|retry))/.test(a))) return false;
   if (LOOKS.test(verb) || (win && LOOKS_WIN.test(verb))) return true;
@@ -117,7 +121,7 @@ function looksOnWindows({ words, piped }: WindowsPart, root: string): boolean {
   if (words.some((w) => w.own)) return false;
   const [verb, ...args] = words;
   const cmdlet = cmdletOf(verb.text);
-  if (cmdlet && ((piped && opensWhatComes(cmdlet)) || !args.every((a) => ofFiles(a.text) && (!a.text.startsWith('-') || /^(--[a-z-]+|-(?!w|\w+v)[a-z0-9]{1,5})$/i.test(a.text))))) return false;
+  if (cmdlet && ((piped && opensWhatComes(cmdlet)) || !args.every((a) => ofFiles(a.text) && (!a.text.startsWith('-') || /^(--[a-z-]+|-(?!w|pi|\w+v)[a-z0-9]{1,5})$/i.test(a.text))))) return false;
   return looks(words.map((w) => w.text), root, true);
 }
 
@@ -130,7 +134,7 @@ export function onlyReads(command: string, root: string, win = process.platform 
   if (!win) return wordsOf(command.trim())?.every((words) => looks(words, root, false)) ?? false;
   const line = windowsParts(command.trim());
   if (!line) return false;
-  // (`.*` is the folder above, too, for a bash)
-  const place = (word: string): boolean => word.split(',').every((p) => !!p && ofFiles(p) && !/(^|[\\/])\.[.*?]+([\\/]|$)/.test(p) && inProject(p, root, true));
+  // (a comma, a = or a ; parts two places for cmd.exe; `.*` is the folder above, too, for a bash)
+  const place = (word: string): boolean => word.split(/[,=;]/).every((p) => !!p && ofFiles(p) && !/(^|[\\/])\.[.*?]+([\\/]|$)/.test(p) && inProject(p, root, true));
   return line.parts.every((p) => (looksOnWindows(p, root) || (!line.amp && cmdletReads(p, place))) && !startsHere(p.words[0].text, root));
 }

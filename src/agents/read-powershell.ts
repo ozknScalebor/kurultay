@@ -5,6 +5,7 @@
  *
  * Of PowerShell only the cmdlets below, with the options below, written out: what they get is a place in the project, a
  * number, a name or a text. No script block but a plain comparison, no variable, no `$( )`, no `&`, no redirection.
+ * Of its short names only those that look in the others, too: `sls`, `gci`, `sort`, `where` … are programs there.
  */
 
 export interface Word {
@@ -13,6 +14,8 @@ export interface Word {
   quoted: boolean;
   /** only PowerShell reads it as one word: single quotes, wildcards, a list with spaces */
   own: boolean;
+  /** … and in single quotes, with a sign in it that parts places for cmd.exe */
+  parts?: boolean;
   /** `{ $_.Name -like "*.ts" }` */
   block?: boolean;
 }
@@ -29,7 +32,7 @@ const COMPARE = String.raw`-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatc
 const CONDITION = String.raw`(?:-not\s+|!\s*)?\$_(?:\.\w+)*(?:\s+${COMPARE}\s+${VALUE}(?:\s*,\s*${VALUE})*)?`;
 /** what may stand in the braces of Where-Object: properties of what comes in, compared with a number or a text */
 const PLAIN_BLOCK = new RegExp(String.raw`^\s*${CONDITION}(?:\s+-(?:and|or)\s+${CONDITION})*\s*$`, 'i');
-const WHERE = /^where(-object)?$/i;
+const WHERE = /^where-object$/i;
 
 /** the commands of a line as words (`amp`: one stands behind a single `&`), or undefined when it holds more than words */
 export function windowsParts(cmd: string): { parts: WindowsPart[]; amp: boolean } | undefined {
@@ -53,6 +56,7 @@ export function windowsParts(cmd: string): { parts: WindowsPart[]; amp: boolean 
       if ((!word || comma) && !/^$|[\s|;&,]/.test(cmd[e + 1] ?? '')) return undefined;
       if (!word) word = { text: '', quoted: true, own: false };
       add(text, c === "'");
+      if (c === "'" && /[\s,;=]/.test(text)) word.parts = true;
       comma = false;
       i = e;
     } else if (c === ' ' || c === '\t') {
@@ -117,16 +121,13 @@ const CMDLETS: Record<string, Takes> = {
   'select-string': { flags: 'simplematch casesensitive allmatches list quiet notmatch raw noemphasis', place: 'path literalpath include exclude', number: 'context', word: 'encoding', text: 'pattern', rest: 'place', first: 'pattern', piped: true },
   'measure-object': { flags: 'line word character sum average maximum minimum ignorewhitespace allstats', name: 'property', rest: 'name', piped: true },
   'select-object': { flags: 'unique', number: 'first last skip skiplast index', name: 'property expandproperty excludeproperty', rest: 'name', piped: true },
-  // (-bottom is `-b -o ttom` for the sort of a bash: a file written)
-  'sort-object': { flags: 'descending unique casesensitive', number: 'top', name: 'property', rest: 'name', piped: true },
+  'sort-object': { flags: 'descending unique casesensitive', number: 'top bottom', name: 'property', rest: 'name', piped: true },
   'format-table': { flags: 'autosize wrap hidetableheaders', name: 'property groupby', rest: 'name', piped: true },
   'format-list': { flags: '', name: 'property groupby', rest: 'name', piped: true },
   'format-wide': { flags: 'autosize', number: 'column', name: 'property groupby', rest: 'name', piped: true },
 };
-const ALIASES: Record<string, string> = {
-  gci: 'get-childitem', dir: 'get-childitem', ls: 'get-childitem', gc: 'get-content', cat: 'get-content', type: 'get-content', gi: 'get-item', gl: 'get-location', pwd: 'get-location',
-  rvpa: 'resolve-path', sls: 'select-string', measure: 'measure-object', select: 'select-object', sort: 'sort-object', ft: 'format-table', fl: 'format-list', fw: 'format-wide',
-};
+/** its short names that only look in cmd.exe and a bash as well */
+const ALIASES: Record<string, string> = { dir: 'get-childitem', ls: 'get-childitem', cat: 'get-content', type: 'get-content', pwd: 'get-location' };
 
 /** the cmdlet PowerShell takes this name for, of those here */
 export const cmdletOf = (verb: string): string | undefined => {
@@ -142,6 +143,7 @@ export function cmdletReads({ words: [verb, ...args], piped }: WindowsPart, plac
   if (WHERE.test(verb.text)) return whereReads(args);
   const name = cmdletOf(verb.text);
   if (!name || (piped && opensWhatComes(name))) return false;
+  if (name !== verb.text.toLowerCase() && args.some((a) => a.parts)) return false;
   const takes = CMDLETS[name];
   const has = (options: string | undefined, o: string): boolean => !!options && options.split(' ').includes(o);
   const fits: Record<'place' | 'number' | 'name' | 'word' | 'text', (w: string) => boolean> = {
