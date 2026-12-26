@@ -93,8 +93,8 @@ describe('desktop service: a review, and the one after it', () => {
     second = undefined;
     assert.equal(st.error, undefined);
     assert.deepEqual(st.findings.map((f) => f.line), [11]);
-    assert.deepEqual(st.leftOut, [{ path: 'tools/mean.py', line: 7, severity: 'blocker', body: 'Boş listede sıfıra bölünür.', why: '`marks` boşsa bölmeden önce 0 döner' }]);
     assert.match(st.summary!, /^Ortalama ekleniyor\.(?:\n|$)/);
+    assert.deepEqual(st.leftOut, [{ path: 'tools/mean.py', line: 7, severity: 'blocker', body: 'Boş listede sıfıra bölünür.', why: '`marks` boşsa bölmeden önce 0 döner' }]);
     assert.equal(((await svc.call('reviews.publish', { id: gl.id(1) })) as ReviewState).status, 'published');
     const sent = gl.posts().map((p) => p.body).join('\n');
     assert.match(sent, /max\(\) boş listede hata verir/);
