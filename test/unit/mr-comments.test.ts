@@ -80,7 +80,7 @@ describe('merge request comments: the agent\'s answer', () => {
       'I looked at them.',
       'Comment 1: do – rename it to sum()',
       '- **Comment 2:** skip – the test framework is missing',
-      '> comment #3 — Skip: it would break the API',
+      'comment #3 — Skip: it would break the API',
       'Comment 4 - do.',
       'Comment 5: skip',
       '* Comment 6: do',
@@ -143,18 +143,26 @@ describe('merge request comments: the agent\'s answer', () => {
     ] as const) assert.deepEqual(read(text), want, text);
   });
 
-  it('a number alone counts only with do, skip or "not done" – "done" is said of steps too – and not beside the comment\'s own line', () => {
-    assert.deepEqual(read('1. do – rename\n**2.** skip: no need\n3. Read the file\n4. Done: the tests ran\n5. not done – generated'), [proposed(1, true, 'rename'), proposed(2, false, 'no need'), [5, false, true, 'generated', undefined]]);
-    assert.deepEqual(read('Comment 1: skip – no\n\n1. Do: read the file'), [proposed(1, false, 'no')]);
+  it('what is not said of a comment for certain decides nothing: a closing word, what there is to choose from, a number alone, a quote', () => {
+    for (const [text, want] of [
+      // at the end of the whole work, with an empty line before it or without
+      ['**Comment 1:** renamed\n**Comment 2:** moved\n\nDone.\n\nDone – all tests pass.', [said(1, 'renamed'), said(2, 'moved')]],
+      ['Comment 1: do – rename\nComment 2: a test is missing.\nDone.', [proposed(1, true, 'rename'), said(2, 'a test is missing.')]],
+      ['Yorum 2: test eksik.\nTamamlandı.', [said(2, 'test eksik.')]],
+      ['**Comment 2:** moved\n\nNot done: I could not run the tests.', [said(2, 'moved')]],
+      ['### Comment 2\nmoved\n\nYapılmadı: testler çalıştırılamadı', [said(2, 'moved')]],
+      ['Comment 3:\n1. Do: rewrite the loop\n2. Skip: leave it', [said(3, '1. Do: rewrite the loop')]],
+      ['### Comment 3\n- Do: rewrite the loop\n- Skip: leave it', [said(3, 'Do: rewrite the loop')]],
+      ['Comment 3: do, or skip if the API is public', [said(3, 'do, or skip if the API is public')]],
+      ['What is open:\n1. Not done: the tests\n2. skip – no', []],
+      ['| 1 | src/a.js:3 | do | add a check |', []],
+      ['### Comment 2 (src/a.js:6)\n> Skip – total is a bad name\n\nI would keep it.\n\n> Comment 2: skip – a bad name', [said(2, 'I would keep it.')]],
+    ] as const) assert.deepEqual(read(text), want, text);
   });
 
-  it('what is said at the end of the whole work is not said of the last comment', () => {
-    assert.deepEqual(read('**Comment 1:** renamed\n**Comment 2:** moved\n\nDone.\n\nDone – all tests pass.'), [said(1, 'renamed'), said(2, 'moved')]);
-  });
-
-  it('"not done" of a comment it was not told to do is no decision: words, when there were none', () => {
+  it('"done" and "not done" of a comment it was not told to do decide nothing: its words', () => {
     const told = (n: number) => n === 1;
-    assert.deepEqual(read('Comment 1: not done – generated\nComment 2: not done – not wanted\nComment 3: done', 0, told), [[1, false, true, 'generated', undefined], said(2, 'not wanted'), [3, true, true, undefined, undefined]]);
+    assert.deepEqual(read('Comment 1: not done – generated\nComment 2: not done – not wanted\nComment 3: done – moved\nComment 4: not done', 0, told), [[1, false, true, 'generated', undefined], said(2, 'not wanted'), said(3, 'done – moved'), said(4, 'not done')]);
     assert.deepEqual(read('Comment 2: skip – no need\nComment 2: not done', 0, told), [proposed(2, false, 'no need')]);
   });
 
@@ -199,9 +207,24 @@ describe('Fix with AI: what each comment stands at', () => {
     assert.deepEqual(row([c(1, { pick: { do: true, turn: 2 }, asked: 1 })], [weighed, t('Comment 1: not done – the file is generated')]), [[true, undefined, undefined]]);
   });
 
-  it('done in the conversation, never asked by the button: the agent\'s report is enough; the person can still say Skip after it', () => {
-    assert.deepEqual(row([c(1)], [weighed, t('Comment 1: done')]), [[true, undefined, true]]);
-    assert.deepEqual(row([c(1, { pick: { do: false, why: 'taken back', turn: 2 } })], [weighed, t('Comment 1: done')]), [[false, 'taken back', undefined]]);
+  it('done without being told to with the button – while it weighs, or in the conversation: its words, and it stays to be done; done later than it was told counts; the person can still say Skip after it', () => {
+    const rows = fixRows({ round: [c(1), c(2)], fromTurn: 0 }, [weighed, t('Comment 1: done')]);
+    assert.deepEqual(rows.map((r) => [r.do, r.done, r.agent]), [[true, undefined, 'done'], [false, undefined, 'nobody needs it']]);
+    assert.deepEqual(row([c(1)], [t('Comment 1: done – renamed')]), [[undefined, undefined, undefined]]);
+    const asked = { pick: { do: true, turn: 1 }, asked: 1 };
+    assert.deepEqual(row([c(1, asked)], [weighed, t('Rena', false), t('Comment 1: done')]), [[true, undefined, true]]);
+    assert.deepEqual(row([c(1, { ...asked, pick: { do: false, why: 'taken back', turn: 2 } })], [weighed, t('Comment 1: done')]), [[false, 'taken back', undefined]]);
+  });
+
+  it('told to do it, its words begin by saying that it did not: never done – "not done" in capitals and without Turkish letters too', () => {
+    const says = (answer: string) => { const [r] = fixRows({ round: [c(1, { pick: { do: true, turn: 1 }, asked: 1 })], fromTurn: 0 }, [weighed, t(answer)]); return [r!.do, r!.done, r!.why, r!.agent]; };
+    for (const [answer, why] of [['YORUM 1: YAPILMADI – bu dosya ÜRETİLİYOR', 'bu dosya ÜRETİLİYOR'], ['Yorum 1: yapilmadi - dosya kilitli', 'dosya kilitli'], ['Yorum 1: Yapamadım, dosya kilitli', 'dosya kilitli'], ['Comment 1: could not be done – the file is generated', 'the file is generated']] as const) assert.deepEqual(says(answer), [false, undefined, why, why], answer);
+    // not one of the words: nothing is written in the person's name either, they read it and choose
+    for (const words of ['not done yet', 'I could not change it, the file is generated', 'Değiştirilmedi: dosya üretiliyor', 'DEĞİŞTİRİLEMEDİ', 'Partly: the test is missing', 'No change needed.']) assert.deepEqual(says(`Comment 1: ${words}`), [true, undefined, undefined, words], words);
+    for (const words of ['Notes are updated.', 'renamed, not only here', 'Unutulan null kontrolü eklendi']) assert.deepEqual(says(`Comment 1: ${words}`), [true, true, undefined, words], words);
+    // … and what it said before it was told, or takes back later, does not count
+    assert.deepEqual(row([c(1, { pick: { do: true, turn: 1 }, asked: 1 })], [t('Comment 1: not needed, I think'), t('Renamed.')]), [[true, undefined, true]]);
+    assert.deepEqual(row([c(1, { pick: { do: true, turn: 1 }, asked: 1 })], [weighed, t('Comment 1: not done yet'), t('Comment 1: done')]), [[true, undefined, true]]);
   });
 
   it('Skip stays the person\'s, with their reason – also with none: what the agent says later of a comment it was to leave is only its word', () => {

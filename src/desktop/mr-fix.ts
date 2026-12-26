@@ -34,7 +34,7 @@ export interface FixComment {
   by: string;
   /** the turn it was handed over in */
   given?: number;
-  /** the text of the line it is on, as it was handed over */
+  /** the text of the line it is on, while it has the number the comment knows it by (see lineChanged) */
   line?: string;
   /** the person's choice; `turn`: how many turns the conversation had then (what the agent reports later is newer) */
   pick?: { do: boolean; why?: string; turn: number };
@@ -77,6 +77,8 @@ export interface FixSession {
 }
 
 export interface FixTurn {
+  /** what the agent was told in it */
+  text?: string;
   answer: string;
   ok: boolean;
   /** it is not over yet */
@@ -179,6 +181,9 @@ async function remotesOf(dir: string): Promise<Array<{ name: string; url: string
   return out.split('\n').map((l) => /^remote\.(.+)\.url\s+(.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1]!, url: m[2]! }));
 }
 
+/** others' commits came into the work: a line of a comment may have another number now */
+const withoutLine = ({ line: _line, ...c }: FixComment): FixComment => c;
+
 /** the closing note of a Kurultay review: nothing to fix in it (its findings are comments of their own) */
 const isSummary = (d: MrDiscussion): boolean => !d.path && d.notes.length === 1 && d.notes[0]!.body.startsWith('## ') && d.notes[0]!.body.includes(REVIEW_MARK);
 
@@ -196,13 +201,15 @@ export function fixRows(mr: Pick<MrWork, 'round' | 'fromTurn'>, turns: FixTurn[]
     const mine = pick && !(pick.do && refused && a.turn >= pick.turn) ? pick : undefined;
     const doIt = mine ? mine.do : a?.do;
     const why = mine?.why ?? (a?.do === false && !(mine && a.turn >= mine.turn) ? a.why : undefined);
+    /** … that it did it though it was not to; or that it is not done (yet): the person sees its words, and decides */
+    const claims = (yes: boolean, since: number) => a?.claims?.done === yes && a.claims.turn >= since;
     // told to do it, and the turn came to its end without another word on it: done, as far as is known
-    const done = doIt && ((a?.report && a.do) || (asked !== undefined && turns[asked]?.ok && !refused));
+    const done = doIt && asked !== undefined && ((a?.report && a.do) || (turns[asked]?.ok && !refused && !claims(false, asked)));
     const words = a?.says ?? a?.why;
     const heard = a !== undefined || done || !turns[given] || turns[given]!.running;
     return {
       ...c, ...(words ? { agent: words } : {}), ...(doIt === undefined ? {} : { do: doIt }), ...(doIt === false && why !== undefined ? { why } : {}), ...(done ? { done: true } : {}),
-      ...(heard ? {} : { silent: true as const }), ...(pick && !pick.do && a?.report && a.do && a.turn >= pick.turn ? { anyway: 'said' as const } : {}),
+      ...(heard ? {} : { silent: true as const }), ...(pick && !pick.do && claims(true, pick.turn) ? { anyway: 'said' as const } : {}),
     };
   });
 }
@@ -451,14 +458,18 @@ export class MrFixes {
       const { dir, sha } = await this.deps.alone(at.path, () => this.tree(r, at!.path, at!.remote, signal, made), signal);
       const issue = await abortable(this.deps.issueOf(r.mr.webUrl).catch(() => undefined), signal);
       const old = had?.mr;
-      const round = [...(old?.round ?? [])];
-      const from = round.reduce((n, x) => Math.max(n, x.n), 0);
+      const round = old && old.start !== sha ? old.round.map(withoutLine) : [...(old?.round ?? [])];
+      // a number is given once: a comment that was answered is gone from the round, and what the agent said of it is not
+      const from = Math.max(0, ...round.map((x) => x.n), ...(had?.turns ?? []).flatMap((t) => [...(t.text ?? '').matchAll(/^## Comment (\d{1,4}) on /gm)].map((m) => Number(m[1]))));
       const mine = new Set(this.answered(id));
       const given = had?.turns.length ?? 0;
+      // the files that are as they were when their comment was written: only there its line is the line of that number
+      const same = new Set<MrDiscussion>();
+      for (const d of r.ds) if (d.path && d.line && d.sha && !(await git(dir, ['--literal-pathspecs', 'diff', '--quiet', d.sha, '--', d.path], undefined, undefined, signal)).code) same.add(d);
       const parts = r.ds.map((d, i) => {
         const note = d.notes[0]!;
         const code = codeAt(dir, d);
-        const line = d.line ? /^» *\d+ \| (.*)$/m.exec(code ?? '')?.[1] : undefined;
+        const line = same.has(d) ? /^» *\d+ \| (.*)$/m.exec(code ?? '')?.[1] : undefined;
         round.push({ id: d.id, n: from + i + 1, where: mrWhere(d), text: note.body.replace(/\s+/g, ' ').slice(0, 400), by: note.author.name || note.author.username || 'Reviewer', given, ...(line?.trim() ? { line } : {}) });
         return mrCommentText(d, mine, '', from + i + 1, code);
       });
@@ -611,7 +622,7 @@ export class MrFixes {
     const why = await takeIn(s.project, sha, `Merge branch '${mr.branch}' of origin`);
     if (why) throw new Error(`${mr.branch} has new commits on the server that do not go together with yours: ${why}. Nothing was sent – ask the agent to merge refs/kurultay/mr-fix/${iid} into the work, commit, then Push again`);
     // (what others pushed is on the server: it is no commit of this work)
-    this.deps.update(session, { ...mr, start: sha });
+    this.deps.update(session, { ...mr, start: sha, ...(sha === mr.start ? {} : { round: mr.round.map(withoutLine) }) });
     const changed = (await new GitRepo(s.project).git(['diff', '--name-only', sha, 'HEAD'])).stdout.split('\n').filter(Boolean);
     return { at, branch: mr.branch, changed };
   }

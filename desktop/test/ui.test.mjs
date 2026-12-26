@@ -6079,7 +6079,7 @@ test('Fix with AI with a small model: its words are read in its own form, a comm
     const row = (n) => w.locator('.fixlist [data-fix]').nth(n - 1);
     const button = (n, name) => row(n).getByRole('button', { name, exact: true });
     // weighed: its words on two of them, nothing chosen for the person, and nothing on the third
-    await row(3).getByText('The agent gave no answer for this comment.').waitFor({ timeout: 60_000 });
+    await row(3).getByText('No answer for this comment could be read – see the conversation.').waitFor({ timeout: 60_000 });
     assert.equal(await row(1).locator('[data-agent-says]').textContent(), 'Agent: eval() güvenli değil, ast.literal_eval() kullanılmalı.');
     assert.equal(await row(2).locator('[data-agent-says]').textContent(), 'Agent: SQL injection riski var, parametreli sorgu kullanılmalı.');
     assert.equal(await w.locator('.fixlist .seg [aria-pressed="true"]').count(), 0);

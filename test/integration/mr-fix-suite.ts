@@ -711,5 +711,39 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
         await call('settings.save', { values: { 'review.language': 'Turkish' } });
       }
     });
+
+    it('closing words are said of no comment; one written after another was answered has a number of its own, and nothing said before is said of it', async () => {
+      await mine();
+      kit.script = ({ user, step }) => (/# Review comments/.test(user) ? say('Comment 1: I am not sure about it.\nComment 2: do – add thrice\nComment 1: a constant would do.\nDone.')
+        : /What I chose/.test(user) ? [write('src/thrice.js', 'export {};\n')][step] ?? say('Comment 2: done\n\nNot done: I could not run the tests.') : say('OK'));
+      await fix();
+      assert.deepEqual(await rows(), [[1, undefined, undefined, undefined], [2, true, undefined, undefined]]);
+      await go();
+      await commit('feat: thrice');
+      const u = await send();
+      assert.equal(u.text, `1 commit pushed to ${branch}, 1 comment answered. The work stays open: 1 comment to go.`, u.error);
+      assert.deepEqual([...host.replies(iid)], [[d2, doneIn(tip(), 'src/thrice.js')]]);
+      host.say(iid, 'ayse', 'Document the function twice');
+      kit.script = () => say('Comment 3: the name twice should be documented.');
+      await fix();
+      assert.match((await session((await work())!.session)).turns.at(-1)!.text, /^## Comment 3 on the merge request$/m);
+      assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.done, x.agent]), [[1, undefined, undefined, 'a constant would do.'], [3, undefined, undefined, 'the name twice should be documented.']]);
+      await call('reviews.fixStop', { id: id() });
+    });
+
+    it('a comment on Skip from an older commit, whose line has another number now: the agent changed the line of that number, and the card says nothing of it', async () => {
+      await mine();
+      const older = host.commit(branch, { 'src/f.js': 'const b = 1;\nreturn null;\n' }, 'Add f');
+      await detail();
+      host.say(iid, 'ayse', 'Why null here?', { path: 'src/f.js', line: 2, head: older });
+      host.commit(branch, { 'src/f.js': 'const a = 1;\nreturn null;\nconst b = 1;\nreturn null;\n' }, 'Add a');
+      const d3 = (await threads()).at(-1)!;
+      kit.script = ({ user, step }) => (/What I chose/.test(user) ? [write('src/f.js', 'const a = 1;\nreturn a;\nconst b = 1;\nreturn null;\n')][step] ?? say('Comment 1: done') : say('Comment 1: do'));
+      await fix();
+      await choose(d3, { do: false });
+      await go();
+      assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.anyway]), [[1, true, undefined], [2, undefined, undefined], [3, false, undefined]]);
+      await call('reviews.fixStop', { id: id(), force: true });
+    });
   });
 }
