@@ -78,6 +78,26 @@ describe('the target of an open merge request', () => {
     assert.deepEqual([await flow(w), await branch()], [[label(name), w.home], `${name} → ${w.home}`]);
   });
 
+  it('a Jira issue whose branch has one that Kurultay did not open: the issue\'s screen says so, when the work goes into the same branch', async () => {
+    const w = await begin('In project');
+    const name = `kurultay/${w.key}`;
+    await w.commit('src/one.js', 'feat: one', { name });
+    assert.equal((await w.call('git.push')).ok, true);
+    byPath(w.root);
+    // (the address of a folder's server is kept for a while)
+    await restartApp();
+    const said = async () => (await view(w.key!)).details.find((d) => d.k === 'Merge req.')?.v;
+    assert.equal(await said(), 'after build & tests');
+    // (one into another branch: the work opens its own)
+    const theirs = { source_branch: name, target_branch: 'main', title: 'Theirs', description: '' };
+    fake.mrs.push(theirs);
+    await svc.call('reviews.list', { refresh: true });
+    assert.equal(await said(), 'after build & tests');
+    theirs.target_branch = w.home;
+    await svc.call('reviews.list', { refresh: true });
+    assert.equal(await said(), `${label(name)} is open – updated after build & tests`);
+  });
+
   it('a local review of the branch compares with it first', async () => {
     const w = await begin('project session');
     const name = `feature/base-${w.n}`;

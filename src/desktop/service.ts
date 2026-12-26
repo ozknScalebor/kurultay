@@ -6575,6 +6575,10 @@ export class DesktopService extends EventEmitter {
     } catch (e) {
       branch = errorMessage(e);
     }
+    // (no merge request is known for it, but its branch has one that is open – opened by somebody, or before Clean: the
+    // work updates it, unless it goes into another branch than this one)
+    const found = !st?.mr && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, {}, () => this.changed('jira')) : undefined;
+    const theirs = found && (!goes || found.into === goes) ? found : undefined;
     const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
     const lacks = missingSettings(issue, mention);
     return {
@@ -6646,7 +6650,7 @@ export class DesktopService extends EventEmitter {
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
         // the merge request by its number (its address opens from Open merge request)
-        { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : 'after build & tests' },
+        { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : theirs ? `${theirs.label} is open – updated after build & tests` : 'after build & tests' },
       ],
     };
   }
