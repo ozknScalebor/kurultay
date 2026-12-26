@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
@@ -158,5 +158,28 @@ describe('what others pushed, taken into the folder', () => {
     await t.repo.onServer('alone');
     const alone = await t.repo.takeIn('refs/remotes/upstream/alone', 'both');
     assert.deepEqual([/unrelated histories/.test(alone.why!), alone.files, alone.conflict, state(t.dir)], [true, [], false, was]);
+  });
+
+  it('a merge, a rebase or a cherry-pick somebody has open there is theirs, its conflicts resolved or not: nothing is merged over it, and nothing of it goes', async () => {
+    const t = await setUp();
+    git(t.dir, 'checkout', '-q', '-b', 'other', 'HEAD~1');
+    t.commit(t.dir, 'other', 'a.txt', 'other\n');
+    git(t.dir, 'checkout', '-q', 'work');
+    const mine = t.commit(t.dir, 'mine too', 'a.txt', 'mine\n');
+    const theirs = t.theirs('theirs', 'theirs.txt');
+    await t.repo.onServer('work');
+    for (const [what, onto] of [['merge', 'other'], ['cherry-pick', 'other'], ['rebase', 'other']] as const) for (const resolved of [false, true]) {
+      assert.throws(() => git(t.dir, what, onto), what);
+      if (resolved) {
+        writeFileSync(join(t.dir, 'a.txt'), 'an hour of work\n');
+        git(t.dir, 'add', 'a.txt');
+      }
+      const was = state(t.dir);
+      await assert.rejects(t.repo.takeIn(theirs, 'both'), (e: unknown) => (e as Error).message.startsWith(`a ${what} is not finished in ${t.dir} – `));
+      assert.deepEqual(state(t.dir), was, `${what}, resolved: ${resolved}`);
+      git(t.dir, what, '--abort');
+      assert.equal(git(t.dir, 'rev-parse', 'HEAD'), mine);
+    }
+    assert.deepEqual(await t.repo.takeIn(theirs, 'both'), { took: 'merged' });
   });
 });

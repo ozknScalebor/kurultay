@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { CONVENTIONAL } from '../integrations/gitlab.js';
+import { nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
 import { plural, unthought } from '../util/text.js';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
@@ -181,7 +182,7 @@ export async function gitStatus(root: string): Promise<GitStatus> {
   }
   if (s.empty) for (const [p, c] of parseNumstat(staged.stdout)) counts.set(p, c);
   for (const f of s.files) Object.assign(f, counts.get(f.path) ?? {});
-  const inProgress = !dir ? undefined : existsSync(join(dir, 'MERGE_HEAD')) ? 'merge' : existsSync(join(dir, 'rebase-merge')) || existsSync(join(dir, 'rebase-apply')) ? 'rebase' : existsSync(join(dir, 'CHERRY_PICK_HEAD')) ? 'cherry-pick' : existsSync(join(dir, 'REVERT_HEAD')) ? 'revert' : undefined;
+  const inProgress = openWork(dir || undefined);
   const commits = !s.empty && log ? commitsOf(log.stdout) : [];
   return { repo: true, ...s, ...(inProgress ? { inProgress } : {}), commits, ...remotesOf(remote.stdout) };
 }
@@ -430,6 +431,7 @@ function netFailure(stderr: string, url: string, secret?: GitSecret): NetResult 
 
 /** Fetch the upstream and bring the branch up to it when that only adds commits; a diverged branch is left alone. */
 export async function gitPull(root: string, o: NetOpts): Promise<NetResult & { url?: string }> {
+  nothingOpen(root);
   const r = await remoteOf(root);
   if (!r.upstream) return { ok: false, error: `the branch ${r.branch} has no upstream branch – push it first`, url: r.url };
   if (r.gone) return { ok: false, error: `${r.upstream} is not on the server any more – push ${r.branch} to put it there again`, url: r.url };
@@ -571,9 +573,11 @@ export async function takeBranch(root: string, branch: string): Promise<boolean>
 /**
  * Commits of others on the branch taken into the work: brought up to them, else merged when nothing is changed in the
  * same place. A merge that does not work out is taken back – the folder is as it was – and what git said is returned.
+ * One that is open there already is not touched: that is said (nothingOpen).
  */
 export async function takeIn(root: string, ref: string, message?: string): Promise<string | undefined> {
   if ((await git(root, ['merge-base', '--is-ancestor', ref, 'HEAD'])).code === 0) return undefined;
+  nothingOpen(root);
   if ((await git(root, ['merge-base', '--is-ancestor', 'HEAD', ref])).code === 0) {
     const up = await git(root, ['merge', '--quiet', '--ff-only', ref], process.env, 120_000);
     return up.code ? short(up.stderr || up.stdout) : undefined;

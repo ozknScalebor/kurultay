@@ -1,6 +1,6 @@
 /** One run of git, and how it ends when the work it is for is stopped. */
 import { execFile, type ExecFileException } from 'node:child_process';
-import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve as resolvePath, sep } from 'node:path';
 import { abortable, sleep } from './async.js';
 import { gitAgain } from './git-again.js';
@@ -131,6 +131,21 @@ export function gitDirOf(dir: string): string | undefined {
   if (statSync(at).isDirectory()) return at;
   const named = /^gitdir: (.+)$/m.exec(readFileSync(at, 'utf8'))?.[1];
   return named && resolvePath(dir, named.trim());
+}
+
+/** What git began in a folder and has not ended (`at`: its git folder): a merge whose conflicts somebody resolves, say. */
+export function openWork(at: string | undefined): 'merge' | 'rebase' | 'cherry-pick' | 'revert' | undefined {
+  const has = (f: string) => !!at && existsSync(join(at, f));
+  return has('MERGE_HEAD') ? 'merge' : has('rebase-merge') || has('rebase-apply') ? 'rebase' : has('CHERRY_PICK_HEAD') ? 'cherry-pick' : has('REVERT_HEAD') ? 'revert' : undefined;
+}
+
+/**
+ * Such a thing is somebody's work, also when every conflict is resolved: nothing is merged over it, nothing of it is
+ * taken back, and no other branch is checked out (git forgets a resolved merge then). The person ends it first.
+ */
+export function nothingOpen(dir: string): void {
+  const what = openWork(gitDirOf(dir));
+  if (what) throw new Error(`a ${what} is not finished in ${dir} – ${what === 'merge' ? 'commit it' : `go on with it (git ${what} --continue)`} or take it back (git ${what} --abort) there first`);
 }
 
 /**

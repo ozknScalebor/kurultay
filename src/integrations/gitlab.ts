@@ -5,7 +5,7 @@ import { kurultayHome, type GitLabConfig } from '../config.js';
 import { abortable, abortLater } from '../util/async.js';
 import { gitContents } from '../util/git-contents.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
-import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
+import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, nothingOpen, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
 import { unthought } from '../util/text.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
@@ -575,9 +575,10 @@ export class GitRepo {
   /**
    * What `ref` has and this folder's branch does not, taken into it: brought up to it, or merged with what is only here
    * (`took`). When that does not work out the folder is as it was: `why`, with the `files` in the way – changed on both
-   * sides (`conflict`), or changed here and not committed.
+   * sides (`conflict`), or changed here and not committed. A merge that is open there already is not touched: that is an error.
    */
   async takeIn(ref: string, message: string): Promise<{ took?: 'up' | 'merged'; why?: string; files?: string[]; conflict?: boolean }> {
+    nothingOpen(this.dir);
     const up = await this.within('HEAD', ref);
     // (to its end, also when the work is stopped: half a merge is not left in a folder)
     const git = (args: string[]) => new GitRepo(this.dir, this.cfg).git(args, { allowFail: true });
@@ -660,6 +661,7 @@ export class GitRepo {
       const env = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date, GIT_COMMITTER_NAME: cname || name, GIT_COMMITTER_EMAIL: cemail || email };
       parent = (await this.git(['commit-tree', tree, '-p', parent, '-m', renamed[i] ?? msg], { env })).stdout.trim();
     }
+    nothingOpen(this.dir);
     await this.git(['reset', '-q', '--soft', parent]);
     return renamed.filter((m) => m !== undefined).length;
   }

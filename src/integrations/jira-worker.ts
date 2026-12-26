@@ -18,6 +18,7 @@ import { copyTree } from '../util/fs-copy.js';
 import { abortable, abortAfter, abortLater, errorMessage, fetchUntil, KeyedQueue, sleep } from '../util/async.js';
 import { plural } from '../util/text.js';
 import { gitNow } from '../util/git-again.js';
+import { gitDirOf, nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
 import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
 import { CI_FAILED, CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
@@ -877,6 +878,9 @@ ${mine[0].excerpt.slice(-1500)}
       // said that the commits stay where the work started: `stays`)
       const manual = readChoice(issue.key, this.home)?.mode === 'manual';
       const stays = manual && !!choice?.stay && choice.stay !== branch;
+      // a merge that is open there is the person's: the work's commit would be its end (in Kurultay's own tree a stopped agent
+      // may have left it: that one goes on with it)
+      if (!manual && (inPlace || !resuming)) nothingOpen(treeDir);
       let opened: Opened;
       if (local && inPlace) {
         // the branch the person gave the work, or theirs it stays on (the Git panel): Auto goes on there, too
@@ -918,6 +922,7 @@ ${mine[0].excerpt.slice(-1500)}
       // Auto taking over a Manual work tree that has no branch yet (or stands on one others share): the branch is made now,
       // on what was done so far
       if (!manual && (left === 'HEAD' || (left !== undefined && left !== branch && (left === target || sharedBranch(left))))) {
+        nothingOpen(tree.dir);
         const has = (await tree.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
         await this.inRepo(repoKey, async () => {
           const there = has ? undefined : await this.fromServer(tree, branch, 'HEAD');
@@ -940,8 +945,8 @@ ${mine[0].excerpt.slice(-1500)}
       }) : false;
       if (took) submodules = await tree.submodules();
       if (local && !inPlace) letGo = () => {
-        // (it cannot: it stays on the branch)
-        if (gitNow(tree.dir, ['checkout', '--quiet', '--detach']).code) return;
+        // (it cannot – a merge is open in it, say –: it stays on the branch)
+        if (gitNow(tree.dir, ['switch', '--quiet', '--detach']).code) return;
         this.log(`the work tree let go of ${branch}: you can check it out in your folder (an IDE) – a later run of ${issue.key} takes it again`, 'info');
       };
       // the project folder of the repository: index, analysis, skills and rules – made from the
@@ -1221,7 +1226,7 @@ ${mine[0].excerpt.slice(-1500)}
       // Manual with no branch yet: the tree stands on the commit it starts from (the branch comes with the first commit)
       const r = await repo.addTree(dir, exists ? [dir, branch] : there ? ['-b', branch, dir, there] : manual ? ['--detach', dir, target] : ['-b', branch, dir, target], { allowFail: true });
       if (r.code !== 0) throw new Error(`could not make a work tree of ${repo.dir} for ${branch}: ${(r.stderr || r.stdout).trim().split('\n')[0]}${/already (checked out|used by worktree)/.test(r.stderr) ? ` – ${branch} is checked out in your folder: switch it to another branch, then run the issue again` : ''}`);
-    } else if (exists && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
+    } else if (exists && !openWork(gitDirOf(dir)) && (await tree.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === 'HEAD') {
       // the tree let go of its branch when the work ended (so the person could check it out): it takes it again …
       const said = (r: { stdout: string; stderr: string }) => /^CONFLICT.*$/m.exec(r.stdout)?.[0] ?? (r.stderr || r.stdout).trim().split('\n')[0];
       let r: { code: number; stdout: string; stderr: string } | undefined;
@@ -1253,11 +1258,14 @@ ${mine[0].excerpt.slice(-1500)}
    */
   private async inProject(repo: GitRepo, branch: string, cur: IssueState, write: (s: Partial<IssueState>) => void, manual: boolean, stays: boolean, last: Array<string | undefined>): Promise<Opened> {
     const on = (await repo.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
+    // (a rebase that is not finished leaves the folder on no branch)
+    if (!on || on === 'HEAD') nothingOpen(repo.dir);
     if (!on || on === 'HEAD') throw new Error(`${repo.dir} is not on a branch (detached HEAD) – check out the branch the work should start from`);
     const exists = !stays && (await repo.git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { allowFail: true })).code === 0;
     // (on the issue's branch still, its work cleaned: into the one it went into before)
     const target = cur.localTarget ?? (on === branch ? cur.target ?? (await repo.defaultBranch().catch(() => 'main')) : on);
     const go = async (args: string[], what: string) => {
+      nothingOpen(repo.dir);
       const r = await repo.git(args, { allowFail: true });
       if (r.code !== 0) throw new Error(`${what} in ${repo.dir}: ${refusal(r)}${/would be overwritten|already (checked out|used by worktree)/.test(r.stderr) ? ` – ${/already/.test(r.stderr) ? `${branch} is checked out in a work tree: Clean it, or run the issue in its work tree` : 'commit or put aside your changes there first'}` : ''}`);
     };

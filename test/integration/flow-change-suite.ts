@@ -88,6 +88,16 @@ export function flowChangeSuite(part: number): void {
       assert.equal(p.ok, false);
       assert.match(p.error ?? '', w.own ? /do not go together with yours.*Nothing was sent – ask the agent to merge/s : /pull first/);
       assert.deepEqual([tip(name), tip('HEAD', w.root), git(w.root, 'status', '--porcelain', '--untracked-files=no')], [theirs, mine, '']);
+      // merged by hand, and pressed before that is committed: what was resolved stays
+      git(w.root, 'fetch', '-q');
+      assert.throws(() => git(w.root, 'merge', '-q', `origin/${name}`));
+      writeFileSync(join(w.root, 'src/one.js'), 'export const ONE = 111;\n');
+      git(w.root, 'add', 'src/one.js');
+      const early = await w.call(w.own ? 'git.push' : 'git.pull').then((r) => r.error, (e: Error) => e.message);
+      assert.match(early ?? '', /^a merge is not finished in .* – commit it or take it back \(git merge --abort\) there first$/);
+      assert.equal(git(w.root, 'show', ':src/one.js'), 'export const ONE = 111;');
+      git(w.root, 'commit', '-qm', 'merge: by hand');
+      assert.equal((await w.call('git.push')).ok, true);
     });
 
     everywhere('to the branch the commits stay on: the same', async (w) => {
