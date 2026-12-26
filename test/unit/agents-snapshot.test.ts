@@ -295,14 +295,16 @@ describe('folder snapshot', () => {
     it('a file written anew with the other line ends (an agent\'s tool writes LF), where git makes them the same: only the lines whose text changed are shown; Discard has the bytes', async () => {
       const lf = crlf.replaceAll('\r\n', '\n');
       const count = (diff: string) => Object.fromEntries(diff.split(/^(?=--- )/m).filter((x) => x.startsWith('--- ')).map((x) => [/^\+\+\+ b\/(\S+)/m.exec(x)![1], ['+', '-'].map((c) => lines(x).filter((l) => l[0] === c).length).join('/')]));
-      const turn = async (files: Record<string, string>, config: string[] = []) => {
+      const turn = async (files: Record<string, string>, config: string[] = [], had: Record<string, string> = {}, write?: (text: string) => string) => {
         const root = tmpProject(files, { prefix: 'k-snap-ends-' });
         execFileSync('git', ['init', '-q'], { cwd: root });
+        // (the text the project's git has of a file)
+        for (const [name, text] of Object.entries(had)) execFileSync('git', ['update-index', '--add', '--cacheinfo', `100644,${execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: text, encoding: 'utf8' }).trim()},${name}`], { cwd: root });
         for (const [k, v] of [['core.autocrlf', 'false'], ...config.map((c) => c.split('='))]) execFileSync('git', ['config', k!, v!], { cwd: root });
         const store = storeOf(root);
         const snap = new FolderSnapshot(root, store);
         const before = await snap.take();
-        for (const [name, text] of Object.entries(files)) if (text.includes('line 5')) writeFileSync(join(root, name), (text.includes('\r') ? lf : crlf).replace(/line 5\r?\n/, (l) => l + l.replace('line 5', 'new')));
+        for (const [name, text] of Object.entries(files)) if (text.includes('line 5')) writeFileSync(join(root, name), (write?.(text) ?? (text.includes('\r') ? lf : crlf)).replace(/line 5\r?\n/, (l) => l + l.replace('line 5', 'new')));
         const look = count(await snap.preview(before));
         const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
         rewindCheckpoint(root, join(store, 'cp.json'));
@@ -316,7 +318,27 @@ describe('folder snapshot', () => {
       assert.deepEqual(await turn({ '.gitattributes': '*.bat eol=crlf\n', 'a.bat': crlf }), [{ 'a.bat': '1/0' }, { 'a.bat': '1/0' }]);
       // where git keeps them as they are, every line is another one – as git says
       assert.deepEqual(await turn({ 'a.ino': crlf }), [{ 'a.ino': '41/40' }, { 'a.ino': '41/40' }]);
-      assert.deepEqual((await turn({ '.gitattributes': '*.ino text\n*.dat -text\n', 'a.ino': crlf, 'b.dat': crlf }))[1], { 'a.ino': '1/0', 'b.dat': '41/40' });
+      const one = { 'a.ino': '1/0', 'b.dat': '41/40' };
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino text\n*.dat -text\n', 'a.ino': crlf, 'b.dat': crlf }), [one, one]);
+      // … said the old way
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino crlf\n*.dat -crlf\n', 'a.ino': crlf, 'b.dat': crlf }), [one, one]);
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino crlf=input\n', 'a.ino': crlf }), [{ 'a.ino': '1/0' }, { 'a.ino': '1/0' }]);
+      // where git finds out what is a text, it leaves a file alone that it has with CRLF; one that is said to be a text it does not
+      const all = { 'a.ino': '41/40' };
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, [], { 'a.ino': crlf }), [all, all]);
+      assert.deepEqual(await turn({ 'a.ino': crlf }, ['core.autocrlf=true'], { 'a.ino': crlf }), [all, all]);
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': crlf }, [], { 'a.ino': crlf, 'b.ino': lf }), [{ 'a.ino': '41/40', 'b.ino': '1/0' }, { 'a.ino': '41/40', 'b.ino': '1/0' }]);
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino text\n', 'a.ino': crlf }, [], { 'a.ino': crlf }), [{ 'a.ino': '1/0' }, { 'a.ino': '1/0' }]);
+      // a file with both, and one that has both now (a tool that puts a block of LF in)
+      const both = crlf.replace('line 9\r\n', 'line 9\n');
+      const a = { 'a.ino': '1/0' };
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': both }, [], {}, () => crlf), [a, a]);
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, [], {}, () => both), [a, a]);
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': both }, [], {}, () => crlf.replace('line 30\r\n', 'line 30\n')), [a, a]);
+      assert.deepEqual(await turn({ 'a.ino': crlf }, [], {}, () => both), [{ 'a.ino': '2/1' }, { 'a.ino': '2/1' }]);
+      // a name with a space, and one that is not ASCII
+      const name = 'a bü.ino';
+      assert.deepEqual((await turn({ '.gitattributes': '*.ino text\n', [name]: crlf })).map((x) => Object.values(x)), [['1/0'], ['1/0']]);
     });
 
     it('only the line ends of a file changed: it is one of the changed files, no line of it is', async () => {

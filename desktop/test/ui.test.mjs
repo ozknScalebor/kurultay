@@ -870,7 +870,7 @@ test('settings: Jira and GitLab with their tests', async () => {
   // saved as gitlab.url, without the slash at the end
   assert.deepEqual([saved().gitlab.url, saved().gitlab.token, saved().gitlab.repo], [fake.url, 'gl-token', undefined]);
   await w.getByRole('button', { name: 'Test' }).click();
-  await w.getByText('Merge requests').waitFor({ timeout: 30_000 });
+  await w.getByText(/^3 open merge requests in your projects/).waitFor({ timeout: 30_000 });
   const gl = (await w.locator('.testpanel .r').allTextContents()).join('\n');
   assert.match(gl, /GitLab answers.*19\.2\.7/);
   assert.doesNotMatch(gl, /Repository access|git over HTTPS|Test repository/);

@@ -92,10 +92,10 @@ describe('quick structured answers: thinking off for plans and localisation', ()
     // (its thinking is not in the answer, as some servers leave it out)
     const s = await startMockServer([{ id: 'thinker', quality: 'good', tools: true, ctx: 32768, handler: (q) => (Number(q.body.max_tokens) > most ? { status: 400, error: `max_tokens must be at most ${most}` } : Number(q.body.max_tokens) < need ? { content: cut, finish: 'length' } : { content: 'fix: the total is rounded' }) }]);
     try {
-      const ask = async (ctx?: number, models?: Record<string, { maxOutputTokens: number }>) => {
+      const ask = async (ctx?: number, models?: Record<string, { maxOutputTokens: number }>, purpose = 'commit.message') => {
         s.log.length = 0;
         const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], ...(models ? { models } : {}) }), [caps('thinker', 'e', ctx ? { contextWindow: ctx } : {})]);
-        const a = await r.chat({ messages: [{ role: 'user', content: 'x' }], purpose: 'commit.message', maxTokens: 600 }, { attemptsPerModel: 1 });
+        const a = await r.chat({ messages: [{ role: 'user', content: 'x' }], purpose, maxTokens: 600 }, { attemptsPerModel: 1 });
         return [a.content, s.log.map((l) => (l.body as { max_tokens?: number }).max_tokens)];
       };
       assert.deepEqual(await ask(), ['fix: the total is rounded', [600, 8192]]);
@@ -112,9 +112,13 @@ describe('quick structured answers: thinking off for plans and localisation', ()
       most = 1000;
       assert.deepEqual(await ask(), ['', [600, 8192, 1200]]);
       // text that was cut: gone on with, the room stays what was asked for
-      need = most = 1e6;
+      need = 1e6;
+      most = Infinity;
       cut = 'fix: a';
-      assert.deepEqual(await ask(), ['fix: afix: afix: a', [600, 600, 600]]);
+      assert.deepEqual(await ask(undefined, undefined, 'ask'), ['fix: afix: afix: a', [600, 600, 600]]);
+      // … but not where one line is asked for: that is a thought whose start is not marked
+      need = 900;
+      for (const purpose of ['commit.message', 'branch.name']) assert.deepEqual(await ask(undefined, undefined, purpose), ['fix: the total is rounded', [600, 8192]]);
     } finally {
       await s.close();
     }

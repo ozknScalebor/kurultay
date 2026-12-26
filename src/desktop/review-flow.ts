@@ -164,7 +164,10 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
   const unplaced: string[] = [];
   const take = (rc: ReviewComment, places: Use[] = []): { ok: boolean; message: string } => {
     const r = input.onComment(rc);
-    if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
+    // (one that is there already got the suggestion it had not)
+    const had = found.find((c) => c.ref === r.id);
+    if (r.ok && had) had.rc = { ...had.rc, suggestion: rc.suggestion };
+    else if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
     return { ok: r.ok, message: r.message };
   };
   host.onComment((rc) => take(rc));

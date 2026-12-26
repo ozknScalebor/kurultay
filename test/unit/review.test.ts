@@ -498,7 +498,7 @@ describe('review: the GitLab client', () => {
     });
     const r = await new GitLabMrs({ url: 'https://gitlab.com', token: 't' }, s.doFetch).open();
     assert.deepEqual(r.items.map((m) => [m.id, m.project]), [['1!4', 'p1/app'], ['1!5', 'p1/app'], ['90!1', 'p90/app'], ['91!2', 'p91/app'], ['92!3', 'p92/app']], 'each once, the last changed first');
-    assert.equal(r.more, false);
+    assert.deepEqual([r.more, 'missing' in r], [false, false]);
     const asked = s.calls.map((c) => new URL(c.path, 'https://x'));
     assert.ok(asked.filter((u) => u.pathname.endsWith('/merge_requests')).every((u) => u.searchParams.get('state') === 'opened' && u.searchParams.get('order_by') === 'updated_at'));
     assert.ok(!asked.some((u) => u.searchParams.get('scope') === 'all' && !u.searchParams.get('reviewer_username')), 'the whole server is not asked for');
@@ -533,6 +533,10 @@ describe('review: the GitLab client', () => {
     }
     assert.deepEqual(await list(at({ 2: [500, 500] }, [1, 2])), [['1!5'], true]);
     assert.deepEqual(await list(at({ 2: [500, 404] }, [1, 2])), [['1!5'], false], 'gone meanwhile');
+    // … said with how many they are and why
+    assert.equal((await at({ 2: [500, 500] }, [1, 2]).open()).missing, '1 project could not be read – GitLab: HTTP 500 for /projects/2/merge_requests – busy');
+    assert.match((await at({ 2: [500, 500], 3: [429] }, [1, 2, 3, 4]).open()).missing!, /^2 projects could not be read – GitLab: HTTP (500|429) for/);
+    assert.equal('missing' in (await at({ 2: [500, 404] }, [1, 2]).open()), false);
     const busy = at({ 2: [429] }, [1, 2]);
     assert.deepEqual([await list(busy), busy.asked(2)], [[['1!5'], true], 1], 'too many requests: not one more');
     await assert.rejects(() => at({ 1: [500, 500], 2: [500, 500] }, [1, 2]).open(), (e: GitLabError) => e.status === 500 && /^GitLab: HTTP 500 for \/projects\/[12]\/merge_requests – busy$/.test(e.message));

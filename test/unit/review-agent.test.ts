@@ -21,6 +21,11 @@ describe('review by an agent: its findings', () => {
   it('a finding from the tool\'s arguments: the path made relative, an unknown severity is minor, what is missing is said', () => {
     assert.deepEqual(toComment({ path: './src/a.cpp', line: 4, severity: 'MAJOR', comment: ' Sıfıra bölme. ', suggestion: 'x;  \n' }), { path: 'src/a.cpp', line: 4, severity: 'major', comment: 'Sıfıra bölme.', suggestion: 'x;' });
     assert.deepEqual(toComment({ file: 'src\\b.cpp', line: '7', severity: 'whatever', body: 'b' }), { path: 'src/b.cpp', line: 7, severity: 'minor', comment: 'b' });
+    // a suggestion in a block of Markdown: what is in it – in a Markdown file the block may be the fix
+    const fix = (suggestion: string, path = 'a.py') => (toComment({ path, line: 1, comment: 'x', suggestion }) as { suggestion?: string }).suggestion;
+    for (const [open, close] of [['```python', '```'], ['```', '```\n'], ['~~~ ', '~~~'], ['```suggestion:-0+0\r', '  ```']]) assert.equal(fix(`${open}\n    a = 1\n    b = 2\n${close}`), '    a = 1\n    b = 2');
+    for (const s of ['```\na', 'a\n```\nb\n```', '````\n```\na\n```']) assert.equal(fix(s), s);
+    assert.equal(fix('```sh\nmake\n```', 'README.md'), '```sh\nmake\n```');
     assert.match(String(toComment({ line: 1, comment: 'x' })), /^path:/);
     assert.match(String(toComment({ path: 'a', line: 0, comment: 'x' })), /^line: give the line number/);
     assert.match(String(toComment({ path: 'a', line: 2.5, comment: 'x' })), /^line:/);

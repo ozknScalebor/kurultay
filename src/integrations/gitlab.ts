@@ -7,6 +7,7 @@ import { gitContents } from '../util/git-contents.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
+import { unthought } from '../util/text.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
 /**
@@ -817,8 +818,7 @@ export type CommitType = (typeof COMMIT_TYPES)[number];
  * say so. undefined when no words are left.
  */
 export function describeWork(answer: string): { type: CommitType; words: string } | undefined {
-  const line = answer
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+  const line = unthought(answer)
     .split('\n')
     .map((l) => l.trim().replace(/^[`"'*\s-]+|[`"'*\s.]+$/g, ''))
     .find((l) => l && !/^(branch( name)?|name)\s*:?$/i.test(l));

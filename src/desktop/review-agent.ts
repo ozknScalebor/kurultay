@@ -88,7 +88,9 @@ export function toComment(a: Record<string, unknown>): ReviewComment | string {
   if (!path) return 'path: give the file of the change the comment is on';
   if (!Number.isInteger(line) || line < 1) return 'line: give the line number in the new version of the file (a whole number from 1)';
   if (!comment) return 'comment: say what goes wrong and what to do instead';
-  const suggestion = typeof a.suggestion === 'string' && a.suggestion.trim() ? a.suggestion.replace(/\s+$/, '') : undefined;
+  const given = typeof a.suggestion === 'string' && a.suggestion.trim() ? a.suggestion.replace(/\s+$/, '') : undefined;
+  // (written as a block of Markdown, its fences are not of the file)
+  const suggestion = given && !/\.(md|markdown|mdx)$/i.test(path) ? /^\s*(```+|~~~+)[\w+#.:-]*[ \t]*\r?\n([^]*)\n[ \t]*\1$/.exec(given)?.[2] ?? given : given;
   return { path, line, severity: SEVERITIES.includes(sev) ? sev : 'minor', comment, ...(suggestion ? { suggestion } : {}) };
 }
 

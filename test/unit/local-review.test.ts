@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
-import { fixFor, indented, reach } from '../../src/review/comment.js';
+import { fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
 /** The parts of a local review that need no model: the rows of a diff, a fix put in a file, what git status counts, the branch to compare with. */
@@ -74,6 +74,8 @@ describe('local review: a fix put in a file', () => {
   it('a file with CRLF line ends keeps them, also on the lines of the fix', () => {
     assert.equal(replaceLine('a\r\nb\r\nc\r\n', 2, 'b', 'B1\nB2'), 'a\r\nB1\r\nB2\r\nc\r\n');
     assert.equal(replaceLine('a\r\nb\r\nc\r\n', 2, 'b\r', 'B'), 'a\r\nB\r\nc\r\n');
+    // its last line has no line end: the fix has none, either
+    assert.equal(replaceLine('a\r\nb', 2, 'b', 'B1\nB2'), 'a\r\nB1\r\nB2');
     // LF files get no CR
     assert.equal(replaceLine('a\nb\nc', 2, 'b', 'B1\r\nB2'), 'a\nB1\nB2\nc');
   });
@@ -113,6 +115,19 @@ describe('a suggestion in the indentation of its line', () => {
     assert.equal(indented('- run: |\n    npm ci\n    npm test', '  - run: npm test'), '  - run: |\n      npm ci\n      npm test');
     assert.equal(indented('- project: x\n  file: y', '  - local: a.yml'), '  - project: x\n    file: y');
     assert.equal(indented('a: 1\n    b:\n    - c', '    a: 2'), '    a: 1\n    b:\n    - c');
+    // … a key with its value opens nothing, one that a list or a text of several lines follows does; a list may stand at the level of its key
+    assert.equal(indented('image: node:20\n  tag: x', '  image: node'), '  image: node:20\n  tag: x');
+    assert.equal(indented('path: a/\n  tag: x', '  path: b'), '  path: a/\n  tag: x');
+    assert.equal(indented('run: |\n  npm ci', '  run: npm ci'), '  run: |\n    npm ci');
+    assert.equal(indented('args: [\n  a]', '  args: a'), '  args: [\n    a]');
+    assert.equal(indented('steps:\n  - a\n  - b', '  steps: a'), '  steps:\n  - a\n  - b');
+    // a sentence ends with a point, a number, too
+    assert.equal(indented('x = 1.\n    y = 2', '    x = 1'), '    x = 1.\n    y = 2');
+    // lines that stand at the very left whatever is around them – the first of them, too
+    assert.equal(indented('#ifdef A\n    b();\n#endif', '    b();'), '#ifdef A\n    b();\n#endif');
+    assert.equal(indented('{{ if .a }}\n    b: 1\n{{ end }}', '    b: 1'), '{{ if .a }}\n    b: 1\n{{ end }}');
+    assert.equal(indented('ifdef A\n\tb\nendif', '\tb'), 'ifdef A\n\tb\nendif');
+    assert.equal(indented('{{ a }}\nb', '    c'), '    {{ a }}\n    b', 'not when the others have lost it');
     // a note above a line at the head's level
     assert.equal(indented('if a:\n        x = 1\n        # todo:\n    x = 2', '    if b:'), '    if a:\n        x = 1\n        # todo:\n    x = 2');
     // // is a division in Python, an address has one, a note in C ends with it
@@ -136,13 +151,46 @@ describe('a suggestion takes the place of one line', () => {
   const file = ['def f(path):', '    con = connect(path)', '    cur = con.execute(q)', '    return cur.fetchone()[0]', '    return'];
   const at = (line: number) => ({ line, text: file[line - 1]! });
   const fix = (line: number, suggestion?: string, asked = line) => fixFor({ path: 'a.py', line: asked, severity: 'major', comment: 'x', suggestion }, at(line), (n) => file[line - 1 + n]);
-  it('one with a line below it in it is left out, and why is said: that line would stand there twice', () => {
-    assert.deepEqual(fix(2, 'with connect(path) as con:\n    cur = con.execute(q)\n    return cur.fetchone()'), { without: 'it has line 3 in it, which stays in the file' });
-    assert.deepEqual(fix(2, 'with connect(path) as con:\r\n    cur = con.execute(q2)\r\n    return cur.fetchone()[0]\r\n'), { without: 'it has line 4 in it, which stays in the file' });
-    // only as far down as it reaches; a line of one word may well stand there twice; the lines that are not known
+  const without = (n: number) => ({ without: `it has line ${n} in it, which stays in the file` });
+  it('one that does the work of the line below it once more is left out, and why is said: it would be done twice', () => {
+    assert.deepEqual(fix(2, 'with connect(path) as con:\n    cur = con.execute(q)\n    return cur.fetchone()'), without(3));
+    // the next line, wherever it is; one further down, in its place
+    assert.deepEqual(fix(2, 'log(path)\r\ncheck(path)\r\ncur = con.execute(q)'), without(3));
+    assert.deepEqual(fix(2, 'with connect(path) as con:\r\n    row = con.one(q2)\r\n    return cur.fetchone()[0]\r\n'), without(4));
+    // … also when it gives the same thing another value
+    assert.deepEqual(fix(2, 'con = connect(path)\ncur = con.execute(q2)'), without(3));
+    // the lines below as they are, however short
+    assert.deepEqual(fix(4, 'return cur.fetchone()\nreturn'), without(5));
+  });
+  it('… and no other: a line that may well stand there twice, one that is not below it, the lines that are not known', () => {
     assert.deepEqual(fix(2, 'x = 1\nreturn cur.fetchone()[0]'), { suggestion: '    x = 1\n    return cur.fetchone()[0]' });
-    assert.deepEqual(fix(4, 'if a: b()\nreturn'), { suggestion: '    if a: b()\n    return' });
+    assert.deepEqual(fix(4, 'if a: b()\nreturn\nc()'), { suggestion: '    if a: b()\n    return\n    c()' });
     assert.deepEqual(fix(5, 'a.b()\nc.d()'), { suggestion: '    a.b()\n    c.d()' });
+    // a check that the file has further down once more
+    const go = ['a, err := f()', 'b, err := g()', 'if err != nil {', '\treturn err', '}'];
+    const check = 'a, err := f()\nif err != nil {\n\treturn err\n}';
+    assert.deepEqual(fixFor({ path: 'a.go', line: 1, severity: 'major', comment: 'x', suggestion: check }, { line: 1, text: go[0]! }, (n) => go[n]), { suggestion: check });
+    // the same name on both: the line it is for gives that one its value, too
+    const js = ['let n = 1;', 'n = f(n);'];
+    assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'let n = 2;\nn = g();' }, { line: 1, text: js[0]! }, (k) => js[k]), { suggestion: 'let n = 2;\nn = g();' });
+  });
+  it('does the work of a line: has it, gives the same thing a value, or is much the same line', () => {
+    const redo = (l: string, line: string, own = 'x()') => redoes(`${own}\n${l}`, line);
+    assert.equal(redo('  a.b()', 'a.b()'), true);
+    assert.equal(redo('}', '}'), false);
+    for (const [a, b] of [['max = 1', 'max = f(2)'], ['const max: number = 1;', 'const max = 2;'], ['b, err := f()', 'b, err := g(1)'], ['this.a[0] = 1', 'this.a[0] = 2']]) assert.equal(redo(a!, b!), true, a);
+    for (const [a, b] of [['max == 1', 'max == 2'], ['if (max = f()) {', 'if (max = g()) {'], ['max = 1', 'min = 1'], ['max => 1', 'max => 2'], ['f("a = 1")', 'f("a = 2")'], ['<a href="1">', '<a href="2">'], ['max += 1', 'max -= 2']]) assert.equal(redo(a!, b!), false, a);
+    assert.equal(redo('max = 1', 'max = 2', 'max = 3'), false);
+    assert.equal(redo('return row.fetch(name, id)', 'return row.fetch(name)'), true);
+    for (const [a, b] of [['return row.fetch(name, id)', 'return col.find(id)'], ['return row.fetch(name, id)', 'if (row && name) return [row, name, other, more]'], ['return d;', 'return d']]) assert.equal(redo(a!, b!), false, a);
+    assert.equal(redoes('return row.fetch(name)', 'return row.fetch(name)'), false, 'its first line is the one it is for');
+  });
+  it('a very long line below it (a packed file) takes no time', () => {
+    const long = `${'a'.repeat(200_000)};`;
+    const t = performance.now();
+    assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'b();\nc();' }, { line: 1, text: 'a();' }, () => long), { suggestion: 'b();\nc();' });
+    assert.equal(redoes('b();\nc();', long), false);
+    assert.ok(performance.now() - t < 2000);
   });
   it('one that ends with its own line adds lines before it; one for another line, and none at all', () => {
     assert.deepEqual(fix(3, 'cur = con.execute(q)\nreturn cur.fetchone()[0]\ncur = con.execute(q)'), { suggestion: '    cur = con.execute(q)\n    return cur.fetchone()[0]\n    cur = con.execute(q)' });

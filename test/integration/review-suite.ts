@@ -204,14 +204,16 @@ export function reviewSuite(kind: HostKind): void {
     script = (step, r) => {
       if (step > 0) answers.push(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
       return [
-        // (written at the very left: it goes to the server with its line's indentation)
-        comment(12, 'major', 'Boş vektörde `v.size()` sıfırdır: sıfıra bölme olur.', { suggestion: 'return v.empty() ? 0 : total(v) / static_cast<int>(v.size());' }),
+        // without its fix; with it, further down
+        comment(12, 'major', 'Boş vektörde `v.size()` sıfırdır: sıfıra bölme olur.'),
         // far from every line of the change
         comment(25, 'minor', 'Bu satır değişikliğin parçası değil.'),
         // two lines after the first hunk: taken on its last line, without the fix for the other one
         comment(17, 'nit', 'Dönüş tipi `int`; `size_t` ile bölme işaretsiz yapılır.', { suggestion: 'int count = 0;' }),
-        // the same once more
-        comment(12, 'major', 'Boş vektörde `v.size()` sıfırdır: sıfıra bölme olur.'),
+        // the same once more, now with a fix (written at the very left: it goes to the server with its line's indentation)
+        comment(12, 'major', 'Boş vektörde `v.size()` sıfırdır: sıfıra bölme olur.', { suggestion: 'return v.empty() ? 0 : total(v) / static_cast<int>(v.size());' }),
+        // … and another one: it has one
+        comment(12, 'major', 'Boş vektörde `v.size()` sıfırdır: sıfıra bölme olur.', { suggestion: 'return 0;' }),
         call('review_comment', { path: 'src/nope.cpp', line: 1, severity: 'minor', comment: 'x' }),
         call('review_comment', { path: 'src/total.cpp', line: 0, severity: 'minor', comment: 'x' }),
         call('review_comment', { path: 'src/total.cpp', line: 41, severity: 'whatever', comment: '`count` başlıkta bildirilmemiş.' }),
@@ -245,10 +247,11 @@ export function reviewSuite(kind: HostKind): void {
     assert.match(answers[0], /^Taken: src\/total\.cpp:12\.$/);
     assert.match(answers[1], /Line 25 of src\/total\.cpp is not part of the change\. The lines the merge request shows in this file: 9-15, 38-41\./);
     assert.match(answers[2], /^Taken: src\/total\.cpp:15 \(line 17 is not in the change; the comment stands on the nearest line of it\)\. Its suggestion was left out: it is for another line\.$/);
-    assert.match(answers[3], /You already gave this comment on this line/);
-    assert.match(answers[4], /src\/nope\.cpp is not a file of this merge request\. Its files: src\/total\.cpp/);
-    assert.match(answers[5], /line: give the line number/);
-    assert.match(answers[6], /^Taken: src\/total\.cpp:41\.$/);
+    assert.equal(answers[3], 'Taken: the suggestion for src/total.cpp:12.');
+    assert.match(answers[4], /You already gave this comment on this line/);
+    assert.match(answers[5], /src\/nope\.cpp is not a file of this merge request\. Its files: src\/total\.cpp/);
+    assert.match(answers[6], /line: give the line number/);
+    assert.match(answers[7], /^Taken: src\/total\.cpp:41\.$/);
 
     // what the reviewer was given: its rules, the skills, the language, the change with line numbers
     const b = briefs.at(-1)!;

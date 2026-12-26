@@ -142,7 +142,8 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
     const wait = opts.timeoutMs ?? 60_000;
     try {
       const open = await new GitLabMrs({ ...gl, url: base }, doFetch, wait).open();
-      head.push(row('ok', 'Merge requests', `${open.more ? 'more than ' : ''}${plural(open.items.length, 'open merge request')} in your projects – the Review screen shows them`));
+      const n = plural(open.items.length, 'open merge request');
+      head.push(open.missing ? row('warn', 'Merge requests', `${n}; ${open.missing}`) : row('ok', 'Merge requests', `${open.more ? 'more than ' : ''}${n} in your projects – the Review screen shows them`));
     } catch (e) {
       head.push(row('fail', 'Merge requests', `cannot be read: ${e instanceof GitLabError ? e.message : why(e, wait)}`));
     }

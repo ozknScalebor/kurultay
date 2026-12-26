@@ -3257,7 +3257,8 @@ export class DesktopService extends EventEmitter {
         { role: 'fast', attemptsPerModel: 1, recoveryWaitMs: 60_000 },
       );
       const message = commitMessageOf(r.content);
-      if (!message) throw new Error('the model gave no message – write it yourself');
+      // (cut all the same: what is no header is a thought)
+      if (!message || (r.finishReason === 'length' && !/^[a-z]+(\([^)]*\))?!?: /i.test(message))) throw new Error('the model gave no message – write it yourself');
       return { message, model: short(r.model) };
     } finally {
       this.endUsage('git:message');

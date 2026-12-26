@@ -1,6 +1,7 @@
 import type { GitLabConfig } from '../config.js';
 import { projectOf } from './gitlab.js';
 import { abortAfter, parallel } from '../util/async.js';
+import { plural } from '../util/text.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -310,16 +311,16 @@ export class GitLabMrs {
   /**
    * The open merge requests for Review, the last changed first: all the token can see – on gitlab.com, where that is
    * every public project there is, those of the user's projects and those that are the user's. `more`: there are more
-   * than were read.
+   * than were read; `missing`: projects that could not be read, and why.
    */
-  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
+  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }> {
     if (isWorld(this.base)) return this.openOfMine(signal);
     const r = await this.pages<RawMr>(`/merge_requests?state=opened&scope=all&${NEWEST}`, signal);
     return { items: r.items.map((m) => info(m, this.base)), more: r.more };
   }
 
   /** The open merge requests of the projects the user is a member of, and – of any project – those the user opened or is to look at. */
-  private async openOfMine(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
+  private async openOfMine(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }> {
     const [projects, me] = await Promise.all([
       this.pages<{ id: number }>('/projects?membership=true&simple=true&archived=false&with_merge_requests_enabled=true&order_by=last_activity_at', signal, PROJECT_PAGES),
       this.me(signal),
@@ -336,6 +337,7 @@ export class GitLabMrs {
     // a server error at one of many projects does not take the list away: that one is asked once more, then left out
     // (with some more of them the server is in trouble: half a list is not given for the whole)
     let lost = 0;
+    let why = '';
     await parallel(projects.items, PARALLEL_PROJECTS, async (p) => {
       const list = () => read(`/projects/${p.id}/merge_requests?state=opened`);
       try {
@@ -349,9 +351,10 @@ export class GitLabMrs {
         // (no answer at all would be waited for at each of them)
         if (!(e instanceof GitLabError) || e.status === 401 || ++lost > Math.min(MAY_FAIL, projects.items.length - 1)) throw e;
         more = true;
+        why = e.message;
       }
     });
-    return { items: [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), more };
+    return { items: [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), more, ...(lost ? { missing: `${plural(lost, 'project')} could not be read – ${why}` } : {}) };
   }
 
   /** One merge request with the commits its diff is between. */

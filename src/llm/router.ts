@@ -32,6 +32,8 @@ const NO_MODELS: ReadonlySet<string> = new Set();
 const QUICK_PURPOSE = /^(plan\.(draft|judge)|localize\.|summary\.|analyze\.|condense$|ask\.chair$|toolshim$|commit\.message$|branch\.name$)/;
 /** what a model gets for an answer it only thought about until it was cut: enough to come to its end, whatever little was asked for */
 const THOUGHT_OUT = 8192;
+/** answers of a line or a few: one that is cut is a thought (its start is not marked where the model's template began it) */
+const ONE_LINER = /^(commit\.message|branch\.name)$/;
 
 export interface ModelHandle {
   caps: ModelCapabilities;
@@ -575,7 +577,8 @@ export class Router {
     const promptTokens = chatTokens(req.messages, true);
     const room = h.caps.contextWindow - promptTokens - 256;
     const ceiling = Math.min(room, Math.max(h.override.maxOutputTokens ?? h.caps.maxOutputTokens, 16_384));
-    const structured = !!req.jsonMode || !!req.tools?.length || first.toolCalls.length > 0 || !first.content.trim();
+    const onlyThought = !first.toolCalls.length && (!first.content.trim() || ONE_LINER.test(req.purpose ?? ''));
+    const structured = !!req.jsonMode || !!req.tools?.length || first.toolCalls.length > 0 || onlyThought;
     this.bus?.emitEvent('llm.truncated', { source: h.caps.key, data: { purpose: req.purpose, maxTokens, structured } });
     const add = (a: ChatResult, b: ChatResult): ChatResult => ({
       ...b,
@@ -586,7 +589,6 @@ export class Router {
     });
     try {
       if (structured) {
-        const onlyThought = !first.content.trim() && !first.toolCalls.length;
         const twice = Math.min(ceiling, maxTokens * 2);
         const bigger = Math.min(ceiling, Math.max(twice, onlyThought ? Math.min(THOUGHT_OUT, h.override.maxOutputTokens ?? THOUGHT_OUT) : 0));
         if (bigger <= maxTokens * 1.2) return first;

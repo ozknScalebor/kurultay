@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { mainRemote } from '../util/git-remote.js';
-import { plural } from '../util/text.js';
+import { plural, unthought } from '../util/text.js';
 import { failure, git, hide, netEnv, remoteHost, remoteUser, type GitSecret } from './git-fresh.js';
 
 /**
@@ -723,9 +723,9 @@ function newFileDiff(root: string, path: string): string {
   return `${head}--- /dev/null\n+++ b/${path}\n@@ -0,0 +1${lines.length === 1 ? '' : `,${lines.length}`} @@\n${lines.map((l) => `+${l}`).join('\n')}\n${/\r?\n$/.test(text) ? '' : '\\ No newline at end of file\n'}`;
 }
 
-/** A model's answer as a commit message: no thinking (also where only its end is marked: the template began it), fences, quotes or "Commit message:" in front. */
+/** A model's answer as a commit message: no thinking, fences, quotes or "Commit message:" in front. */
 export function commitMessageOf(answer: string): string {
-  let t = answer.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think(?:ing)?>[ \t]*\r?\n/i, '').trim();
+  let t = unthought(answer).trim();
   const fence = /```[a-z]*\n([\s\S]*?)```/i.exec(t);
   if (fence) t = fence[1].trim();
   t = t.replace(/^(commit message|message)\s*:\s*/i, '').replace(/^["'`]+|["'`]+$/g, '').trim();

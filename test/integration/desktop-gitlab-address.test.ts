@@ -54,6 +54,32 @@ describe('desktop service: GitLab by its address alone', () => {
     }
   });
 
+  it('gitlab.com, one of whose projects does not answer: Review shows the others and says what is missing', async () => {
+    config({ url: 'https://gitlab.com', token: 'tok' });
+    const real = globalThis.fetch;
+    let down = true;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(input instanceof Request ? input.url : input));
+      if (u.hostname !== 'gitlab.com') return real(input, init);
+      const p = u.pathname.replace('/api/v4', '');
+      if (p === '/user') return Response.json({ username: 'oz' });
+      if (p === '/projects') return Response.json([{ id: 1 }, { id: 2 }]);
+      if (p === '/projects/2/merge_requests' && down) return Response.json({ message: 'busy' }, { status: 500 });
+      if (p === '/projects/1/merge_requests') return Response.json([{ iid: 4, project_id: 1, title: 'one', references: { full: 'a/b!4' } }]);
+      return Response.json([]);
+    }) as typeof fetch;
+    const svc = new DesktopService({ startupRetryMs: 1, updateExe: null });
+    try {
+      const list = async () => { const r = (await svc.call('reviews.list', { refresh: true })) as { items: Array<{ iid: number }>; more: boolean; missing?: string; error?: string }; return [r.items.map((m) => m.iid), r.more, r.missing, r.error]; };
+      assert.deepEqual(await list(), [[4], true, '1 project could not be read – GitLab: HTTP 500 for /projects/2/merge_requests – busy', undefined]);
+      down = false;
+      assert.deepEqual(await list(), [[4], false, undefined, undefined]);
+    } finally {
+      globalThis.fetch = real;
+      await svc.dispose();
+    }
+  });
+
   it('a test repository of an earlier version is not tested: its server is the address, and no project is asked about', async () => {
     config({ repo: `${base.replace('/gitlab', '')}/team/app.git`, url: base, targetBranch: 'dev', token: 'tok' });
     const svc = new DesktopService({ startupRetryMs: 1, updateExe: null });

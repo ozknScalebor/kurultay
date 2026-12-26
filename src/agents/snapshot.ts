@@ -88,8 +88,16 @@ export class FolderSnapshot {
   async preview(before: string): Promise<string> {
     const after = await this.now();
     if (after === before) return '';
-    const changed = (await this.git(['diff', '--no-renames', '--name-only', '-z', before, after])).split('\0').filter(Boolean);
-    return this.git(['diff', '--no-renames', ...((await this.evened(changed)).size ? ['--ignore-cr-at-eol'] : []), before, after]);
+    const args = ['diff', '--no-renames', before, after];
+    const plain = await this.git(args);
+    if (!plain.includes('\r\n')) return plain;
+    // files with lines that only end in another way: without those where git makes the ends the same (as in `since`)
+    const files = (diff: string) => new Map(diff.split(/(?<=\n)(?=diff --git )/).filter(Boolean).map((x) => [x.slice(0, x.indexOf('\n')), x]));
+    const all = files(plain);
+    const loose = files(await this.git([args[0]!, '--ignore-cr-at-eol', ...args.slice(1)]));
+    const turned = new Map([...all].filter(([head, x]) => x.includes('\r\n') && x !== loose.get(head)).map(([head]) => [head, head.slice('diff --git a/'.length, ('diff --git '.length + head.length - 1) / 2)]));
+    const even = await this.evened([...turned.values()]);
+    return [...all].map(([head, x]) => (even.has(turned.get(head) ?? '') ? loose.get(head) ?? '' : x)).join('');
   }
 
   private async record(anew: boolean): Promise<string> {
@@ -112,15 +120,28 @@ export class FolderSnapshot {
   /**
    * Those of the files whose line ends the project's git makes the same when it stores them (.gitattributes, or
    * core.autocrlf): written with other ones – an agent's tool writes LF, git checked out CRLF –, their lines are the same.
+   * A file git has with CRLF stays as it is where git itself is to find out what is a text ("auto").
    */
   private async evened(paths: string[]): Promise<Set<string>> {
-    if (!paths.length) return new Set();
+    const even = new Set<string>();
+    if (!paths.length) return even;
     const ask = async (args: string[], input?: string) => String((await gitProcess(args, { cwd: this.root, ...(input ? { input } : {}) })).stdout);
-    const said = (await ask(['check-attr', '-z', '--stdin', 'text', 'eol'], `${paths.join('\0')}\0`)).split('\0');
-    const of = new Map<string, string[]>();
-    for (let i = 0; i + 2 < said.length; i += 3) of.set(said[i]!, [...(of.get(said[i]!) ?? []), said[i + 2]!]);
-    const plain = [...of].some(([, [text, eol]]) => text === 'unspecified' && eol === 'unspecified') && /^(true|input|yes|on|1)/i.test(await ask(['config', 'core.autocrlf']));
-    return new Set([...of].filter(([, [text, eol]]) => text === 'set' || text === 'auto' || (text === 'unspecified' && (eol !== 'unspecified' || plain))).map(([p]) => p));
+    const own = /^(true|input|yes|on|1)/i.test(await ask(['config', 'core.autocrlf']));
+    // (`crlf` is what `text` was called before)
+    const said = (await ask(['check-attr', '-z', '--stdin', 'text', 'eol', 'crlf'], `${paths.join('\0')}\0`)).split('\0');
+    const auto: string[] = [];
+    for (let i = 0; i + 8 < said.length; i += 9) {
+      const [path, text, eol, crlf] = [said[i]!, said[i + 2]!, said[i + 5]!, said[i + 8]!];
+      const t = text !== 'unspecified' ? text : crlf === 'input' ? 'set' : crlf;
+      if (t === 'set' || (t === 'unspecified' && eol !== 'unspecified')) even.add(path);
+      else if (t === 'auto' || (t === 'unspecified' && own)) auto.push(path);
+    }
+    let i = 0;
+    for await (const had of gitContents([], this.root, auto.map((p) => `:./${p}`), MAX_FILE)) {
+      const path = auto[i++]!;
+      if (!had?.includes('\r\n')) even.add(path);
+    }
+    return even;
   }
 
   /** A store of an older Kurultay, which followed the project's .gitattributes, reads every file anew – once. */
@@ -218,7 +239,7 @@ export class FolderSnapshot {
     }
     const rec = new CheckpointRecorder(this.root);
     const chunks: string[] = [];
-    // files whose line ends were turned over: how their lines are compared is known at the end
+    // files whose line ends were turned over, or are of both kinds: how their lines are compared is known at the end
     const turned = new Map<number, { path: string; old: string; now: string }>();
     const reencoded: NonNullable<SnapshotDiff['reencoded']> = [];
     let slice = performance.now();
@@ -253,7 +274,7 @@ export class FolderSnapshot {
       // the bytes go to the checkpoint (a Windows-1254 file comes back as it was); the diff shows the text
       rec.record(f.path, old, now);
       const [was, is] = [old ? decodeText(old).text : undefined, now ? decodeText(now).text : undefined];
-      if (was !== undefined && is !== undefined && was.includes('\r\n') !== is.includes('\r\n')) turned.set(chunks.push('') - 1, { path: f.path, old: was, now: is });
+      if (was !== undefined && is !== undefined && (ends(was) !== ends(is) || ends(was) === 'both')) turned.set(chunks.push('') - 1, { path: f.path, old: was, now: is });
       else chunks.push(unifiedDiff(f.path, was, is));
     }
     const even = await this.evened([...turned.values()].map((t) => t.path));
@@ -282,6 +303,8 @@ export class FolderSnapshot {
 }
 
 const lf = (text: string) => text.replaceAll('\r\n', '\n');
+/** the line ends of a text */
+const ends = (text: string): 'LF' | 'CRLF' | 'both' => (!text.includes('\r\n') ? 'LF' : /(^|[^\r])\n/.test(text) ? 'both' : 'CRLF');
 
 /** a file as it is now (null: it is gone – also in this very moment; undefined: binary, too large or not readable) */
 function readBytes(abs: string): Buffer | null | undefined {
