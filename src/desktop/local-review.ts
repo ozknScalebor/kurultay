@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, ut
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
+import { mainRemote } from '../util/git-remote.js';
 import { covers, fitted, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
@@ -136,7 +137,8 @@ export interface LocalProject {
   error?: string;
 }
 
-type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target' | 'reading' | 'error'>;
+/** (`from`: the remote its works go to, by name and address – not for the window) */
+type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target' | 'reading' | 'error'> & { from?: { remote: string; url: string } };
 
 export interface LocalReviewsDeps {
   config(): KurultayConfig;
@@ -157,6 +159,8 @@ export interface LocalReviewsDeps {
   tell(root: string, o: { title: string; text: string; answer: string; note: string }, session?: string): { id: string };
   /** the agent of a session changed files after that time */
   fixedSince(session: string, at: string): boolean;
+  /** the branch the open merge request of this branch goes into (none: there is none, or the server has not said it yet) */
+  requestInto?(root: string, branch: string, url: string): string | undefined;
   /** how long a look of git at a project may take (default LOOK_MS) */
   lookMs?: number;
   /** … and its count of what changed there (default COUNT_MS) */
@@ -357,8 +361,11 @@ export class LocalReviews {
     else look = this.look(key, !!live);
     const known = this.sides.get(key)?.side;
     const nothing: GitSide = { git: true, ...(live?.branch ? { branch: live.branch } : {}), changed: 0, branches: [], reading: true };
-    const side = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
-    return { ...side, ...this.own(key) };
+    const { from, ...side } = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
+    // (its merge request says what the branch is compared with – not the branch works go into here usually)
+    const into = from && side.branch ? this.deps.requestInto?.(key, side.branch, from.url) : undefined;
+    const target = into && [`${from!.remote}/${into}`, into].find((b) => side.branches.includes(b));
+    return { ...side, ...(target ? { target } : {}), ...this.own(key) };
   }
 
   /** what git said of a project last (and when it was asked): shown while it is asked again */
@@ -415,14 +422,18 @@ export class LocalReviews {
     };
     const top = await ask(['rev-parse', '--show-toplevel']);
     if (top.code !== 0) return { git: false, changed: 0, branches: [] };
-    const [branch, refs, originHead] = await Promise.all([
+    const [branch, refs, originHead, remotes] = await Promise.all([
       ask(['symbolic-ref', '--quiet', '--short', 'HEAD']),
       ask(['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
       ask(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
+      ask(['remote', '-v']),
     ]);
     const name = branch.code === 0 ? branch.stdout.trim() : '';
+    const urls = new Map([...remotes.stdout.matchAll(/^(\S+)\t(.+) \(fetch\)/gm)].map((m) => [m[1]!, m[2]!]));
+    const remote = mainRemote([...urls.keys()]);
+    const url = urls.get(remote);
     const branches = refs.stdout.split('\n').map((l) => l.trim()).filter((b) => b && b !== name && !/\/HEAD$/.test(b) && b !== 'origin');
-    return { git: true, ...(name ? { branch: name } : {}), changed: 0, branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}), count: async (until) => countStatus((await ask(['status', '--porcelain=v1', '-z', '--untracked-files=all'], until)).stdout) };
+    return { git: true, ...(name ? { branch: name } : {}), ...(url ? { from: { remote, url } } : {}), changed: 0, branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}), count: async (until) => countStatus((await ask(['status', '--porcelain=v1', '-z', '--untracked-files=all'], until)).stdout) };
   }
 
   /**

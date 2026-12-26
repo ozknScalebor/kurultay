@@ -24,7 +24,7 @@ export interface WorkFacts {
   stay?: string;
   /** a work tree that let go of the branch it is on (it could be checked out elsewhere then), before the person was asked */
   at?: string;
-  /** the branch the work goes into (its merge request's target) */
+  /** the branch the work goes into (its merge request's target; of one that is open: as the server has it – none until that is known) */
   into?: string;
   /** no branch is checked out, and the work is not one that starts without one */
   nowhere?: boolean;
@@ -183,7 +183,8 @@ export function branchFor(message: string, title = ''): string {
 /** What Kurultay knows of a branch of a project folder: where it goes, and its merge request. */
 export interface BranchNote {
   into?: string;
-  mr?: { iid: number; url: string; path: string };
+  /** `into`: the branch it goes into, as the server said last */
+  mr?: { iid: number; url: string; path: string; into?: string };
 }
 
 const file = (): string => join(kurultayHome(), 'branches.json');

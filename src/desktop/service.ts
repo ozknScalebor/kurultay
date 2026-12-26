@@ -272,6 +272,7 @@ type NetAnswer = { ok: boolean; text?: string; error?: string; auth?: 'https' | 
 interface IssueRecord {
   status: string;
   mr?: string;
+  mrInto?: string;
   pushed?: unknown;
   branch?: string;
   words?: string;
@@ -307,7 +308,8 @@ interface Work {
   homeMade?: boolean;
   into?: string;
   start?: string;
-  mr?: { label: string; url: string; id?: string };
+  /** its merge request that is open; `into`: the branch that goes into, when it is known (`into` of the work: what its commits count against) */
+  mr?: { label: string; url: string; id?: string; into?: string };
   commits: number;
   unsent: number;
   pushed: boolean;
@@ -905,6 +907,7 @@ export class DesktopService extends EventEmitter {
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       busy: (root) => this.worksIn(root) || this.folderBusy.has(resolve(root)),
+      requestInto: (root, branch, url) => (this.foreign(url, false) ? undefined : this.openRequestOf(root, url, branch, branchNote(root, branch), () => this.changed('local-review', root))?.into),
       lookMs: opts.localLookMs,
       countMs: opts.localCountMs,
       toAgent: (root, text, session) => ({ id: this.weigh(this.sessionIn(root, session) ?? this.newSession(root, text.split('\n').find((l) => l.includes(' – ')) ?? text), text) }),
@@ -2715,14 +2718,18 @@ export class DesktopService extends EventEmitter {
       const c = w.fix ? await this.mrFixes.counts(root, w.fix) : await workCounts(root, st, { branch: w.branch ?? at, into: either ?? w.stay ?? w.into, stay: !!w.stay, start: w.start, home: w.home === at ? undefined : w.home }, refs);
       const facts: WorkFacts = {
         word, remote: st.remotes.length > 0, pushed: c.pushed, commits: c.commits, unsent: c.unsent,
-        ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.into && (!either || w.mr) ? { into: either ?? w.into } : {}), ...(w.mr ? { mr: w.mr } : {}),
+        // (a merge request that is open says itself where it goes: nothing is guessed)
+        ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.mr ? { ...(w.mr.into ? { into: w.mr.into } : {}), mr: { label: w.mr.label, url: w.mr.url, ...(w.mr.id ? { id: w.mr.id } : {}) } } : w.into && !either ? { into: w.into } : {}),
         ...(this.handing.has(root) ? { opening: true } : {}), ...(noServer ? { noServer } : {}), ...more,
       };
       return { st, work: { root, st, remote, ...w, commits: c.commits, unsent: c.unsent, pushed: c.pushed, flow: flowOf(facts) } };
     };
+    // the branch the open merge request goes into: the commits count against it, not against the one a work here would go
+    // into – once it is fetched
+    const here = async (mr?: Work['mr']) => (mr?.into && (await refs.has(`refs/remotes/${remote}/${mr.into}`)) ? mr.into : undefined);
     if (s?.mr && !key) {
       const { answers, ...left } = this.mrFixes.decided(s.id);
-      return make({ session: s, fix: s.mr, tree: true, branch: s.mr.branch, into: s.mr.target, mr: { label: `!${s.mr.iid}`, url: s.mr.webUrl, id: s.mr.id } }, { review: { answers: answers.length, ...left } });
+      return make({ session: s, fix: s.mr, tree: true, branch: s.mr.branch, into: s.mr.target, mr: { label: `!${s.mr.iid}`, url: s.mr.webUrl, id: s.mr.id, into: s.mr.target } }, { review: { answers: answers.length, ...left } });
     }
     if (key) {
       const is = this.issueRecord(key);
@@ -2762,9 +2769,10 @@ export class DesktopService extends EventEmitter {
       const begun = manual && (!!live?.manual || (!live && !!is && ['working', 'waiting', 'failed'].includes(is.status)));
       const start = this.workStart(key);
       // (also one somebody opened on the server, from the Review list: Finish writes its link on the issue)
-      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr! } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at) : undefined;
-      const into = stay ?? (stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began));
-      return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, ...home, into, ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
+      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr!, into: this.reviews.openAt(is!.mr!)?.targetBranch ?? is!.mrInto } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at) : undefined;
+      const real = await here(mr);
+      const into = stay ?? real ?? (stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began));
+      return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, ...home, ...(real && home.homeInto && home.home === at ? { homeInto: real } : {}), into, ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
         ...(!on && !tree ? { nowhere: true } : {}),
         ...(choice?.mode !== 'manual' ? { auto: true } : {}),
         ...(begun ? { finish: true } : {}),
@@ -2778,8 +2786,8 @@ export class DesktopService extends EventEmitter {
     const given = s?.branch ?? (s?.stay ? { name: s.stay } : undefined);
     const chosen = !!on && given?.name === on;
     const note = on && !shared ? branchNote(root, on) : {};
-    const goes = shared ? on : note.into ?? (usual === on ? undefined : usual);
     const mr = on && !shared && !noServer ? this.openRequestOf(root, from, on, note) : undefined;
+    const goes = shared ? on : (await here(mr)) ?? note.into ?? (usual === on ? undefined : usual);
     // (the branch it was made from in the window: the commits can go back to it)
     const home = (chosen && !shared && given?.from) || on;
     const homeInto = !home || sharedBranch(home, usual) ? undefined : home === on ? goes : branchNote(root, home).into ?? usual;
@@ -2848,7 +2856,7 @@ export class DesktopService extends EventEmitter {
   private readonly requestLooks = new Map<string, number>();
 
   /** The open merge request of a branch of a project: the one Kurultay opened, else one of the Review list from it. */
-  private openRequestOf(root: string, from: string | undefined, branch: string, note: BranchNote = {}): { label: string; url: string; id?: string } | undefined {
+  private openRequestOf(root: string, from: string | undefined, branch: string, note: BranchNote = {}, tell?: () => void): Work['mr'] {
     const { kind, cfg } = this.gitServer();
     if (note.mr) {
       const { url, iid, path } = note.mr;
@@ -2856,8 +2864,11 @@ export class DesktopService extends EventEmitter {
       if (cfg.token && Date.now() - (this.requestLooks.get(url) ?? 0) > (this.opts.requestLookMs ?? 60_000)) {
         this.requestLooks.set(url, Date.now());
         void mrApi(kind, cfg, this.opts.fetch).detail(path, iid).then((m) => {
-          if (!m.state || m.state === 'opened') return;
           const now = branchNote(root, branch);
+          if (!m.state || m.state === 'opened') {
+            if (now.mr?.url === url && m.targetBranch && m.targetBranch !== now.mr.into) noteBranch(root, branch, { ...now, mr: { ...now.mr, into: m.targetBranch } });
+            return;
+          }
           if (now.mr?.url === url) noteBranch(root, branch, { ...now, mr: undefined });
           // what comes next is a new work: its branch is asked (nothing was done in the conversation: it keeps its place in the list)
           for (const s of [...this.sessions.values()].filter((x) => x.branch?.name === branch && resolve(x.project) === resolve(root))) {
@@ -2868,7 +2879,7 @@ export class DesktopService extends EventEmitter {
           return this.reviews.list(true).catch(() => undefined).then(() => this.changed('projects'));
         }).catch(() => undefined);
       }
-      return { label: `!${iid}`, url };
+      return { label: `!${iid}`, url, into: this.reviews.openAt(url, tell)?.targetBranch ?? note.mr.into };
     }
     if (!from) return undefined;
     let path: string;
@@ -2877,8 +2888,8 @@ export class DesktopService extends EventEmitter {
     } catch {
       return undefined;
     }
-    const m = this.reviews.openFrom(path, branch);
-    return m ? { label: `!${m.iid}`, url: m.webUrl, id: m.id } : undefined;
+    const m = this.reviews.openFrom(path, branch, tell);
+    return m ? { label: `!${m.iid}`, url: m.webUrl, id: m.id, into: m.targetBranch } : undefined;
   }
 
   /** a branch name that is free here and on the server, as last fetched */
@@ -2994,7 +3005,7 @@ export class DesktopService extends EventEmitter {
     const w = await this.need(project, who);
     if (w.fix) throw new Error(`the work goes to ${w.fix.branch}, the branch of !${w.fix.iid}`);
     if (!pick) return this.askBranch(w, 'change');
-    if (w.mr) throw new Error(`${w.mr.label} is open already: ${w.branch ?? w.home} goes into ${w.into}`);
+    if (w.mr) throw new Error(`${w.mr.label} is open already${w.mr.into ? `: ${w.branch ?? w.home} goes into ${w.mr.into}` : ''}`);
     const now = await this.settle(w, pick, who);
     return { ok: true, text: '', status: { ...now.st, flow: now.flow } };
   }
@@ -3214,7 +3225,9 @@ export class DesktopService extends EventEmitter {
     const mr = await openRequest(kind, new GitRepo(w.root, cfg), url, cfg, { branch: w.branch!, target: w.into, ...(await this.requestWords(w)), pushed: true, ...(said ? { url: said } : {}) }, this.opts.fetch);
     const n = mr?.iid ?? Number(mrLabel(mr?.url ?? '').slice(1));
     if (!mr?.url || !n) return { text: `Pushed ${w.branch} – open its ${word} on the server.`, ...(mr?.url ? { open: mr.url } : {}) };
-    noteBranch(w.root, w.branch!, { into: mr.target ?? w.into, mr: { iid: n, url: mr.url, path: repoPathOf(kind, url, cfg.url).path } });
+    // (one that was open already may go into another branch; when the server did not say into which, the next look does)
+    const into = mr.target ?? (mr.existed ? undefined : w.into);
+    noteBranch(w.root, w.branch!, { into: into ?? w.into, mr: { iid: n, url: mr.url, path: repoPathOf(kind, url, cfg.url).path, ...(into ? { into } : {}) } });
     this.requestLooks.set(mr.url, Date.now());
     void this.reviews.list(true).then(() => this.changed('reviews')).catch(() => undefined);
     return { text: mr.existed ? `!${n} was open already: it has your commits now.` : `!${n} opened into ${w.into}.`, mr: { label: `!${n}`, url: mr.url } };
@@ -6551,7 +6564,9 @@ export class DesktopService extends EventEmitter {
     const target = src?.kind === 'git' ? src.target : src?.kind === 'local' ? ((st as { localTarget?: string } | undefined)?.localTarget ?? branchOf(src.dir)) : targetBranchFor(issue, mention);
     // (closed without a merge request: what is kept in its place says where the work is)
     const opened = /^https?:/i.test(st?.mr ?? '');
-    const goes = (opened ? (st as IssueRecord).target : undefined) ?? choice?.into ?? target;
+    // (one that is open goes where the server has it: `target` is of the last run, which may have started from another branch)
+    const open = this.openMr(key);
+    const goes = open ? this.reviews.openAt(st!.mr!, () => this.changed('jira'))?.targetBranch ?? (st as IssueRecord).mrInto : (opened ? (st as IssueRecord).target : undefined) ?? choice?.into ?? target;
     let branch = '';
     try {
       // (worked on with the person: the branch they chose, before the merge request says it)
@@ -6591,7 +6606,7 @@ export class DesktopService extends EventEmitter {
       session: this.issueSessionOf(key)?.id,
       manual: !!this.manualRuns.get(key)?.manual,
       // its merge request is open already
-      hasMr: this.openMr(key),
+      hasMr: open,
       // the agent works in the conversation now
       busy: (() => {
         const m = this.manualRuns.get(key)?.manual;
@@ -6626,7 +6641,7 @@ export class DesktopService extends EventEmitter {
         ? `The description does not give ${lacks.join(' and ')}. Write ${mention}{repo:<url>,target_branch:<branch>} in it${lacks.includes('repo') && !repo ? ' – without a repository the work cannot start' : lacks.includes('repo') ? ` – the repository is taken from the configuration (jira.repos): ${repo}` : ''}${lacks.includes('target_branch') ? `${lacks.includes('repo') ? '; ' : ' – '}without target_branch the default branch of the repository is used` : ''}.`
         : undefined,
       details: [
-        { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : `${branch} → ${goes ?? 'default branch'}` },
+        { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${goes ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },

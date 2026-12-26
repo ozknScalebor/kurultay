@@ -326,6 +326,8 @@ interface IssueState {
   mrNotes?: MrFollow;
   /** the merge request of the work (its repository and number): whether it was merged is looked at (gitlab.cleanMerged) */
   mrRef?: { repo: string; iid: number };
+  /** the branch that merge request goes into: a later run may start from another one (`target`) while it is open */
+  mrInto?: string;
   /** the commit the issue last heard of in its merge request (opened with it, or told of at Finish) */
   told?: string;
   /** its merge request was merged: when, and why its work tree was kept, when it was (else it was removed) */
@@ -1162,7 +1164,8 @@ ${mine[0].excerpt.slice(-1500)}
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
       if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
       follow(mr?.iid);
-      write({ told: isOpen ? head || undefined : undefined });
+      // (one that was open already: into what it goes is not said here)
+      write({ told: isOpen ? head || undefined : undefined, ...(mr ? { mrInto: !mr.existed ? target : mr.url === cur.mr ? cur.mrInto : undefined } : {}) });
       return finish({ status: 'merge-request', mr: mr?.url ?? cur.mr });
     } catch (e) {
       const error = errorMessage(e).slice(0, 500);
@@ -1341,7 +1344,7 @@ ${mine[0].excerpt.slice(-1500)}
   }
 
   /** Finish: what the comment on the issue says of the work, and how it stands from now on. Nothing its merge request got since the issue heard of it: no comment. */
-  private async closed(issue: JiraIssue, cur: IssueState, tree: GitRepo, c: NonNullable<IssueRunReport['close']>): Promise<Pick<IssueState, 'status' | 'mr' | 'pushed' | 'told'>> {
+  private async closed(issue: JiraIssue, cur: IssueState, tree: GitRepo, c: NonNullable<IssueRunReport['close']>): Promise<Pick<IssueState, 'status' | 'mr' | 'mrInto' | 'pushed' | 'told'>> {
     const what = requestName(this.gitKind);
     const git = async (...args: string[]) => (await tree.git(args, { allowFail: true })).stdout.trim();
     const say = async (first: string, commits: string[] = []) => {
@@ -1356,7 +1359,7 @@ ${mine[0].excerpt.slice(-1500)}
       const { commits } = await tree.madeHere([...began, ...told]);
       if (commits.length) await say(`Kurultay updated the ${what} with ${plural(commits.length, 'commit')}: [${c.mr}|${c.mr}]`, commits);
       else this.log(`finished\tthe ${what} stands as it was`, 'ok');
-      return { status: 'merge-request', mr: c.mr, told: await git('rev-parse', 'HEAD') };
+      return { status: 'merge-request', mr: c.mr, mrInto: c.mr === cur.mr ? cur.mrInto : undefined, told: await git('rev-parse', 'HEAD') };
     }
     const { commits, sure } = await tree.madeHere(began);
     // no branch was chosen: what was committed went to the one the work started from in a terminal – or was pulled, and is others'

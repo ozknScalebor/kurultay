@@ -508,19 +508,32 @@ export class Reviews {
   }
 
   /** The open merge request from a branch of a repository, as the list has it (an old list is read again in the background). */
-  openFrom(path: string, branch: string): MergeRequestInfo | undefined {
+  openFrom(path: string, branch: string, tell?: () => void): MergeRequestInfo | undefined {
+    return this.listed((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path, tell);
+  }
+
+  /** The open merge request at an address, the same way. */
+  openAt(url: string, tell?: () => void): MergeRequestInfo | undefined {
+    const clean = (u: string) => u.replace(/[#?].*$/, '').replace(/\/+$/, '');
+    return this.listed((m) => clean(m.webUrl) === clean(url), tell);
+  }
+
+  /** one of the list; `tell`: the list read in the background says another one, or another target of it */
+  private listed(is: (m: MergeRequestInfo) => boolean, tell = () => this.deps.changed('projects')): MergeRequestInfo | undefined {
     try {
       this.client();
     } catch {
       return undefined;
     }
+    const now = () => this.cache?.items.find(is);
     if ((!this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000)) && !this.listing) {
-      const before = this.cache?.items.find((m) => m.sourceBranch === branch)?.id;
+      const said = (m = now()) => m && `${m.id} ${m.targetBranch}`;
+      const before = said();
       void this.list().then(() => {
-        if (this.cache?.items.find((m) => m.sourceBranch === branch)?.id !== before) this.deps.changed('projects');
+        if (said() !== before) tell();
       }).catch(() => undefined);
     }
-    return this.cache?.items.find((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path);
+    return now();
   }
 
   /** Review's own clone of a repository, brought up to the server's (made when there is none). Fix with AI works from it when the project is not open here. */

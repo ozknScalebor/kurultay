@@ -5039,9 +5039,11 @@ function localReviewScreen(root) {
     const { project: p, review: rv } = data;
     if (!chosen && rv) {
       scope = rv.scope.kind;
-      target = rv.scope.kind === 'branch' ? rv.scope.target : p.target ?? '';
+      // (the review of another branch says nothing of what this one is compared with)
+      target = rv.scope.kind === 'branch' && (!rv.branch || rv.branch === p.branch) ? rv.scope.target : '';
     }
-    if (!target) target = p.target ?? '';
+    // (not kept until the person chose: the merge request of the branch is known a little after the screen is drawn)
+    const against = target || p.target;
     const name = 'lrscope';
     const radio = (v, label) => {
       const i = h('input', { type: 'radio', name, value: v, checked: scope === v, disabled: !p.git || p.running });
@@ -5052,14 +5054,14 @@ function localReviewScreen(root) {
       });
       return h('label', { class: 'lrradio' }, i, label);
     };
-    const sel = h('select', { class: 'lrtarget', 'aria-label': 'Compare with', disabled: !p.git || p.running || scope !== 'branch' || !p.branches.length }, p.branches.map((b) => h('option', { value: b, selected: b === target }, b)));
+    const sel = h('select', { class: 'lrtarget', 'aria-label': 'Compare with', disabled: !p.git || p.running || scope !== 'branch' || !p.branches.length }, p.branches.map((b) => h('option', { value: b, selected: b === against }, b)));
     sel.addEventListener('change', () => {
       target = sel.value;
       chosen = true;
     });
     const testing = testingNow();
     void fit.look();
-    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, rv ? 'Review again' : 'Review');
+    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || against, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, rv ? 'Review again' : 'Review');
     return h('section', { class: 'card lrscope', 'aria-label': 'What to review' },
       h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
         radio('uncommitted', 'What is not committed'),
