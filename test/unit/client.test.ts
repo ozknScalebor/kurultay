@@ -78,7 +78,7 @@ describe('OpenAICompatClient', () => {
     const server = createServer((req, res) => {
       seen.push(req.headers);
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ data: [{ id: 'vllm-model', max_model_len: 32768 }, { id: 'lmstudio-model', max_context_length: '16384' }, { id: 'llamacpp', meta: { n_ctx_train: 4096 } }, { name: 'ollama-style' }] }));
+      res.end(JSON.stringify({ data: [{ id: 'vllm-model', max_model_len: 32768 }, { id: 'lmstudio-model', max_context_length: '16384' }, { id: 'llamacpp', meta: { n_ctx: 32768, n_ctx_train: 262144 } }, { id: 'llamacpp-old', meta: { n_ctx_train: 4096 } }, { name: 'ollama-style' }] }));
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const port = (server.address() as { port: number }).port;
@@ -87,7 +87,8 @@ describe('OpenAICompatClient', () => {
       assert.deepEqual(models, [
         { id: 'vllm-model', contextWindow: 32768 },
         { id: 'lmstudio-model', contextWindow: 16384 },
-        { id: 'llamacpp', contextWindow: 4096 },
+        { id: 'llamacpp', contextWindow: 32768 },
+        { id: 'llamacpp-old', contextWindow: 4096 },
         { id: 'ollama-style', contextWindow: undefined },
       ]);
       assert.equal(seen[0].authorization, 'Bearer sk-123');
