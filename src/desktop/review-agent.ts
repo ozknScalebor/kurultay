@@ -146,6 +146,16 @@ export const REVIEW_NUDGE = '[Kurultay] Your turn ended without a review: no fin
 /** the nudge in the review's language: the comments and the closing word it asks for are written in it */
 export const reviewNudge = (language: ReviewLanguage = 'Turkish'): string => `${REVIEW_NUDGE} ${writeIn(language)}`;
 
+/**
+ * What a message says beside the JSON in it. An agent told to end with the findings and to close with a word does it in
+ * either order, and a weak model says the word both before and after them: what stands after the JSON is its last word,
+ * the two are not put together. (A few words after it – "that is all" – are none.)
+ */
+export function wordsBeside(before: string, after: string): string {
+  const last = after.trim();
+  return (last.match(/\p{L}{2,}/gu) ?? []).length > 3 ? last : [before.trim(), last].filter(Boolean).join('\n\n');
+}
+
 /** the findings an agent wrote as JSON at the end of its message, and the message without them; `listed`: it gave a list (an empty one says: nothing found) */
 export function findingsInText(text: string): { findings: Array<Record<string, unknown>>; rest: string; listed: boolean } {
   const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)];
@@ -154,7 +164,7 @@ export function findingsInText(text: string): { findings: Array<Record<string, u
       const v = JSON.parse(b[1]) as unknown;
       const arr = Array.isArray(v) ? v : Array.isArray((v as { findings?: unknown })?.findings) ? (v as { findings: unknown[] }).findings : undefined;
       if (!arr) continue;
-      return { findings: arr.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object'), rest: (text.slice(0, b.index) + text.slice((b.index ?? 0) + b[0].length)).trim(), listed: true };
+      return { findings: arr.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object'), rest: wordsBeside(text.slice(0, b.index), text.slice((b.index ?? 0) + b[0].length)), listed: true };
     } catch {
       // not the findings: an example in the text
     }

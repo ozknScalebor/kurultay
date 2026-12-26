@@ -20,7 +20,7 @@ import { skeleton } from '../review/outline.js';
 import { cardLine, classText, fits, halves, lineCount, methodText, nameOf, PART_CHARS, PART_LINES, partsOf, piecesOf, piecesText, placesList, windows, type Part } from '../review/parts.js';
 import { errorMessage } from '../util/async.js';
 import { tryExtractJson } from '../util/text.js';
-import { findingsInText, NO_FINDINGS, reviewNudge, toComment, writeIn, type ReviewLanguage } from './review-agent.js';
+import { findingsInText, NO_FINDINGS, reviewNudge, toComment, wordsBeside, writeIn, type ReviewLanguage } from './review-agent.js';
 import { laterNotes, notesSection, type ReviewNote } from './review-notes.js';
 
 /** one conversation with the agent */
@@ -107,7 +107,7 @@ const GIVE = `How to give the findings:
 - A suggestion takes the place of that ONE line: write it with the line's indentation, and when it only adds lines before or after that line, with the line itself in it. Every other line of the file stays, so do not repeat or rewrite the lines after it – when they must change too, say it in the comment and give no suggestion.
 - If you have no such tool, end your last message with the findings as a JSON array in a \`\`\`json block: [{"path": "...", "line": 12, "severity": "major", "comment": "...", "suggestion": "..."}] – an empty array when there are none.
 - You only read here: do not try to change files or run commands – they are refused.`;
-const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Do not repeat the findings there: they are checked once more and listed beside it.';
+const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Write it once, before that JSON when you give one. Do not repeat the findings there: they are checked once more and listed beside it.';
 const CLOSE_PART = '- Your last message, apart from the JSON, says in one or two sentences what these lines do and what you could not check. Do not repeat the findings.';
 const READ_LITTLE = 'Open a file only to answer a question you have about this code, and read only the lines that answer it.';
 
@@ -135,7 +135,7 @@ export function answerIn(text: string): { value?: unknown; rest: string } {
   const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)];
   for (const b of blocks.reverse()) {
     const value = tryExtractJson(b[1]!);
-    if (value !== undefined && typeof value === 'object') return { value, rest: (text.slice(0, b.index) + text.slice(b.index + b[0].length)).trim() };
+    if (value !== undefined && typeof value === 'object') return { value, rest: wordsBeside(text.slice(0, b.index), text.slice(b.index + b[0].length)) };
   }
   const value = tryExtractJson(text);
   return value !== undefined && typeof value === 'object' ? { value, rest: '' } : { rest: text.trim() };
