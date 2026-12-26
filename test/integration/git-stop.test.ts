@@ -161,7 +161,7 @@ describe('git, stopped or cut off', () => {
     git(repo.dir, 'commit', '-qm', 'three', '--allow-empty');
     // (nor the next time, nor when what the server has was fetched into the same name before)
     for (let i = 0; i < 3; i++) {
-      await assert.rejects(repo.push('work'), /stale info/);
+      await assert.rejects(repo.push('work'), /^Error: somebody pushed to work: /);
       assert.equal(git(bare, 'log', '-1', '--format=%s', 'work'), 'theirs');
     }
   });
