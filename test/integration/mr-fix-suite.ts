@@ -731,6 +731,30 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       await call('reviews.fixStop', { id: id() });
     });
 
+    it('the model\'s window is too small for the agent: said at once in the words of the other screens – nothing is made for it, and nothing is taken for asked', async () => {
+      await mine();
+      const file = join(kit.home, 'config.json');
+      const was = readFileSync(file, 'utf8');
+      const window = (contextWindow: number) => writeFileSync(file, JSON.stringify({ ...JSON.parse(was), endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'x', models: [{ id: 'm1', contextWindow }] }] }));
+      const small = async () => ({ message: (await call<{ text: string }>('agents.window', { work: 'session' })).text });
+      const trees = () => (existsSync(join(kit.home, 'mr-work')) ? readdirSync(join(kit.home, 'mr-work')).sort() : []);
+      const before = trees();
+      try {
+        window(8192);
+        assert.match((await small()).message, /^m1's context window is 8K tokens, OpenCode needs about 12K for a session/);
+        await assert.rejects(call('reviews.fix', { id: id() }), await small());
+        assert.deepEqual([await nowWorks(), trees()], [[], before]);
+        window(65_536);
+        await fix();
+        window(8192);
+        await assert.rejects(call('reviews.fixDo', { id: id() }), await small());
+        assert.deepEqual([await rows(), (await session((await work())!.session)).mr.round.map((c) => c.asked)], [[[1, true, undefined, undefined], [2, false, 'nobody needs it', undefined]], [undefined, undefined]]);
+      } finally {
+        writeFileSync(file, was);
+      }
+      await call('reviews.fixStop', { id: id() });
+    });
+
     it('a comment on Skip from an older commit, whose line has another number now: the agent changed the line of that number, and the card says nothing of it', async () => {
       await mine();
       const older = host.commit(branch, { 'src/f.js': 'const b = 1;\nreturn null;\n' }, 'Add f');

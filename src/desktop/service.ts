@@ -1235,12 +1235,14 @@ export class DesktopService extends EventEmitter {
       }
       case 'reviews.fix':
         this.notTesting('press Fix with AI');
+        this.fixHolds(s('id'));
         return this.mrFixes.start(named(s('id'), 'merge request'));
       // the person's choice for a comment (Do it, Skip and its reason), then "Do what I chose"
       case 'reviews.fixChoose':
         return this.mrFixes.choose(named(s('id'), 'merge request'), named(s('comment'), 'comment'), { ...(typeof p.do === 'boolean' ? { do: p.do } : {}), ...(typeof p.why === 'string' ? { why: p.why.slice(0, 2000) } : {}) });
       case 'reviews.fixDo': {
         this.notTesting('press Do what I chose');
+        this.fixHolds(s('id'));
         const c = this.mrFixes.chosen(named(s('id'), 'merge request'));
         return { ...this.send(c.session, c.text, 'task'), comments: c.comments };
       }
@@ -4474,6 +4476,13 @@ export class DesktopService extends EventEmitter {
   private windowHolds(work: AgentWork, agent: string, model?: string): void {
     const says = this.windowSays(work, agent, model);
     if (says?.stops) throw new Error(says.text);
+  }
+
+  /** … and neither is Fix with AI, before anything is made for it: the work there is keeps its agent and model, a new one has those of a session */
+  private fixHolds(id: string): void {
+    const work = this.mrFixes.now().find((x) => x.id === id);
+    const s = work && this.get(work.session);
+    this.windowHolds('session', s?.agent?.id ?? '', s?.model);
   }
 
   /** a work by the label of its run: a session's title, a review, a Jira issue */
