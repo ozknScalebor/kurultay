@@ -167,7 +167,7 @@ Rules (`~/.kurultay/projects/<project>/rules/*.md`) and [Agent Skills](https://a
 ## Limitations
 
 - How well a task is solved depends on the agent and, above all, on the models; `kurultay eval` measures both.
-- An agent needs a model with native tool calls and a context window of at least 16K tokens.
+- An agent needs a model with native tool calls and a context window of at least 16K tokens; a session has room from 24K on.
 - No IDE plug-in: Kurultay is a desktop app, a command line and a library.
 - The Windows exe is not code-signed, so SmartScreen asks once (*More info → Run anyway*).
 

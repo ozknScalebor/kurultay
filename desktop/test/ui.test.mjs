@@ -5474,6 +5474,83 @@ test('a model that does not answer: the question in the conversation and in a re
   }
 });
 
+test('a model whose context window is too small for the agent: one line where the two are chosen – a session, a review of a project, one of a merge request –, and what cannot go is not started', async () => {
+  const own = tmp('k-ui-window-home-');
+  const root = write(tmp('k-ui-window-'), { 'a.js': 'export const a = 1;\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  write(root, { 'a.js': 'export const a = 2;\n' });
+  const sizes = { tiny: 8192, roomy: 65_536 };
+  const server = await startMockServer(Object.entries(sizes).map(([id, ctx]) => ({ id, quality: 'good', tools: true, ctx, handler: (r) => (r.messages[0]?.content === 'You are the test agent.' ? { content: 'Done.' } : undefined) })));
+  const models = (...ids) => writeFileSync(join(own, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ids.map((id) => ({ id, contextWindow: sizes[id] })) }], gitlab: { url: fake.url, token: 'glpat-ui' } }));
+  models('tiny');
+  write(own, { 'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }), 'settings.json': JSON.stringify({ update: { url: `${fake.url}/download/attachments/1/Kurultay.json` } }) });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await w.locator('.side').waitFor();
+    const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+    const line = w.locator('main [data-window]');
+    const says = (text) => w.waitForFunction((t) => document.querySelector('main [data-window]')?.textContent === t, text, { timeout: 30_000 }).catch(async () => assert.fail(`the line says ${JSON.stringify(await line.textContent())}, not ${JSON.stringify(text)}`));
+    /** the line is whole, inside the box it stands in */
+    const inside = async (box) => assert.deepEqual(await line.evaluate((e, sel) => { const [r, b] = [e.getBoundingClientRect(), e.closest(sel).getBoundingClientRect()]; return [r.height > 0, r.left >= b.left, r.right <= b.right, r.bottom <= b.bottom, e.scrollWidth <= e.clientWidth]; }, box), [true, true, true, true, true]);
+    const toast = (text) => w.locator('.toast', { hasText: text }).last().waitFor({ timeout: 30_000 });
+    // a session: what the agent of the settings needs; another agent, its own words
+    await go(`#/new/${encodeURIComponent(root)}`);
+    const cannot = 'tiny\'s context window is 8K tokens, OpenCode needs about 12K for a session: choose a model with a larger window.';
+    await says(cannot);
+    await inside('.composer');
+    if (shots) await w.screenshot({ path: join(shots, 'window-1-session.png') });
+    await w.getByLabel('Agent', { exact: true }).selectOption('qwen');
+    await says('tiny\'s context window is 8K tokens, Qwen Code needs about 15K for a session: choose a model with a larger window.');
+    await w.getByLabel('Agent', { exact: true }).selectOption('opencode');
+    await says(cannot);
+    // sent all the same: it does not start, for the same reason, and what was written stays
+    await w.getByLabel('Message').fill('Look at a.js');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await toast(cannot);
+    assert.equal(await w.getByLabel('Message').inputValue(), 'Look at a.js');
+    assert.ok(!(await w.evaluate(() => location.hash)).startsWith('#/s/'));
+    // a review of the project: it needs less – this agent only just works, the other one cannot
+    await go(`#/review/local/${encodeURIComponent(root)}`);
+    await says('tiny\'s context window is 8K tokens: just enough for OpenCode, which has to shorten its conversation often there and forgets a part of it each time. From 16K on it seldom does.');
+    await inside('.lrscope');
+    await w.getByLabel('Agent for this review').selectOption('qwen');
+    const less = 'tiny\'s context window is 8K tokens, Qwen Code needs about 10K for a review: choose OpenCode, which needs less, or a model with a larger window.';
+    await says(less);
+    if (shots) await w.screenshot({ path: join(shots, 'window-2-local-review.png') });
+    await w.getByRole('button', { name: 'Review', exact: true }).click();
+    await toast(less);
+    await w.getByText('Not reviewed yet.').waitFor();
+    // … of a merge request, in the right bar
+    await go(`#/review/${encodeURIComponent('7!1')}`);
+    await w.getByLabel('Agent for this review').locator('option').nth(1).waitFor({ state: 'attached', timeout: 30_000 });
+    await w.getByLabel('Agent for this review').selectOption('qwen');
+    await says(less);
+    await inside('aside.details');
+    if (shots) await w.screenshot({ path: join(shots, 'window-3-merge-request.png') });
+    // a larger model beside it: Auto takes that one and nothing is said; the small one chosen by name is
+    models('tiny', 'roomy');
+    await go(`#/review/local/${encodeURIComponent(root)}`);
+    await w.getByLabel('Model for this review').locator('option[value="tiny"]').waitFor({ state: 'attached', timeout: 30_000 });
+    await w.getByLabel('Agent for this review').selectOption('qwen');
+    await says('');
+    assert.equal(await line.isVisible(), false);
+    await w.getByLabel('Model for this review').selectOption('tiny');
+    await says(`${less} Until then roomy works on it.`);
+    await w.getByLabel('Model for this review').selectOption('roomy');
+    await says('');
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    await server.close();
+  }
+});
+
 test('Fix with AI on a merge request: the work stays in Review – the comments with Do it / Skip, the conversation under them, the Git panel of a work tree beside it; Commit asks nothing, Push shows the answers; then the work closes and the merge request stays', async () => {
   const own = tmp('k-ui-mrfix-home-');
   const root = join(tmp('k-ui-mrfix-'), 'app');

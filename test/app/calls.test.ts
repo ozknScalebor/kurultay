@@ -28,6 +28,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['test.gitlab', OK, OK],
   ['test.azure', OK, OK],
   ['agents.list', OK, OK],
+  ['agents.window', OK, OK],
   ['agents.check', /^which agent\?$/, SKIP],
   ['agents.core', /^which agent\?$/, /^no such agent: nope$/],
   ['agents.core.save', /^which agent\?$/, /^no such agent: nope$/],

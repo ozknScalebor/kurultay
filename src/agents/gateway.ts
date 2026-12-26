@@ -28,7 +28,11 @@ import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
 export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
 
-/** models below this window cannot hold a ready-made agent's own prompt and tools: never given agent work */
+/**
+ * The models Auto counts on for an agent's work have at least this window, as long as one has: every agent does its work
+ * in it, a session and an issue as well as a review. (A smaller one is taken when a request fits it all the same. What
+ * each agent needs for what: window.ts.)
+ */
 export const MIN_AGENT_WINDOW = 16_384;
 
 /**

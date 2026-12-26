@@ -2391,6 +2391,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     set(agentSel, ...ok.map((a) => h('option', { value: a.id }, `Agent: ${a.title}`)));
     agentChosen ||= (ok.find((a) => a.uses.includes('session')) ?? ok[0])?.id ?? '';
     showAgent();
+    void fit.look();
   }).catch(() => undefined);
   agentSel.addEventListener('change', () => act(null, async () => {
     const next = agentSel.value;
@@ -2404,7 +2405,10 @@ function sessionScreen(id, projectArg, opts = {}) {
       toast(`From the next task on: ${agentSel.selectedOptions[0]?.textContent.replace(/^Agent: /, '') ?? next}.`);
     }
     agentChosen = next;
+    void fit.look();
   }));
+  // whether the agent has room to work in the model's window
+  const fit = windowLine('session', () => ({ agent: agentChosen, model: chosen }));
   // + : a skill of the project or every project, put in the message as $name, or a file
   // (an issue's conversation: the skills of its project – its work tree is no project of the Skills screen)
   const files = attachments(input, {
@@ -2422,7 +2426,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const projChip = h('span', { class: 'projchip mono' });
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
   const answering = h('div', { class: 'answering', style: 'display:none' });
-  const composer = h('div', { class: 'composer' }, answering, files.el, input);
+  const composer = h('div', { class: 'composer' }, answering, files.el, fit.el, input);
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
   // a model test closes the box – unless an agent works here: what is written goes to it
   const lockForTest = () => {
@@ -2470,6 +2474,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       chosen = name;
       showChoice();
       files.look();
+      void fit.look();
       close();
       if (id) toast(`From the next task on: ${name || 'Auto'}.`);
     };
@@ -3528,6 +3533,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     files.look();
     if (data.agent?.id) agentChosen = data.agent.id;
     showAgent();
+    void fit.look();
     renderTurns();
     syncComposer();
     renderAside();
@@ -3696,11 +3702,26 @@ function agentsList() {
   return agentsCache;
 }
 
+/**
+ * One line where an agent and its model are chosen for a session or a review (`chosen`: which): the model's context
+ * window is too small for that agent, or only just large enough. `look`: another one was chosen.
+ */
+function windowLine(work, chosen) {
+  const el = h('div', { class: 'fwarn', role: 'status', 'data-window': '' });
+  let asked = 0;
+  const look = async () => {
+    const mine = ++asked;
+    const says = await call('agents.window', { work, ...chosen() }).catch(() => ({}));
+    if (mine === asked && el.textContent !== (says.text ?? '')) el.textContent = says.text ?? '';
+  };
+  return { el, look };
+}
+
 /** the agent of one Jira run or review: the one of the settings, unless another is picked here (kept in `state.value`) */
-function agentPicker(kind, state) {
+function agentPicker(kind, state, changed) {
   const sel = h('select', { class: 'inp agentpick', 'aria-label': kind === 'jira' ? 'Agent for this issue' : 'Agent for this review', title: 'The agent of this one run – Settings › Agents sets the usual one' });
   void agentsList().then((list) => set(sel, ...list.filter((a) => a.installed).map((a) => h('option', { value: a.id, selected: state.value ? state.value === a.id : a.uses.includes(kind) }, a.title))));
-  sel.addEventListener('change', () => (state.value = sel.value));
+  sel.addEventListener('change', () => { state.value = sel.value; changed?.(); });
   return sel;
 }
 
@@ -4377,6 +4398,8 @@ function reviewScreen(id) {
   const actions = h('div', { class: 'iacts', role: 'group', 'aria-label': 'The review' });
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ id }, () => pick.model);
+  // whether the agent has room for a review in the model's window
+  const fit = windowLine('review', () => ({ agent: pick.value, model: pick.model }));
   const card = h('div', { class: 'scard' }, h('section', {}, barTop(h('h2', { class: 'cap' }, 'REVIEW')), actions));
   const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, card);
   const middle = h('div', { class: 'issuemid rvmid' }, body, notes.el);
@@ -4430,10 +4453,12 @@ function reviewScreen(id) {
     const sig = JSON.stringify([mr.webUrl, running, publishing, queued?.position, testing, review?.status, data.group]);
     if (actions.dataset.sig === sig) return;
     actions.dataset.sig = sig;
+    void fit.look();
     set(actions,
       running || publishing ? h('span', { class: 'muted', style: 'font-size:12px' }, `${publishing ? 'Publishing' : 'Reviewing'} – Stop is in its progress.`) : [
-        queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick)),
-        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => notes.look())),
+        queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick, () => void fit.look())),
+        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => { notes.look(); void fit.look(); })),
+        queued ? null : fit.el,
         h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
         h('div', { class: 'iarow' }, queued
           ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
@@ -4808,6 +4833,8 @@ function localReviewScreen(root) {
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ root }, () => pick.model);
+  // whether the agent has room for a review in the model's window
+  const fit = windowLine('review', () => ({ agent: pick.value, model: pick.model }));
   // nothing above the middle but what is reviewed: Review (with its agent and model) is in the scope card, Stop in the
   // progress
   const el = h('main', { class: 'screen' },
@@ -4857,12 +4884,14 @@ function localReviewScreen(root) {
       chosen = true;
     });
     const testing = testingNow();
+    void fit.look();
     const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, rv ? 'Review again' : 'Review');
     return h('section', { class: 'card lrscope', 'aria-label': 'What to review' },
       h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
         radio('uncommitted', 'What is not committed'),
         h('span', { class: 'lrbranch' }, radio('branch', 'This branch, against'), sel)),
-      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, p.git && !p.running ? modelPicker(pick, () => notes.look()) : null, start,
+      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick, () => void fit.look()) : null, p.git && !p.running ? modelPicker(pick, () => { notes.look(); void fit.look(); }) : null, start,
+      p.git && !p.running ? h('div', { style: 'width:100%' }, fit.el) : null,
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 

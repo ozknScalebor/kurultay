@@ -41,7 +41,7 @@ import { FolderSnapshot } from '../agents/snapshot.js';
 import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
-import { MIN_AGENT_WINDOW, type StuckAnswer } from '../agents/gateway.js';
+import type { StuckAnswer } from '../agents/gateway.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
@@ -50,6 +50,7 @@ import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
 import { ClosingWord, reviewTool, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { reviewFlow, type Talk } from './review-flow.js';
+import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { mainRemote, onServer, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
@@ -983,6 +984,9 @@ export class DesktopService extends EventEmitter {
         // not waited for: the first start after an install or an update unpacks the agents (seconds) – the list is
         // known from the package meanwhile
         return this.agentsList();
+      // one line where the person chooses an agent and its model: the model's context window is too small for that agent
+      case 'agents.window':
+        return this.windowSays(s('work') === 'review' ? 'review' : 'session', s('agent'), s('model')) ?? {};
       case 'agents.check':
         return this.agentCheck(s('id'));
       case 'agents.core':
@@ -1027,8 +1031,11 @@ export class DesktopService extends EventEmitter {
       case 'projects.remove':
         return this.removeProject(named(s('path'), 'project'));
       case 'sessions.start':
+        this.windowHolds('session', s('agent'), s('model'));
         return this.startSession(s('project'), fewFiles(s('text')), modeOf(s('mode')), s('model'), s('agent'));
       case 'sessions.send': {
+        // (a turn that runs: what waits for it is looked at when it begins)
+        if (!this.running.has(s('id'))) this.windowHolds('session', s('agent') || this.get(s('id')).agent?.id || '', typeof p.model === 'string' ? p.model : this.get(s('id')).model);
         const r = this.sendWritten(s('id'), fewFiles(s('text')), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
         this.setBox(s('id'), '');
         return r;
@@ -1235,6 +1242,7 @@ export class DesktopService extends EventEmitter {
         return this.stopFix(named(s('id'), 'merge request'), p.force === true);
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
+        this.windowHolds('review', s('agent'), s('model'));
         return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
       case 'reviews.stop':
         return this.reviewStop(named(s('id'), 'merge request'));
@@ -1277,6 +1285,7 @@ export class DesktopService extends EventEmitter {
         return { project: await this.local.project(root), review: this.local.state(root) ?? null, ...this.stuckOf(`local-review:${root}`) };
       }
       case 'local.start':
+        this.windowHolds('review', s('agent'), s('model'));
         return this.local.start(this.gitRoot(s('root')), localScope(p), this.agentArg(s('agent')), s('model') || undefined);
       case 'local.stop':
         return this.local.stop(named(s('root'), 'project'));
@@ -3671,9 +3680,9 @@ export class DesktopService extends EventEmitter {
       const warming = unrecorded ? undefined : warm.take().catch(() => undefined);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-      await this.waitForModel(router, s, log);
       // the session's agent: the one chosen when it started (Settings › Agent › Sessions for a new one)
       const chosen = agentFor(s.agent?.id ?? this.agentChoice('session'));
+      await this.waitForModel(router, s, log, chosen);
       // the chosen agent's program gone from this computer (an antivirus): the work goes on with another one
       await abortable(this.agentsReady(), ctl.signal);
       const { agent, missing } = this.runnable(chosen);
@@ -3681,6 +3690,7 @@ export class DesktopService extends EventEmitter {
         if (agent === chosen) throw new Error(missing);
         log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
       }
+      this.windowHolds('session', agent, s.model);
       if (s.agent?.id !== agent) {
         this.forgetTalks(this.talkOf(s));
         s.agent = { id: agent };
@@ -4367,9 +4377,10 @@ export class DesktopService extends EventEmitter {
    * Say which model the work runs on. Auto takes a model no other work uses; a model chosen by name is used even when
    * the Jira work, another session or a review runs on it – so a session never waits for another work.
    */
-  private async waitForModel(router: Router, s: SessionData, log: WorkLog): Promise<void> {
-    const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
-    const ready = router.rankForAgents().filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+  private async waitForModel(router: Router, s: SessionData, log: WorkLog, agent: AgentId): Promise<void> {
+    const least = leastWindow(agent, 'session');
+    const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= least && h.caps.reachable !== false;
+    const ready = router.rankForAgents().filter((h) => h.caps.nativeTools && h.caps.contextWindow >= least);
     // every model that fits is paused (one stopped answering a moment ago): the first back, and when
     const next = router.list().filter((h) => fits(h) && h.health.circuitOpenUntil > Date.now()).sort((a, b) => a.health.circuitOpenUntil - b.health.circuitOpenUntil)[0];
     // the other works on a model: Auto takes a free one first; a model chosen by name is shared with them
@@ -4383,7 +4394,7 @@ export class DesktopService extends EventEmitter {
     };
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
-    const unfit = s.model && !chosen ? 'it is not among the models of Settings › Models' : chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
+    const unfit = s.model && !chosen ? 'it is not among the models of Settings › Models' : chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < least ? `its context window (${chosen.caps.contextWindow} tokens) is too small for ${AGENTS[agent].title}` : '');
     // the model, as each turn's foot names it too: said when it is not the one of the turn before – a model that cannot
     // work, none free or one shared with another work is said every time
     const plain = (what: string) => {
@@ -4400,6 +4411,36 @@ export class DesktopService extends EventEmitter {
     else if (!ready.length) always(`no model can take it now – works on ${best}`, []);
     else if (free) plain(`works on ${best} (Auto: the best free model)`);
     else always(`works on ${best} (Auto: every model works for another work now – it shares the one with the fewest works)`, also(best));
+  }
+
+  /**
+   * What the person is told where they choose an agent and its model, before it starts: the context window of the model
+   * the work goes to is too small for this agent, or only just large enough. `stops`: no other model can take the work
+   * either – it is not started.
+   */
+  private windowSays(work: AgentWork, wanted: string, model = ''): SmallWindow | undefined {
+    const agent = agentFor(wanted || this.agentChoice(work));
+    let router: Router;
+    try {
+      router = this.agentRouter();
+    } catch {
+      return undefined; // (what is wrong with the settings is said by the work itself)
+    }
+    const able = router.list().filter((h) => h.caps.nativeTools && h.caps.reachable !== false).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow);
+    const chosen = able.find((h) => h.caps.key === this.modelKey(router, model));
+    const hold = able.filter((h) => h.caps.contextWindow >= leastWindow(agent, work));
+    // (Auto takes the free one of those that can)
+    const auto = leastUsed(router.rankForAgents().filter((h) => hold.includes(h)), (h) => h.caps.key, this.host?.held() ?? new Map<string, string[]>()) ?? hold[0];
+    const h = chosen ?? auto ?? able[0];
+    const says = h && smallWindow(agent, work, h.caps.contextWindow, `${h.caps.model}'s`);
+    if (!says?.stops || !auto) return says;
+    return { text: `${says.text} Until then ${auto.caps.model} works on it.`, stops: false };
+  }
+
+  /** an agent that cannot do its work in the window of any model is not started: said in the words of windowSays */
+  private windowHolds(work: AgentWork, agent: string, model?: string): void {
+    const says = this.windowSays(work, agent, model);
+    if (says?.stops) throw new Error(says.text);
   }
 
   /** a work by the label of its run: a session's title, a review, a Jira issue */
@@ -5614,6 +5655,8 @@ export class DesktopService extends EventEmitter {
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
     await abortable(this.agentsReady(), r.signal);
     const agent = this.runnable(agentFor(r.agent ?? this.agentChoice('review'))).agent;
+    const small = this.windowSays('review', agent, r.model);
+    if (small?.stops) return { summary: '', status: 'failed', steps: 0, error: small.text };
     const host = await abortable(this.agentHost(), r.signal);
     let model: string | undefined;
     const unseen = new Set<string>();
