@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Projects marks one row, in a light tone**: the open session. Its project is no longer marked with it – only when the project's own page is open, or when it is closed over that session.
+- A project's **+** shows when the pointer is on its row, as the delete button does. A click on a row no longer leaves its buttons there.
+
 ## v0.6.0
 
 - **What is attached to a Jira issue goes to the agent**, everything: pictures as pictures, documents and texts as Kurultay reads them, in Auto, in Manual and in `kurultay jira`. A file attached while the agent works is handed to it within half a minute. What it does not get – a video, a packed file, one with a password, one that is too large – is told by its name and why. Up to 50 files and 300 MB of an issue.

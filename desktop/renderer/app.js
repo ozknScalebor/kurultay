@@ -688,8 +688,10 @@ function projectTree(r, p, opts = {}) {
   // (the session on the screen is in the list also when it is an older one)
   const shown = shut ? [] : p.sessions.filter((x, i) => i < TREE_SESSIONS || allSessions.has(p.path) || chosen(x));
   const more = shut ? 0 : p.sessions.length - shown.length;
+  // one row is marked: the open session's – the project's own only for its page, or while it is closed over that session
+  const on = opts.on || (shut && p.sessions.some(chosen));
   return h('div', {},
-    h('div', { class: `proj${opts.on ? ' on' : ''}`, title: p.path },
+    h('div', { class: `proj${on ? ' on' : ''}`, title: p.path },
       opts.link ? h('a', { class: 'pl', href: `#/projects/${encodeURIComponent(p.path)}` }, icon('folder'), h('span', { class: 'nm' }, p.name)) : [icon('folder'), h('span', { class: 'nm' }, p.name)],
       h('button', { class: 'iconbtn', title: `New session in ${p.name}`, 'aria-label': `New session in ${p.name}`, onclick: () => (location.hash = `#/new/${encodeURIComponent(p.path)}`) }, icon('plus')),
       h('button', { class: 'iconbtn del', title: `Delete ${p.name} from Kurultay`, 'aria-label': `Delete project ${p.name}`, onclick: (e) => removeProject(e.currentTarget, p) }, icon('trash')),
@@ -1149,7 +1151,7 @@ function renderSide() {
   if (p === 'home') {
     body = homePanel(r);
   } else if (p === 'projects') {
-    const open = r.name === 'projects' || r.name === 'new' ? r.arg : projects.find((x) => x.sessions.some((y) => y.id === r.arg))?.path;
+    const open = r.name === 's' ? undefined : r.arg;
     head = panelHead('Projects', h('button', { class: 'iconbtn', title: 'Open a folder', 'aria-label': 'Open a folder', onclick: (e) => act(e.currentTarget, () => openFolder()) }, icon('plus')));
     // every project with its sessions under it – not only the open one: they are found without opening it first;
     // a new session starts in a project: its +
