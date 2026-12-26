@@ -127,10 +127,14 @@ export function partsOf(files: FileDiff[], cards: Card[]): Part[] {
   return withCards(parts, cards);
 }
 
+/** a part of fewer lines is as small as it gets, unless they are long ones (data, a minified file): then one of fewer characters */
+const LEAST_LINES = 20;
+const LEAST_CHARS = 2000;
+
 /** a part in two (its model found it too long); undefined: it is as small as it gets */
 export function halves(part: Part): [Part, Part] | undefined {
   const rows = part.pieces.reduce((n, p) => n + p.rows.length, 0);
-  if (rows < 20) return undefined;
+  if (rows < LEAST_LINES && (rows < 2 || piecesText(part.pieces).length <= LEAST_CHARS)) return undefined;
   const smaller = part.pieces.flatMap((p) => {
     if (p.rows.length <= rows / 2) return [p];
     const at = Math.ceil(p.rows.length / 2);

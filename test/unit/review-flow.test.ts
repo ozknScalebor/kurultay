@@ -470,6 +470,28 @@ describe('a review, step by step: a change of several parts', () => {
     for (let i = 0; i < 6; i++) assert.ok(x.r.gaps.some((g) => g.startsWith(`src/m${i}.ts`)), x.r.gaps.join('\n'));
   });
 
+  it('one part never takes the others with it: lines of data as long as a page, and one that is too long however small', async () => {
+    const tooLong = () => new Error('This model\'s maximum context length is 8192 tokens');
+    const data = Object.fromEntries([1, 2, 3].map((i) => [`src/z${i}.json`, `[\n${Array.from({ length: 12 }, (_, k) => `  "${String(k).padStart(2, '0')}${'x'.repeat(960)}"`).join(',\n')}\n]\n`]));
+    // no part fits as it is, and the smallest number of lines is still 12,000 characters
+    const x = await flow({ base: small.base, change: { ...long(4), ...data }, say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (t.length > 6000) throw tooLong();
+      return 'ok';
+    } });
+    assert.deepEqual([x.r.status, x.r.gaps], ['done', []]);
+    const seen = new Set(x.asked.filter((a) => a.text.length <= 6000).flatMap((a) => a.text.match(/"\d\dx/g) ?? []));
+    assert.equal(seen.size, 12);
+    // the last part (the first that is made smaller) is refused down to its last lines, the others only when they are longer than half a page
+    const y = await flow({ base: small.base, change: long(6), say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (/### src\/m[45]/.test(t) || t.length > 3500) throw tooLong();
+      return 'ok';
+    } });
+    assert.equal(y.r.status, 'done');
+    assert.ok(y.r.gaps.length && y.r.gaps.every((g) => /^src\/m[45]\.ts/.test(g)), y.r.gaps.join('\n'));
+  });
+
   it('a part that fails is named and the others are kept; a model that is gone is not asked for every part', async () => {
     const one = await flow({ base: small.base, change: long(6), say: (t) => {
       if (calm(t)) return calm(t)!;
