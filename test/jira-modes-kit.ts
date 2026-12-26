@@ -175,14 +175,14 @@ async function fakeServers(bare: string) {
       }
       return json(404, {});
     }
-    // the open merge request of a branch (GitLab answers 409 to a second one)
+    // the open merge request of a branch (GitLab answers 409 to a second one into the same branch – another it opens)
     if (/\/merge_requests\?/.test(url) && req.method === 'GET') {
       const branch = new URL(url, 'http://x').searchParams.get('source_branch');
       return json(200, mrs.map((m, i) => ({ ...m, iid: i + 1, web_url: `https://gitlab.local/team/app/-/merge_requests/${i + 1}` })).filter((m) => m.source_branch === branch));
     }
     if (url.includes('/merge_requests') && req.method === 'POST') {
       posts.push(b as (typeof mrs)[number]);
-      if (mrs.some((m) => m.source_branch === b.source_branch)) return json(409, { message: ['Another open merge request already exists for this source branch'] });
+      if (mrs.some((m) => m.source_branch === b.source_branch && m.target_branch === b.target_branch)) return json(409, { message: ['Another open merge request already exists for this source branch'] });
       mrs.push(b as (typeof mrs)[number]);
       // a server that answers without the request's address (an older or odd GitLab)
       if (flags.noMrUrl) return json(201, {});

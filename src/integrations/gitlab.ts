@@ -723,6 +723,8 @@ export interface MergeRequest {
   url: string;
   iid?: number;
   existed?: boolean;
+  /** the branch it goes into, when that is another one than was asked for (it was open already) */
+  target?: string;
 }
 
 /** What a merge request is opened with. `pushed`: its branch is on the server already; `url`: what the server said to that push. */
@@ -772,6 +774,18 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   const { base, path } = projectOf(repoUrl, cfg.url);
   const api = `${base}/api/v4/projects/${encodeURIComponent(path)}/merge_requests`;
   const headers = { 'private-token': cfg.token, 'content-type': 'application/json', accept: 'application/json' };
+  // one of the branch that is open goes on, whatever branch it goes into: the push updated it. (The server itself refuses
+  // – 409 – only a second one into the same branch.) Not one of a fork, whose branch may have the same name
+  const open = async (): Promise<MergeRequest | undefined> => {
+    const q = await doFetch(`${api}?state=opened&source_branch=${encodeURIComponent(mr.branch)}`, { headers, signal: AbortSignal.timeout(60_000) });
+    const said = q.ok ? ((await q.json()) as unknown) : [];
+    const list = (Array.isArray(said) ? said : []) as Array<{ web_url: string; iid: number; target_branch?: string; source_project_id?: number; target_project_id?: number }>;
+    const own = list.filter((m) => m.source_project_id === m.target_project_id);
+    const m = own.find((x) => x.target_branch === mr.target) ?? own[0];
+    return m && { url: m.web_url, iid: m.iid, existed: true, ...(m.target_branch && m.target_branch !== mr.target ? { target: m.target_branch } : {}) };
+  };
+  const there = await open();
+  if (there) return there;
   const r = await doFetch(api, {
     method: 'POST',
     headers,
@@ -782,12 +796,9 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
     const j = (await r.json()) as { web_url: string; iid: number };
     return { url: j.web_url, iid: j.iid };
   }
-  // 409: a merge request for this branch is already open – the push updated it
-  if (r.status === 409) {
-    const q = await doFetch(`${api}?state=opened&source_branch=${encodeURIComponent(mr.branch)}`, { headers, signal: AbortSignal.timeout(60_000) });
-    const list = q.ok ? ((await q.json()) as Array<{ web_url: string; iid: number }>) : [];
-    if (list[0]) return { url: list[0].web_url, iid: list[0].iid, existed: true };
-  }
+  // (opened meanwhile)
+  const now = r.status === 409 ? await open() : undefined;
+  if (now) return now;
   throw new GitError(`gitlab: could not open the merge request: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
 }
 

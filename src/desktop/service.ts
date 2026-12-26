@@ -3197,7 +3197,7 @@ export class DesktopService extends EventEmitter {
     const mr = await openRequest(kind, new GitRepo(w.root, cfg), url, cfg, { branch: w.branch!, target: w.into, ...(await this.requestWords(w)), pushed: true, ...(said ? { url: said } : {}) }, this.opts.fetch);
     const n = mr?.iid ?? Number(mrLabel(mr?.url ?? '').slice(1));
     if (!mr?.url || !n) return { text: `Pushed ${w.branch} – open its ${word} on the server.`, ...(mr?.url ? { open: mr.url } : {}) };
-    noteBranch(w.root, w.branch!, { into: w.into, mr: { iid: n, url: mr.url, path: repoPathOf(kind, url, cfg.url).path } });
+    noteBranch(w.root, w.branch!, { into: mr.target ?? w.into, mr: { iid: n, url: mr.url, path: repoPathOf(kind, url, cfg.url).path } });
     this.requestLooks.set(mr.url, Date.now());
     void this.reviews.list(true).then(() => this.changed('reviews')).catch(() => undefined);
     return { text: mr.existed ? `!${n} was open already: it has your commits now.` : `!${n} opened into ${w.into}.`, mr: { label: `!${n}`, url: mr.url } };
@@ -3217,7 +3217,9 @@ export class DesktopService extends EventEmitter {
     // (no token here: at most the page that opens it is known)
     if (!url) return { text: `Pushed ${w.branch} – open its ${word} on the server.` };
     if (/^https?:/i.test(url) && !label.startsWith('!')) return { text: `Pushed ${w.branch} – open its ${word} on the server; the link is on ${key}.`, open: url };
-    return { text: `${label} opened${w.into ? ` into ${w.into}` : ''}; its link is on ${key}.`, ...(url ? { mr: { label, url } } : {}) };
+    // (one of the branch that was open already, into another branch: the push updated it)
+    const into = this.issueRecord(key)?.target;
+    return { text: `${label} ${into && w.into && into !== w.into ? `was open already, into ${into}: it has your commits now` : `opened${w.into ? ` into ${w.into}` : ''}`}; its link is on ${key}.`, ...(url ? { mr: { label, url } } : {}) };
   }
 
   /**

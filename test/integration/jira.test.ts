@@ -141,7 +141,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(git(bare, 'log', '-1', '--format=%b', 'feature/ABC-1'), /^Refs: ABC-1$/m, 'the issue key is in the body, not in the header');
     assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat: add() subtracts', 'Conventional Commits without a scope; no model to name the work: the summary');
     // merge request through the API, with the token
-    const mr = fake.calls.find((c) => c.url.includes('/merge_requests'))!;
+    const mr = fake.calls.find((c) => c.method === 'POST' && c.url.includes('/merge_requests'))!;
     assert.equal(mr.auth, 'gl-token');
     assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat: add() subtracts', description: undefined, remove_source_branch: true });
     // the merge request link goes under the issue as a comment
@@ -787,6 +787,14 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const { openMergeRequest } = await import('../../src/integrations/gitlab.js');
     const gl = (async (u: string) => (u.includes('source_branch=') ? res(200, [{ web_url: 'https://g/mr/3', iid: 3 }]) : res(409, { message: 'exists' }))) as unknown as typeof fetch;
     assert.deepEqual(await openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, gl), { url: 'https://g/mr/3', iid: 3, existed: true });
+    // one that is open into another branch goes on – a fork's, whose branch has the same name, is not this one's
+    const asked: string[] = [];
+    const open = (list: unknown[]) => (async (u: string, o?: { method?: string }) => (asked.push(o?.method ?? 'GET'), o?.method === 'POST' ? res(201, { web_url: 'https://g/mr/9', iid: 9 }) : res(200, list))) as unknown as typeof fetch;
+    const fork = { web_url: 'https://g/mr/4', iid: 4, target_branch: 'main', source_project_id: 2, target_project_id: 1 };
+    const own = { ...fork, web_url: 'https://g/mr/5', iid: 5, source_project_id: 1 };
+    const into = (target: string, list: unknown[]) => openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target, title: 't', description: 'd' }, open(list));
+    assert.deepEqual([await into('dev', [fork, own]), asked.splice(0)], [{ url: 'https://g/mr/5', iid: 5, existed: true, target: 'main' }, ['GET']]);
+    assert.deepEqual([await into('dev', [fork]), asked.splice(0)], [{ url: 'https://g/mr/9', iid: 9 }, ['GET', 'POST']]);
     await assert.rejects(openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, (async () => res(500, {})) as unknown as typeof fetch), /could not open the merge request: HTTP 500/);
   });
 

@@ -71,6 +71,7 @@ There are two ways to change or add to the request, both while Kurultay is worki
 |---|---|
 | While it works on the issue | Kurultay sees the change (a file attached meanwhile, too) within `pollSeconds` (30 s). When the agent's run ends, the change is one more run on top of the work so far (up to three), before the commit |
 | After the merge request | The issue is taken again on the next look. The work goes on **on the same branch, on top of the earlier commits** (no force push): the agent is told the earlier work is on the branch and only the new request is to be done. A new commit, the merge request is updated, and the comment lists what was done on request |
+| Somebody else pushed to the branch | Before a run, their commits are taken in first. While the agent works, nothing is pushed and the issue fails with a message that says so; the next run takes their commits in and goes on from the finished work. When both changed the same lines, the message names the files and nothing is changed: merge them by hand, then run the issue again |
 
 ## When no model answers
 

@@ -347,7 +347,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       const text = contents.get(key);
       return text === null || text === undefined ? send(404, { message: 'TF401174: The item could not be found' }) : send(200, { content: text });
     }
-    // opening a pull request (the Jira work): one active per source branch
+    // opening a pull request (the Jira work): one active per source and target branch
     if (p === `/${project}/_apis/git/repositories/${az.repoId}/pullRequests`) {
       if (req.method === 'GET') {
         const src = q.get('searchCriteria.sourceRefName');
@@ -355,9 +355,9 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       }
       const data = JSON.parse((await body(req)) || '{}') as { sourceRefName: string; targetRefName: string; title: string; description: string };
       az.posts.push({ pr: 0, kind: 'create', body: data });
-      const branch = data.sourceRefName.replace(/^refs\/heads\//, '');
-      if (az.prs.some((x) => x.status === 'active' && x.branch === branch)) return send(409, { message: 'TF401179: An active pull request for the source and target branch already exists.' });
-      const pr = az.open({ id: (az.prs.at(-1)?.id ?? 0) + 1, title: data.title, description: data.description, author: me, branch, target: data.targetRefName.replace(/^refs\/heads\//, '') });
+      const [branch, target] = [data.sourceRefName, data.targetRefName].map((x) => x.replace(/^refs\/heads\//, '')) as [string, string];
+      if (az.prs.some((x) => x.status === 'active' && x.branch === branch && x.target === target)) return send(409, { message: 'TF401179: An active pull request for the source and target branch already exists.' });
+      const pr = az.open({ id: (az.prs.at(-1)?.id ?? 0) + 1, title: data.title, description: data.description, author: me, branch, target });
       return send(201, view(pr));
     }
     const m = new RegExp(`^/_apis/git/repositories/${az.repoId}/pullRequests/(\\d+)(/.*)?$`).exec(p);
