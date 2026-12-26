@@ -436,18 +436,20 @@ describe('an agent\'s request with pictures', () => {
   });
 
   /** a run whose pictures have names: what each of its requests was sent with, one word for each time it was asked */
-  const talk = async (server: (images: string[]) => MockReply | undefined, know: Partial<ModelCapabilities> = { images: true }) => {
+  const talk = async (server: (images: string[]) => MockReply | undefined, know: Partial<ModelCapabilities> = { images: true }, ctx = 64_000) => {
     const names = new Map<string, string>();
     const url = (name: string): string => {
       const u = `data:image/png;base64,${Buffer.from(name).toString('base64')}`;
       names.set(u, name);
       return u;
     };
-    const m = model('m', true, { handler: (r) => server(r.images.map((x) => names.get(x)!)) ?? { content: `saw ${r.images.length}` } });
-    const { ask, g, k, router } = await setup([m], { m: know }, { llm: { cooldownMs: 0 } });
+    const m = model('m', true, { ctx, handler: (r) => server(r.images.map((x) => names.get(x)!)) ?? { content: `saw ${r.images.length}` } });
+    const { ask, g, k, router, bus } = await setup([m], { m: know }, { llm: { cooldownMs: 0 } });
     const step = async (pictures: string): Promise<string> => (await ask([user('bak', ...[...pictures].map(url))])).sent.map((l) => l.images.map((x) => names.get(x)!).join('') || '-').join(' ');
     return {
-      router, step,
+      router, step, bus,
+      /** the ones of these that it was told last not to have */
+      left: (pictures: string): string => [...pictures].filter((_x, i) => (bus.ofType('llm.pictures').at(-1)!.data as unknown as PicturesTold).left.includes(pictures.length - 1 - i)).join(''),
       /** the first request of the next work */
       work: (pictures: string): Promise<string> => { router.tryPicturesAgain(); g.picturesAgain(k); return step(pictures); },
       saved: () => g.setRouter(router),
@@ -461,6 +463,7 @@ describe('an agent\'s request with pictures', () => {
     assert.equal(await t.step('a'), 'a');
     assert.equal(await t.step('axb'), 'axb ax ab', 'opened with another one, in one step');
     assert.equal(await t.step('axb'), 'ab');
+    assert.equal(await t.work('axbc'), 'axbc abc', 'once more: it may have been a bad moment');
     assert.equal(await t.work('axbc'), 'abc', 'not tried with each work while it takes others');
     assert.equal(await t.work('axbcy'), 'abcy abc');
     assert.equal(await t.step('axbcyd'), 'abcd');
@@ -477,6 +480,126 @@ describe('an agent\'s request with pictures', () => {
     assert.match(asked[0], / -$/);
     assert.ok(asked.every((x) => x.split(' ').length <= 9), asked.join(' | '));
     assert.equal(asked.at(-1), 'a');
+  });
+
+  it('a server that takes only one in a request and refuses it: it is not asked about each picture of the conversation', async () => {
+    const all = 'abcdefghijklmnopqrst';
+    for (const [before, error] of [[true, 'Invalid API parameter'], [false, 'Invalid API parameter'], [true, 'cannot identify image file'], [false, 'cannot identify image file']] as const) {
+      let eyes: boolean = before;
+      const t = await talk((l) => (l.length > 1 ? { status: 400, error: 'At most 1 image(s) may be provided in one prompt.' } : l.length && !eyes ? { status: 400, error } : undefined));
+      if (before) for (let i = 1; i <= all.length; i++) await t.step(all.slice(0, i));
+      eyes = false;
+      const asked = [await t.step(all), await t.step(all), await t.work(all)];
+      if (before && /Invalid/.test(error)) assert.deepEqual(asked, ['t -', '-', 't s -']);
+      else assert.ok(asked.every((x) => x.split(' ').length <= 10 && x.endsWith('-')), asked.join(' | '));
+      eyes = true;
+      assert.equal((await t.work(all)).split(' ').at(-1)!.length, 1, 'it takes one again');
+    }
+  });
+
+  it('a server that takes only a few in a request, and many it cannot read are the newest: the good ones before them are given, after a few requests', async () => {
+    const t = await talk((l) => (l.length > 3 ? { status: 400, error: 'At most 3 image(s) may be provided in one prompt.' } : l.some((x) => x > 'm') ? CANNOT : undefined), {});
+    const asked: string[] = [];
+    for (let i = 0; i < 10; i++) asked.push(await t.step('abcdpqrstuvw'));
+    assert.ok(asked.every((x) => x.split(' ').length <= 9), asked.join(' | '));
+    assert.equal(asked.at(-1), 'bcd', asked.join(' | '));
+  });
+
+  it('very many new ones, too many to find it in one request: the next one goes on with the others', async () => {
+    const many = Array.from({ length: 100 }, (_x, i) => String.fromCharCode(0x100 + i)).join('');
+    const t = await talk((l) => (l.includes(many[0]) ? CANNOT : undefined), undefined, 400_000);
+    assert.equal((await t.step(many)).split(' ').at(-1), '-');
+    assert.ok((await t.step(many)).length >= 95);
+    for (let i = 0; i < 3; i++) await t.work(many);
+    assert.equal(await t.step(many), many.slice(1));
+  });
+
+  it('a good one refused in a bad moment, beside some its server cannot read: with each work one of them is tried', async () => {
+    for (const error of ['cannot identify image file', 'Invalid API parameter']) {
+      let bad = false;
+      const t = await talk((l) => (!l.length ? undefined : bad || l.some((x) => x > 'm') ? { status: 400, error } : undefined));
+      assert.equal(await t.step('a'), 'a');
+      bad = true;
+      assert.match(await t.step('ab'), /^ab( a)? -$/);
+      bad = false;
+      await t.step('axbyz');
+      const asked: string[] = [];
+      for (let i = 0; i < 8; i++) asked.push(await t.work('axbyz'));
+      assert.ok(asked.every((x) => x.split(' ').length <= 6), asked.join(' | '));
+      assert.equal(asked.at(-1)!.split(' ').at(-1), 'ab', asked.join(' | '));
+      // (one it said it cannot read, twice, is left alone)
+      assert.equal(asked.at(-1)!.split(' ').length, /cannot/.test(error) ? 1 : 3);
+    }
+    // (that one is not chosen for it)
+    const t = await talk((l) => (l.includes('x') ? CANNOT : l.some((x) => x > 'm') ? { status: 400, error: 'Invalid API parameter' } : undefined));
+    for (const all of ['a', 'ax']) await t.step(all);
+    assert.equal(await t.work('ax'), 'ax a');
+    await t.step('avwx');
+    for (let i = 0; i < 6; i++) assert.match(await t.work('avwx'), /^avw a[vw] a$/);
+  });
+
+  it('one it said twice it cannot read is not given again while its server takes others; one it took before is, and any when it takes none', async () => {
+    const t = await talk((l) => (l.includes('x') ? CANNOT : undefined));
+    assert.equal(await t.step('a'), 'a');
+    // (the conversation was shortened)
+    assert.deepEqual([await t.step('x'), await t.work('x'), await t.work('x')], ['x -', 'x -', '-']);
+    let bad = false;
+    const b = await talk((l) => { const now = bad && l.length; bad = false; return now ? CANNOT : undefined; });
+    assert.equal(await b.step('ab'), 'ab');
+    for (let i = 0; i < 4; i++) {
+      bad = true;
+      assert.equal(await b.work('ab'), 'ab a');
+    }
+    assert.equal(await b.work('ab'), 'ab');
+    let eyes = false;
+    const none = await talk((l) => (l.length && !eyes ? CANNOT : undefined));
+    for (let i = 0; i < 4; i++) assert.equal(await none.work('a'), 'a -');
+    eyes = true;
+    assert.equal(await none.work('a'), 'a');
+  });
+
+  it('refused for what is not the picture – all are too much at once, a bad moment, a server that takes none for a while: the ones left out come back with the next work, though it took others', async () => {
+    const much = await talk((l) => (l.length > 3 ? { status: 413, error: 'Request Entity Too Large' } : undefined));
+    assert.equal(await much.step('abc'), 'abc');
+    assert.equal(await much.step('abcd'), 'abcd abc');
+    assert.equal(await much.work('cd'), 'cd', 'its conversation was shortened');
+    let odd: MockReply | undefined;
+    const once = await talk((l) => { const x = l.length ? odd : undefined; odd = undefined; return x; });
+    assert.equal(await once.step('ab'), 'ab');
+    for (const error of ['failed to process image', 'upstream error, try again']) {
+      odd = { status: 400, error };
+      assert.match(await once.step('ab'), /^ab (a|-)$/);
+      assert.equal(await once.work('ab'), 'ab', error);
+    }
+    let eyes = true;
+    const t = await talk((l) => (l.length && !eyes ? { status: 400, error: 'Invalid API parameter' } : undefined));
+    assert.equal(await t.step('ab'), 'ab');
+    eyes = false;
+    assert.equal(await t.step('b'), 'b -', 'its conversation was shortened, or it is a sub-agent\'s');
+    eyes = true;
+    assert.equal(await t.work('b'), 'b');
+  });
+
+  it('two requests of a run at once look for the same picture: neither takes a good one for it', async () => {
+    let [first, refuse, taken] = [true, (): void => undefined, (): void => undefined];
+    const [ax, a] = [new Promise<void>((r) => (refuse = r)), new Promise<void>((r) => (taken = r))];
+    let alone = 0;
+    const t = await talk((l) => {
+      const s = l.join('');
+      if (s === 'axc' && first) {
+        first = false;
+        return { ...CANNOT, after: ax };
+      }
+      // (the other one has left out both x and c: this one is refused only now, and goes without them too)
+      if (s === 'a' && ++alone === 1) { refuse(); return { content: 'saw 1', after: a }; }
+      if (s === 'a') taken();
+      return l.includes('x') ? CANNOT : undefined;
+    });
+    const one = t.step('axc');
+    while (first) await new Promise((r) => setTimeout(r, 5));
+    await Promise.all([one, t.step('axc')]);
+    assert.equal(alone, 2);
+    assert.equal(await t.step('axc'), 'ac');
   });
 
   it('its server is busy, or finds the conversation too long, after a picture was left out: the retry has the good ones', async () => {
@@ -505,7 +628,7 @@ describe('an agent\'s request with pictures', () => {
     let eyes = true;
     const server = (l: string[]): MockReply | undefined => (!l.length ? undefined : !eyes ? NONE : l.includes('x') ? CANNOT : undefined);
     const t = await talk(server);
-    assert.deepEqual([await t.step('x'), await t.work('xa')], ['x -', 'xa a']);
+    assert.deepEqual([await t.step('x'), await t.work('xa'), await t.work('xa'), await t.work('xa')], ['x -', 'xa a', 'xa a', 'a']);
     eyes = false;
     assert.equal(await t.work('xab'), 'ab a -', 'b is none it cannot read');
     assert.equal(t.router.get('m@a')!.caps.images, false);
@@ -557,27 +680,32 @@ describe('an agent\'s request with pictures', () => {
     let n = 7;
     const random = (): number => (n = (n * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
     const pick = <T>(l: readonly T[]): T => l[Math.floor(random() * l.length)];
-    for (let round = 0; round < 25; round++) {
+    for (let round = 0; round < 40; round++) {
       const [cannot, none] = [pick(['cannot identify image file', 'Failed to load image or audio file', 'Invalid API parameter']), pick([[500, 'image input is not supported'], [400, 'This model does not support images']] as const)];
       let eyes = random() < 0.7;
       let busy = false;
-      const t = await talk((l) => (l.length && !eyes ? { status: none[0], error: none[1] } : l.some((x) => x < 'a') ? { status: 400, error: cannot } : busy ? { status: 503, error: 'busy' } : undefined), pick([{}, { images: true }]));
-      let all = '';
+      const most = pick([99, 99, 99, 3]);
+      const t = await talk((l) => (l.length && !eyes ? { status: none[0], error: none[1] } : l.length > most ? { status: 400, error: `At most ${most} images may be provided` } : l.some((x) => x < 'a') ? { status: 400, error: cannot } : busy ? { status: 503, error: 'busy' } : undefined), pick([{}, { images: true }]));
+      let [all, made] = ['', 0];
       const did: string[] = [`${cannot} / ${none[1]} / ${eyes}`];
       for (let i = 0; i < 12; i++) {
         if (random() < 0.1) did.push(`eyes ${eyes = !eyes}`);
         if (random() < 0.1) { t.saved(); did.push('saved'); }
-        for (let k = random() < 0.5 ? 0 : 1 + Math.floor(random() * 3); k > 0; k--) all += String.fromCharCode((random() < 0.3 ? 65 : 97) + (all.length % 26));
+        // (the agent shortens its conversation, or it is a sub-agent's)
+        if (random() < 0.1) all = all.slice(Math.floor(random() * all.length));
+        for (let k = random() < 0.5 ? 0 : 1 + Math.floor(random() * 3); k > 0; k--) all += String.fromCharCode((random() < 0.3 ? 65 : 97) + (made++ % 26));
         busy = random() < 0.1;
         did.push(await (random() < 0.35 ? t.work(all) : t.step(all)));
-        assert.ok(did.at(-1)!.split(' ').length <= 10, did.join('\n'));
+        assert.ok(did.at(-1)!.split(' ').length <= 11, did.join('\n'));
+        if (all && !busy) assert.equal([...all].filter((x) => !did.at(-1)!.split(' ').at(-1)!.includes(x)).join(''), t.left(all), did.join('\n'));
         if (!busy && eyes) assert.ok(!/[A-Z]/.test(did.at(-1)!.split(' ').at(-1)!), did.join('\n'));
         if (!busy && !eyes) assert.equal(did.at(-1)!.split(' ').at(-1), '-', did.join('\n'));
       }
       [eyes, busy] = [true, false];
       did.push('well', await t.work(all));
-      for (let i = 0; i < 8; i++) did.push(await t.step(all));
-      assert.equal(await t.work(all), all.replace(/[A-Z]/g, '') || did.at(-1), did.join('\n'));
+      for (let i = 0; i < 15; i++) did.push(await t.step(all));
+      const good = all.replace(/[A-Z]/g, '').slice(-most);
+      assert.ok(did.at(-1) === (good || '-'), did.join('\n'));
     }
   });
 
@@ -631,7 +759,7 @@ describe('an agent\'s request with pictures', () => {
       const all = bus.ofType('llm.pictures').map((e) => e.data as unknown as PicturesTold & { label?: string; asked: string });
       const { taken, ...last } = all.at(-1)!;
       assert.equal(taken, true);
-      const before = all.filter((x) => !x.taken);
+      const before = all.filter((x) => !x.taken).map(({ looking: _, ...x }) => x);
       if (last.left.length) assert.deepEqual(before.at(-1), last);
       return last.left.length ? before : [...before, last];
     };
@@ -645,12 +773,18 @@ describe('an agent\'s request with pictures', () => {
     const one = await setup([model('m', 1)], { m: { images: true } });
     await one.ask([user('bak', A), user('ve bu', B)]);
     assert.deepEqual(told(one.bus).map((x) => [x.left, x.of, x.blind, x.why]), [[[1], 2, false, 'its server takes 1 in one request']]);
+    assert.ok([blind, one].every((x) => x.bus.ofType('llm.pictures').every((e) => !e.data?.looking)), 'nothing is looked for');
     // one it cannot read, then all of them
     const bad = await setup([model('m', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) })], { m: { images: true } });
     await bad.ask([user('bak', A), user('ve bu', B)]);
     assert.deepEqual(told(bad.bus).map((x) => [x.left, x.of, x.blind, x.why]), [[[0], 2, false, 'its server did not take it: “cannot identify image file”']]);
     await bad.ask([user('bak', A)]);
     assert.deepEqual(told(bad.bus).at(-1), { label: undefined, asked: 'auto', left: [], of: 1 });
+    // (while the one it cannot read is looked for others are left out, too: the log says how many it was in the end)
+    const t = await talk((l) => (l.includes('x') ? CANNOT : undefined));
+    assert.equal(await t.step('xbcdefgh'), 'xbcdefgh xbcd xb x bcdefgh');
+    const said = new Set<string>();
+    assert.deepEqual(t.bus.ofType('llm.pictures').flatMap((e) => unseenText({ type: 'llm.pictures', ...e }, said) ?? []), ['m did not get one of the pictures (its server did not take it: “cannot identify image file”)']);
   });
 
   it('… and before the answer: the person knows while a slow model still reads', async () => {

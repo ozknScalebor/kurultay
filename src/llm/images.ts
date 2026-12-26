@@ -55,7 +55,7 @@ export function blindReason(b: Blindness | undefined): string {
  * What became of the pictures of a request (the event `llm.pictures`): the ones its model does not get, counted from the
  * newest (0), and why. Told when a request goes without some, and (`taken`) of each one once the server took it.
  */
-export interface PicturesTold { left: number[]; of: number; why?: string; /** it sees none at all */ blind?: boolean; taken?: true }
+export interface PicturesTold { left: number[]; of: number; why?: string; /** it sees none at all */ blind?: boolean; taken?: true; /** the one its server cannot read is still looked for: the others are given again */ looking?: true }
 
 /**
  * The line that says in a work's log that a model did not get pictures of it (from the event `llm.pictures`), once for
@@ -63,7 +63,7 @@ export interface PicturesTold { left: number[]; of: number; why?: string; /** it
  */
 export function unseenText(e: { type: string; source?: string; data?: Record<string, unknown> }, said: Set<string>): string | undefined {
   const d = (e.data ?? {}) as Partial<PicturesTold> & { asked?: string };
-  if (e.type !== 'llm.pictures' || !e.source || !d.left?.length || d.asked === 'fast') return undefined;
+  if (e.type !== 'llm.pictures' || !e.source || !d.left?.length || d.asked === 'fast' || d.looking) return undefined;
   const k = `${e.source} ${d.why ?? ''}`;
   if (said.has(k)) return undefined;
   said.add(k);

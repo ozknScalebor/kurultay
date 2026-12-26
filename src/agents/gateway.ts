@@ -186,13 +186,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   /**
    * A run's next work begins: the pictures its models' servers did not take are given to them once more – a server may
-   * have been started anew since. Not one it cannot read, while it takes others.
+   * have been started anew since, or did not like something else then. Not one that it said twice it cannot read, and
+   * never took, while it takes others.
    */
   picturesAgain(key: string): void {
     const k = this.keys.get(key);
     for (const known of (k && this.known.get(k))?.values() ?? []) {
       const sees = [...known.values()].some((x) => x.good);
-      for (const x of known.values()) if (x.said !== undefined && !(sees && x.sure)) x.again = true;
+      for (const x of known.values()) if (x.said !== undefined && !(sees && x.unread! > 1 && !x.once)) x.again = true;
     }
   }
 
@@ -822,10 +823,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       let begun!: Begun;
       for (;;) {
         arm(firstMs, noFirst);
-        const { messages, told } = this.pictured(h, key, body.messages, allTokens, search.id);
-        const tell = (o: Pick<PicturesTold, 'taken'> = {}): void => void this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { label: key.label, asked, ...told, ...o } });
+        const { messages, told } = this.pictured(h, key, body.messages, allTokens, search);
+        const tell = (o: Pick<PicturesTold, 'taken' | 'looking'> = {}): void => void this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { label: key.label, asked, ...told, ...o } });
         // what it does not get is said when the request goes (a long one is answered minutes later) …
-        if (told.left.length) tell();
+        if (told.left.length) tell(search.out.size ? { looking: true } : {});
         up = await h.client.post('/chat/completions', { ...upstream, messages }, ctrl.signal);
         const given = told.left.length < told.of;
         let err: LlmError | undefined;
@@ -840,7 +841,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         }
         if (err) quiet();
         // the pictures are in the way: the same request goes on without them – a refusal would end the agent's turn
-        const learned = err && this.refusedPictures(h, key, messages, err, search);
+        const learned = err && this.refusedPictures(h, key, body.messages, messages, err, search);
         if (learned === 'again') { refused ??= err; continue; }
         if (learned) return learned;
         if (up.ok || !err) {
@@ -851,10 +852,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
             const known = this.knownOf(key, h);
             // the first one it takes: what it did not take before may have been good
             if (![...known.values()].some((x) => x.good)) forgive(known);
-            // refused with it, taken without it: it was that one
-            const it = search.last.length === 1 ? known.get(search.last[0]) : undefined;
-            if (it) [it.sure, it.again] = [1, false];
-            for (const url of imagesOf(messages)) known.set(search.id(url), { good: true });
+            const has = new Set(imagesOf(messages).map(search.id));
+            // refused with it, taken without it, and nothing else was different (another request of the run may have left
+            // out others meanwhile): it was that one
+            const without = search.refused.filter((id) => !has.has(id));
+            if (without.length === 1) search.isIt(known, without[0]);
+            for (const id of has) known.set(id, { good: true });
             this.router.notePictures(h);
           };
           break;
@@ -949,7 +952,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** the messages as this model gets them: a line in the place of each picture it does not see, or its server does not take; and which these are */
-  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, promptTokens: number, idOf: (url: string) => string): { messages: unknown[] | undefined; told: PicturesTold } {
+  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, promptTokens: number, s: Search): { messages: unknown[] | undefined; told: PicturesTold } {
     const urls = imagesOf(messages);
     const most = this.gets(h, promptTokens, urls.length);
     // (one that is tried again and has no room for a picture gets none, as before)
@@ -961,10 +964,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // the newest it can take, of those it can read
     let room = most;
     for (let i = urls.length - 1; i >= 0; i--) {
-      const not = known.size ? known.get(idOf(urls[i])) : undefined;
+      const id = known.size ? s.id(urls[i]) : '';
+      const not = known.get(id);
       if (blind) out.set(i, blindReason(h.caps.blind));
       else if (not?.said !== undefined && !not.again) out.set(i, `its server did not take it: “${not.said}”`);
-      else if (room > 0) room--;
+      else if (room > 0 && (s.among?.has(id) ?? true)) room--;
       else out.set(i, most < takes ? 'there is no room for it in its window beside the rest' : `its server takes ${most} in one request`);
     }
     const left = [...out.keys()].map((i) => urls.length - 1 - i);
@@ -979,8 +983,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * of them. Blind: it takes none, which nobody knew – a model that sees may do it. Undefined: it is not about pictures.
    * Which picture it is no server says. It is looked for among those it never took: half of them are left out, the
    * newest first, until it takes the rest; one that is refused by itself is found, and the others are given again.
+   * `asked`: the request as the agent wrote it, `sent`: as it was refused.
    */
-  private refusedPictures(h: ModelHandle, key: GatewayKey, sent: unknown[] | undefined, err: LlmError, s: Search): 'again' | Blind | undefined {
+  private refusedPictures(h: ModelHandle, key: GatewayKey, asked: unknown[] | undefined, sent: unknown[] | undefined, err: LlmError, s: Search): 'again' | Blind | undefined {
     const urls = imagesOf(sent);
     const r = urls.length ? imageRefusal(err) : undefined;
     if (!r) return undefined;
@@ -990,6 +995,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     }
     const known = this.knownOf(key, h);
     const ids = [...new Set(urls.map(s.id))];
+    [s.refused, s.broken] = [ids, r.why === 'broken'];
+    const all = [...new Set(imagesOf(asked).map(s.id))];
     const fresh = ids.filter((id) => !known.get(id)?.good);
     // (refused with one it never took before, that one may be of a kind it cannot read)
     if (this.router.saysBlind(h, r.why, err, ids.length === 1 || !fresh.length)) {
@@ -998,40 +1005,48 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       this.router.noteBlind(h, err);
       return new Blind(err.message, 'bad_request', err.status, h.caps.key);
     }
-    const leave = (l: string[], sure: boolean, alone = false): 'again' => {
-      s.last = l;
+    const leave = (l: string[], sure = false): 'again' => {
       for (const id of l) {
         s.out.add(id);
         const x = known.get(id);
-        known.set(id, { said: serverWords(err.message), sure: sure ? Math.max(1, (x?.sure ?? 0) + Number(alone)) : 0, once: x?.good || x?.once });
+        known.set(id, { said: serverWords(err.message), sure: Math.max(Number(sure), x?.sure ?? 0), unread: x?.unread, once: x?.good || x?.once });
       }
       return 'again';
     };
     // it took all of them before, and does not say that it cannot read one: it takes none any more
-    if (!fresh.length && r.why !== 'broken') return leave(ids, true);
-    // the ones it refused in an earlier work, too. When there are no others, one of them is given by itself – one it took
-    // once, or each time another one: it may take pictures again, and only be unable to read one of these
-    let before = fresh.filter((id) => known.get(id)?.sure);
-    if (before.length && !s.before) {
+    if (!fresh.length && r.why !== 'broken') return leave([...ids, ...all.filter((id) => !ids.includes(id) && known.get(id)?.good)], true);
+    // the ones it refused in an earlier work, too. Of several one is given all the same – one it took once, or each time
+    // another one: it may take pictures again, and only be unable to read one of these
+    const sure = (id: string): boolean => !!known.get(id)?.sure;
+    const mine = fresh.filter(sure);
+    if (mine.length && !s.before) {
       s.before = true;
-      if (before.length === ids.length && before.length > 1) {
-        const tried = (id: string): number => (known.get(id)!.once ? 0 : known.get(id)!.sure!);
-        const one = before.reduce((a, b) => (tried(b) <= tried(a) ? b : a));
-        before = before.filter((id) => id !== one);
-      }
-      return leave(before, true);
+      const before = all.filter((id) => sure(id) && (ids.includes(id) || known.get(id)!.again));
+      const tried = (id: string): number => (known.get(id)!.once ? 0 : known.get(id)!.sure!);
+      const one = before.filter((id) => mine.length > 1 || id !== mine[0]).reduce<string | undefined>((a, b) => (a === undefined || tried(b) <= tried(a) ? b : a), undefined);
+      leave(before.filter((id) => id !== one), true);
+      if (ids.length === 1) s.isIt(known, ids[0]);
+      return 'again';
     }
     const doubt = fresh.length ? fresh : ids;
     // (left out first: the ones a request was refused with before)
     doubt.sort((a, b) => Number(known.has(a)) - Number(known.has(b)));
     const more = ++s.refusals <= MOST_REFUSALS;
+    if (!more) s.among = new Set(fresh.length ? all.filter((id) => known.get(id)?.good) : []);
     if (doubt.length > 1) {
       const l = more ? doubt.slice(Math.ceil(doubt.length / 2)) : doubt;
-      s.maybe.push(...l);
-      return leave(l, false);
+      if (more) s.among = new Set(ids);
+      // (when none was found, these stay left out: the next request looks among the others)
+      if (more || s.found.size) s.maybe.push(...l);
+      return leave(l);
     }
-    if (more) giveAgain(known, s.maybe.splice(0));
-    return leave(doubt, true, true);
+    leave(doubt);
+    s.isIt(known, doubt[0]);
+    if (more) {
+      s.among = undefined;
+      giveAgain(known, s.maybe.splice(0));
+    }
+    return 'again';
   }
 
   /** what this run knows of its pictures and a model */
@@ -1070,10 +1085,10 @@ class Blind extends LlmError {}
 
 /**
  * What a run knows of a picture and a model: its server took it (`good`), or refused a request it was in (`said`: with
- * these words). `sure`: it was this one, and no other of the request (how often); `again`: it is given once more all the same;
- * `once`: its server took it before that.
+ * these words). `sure`: it was this one, and no other of the request (how often); `unread`: … and the server said that it
+ * cannot read it; `again`: it is given once more all the same; `once`: its server took it before that.
  */
-interface Known { good?: true; said?: string; sure?: number; again?: boolean; once?: boolean }
+interface Known { good?: true; said?: string; sure?: number; unread?: number; again?: boolean; once?: boolean }
 
 /** how often a request is refused while the picture its server cannot read is looked for; then all go that may be it */
 const MOST_REFUSALS = 6;
@@ -1082,10 +1097,16 @@ const MOST_REFUSALS = 6;
 class Search {
   private readonly ids = new Map<string, string>();
   refusals = 0;
-  /** the ones left out of this request; those that may be good; the ones left out last */
+  /** the ones left out of this request; those of them that may be good; the ones that were in it when it was refused last */
   readonly out = new Set<string>();
   readonly maybe: string[] = [];
-  last: string[] = [];
+  refused: string[] = [];
+  /** … with words about a picture that cannot be read */
+  broken = false;
+  /** no other one is given in the place of one left out (a server may take only a few): it is looked for among these */
+  among?: Set<string>;
+  /** the ones found: refused by itself, or taken without it */
+  readonly found = new Set<string>();
   /** the ones refused in an earlier work were left out */
   before = false;
   /** a picture's id (they are up to some MB of text) */
@@ -1094,11 +1115,20 @@ class Search {
     this.ids.set(url, id);
     return id;
   };
+
+  /** it is this one that the server cannot read */
+  isIt(known: Map<string, Known>, id: string): void {
+    const x = known.get(id);
+    if (x?.said === undefined || this.found.has(id)) return;
+    this.found.add(id);
+    [x.sure, x.again] = [(x.sure ?? 0) + 1, false];
+    if (this.broken) x.unread = (x.unread ?? 0) + 1;
+  }
 }
 
 /** what a server refused before is given to it once more, as if it was never sure which picture it was */
 function forgive(known: Map<string, Known>): void {
-  for (const x of known.values()) if (x.said !== undefined) [x.sure, x.again] = [0, true];
+  for (const x of known.values()) if (x.said !== undefined) [x.sure, x.unread, x.again] = [0, 0, true];
 }
 
 /** pictures that were left out, though another one may have been the reason: the next request has them again */
