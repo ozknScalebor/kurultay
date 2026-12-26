@@ -17,6 +17,8 @@ export const IMAGE_TOKENS = 2000;
 export const NO_EYES = '[A picture was given here, but you cannot see pictures. If you need it, say so to the person instead of guessing what is in it.]';
 /** … of one that is left out for another reason (a server that takes only so many, or cannot read it) */
 export const LEFT_OUT = '[A picture was here. It is not shown again: the model server did not take it.]';
+/** … the `n`th of the `of` pictures of a message, where the line does not stand in its place */
+export const leftOut = (n: number, of: number): string => (of === 1 ? LEFT_OUT : `[Picture ${n} of this message is not shown: the model server did not take it. Do not take another one for it.]`);
 
 /** its server refused pictures before, and it is given the next one all the same (Router.tryPicturesAgain) */
 export const triedAgain = (caps: { images?: boolean; blind?: Blindness }): boolean => caps.images === undefined && !!caps.blind;
@@ -50,6 +52,9 @@ export function blindReason(b: Blindness | undefined): string {
   if (!b) return '';
   return b.why === 'refused' ? `its server refused one${said ? `: ${said}` : ''}` : `it did not read the number in the test's picture${said ? ` – it answered ${said}` : ''}`;
 }
+
+/** why a picture was left out: its server refused it, in these words */
+export const notTaken = (said: string, many = false): string => `its server did not take ${many ? 'them' : 'it'}${said ? `: “${said}”` : ''}`;
 
 /**
  * What became of the pictures of a request (the event `llm.pictures`): the ones its model does not get, counted from the
@@ -132,11 +137,11 @@ export const chatTokens = (messages: ChatMessage[], toolCalls = false): number =
   estimateTokens(messages.map((m) => (m.content ?? '') + (toolCalls && m.tool_calls ? JSON.stringify(m.tool_calls) : '')).join('\n')) + messages.reduce((n, m) => n + (m.images?.length ?? 0), 0) * IMAGE_TOKENS;
 
 /**
- * Why a server refused a request with pictures: the model sees none ('blind'), it takes only so many ('most'), it could
- * not take one of them ('broken'), or it does not say what it did not like ('unknown': tried without them, it shows).
- * Undefined: the refusal is about something else.
+ * Why a server refused a request with pictures: the model sees none ('blind'), it takes only so many ('most'), or fewer
+ * than these ('many': it does not say how many), it could not take one of them ('broken'), or it does not say what it
+ * did not like ('unknown': tried without them, it shows). Undefined: the refusal is about something else.
  */
-export type ImageRefusal = { why: 'blind' } | { why: 'most'; most: number } | { why: 'broken' } | { why: 'unknown' };
+export type ImageRefusal = { why: 'blind' } | { why: 'most'; most: number } | { why: 'many' } | { why: 'broken' } | { why: 'unknown' };
 
 export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): ImageRefusal | undefined {
   // the server's own words: before them stands which model it was, and many are called "vision"
@@ -151,7 +156,12 @@ export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): 
   const most = /at most (\d+) (?:image|picture)/i.exec(t) ?? /up to (\d+) (?:image|picture)/i.exec(t) ?? /(?:maximum|max|limit)\D{0,30}?(\d+) (?:image|picture)/i.exec(t)
     ?? /(?:many|number of) (?:image|picture)s[^\n]{0,40}?\d+\)? ?(?:>|exceeds?|is (?:more|greater|larger) than|is over)\D{0,40}(\d+)/i.exec(t);
   if (most) return Number(most[1]) > 0 ? { why: 'most', most: Number(most[1]) } : { why: 'blind' };
-  if (/too many (?:image|picture)s/i.test(t)) return { why: 'most', most: 1 };
+  if (/too many (?:image|picture)s/i.test(t)) {
+    const n = /(?:max(?:imum)?|limit|allowed|only|at most|up to)\D{0,20}(\d+)/i.exec(t)?.[1];
+    return n ? { why: 'most', most: Number(n) } : { why: 'many' };
+  }
+  // (they are too large together, or one is by itself)
+  if (e.status === 413 || /(?:request|body|payload|entity)[^\n]{0,20} too (?:large|big)/i.test(t)) return { why: 'many' };
   // one of them: its format, its size, what is in it
   if (/(?:unsupported|invalid|unknown) (?:image|picture)(?:[ _](?:format|type|mime|media|size|file|data))|unsupported image[.:]|following formats|(?:image|picture)[ _](?:format|type|mime|size|dimension)s?\b[^\n]{0,40}not (?:supported|allowed|valid)|(?:image|picture)[^.\n]{0,40}(?:too (?:large|big|small|wide|tall|long)|exceeds)/i.test(t)) return { why: 'broken' };
   // … a type that not every server knows, by its name (one that takes no PNG or JPEG takes nothing it is given here)

@@ -66,7 +66,7 @@ export interface MockRequest {
 export type MockReply =
   | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown>; /** this answer streamed slowly: a pause between its chunks (ms) */ chunkMs?: number }
   | { content?: string; toolCall: { name: string; args: Record<string, unknown> }; completionTokens?: number }
-  | { status: number; error: string; retryAfter?: string; after?: Promise<unknown> }
+  | { status: number; /** '': nothing, not even JSON */ error: string; retryAfter?: string; after?: Promise<unknown> }
   | { hangMs: number }
   /** stream the first chunks, then go silent (a model that stalls mid-answer) */
   | { stallAfter: string[]; stallMs: number }
@@ -428,7 +428,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       if (res.destroyed) return;
     }
     if (custom && 'status' in custom) {
-      res.writeHead(custom.status, { 'content-type': 'application/json', ...(custom.retryAfter ? { 'retry-after': custom.retryAfter } : {}) }).end(JSON.stringify({ error: { message: custom.error } }));
+      res.writeHead(custom.status, { 'content-type': 'application/json', ...(custom.retryAfter ? { 'retry-after': custom.retryAfter } : {}) }).end(custom.error && JSON.stringify({ error: { message: custom.error } }));
       return;
     }
     if (custom && 'hangMs' in custom) {

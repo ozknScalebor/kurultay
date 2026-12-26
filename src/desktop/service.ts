@@ -63,6 +63,7 @@ import { WindowEyes } from './window-eyes.js';
 import { isPicture } from '../attachments/extract.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
 import { blindReason, IMAGE_TOKENS, sight, unseenText, type Blindness, type PicturesTold } from '../llm/images.js';
+import type { PictureMemory } from '../llm/picture-search.js';
 import { LlmError, type ChatMessage } from '../llm/types.js';
 
 /**
@@ -5726,6 +5727,8 @@ export class DesktopService extends EventEmitter {
   private readonly asking = new Map<string, AbortController>();
   /** the answer of a question as it comes (by thread): the window shows it under the question */
   private readonly askStreams = new Map<string, { at: string; text: string }>();
+  /** what the models' servers did with the pictures of the questions: the next question has another router */
+  private readonly askPictures = new Map<string, PictureMemory>();
 
   private askList() {
     if (!existsSync(askDir())) return { threads: [] };
@@ -5790,6 +5793,7 @@ export class DesktopService extends EventEmitter {
         });
         const app = await abortable(createApp({ root: join(askDir(), 'work'), bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false }), ctl.signal);
         app.router.pinned = t.model;
+        app.router.pictures = this.askPictures;
         this.pauseSilent(app.router);
         this.addSight(app.router);
         app.router.tryPicturesAgain();

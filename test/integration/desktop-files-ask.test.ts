@@ -71,6 +71,30 @@ describe('files in a question', () => {
     await svc.call('ask.remove', { id: t.id });
   });
 
+  it('one of several pictures that its server cannot read: the next question brings the others', async () => {
+    const all = [await add('photo.jpg'), await add('cmyk.jpg'), await add('photo.webp'), await add('dot.png')];
+    const was = kit.script;
+    let bad = '';
+    kit.script = (o) => {
+      seen.push({ model: o.req.model, req: o.req });
+      bad ||= o.req.images.at(-1) ?? '';
+      return o.req.images.includes(bad) ? { status: 400, error: 'cannot identify image file' } : say(`${o.req.images.length} resim`);
+    };
+    try {
+      const t = await ask(`Ne var? ${all.map((f) => f.mark).join(' ')}`, { model: 'eyes' });
+      const asked = (): number[] => seen.map((x) => x.req.images.length);
+      assert.deepEqual(asked(), [4, 2]);
+      assert.equal(t.turns[0].note, 'eyes did not get 2 of the pictures (its server did not take them: “cannot identify image file”)');
+      for (const text of ['Peki şimdi?', 'Bir daha?']) {
+        await ask(text, { id: t.id });
+        assert.deepEqual(asked(), [4, 3], 'what the question before found is known');
+      }
+      await svc.call('ask.remove', { id: t.id });
+    } finally {
+      kit.script = was;
+    }
+  });
+
   it('a document longer than the model takes: the beginning goes, the person and the model are told how much', async () => {
     const d = await add('uzun.txt', `BAS\n${'bir satır daha metin\n'.repeat(20_000)}SON\n`);
     const t = await ask(`Özetle ${d.mark}`, { model: 'small' });

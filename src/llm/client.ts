@@ -249,6 +249,8 @@ export function classifyHttp(status: number, text: string, model: string, retryA
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);
   if (
     /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length|maximum model length|max_model_len|model token limit/.test(lower)
+    // ("the number of images (5) exceeds the maximum of 4")
+    && !(/(?:image|picture)[^\n]{0,60}exceeds the max/.test(lower) && !/token|context|prompt/.test(lower))
   ) {
     return new LlmError(msg, 'context_length', status, model);
   }

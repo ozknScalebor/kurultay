@@ -121,6 +121,56 @@ describe('the pictures of a request that a server refuses', () => {
     }
   });
 
+  it('those that its server most likely does not take: as many as there is room for, never in the place of one it takes', () => {
+    const memory = new PictureMemory();
+    const goes = (all: string, ...how: [number, number?, number?]): string => new PictureSearch(memory, [...all]).pick(...how).map((x, i) => (x === true ? all[i] : x === 'most' ? '>' : x === 'room' ? '.' : '-')).join('');
+    assert.deepEqual([goes('abcdef', 3), goes('abcdef', 3, 6), goes('abcdef', 3, 6, 1), goes('abcdef', 3, 5, 9), goes('abcdef', 0, 6, 2), goes('abcdef', 0, 6, 0)], ['>>>def', 'abcdef', '..cdef', '>bcdef', '....ef', '......']);
+    memory.hold('f', 'no', true);
+    assert.equal(goes('abcdef', 3), '>>cde-');
+    memory.again();
+    // (f was refused before)
+    assert.deepEqual([goes('abcdef', 3), goes('abcdef', 3, 3, 0), goes('abcdef', 9), goes('abcdef', 9, 9, 0)], ['>>>def', '>>cde.', 'abcdef', 'abcde.']);
+  });
+
+  it('too long with them: half of those it most likely does not take, then none of them; without one it is too long by itself', () => {
+    const memory = new PictureMemory();
+    const s = new PictureSearch(memory, [...'abcdef']);
+    const goes = (): string => s.pick(1, 6, 9).map((x, i) => (x === true ? 'abcdef'[i] : '')).join('');
+    const sent = [goes()];
+    assert.equal(s.looking, false);
+    for (;;) {
+      const r = s.fewer('too long');
+      sent.push(goes());
+      if (r !== true) {
+        assert.equal(r, 'none');
+        break;
+      }
+    }
+    assert.deepEqual(sent, ['abcdef', 'def', 'ef', 'f']);
+    assert.deepEqual([s.fewer('too long'), s.looking], [false, true]);
+    // … one that was refused before, too: not again until the next message
+    memory.hold('a', 'no', true);
+    memory.again();
+    const t = new PictureSearch(memory, ['a', 'b']);
+    assert.deepEqual(t.pick(9), [true, true]);
+    assert.equal(t.fewer('too long'), 'none');
+    assert.deepEqual([t.pick(9), new PictureSearch(memory, ['a', 'b']).pick(9)], [[{ said: 'too long' }, true], [{ said: 'too long' }, true]]);
+  });
+
+  it('too many, or too large together: the newest half, none of them is remembered for it', () => {
+    const memory = new PictureMemory();
+    const all = letters(9);
+    const s = new PictureSearch(memory, [...all]);
+    const sent: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      sent.push(s.pick(99).map((x, k) => (x === true ? all[k] : '')).join(''));
+      if (i < 3) s.half('too large');
+    }
+    assert.deepEqual([sent, s.looking], [['abcdefghi', 'fghi', 'hi', 'i'], true]);
+    s.took();
+    assert.deepEqual([...all].filter((x) => memory.found(x) || memory.held(x) !== undefined), []);
+  });
+
   it('the same picture twice; refused for something else: nothing is remembered', () => {
     const t = run((l) => !l.includes('x'));
     assert.deepEqual(t.step('axax'), ['axax', 'aa']);
@@ -129,7 +179,7 @@ describe('the pictures of a request that a server refuses', () => {
     const memory = new PictureMemory();
     const s = new PictureSearch(memory, ['a', 'b']);
     while (s.pick(9).includes(true)) s.refused('the schema is wrong');
-    assert.deepEqual(s.pick(9), ['the schema is wrong', 'the schema is wrong']);
+    assert.deepEqual(s.pick(9), [{ said: 'the schema is wrong' }, { said: 'the schema is wrong' }]);
     s.forget();
     assert.deepEqual(new PictureSearch(memory, ['a', 'b']).pick(9), [true, true]);
     assert.deepEqual(u.step('a'), ['a', '']);

@@ -5,6 +5,15 @@
  */
 import { createHash } from 'node:crypto';
 
+/** what a picture is called in all this (its URL is up to some MB of text) */
+export const pictureId = (url: string): string => createHash('sha256').update(url).digest('base64');
+
+/**
+ * A picture of a request goes, or why not: its server refused it (`said`: its words), takes only so many at once, or
+ * there is no room for it in the model's window.
+ */
+export type Goes = true | { said: string } | 'most' | 'room';
+
 /**
  * What is known of a picture: its server took it (`good`), or refused it with these words (`said`). `found`: it was the
  * one that is refused, and no other (0: it was not) – when, or when it was tried again (a count); `again`: it may go once more.
@@ -66,7 +75,6 @@ const MOST_REFUSALS = 6;
 
 /** one request: which of its pictures go, refusal after refusal */
 export class PictureSearch {
-  private readonly urls: string[];
   /** each of them once, the oldest first */
   private readonly all: string[];
   /** those that went last */
@@ -81,31 +89,54 @@ export class PictureSearch {
   /** those found by this request, and all that it holds back */
   private readonly found = new Set<string>();
   private readonly held = new Set<string>();
+  /** how many went last that the server most likely does not take, and how many may */
+  private tried = 0;
+  private tries = Infinity;
+  /** was the request refused before? */
+  looking = false;
 
-  constructor(private readonly memory: PictureMemory, urls: string[]) {
-    // (they are up to some MB of text)
-    this.urls = urls.map((url) => createHash('sha256').update(url).digest('base64'));
-    this.all = [...new Set(this.urls)];
+  constructor(private readonly memory: PictureMemory, /** the pictures, the oldest first (pictureId) */ private readonly ids: readonly string[]) {
+    this.all = [...new Set(ids)];
   }
 
   /**
-   * What goes: the newest `most` of those that may. For each picture (the oldest first) `true`, the server's words if it
-   * is left out for them, or `false` when `most` of them go without it.
+   * What goes, for each picture (the oldest first): the newest `most` – those its server most likely takes – and, up to
+   * `limit` in all, at most `tries` that it most likely does not take: more than so many, or refused before.
    */
-  pick(most: number): Array<true | false | string> {
-    let room = most;
-    const out: Array<true | false | string> = [];
-    for (const id of [...this.urls].reverse()) {
-      const not = this.memory.held(id) ?? (this.only?.has(id) === false ? this.said : undefined);
-      out.unshift(not ?? (room > 0 && !!room--));
-    }
-    this.now = this.all.filter((id) => out[this.urls.lastIndexOf(id)] === true);
+  pick(most: number, limit = most, tries = Infinity): Goes[] {
+    let sure = 0;
+    this.tried = 0;
+    const one = (id: string): Goes => {
+      const said = this.memory.held(id) ?? (this.only?.has(id) === false ? this.said : undefined);
+      if (said !== undefined) return { said };
+      if (sure + this.tried >= limit) return 'most';
+      if (sure < most && !this.memory.found(id)) sure++;
+      else if (this.tried < Math.min(tries, this.tries)) this.tried++;
+      else return 'room';
+      return true;
+    };
+    const out = [...this.ids].reverse().map(one).reverse();
+    this.now = this.all.filter((id) => out[this.ids.lastIndexOf(id)] === true);
     return out;
   }
 
-  /** was the request refused before? */
-  get looking(): boolean {
-    return this.last.length > 0;
+  /** went one that its server refused in an earlier work? */
+  get known(): boolean {
+    return this.now.some((id) => this.memory.found(id));
+  }
+
+  /**
+   * The request was too long for the model's window (a picture may cost it more than we count): half of the ones it most
+   * likely does not take go. False: none of them went, it is too long without them. 'none': none of them goes now.
+   */
+  fewer(said: string): boolean | 'none' {
+    if (!this.tried) return false;
+    this.looking = true;
+    this.tries = this.tried >> 1;
+    if (this.tries) return true;
+    this.said = said;
+    for (const id of this.now) if (this.memory.found(id)) this.hold(id);
+    return 'none';
   }
 
   /** refused now, it would take none: only one went, or its server took each of them before */
@@ -113,10 +144,17 @@ export class PictureSearch {
     return this.now.length === 1 || this.now.every((id) => this.memory.good(id));
   }
 
+  /** they were too many, or too large together: the newest half of them goes next */
+  half(said: string): void {
+    [this.last, this.said, this.looking] = [[], said, true];
+    const newest = this.now.slice(Math.ceil(this.now.length / 2));
+    this.only = new Set(++this.halvings > MOST_REFUSALS ? newest.filter((id) => this.memory.good(id)) : newest);
+  }
+
   /** its server refused it with the pictures that went last: what goes next is fewer of them */
   refused(said: string): void {
     const ids = this.now;
-    [this.last, this.said] = [ids, said];
+    [this.last, this.said, this.looking] = [ids, said, true];
     // one that it never took, else (its server is another one now?) one of the others
     const fresh = ids.filter((id) => !this.memory.good(id));
     const doubt = fresh.length ? fresh : ids;

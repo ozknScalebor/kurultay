@@ -2,8 +2,8 @@ import { ALL_ROLES, DEFAULT_CONFIG, primaryModelOf, type KurultayConfig, type Ll
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { OpenAICompatClient, clientFor } from './client.js';
-import { NO_EYES, LEFT_OUT, blindReason, chatTokens, imageRefusal, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
-import { PictureMemory, PictureSearch } from './picture-search.js';
+import { NO_EYES, blindReason, chatTokens, imageRefusal, leftOut, notTaken, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
+import { PictureMemory, PictureSearch, pictureId, type Goes } from './picture-search.js';
 import type { ModelStats } from './stats.js';
 import { defaultCapabilities, NON_CHAT_MODEL, type ModelCapabilities } from './models.js';
 import { knownContextWindow } from './known-windows.js';
@@ -516,6 +516,11 @@ export class Router {
     this.bus?.emitEvent('llm.blind', { source: h.caps.key, message: `${h.caps.key} does not take pictures`, data: { ...h.caps.blind } });
   }
 
+  /** a model that is tried again has no room for a picture: not with each request until the next message */
+  notNow(h: ModelHandle): void {
+    if (triedAgain(h.caps)) h.caps.images = false;
+  }
+
   /** a server answered a request with pictures: one that had refused them before takes them now */
   notePictures(h: ModelHandle): void {
     if (!triedAgain(h.caps)) return;
@@ -642,7 +647,7 @@ export class Router {
   }
 
   /** what the servers did with the pictures of Kurultay's own requests, by the model (the agents': the gateway's) */
-  private readonly pictures = new Map<string, PictureMemory>();
+  pictures = new Map<string, PictureMemory>();
 
   /** Call one specific model with retries (no fallback). */
   async callModel(h: ModelHandle, req: ChatRequest, attempts = 3, retryBaseMs = 1000, /** another model may see the pictures of the request */ seeing = false): Promise<ChatResult> {
@@ -657,9 +662,9 @@ export class Router {
     const memory = this.pictures.get(h.caps.key) ?? new PictureMemory();
     this.pictures.set(h.caps.key, memory);
     memory.again();
-    const search = new PictureSearch(memory, urls);
+    const search = new PictureSearch(memory, urls.map(pictureId));
     let most = count;
-    let goes: ReturnType<PictureSearch['pick']> = [];
+    let goes: Goes[] = [];
     let first: LlmError | undefined;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (h.health.circuitOpenUntil > Date.now()) {
@@ -695,7 +700,7 @@ export class Router {
         ? Math.max(req.maxTokens ?? 0, thinkingFloor)
         : (req.maxTokens ?? Math.min(h.caps.maxOutputTokens, 8192));
       const maxTokens = h.outputBoost && req.maxTokens ? Math.round(Math.min(asked * h.outputBoost, Math.max(asked, h.caps.contextWindow - promptEstimate - 256))) : asked;
-      goes = h.caps.images === false ? urls.map(() => false) : search.pick(most);
+      goes = h.caps.images === false ? urls.map(() => 'most') : search.pick(most);
       try {
         const send = async (tokens: number, messages = req.messages): Promise<ChatResult> => {
           // prompt estimate + window: the console shows how full each model's context is while it works
@@ -726,9 +731,10 @@ export class Router {
               this.notePictures(h);
             }
             const blind = h.caps.images === false;
-            // (what it said of the newest one; `false`: it takes only so many)
-            const said = goes.findLast((ok) => ok !== true) || serverWords(first?.message ?? '');
-            this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { taken: true, left, of: count, ...(left.length ? { blind, why: blind ? blindReason(h.caps.blind) : `its server did not take ${left.length === 1 ? 'it' : 'them'}: “${said}”` } : {}) } satisfies PicturesTold });
+            // (what it said of the newest one, or of so many)
+            const newest = goes.findLast((ok) => ok !== true);
+            const said = typeof newest === 'object' ? newest.said : serverWords(first?.message ?? '');
+            this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { taken: true, left, of: count, ...(left.length ? { blind, why: blind ? blindReason(h.caps.blind) : notTaken(said, left.length > 1) } : {}) } satisfies PicturesTold });
           }
           this.bus?.emitEvent('llm.response', {
             source: h.caps.key,
@@ -753,6 +759,7 @@ export class Router {
             this.noteBlind(h, err);
             if (seeing) throw new BlindError(err.message, 'bad_request', err.status, h.caps.key);
           } else if (refused.why === 'most' && refused.most < sent) most = refused.most;
+          else if (refused.why === 'many' && sent > 1 && !search.known) search.half(serverWords(err.message));
           else search.refused(serverWords(err.message));
           attempt--;
           continue;
@@ -907,17 +914,18 @@ export class Router {
 class BlindError extends LlmError {}
 
 /** the messages as a model gets them: a line in the place of the pictures it does not see, or its server did not take */
-function shown(messages: ChatMessage[], h: ModelHandle, goes: ReturnType<PictureSearch['pick']>): ChatMessage[] {
+function shown(messages: ChatMessage[], h: ModelHandle, goes: Goes[]): ChatMessage[] {
   if (goes.every((x) => x === true)) return messages;
-  const say = h.caps.images === false ? NO_EYES : LEFT_OUT;
   let n = 0;
   return messages.map((m) => {
     if (!m.images?.length) return m;
     const { images, ...rest } = m;
-    const kept = images.filter((_url, k) => goes[n + k] === true);
-    n += images.length;
+    const went = goes.slice(n, (n += images.length));
+    const kept = images.filter((_url, k) => went[k] === true);
     if (kept.length === images.length) return m;
-    return { ...rest, ...(kept.length ? { images: kept } : {}), content: [m.content ?? '', ...images.slice(kept.length).map(() => say)].filter(Boolean).join('\n\n') };
+    // (its pictures stand after the text: which one is missing, or the next one is taken for it)
+    const lines = went.flatMap((x, k) => (x === true ? [] : [h.caps.images === false ? NO_EYES : leftOut(k + 1, images.length)]));
+    return { ...rest, ...(kept.length ? { images: kept } : {}), content: [m.content ?? '', ...lines].filter(Boolean).join('\n\n') };
   });
 }
 
