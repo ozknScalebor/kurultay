@@ -339,6 +339,16 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('a request that does not fit the model ends the turn in words for the person', async (t) => {
+    const rt = runtime({ spec: { ...fakeSpec, modelValue: () => 'kurultay/fast' }, window: () => 16_384, models: [{ id: 'auto-16384', context: 16_384, output: 4096, tools: true }] });
+    t.after(() => rt.close());
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const details = '400 This model\'s maximum context length is exceeded: about 23614 tokens, and the largest window of the models is 16384. Shorten the conversation (compact it) and send it again.';
+    await assert.rejects(rt.prompt(s.sessionId, `fail ${JSON.stringify({ code: -32603, message: 'Internal error', data: { details } })}`), { name: 'AcpError', message: 'The model\'s context window is 16K tokens, OpenCode needs about 24K for this: choose a model with a larger window.' });
+    await assert.rejects(rt.prompt(s.sessionId, `fail ${JSON.stringify({ code: -32603, message: 'Internal error', data: { details: 'the disk is full' } })}`), { message: 'the disk is full' });
+  });
+
   it('resuming a session replays its history as user and text events', async () => {
     const rt = runtime();
     await rt.start();

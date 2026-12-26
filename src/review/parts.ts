@@ -24,6 +24,8 @@ export interface Piece {
 export interface Part {
   pieces: Piece[];
   cards: Card[];
+  /** its model found it too long before: less goes with it */
+  little?: boolean;
 }
 
 export const lineCount = (s: string) => (s ? s.split('\n').length : 0);

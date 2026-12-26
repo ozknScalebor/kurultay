@@ -17,6 +17,7 @@ import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
 import { windowOf, type KurultayTool } from './gateway.js';
+import { isTooLong, tooLongText } from './window.js';
 import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
@@ -485,6 +486,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       }
       // stopped by the person: how the agent ended it (an error, its process ended) does not matter
       if (this.stops.has(sessionId)) return 'cancelled';
+      // what the agent and the model server tell each other about a request that is too long is not for the person
+      if (e instanceof AcpError && isTooLong(e.message)) throw new AcpError(tooLongText(this.spec.id, this.opts.permissions === 'read-only' ? 'review' : 'session', e.message, this.opts.window?.()), e.code, e.data);
       throw e;
     } finally {
       clearInterval(timer);

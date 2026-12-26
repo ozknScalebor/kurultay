@@ -296,6 +296,26 @@ describe('a review, step by step: a change of several parts', () => {
     assert.equal(seen.size, 4 * 150);
   });
 
+  it('it is what goes with the lines that is too long: they are reviewed with less of it', async () => {
+    const method = (v: number) => `export function big(a: number) {\n${Array.from({ length: 200 }, (_, k) => (k === 100 ? `  a = ${v};` : `  a += ${k}; // ${'x'.repeat(60)}`)).join('\n')}\n  return a;\n}\n`;
+    const x = await flow({ base: { 'src/big.ts': method(1) }, change: { 'src/big.ts': method(2) }, say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (t.length > 8000) throw new Error('This model\'s maximum context length is 8192 tokens');
+      return 'Another number.';
+    } });
+    assert.deepEqual([x.r.status, x.r.summary, x.r.gaps], ['done', 'Another number.', []]);
+    assert.match(x.asked.at(-1)!.text, /\+ {2}102 {4}a = 2;/);
+    assert.match(x.asked.at(-1)!.text, /\(long: the lines around its changes\)|Not shown here, there was no room/);
+  });
+
+  it('nothing fits the model, not even a few lines: the review ends soon and names what was not looked at', async () => {
+    let n = 0;
+    const x = await flow({ base: small.base, change: long(6), say: () => { n++; throw new Error('This model\'s maximum context length is 2048 tokens'); } });
+    assert.deepEqual([x.r.status, x.r.error], ['failed', 'This model\'s maximum context length is 2048 tokens']);
+    assert.ok(n < 20, `${n} conversations`);
+    for (let i = 0; i < 6; i++) assert.ok(x.r.gaps.some((g) => g.startsWith(`src/m${i}.ts`)), x.r.gaps.join('\n'));
+  });
+
   it('a part that fails is named and the others are kept; a model that is gone is not asked for every part', async () => {
     const one = await flow({ base: small.base, change: long(6), say: (t) => {
       if (calm(t)) return calm(t)!;

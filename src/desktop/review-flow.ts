@@ -12,6 +12,7 @@
  *   7  every finding is checked again by somebody who tries to refute it: right, wrong (with the line that shows it), or unsure
  *   8  the findings, the unsure ones as questions, and what was not looked at
  */
+import { isTooLong } from '../agents/window.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { FileDiff } from '../review/diff.js';
 import { generated, mapChange, type Card, type ChangeMap, type Use } from '../review/change-map.js';
@@ -71,8 +72,6 @@ const AT_ONCE = 2;
 const CHECK_AT_ONCE = 8;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
-
-const TOO_LONG = /context[ _]length|maximum context|context window|too many tokens|prompt is too long|exceeds? the (?:model'?s )?(?:maximum|max|available)|reduce the length/i;
 
 const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; sum: (n: number) => string }> = {
   Turkish: {
@@ -201,7 +200,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     } catch (e) {
       if (e instanceof Stopped || signal.aborted) throw new Stopped();
       const error = errorMessage(e);
-      if (!TOO_LONG.test(error)) failed++;
+      if (!isTooLong(error)) failed++;
       lastError = error;
       return { ok: false, error };
     }
@@ -257,14 +256,16 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     };
     /**
      * What goes with some lines of the change: their methods whole, their classes' outline, the heads of what they call –
-     * as much of it again as a part may be; the reviewer reads the rest in the files.
+     * as much of it again as a part may be (`little`: as these lines are, their model has less room than that); the
+     * reviewer reads the rest in the files.
      */
-    const around = async (cards: Card[], pieces: Part['pieces']): Promise<string> => {
+    const around = async (cards: Card[], pieces: Part['pieces'], little = false): Promise<string> => {
       const out: string[] = [];
       if (cards.length) out.push(`The methods these lines touch:\n${cards.map(cardLine).join('\n')}`);
       let used = out.join('\n');
+      const most = little ? Math.max(2000, piecesText(pieces).length) : PART_CHARS;
       const room = (t: string): boolean => {
-        if (!fits(`${used}\n${t}`)) return false;
+        if (!fits(`${used}\n${t}`) || used.length + t.length > most) return false;
         used += `\n${t}`;
         return true;
       };
@@ -392,7 +393,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       if (r.ok) closer = r.value.me;
       else error = r.error;
       // the change is short, the model's room shorter still: in parts then
-      if (!r.ok && TOO_LONG.test(r.error)) {
+      if (!r.ok && isTooLong(r.error)) {
         whole = undefined;
         error = undefined;
       }
@@ -404,6 +405,8 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       let done = 0;
       let total = parts.length;
       const reviewed: Array<Part & { me: Reviewer }> = [];
+      /** a part that cannot be made smaller was too long all the same */
+      let smallest = false;
       const progress = () => phase(total > 1 ? `reviewing the change – ${done} of ${total} parts done` : 'reviewing');
       const work = [...parts];
       const one = async (part: Part): Promise<void> => {
@@ -414,7 +417,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
             total > 1 ? `The change is reviewed in ${total} parts; this is one of them. Comment on this part only – the places elsewhere that use its methods are looked at after this.` : '',
             fileList,
             `${changeHead}\n\n${piecesText(part.pieces)}`,
-            await around(part.cards, part.pieces),
+            await around(part.cards, part.pieces, part.little),
             READ_LITTLE,
             `${GIVE}\n${total > 1 ? CLOSE_PART : CLOSE}`,
             inside.length ? `Say one more thing at the end of your last message, in a \`\`\`json block: for each method that changed only inside (${inside.map((c) => `${c.id} ${nameOf(c)}`).join(', ')}), whether its callers feel the change – another return value, null, an exception, another order, a check that is gone: {"callers": [{"id": "${inside[0]!.id}", "affected": true, "why": "..."}]} (findings you give as JSON go in the same object, under "findings").` : '',
@@ -434,11 +437,13 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         if (r.ok) {
           reviewed.push({ ...part, me: r.value });
           done++;
-        } else if (TOO_LONG.test(r.error) && halves(part)) {
-          input.onStep?.('a part was too long for the model – going on with it in two');
-          total++;
-          work.push(...halves(part)!);
+        } else if (failed < GIVE_UP && isTooLong(r.error) && !(part.little && !halves(part))) {
+          const next = halves(part) ?? [part];
+          input.onStep?.(`a part was too long for the model – going on with it ${next.length > 1 ? 'in two' : 'and less around it'}`);
+          total += next.length - 1;
+          work.unshift(...next.map((p) => ({ ...p, little: true })));
         } else {
+          if (isTooLong(r.error)) smallest = true;
           total = Math.max(total, 1);
           error ??= r.error;
           // its methods' callers are looked at all the same: nobody said they are not affected
@@ -448,7 +453,12 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         progress();
       };
       progress();
-      while (work.length) await each(work.splice(0), one);
+      await each(work.splice(0), one);
+      // (as long as no part fitted, two at a time are made smaller; is the smallest still too long, no other one will fit)
+      while (work.length) {
+        if (smallest && !reviewed.length) failed = GIVE_UP;
+        await each(work.splice(0, reviewed.length ? work.length : AT_ONCE), one);
+      }
       if (reviewed.length) error = undefined;
       await catchUp();
 
