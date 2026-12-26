@@ -124,6 +124,14 @@ export interface ReviewState {
    */
   byHand?: Array<{ at: string; text?: string }>;
   error?: string;
+  /**
+   * The review this one takes the place of: it comes back when this one ends with nothing, or is thrown away. Once this
+   * one is done, only the last published one is kept here – what was reviewed last is known by it – and with this one
+   * published, none.
+   */
+  before?: ReviewState;
+  /** a newer review ended with nothing, and this one is shown again: what became of that one */
+  newer?: string;
 }
 
 export type MrGroup = 'draft' | 'unreviewed' | 'changed' | 'reviewed';
@@ -165,6 +173,7 @@ const LATE_MS = 20_000;
 const SIDE_MS = 30_000;
 /** why the work ends when the app does */
 const CLOSED = 'Kurultay was closed';
+const CLOSED_WHILE = 'Kurultay was closed while the review ran';
 
 /** the same in every language: established terms are not translated */
 const SEVERITY_WORDS: Record<Severity, string> = { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' };
@@ -198,6 +207,25 @@ const WORDS: Record<string, { title: string; none: string; comments: (n: number)
 };
 /** the mark at the end of every comment Kurultay writes: how its comments are told from people's */
 export const REVIEW_MARK = '— Kurultay';
+
+/** it failed, or was stopped, before it found anything: nothing of it is there to keep or to publish (a summary the person wrote is) */
+const isEmpty = (st: ReviewState): boolean => (st.status === 'failed' || (st.status === 'stopped' && !st.summary?.trim())) && !st.findings.length;
+/** the last review that is on the merge request: this one, or one before it whose place it did not take yet */
+const lastPublished = (st: ReviewState | undefined): ReviewState | undefined => (!st || st.status === 'published' ? st : lastPublished(st.before));
+/** An older review is the current one again: what is to be put right on the merge request, and what may still get there, is known by the newer one. */
+const comeBack = (old: ReviewState, from: ReviewState, newer?: string): ReviewState => {
+  const { byHand: _b, takenOut: _t, newer: _n, ...st } = old;
+  return { ...st, ...(from.byHand ? { byHand: from.byHand } : {}), ...(from.takenOut ? { takenOut: from.takenOut } : {}), ...(from.movedTo ? { movedTo: from.movedTo } : {}), ...(newer ? { newer } : {}) };
+};
+/**
+ * What a review that ended leaves: itself – or, when it ended with nothing, the draft it was to take the place of, with
+ * what the person had written in it. (A published one is not shown in its place: there is nothing in it to go on with.)
+ */
+const left = (st: ReviewState): ReviewState => {
+  const old = st.before;
+  if (!isEmpty(st) || !old || old.status === 'published') return st;
+  return comeBack(old, st, st.error === CLOSED_WHILE ? 'Kurultay was closed while a new review ran' : st.status === 'stopped' ? 'The new review was stopped before it found anything' : `The new review failed: ${st.error ?? 'it gave no reason'}`);
+};
 
 /** is this what was sent? (a server may change the spaces and the line ends of a text) */
 const says = (d: MrDiscussion, body: string) => d.notes.some((n) => n.body.replace(/\s+/g, ' ').trim() === body.replace(/\s+/g, ' ').trim());
@@ -361,10 +389,10 @@ export class Reviews {
     // the app closed while it ran
     if (st?.status === 'running') {
       st.status = st.findings.length ? 'stopped' : 'failed';
-      st.error = 'Kurultay was closed while the review ran';
+      st.error = CLOSED_WHILE;
       st.phase = undefined;
     }
-    return st;
+    return st && left(st);
   }
 
   private save(st: ReviewState): void {
@@ -393,8 +421,10 @@ export class Reviews {
   private group(mr: MergeRequestInfo, st?: ReviewState): MrGroup {
     const drafts = !!st && st.status !== 'running' && (st.findings.some((f) => f.state !== 'published') || (st.status === 'draft' && !st.summaryPublished));
     if (drafts && st.status !== 'failed') return 'draft';
-    if (st?.status === 'published' && st.sha && mr.sha && st.sha !== mr.sha) return 'changed';
-    if (mr.userNotes > 0 || st?.status === 'published') return 'reviewed';
+    // (a review of the changes that failed, was stopped or was thrown away changes nothing of that)
+    const last = lastPublished(st);
+    if (last?.sha && mr.sha && last.sha !== mr.sha) return 'changed';
+    if (mr.userNotes > 0 || last) return 'reviewed';
     return 'unreviewed';
   }
 
@@ -668,14 +698,15 @@ export class Reviews {
     const { projectId, iid } = Reviews.parse(id);
     this.client();
     const known = this.mrOf(id);
-    const before = this.state(id);
+    const had = this.state(id);
+    const before = had && isEmpty(had) ? had.before : had;
     const st: ReviewState = {
       id,
       projectId,
       iid,
-      project: known?.project ?? before?.project ?? '',
-      title: known?.title ?? before?.title ?? id,
-      webUrl: known?.webUrl ?? before?.webUrl ?? '',
+      project: known?.project ?? had?.project ?? '',
+      title: known?.title ?? had?.title ?? id,
+      webUrl: known?.webUrl ?? had?.webUrl ?? '',
       status: 'running',
       mode,
       startedAt: new Date().toISOString(),
@@ -688,8 +719,9 @@ export class Reviews {
       removed: 0,
       findings: [],
       // (what is still to be put right on the merge request, and what may still get there)
-      ...(before?.byHand ? { byHand: before.byHand } : {}),
-      ...(before?.takenOut ? { takenOut: before.takenOut } : {}),
+      ...(had?.byHand ? { byHand: had.byHand } : {}),
+      ...(had?.takenOut ? { takenOut: had.takenOut } : {}),
+      ...(before ? { before } : {}),
       ...(agent ? { use: agent } : {}),
       ...(model ? { useModel: model } : {}),
     };
@@ -697,10 +729,10 @@ export class Reviews {
     const run = { ctl, state: st, done: Promise.resolve() };
     this.running.set(id, run);
     this.save(st);
-    run.done = this.run(st, before, ctl.signal)
+    run.done = this.run(st, ctl.signal)
       .catch((e: unknown) => {
         st.status = ctl.signal.aborted ? 'stopped' : 'failed';
-        st.error = ctl.signal.aborted ? 'stopped' : e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+        st.error = ctl.signal.aborted ? (errorMessage(ctl.signal.reason) === CLOSED ? CLOSED_WHILE : 'stopped') : e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
       })
       .then(async () => {
         st.phase = undefined;
@@ -711,7 +743,7 @@ export class Reviews {
         if (ctl.signal.aborted) this.saidIsKnown(id);
         this.running.delete(id);
         this.deps.endUsage(`review:${id}`);
-        this.save(st);
+        this.save(left(st));
         this.deps.onEnd(id, st);
       });
     return st;
@@ -785,7 +817,7 @@ export class Reviews {
     return '';
   }
 
-  private async run(st: ReviewState, before: ReviewState | undefined, signal: AbortSignal): Promise<void> {
+  private async run(st: ReviewState, signal: AbortSignal): Promise<void> {
     const show = (phase: string) => {
       st.phase = phase;
       this.save(st);
@@ -848,7 +880,8 @@ export class Reviews {
     }
     // a review after another one of an older commit: what changed since is what is looked at
     let since: Set<string> | undefined;
-    if (before?.status === 'published' && before.sha && before.sha !== mr.sha && (await has(before.sha))) {
+    const before = lastPublished(st.before);
+    if (before?.sha && before.sha !== mr.sha && (await has(before.sha))) {
       const names = await clone.git(['diff', '--name-only', '-M', before.sha, mr.sha], { allowFail: true });
       if (names.code === 0) {
         since = new Set(names.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
@@ -894,7 +927,8 @@ export class Reviews {
     const role = [REVIEW_ROLE(this.language()), skillsSection(choice.skills, rulesBudget(app))].filter(Boolean).join('\n\n');
 
     const byPath = new Map(files.map((f) => [f.path, f]));
-    const earlier = (before?.findings ?? []).filter((f) => f.state === 'published');
+    const earlier: Finding[] = [];
+    for (let b = st.before; b; b = b.before) earlier.push(...b.findings.filter((f) => f.state === 'published'));
     let ids = 0;
     const onComment = (rc: ReviewComment): { ok: boolean; message: string; id?: string } => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
@@ -973,8 +1007,10 @@ export class Reviews {
     if (r.agent) st.agent = r.agent;
     st.summary = r.summary;
     if (r.gaps?.length) st.gaps = r.gaps;
-    if (r.status === 'done') st.status = 'draft';
-    else if (st.findings.length) {
+    if (r.status === 'done') {
+      st.status = 'draft';
+      st.before = lastPublished(st.before);
+    } else if (st.findings.length) {
       // it did not come to its end, but what it found is real
       st.status = 'draft';
       st.error = `the reviewer did not finish (${r.error || r.status}) – the findings so far are kept`;
@@ -1040,7 +1076,7 @@ export class Reviews {
     return st;
   }
 
-  /** Throw a draft away (what is already on the merge request stays there). */
+  /** Throw a draft away (what is already on the merge request stays there): the review before it is the current one again. */
   discard(id: string): { ok: boolean } {
     const st = this.editable(id);
     const kept = st.findings.filter((f) => f.state === 'published');
@@ -1048,7 +1084,11 @@ export class Reviews {
       st.findings = kept;
       st.status = 'published';
       delete st.error;
+      delete st.before;
+      delete st.newer;
       this.save(st);
+    } else if (st.before) {
+      this.save(comeBack(st.before, st));
     } else {
       rmSync(this.file(id), { force: true });
       this.deps.changed('reviews', id);
@@ -1059,7 +1099,7 @@ export class Reviews {
   /** Put a draft on the merge request: each finding on its line, then the closing note. Stop ends it: what is not sent stays in the draft. */
   async publish(id: string): Promise<ReviewState> {
     const st = this.editable(id);
-    if (st.status === 'failed' && !st.findings.length) throw new Error('this review found nothing to publish – run it again');
+    if (isEmpty(st)) throw new Error('this review found nothing to publish – run it again');
     try {
       await this.publishState(st);
     } finally {
@@ -1196,6 +1236,10 @@ export class Reviews {
     }
     const failed = st.findings.filter((f) => f.state === 'failed').length;
     st.status = failed ? 'draft' : 'published';
+    if (!failed) {
+      delete st.before;
+      delete st.newer;
+    }
     st.error = said(failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined);
   }
 

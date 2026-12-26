@@ -110,7 +110,7 @@ The open merge requests of your GitLab (every project the token sees – on gitl
 
 ### By hand it is a draft
 
-: nothing is sent until you press *Publish* – edit a comment, its severity or its suggested code, take one out, change the summary (its box is as tall as the text), or *Discard* all of it. While the comments are sent, the screen counts them and has **Stop**: what is not sent stays a draft, and *Publish* sends the rest – when it is not known whether one got there, it looks on the merge request first, so none is written twice (also after the app was closed in the middle); a comment you changed or took out meanwhile that had got there as it was stands above under *To put right on the merge request*, with your words to copy, until you press *Done*. *Publish* is closed while a comment is open in its editor; what was typed in one stays when another is opened. A reviewer that ends with neither a finding nor a word is asked once more to give its review; an empty list of findings alone is a review that found nothing; one that stays silent fails with the reason. **From the queue** (*Add to queue*) it is reviewed when its turn comes and published at once.
+: nothing is sent until you press *Publish* – edit a comment, its severity or its suggested code, take one out, change the summary (its box is as tall as the text), or *Discard* all of it. While the comments are sent, the screen counts them and has **Stop**: what is not sent stays a draft, and *Publish* sends the rest – when it is not known whether one got there, it looks on the merge request first, so none is written twice (also after the app was closed in the middle); a comment you changed or took out meanwhile that had got there as it was stands above under *To put right on the merge request*, with your words to copy, until you press *Done*. *Publish* is closed while a comment is open in its editor; what was typed in one stays when another is opened. A reviewer that ends with neither a finding nor a word is asked once more to give its review; an empty list of findings alone is a review that found nothing; one that stays silent fails with the reason. *Review again* keeps the draft until the new review is done: when that one is stopped, fails or is cut off with the app before it found anything, the draft comes back as you left it, and the screen says what became of the new one. One that found something before it ended is shown itself; *Discard* brings back the draft from before it. A review stopped before it found anything is no draft: the screen says that it was stopped, and there is nothing to publish. **From the queue** (*Add to queue*) it is reviewed when its turn comes and published at once.
 
 ### On GitLab
 
@@ -118,7 +118,7 @@ each finding is a comment on its line (the suggestion as GitLab's own block: one
 
 ### Again after new commits
 
-: *Review the changes* looks only at the files that changed since the reviewed commit and does not say again what it said before.
+: *Review the changes* looks only at the files that changed since the reviewed commit and does not say again what it said before. One that fails, is stopped or is discarded changes nothing: the merge request stays under *Changed since review*, and the next one looks at what changed since the last published review.
 
 ### Fix with AI: the comments on a merge request
 

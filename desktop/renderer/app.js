@@ -4464,7 +4464,7 @@ function reviewScreen(id) {
         queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick, () => void fit.look())),
         queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => { notes.look(); void fit.look(); })),
         queued ? null : fit.el,
-        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
+        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
         h('div', { class: 'iarow' }, queued
           ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
           : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue')),
@@ -4546,24 +4546,29 @@ function reviewScreen(id) {
     const unsure = open.filter((f) => f.unsure);
     const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing.has(f.id)]), () => finding(f, review, canEdit));
     const canEdit = !busyHere();
-    // (a review that failed with nothing to say has nothing to publish: a comment taken out of the one before it waits for the next)
-    const waiting = open.length > 0 || (!!review.takenOut?.length && (review.status !== 'failed' || review.findings.length > 0)) || (!review.summaryPublished && review.status !== 'failed');
+    // (a review that failed, or was stopped, before it found anything has nothing to publish: a comment taken out of the one before it waits for the next)
+    const nothing = !data.running && (review.status === 'failed' || (review.status === 'stopped' && !review.summary?.trim())) && !review.findings.length;
+    const waiting = !nothing && (open.length > 0 || !!review.takenOut?.length || !review.summaryPublished);
+    // the draft this one was to take the place of: it is kept while this one has not come to its end
+    const older = !data.running && review.before && review.before.status !== 'published';
     const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
-    const head = data.publishing ? 'Being published' : data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
+    const head = data.publishing ? 'Being published' : data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : nothing ? (review.status === 'stopped' ? 'The review was stopped' : 'The review failed') : 'Draft – not on the merge request yet';
     // (one place that stays, as the findings in it do: a button of theirs that is moved while it is pressed loses the click)
     return setInPlace(part('draft', '', () => h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
         // the summary as it stands in its box: what was just typed there is not saved yet
         copyReviewBtn(review, () => mrReviewText(review, summary.value)),
-        canEdit && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
+        canEdit && (waiting || nothing) ? h('button', { class: 'btn small', onclick: async (e) => { if (nothing || await ask('Throw this draft away?', `The findings that are not published are deleted. What is already on the merge request stays there.${older ? ' The draft from before it comes back.' : ''}`, { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
         // (a comment open in its editor: what was typed there would not be sent)
         canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
-      review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      review.newer ? h('div', { class: 'fwarn', 'data-newer': '' }, `${review.newer} – this is the draft from before it, as you left it.`) : null,
+      nothing && review.error === 'stopped' ? h('div', { class: 'note', style: 'padding:0' }, `It was stopped before it found anything: there is nothing to publish. ${data.group === 'changed' ? 'Review the changes' : 'Review again'} starts it from the beginning.`) : review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      older ? h('div', { class: 'fwarn', 'data-older': '' }, 'This is what the new review found before it ended. The draft from before it comes back when you discard this one, and goes when you publish this one.') : null,
       review.unseen ? h('div', { class: 'fwarn' }, review.unseen) : null,
       facts(review),
-      review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
+      nothing ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
       open.filter((f) => !f.unsure).map(findingPart),
       unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems. They are published as questions; take out the ones you can answer.') : null,
       unsure.map(findingPart),
@@ -4571,7 +4576,7 @@ function reviewScreen(id) {
       gapsEl(review.gaps),
       // what this review already put on the merge request is in the conversation below
       done.length && open.length ? h('small', { style: 'color:var(--muted)' }, `${plural(done.length, 'comment')} of this review ${done.length === 1 ? 'is' : 'are'} already published.`) : null,
-      !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, review.leftOut?.length ? 'No line comments: the second look left out what was found.' : 'No line comments: the reviewer found nothing to put on a line.') : null);
+      !review.findings.length && !nothing && !data.running ? h('div', { class: 'note', style: 'padding:0' }, review.leftOut?.length ? 'No line comments: the second look left out what was found.' : 'No line comments: the reviewer found nothing to put on a line.') : null);
   }
 
   /**

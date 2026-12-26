@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
@@ -98,5 +99,150 @@ describe('desktop service: a review, and the one after it', () => {
     const sent = gl.posts().map((p) => p.body).join('\n');
     assert.match(sent, /max\(\) boş listede hata verir/);
     assert.doesNotMatch(sent, /sıfıra bölünür|bölmeden önce|2 ciddi/);
+  });
+
+  /** a review started, and stopped where `until1` holds: what is shown then */
+  const stopped = async (svc: DesktopService, iid: number, at: (st: ReviewState) => boolean): Promise<Detail & { review: ReviewState }> => {
+    await svc.call('reviews.start', { id: gl.id(iid) });
+    await until(async () => at((await get(svc, iid)).review!), 'the review to work');
+    await svc.call('reviews.stop', { id: gl.id(iid) });
+    return (await ended(svc, iid)) as Detail & { review: ReviewState };
+  };
+  const works = (st: ReviewState) => st.status === 'running' && st.phase === 'reviewing';
+  const group = async (svc: DesktopService, iid: number) => ((await svc.call('reviews.list', { refresh: true })) as { items: Array<{ iid: number; group: string }> }).items.find((m) => m.iid === iid)?.group;
+  /** a reviewer that says nothing until the test is over */
+  const silent = (): { reply: MockReply; release: () => void } => {
+    let release = () => {};
+    const after1 = new Promise<void>((r) => (release = r));
+    return { reply: { content: '', after: after1 } as MockReply, release };
+  };
+
+  it('stopped before it found anything: it is no draft – nothing to publish, and the merge request is as it was before', async () => {
+    const svc = await service();
+    gl.commit('feat/stop', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 2, title: 'Mean, stopped', author: 'ali', branch: 'feat/stop' });
+    const { reply, release } = silent();
+    script = () => reply;
+    const d = await stopped(svc, 2, works);
+    release();
+    assert.deepEqual([d.review.status, d.review.error, d.review.findings.length, d.review.before], ['stopped', 'stopped', 0, undefined]);
+    assert.deepEqual([d.group, await group(svc, 2)], ['unreviewed', 'unreviewed']);
+    const n = gl.posts().length;
+    await assert.rejects(svc.call('reviews.publish', { id: gl.id(2) }), /found nothing to publish – run it again/);
+    assert.equal(gl.posts().length, n);
+    await svc.call('reviews.discard', { id: gl.id(2) });
+    assert.equal((await get(svc, 2)).review, undefined);
+  });
+
+  it('a draft with what the person wrote in it comes back when the review after it is stopped, fails, or is cut off with the app before it found anything', async () => {
+    let svc = await service();
+    gl.commit('feat/draft', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 3, title: 'Mean, a draft', author: 'ali', branch: 'feat/draft' });
+    const id = gl.id(3);
+    const first = (step: number) => [finding('tools/mean.py', 7, 'major', 'Bölme tam sayı değil.'), finding('tools/mean.py', 11, 'minor', 'max() boş listede hata verir.'), finish('Ortalama ekleniyor.')][step];
+    script = first;
+    await review(svc, 3);
+    await svc.call('reviews.edit', { id, finding: 'f1', body: 'Benim sözüm.', severity: 'blocker' });
+    await svc.call('reviews.edit', { id, finding: 'f2', remove: true });
+    const mine = (await svc.call('reviews.summary', { id, summary: 'Benim özetim.' })) as ReviewState;
+    const asLeft = ({ newer: _n, ...st }: ReviewState) => st;
+
+    // stopped
+    let held = silent();
+    script = () => held.reply;
+    const s1 = await stopped(svc, 3, works);
+    held.release();
+    assert.deepEqual(asLeft(s1.review), mine);
+    assert.equal(s1.review.newer, 'The new review was stopped before it found anything');
+    assert.equal(s1.group, 'draft');
+
+    // failed (an agent that says nothing, asked twice)
+    script = () => ({ content: '' });
+    const s2 = await review(svc, 3);
+    assert.deepEqual(asLeft(s2), mine);
+    assert.match(s2.newer!, /^The new review failed: .*ended without a word and without a finding/);
+
+    // the app closes while it runs, and the app is killed while it runs: what is on the disk then
+    const file = join(home, 'reviews', 'state', `${id.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
+    held = silent();
+    script = () => held.reply;
+    await svc.call('reviews.start', { id });
+    await until(async () => works((await get(svc, 3)).review!), 'the review to work');
+    const killed = readFileSync(file, 'utf8');
+    assert.equal((JSON.parse(killed) as ReviewState).status, 'running');
+    await svc.dispose();
+    held.release();
+    svc = await service();
+    for (const how of ['closed', 'killed']) {
+      if (how === 'killed') writeFileSync(file, killed);
+      const s = (await get(svc, 3)).review!;
+      assert.deepEqual(asLeft(s), mine, how);
+      assert.equal(s.newer, 'Kurultay was closed while a new review ran', how);
+    }
+
+    // one that found something is shown itself; the draft from before is kept behind it, and Discard brings it back
+    held = silent();
+    script = (step) => (step ? held.reply : finding('tools/mean.py', 4, 'nit', 'Ad kısa.'));
+    const s3 = await stopped(svc, 3, (st) => st.findings.length === 1 && st.status === 'running' && st.startedAt !== mine.startedAt);
+    held.release();
+    assert.deepEqual([s3.review.status, s3.review.findings.map((f) => f.body), asLeft(s3.review.before!)], ['stopped', ['Ad kısa.'], mine]);
+    await svc.call('reviews.discard', { id });
+    const back = (await get(svc, 3)).review!;
+    assert.deepEqual([asLeft(back), back.newer], [mine, undefined]);
+
+    // it is a draft like any other: published with the person's words
+    const n = gl.posts().length;
+    assert.equal(((await svc.call('reviews.publish', { id })) as ReviewState).status, 'published');
+    assert.deepEqual(gl.posts().slice(n).map((p) => /Benim sözüm|Benim özetim/.exec(p.body)?.[0]), ['Benim sözüm', 'Benim özetim']);
+  });
+
+  it('a review that comes to its end takes the place of the draft before it', async () => {
+    const svc = await service();
+    gl.commit('feat/twice', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 4, title: 'Mean, twice', author: 'ali', branch: 'feat/twice' });
+    script = (step) => [finding('tools/mean.py', 7, 'major', 'Bir.'), finish('İlk.')][step];
+    await review(svc, 4);
+    script = (step) => [finding('tools/mean.py', 7, 'major', 'İki.'), finish('Son.')][step];
+    const st = await review(svc, 4);
+    assert.deepEqual([st.status, st.findings.map((f) => f.body), st.before], ['draft', ['İki.'], undefined]);
+    await svc.call('reviews.discard', { id: gl.id(4) });
+    assert.equal((await get(svc, 4)).review, undefined);
+  });
+
+  it('new commits after a published review: a review of them that fails, is stopped or is thrown away forgets nothing of the published one', async () => {
+    const svc = await service();
+    gl.commit('feat/kept', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 5, title: 'Mean, published', author: 'ali', branch: 'feat/kept' });
+    const id = gl.id(5);
+    script = (step) => [finding('tools/mean.py', 7, 'major', 'Bölme.'), finish('Ortalama.')][step];
+    await review(svc, 5);
+    await svc.call('reviews.publish', { id });
+    const old = gl.head(5);
+    gl.commit('feat/kept', { 'tools/mean.py': MEAN.replace('return max(marks)', 'return max(marks, default=0)') }, 'Default');
+    gl.sync(5);
+    assert.equal(await group(svc, 5), 'changed');
+    // failed
+    script = () => ({ content: '' });
+    const failed = await review(svc, 5);
+    assert.deepEqual([failed.status, failed.since, failed.before?.sha], ['failed', old, old]);
+    assert.equal(await group(svc, 5), 'changed');
+    // stopped (it looks at what changed since the published one, not at everything)
+    const { reply, release } = silent();
+    script = () => reply;
+    const cut = await stopped(svc, 5, works);
+    release();
+    assert.deepEqual([cut.review.status, cut.review.since, cut.group, await group(svc, 5)], ['stopped', old, 'changed', 'changed']);
+    // thrown away: the published one is there again
+    script = (step) => [finish('Tamam.')][step];
+    const done = await review(svc, 5);
+    assert.deepEqual([done.status, done.since, await group(svc, 5)], ['draft', old, 'draft']);
+    await svc.call('reviews.discard', { id });
+    const d = await get(svc, 5);
+    assert.deepEqual([d.review?.status, d.review?.sha, d.group, await group(svc, 5)], ['published', old, 'changed', 'changed']);
+    // published: it is the last one now
+    script = (step) => [finish('Tamam.')][step];
+    await review(svc, 5);
+    const p = (await svc.call('reviews.publish', { id })) as ReviewState;
+    assert.deepEqual([p.status, p.sha, p.before, await group(svc, 5)], ['published', gl.head(5), undefined, 'reviewed']);
   });
 });

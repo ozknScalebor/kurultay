@@ -77,6 +77,10 @@ const reviewScript = (task, step) =>
   /Title: Slow one/.test(task)
     ? slowReview === 'fail'
       ? { content: '' }
+      : slowReview === 'silent'
+      ? { content: '', after: reviewHeld }
+      : slowReview === 'left out'
+      ? [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 1, severity: 'major', comment: 'Bu başlığın altında **hiç not yok**.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not eklendi, 2 sorun var.' } } }][step]
       : [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not.' } }, after: reviewHeld }][step]
     : [
     /One more test/.test(task)
@@ -110,9 +114,12 @@ function agentScript(r) {
   const second = /Answer for every (finding|place) \(([^)]*)\)/.exec(user);
   if (second) {
     const unsure = (id) => new RegExp(`^${id}, .*(?:başka yerde de tanımlı|Bu not eksik)`, 'm').test(user);
-    const answers = (second[2].match(/[UF]\d+/g) ?? []).map((id) => (second[1] === 'place' ? { id, answer: 'fine' } : unsure(id) ? { id, verdict: 'unsure', question: 'Bilerek mi böyle?' } : { id, verdict: 'right' }));
+    const wrong = (id) => new RegExp(`^${id}, .*hiç not yok`, 'm').test(user);
+    const answers = (second[2].match(/[UF]\d+/g) ?? []).map((id) => (second[1] === 'place' ? { id, answer: 'fine' } : wrong(id) ? { id, verdict: 'wrong', why: '`One note.` satırı başlığın altında duruyor', proof: { path: 'NOTES.md', line: 3, code: 'One note.' } } : unsure(id) ? { id, verdict: 'unsure', question: 'Bilerek mi böyle?' } : { id, verdict: 'right' }));
     return say(`\`\`\`json\n${JSON.stringify({ [`${second[1]}s`]: answers })}\n\`\`\``);
   }
+  // the closing word once more, as the second look took a finding out
+  if (/^\[Kurultay\] The findings were checked once more/.test(user)) return say('Bir not eklendi.');
   if (/ABC-15: Mid-step note/.test(user)) {
     midAsked = true;
     return [{ ...call('write_file', { path: 'mid.txt', content: 'one\n' }), after: noteHeld }][step] ?? say('mid.txt is written.');
@@ -3810,17 +3817,80 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   await w.locator('.issuehead .pill', { hasText: 'Draft – not published' }).waitFor();
   assert.equal(await run.count(), 0);
   const posts = mrPosts.length;
-  // a finding is taken out; the draft is thrown away after a question
-  await f.getByRole('button', { name: 'Remove the comment on NOTES.md:2' }).click();
-  await f.waitFor({ state: 'detached' });
-  await draft.getByText('No line comments: the reviewer found nothing to put on a line.').waitFor();
+  // the draft is thrown away after a question
   await draft.getByRole('button', { name: 'Discard', exact: true }).click();
   const dialog = w.getByRole('alertdialog');
   await dialog.getByText('Throw this draft away?').waitFor();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await draft.waitFor();
+  // its only finding taken out: nothing is left of the stopped review – no draft, nothing to publish, and gone without a question
+  await f.getByRole('button', { name: 'Remove the comment on NOTES.md:2' }).click();
+  await f.waitFor({ state: 'detached' });
+  const stoppedEmpty = async () => {
+    await draft.getByRole('heading', { name: 'The review was stopped', exact: true }).waitFor({ timeout: 60_000 });
+    await draft.getByText('It was stopped before it found anything: there is nothing to publish. Review again starts it from the beginning.').waitFor();
+    assert.equal(await draft.getByRole('button', { name: /^Publish/ }).count(), 0);
+    assert.equal(await draft.getByLabel('Summary').count(), 0);
+    await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
+    await w.getByRole('button', { name: 'Review again' }).waitFor();
+    await side.locator('.day[data-group="draft"]').waitFor({ state: 'detached' });
+  };
+  await stoppedEmpty();
   await draft.getByRole('button', { name: 'Discard', exact: true }).click();
-  await w.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+  await w.getByText('Nobody has commented on this merge request yet.').waitFor();
+  assert.equal(await dialog.count(), 0);
+  // … and one that is stopped before it found anything is that from the start
+  const heldReview = async (how, button) => {
+    slowReview = how;
+    reviewHeld = new Promise((r) => (letGo = r));
+    await w.getByRole('button', { name: button, exact: true }).click();
+    if (how === 'silent') await run.locator('.rvphase b', { hasText: 'Reviewing' }).waitFor({ timeout: 120_000 });
+    else await run.getByText('1 finding so far').waitFor({ timeout: 120_000 });
+    await w.getByRole('button', { name: 'Stop', exact: true }).click();
+    letGo();
+    await run.waitFor({ state: 'detached', timeout: 60_000 });
+  };
+  await heldReview('silent', 'Review');
+  await stoppedEmpty();
+  await shot('53-review-stopped');
+
+  // a draft: what the second look took out is under a closed line, with the reason; the closing word does not count it
+  slowReview = 'left out';
+  await w.getByRole('button', { name: 'Review again' }).click();
+  await draft.getByRole('heading', { name: 'Draft – not on the merge request yet' }).waitFor({ timeout: 120_000 });
+  assert.equal(await draft.getByLabel('Summary').inputValue(), 'Bir not eklendi.');
+  assert.deepEqual(await draft.locator('.rvf .rvloc').allTextContents(), ['NOTES.md:2']);
+  const out = draft.locator('[data-left-out]');
+  assert.deepEqual([await out.locator('summary').textContent(), await out.evaluate((e) => e.open)], ['1 finding left out by the second look', false]);
+  await out.locator('summary').click();
+  assert.equal(await out.locator('li').innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'NOTES.md:1 · Major Bu başlığın altında hiç not yok. Left out because: One note. satırı başlığın altında duruyor');
+  await shot('53-review-left-out');
+  // the person writes in the draft; Review again, stopped before it found anything: the draft is there as they left it, and it is said
+  const edit = async (text) => {
+    await draft.locator('.rvf').getByRole('button', { name: 'Edit' }).click();
+    await draft.locator('.rvf').getByLabel('Comment', { exact: true }).fill(text);
+    await draft.locator('.rvf').getByRole('button', { name: 'Save' }).click();
+    await draft.locator('.rvf .rvbody', { hasText: text }).waitFor();
+  };
+  await edit('Benim notum.');
+  await heldReview('silent', 'Review again');
+  await draft.locator('[data-newer]', { hasText: 'The new review was stopped before it found anything – this is the draft from before it, as you left it.' }).waitFor({ timeout: 60_000 });
+  await draft.getByRole('heading', { name: 'Draft – not on the merge request yet' }).waitFor();
+  assert.equal(await draft.locator('.rvf .rvbody').innerText(), 'Benim notum.');
+  await draft.getByRole('button', { name: 'Publish 1 comment' }).waitFor();
+  await shot('53-review-draft-back');
+  // stopped after it found something: that is shown, and Discard brings the draft back
+  await heldReview('hold', 'Review again');
+  await draft.locator('[data-older]').waitFor({ timeout: 60_000 });
+  assert.match(await draft.locator('.rvf .rvbody').innerText(), /Bu not eksik\./);
+  await shot('53-review-new-stopped');
+  await draft.getByRole('button', { name: 'Discard', exact: true }).click();
+  await dialog.getByText(/The draft from before it comes back\./).waitFor();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+  await draft.locator('.rvf .rvbody', { hasText: 'Benim notum.' }).waitFor();
+  assert.equal(await draft.locator('[data-newer], [data-older]').count(), 0);
+  await draft.getByRole('button', { name: 'Discard', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
   await w.getByText('Nobody has commented on this merge request yet.').waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
   assert.equal(mrPosts.length, posts);
@@ -6148,7 +6218,7 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await mine.getByRole('button', { name: 'Done' }).click();
     await mine.waitFor({ state: 'detached', timeout: 10_000 });
 
-    // one is on its way and taken out, and the review anew fails: nothing is offered that could only fail
+    // one is on its way and taken out, and the review anew fails: the draft comes back, without the one taken out
     round = 'third';
     await review(32);
     let way;
@@ -6161,9 +6231,9 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await until(async () => (await core('reviews.get', { id: '7!32' })).review.takenOut?.length === 1, 'taken out');
     round = 'nothing';
     await w.locator('main').getByRole('button', { name: 'Review again' }).click();
-    await draft.getByRole('heading', { name: 'The review failed' }).waitFor({ timeout: 60_000 });
+    await draft.locator('[data-newer]', { hasText: /^The new review failed: .* – this is the draft from before it, as you left it\.$/ }).waitFor({ timeout: 60_000 });
     assert.equal((await core('reviews.get', { id: '7!32' })).review.takenOut?.length, 1);
-    assert.equal(await draft.getByRole('button', { name: /^(Publish|Look on|Discard)/ }).count(), 0);
+    await draft.getByRole('button', { name: `Publish ${N - 1} comments` }).waitFor();
     way();
 
     // the Queue: its list is made anew at every step of a work – a press on Stop is heard all the same
@@ -6382,7 +6452,8 @@ test('Stop while something does not come back: a Jira that is silent when the ap
     // a comment open in its editor: Publish waits for it; sent all the same (from the queue, say), the progress and its
     // Stop are there – and after it the editor is open again, with what was typed
     closing = undefined;
-    findings = [[2, 'The name is short.'], [3, 'The limits are swapped.']];
+    // (what the review published before the stopped one said is on the merge request: it is not taken a second time)
+    findings = [[2, 'The name is short.'], [2, 'The name says nothing.'], [3, 'The two limits are swapped.']];
     await go('#/home');
     await core('reviews.start', { id });
     await until(async () => { const d = await core('reviews.get', { id }); return !d.running && d.review?.status === 'draft' && d.review.findings.length === 2; }, 'the draft');

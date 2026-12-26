@@ -350,7 +350,9 @@ export function reviewSuite(kind: HostKind): void {
     assert.equal(entry(await list(svc), 1).group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
     assert.equal(posts().length, 3);
-    assert.equal(((await get(svc, id(1))).review), undefined);
+    // (the published review is the last one again)
+    const back = await get(svc, id(1));
+    assert.deepEqual([back.review?.status, back.review?.sha, back.group], ['published', reviewed, 'changed']);
   });
 
   it('a line the server does not take: the comment goes on the merge request with its place in front; a server that fails keeps the draft for another try', async () => {
