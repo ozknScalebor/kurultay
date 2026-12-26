@@ -602,7 +602,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         return;
       }
       case 'plan': emit({ type: 'plan', entries: (u.entries ?? []).map((e) => ({ content: e.content, status: e.status })) }); return;
-      case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) || undefined }); return;
+      // (the window is the model's: an agent may have been told another one – qwenWindow)
+      case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
       default: emit({ type: 'other', update: u });
     }
   }

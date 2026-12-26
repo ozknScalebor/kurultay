@@ -339,7 +339,7 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
-  it('a request that does not fit the model ends the turn in words for the person', async (t) => {
+  it('a request that does not fit the model ends the turn in words for the person, and how full the window is counts by the model\'s own', async (t) => {
     const rt = runtime({ spec: { ...fakeSpec, modelValue: () => 'kurultay/fast' }, window: () => 16_384, models: [{ id: 'auto-16384', context: 16_384, output: 4096, tools: true }] });
     t.after(() => rt.close());
     await rt.start();
@@ -347,6 +347,11 @@ describe('agent runtime', () => {
     const details = '400 This model\'s maximum context length is exceeded: about 23614 tokens, and the largest window of the models is 16384. Shorten the conversation (compact it) and send it again.';
     await assert.rejects(rt.prompt(s.sessionId, `fail ${JSON.stringify({ code: -32603, message: 'Internal error', data: { details } })}`), { name: 'AcpError', message: 'The model\'s context window is 16K tokens, OpenCode needs about 24K for this: choose a model with a larger window.' });
     await assert.rejects(rt.prompt(s.sessionId, `fail ${JSON.stringify({ code: -32603, message: 'Internal error', data: { details: 'the disk is full' } })}`), { message: 'the disk is full' });
+    // the agent says 32768: it may have been told another window than the model has
+    const evs: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => evs.push(e));
+    await rt.prompt(s.sessionId, 'plan');
+    assert.deepEqual(evs.find((e) => e.type === 'usage'), { type: 'usage', used: 1200, size: 16_384 });
   });
 
   it('resuming a session replays its history as user and text events', async () => {

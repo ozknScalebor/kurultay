@@ -305,6 +305,19 @@ const NOT_IN_A_REVIEW = [
   'web_fetch', 'report_findings', 'record_artifact',
 ];
 
+/**
+ * The window Qwen Code is told for a model's. It shortens its conversation at 85% of a window – but from 33,000 tokens on
+ * at the window less 33,000 (20,000 for the summary it writes then, 13,000 to spare), when that is less: of 40K it used
+ * 8,000 tokens, less than an agent begins with. It shortened at every step and forgot what it was asked, or gave up; of
+ * 32K it uses 28,000. Told 20,000 more, it shortens at the window less 13,000, which hold its summary as well: Kurultay's
+ * gateway keeps every answer to the room there is. (Measured with 40K, 48K, 56K and 64K; above that its rule is fine.)
+ */
+export function qwenWindow(window: number): number {
+  if (window <= 33_000 || window > 66_000) return window;
+  // (up to 41,000 a window of 33,000 leaves it more)
+  return window < 41_000 ? 33_000 : window + 20_000;
+}
+
 export const qwen: AgentSpec = {
   id: 'qwen',
   title: 'Qwen Code',
@@ -339,7 +352,7 @@ export const qwen: AgentSpec = {
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
-      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context, /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
+      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: qwenWindow(m.context), /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
       // the tools the model seldom needs stand behind Qwen Code's tool_search, as when it runs alone: all of them in every
       // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
       // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
