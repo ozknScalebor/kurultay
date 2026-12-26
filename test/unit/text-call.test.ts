@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { calledInText } from '../../src/agents/text-call.js';
+
+/** A tool call written as text: the forms models use, what is none, and how early a text is known to be none. */
+
+const TOOLS = ['read', 'edit', 'write', 'bash', 'glob', 'task', 'todowrite', 'kurultay_review_comment'];
+
+describe('a tool call written as text', () => {
+  const calls: Array<[string, string]> = [
+    ['read', '[read{filePath: "tools/stats.py"}]'],
+    ['read', '\n[read{filePath: "tools/stats.py"}]\n'],
+    ['read', '[read(filePath="tools/stats.py")]'],
+    ['read', 'read(filePath="a.py")'],
+    ['read', 'read("a.py")'],
+    ['bash', 'bash({"command": "ls (all)", "description": "it\'s a list"})'],
+    ['read', 'read {"filePath": "a.py"}'],
+    ['read', 'read\n```json\n{"filePath": "a.py"}\n```'],
+    ['read', '<tool_call>\n{"name": "read", "arguments": {"filePath": "a.py"}}\n</tool_call>'],
+    ['read', '<tool_call>\n{"name": "read", "arguments": {"filePath": "a.py"}}'],
+    ['read', '<tool_call>{"name": "read", "arguments": {}}</tool_call>\n<tool_call>{"name": "glob", "arguments": {"pattern": "*"}}</tool_call>'],
+    ['read', '<tool_call><function=read><parameter=filePath>a.py</parameter></function></tool_call>'],
+    ['read', '<function_calls><invoke name="read"><parameter name="filePath">a.py</parameter></invoke></function_calls>'],
+    ['read', '<|tool_call>call:read{filePath:<|"|>tools/stats.py<|"|>}<tool_call|>'],
+    ['read', '<read>\n<filePath>a.py</filePath>\n</read>'],
+    ['read', '```json\n{"name": "read", "arguments": {"filePath": "a.py"}}\n```'],
+    ['read', '```json {"name": "read", "arguments": {"filePath": "a.py"}}```'],
+    ['read', '```\nread(filePath="a.py")\n```'],
+    ['read', '```tool_code\nprint(default_api.read(filePath="a.py"))\n```'],
+    ['read', '{"tool": "read", "tool_input": {"filePath": "a.py"}}'],
+    ['read', '{"type": "function", "function": {"name": "read", "arguments": "{\\"filePath\\": \\"a.py\\"}"}}'],
+    ['read', '{"tool_calls": [{"id": "1", "type": "function", "function": {"name": "read", "arguments": "{}"}}]}'],
+    ['read', "[{'name': 'read', 'parameters': {'filePath': 'a.py'}}, {'name': 'glob', 'parameters': {}}]"],
+    ['read', '[TOOL_CALLS][{"name": "read", "arguments": {"filePath": "a.py"}}]'],
+    ['read', '[TOOL_CALLS]read[ARGS]{"filePath": "a.py"}'],
+    ['read', '<|python_tag|>{"name": "read", "parameters": {"filePath": "a.py"}}<|eom_id|>'],
+    ['read', 'Read(filePath="a.py")'],
+    ['kurultay_review_comment', '{"name": "kurultay_review_comment", "arguments": {"path": "a", "line": 1}}'],
+    // cut off at the length limit: still nothing but a call
+    ['write', '[write{filePath: "a.py", content: "one\ntwo'],
+  ];
+  for (const [name, text] of calls) it(`is one: ${JSON.stringify(text).slice(0, 90)}`, () => {
+    assert.equal(calledInText(text, TOOLS), name);
+    // and nothing of it was let through before its end
+    for (let i = 1; i < text.length; i++) assert.notEqual(calledInText(text.slice(0, i), TOOLS), undefined, `held after ${JSON.stringify(text.slice(0, i))}`);
+  });
+
+  /** an answer, and how much of it at most is held back until it is known to be one (undefined: at its end at the latest) */
+  const answers: Array<[string, number?]> = [
+    ['The file has two functions.', 2],
+    ['Read the file first, then edit it.', 6],
+    ['read', undefined],
+    ['OK', 1],
+    ['`read` opens a file.', 7],
+    ['read(path) reads a file and gives its text.', 10],
+    ['`read(path)`', 11],
+    ['read("a.py") opens the file, edit(…) changes it.', undefined],
+    ['I will read the file.\n[read{filePath: "a.py"}]', 2],
+    ['[read{filePath: "a.py"}] is what I would call; it is not run.', undefined],
+    ['[README](README.md) says it.', 6],
+    ['[x] done', 2],
+    ['```python\ndef read(path):\n    return 1\n```', 14],
+    ['```json\n{"version": 1, "name": "read"}\n```', 13],
+    ['{"name": "kurultay", "version": "0.6.1"}', 19],
+    ['{"name": "read", "version": "0.6.1"}', undefined],
+    ['{"findings": [{"id": "F1", "verdict": "right"}]}', 4],
+    ['<div>one</div>', 2],
+    ['1. read the file\n2. edit it', 1],
+    ['delete{filePath: "a.py"}', 3],
+    ['Writing is done: {"a": 1}', 6],
+    ['', undefined],
+  ];
+  for (const [text, most] of answers) it(`is none: ${JSON.stringify(text).slice(0, 90)}`, () => {
+    assert.ok(!calledInText(text, TOOLS));
+    if (most === undefined) return;
+    const known = Array.from({ length: text.length }, (_, i) => i + 1).find((n) => calledInText(text.slice(0, n), TOOLS) === undefined);
+    assert.ok(known !== undefined && known <= most, `known to be none after ${known} characters`);
+  });
+
+  it('a request with no tools has no call', () => assert.equal(calledInText('[read{filePath: "a.py"}]', []), undefined));
+});

@@ -14,6 +14,7 @@ import { MIN_AGENT_WINDOW } from './gateway.js';
 import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
 import type { AgentId } from './specs.js';
+import { textCallError } from './text-call.js';
 import { sight, type Blindness } from '../llm/images.js';
 import type { Router } from '../llm/router.js';
 import type { Inbox } from '../integrations/inbox.js';
@@ -253,9 +254,10 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     }
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
     const changed = await changedIn(o.root, o.signal);
+    const written = o.host.textCall(h);
     return {
-      status: stop === 'end_turn' ? 'completed' : 'failed',
-      ...(stop === 'end_turn' ? {} : { error: unfinished(stop, title) }),
+      status: stop === 'end_turn' && !written ? 'completed' : 'failed',
+      ...(written ? { error: textCallError(written) } : stop === 'end_turn' ? {} : { error: unfinished(stop, title) }),
       changedFiles: changed,
       finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
       reportPath: '',

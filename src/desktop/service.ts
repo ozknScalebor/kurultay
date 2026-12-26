@@ -42,6 +42,7 @@ import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
 import type { StuckAnswer } from '../agents/gateway.js';
+import { textCallError } from '../agents/text-call.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
@@ -544,6 +545,11 @@ function movedStep(e: KEvent, said: Set<string>, step: (what: string) => void): 
   if (said.has(k)) return;
   said.add(k);
   step(`works on ${short(e.source)} – not on ${short(of)}: ${why}`);
+}
+
+/** A model wrote its tool call as text (agents/text-call.ts) and is asked once more: said in the turn, as nothing was run. */
+function textCallStep(e: KEvent, warn: (what: string) => void): void {
+  if (e.type === 'llm.textcall' && e.source) warn(`the model wrote its tool call as text (${String(e.data?.tool)}, ${short(e.source)}): nothing was run – it is asked once more`);
 }
 
 /**
@@ -3573,6 +3579,7 @@ export class DesktopService extends EventEmitter {
       usage(e);
       pictures(e);
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
+      textCallStep(e, (what) => log.step('warn', what, [], { stage: 'agent' }));
       spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       // (it asks the model: it has the message)
@@ -3871,6 +3878,9 @@ export class DesktopService extends EventEmitter {
         stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal);
       }
       if (said.text.trim()) t.answer = said.text.trim();
+      // the model's last word was a tool call written as text: no answer, and no work that ended
+      const written = stop === 'end_turn' && !ctl.signal.aborted ? host.textCall(h) : undefined;
+      if (written && t.answer?.endsWith(written.text)) t.answer = t.answer.slice(0, -written.text.length).trim() || undefined;
       if (h.rt.forced) log.step('warn', h.rt.forced, [], { stage: 'agent' });
       if (r && stop !== 'cancelled' && !ctl.signal.aborted && silent()) {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
@@ -3899,6 +3909,12 @@ export class DesktopService extends EventEmitter {
         t.result.status = 'failed';
         t.result.error = stop === 'refusal' ? `${title} refused the request` : `${title} stopped: ${stop === 'max_tokens' ? 'its answer was too long for the model' : 'it reached its step limit'}`;
         log.step('fail', t.result.error);
+        log.finish('failed');
+        s.status = 'failed';
+      } else if (written) {
+        t.result.status = 'failed';
+        t.result.error = textCallError(written);
+        log.step('fail', t.result.error, written.text.slice(0, 2000).split('\n'));
         log.finish('failed');
         s.status = 'failed';
       } else {
@@ -5325,6 +5341,7 @@ export class DesktopService extends EventEmitter {
         run.log?.step('model', what, [], { stage: 'agent' });
         cur.log.step('model', what, [], { stage: 'agent' });
       });
+      textCallStep(e, warn);
       if (e.type === 'llm.request' && e.source) {
         const m = short(e.source);
         cur.turn.model = m;

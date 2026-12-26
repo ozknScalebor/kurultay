@@ -14,6 +14,7 @@ import type { AgentEvent, PermissionAnswer, PermissionAsk } from './driver.js';
 import { agentGuidance } from './guidance.js';
 import { AgentHost, agentFor, userMcpServers } from './host.js';
 import { AGENTS, isAgentId, type AgentId, type PermissionPolicy } from './specs.js';
+import { textCallError } from './text-call.js';
 
 export interface CliRunOptions {
   /** the agent (else agents.session of the settings, else OpenCode) */
@@ -122,7 +123,9 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
     const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'), o.signal, undefined, message);
     write('\n');
-    return { stop, answer: answer.trim(), agent: title, sessionId: sid };
+    // (the text of a tool call is no end of a work: the command says so, and ends with an error)
+    const written = stop === 'end_turn' ? host.textCall(h) : undefined;
+    return { stop: written ? textCallError(written) : stop, answer: answer.trim(), agent: title, sessionId: sid };
   } finally {
     await host.close().catch(() => undefined);
   }

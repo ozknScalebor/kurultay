@@ -16,6 +16,7 @@ import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, windowOf, type GatewayKey, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, removeNamed, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
+import type { TextCall } from './text-call.js';
 import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
@@ -377,6 +378,11 @@ export class AgentHost {
   holdNext(h: RunHandle, onHeld: () => void): void {
     if (this.gateway) this.gateway.holdNext(h.key, onHeld);
     else onHeld();
+  }
+
+  /** the run's last answer was nothing but a tool call written as text (text-call.ts): its turn did not end with it */
+  textCall(h: RunHandle): TextCall | undefined {
+    return this.gateway?.textCall(h.key);
   }
 
   /** the run's requests go on again (one that waited is answered that its turn was stopped) */

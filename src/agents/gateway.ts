@@ -24,6 +24,7 @@ import { LlmError } from '../llm/types.js';
 import { estimateTokens, truncateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
+import { TextCallWatch, type TextCall } from './text-call.js';
 
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
 export type GatewayPurpose = 'session' | 'jira' | 'review' | 'ask' | 'test';
@@ -183,6 +184,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private arrivals = 0;
   /** how long the conversation of a run was at its last request (tokens, estimated) */
   private readonly lastPrompt = new WeakMap<GatewayKey, { tokens: number; pictures: readonly string[] }>();
+  /** the last answer a run got was nothing but a tool call written as text: the model, the tool, and what it wrote */
+  private readonly wrote = new WeakMap<GatewayKey, TextCall>();
   /** how often in a row a run was told that its conversation is too long for the model that answers now */
   private readonly toldSmaller = new WeakMap<GatewayKey, number>();
   /** models that were too slow for a run: it does not use them for a while – the other runs do */
@@ -597,6 +600,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     return b ? { ...b } : { open: 0, at: 0 };
   }
 
+  /** the last answer of a run was a tool call written as text, and no model said more: its turn did not end with it */
+  textCall(key: string): TextCall | undefined {
+    const k = this.keys.get(key);
+    return k && this.wrote.get(k);
+  }
+
   private touch(k: GatewayKey, open = 0): void {
     const b = this.busy.get(k) ?? { open: 0, at: 0 };
     b.open = Math.max(0, b.open + open);
@@ -730,29 +739,39 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const errors: string[] = [];
     // a model that found the request too long: the next ones only when their window is larger
     let tooLongAt = 0;
-    // an empty answer (nothing to say – or a busy model): the next model is asked; when none says more, the agent gets it
+    // an empty answer (nothing to say – or a busy model): the next model is asked; when none says more, the agent gets it.
+    // So with one that is nothing but a tool call written as text (text-call.ts): the model is asked once more first
     let empty: EmptyAnswer | undefined;
+    if (tools) this.wrote.delete(key);
     this.toldSmaller.delete(key);
     this.touch(key, 1);
     // not on the run's model: why (said in the turn); a model after one that failed: what it said
     let instead = this.whyNot(asked, key, promptTokens, tools, list[0], pictures);
     try {
       let again = 0;
+      let once: ChatBody | undefined;
       for (let i = 0; i < list.length; i++) {
         const h = list[i];
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
-        const r = await this.tryModel(h, body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead);
+        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead);
         if (r === 'done') return;
+        once = undefined;
         if ('chunks' in r) {
-          empty ??= r;
+          if (r.call || !empty) empty = r;
+          if (r.call && !again++) {
+            this.bus?.emitEvent('llm.textcall', { source: h.caps.key, data: { label: key.label, tool: r.call.tool } });
+            once = askedAgain(body, r.call);
+            i--;
+            continue;
+          }
           // no other model takes over by itself here, though one could: it is asked once more itself
           if (this.asks(asked, key)) {
             if (this.agentModels().length > 1 && !again++) i--;
             continue;
           }
-          this.emit('fallback', { from: h.caps.key, reason: `${h.caps.key} sent an empty answer (no text and no tool call)`, key });
+          this.emit('fallback', { from: h.caps.key, reason: r.call ? `${h.caps.key} wrote its tool call as text (${r.call.tool})` : `${h.caps.key} sent an empty answer (no text and no tool call)`, key });
           continue;
         }
         // it takes no pictures, which nobody knew: the models are looked at again – one that sees, or this one with a
@@ -791,7 +810,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         this.emit('fallback', { from: h.caps.key, reason: r.message, key });
       }
       if (empty) {
-        res.writeHead(200, { 'content-type': empty.ctype, 'cache-control': 'no-cache', 'x-kurultay-model': empty.model });
+        if (empty.call) this.wrote.set(key, empty.call);
+        if (!res.headersSent) res.writeHead(200, { 'content-type': empty.ctype, 'cache-control': 'no-cache', 'x-kurultay-model': empty.model });
         for (const c of empty.chunks) res.write(c);
         res.end();
         return;
@@ -860,7 +880,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     };
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
-    let sent = false;
+    // (the thinking before a call that was written as text is with the agent already: this answer goes on from there)
+    let sent = res.headersSent;
     const search = new PictureSearch(this.memoryOf(key, h), pictures);
     try {
       let up: Response;
@@ -869,6 +890,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       // what an answer that began says of its pictures
       let took = (): void => undefined;
       let begun!: Begun;
+      let watch!: TextCallWatch;
       const wanted = [upstream.max_tokens, upstream.max_completion_tokens].filter((x) => typeof x === 'number');
       for (;;) {
         arm(firstMs, noFirst);
@@ -882,7 +904,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         up = await h.client.post('/chat/completions', { ...upstream, ...answer(allTokens - told.left.length * IMAGE_TOKENS), messages }, ctrl.signal);
         let err: LlmError | undefined;
         if (up.ok) {
-          begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent));
+          watch = new TextCallWatch(tools ? body.tools : undefined, stream);
+          begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent), watch);
           // (some servers refuse in a stream that began well)
           const said = (given > 0 || search.looking) && begun.empty ? streamedError(begun.text) : undefined;
           if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, classifyHttp(500, said, h.caps.key).kind, undefined, h.caps.key);
@@ -908,6 +931,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         }
         const said = refused?.kind === 'bad_request' && err.kind === 'bad_request' ? refused : err;
         this.fail(h, said, key);
+        if (sent) { res.destroy(said); return 'done'; }
         return said;
       }
       const ctype = up.headers.get('content-type') ?? 'application/json';
@@ -918,33 +942,50 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         return { chunks: held, ctype, model: h.caps.key };
       }
       took();
-      res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
-      sent = true;
       if (asks) key.onAnswer?.();
       const usage = new UsageScanner();
       // the speed the app shows (Models: tok/s of each model): a streamed piece with something in it is about one token
       const dec = new TextDecoder();
+      /** what the agent does not have yet: an answer that may turn out to be nothing but a tool call written as text */
+      const kept: Uint8Array[] = [];
+      const give = (): void => {
+        if (!sent) res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
+        sent = true;
+        for (const c of kept.splice(0)) res.write(c);
+      };
       const pump = (chunk: Uint8Array): void => {
         usage.feed(chunk);
-        res.write(chunk);
+        kept.push(chunk);
         this.touch(key);
         if (stream) recordTokens(h.caps.key, streamedPieces(dec.decode(chunk, { stream: true })));
       };
       for (const c of held) pump(c);
+      if (!ended) give();
       while (!ended) {
         const r = await reader.read();
         if (r.done) break;
         arm(idleMs, silent);
-        if (r.value) pump(r.value);
+        if (!r.value) continue;
+        pump(r.value);
+        if (!watch.feed(r.value)) give();
       }
       quiet();
-      res.end();
+      const tool = watch.end();
+      const call = tool ? { model: h.caps.key, tool, text: watch.text.trim() } : undefined;
+      // (one too long to be kept back is with the agent already)
+      const back = !!call && kept.length > 0;
+      if (!back) {
+        give();
+        res.end();
+        if (call) this.wrote.set(key, call);
+      }
       const u = usage.result(stream);
       if (!stream) recordTokens(h.caps.key, u.completion ?? 0, Date.now(), Date.now() - started);
       const durationMs = Date.now() - started;
       this.avoided.get(key)?.delete(h.caps.key);
       this.router.noteSuccess(h, { durationMs, usage: { promptTokens: u.prompt ?? promptTokens, completionTokens: u.completion ?? 0 } });
       this.bus?.emitEvent('llm.response', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, ms: durationMs, in: u.prompt ?? promptTokens, out: u.completion ?? 0, window: h.caps.contextWindow, via: 'gateway', label: key.label } });
+      if (back) return { chunks: kept, ctype, model: h.caps.key, call };
       return 'done';
     } catch (e) {
       quiet();
@@ -1068,32 +1109,39 @@ interface Begun { reader: ReadableStreamDefaultReader<Uint8Array>; held: Uint8Ar
  * until it carries something (text, reasoning, a tool call): one that ends with nothing is an empty answer – a busy model
  * sent them again and again, and an agent that takes an empty answer for an error (Qwen Code: "Internal error") gave up
  * the turn – so the next model is asked first; the empty one counts as answered (it may have had nothing to say).
+ * One that may be a tool call written as text is held as long as it may be (`watch`).
  */
-async function begin(up: Response, key: string, stream: boolean, heard: () => void): Promise<Begun> {
+async function begin(up: Response, key: string, stream: boolean, heard: () => void, watch: TextCallWatch): Promise<Begun> {
   if (!up.body) throw new LlmError(`${key} sent an empty answer`, 'server', undefined, key);
   const reader = up.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
   const held: Uint8Array[] = [];
   const dec = new TextDecoder();
   let text = '';
   let ended = false;
-  while (!ended && (!held.length || (stream && !streamedPieces(text)))) {
+  let holds = false;
+  while (!ended && (!held.length || holds || (stream && !streamedPieces(text)))) {
     const r = await reader.read();
     if (r.done) ended = true;
     else if (r.value?.length) {
       held.push(r.value);
       text += dec.decode(r.value, { stream: true });
+      holds = watch.feed(r.value);
     }
     if (r.done || r.value?.length) heard();
   }
   return { reader, held, text, ended, empty: stream && !streamedPieces(text) };
 }
 
-/** a streamed answer with nothing in it, kept to give the agent when no other model says more */
+/** a streamed answer with nothing in it – or nothing but a tool call written as text –, kept to give the agent when no other model says more */
 interface EmptyAnswer {
   chunks: Uint8Array[];
   ctype: string;
   model: string;
+  call?: TextCall;
 }
+
+/** the same request once more, after an answer that was a tool call written as text: with that answer and what was wrong with it */
+const askedAgain = (body: ChatBody, call: TextCall): ChatBody => ({ ...body, messages: [...(body.messages ?? []), { role: 'assistant', content: call.text.slice(0, 1000) }, { role: 'user', content: `[Kurultay] That was the call of the tool ${call.tool} written as text: nothing was run. Call the tool itself, not in text.` }] });
 
 /** a time as the router's watchdog says it (connectionText reads it) */
 const secs = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${Math.round(ms / 100) / 10} s`);

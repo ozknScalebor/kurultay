@@ -70,6 +70,7 @@ flowchart LR
 | The connection drops, or every model is down | Retries with backoff and keeps trying. A Jira issue is paused after `jira.maxWaitMinutes` and resumed later from where it stopped. |
 | `429` / `503` with `Retry-After` | Waits as long as asked; `requestsPerMinute` spaces requests for rate-limited providers. |
 | A truncated answer | Cut-off JSON or tool calls are asked again with a larger limit; plain text is continued. |
+| A model writes its tool call as text instead of calling the tool | It is asked once more; when it does so again, the work ends as failed and says why – text is never run as a call. |
 | A turn you do not want | Kurultay records the folder before every turn: **Discard** puts every file back. Files you changed since are named and left alone. |
 
 ## Quick start
