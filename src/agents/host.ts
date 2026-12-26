@@ -348,6 +348,7 @@ export class AgentHost {
    */
   async interactive(agent: AgentId, cwd: string, mcpServers: McpStdio[] = []): Promise<number> {
     const g = await this.gw();
+    this.routerRef?.tryPicturesAgain();
     const spec = this.spec(agent);
     if (!spec.interactive) throw new Error(`${spec.title} has no terminal interface Kurultay can open`);
     const key = g.issueKey({ purpose: 'session', label: 'tui' });

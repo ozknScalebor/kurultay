@@ -7,7 +7,7 @@ import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, chatTokens, imageRefusal,
 import type { ModelCapabilities } from '../../src/llm/models.js';
 import { probeAll } from '../../src/probe/probe.js';
 import { TEST_NUMBER, TEST_PICTURE } from '../../src/probe/test-picture.js';
-import { startMockServer, type MockModel, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
+import { startMockServer, type MockModel, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { bytesOf } from '../attachment-files.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
 
@@ -426,7 +426,7 @@ describe('an agent\'s request with pictures', () => {
   it('refused with the words the test\'s picture was refused with, though they say nothing of pictures: at once', async () => {
     const says = (error: string): MockModel => model('m', true, { handler: (r) => (r.images.length ? { status: 400, error } : { content: 'saw 0' }) });
     const blind = { images: false, blind: { why: 'refused', said: 'Invalid API parameter' } } as const;
-    for (const [error, sent] of [['Invalid API parameter', [2, 0]], ['temperature is out of range', [2, 1, 0]]] as const) {
+    for (const [error, sent] of [['Invalid API parameter', [2, 0]], ['temperature is out of range', [2, 1, 1, 0]]] as const) {
       const { ask, router } = await setup([says(error)], { m: blind });
       router.tryPicturesAgain();
       const r = await ask([user('bak', A), user('ve bu', B)]);
@@ -435,12 +435,186 @@ describe('an agent\'s request with pictures', () => {
     }
   });
 
+  /** a run whose pictures have names: what each of its requests was sent with, one word for each time it was asked */
+  const talk = async (server: (images: string[]) => MockReply | undefined, know: Partial<ModelCapabilities> = { images: true }) => {
+    const names = new Map<string, string>();
+    const url = (name: string): string => {
+      const u = `data:image/png;base64,${Buffer.from(name).toString('base64')}`;
+      names.set(u, name);
+      return u;
+    };
+    const m = model('m', true, { handler: (r) => server(r.images.map((x) => names.get(x)!)) ?? { content: `saw ${r.images.length}` } });
+    const { ask, g, k, router } = await setup([m], { m: know }, { llm: { cooldownMs: 0 } });
+    const step = async (pictures: string): Promise<string> => (await ask([user('bak', ...[...pictures].map(url))])).sent.map((l) => l.images.map((x) => names.get(x)!).join('') || '-').join(' ');
+    return {
+      router, step,
+      /** the first request of the next work */
+      work: (pictures: string): Promise<string> => { router.tryPicturesAgain(); g.picturesAgain(k); return step(pictures); },
+      saved: () => g.setRouter(router),
+    };
+  };
+  const CANNOT: MockReply = { status: 400, error: 'cannot identify image file' };
+  const NONE: MockReply = { status: 500, error: 'image input is not supported' };
+
+  it('one picture that its server cannot read: it is looked for, and only that one is left out – from the same request on, whatever else is in the conversation', async () => {
+    const t = await talk((l) => (l.includes('x') || l.includes('y') ? CANNOT : undefined));
+    assert.equal(await t.step('a'), 'a');
+    assert.equal(await t.step('axb'), 'axb ax ab', 'opened with another one, in one step');
+    assert.equal(await t.step('axb'), 'ab');
+    assert.equal(await t.work('axbc'), 'abc', 'not tried with each work while it takes others');
+    assert.equal(await t.work('axbcy'), 'abcy abc');
+    assert.equal(await t.step('axbcyd'), 'abcd');
+    t.saved();
+    assert.equal(await t.step('axbcyde'), 'axbcyde axbcde abcde', 'its server may be another one now: they are given again, and left out before the new one');
+    assert.equal(await t.step('axbcyde'), 'abcyde abcde');
+    assert.equal(await t.step('axbcyde'), 'abcde');
+  });
+
+  it('many it cannot read: a request is refused a few times, then they all go; the next ones find the good one', async () => {
+    const t = await talk((l) => (l.some((x) => x !== 'a') ? CANNOT : undefined));
+    const asked: string[] = [];
+    for (let i = 0; i < 10; i++) asked.push(await t.step('pqrastu'));
+    assert.match(asked[0], / -$/);
+    assert.ok(asked.every((x) => x.split(' ').length <= 9), asked.join(' | '));
+    assert.equal(asked.at(-1), 'a');
+  });
+
+  it('its server is busy, or finds the conversation too long, after a picture was left out: the retry has the good ones', async () => {
+    for (const fail of [{ status: 400, error: 'This model\'s maximum context length is 8192 tokens' }, { status: 429, error: 'slow down' }, { status: 503, error: 'busy' }]) {
+      let fails = 1;
+      const t = await talk((l) => (l.includes('x') ? CANNOT : l.length && fails-- > 0 ? fail : undefined));
+      assert.equal(await t.step('x'), 'x -');
+      assert.equal(await t.work('xa'), 'xa a', fail.error);
+      assert.equal(await t.step('xa'), 'a', `${fail.error}: sent once more`);
+    }
+  });
+
+  it('a request refused for something else: the pictures it had are not what it did not like', async () => {
+    let wrong = true;
+    const t = await talk(() => (wrong ? { status: 400, error: 'tools.3.parameters: the schema is wrong' } : undefined));
+    assert.equal(await t.step('ab'), 'ab a b -');
+    wrong = false;
+    assert.equal(await t.step('ab'), 'ab');
+    wrong = true;
+    assert.equal(await t.step('ab'), 'ab -', 'it took them before');
+    wrong = false;
+    assert.equal(await t.step('ab'), 'ab');
+  });
+
+  it('its server is started anew with what it needs, and one picture of the conversation cannot be read: the others reach it all the same', async () => {
+    let eyes = true;
+    const server = (l: string[]): MockReply | undefined => (!l.length ? undefined : !eyes ? NONE : l.includes('x') ? CANNOT : undefined);
+    const t = await talk(server);
+    assert.deepEqual([await t.step('x'), await t.work('xa')], ['x -', 'xa a']);
+    eyes = false;
+    assert.equal(await t.work('xab'), 'ab a -', 'b is none it cannot read');
+    assert.equal(t.router.get('m@a')!.caps.images, false);
+    eyes = true;
+    assert.equal(await t.work('xab'), 'ab');
+    assert.equal(t.router.get('m@a')!.caps.images, true);
+    // … refused what it took before: it sees none any more
+    eyes = true;
+    assert.equal(await t.step('ab'), 'ab');
+    eyes = false;
+    assert.equal(await t.step('ab'), 'ab -');
+    assert.equal(t.router.get('m@a')!.caps.images, false);
+    eyes = true;
+    // … both given while it saw none: they were never sent
+    const u = await talk(server, { images: false, blind: { why: 'refused', said: 'image input is not supported' } });
+    assert.equal(await u.step('xa'), '-');
+    assert.equal(await u.work('xa'), 'xa x a');
+    assert.equal(u.router.get('m@a')!.caps.images, true);
+  });
+
+  it('a server that takes none and does not say so: with each work one is tried by itself, first one it took before; it takes them again: all are given', async () => {
+    let eyes = false;
+    const t = await talk((l) => (!l.length ? undefined : !eyes ? { status: 400, error: 'Invalid API parameter' } : l.includes('x') ? CANNOT : undefined), {});
+    assert.equal(await t.step('ax'), 'ax a x -');
+    assert.equal(await t.step('ax'), '-');
+    assert.equal(await t.work('ax'), 'ax x -');
+    assert.equal(await t.work('ax'), 'ax a -', 'the other one');
+    eyes = true;
+    assert.equal(await t.work('ax'), 'ax x -');
+    assert.equal(await t.work('ax'), 'ax a');
+    assert.equal(await t.step('axb'), 'ab');
+    eyes = false;
+    assert.equal(await t.step('axb'), 'ab -', 'it took both before');
+    eyes = true;
+    assert.equal(await t.work('axb'), 'axb b');
+    assert.equal(await t.step('axb'), 'axb ab', 'the first it takes: the others may have been good');
+    assert.equal(await t.step('axb'), 'ab');
+    assert.equal(await t.step('axbx'), 'ab');
+    const u = await talk((l) => (!l.length ? undefined : !eyes ? { status: 400, error: 'Invalid API parameter' } : l.includes('x') ? CANNOT : undefined));
+    assert.deepEqual([await u.step('ab'), await u.step('abx')], ['ab', 'abx ab']);
+    eyes = false;
+    assert.equal(await u.step('abx'), 'ab -');
+    eyes = true;
+    assert.equal(await u.work('abx'), 'abx b', 'one it took before, though another one is newer');
+  });
+
+  it('in any order of new pictures, works, saved settings, busy moments and a server that is started with and without its eyes: every request is answered, what is told is what was sent, and once all is well each good picture is there', async () => {
+    // (the same numbers each time)
+    let n = 7;
+    const random = (): number => (n = (n * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648;
+    const pick = <T>(l: readonly T[]): T => l[Math.floor(random() * l.length)];
+    for (let round = 0; round < 25; round++) {
+      const [cannot, none] = [pick(['cannot identify image file', 'Failed to load image or audio file', 'Invalid API parameter']), pick([[500, 'image input is not supported'], [400, 'This model does not support images']] as const)];
+      let eyes = random() < 0.7;
+      let busy = false;
+      const t = await talk((l) => (l.length && !eyes ? { status: none[0], error: none[1] } : l.some((x) => x < 'a') ? { status: 400, error: cannot } : busy ? { status: 503, error: 'busy' } : undefined), pick([{}, { images: true }]));
+      let all = '';
+      const did: string[] = [`${cannot} / ${none[1]} / ${eyes}`];
+      for (let i = 0; i < 12; i++) {
+        if (random() < 0.1) did.push(`eyes ${eyes = !eyes}`);
+        if (random() < 0.1) { t.saved(); did.push('saved'); }
+        for (let k = random() < 0.5 ? 0 : 1 + Math.floor(random() * 3); k > 0; k--) all += String.fromCharCode((random() < 0.3 ? 65 : 97) + (all.length % 26));
+        busy = random() < 0.1;
+        did.push(await (random() < 0.35 ? t.work(all) : t.step(all)));
+        assert.ok(did.at(-1)!.split(' ').length <= 10, did.join('\n'));
+        if (!busy && eyes) assert.ok(!/[A-Z]/.test(did.at(-1)!.split(' ').at(-1)!), did.join('\n'));
+        if (!busy && !eyes) assert.equal(did.at(-1)!.split(' ').at(-1), '-', did.join('\n'));
+      }
+      [eyes, busy] = [true, false];
+      did.push('well', await t.work(all));
+      for (let i = 0; i < 8; i++) did.push(await t.step(all));
+      assert.equal(await t.work(all), all.replace(/[A-Z]/g, '') || did.at(-1), did.join('\n'));
+    }
+  });
+
+  it('a server that refuses in a stream that began well: the request goes on without the picture, the reason is told, and it is remembered; an error about something else is no such refusal', async () => {
+    const refusing = (error: unknown): MockModel => model('m', true, { handler: (r) => (r.images.length ? { raw: `event: error\ndata: ${JSON.stringify({ error })}\n\n`, contentType: 'text/event-stream' } : { content: 'saw 0' }) });
+    for (const error of [{ message: 'Model does not support images.' }, 'Model does not support images.']) {
+      for (const known of [{ images: false, blind: { why: 'refused', said: 'x' } }, {}] as Array<Partial<ModelCapabilities>>) {
+        const { ask, router, bus } = await setup([refusing(error)], { m: known });
+        router.tryPicturesAgain();
+        const r = await ask([user('bak', A)], { stream: true });
+        assert.deepEqual([r.sent.map((l) => l.images), /saw/.test(r.said), /error/.test(r.said)], [[[A], []], true, false]);
+        assert.deepEqual([router.get('m@a')!.caps.images, router.get('m@a')!.caps.blind], [false, { why: 'refused', said: 'Model does not support images.' }]);
+        assert.deepEqual(bus.ofType('llm.pictures').at(-1)!.data, { label: undefined, asked: 'auto', left: [0], of: 1, blind: true, why: 'its server refused one: “Model does not support images.”', taken: true });
+        assert.deepEqual((await ask([user('bak', A), user('devam')], { stream: true })).sent.map((l) => l.images), [[]]);
+      }
+    }
+    const { ask, router, bus } = await setup([refusing({ message: 'the server is overloaded' })], { m: { images: true } });
+    const r = await ask([user('bak', A)], { stream: true });
+    assert.deepEqual([r.sent.map((l) => l.images), router.get('m@a')!.caps.images, bus.ofType('llm.blind').length], [[[A]], true, 0]);
+  });
+
+  it('a type of picture its server does not take, the only one there is: its model still sees, and gets the next one', async () => {
+    const I = 'data:image/x-icon;base64,AAAA';
+    const m = model('better', true, { handler: (r) => (r.images.includes(I) ? { status: 400, error: 'Unsupported MIME type: image/x-icon' } : { content: `better saw ${r.images.length}` }) });
+    const { ask, g, k, router } = await setup([m, model('weak', true)], { better: { images: true, roleScores: best }, weak: { images: true } });
+    assert.equal((await ask([user('bak', I)])).said, 'better saw 0');
+    router.tryPicturesAgain();
+    g.picturesAgain(k);
+    assert.deepEqual([router.get('better@a')!.caps.images, (await ask([user('bak', A)])).said], [true, 'better saw 1']);
+  });
+
   it('an answer with nothing in it does not say that its server takes pictures now', async () => {
     const m = model('m', true, { handler: () => ({ content: '' }) });
     const { ask, router, bus } = await setup([m], { m: { images: false, blind: { why: 'refused', said: 'x' } } });
     router.tryPicturesAgain();
     await ask([user('bak', A)], { stream: true });
-    assert.deepEqual([router.get('m@a')!.caps.images, bus.ofType('llm.sees').length], [undefined, 0]);
+    assert.deepEqual([router.get('m@a')!.caps.images, bus.ofType('llm.sees').length, bus.ofType('llm.pictures').length], [undefined, 0, 0]);
     await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A] }], maxTokens: 50 }).catch(() => undefined);
     assert.deepEqual([router.get('m@a')!.caps.images, bus.ofType('llm.sees').length], [undefined, 0]);
   });

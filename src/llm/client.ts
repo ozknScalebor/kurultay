@@ -307,6 +307,23 @@ export function markRepetition(out: ChatResult): ChatResult {
   return { ...out, content: cutRepetition(out.content, rep), thinking: cutRepetition(out.thinking, rep), finishReason: 'repetition' };
 }
 
+type ServerError = string | { message?: string };
+const errorWords = (e: ServerError): string => (typeof e === 'string' ? e : e.message ?? 'unknown');
+
+/** the words of an error in a stream that began well (`data: {"error": …}`), if there is one */
+export function streamedError(text: string): string | undefined {
+  for (const line of text.split('\n')) {
+    if (!line.startsWith('data:') || !line.includes('"error"')) continue;
+    try {
+      const { error } = JSON.parse(line.slice(5)) as { error?: ServerError };
+      if (error) return errorWords(error);
+    } catch {
+      // cut, or no JSON
+    }
+  }
+  return undefined;
+}
+
 /** Parse an SSE stream from /chat/completions with stream=true. Exported for tests. */
 export async function readStream(
   body: ReadableStream<Uint8Array>,
@@ -341,14 +358,14 @@ export async function readStream(
         finish_reason?: string | null;
       }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
-      error?: { message?: string };
+      error?: ServerError;
     };
     try {
       chunk = JSON.parse(data);
     } catch {
       return;
     }
-    if (chunk.error) throw new LlmError(`stream error (${model}): ${chunk.error.message ?? 'unknown'}`, 'server', undefined, model);
+    if (chunk.error) throw new LlmError(`stream error (${model}): ${errorWords(chunk.error)}`, 'server', undefined, model);
     if (chunk.usage) {
       usage.promptTokens = chunk.usage.prompt_tokens ?? usage.promptTokens;
       usage.completionTokens = chunk.usage.completion_tokens ?? usage.completionTokens;

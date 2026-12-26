@@ -154,6 +154,8 @@ export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): 
   if (/too many (?:image|picture)s/i.test(t)) return { why: 'most', most: 1 };
   // one of them: its format, its size, what is in it
   if (/(?:unsupported|invalid|unknown) (?:image|picture)(?:[ _](?:format|type|mime|media|size|file|data))|unsupported image[.:]|following formats|(?:image|picture)[ _](?:format|type|mime|size|dimension)s?\b[^\n]{0,40}not (?:supported|allowed|valid)|(?:image|picture)[^.\n]{0,40}(?:too (?:large|big|small|wide|tall|long)|exceeds)/i.test(t)) return { why: 'broken' };
+  // … a type that not every server knows, by its name (one that takes no PNG or JPEG takes nothing it is given here)
+  if (/(?<!data:)\bimage\/(?:gif|webp|avif|bmp|tiff?|hei[cf]|svg|x-|vnd)|\b(?:gif|webp|avif|bmp|tiff?|hei[cf]|svg|ico) (?:image|picture)/i.test(t)) return { why: 'broken' };
   if (none) return { why: 'blind' };
   if (/(?:cannot|could not|can't|failed to|unable to|invalid|corrupt|truncated|broken)[^.\n]{0,40}(?:image|picture)|(?:image|picture)[^.\n]{0,40}(?:invalid|corrupt|truncated|could not be|cannot be (?:read|opened|decoded|identified)|failed to)/i.test(t)) return { why: 'broken' };
   // servers that know texts only: "content must be a string", "Input should be a valid string"

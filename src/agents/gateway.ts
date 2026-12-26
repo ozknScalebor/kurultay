@@ -11,11 +11,11 @@
  * sends that retry to a healthy model. The real API keys never leave Kurultay: each agent run gets a
  * local key of its own, which also tells the gateway what the request is for (session, Jira, review).
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
-import { classifyHttp, toLlmError } from '../llm/client.js';
+import { classifyHttp, streamedError, toLlmError } from '../llm/client.js';
 import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
 import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
@@ -179,16 +179,21 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // (a server may take more pictures now, or some it did not take before)
     r.tryPicturesAgain();
     this.most.clear();
-    for (const key of this.keys.keys()) this.picturesAgain(key);
+    for (const key of this.keys.values()) {
+      for (const known of this.known.get(key)?.values() ?? []) forgive(known);
+    }
   }
 
   /**
    * A run's next work begins: the pictures its models' servers did not take are given to them once more – a server may
-   * have been started anew since. Still refused, they are the first that are left out.
+   * have been started anew since. Not one it cannot read, while it takes others.
    */
   picturesAgain(key: string): void {
     const k = this.keys.get(key);
-    for (const no of (k && this.untaken.get(k))?.values() ?? []) no.again = true;
+    for (const known of (k && this.known.get(k))?.values() ?? []) {
+      const sees = [...known.values()].some((x) => x.good);
+      for (const x of known.values()) if (x.said !== undefined && !(sees && x.sure)) x.again = true;
+    }
   }
 
   get baseUrl(): string {
@@ -807,67 +812,67 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.emit('request', { key, asked, model: h.caps.key, promptTokens, tools });
     this.bus?.emitEvent('llm.request', { source: h.caps.key, data: { purpose: `agent.${key.purpose}`, prompt: promptTokens, window: h.caps.contextWindow, via: 'gateway', label: key.label, asked, ...(instead && instead.model !== h.caps.key ? { instead: instead.model, why: instead.why } : {}) } });
     let sent = false;
+    const search = new Search();
     try {
       let up: Response;
-      // the pictures left out because this request was refused, and what it was refused with first
-      const left: string[] = [];
+      // what this request was refused with first
       let refused: LlmError | undefined;
-      let given = false;
+      // what an answer that began says of its pictures
+      let took = (): void => undefined;
+      let begun!: Begun;
       for (;;) {
         arm(firstMs, noFirst);
-        const { messages, told } = this.pictured(h, key, body.messages, allTokens);
+        const { messages, told } = this.pictured(h, key, body.messages, allTokens, search.id);
         const tell = (o: Pick<PicturesTold, 'taken'> = {}): void => void this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { label: key.label, asked, ...told, ...o } });
         // what it does not get is said when the request goes (a long one is answered minutes later) …
         if (told.left.length) tell();
         up = await h.client.post('/chat/completions', { ...upstream, messages }, ctrl.signal);
+        const given = told.left.length < told.of;
+        let err: LlmError | undefined;
         if (up.ok) {
-          // … and what it got, once the server has taken it
-          given = told.left.length < told.of;
-          for (const url of given ? imagesOf(messages) : []) this.untaken.get(key)?.delete(`${h.caps.key} ${url}`);
-          if (told.of) tell({ taken: true });
-          break;
+          begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent));
+          // (some servers refuse in a stream that began well)
+          const said = given && begun.empty ? streamedError(begun.text) : undefined;
+          if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, 'server', undefined, h.caps.key);
+        } else {
+          const text = (await up.text().catch(() => '')).slice(0, 2000);
+          err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
         }
-        quiet();
-        const text = (await up.text().catch(() => '')).slice(0, 2000);
-        const err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
+        if (err) quiet();
         // the pictures are in the way: the same request goes on without them – a refusal would end the agent's turn
-        const learned = this.refusedPictures(h, key, messages, err, left);
+        const learned = err && this.refusedPictures(h, key, messages, err, search);
         if (learned === 'again') { refused ??= err; continue; }
         if (learned) return learned;
+        if (up.ok || !err) {
+          // … and what it got, once its server answers with them (one that is silent, or says nothing, may not have looked)
+          took = () => {
+            if (told.of) tell({ taken: true });
+            if (!given) return;
+            const known = this.knownOf(key, h);
+            // the first one it takes: what it did not take before may have been good
+            if (![...known.values()].some((x) => x.good)) forgive(known);
+            // refused with it, taken without it: it was that one
+            const it = search.last.length === 1 ? known.get(search.last[0]) : undefined;
+            if (it) [it.sure, it.again] = [1, false];
+            for (const url of imagesOf(messages)) known.set(search.id(url), { good: true });
+            this.router.notePictures(h);
+          };
+          break;
+        }
         // (it was refused without them too: they were not what it did not like)
-        for (const url of left) this.untaken.get(key)?.delete(`${h.caps.key} ${url}`);
-        const said = refused && err.kind === 'bad_request' ? refused : err;
+        if (err.kind === 'bad_request') for (const id of search.out) this.knownOf(key, h).delete(id);
+        const said = refused?.kind === 'bad_request' && err.kind === 'bad_request' ? refused : err;
         this.fail(h, said, key);
         return said;
       }
       const ctype = up.headers.get('content-type') ?? 'application/json';
-      if (!up.body) throw new LlmError(`${h.caps.key} sent an empty answer`, 'server', undefined, h.caps.key);
-      const reader = up.body.getReader();
-      // wait for the first chunk before answering the agent: until then another model can still take over
-      let first = await reader.read();
-      while (!first.done && !first.value?.length) first = await reader.read();
-      arm(idleMs, silent);
-      // a stream is held until it carries something (text, reasoning, a tool call): one that ends with
-      // nothing is an empty answer – a busy model sent them again and again, and an agent that takes an
-      // empty answer for an error (Qwen Code: "Internal error") gave up the turn – so the next model is
-      // asked first; the empty one counts as answered (it may have had nothing to say)
-      const held: Uint8Array[] = [];
-      const heldDec = new TextDecoder();
-      let heldText = '';
-      let ended = first.done;
-      const hold = (c: Uint8Array): void => { held.push(c); heldText += heldDec.decode(c, { stream: true }); };
-      if (!first.done && first.value) hold(first.value);
-      while (stream && !ended && !streamedPieces(heldText)) {
-        const r = await reader.read();
-        if (r.done) ended = true;
-        else if (r.value?.length) { arm(idleMs, silent); hold(r.value); }
-      }
-      if (stream && !streamedPieces(heldText)) {
+      const { reader, held, ended, empty } = begun;
+      if (empty) {
         quiet();
         this.router.noteSuccess(h, { durationMs: Date.now() - started, usage: { promptTokens, completionTokens: 0 } });
         return { chunks: held, ctype, model: h.caps.key };
       }
-      if (given) this.router.notePictures(h);
+      took();
       res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
       sent = true;
       if (asks) key.onAnswer?.();
@@ -914,6 +919,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       return err;
     } finally {
       quiet();
+      giveAgain(this.knownOf(key, h), search.maybe);
       this.moves.get(key)?.delete(moved);
       outer.signal.removeEventListener('abort', onOuter);
       slots.release();
@@ -922,8 +928,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   /** how many pictures a model's server takes in one request, where it said so */
   private readonly most = new Map<string, number>();
-  /** the pictures a server could not take, by run: `model url`; `again`: given to it once more all the same */
-  private readonly untaken = new WeakMap<GatewayKey, Map<string, { /** the server's words */ said: string; again?: boolean }>>();
+  /** what each run knows of its pictures, by the model and the picture's id */
+  private readonly known = new WeakMap<GatewayKey, Map<string, Map<string, Known>>>();
 
   /**
    * How many of a request's pictures this model is given, the newest ones: as many as its server takes; of a model that
@@ -943,21 +949,21 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** the messages as this model gets them: a line in the place of each picture it does not see, or its server does not take; and which these are */
-  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, promptTokens: number): { messages: unknown[] | undefined; told: PicturesTold } {
+  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, promptTokens: number, idOf: (url: string) => string): { messages: unknown[] | undefined; told: PicturesTold } {
     const urls = imagesOf(messages);
     const most = this.gets(h, promptTokens, urls.length);
     // (one that is tried again and has no room for a picture gets none, as before)
     const blind = h.caps.images === false || (triedAgain(h.caps) && !most);
-    const no = this.untaken.get(key);
+    const known = this.knownOf(key, h);
     const takes = this.most.get(h.caps.key) ?? urls.length;
     /** those left out, by their place (the oldest is 0): why */
     const out = new Map<number, string>();
     // the newest it can take, of those it can read
     let room = most;
     for (let i = urls.length - 1; i >= 0; i--) {
-      const not = no?.get(`${h.caps.key} ${urls[i]}`);
+      const not = known.size ? known.get(idOf(urls[i])) : undefined;
       if (blind) out.set(i, blindReason(h.caps.blind));
-      else if (not && !not.again) out.set(i, `its server did not take it: “${not.said}”`);
+      else if (not?.said !== undefined && !not.again) out.set(i, `its server did not take it: “${not.said}”`);
       else if (room > 0) room--;
       else out.set(i, most < takes ? 'there is no room for it in its window beside the rest' : `its server takes ${most} in one request`);
     }
@@ -969,11 +975,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /**
-   * A server refused a request with pictures: what that says about the model. 'again': it takes the request with fewer
+   * A server refused a request with pictures: what that says about the model. 'again': it is asked once more with fewer
    * of them. Blind: it takes none, which nobody knew – a model that sees may do it. Undefined: it is not about pictures.
-   * `left`: the pictures left out of this request already.
+   * Which picture it is no server says. It is looked for among those it never took: half of them are left out, the
+   * newest first, until it takes the rest; one that is refused by itself is found, and the others are given again.
    */
-  private refusedPictures(h: ModelHandle, key: GatewayKey, sent: unknown[] | undefined, err: LlmError, left: string[]): 'again' | Blind | undefined {
+  private refusedPictures(h: ModelHandle, key: GatewayKey, sent: unknown[] | undefined, err: LlmError, s: Search): 'again' | Blind | undefined {
     const urls = imagesOf(sent);
     const r = urls.length ? imageRefusal(err) : undefined;
     if (!r) return undefined;
@@ -981,23 +988,59 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       this.most.set(h.caps.key, r.most);
       return 'again';
     }
-    const no = this.untaken.get(key) ?? new Map<string, { said: string; again?: boolean }>();
-    this.untaken.set(key, no);
-    // the ones it did not take before; then the newest: it was not there before; refused again: none of them
-    const before = urls.filter((url) => no.get(`${h.caps.key} ${url}`)?.again);
-    const old = before.length > 0 && before.length < urls.length;
-    const all = !old && (urls.length === 1 || left.length > 0);
-    const blind = !old && this.router.saysBlind(h, r.why, err, all);
-    // (one that saw the test's picture may only be unable to read these: the next ones are given to it without them)
-    if (!blind || h.caps.images) {
-      for (const url of old ? before : all ? urls : urls.slice(-1)) {
-        no.set(`${h.caps.key} ${url}`, { said: serverWords(err.message) });
-        left.push(url);
-      }
+    const known = this.knownOf(key, h);
+    const ids = [...new Set(urls.map(s.id))];
+    const fresh = ids.filter((id) => !known.get(id)?.good);
+    // (refused with one it never took before, that one may be of a kind it cannot read)
+    if (this.router.saysBlind(h, r.why, err, ids.length === 1 || !fresh.length)) {
+      // (it was none of those left out before)
+      for (const id of s.out) known.delete(id);
+      this.router.noteBlind(h, err);
+      return new Blind(err.message, 'bad_request', err.status, h.caps.key);
     }
-    if (!blind) return 'again';
-    this.router.noteBlind(h, err);
-    return new Blind(err.message, 'bad_request', err.status, h.caps.key);
+    const leave = (l: string[], sure: boolean, alone = false): 'again' => {
+      s.last = l;
+      for (const id of l) {
+        s.out.add(id);
+        const x = known.get(id);
+        known.set(id, { said: serverWords(err.message), sure: sure ? Math.max(1, (x?.sure ?? 0) + Number(alone)) : 0, once: x?.good || x?.once });
+      }
+      return 'again';
+    };
+    // it took all of them before, and does not say that it cannot read one: it takes none any more
+    if (!fresh.length && r.why !== 'broken') return leave(ids, true);
+    // the ones it refused in an earlier work, too. When there are no others, one of them is given by itself – one it took
+    // once, or each time another one: it may take pictures again, and only be unable to read one of these
+    let before = fresh.filter((id) => known.get(id)?.sure);
+    if (before.length && !s.before) {
+      s.before = true;
+      if (before.length === ids.length && before.length > 1) {
+        const tried = (id: string): number => (known.get(id)!.once ? 0 : known.get(id)!.sure!);
+        const one = before.reduce((a, b) => (tried(b) <= tried(a) ? b : a));
+        before = before.filter((id) => id !== one);
+      }
+      return leave(before, true);
+    }
+    const doubt = fresh.length ? fresh : ids;
+    // (left out first: the ones a request was refused with before)
+    doubt.sort((a, b) => Number(known.has(a)) - Number(known.has(b)));
+    const more = ++s.refusals <= MOST_REFUSALS;
+    if (doubt.length > 1) {
+      const l = more ? doubt.slice(Math.ceil(doubt.length / 2)) : doubt;
+      s.maybe.push(...l);
+      return leave(l, false);
+    }
+    if (more) giveAgain(known, s.maybe.splice(0));
+    return leave(doubt, true, true);
+  }
+
+  /** what this run knows of its pictures and a model */
+  private knownOf(key: GatewayKey, h: ModelHandle): Map<string, Known> {
+    const all = this.known.get(key) ?? new Map<string, Map<string, Known>>();
+    this.known.set(key, all);
+    const known = all.get(h.caps.key) ?? new Map<string, Known>();
+    all.set(h.caps.key, known);
+    return known;
   }
 
   private fail(h: ModelHandle, err: LlmError, key: GatewayKey): void {
@@ -1024,6 +1067,75 @@ class Decided extends LlmError {}
 
 /** the model's server takes no pictures, and the request has one */
 class Blind extends LlmError {}
+
+/**
+ * What a run knows of a picture and a model: its server took it (`good`), or refused a request it was in (`said`: with
+ * these words). `sure`: it was this one, and no other of the request (how often); `again`: it is given once more all the same;
+ * `once`: its server took it before that.
+ */
+interface Known { good?: true; said?: string; sure?: number; again?: boolean; once?: boolean }
+
+/** how often a request is refused while the picture its server cannot read is looked for; then all go that may be it */
+const MOST_REFUSALS = 6;
+
+/** the search for the picture for which a server refuses a request */
+class Search {
+  private readonly ids = new Map<string, string>();
+  refusals = 0;
+  /** the ones left out of this request; those that may be good; the ones left out last */
+  readonly out = new Set<string>();
+  readonly maybe: string[] = [];
+  last: string[] = [];
+  /** the ones refused in an earlier work were left out */
+  before = false;
+  /** a picture's id (they are up to some MB of text) */
+  readonly id = (url: string): string => {
+    const id = this.ids.get(url) ?? createHash('sha256').update(url).digest('base64');
+    this.ids.set(url, id);
+    return id;
+  };
+}
+
+/** what a server refused before is given to it once more, as if it was never sure which picture it was */
+function forgive(known: Map<string, Known>): void {
+  for (const x of known.values()) if (x.said !== undefined) [x.sure, x.again] = [0, true];
+}
+
+/** pictures that were left out, though another one may have been the reason: the next request has them again */
+function giveAgain(known: Map<string, Known>, ids: string[]): void {
+  for (const id of ids) {
+    const x = known.get(id);
+    if (x?.said !== undefined && !x.sure) x.again = true;
+  }
+}
+
+/** an answer up to its first piece that carries something; `empty`: a stream that ended without one */
+interface Begun { reader: ReadableStreamDefaultReader<Uint8Array>; held: Uint8Array[]; text: string; ended: boolean; empty: boolean }
+
+/**
+ * Waits for the first chunk before the agent is answered: until then another model can still take over. A stream is held
+ * until it carries something (text, reasoning, a tool call): one that ends with nothing is an empty answer – a busy model
+ * sent them again and again, and an agent that takes an empty answer for an error (Qwen Code: "Internal error") gave up
+ * the turn – so the next model is asked first; the empty one counts as answered (it may have had nothing to say).
+ */
+async function begin(up: Response, key: string, stream: boolean, heard: () => void): Promise<Begun> {
+  if (!up.body) throw new LlmError(`${key} sent an empty answer`, 'server', undefined, key);
+  const reader = up.body.getReader() as ReadableStreamDefaultReader<Uint8Array>;
+  const held: Uint8Array[] = [];
+  const dec = new TextDecoder();
+  let text = '';
+  let ended = false;
+  while (!ended && (!held.length || (stream && !streamedPieces(text)))) {
+    const r = await reader.read();
+    if (r.done) ended = true;
+    else if (r.value?.length) {
+      held.push(r.value);
+      text += dec.decode(r.value, { stream: true });
+    }
+    if (r.done || r.value?.length) heard();
+  }
+  return { reader, held, text, ended, empty: stream && !streamedPieces(text) };
+}
 
 /** a streamed answer with nothing in it, kept to give the agent when no other model says more */
 interface EmptyAnswer {

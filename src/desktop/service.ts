@@ -5613,13 +5613,22 @@ export class DesktopService extends EventEmitter {
     const host = await abortable(this.agentHost(), r.signal);
     let model: string | undefined;
     const unseen = new Set<string>();
+    /** the pictures a model got: `model place`, the oldest of a conversation is 0 */
+    const got = new Set<string>();
     this.runEvents.set(r.label, (e) => {
       r.onEvent?.(e);
       if (e.type === 'llm.request' && e.source) model = short(e.source);
       if (e.type !== 'llm.pictures' || e.data?.asked === 'fast') return;
       const what = unseenText(e, unseen);
       if (what) r.onStep?.(what);
-      r.onUnseen?.(unseenText(e, new Set()));
+      // of the notes' pictures only (the first ones of each conversation, the agent opens others after them), and not one
+      // that this model got before
+      const d = e.data as unknown as PicturesTold;
+      const notes = picturesIn(this.reviewNotes.list(r.label).map((n) => n.text).join('\n'));
+      const place = (i: number): number => d.of - 1 - i;
+      if (d.taken) for (let i = 0; i < d.of; i++) if (!d.left.includes(i)) got.add(`${e.source} ${place(i)}`);
+      const left = d.left.filter((i) => place(i) < notes && !got.has(`${e.source} ${place(i)}`));
+      r.onUnseen?.(unseenText({ ...e, data: { ...d, left } }, new Set()));
     });
     let h: RunHandle | undefined;
     /** the conversations open in the agent, and what takes their events */

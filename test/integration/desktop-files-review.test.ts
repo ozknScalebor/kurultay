@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { setTimeout as pause } from 'node:timers/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -221,6 +221,32 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
         assert.deepEqual([r.unseen, seen[0].images], [undefined, [PICTURE]], start);
       }
       await call('projects.remove', { path: project });
+    });
+
+    it('only the pictures of the notes are said on the review\'s screen: not one the agent opened, nor one the model got before it', async () => {
+      const project = kit.project({ 'src/math.js': MATH });
+      copyFileSync(file('photo.jpg'), join(project, 'photo.jpg'));
+      writeFileSync(join(project, 'src/math.js'), `${MATH}export var three = 3;\n`);
+      await call('projects.add', { path: project });
+      script = (n) => (n === 0 ? { toolCall: { name: 'read_file', args: { path: 'photo.jpg' } } } : finish('Baktım.'));
+      const run = async (): Promise<[string | undefined, number[]]> => {
+        seen.length = 0;
+        await call('local.start', { root: project });
+        const r = await ended(() => call<{ review?: Review }>('local.get', { root: project }));
+        return [r.unseen, seen.map((x) => x.images.length)];
+      };
+      try {
+        kit.models[0]!.images = 'mmproj';
+        assert.deepEqual(await run(), [undefined, [0, 0]], 'no note at all');
+        kit.models[0]!.images = 1;
+        await call('reviews.addNote', { root: project, text: `buna göre ${(await add('picture.png')).mark}` });
+        assert.deepEqual(await run(), [undefined, [1, 1]]);
+        assert.deepEqual(seen[0].images, [PICTURE]);
+        assert.notDeepEqual(seen[1].images, [PICTURE], 'the note\'s one was left out then');
+      } finally {
+        kit.models[0]!.images = true;
+        await call('projects.remove', { path: project });
+      }
     });
 
     it('eleven files with a review\'s note are refused; the project\'s folder is never written to', async () => {

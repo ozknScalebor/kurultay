@@ -208,7 +208,10 @@ describe('agent host', () => {
 
   it('the terminal interface ends with its exit code and its key with it; an agent without one, or not in place, says so', async () => {
     const { host, root, get } = await setup({ interactive: () => ['-e', 'process.exit(7)'] });
+    const { caps } = (host as unknown as { routerRef: ReturnType<typeof routerOf> }).routerRef.get('m@e')!;
+    assert.equal(caps.images, false);
     assert.equal(await host.interactive('opencode', root), 7);
+    assert.equal(caps.images, undefined, 'its server is given a picture again');
     assert.equal((await get(host.launches[0].apiKey)).status, 401);
     host.over = { interactive: (a) => a, prepare: () => ({ command: join(root, 'gone'), args: [], env: {} }) };
     await assert.rejects(host.interactive('opencode', root), /Fake is not installed/);

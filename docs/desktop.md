@@ -90,7 +90,7 @@ A clarification or an extra goal on top of an issue's description: the box under
 
 **The skills of a Jira work** are its project's (*Skills*: for Local the open project, for Git the repository) and those of every project, in Auto and in Manual: the *always* ones and the ones of every step in full from the start, the ones the issue or a note asks for (named with `$`, by their keywords or their name) in full with it, the others by name with their file. What is written, changed or deleted on the Skills screen counts from the next message or note.
 
-A review has notes too – the box under the middle of its screen, Git or Local: what to look at, what to leave alone. A review is given its notes when it starts; one added while it runs reaches the agent when its turn ends, and it reviews again with it. They stay for the next reviews. **+** puts pictures and files with a note (a screenshot of how it should look, the requirements): the review gets them with it.
+A review has notes too – the box under the middle of its screen, Git or Local: what to look at, what to leave alone. A review is given its notes when it starts; one added while it runs reaches the agent when its turn ends, and it reviews again with it. They stay for the next reviews. **+** puts pictures and files with a note (a screenshot of how it should look, the requirements): the review gets them with it. A picture its model did not get is said on the review's screen, with the reason.
 
 ## Ask
 
