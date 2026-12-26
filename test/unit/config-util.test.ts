@@ -7,7 +7,9 @@ import { ConfigError, findConfigFile, loadConfig, modelKey, parseConfig } from '
 import { renderCapabilitiesMarkdown } from '../../src/probe/probe.js';
 import { mapLimit, parallel, Semaphore, settle, sleep, withTimeout, errorMessage } from '../../src/util/async.js';
 import { EventBus } from '../../src/util/events.js';
-import { estimateTokens, indent, slug, stripThinking, tokensAtMost, truncateMiddle, truncateTokens, tryExtractJson, extractJson } from '../../src/util/text.js';
+import { estimateTokens, indent, slug, stripThinking, tokensAtMost, truncateMiddle, truncateTokens, tryExtractJson, extractJson, withoutSecrets } from '../../src/util/text.js';
+import { AcpError } from '../../src/agents/acp.js';
+import { classifyHttp, OpenAICompatClient } from '../../src/llm/client.js';
 import { caps, tmpProject } from '../helpers.js';
 
 describe('config', () => {
@@ -127,6 +129,32 @@ describe('text utils', () => {
     assert.equal(truncateMiddle('short', 100), 'short');
     assert.ok(truncateTokens('b'.repeat(10_000), 100).length < 500);
   });
+  it('no key is shown: in JSON, also in JSON that stands in a string, in an address, after Authorization with any scheme – what is no key stays', () => {
+    const request = JSON.stringify({ headers: { 'x-api-key': 'Gizli12345678', authorization: 'Token Gizli12345678' }, api_key: 'Gizli12345678', model: 'qwen3' });
+    for (const [said, shown] of [
+      [request, '{"headers":{"x-api-key":"***","authorization":"Token ***"},"api_key":"***","model":"qwen3"}'],
+      [JSON.stringify({ message: `upstream 400: ${request}` }), '{"message":"upstream 400: {\\"headers\\":{\\"x-api-key\\":\\"***\\",\\"authorization\\":\\"Token ***\\"},\\"api_key\\":\\"***\\",\\"model\\":\\"qwen3\\"}"}'],
+      ['GET https://models.firma.local/v1?key=AIzaSyGizli123&x=1 failed', 'GET https://models.firma.local/v1?key=***&x=1 failed'],
+      ['Authorization: Token Gizli12345678 is not valid', 'Authorization: Token *** is not valid'],
+      ['authorization: ApiKey QWERTYUIOPASDFGH', 'authorization: ApiKey ***'],
+      ['Authorization: Gizli12345678', 'Authorization: ***'],
+      ['authorization: header missing', 'authorization: header missing'],
+      ['prompt tokens: 23427; max_tokens: 4096', 'prompt tokens: 23427; max_tokens: 4096'],
+      ['HTTP 400 (qwen3:30b-a3b@main): no', 'HTTP 400 (qwen3:30b-a3b@main): no'],
+    ] as const) {
+      assert.equal(withoutSecrets(said), shown);
+      assert.equal(withoutSecrets(shown), shown, 'once more: the same');
+    }
+  });
+
+  it('the keys and header values of the model servers are taken out of every error as they are, whatever stands before them', () => {
+    new OpenAICompatClient({ name: 'firma', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'Kasa-Anahtari-2024', headers: { 'x-gate': 'Kapi 7654321a', accept: 'application/json', 'x-kind': 'ollama' } });
+    const said = 'ollama: no access for <Kasa-Anahtari-2024> with 7654321a, send application/json';
+    for (const e of [classifyHttp(400, said, 'qwen3@firma'), new AcpError(said)]) assert.match(e.message, /ollama: no access for <\*\*\*> with \*\*\*, send application\/json$/);
+    // (cut in its middle it could not be found any more)
+    assert.doesNotMatch(classifyHttp(400, `${'x'.repeat(390)} Kasa-Anahtari-2024`, 'qwen3@firma').message, /Kasa/);
+  });
+
   it('extracts JSON robustly', () => {
     assert.deepEqual(extractJson('[1, 2, 3]'), [1, 2, 3]);
     assert.deepEqual(extractJson('```\n{"a":1}\n```'), { a: 1 });

@@ -5,7 +5,7 @@ import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { errorMessage, withTimeout } from '../util/async.js';
 import { wireMessages } from './images.js';
-import { stripThinking } from '../util/text.js';
+import { keepSecret, stripThinking, withoutSecrets } from '../util/text.js';
 import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from './repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
 
@@ -22,8 +22,13 @@ export function clientFor(ep: EndpointConfig, override?: { apiKey?: string }): O
 const plainAgent = new HttpAgent({ keepAlive: false });
 const tlsAgent = new HttpsAgent({ keepAlive: false });
 
+/** headers whose value everybody may see */
+const OPEN_HEADER = /^(?:accept|content-|user-agent$|(?:http-)?referer$|x-title$)/i;
+
 export class OpenAICompatClient {
-  constructor(readonly endpoint: EndpointConfig) {}
+  constructor(readonly endpoint: EndpointConfig) {
+    keepSecret(endpoint.apiKey, ...Object.entries(endpoint.headers ?? {}).map(([name, v]) => (OPEN_HEADER.test(name) ? undefined : String(v))));
+  }
 
   /**
    * A raw POST to the endpoint (the LLM gateway passes agents' requests through as they are). Only `signal` ends the
@@ -257,7 +262,7 @@ const PICTURES = /(?:image|picture)[^\n]{0,60}exceeds? /i;
 export const isTooLong = (said: string): boolean => WINDOW.test(said) || (TOO_MUCH.test(said) && !RATE.test(said) && !(PICTURES.test(said) && !/token|prompt/i.test(said)));
 
 export function classifyHttp(status: number, text: string, model: string, retryAfter?: string | null): LlmError {
-  const msg = `HTTP ${status} (${model}): ${text.slice(0, 400)}`;
+  const msg = `HTTP ${status} (${model}): ${withoutSecrets(text).slice(0, 400)}`;
   const ra = parseRetryAfter(retryAfter);
   if (status === 429) return new LlmError(msg, 'rate_limit', status, model, ra);
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);

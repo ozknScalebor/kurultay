@@ -50,12 +50,23 @@ export function truncateTokens(text: string, maxTokens: number): string {
   return truncateMiddle(text, Math.floor(maxTokens * 3.6));
 }
 
+/** what Kurultay sends its model servers to be let in: known as it is, wherever it turns up */
+const SENT = new Set<string>();
+/** The keys and header values of a model server: withoutSecrets takes them out from now on (a short word like "ollama" is no secret, and a name of something else). */
+export function keepSecret(...values: Array<string | undefined>): void {
+  for (const v of values.flatMap((x) => x?.split(/\s+/) ?? [])) if (v.length >= 16 || (v.length >= 8 && /\d/.test(v))) SENT.add(v);
+}
+
 /** What a program or a server said, as it may be shown: without the passwords in its addresses, and without keys and tokens. */
 export function withoutSecrets(text: string): string {
+  for (const v of SENT) text = text.replaceAll(v, '***');
   return text
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/"'<>]+@/gi, '$1***@')
     .replace(/\b(bearer|basic)\s+[\w.~+/=-]{8,}/gi, '$1 ***')
-    .replace(/((?:api[-_ ]?key|token|secret|password|passwd|authorization)(?: provided| passed)?["']?\s*[:=]\s*["']?)(?!(?:bearer|basic)\s)[^\s"'&,;)*]{6,}/gi, '$1***')
+    // (JSON in a string has its quotes as \")
+    .replace(/((?:api[-_ ]?key|token|secret|password|passwd)(?: provided| passed)?\\*["']?\s*[:=]\s*\\*["']?|[?&]key=)[^\s"'\\&,;)*]{6,}/gi, '$1***')
+    // with any scheme before it, or none; a word is no key ("authorization: header missing")
+    .replace(/(authorization\\*["']?\s*[:=]\s*\\*["']?(?:[a-z-]+\s+)?)(?=[^\s"'\\,;)]*\d|[^\s"'\\,;)]{16})[^\s"'\\,;)*]{6,}/gi, '$1***')
     // keys that are known by how they begin: of model servers, of GitLab and GitHub, and Kurultay's own of a run
     .replace(/\b(?:sk|pk|hf|glpat|gh[a-z]|kurultay-[a-z]+)[-_][\w-]{12,}/g, '***');
 }
