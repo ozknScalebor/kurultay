@@ -226,8 +226,8 @@ export function flowFoundSuite(part: number): void {
         if (dir && place !== 'In project') git(String(dir), 'merge', '-q', '--ff-only', `origin/${first.home}`);
         const w = await runAgain(first);
         const r = await w.commit('two.js', 'feat: two');
-        // (a work tree and its branch went with the merge; In project the folder is on it still, a clone has the server's)
-        const gone = place === 'work tree';
+        // (a work tree and its branch went with the merge, and the server's is not gone on from; In project the folder is on it still)
+        const gone = place !== 'In project';
         assert.deepEqual(asked(r), gone ? ['commit', w.home, false, undefined, undefined, `${name}-2`] : onIts(w, name));
         assert.equal(r.ask?.about, undefined, 'the earlier commits are on the branch it goes into: nothing goes along');
         const next = `feature/next-${w.n}`;
