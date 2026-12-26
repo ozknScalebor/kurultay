@@ -663,7 +663,7 @@ describe('desktop: checks', () => {
         for (const [k, st] of Object.entries(over)) if (u.includes(k)) return new Response('', { status: st });
         if (u.endsWith('/api/v4/version')) return Response.json({ version: '19.2.7-ee' });
         if (u.endsWith('/personal_access_tokens/self')) return Response.json({ scopes: ['api'], expires_at: null });
-        if (u.includes('/api/v4/merge_requests?')) return new Response('[]', { status: 200, headers: { 'x-total': '7' } });
+        if (u.includes('/api/v4/merge_requests?')) return Response.json(Array.from({ length: 7 }, (_, i) => ({ iid: i + 1, project_id: 1 })));
         return new Response('', { status: 404 });
       }) as typeof fetch;
     const git = async () => {
@@ -675,8 +675,23 @@ describe('desktop: checks', () => {
     assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab answers', 'ok'], ['Token', 'ok'], ['Merge requests', 'ok']]);
     assert.match(r.rows[2].detail, /7 open merge requests in your projects/);
     assert.ok(seen.every((u) => u.startsWith('https://gitlab.local/gitlab/api/v4/')), seen.join(' '));
-    assert.ok(seen.some((u) => u.includes('scope=all') && u.includes('state=opened')));
+    // the very list Review reads: a smaller question – one merge request of it – was answered by a server that gave the list up
+    assert.deepEqual(seen.filter((u) => u.includes('/merge_requests?')).map((u) => u.split('?')[1]), ['state=opened&scope=all&order_by=updated_at&sort=desc&per_page=100&page=1']);
     assert.ok(!seen.some((u) => u.includes('/projects/')), 'no project is asked about');
+    // more than Review reads
+    const many = (async (input: string | URL | Request) => (String(input).includes('/merge_requests?') ? Response.json([{ iid: 1, project_id: 1 }], { headers: { 'x-next-page': String(Number(new URL(String(input)).searchParams.get('page')) + 1) } }) : server()(input))) as typeof fetch;
+    assert.match((await testGitLab({ url: 'https://gitlab.local/gitlab/', token: 'x' }, { fetch: many, git })).rows[2].detail, /^more than \d+ open merge requests in your projects – the Review screen shows them/);
+    // gitlab.com, one of whose projects does not answer: it works, and what is missing is said
+    const part = (async (input: string | URL | Request) => {
+      const u = String(input);
+      if (u.endsWith('/user')) return Response.json({ username: 'oz' });
+      if (u.includes('/projects?')) return Response.json([{ id: 1 }, { id: 2 }]);
+      if (u.includes('/projects/2/')) return Response.json({ message: 'busy' }, { status: 500 });
+      if (u.includes('/projects/1/')) return Response.json([{ iid: 1, project_id: 1 }]);
+      if (u.includes('/merge_requests?')) return Response.json([]);
+      return server()(input);
+    }) as typeof fetch;
+    assert.deepEqual((await testGitLab({ url: 'https://gitlab.com', token: 'x' }, { fetch: part, git })).rows[2], { st: 'warn', label: 'Merge requests', detail: '1 open merge request; 1 project could not be read – GitLab: HTTP 500 for /projects/2/merge_requests – busy' });
     // a token that may not read them: said as a failure
     const denied = await testGitLab({ url: 'https://gitlab.local', token: 'x' }, { fetch: server({ '/merge_requests?': 403 }), git });
     assert.deepEqual(denied.rows.find((x) => x.label === 'Merge requests')?.st, 'fail');
@@ -786,7 +801,8 @@ describe('desktop: checks', () => {
       git,
       timeoutMs: 1000,
     });
-    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'warn']);
+    assert.deepEqual(errs.rows.map((x) => x.st), ['ok', 'warn', 'fail', 'ok', 'fail', 'warn', 'fail']);
+    assert.match(errs.rows[6].detail, /^cannot be read: /);
   });
 
   it('names the role of every model', () => {
@@ -815,6 +831,7 @@ describe('Jira: branch words and the Conventional Commits header', () => {
     assert.deepEqual(describeWork('Fix: Login Timeout!'), { type: 'fix', words: 'login-timeout' });
     assert.deepEqual(describeWork('refactor(ui): Table Model'), { type: 'refactor', words: 'table-model' });
     assert.deepEqual(describeWork('<think>hmm</think>\nBranch name:\n`fix-crash-on-empty-name`'), { type: 'fix', words: 'fix-crash-on-empty-name' }, 'no type given: fix when the words say so');
+    assert.deepEqual(describeWork('It is about names.\n</think>\nfeat/show-names'), { type: 'feat', words: 'show-names' }, 'the start of the thought is not marked');
     assert.deepEqual(describeWork('Göster Çizelge Sütunu'), { type: 'feat', words: 'goster-cizelge-sutunu' });
     assert.equal(describeWork('one two three four five six seven eight')!.words, 'one-two-three-four-five-six');
     assert.equal(describeWork('averyveryverylongwordthatgoeson-andanotherlongwordhere')!.words, 'averyveryverylongwordthatgoeson');

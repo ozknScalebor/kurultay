@@ -23,7 +23,7 @@ const GL = { url: 'https://gl.local', token: 'glpat', repo: 'https://gl.local/te
 const glRoutes = (o: { scopes?: string[] | null; expires?: string | null; level?: number; group?: number; project?: number; branch?: number; modules?: string | number; mrs?: number; token?: number } = {}): Route[] => [
   [/\/api\/v4\/version/, () => json({ version: '17.4.2-ee' })],
   [/personal_access_tokens\/self/, () => (o.token ? json({}, o.token) : json({ ...(o.scopes === null ? {} : { scopes: o.scopes ?? ['api'] }), expires_at: o.expires === undefined ? null : o.expires }))],
-  [/\/merge_requests\?/, () => (o.mrs ? json({}, o.mrs) : json([], 200, { 'x-total': '3' }))],
+  [/\/merge_requests\?/, () => (o.mrs ? json({}, o.mrs) : json([1, 2, 3].map((iid) => ({ iid, project_id: 1 }))))],
   [/repository\/branches\//, () => json({}, o.branch ?? 200)],
   [/\.gitmodules\/raw/, () => (typeof o.modules === 'number' ? json({}, o.modules) : new Response(o.modules ?? '', { status: o.modules === undefined ? 404 : 200 }))],
   [/\/projects\/team%2Fapp/, () => (o.project ? json({}, o.project) : json({ default_branch: 'main', permissions: { project_access: o.level === undefined ? { access_level: 40 } : { access_level: o.level }, group_access: o.group === undefined ? null : { access_level: o.group } } }))],
@@ -63,7 +63,7 @@ describe('Settings › Git › Test: GitLab, every row', () => {
     r = rowsOf(await testGitLab({ ...GL, targetBranch: 'dev' }, { fetch: stub(glRoutes({ branch: 404 })), git: gitOk }));
     assert.equal(r['Target branch'], 'fail: dev: HTTP 404 – no such branch');
     r = rowsOf(await testGitLab(GL, { fetch: stub(glRoutes({ mrs: 403 })), git: gitOk }));
-    assert.equal(r['Merge requests'], 'fail: cannot be read (HTTP 403) – the token needs the scope api');
+    assert.equal(r['Merge requests'], 'fail: cannot be read: GitLab: the token may not do this (HTTP 403 for /merge_requests) – it needs the scope api');
   });
 
   it('git: reaches the repository; does not (its reason); is not installed. Submodules: none, all reachable, some not, the file not readable', async () => {

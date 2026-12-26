@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { CheckpointRecorder, modifiedSince, readCheckpoint, rewindCheckpoint } from '../../src/agents/checkpoint.js';
@@ -272,6 +272,190 @@ describe('folder snapshot', () => {
     assert.equal(existsSync(join(store, 'index.lock')), false);
     // stopped before it began: nothing is recorded for it
     await assert.rejects(new FolderSnapshot(root, store).take(stop.signal), /Stop/);
+  });
+
+  describe('the files as they are on the disk, whatever the project\'s .gitattributes say', () => {
+    const storeOf = (root: string) => join(root, '..', `${root.split(/[\\/]/).pop()}-store`);
+    const crlf = Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\r\n') + '\r\n';
+    const lines = (diff: string) => diff.split('\n').filter((l) => /^[+-](?![+-])/.test(l));
+
+    it('* text=auto and CRLF: a changed line is one line, in the look while it works too, and Discard writes the same bytes back', async () => {
+      const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, { prefix: 'k-snap-crlf-' });
+      const store = storeOf(root);
+      const snap = new FolderSnapshot(root, store);
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.ino'), crlf.replace('line 5\r\n', 'line 5\r\nnew\r\n'));
+      assert.deepEqual(lines(await snap.preview(before)).map((l) => l.trimEnd()), ['+new']);
+      const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
+      assert.deepEqual(lines(d.diff).map((l) => l.trimEnd()), ['+new']);
+      assert.deepEqual(rewindCheckpoint(root, join(store, 'cp.json')), { restored: ['a.ino'], skipped: [], failed: [] });
+      assert.equal(readFileSync(join(root, 'a.ino'), 'utf8'), crlf);
+    });
+
+    it('a file written anew with the other line ends (an agent\'s tool writes LF), where git makes them the same: only the lines whose text changed are shown; Discard has the bytes', async () => {
+      const lf = crlf.replaceAll('\r\n', '\n');
+      const count = (diff: string) => Object.fromEntries(diff.split(/^(?=--- )/m).filter((x) => x.startsWith('--- ')).map((x) => [/^\+\+\+ b\/(\S+)/m.exec(x)![1], ['+', '-'].map((c) => lines(x).filter((l) => l[0] === c).length).join('/')]));
+      const turn = async (files: Record<string, string>, config: string[] = [], had: Record<string, string> = {}, write?: (text: string) => string) => {
+        const root = tmpProject(files, { prefix: 'k-snap-ends-' });
+        execFileSync('git', ['init', '-q'], { cwd: root });
+        // (the text the project's git has of a file)
+        for (const [name, text] of Object.entries(had)) execFileSync('git', ['update-index', '--add', '--cacheinfo', `100644,${execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: root, input: text, encoding: 'utf8' }).trim()},${name}`], { cwd: root });
+        for (const [k, v] of [['core.autocrlf', 'false'], ...config.map((c) => c.split('='))]) execFileSync('git', ['config', k!, v!], { cwd: root });
+        const store = storeOf(root);
+        const snap = new FolderSnapshot(root, store);
+        const before = await snap.take();
+        for (const [name, text] of Object.entries(files)) if (text.includes('line 5')) writeFileSync(join(root, name), (write?.(text) ?? (text.includes('\r') ? lf : crlf)).replace(/line 5\r?\n/, (l) => l + l.replace('line 5', 'new')));
+        const look = count(await snap.preview(before));
+        const d = await snap.since(before, { checkpoint: join(store, 'cp.json'), diff: join(store, 'd.diff'), label: 'x' });
+        rewindCheckpoint(root, join(store, 'cp.json'));
+        for (const [name, text] of Object.entries(files)) assert.equal(readFileSync(join(root, name), 'utf8'), text);
+        return [look, count(d.diff)];
+      };
+      const auto = { 'a.ino': '1/0', 'b.ino': '1/0' };
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': lf }), [auto, auto]);
+      // … by git's own setting, by an end that is said for them
+      assert.deepEqual(await turn({ 'a.ino': crlf }, ['core.autocrlf=true']), [{ 'a.ino': '1/0' }, { 'a.ino': '1/0' }]);
+      assert.deepEqual(await turn({ '.gitattributes': '*.bat eol=crlf\n', 'a.bat': crlf }), [{ 'a.bat': '1/0' }, { 'a.bat': '1/0' }]);
+      // where git keeps them as they are, every line is another one – as git says
+      assert.deepEqual(await turn({ 'a.ino': crlf }), [{ 'a.ino': '41/40' }, { 'a.ino': '41/40' }]);
+      const one = { 'a.ino': '1/0', 'b.dat': '41/40' };
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino text\n*.dat -text\n', 'a.ino': crlf, 'b.dat': crlf }), [one, one]);
+      // … said the old way
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino crlf\n*.dat -crlf\n', 'a.ino': crlf, 'b.dat': crlf }), [one, one]);
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino crlf=input\n', 'a.ino': crlf }), [{ 'a.ino': '1/0' }, { 'a.ino': '1/0' }]);
+      // where git finds out what is a text, it leaves a file alone that it has with CRLF; one that is said to be a text it does not
+      const all = { 'a.ino': '41/40' };
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, [], { 'a.ino': crlf }), [all, all]);
+      assert.deepEqual(await turn({ 'a.ino': crlf }, ['core.autocrlf=true'], { 'a.ino': crlf }), [all, all]);
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': crlf }, [], { 'a.ino': crlf, 'b.ino': lf }), [{ 'a.ino': '41/40', 'b.ino': '1/0' }, { 'a.ino': '41/40', 'b.ino': '1/0' }]);
+      assert.deepEqual(await turn({ '.gitattributes': '*.ino text\n', 'a.ino': crlf }, [], { 'a.ino': crlf }), [{ 'a.ino': '1/0' }, { 'a.ino': '1/0' }]);
+      // a file with both, and one that has both now (a tool that puts a block of LF in)
+      const both = crlf.replace('line 9\r\n', 'line 9\n');
+      const a = { 'a.ino': '1/0' };
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': both }, [], {}, () => crlf), [a, a]);
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, [], {}, () => both), [a, a]);
+      assert.deepEqual(await turn({ '.gitattributes': '* text=auto\n', 'a.ino': both }, [], {}, () => crlf.replace('line 30\r\n', 'line 30\n')), [a, a]);
+      assert.deepEqual(await turn({ 'a.ino': crlf }, [], {}, () => both), [{ 'a.ino': '2/1' }, { 'a.ino': '2/1' }]);
+      // a name with a space, and one that is not ASCII
+      const name = 'a bü.ino';
+      assert.deepEqual((await turn({ '.gitattributes': '*.ino text\n', [name]: crlf })).map((x) => Object.values(x)), [['1/0'], ['1/0']]);
+    });
+
+    it('git has the file with CRLF, and the turn stages or commits what it wrote with LF: every line is another one, as git says; so in a merge conflict that is resolved', async () => {
+      const lf = crlf.replaceAll('\r\n', '\n').replace('line 5', 'new');
+      const g = (root: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      const project = (prefix: string) => {
+        const root = tmpProject({ 'a.txt': crlf }, { prefix });
+        g(root, 'init', '-q', '-b', 'main');
+        g(root, 'config', 'core.autocrlf', 'false');
+        g(root, 'add', '.');
+        g(root, 'commit', '-qm', 'one');
+        return root;
+      };
+      const counts = async (root: string, turn: () => void) => {
+        g(root, 'config', 'core.autocrlf', 'true');
+        const before = await new FolderSnapshot(root, storeOf(root)).take();
+        turn();
+        // (another reader of the store: the look at a stopped turn)
+        const snap = new FolderSnapshot(root, storeOf(root));
+        return [await snap.preview(before), (await snap.since(before)).diff].map((d) => ['+', '-'].map((c) => lines(d).filter((l) => l[0] === c).length).join('/'));
+      };
+      for (const then of [['add', '.'], ['commit', '-qam', 'two']]) {
+        const root = project('k-snap-staged-');
+        assert.deepEqual(await counts(root, () => { writeFileSync(join(root, 'a.txt'), lf); g(root, ...then); }), ['40/40', '40/40'], then[0]);
+      }
+      const root = project('k-snap-conflict-');
+      g(root, 'checkout', '-qb', 'other');
+      writeFileSync(join(root, 'a.txt'), crlf.replace('line 5', 'theirs'));
+      g(root, 'commit', '-qam', 'theirs');
+      g(root, 'checkout', '-q', 'main');
+      writeFileSync(join(root, 'a.txt'), crlf.replace('line 5', 'ours'));
+      g(root, 'commit', '-qam', 'ours');
+      assert.throws(() => g(root, 'merge', '-q', 'other'));
+      assert.deepEqual(await counts(root, () => writeFileSync(join(root, 'a.txt'), lf)), ['40/44', '40/44']);
+    });
+
+    it('the look while the turn works: a name git quotes, git set up to write no a/ and b/, a file that became a link', { skip: process.platform === 'win32' && 'neither such a name nor a link without rights' }, async () => {
+      const files = { '.gitattributes': '*.txt text\n', 'a.txt': crlf, 'q"x.txt': crlf, 'z.txt': crlf, 'run.bat': crlf, 'l.md': 'one\ntwo\n' };
+      const root = tmpProject(files, { prefix: 'k-snap-names-' });
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      const before = await snap.take();
+      for (const name of ['a.txt', 'q"x.txt', 'z.txt']) writeFileSync(join(root, name), crlf.replaceAll('\r\n', '\n').replace('line 5', 'new'));
+      writeFileSync(join(root, 'run.bat'), crlf.replace('line 5', 'new'));
+      rmSync(join(root, 'l.md'));
+      symlinkSync('a.txt', join(root, 'l.md'));
+      const count = async () => (await snap.preview(before)).split(/^(?=diff --git )/m).map((x) => ['+', '-'].map((c) => lines(x).filter((l) => l[0] === c).length).join('/'));
+      const all = ['1/1', '0/2', '1/0', '1/1', '1/1', '1/1'];
+      assert.deepEqual(await count(), all);
+      execFileSync('git', ['--git-dir', storeOf(root), 'config', 'diff.noprefix', 'true']);
+      assert.deepEqual(await count(), all);
+    });
+
+    it('only the line ends of a file changed: it is one of the changed files, no line of it is', async () => {
+      const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf }, { prefix: 'k-snap-ends-only-' });
+      execFileSync('git', ['init', '-q'], { cwd: root });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.ino'), crlf.replaceAll('\r\n', '\n'));
+      assert.deepEqual(lines(await snap.preview(before)), []);
+      const d = await snap.since(before);
+      assert.deepEqual([d.files, lines(d.diff)], [[{ path: 'a.ino', status: 'modified' }], []]);
+    });
+
+    it('a file git shows no lines of (-diff): the look while the turn works has them', async () => {
+      const root = tmpProject({ '.gitattributes': '*.lock -diff\n', 'a.lock': 'one\n' }, { prefix: 'k-snap-nodiff-' });
+      const snap = new FolderSnapshot(root, storeOf(root));
+      const before = await snap.take();
+      writeFileSync(join(root, 'a.lock'), 'one\ntwo\n');
+      assert.deepEqual(lines(await snap.preview(before)), ['+two']);
+    });
+
+    it('a filter (Git LFS), $Id$ and another encoding of the work tree: the file itself is kept, not what git would store of it', async () => {
+      const utf16 = Buffer.from('\ufeffone\r\n', 'utf16le');
+      const root = tmpProject({ '.gitattributes': '*.dat filter=short\n*.id ident\n*.u16 text working-tree-encoding=UTF-16\n', 'a.dat': 'the whole text\n', 'b.id': '$Id: abc $\n' }, { prefix: 'k-snap-filter-' });
+      writeFileSync(join(root, 'c.u16'), utf16);
+      const store = storeOf(root);
+      const snap = new FolderSnapshot(root, store);
+      await snap.take();
+      // (as Git LFS is set up: a filter of the user's own settings)
+      execFileSync('git', ['--git-dir', store, 'config', 'filter.short.clean', 'echo pointer']);
+      writeFileSync(join(root, 'a.dat'), 'the whole text, changed\n');
+      const rec = await snap.take();
+      assert.equal(String(await snap.raw(rec, 'a.dat')), 'the whole text, changed\n');
+      assert.equal(String(await snap.raw(rec, 'b.id')), '$Id: abc $\n');
+      assert.ok((await snap.raw(rec, 'c.u16'))!.equals(utf16));
+    });
+
+    it('a store of an earlier Kurultay, which had kept LF: its files are read anew with the next record, not between a record and its comparison', async () => {
+      const root = tmpProject({ '.gitattributes': '* text=auto\n', 'a.ino': crlf, 'b.ino': crlf }, { prefix: 'k-snap-old-' });
+      const store = storeOf(root);
+      // (older than the store: git takes what it knows of them for true)
+      const past = new Date(Date.now() - 60_000);
+      for (const f of ['.gitattributes', 'a.ino', 'b.ino']) utimesSync(join(root, f), past, past);
+      const old = tree(root, store);
+      assert.equal(execFileSync('git', ['--git-dir', store, 'cat-file', 'blob', `${old}:a.ino`], { encoding: 'utf8' }).includes('\r'), false, 'as it was kept');
+      // (Git LFS had put the files aside there)
+      mkdirSync(join(store, 'lfs', 'objects'), { recursive: true });
+      // the app was updated while a turn had begun: only what the turn changed
+      const snap = new FolderSnapshot(root, store);
+      assert.equal(snap.reads, 'all', 'said before the next record');
+      writeFileSync(join(root, 'a.ino'), `${crlf}new\r\n`);
+      assert.deepEqual((await snap.since(old)).files, [{ path: 'a.ino', status: 'modified' }]);
+      const before = await snap.take();
+      assert.equal(String(await snap.raw(before, 'b.ino')), crlf, 'a file nobody touched since');
+      assert.deepEqual([snap.reads, new FolderSnapshot(root, join(store, 'none')).reads], ['changes', 'all']);
+      for (let i = 0; i < 100 && existsSync(join(store, 'lfs')); i++) await new Promise((r) => setTimeout(r, 20));
+      assert.equal(existsSync(join(store, 'lfs')), false);
+      writeFileSync(join(root, 'b.ino'), `${crlf}new\r\n`);
+      const d = await snap.since(before);
+      assert.deepEqual(d.files, [{ path: 'b.ino', status: 'modified' }]);
+      assert.deepEqual(lines(d.diff).map((l) => l.trimEnd()), ['+new']);
+      // once: the next record goes by what git knows of the files
+      execFileSync('git', ['--git-dir', store, '--work-tree', root, 'update-index', '--assume-unchanged', 'b.ino'], { cwd: root });
+      writeFileSync(join(root, 'b.ino'), 'other\r\n');
+      assert.equal(String(await snap.raw(await snap.take(), 'b.ino')), `${crlf}new\r\n`);
+    });
   });
 
   describe('what the project ignores is not recorded, wherever its rule is', () => {

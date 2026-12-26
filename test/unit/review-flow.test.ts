@@ -56,7 +56,9 @@ async function flow(s: Setup): Promise<Run> {
       onComment: (rc) => {
         const f = files.find((x) => x.path === rc.path);
         if (!f || !anchor(f, rc.line)) return { ok: false, message: `line ${rc.line} is not of the change` };
-        const id = `id${findings.size + 1}`;
+        // (the same comment once more, now with a fix: the same finding)
+        const had = rc.suggestion && [...findings].find(([, x]) => x.path === rc.path && x.line === rc.line && x.comment === rc.comment)?.[0];
+        const id = had || `id${findings.size + 1}`;
         findings.set(id, rc);
         return { ok: true, id, message: 'Taken' };
       },
@@ -114,6 +116,19 @@ describe('a review, step by step: a small change', () => {
     assert.match(x.asked[1]!.text, /F1, src\/calc\.ts:1: the caller gives one argument\nsrc\/calc\.ts\n/);
     assert.deepEqual([...x.verdicts], [['id1', { kind: 'right' }]]);
     assert.deepEqual(x.r.gaps, []);
+  });
+
+  it('a finding given once more with a fix is one finding, checked once and with its fix', async () => {
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (calm(t)) return calm(t)!;
+      find({ path: 'src/calc.ts', line: 1, comment: 'a' });
+      find({ path: 'src/calc.ts', line: 1, comment: 'b' });
+      find({ path: 'src/calc.ts', line: 1, comment: 'a', suggestion: 'the fix' });
+      return 'done';
+    } });
+    assert.deepEqual(idsOf(x.asked[1]!.text, 'finding'), ['F1', 'F2']);
+    assert.match(x.asked[1]!.text, /F1, src\/calc\.ts:1: a\nSuggested in place of that line:\nthe fix\n/);
+    assert.equal(x.verdicts.size, 2);
   });
 
   it('a finding is wrong only with a line of the code as proof (without one it is not certain); with no answer that can be read, asked twice, it stays as the review wrote it', async () => {

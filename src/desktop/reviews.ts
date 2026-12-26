@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ReviewComment } from '../review/comment.js';
+import { fixFor, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
 import { GitRepo, repoSlug } from '../integrations/gitlab.js';
@@ -284,7 +284,7 @@ interface MrSide {
 }
 
 export class Reviews {
-  private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; me?: MrUser; error?: string };
+  private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; missing?: string; me?: MrUser; error?: string };
   private listing?: Promise<void>;
   /** the work trees of closed merge requests being taken away, and the list of the look after it */
   private pruning?: Promise<void>;
@@ -400,7 +400,7 @@ export class Reviews {
       const c = this.client();
       const me = prev?.me ?? (await c.me(signal).catch(() => undefined));
       const r = await c.open(signal);
-      this.cache = { at: Date.now(), items: r.items, more: r.more, me };
+      this.cache = { at: Date.now(), items: r.items, more: r.more, ...(r.missing ? { missing: r.missing } : {}), me };
       // in the background: taking a large work tree away takes seconds, and the list must not wait for it
       this.schedulePrune(r.items, r.more);
     } catch (e) {
@@ -445,7 +445,7 @@ export class Reviews {
         ...(st ? { review: { status: st.status, mode: st.mode, sha: st.sha, findings: st.findings.length, drafts: st.findings.filter((f) => f.state === 'draft').length, at: st.endedAt ?? st.startedAt, phase: st.phase, error: st.error } } : {}),
       };
     });
-    return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
+    return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), ...(c.missing ? { missing: c.missing } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
   }
 
   /** The open merge request from a branch of a repository, as the list has it (an old list is read again in the background). */
@@ -899,7 +899,15 @@ export class Reviews {
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
       const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
-      if (st.findings.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'You already gave this comment on this line.' };
+      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
+      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment));
+      // (the same comment once more, with a suggestion that can be taken after one that was left out)
+      if (had && suggestion && had.suggestion === undefined && had.state === 'draft') {
+        had.suggestion = suggestion;
+        this.save(st);
+        return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+      }
+      if (had) return { ok: false, message: 'You already gave this comment on this line.' };
       if (earlier.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
       const fid = `f${++ids}`;
       st.findings.push({
@@ -911,12 +919,12 @@ export class Reviews {
         ...(at.line !== rc.line ? { asked: rc.line } : {}),
         severity: rc.severity,
         body: rc.comment,
-        ...(rc.suggestion ? { suggestion: rc.suggestion } : {}),
+        ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'draft',
       });
       this.save(st);
-      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.` };
+      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
     };
 
     show('reviewing');

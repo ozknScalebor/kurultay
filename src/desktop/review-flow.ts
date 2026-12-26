@@ -105,6 +105,7 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
 
 const GIVE = `How to give the findings:
 - Record each finding with the review_comment tool of the "kurultay" MCP server (its name may read kurultay_review_comment or similar): path, line, severity (blocker, major, minor, nit), comment, and a suggestion only when the fix is short and certain.
+- A suggestion takes the place of that ONE line: write it with the line's indentation. Every other line of the file stays, so do not repeat or rewrite the lines after it – when they must change too, say it in the comment and give no suggestion.
 - If you have no such tool, end your last message with the findings as a JSON array in a \`\`\`json block: [{"path": "...", "line": 12, "severity": "major", "comment": "...", "suggestion": "..."}] – an empty array when there are none.
 - You only read here: do not try to change files or run commands – they are refused.`;
 const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Do not repeat the findings there: they are checked once more and listed beside it.';
@@ -163,7 +164,10 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
   const unplaced: string[] = [];
   const take = (rc: ReviewComment, places: Use[] = []): { ok: boolean; message: string } => {
     const r = input.onComment(rc);
-    if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
+    // (one that is there already got the suggestion it had not)
+    const had = found.find((c) => c.ref === r.id);
+    if (r.ok && had) had.rc = { ...had.rc, suggestion: rc.suggestion };
+    else if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
     return { ok: r.ok, message: r.message };
   };
   host.onComment((rc) => take(rc));

@@ -79,6 +79,51 @@ describe('quick structured answers: thinking off for plans and localisation', ()
     assert.equal(off.quickThinking(off.get('qwen3-coder@e')!, { messages: [], purpose: 'plan.draft' }), undefined);
   });
 
+  it('a commit message and a branch name are such answers too', () => {
+    const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://e/v1' }] }), [caps('qwen3.5-9b', 'e')]);
+    for (const purpose of ['commit.message', 'branch.name']) assert.deepEqual(r.quickThinking(r.get('qwen3.5-9b@e')!, { messages: [], purpose }), { chat_template_kwargs: { enable_thinking: false } }, purpose);
+  });
+
+  it('a model that thinks all the same: an answer cut before its first word is asked for again with room for the thinking, one cut in the middle is gone on with', async () => {
+    const { startMockServer } = await import('../../src/mock/server.js');
+    let need = 5000;
+    let most = Infinity;
+    let cut = '';
+    // (its thinking is not in the answer, as some servers leave it out)
+    const s = await startMockServer([{ id: 'thinker', quality: 'good', tools: true, ctx: 32768, handler: (q) => (Number(q.body.max_tokens) > most ? { status: 400, error: `max_tokens must be at most ${most}` } : Number(q.body.max_tokens) < need ? { content: cut, finish: 'length' } : { content: 'fix: the total is rounded' }) }]);
+    try {
+      const ask = async (ctx?: number, models?: Record<string, { maxOutputTokens: number }>, purpose = 'commit.message') => {
+        s.log.length = 0;
+        const r = routerFor(config({ endpoints: [{ name: 'e', baseUrl: s.url }], ...(models ? { models } : {}) }), [caps('thinker', 'e', ctx ? { contextWindow: ctx } : {})]);
+        const a = await r.chat({ messages: [{ role: 'user', content: 'x' }], purpose, maxTokens: 600 }, { attemptsPerModel: 1 });
+        return [a.content, s.log.map((l) => (l.body as { max_tokens?: number }).max_tokens)];
+      };
+      assert.deepEqual(await ask(), ['fix: the total is rounded', [600, 8192]]);
+      // never more than the window has room for
+      const [none, asked] = await ask(4096);
+      assert.equal(none, '');
+      assert.ok((asked as number[]).length === 2 && (asked as number[])[1]! > 3000 && (asked as number[])[1]! < 4096 - 256, String(asked));
+      // a server that lets no answer be that long: twice as much, as before; the user's own limit counts, too
+      need = 900;
+      most = 4096;
+      assert.deepEqual(await ask(), ['fix: the total is rounded', [600, 8192, 1200]]);
+      assert.deepEqual(await ask(undefined, { thinker: { maxOutputTokens: 4096 } }), ['fix: the total is rounded', [600, 4096]]);
+      // (refused then, too: what came first is the answer, as nothing better is there)
+      most = 1000;
+      assert.deepEqual(await ask(), ['', [600, 8192, 1200]]);
+      // text that was cut: gone on with, the room stays what was asked for
+      need = 1e6;
+      most = Infinity;
+      cut = 'fix: a';
+      assert.deepEqual(await ask(undefined, undefined, 'ask'), ['fix: afix: afix: a', [600, 600, 600]]);
+      // … but not where one line is asked for: that is a thought whose start is not marked
+      need = 900;
+      for (const purpose of ['commit.message', 'branch.name']) assert.deepEqual(await ask(undefined, undefined, purpose), ['fix: the total is rounded', [600, 8192]]);
+    } finally {
+      await s.close();
+    }
+  });
+
   it('a server that rejects the switch is asked again without it, once', async () => {
     const { startMockServer } = await import('../../src/mock/server.js');
     const s = await startMockServer([{ id: 'qwen3-32b', quality: 'good', tools: true, ctx: 32768, rejectTemplateKwargs: true, handler: () => ({ content: '{"files":[]}' }) }]);

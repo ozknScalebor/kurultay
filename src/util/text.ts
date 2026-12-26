@@ -66,6 +66,9 @@ export function stripThinking(text: string): { content: string; thinking: string
   return { content: content.trim(), thinking: thinking.trim() };
 }
 
+/** A model's short answer without its thinking – also where only its end is marked (the model's template began it). */
+export const unthought = (answer: string): string => answer.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '').replace(/^[\s\S]*<\/think(?:ing)?>[ \t]*(\r?\n|$)/i, '');
+
 function findBalanced(text: string, start: number): number {
   const open = text[start];
   const close = open === '{' ? '}' : ']';

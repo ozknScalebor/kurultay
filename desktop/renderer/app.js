@@ -4255,6 +4255,7 @@ function gitlabPanel(r) {
     set(list,
       h('div', { class: 'sub' }, `${data.fetchedAt ? `${data.error ? 'tried' : 'read'} ${relTime(data.fetchedAt)}` : 'not read yet'} · ${shown.length === data.items.length ? plural(data.items.length, 'merge request') : `${shown.length} of ${data.items.length}`}${data.more ? ' (the server has more)' : ''}`),
       data.error ? h('div', { class: 'note', style: 'color:var(--red)', title: data.error }, data.error.slice(0, 200)) : null,
+      data.missing && !data.error ? h('div', { class: 'note', title: data.missing }, data.missing.slice(0, 200)) : null,
       REVIEW_GROUPS.map(([g, label]) => {
         const items = shown.filter((m) => m.group === g);
         if (!items.length) return null;
@@ -4266,7 +4267,7 @@ function gitlabPanel(r) {
             h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', {}, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
             m.jira?.comments ? h('span', { class: 'badge', 'data-comments': String(m.jira.comments), title: `${plural(m.jira.comments, 'comment')} not answered – Kurultay's work for ${m.jira.key}` }, String(m.jira.comments)) : null))];
       }),
-      shown.length || data.error ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));
+      shown.length || data.error || (data.missing && !data.items.length) ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));
   };
   text.addEventListener('input', () => {
     reviewFilter.set({ text: text.value });

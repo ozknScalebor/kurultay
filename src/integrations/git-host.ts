@@ -12,7 +12,7 @@ import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDis
 
 export interface MrApi {
   me(signal?: AbortSignal): Promise<MrUser>;
-  open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }>;
+  open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }>;
   detail(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }>;
   diffs(projectId: number | string, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]>;
   project(projectId: number | string, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }>;

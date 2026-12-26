@@ -1,10 +1,11 @@
 import type { GitLabConfig } from '../config.js';
 import { projectOf } from './gitlab.js';
-import { abortAfter } from '../util/async.js';
+import { abortAfter, parallel } from '../util/async.js';
+import { plural } from '../util/text.js';
 import type { HostRepo } from './git-host.js';
 
 /**
- * The merge requests of a GitLab server, for the review: the open ones the token can see, what
+ * The merge requests of a GitLab server, for the review: the open ones (`open`), what
  * was said on one (its discussions, without the server's own notes) and new comments – on a
  * line of the change, or on the merge request as a whole. The token goes in a header only.
  */
@@ -195,6 +196,35 @@ const pid = (project: number | string) => (typeof project === 'number' ? String(
 /** how many pages of a list are read at the same time */
 const PARALLEL_PAGES = 4;
 
+/** the last changed merge requests first */
+const NEWEST = 'order_by=updated_at&sort=desc';
+/** the projects whose merge requests are read one by one: at most this many pages of 100, the last used ones first */
+const PROJECT_PAGES = 2;
+/** … so many at a time */
+const PARALLEL_PROJECTS = 6;
+/** … and so many of them may be left out because the server has an error there */
+const MAY_FAIL = 3;
+
+/** gitlab.com: "every merge request the token can see" is those of the whole world there – GitLab gives the list up (HTTP 408) */
+const isWorld = (base: string): boolean => {
+  try {
+    return new URL(base).hostname.toLowerCase() === 'gitlab.com';
+  } catch {
+    return false;
+  }
+};
+
+/** what a server says of an error, without the JSON around it ({"message":{"error":"Request timed out"}}) */
+const said = (text: string): string => {
+  try {
+    const j = JSON.parse(text) as { message?: unknown; error?: unknown };
+    const m = (typeof j.message === 'object' && j.message ? (j.message as { error?: unknown }).error : j.message) ?? j.error;
+    return typeof m === 'string' ? m : text;
+  } catch {
+    return text;
+  }
+};
+
 export class GitLabMrs {
   private readonly api: string;
   private readonly base: string;
@@ -221,7 +251,7 @@ export class GitLabMrs {
       signal,
     }));
     if (!r.ok) {
-      const text = (await r.text().catch(() => '')).slice(0, 300);
+      const text = said(await r.text().catch(() => '')).slice(0, 300);
       const what = path.split('?')[0];
       if (r.status === 401) throw new GitLabError('GitLab did not accept the token (HTTP 401) – Settings › Git › GitLab', 401);
       if (r.status === 403) throw new GitLabError(`GitLab: the token may not do this (HTTP 403 for ${what}) – it needs the scope api`, 403);
@@ -278,10 +308,53 @@ export class GitLabMrs {
     return user(await this.get<RawUser>('/user', signal));
   }
 
-  /** The open merge requests the token can see, the last changed first. `more`: the server has more than were read. */
-  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
-    const r = await this.pages<RawMr>('/merge_requests?state=opened&scope=all&order_by=updated_at&sort=desc', signal);
+  /**
+   * The open merge requests for Review, the last changed first: all the token can see – on gitlab.com, where that is
+   * every public project there is, those of the user's projects and those that are the user's. `more`: there are more
+   * than were read; `missing`: projects that could not be read, and why.
+   */
+  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }> {
+    if (isWorld(this.base)) return this.openOfMine(signal);
+    const r = await this.pages<RawMr>(`/merge_requests?state=opened&scope=all&${NEWEST}`, signal);
     return { items: r.items.map((m) => info(m, this.base)), more: r.more };
+  }
+
+  /** The open merge requests of the projects the user is a member of, and – of any project – those the user opened or is to look at. */
+  private async openOfMine(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }> {
+    const [projects, me] = await Promise.all([
+      this.pages<{ id: number }>('/projects?membership=true&simple=true&archived=false&with_merge_requests_enabled=true&order_by=last_activity_at', signal, PROJECT_PAGES),
+      this.me(signal),
+    ]);
+    let more = projects.more;
+    const found = new Map<string, MergeRequestInfo>();
+    const read = async (path: string): Promise<void> => {
+      const r = await this.pages<RawMr>(`${path}&${NEWEST}`, signal);
+      more ||= r.more;
+      for (const m of r.items) found.set(`${m.project_id}!${m.iid}`, info(m, this.base));
+    };
+    const mine = ['scope=created_by_me', 'scope=assigned_to_me', ...(me.username ? [`scope=all&reviewer_username=${encodeURIComponent(me.username)}`] : [])];
+    await Promise.all(mine.map((q) => read(`/merge_requests?state=opened&${q}`)));
+    // a server error at one of many projects does not take the list away: that one is asked once more, then left out
+    // (with some more of them the server is in trouble: half a list is not given for the whole)
+    let lost = 0;
+    let why = '';
+    await parallel(projects.items, PARALLEL_PROJECTS, async (p) => {
+      const list = () => read(`/projects/${p.id}/merge_requests?state=opened`);
+      try {
+        await list().catch((e: unknown) => {
+          if (e instanceof GitLabError && (e.status === 408 || (e.status ?? 0) >= 500)) return list();
+          throw e;
+        });
+      } catch (e) {
+        // not for this user (a guest), or gone since: nothing is missing
+        if (e instanceof GitLabError && (e.status === 403 || e.status === 404)) return;
+        // (no answer at all would be waited for at each of them)
+        if (!(e instanceof GitLabError) || e.status === 401 || ++lost > Math.min(MAY_FAIL, projects.items.length - 1)) throw e;
+        more = true;
+        why = e.message;
+      }
+    });
+    return { items: [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), more, ...(lost ? { missing: `${plural(lost, 'project')} could not be read – ${why}` } : {}) };
   }
 
   /** One merge request with the commits its diff is between. */
