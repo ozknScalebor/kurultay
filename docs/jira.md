@@ -21,6 +21,8 @@ Issues **assigned to you** whose **description mentions `@kurultay`** (optionall
 
 With `jira.describeBranch: true` a model (the helper model when there is one) reads the issue before its first run and names the work: a Conventional Commits type and a few simple English words. The branch is the prefix, the issue key and the words – `feature/ABC-12-show-threat-id-column`; the commit and the merge request are titled `feat: show threat id column` (no scope), with the issue's own summary and link in the body and `Refs: ABC-12` at its end. The name is kept: follow-ups go on on the same branch, and issues worked on before keep their `prefix + key` branch. Without it – as it comes –, or without an answer from a model, the branch is `prefix + key` and the title `feat: <summary>` (`fix` when the summary speaks of a bug).
 
+A follow-up's commit is named by what was asked for: the first line of the note, the comment or the new lines of the description, with the type of the issue's other commits (`feat: shorten the title`). What was asked beside the issue stands in the commit's body (`Follow-up: …`) and in the text of a merge request that is opened for it (*Also asked*); one that is open already keeps its title and its text.
+
 The agent may commit on the branch itself; its commits stay in the merge request. A header that is not Conventional Commits is renamed – the agent's words kept, the issue key moved to the body (`ABC-12: discount applied` → `fix: discount applied` … `Refs: ABC-12`). What the agent leaves uncommitted, Kurultay commits.
 
 | Command | What it does |

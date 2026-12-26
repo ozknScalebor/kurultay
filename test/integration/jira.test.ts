@@ -435,14 +435,25 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.deepEqual(taken, [['Use UTF-8 without BOM'], ['Also write b.txt']], 'each note is handed over once');
     assert.equal(done, 1, 'handed over notes are done with the work');
     assert.match(git(bare, 'ls-tree', '--name-only', 'kurultay/NT-1'), /1\.txt\n2\.txt/);
+    // the commit and the merge request say what was asked, in the person's words – not the sentence the agent gets with it
+    const said = () => git(bare, 'log', '-1', '--format=%B', 'kurultay/NT-1').trim();
+    const mr = () => fake.calls.filter((c) => c.method === 'POST' && c.url.includes('/merge_requests')).at(-1)!.body as { title: string; description: string };
+    assert.match(said(), /^feat: notes\n\n[\s\S]*\nFollow-up: Use UTF-8 without BOM\nFollow-up: Also write b\.txt\nDone by Kurultay[\s\S]*\nRefs: NT-1$/);
+    assert.equal(mr().title, 'feat: notes');
+    assert.match(mr().description, /\nAlso asked:\n- Use UTF-8 without BOM\n- Also write b\.txt\n/);
+    assert.match(fake.comments('NT-1').at(-1)!, /^Done on request: Use UTF-8 without BOM · Also write b\.txt$/m);
     // nothing new: nothing to do
     assert.equal((await worker.pass()).done.length, 0);
     // a note on the finished issue: the work goes on with it
-    pending = ['Rename a.txt to c.txt'];
+    pending = ['## Rename a.txt to c.txt, and nothing else in the whole project – please look twice\nIt is read by its name.'];
     const again = await worker.pass();
     assert.equal(again.done.length, 1);
-    assert.match(tasks[2], /# Follow-up[\s\S]*Note added by the user in Kurultay[\s\S]*\nRename a\.txt to c\.txt/);
+    assert.match(tasks[2], /# Follow-up[\s\S]*Note added by the user in Kurultay[\s\S]*\n## Rename a\.txt to c\.txt/);
     assert.ok(!tasks[2].includes('Use UTF-8 without BOM'), 'an earlier note is not given again');
+    // named by the note: not the same subject as the commit before it; the merge request holds both and keeps the issue's
+    assert.match(said(), /^feat: Rename a\.txt to c\.txt, and nothing else in the whole project\n\nnotes\n\n[\s\S]*\nFollow-up: Rename a\.txt to c\.txt, and [^\n]* twice\nDone by Kurultay/);
+    assert.equal(mr().title, 'feat: notes');
+    assert.ok(![git(bare, 'log', '--format=%B', 'main..kurultay/NT-1'), mr().description, ...fake.comments('NT-1')].join('\n').includes('Note added by'), 'the sentence for the agent stays with the agent');
   });
 
   it('no model answers: keeps trying, comments after maxWaitMinutes, goes on with the next issue and later continues from where it stopped', async () => {

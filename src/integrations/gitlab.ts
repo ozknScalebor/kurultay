@@ -925,7 +925,7 @@ function shortText(text: string, max: number): string {
   if (t.length <= max) return t;
   const cut = t.slice(0, max + 1);
   const at = cut.lastIndexOf(' ');
-  return (at > max / 2 ? cut.slice(0, at) : t.slice(0, max)).replace(/[\s.:;,(-]+$/, '');
+  return (at > max / 2 ? cut.slice(0, at) : t.slice(0, max)).replace(/[\s.:;,(–-]+$/, '');
 }
 
 /**
@@ -991,4 +991,13 @@ export function conventionalMessage(message: string, key: string, type: string):
 export function commitHeader(summary: string, work?: { type: string; words: string }): string {
   const type = work?.type ?? (/\b(fix|bug|crash|error|wrong|broken|hata|düzelt|yanlış|çök|bozuk)/i.test(summary) ? 'fix' : 'feat');
   return `${type}: ${shortText(work ? work.words.split('-').join(' ') : summary, 72 - type.length - 2)}`;
+}
+
+/** A line a person wrote as a Conventional Commits header: `type: its words` – with its own type when it names one. The issue key it may begin with is in the commit body. */
+export function headerOf(line: string, key: string, type: string): string | undefined {
+  const words = line.replace(new RegExp(`^\\s*\\[?${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![0-9])\\]?[\\s:/-]*`, 'i'), '').trim();
+  if (!words) return undefined;
+  const own = new RegExp(`^(${COMMIT_TYPES.join('|')})((?:\\([^)]*\\))?!?)\\s*:\\s*(?=\\S)`, 'i').exec(words);
+  const head = own ? `${own[1].toLowerCase()}${own[2]}: ` : `${type}: `;
+  return `${head}${shortText(words.slice(own?.[0].length ?? 0), 72 - head.length)}`;
 }

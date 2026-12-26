@@ -19,8 +19,8 @@ import { abortable, abortAfter, abortLater, errorMessage, fetchUntil, KeyedQueue
 import { plural } from '../util/text.js';
 import { gitNow } from '../util/git-again.js';
 import { mainRemote } from '../util/git-remote.js';
-import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
-import { CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
+import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
+import { CI_FAILED, CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
 import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
 import { filesIn, markOf, removeAttachment, replaceMarks, spelled, titleOf } from '../attachments/store.js';
@@ -429,6 +429,7 @@ const saidIn = (issue: JiraIssue): string => [issue.description, ...(issue.comme
 export const NEW_FILES = 'Files attached to the issue in Jira that you do not have yet:';
 /** the same, in the task of a later run */
 const FILES_SINCE = 'Files of the issue that the work so far did not have:';
+const CHANGED = 'The description of the issue was changed.';
 
 /** No model answered for jira.maxWaitMinutes. */
 export class ModelsDownError extends Error {}
@@ -1098,11 +1099,16 @@ ${mine[0].excerpt.slice(-1500)}
       }
       // the person committed it all themselves (Manual): the merge request is named by their (first) commit
       const theirs = hand ? (await tree.git(['log', '--reverse', '--no-merges', '--format=%s', `${startHead}..HEAD`], { allowFail: true })).stdout.split('\n')[0]?.trim() : '';
-      const header = theirs || commitHeader(issue.summary, work);
-      const message = `${header}\n\n${issue.summary}\n\n${issue.url}\n${asked ? `Follow-up: ${firstLine(asked.filter((r) => !r.startsWith(FILES_SINCE)).at(-1) ?? asked[0])}\n` : ''}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
+      const named = theirs || commitHeader(issue.summary, work);
+      // more work after the first was handed on (it is on the branch, or merged): its commit says what was asked now
+      const more = !!prev?.mr && (continued || !!prev.merged);
+      const header = theirs || (more && asked && followUpHeader(asked, issue.key, named.split(':')[0])) || named;
+      const words = asked?.filter((r) => !r.startsWith(FILES_SINCE));
+      const said = (words?.length ? words : (asked ?? [])).map((r) => askedFor(r) ?? firstLine(r));
+      const message = `${header}\n\n${issue.summary}\n\n${issue.url}\n${said.map((l) => `Follow-up: ${l}\n`).join('')}Done by Kurultay (${report.status}); build/tests: ${verify}.\n\nRefs: ${issue.key}`;
       if (files.length) await tree.commit(message, submodules.paths, files);
       const allFiles = [...new Set([...committed, ...files])].sort();
-      const description = `${issue.url}\n\n${issue.summary}\n\nDone by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
+      const description = `${issue.url}\n\n${issue.summary}\n\n${said.length ? `Also asked:\n${said.map((l) => `- ${l}`).join('\n')}\n\n` : ''}Done by Kurultay – status: ${report.status}, build/tests: ${verify}.\n\nChanged files:\n${allFiles.map((f) => `- ${f}`).join('\n')}`;
       if (!url) {
         // a local folder with no remote: the work is committed on its branch there, nothing goes anywhere
         rmSync(this.progressPath(issue.key), { force: true });
@@ -1123,7 +1129,7 @@ ${mine[0].excerpt.slice(-1500)}
       }
       // (read before the push: after it nothing of the work is left to a git command that a stop would end)
       const head = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
-      const mr: MergeRequest | undefined = await this.inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: header, description, ...(hand?.pushed ? { pushed: true } : {}), ...(hand?.url ? { url: hand.url } : {}) }, this.handFetch)).catch((e: unknown) => {
+      const mr: MergeRequest | undefined = await this.inRepo(repoKey, () => openRequest(this.gitKind, tree, url, this.gitlab, { branch, target, title: prev?.merged ? header : named, description, ...(hand?.pushed ? { pushed: true } : {}), ...(hand?.url ? { url: hand.url } : {}) }, this.handFetch)).catch((e: unknown) => {
         // (the work is done and committed: the next Run goes on from it, not from the start)
         if (!hand) write({ unfinished: true });
         throw e;
@@ -1690,11 +1696,32 @@ const fmtWait = (ms: number) => (ms >= 60_000 ? plural(Math.round(ms / 60_000), 
 
 /** a few paths for a log line */
 const listed = (files: string[]) => `${files.slice(0, 8).join(', ')}${files.length > 8 ? ` (+${files.length - 8})` : ''}`;
-/** what a request says in a line (a log, a commit, a comment on the issue): its files by their names */
+/** what Kurultay writes before the words of a request: for the agent alone (goalText, changeText, commentText, FILES_SINCE) */
+const LEAD = /^(The description of the issue was changed\.|Lines (added or changed|removed \(no longer asked for\)):|A comment( by .*)? asks:|Files (attached to|of) the issue\b.*:|Note added by the user in Kurultay\b.*:)$/;
+/** what a request says in a line (a log, a comment on the issue): its files by their names */
 const firstLine = (t: string) => {
   const all = spelled(t).split('\n');
-  return (all.find((l) => l.trim() && !/^(The description|Lines|A comment|Files (attached|of the issue))/.test(l)) ?? all[0]).trim().slice(0, 120);
+  return (all.find((l) => l.trim() && !LEAD.test(l)) ?? all[0]).trim().slice(0, 120);
 };
+/**
+ * What a request asks for in a line, in the words it was asked with: without the signs of a list or a heading and
+ * without its files. Nothing when it has no such words – a file alone, lines only taken out of the description.
+ */
+function askedFor(request: string): string | undefined {
+  const lines = spelled(request).replace(/\(attached: [^)\n]*\)/g, ' ').split('\n');
+  // (of a changed description only what is new, and not where the work is done)
+  const said = lines[0] === CHANGED ? lines.filter((l) => l.startsWith('+ ') && !/^\+\s*[*#-]*\s*(repo|repository|target[ _-]?branch)\s*[:=]/i.test(l)) : lines.filter((l) => !LEAD.test(l));
+  return said.map((l) => l.replace(/^The summary is now: /, '').replace(/^(?:[\s>#*+•–-]+|\d+[.)]\s)+/, '').replace(/\s+/g, ' ').trim()).find((l) => /\p{L}/u.test(l))?.slice(0, 120);
+}
+/** The header of a follow-up's commit: named by what was asked, so that two commits of an issue do not say the same (none: it was not said in words). */
+export function followUpHeader(requests: string[], key: string, type: string): string | undefined {
+  for (const r of requests) {
+    if (r.startsWith(CI_FAILED)) return 'fix: the failed CI pipeline';
+    const words = askedFor(r);
+    if (words) return headerOf(words, key, type);
+  }
+  return undefined;
+}
 
 /** A changed description as a request: what is new, what is gone, the whole text. */
 function changeText(before: string, after: string, mention: string): string {
@@ -1702,7 +1729,7 @@ function changeText(before: string, after: string, mention: string): string {
   const strip = (t: string) => t.replace(new RegExp(`${mention.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s*(?:\\{(?:\\{\\{[^}]*\\}\\}|[^}])*\\}|\\([^)]*\\)))?`, 'gi'), '');
   const { added, removed } = descriptionChange(strip(before), strip(after));
   return [
-    'The description of the issue was changed.',
+    CHANGED,
     ...(added.length ? ['Lines added or changed:', ...added.map((l) => `+ ${l}`)] : []),
     ...(removed.length ? ['Lines removed (no longer asked for):', ...removed.map((l) => `- ${l}`)] : []),
   ].join('\n');

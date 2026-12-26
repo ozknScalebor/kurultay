@@ -176,10 +176,13 @@ export function logExcerpt(log: string, max = 8000): string {
   return text;
 }
 
+/** how the request for a failed pipeline begins */
+export const CI_FAILED = 'The CI pipeline of the merge request failed';
+
 /** The request the agent gets for a failed pipeline. */
 export function ciFixRequest(p: Pipeline, jobs: JobVerdict[]): string {
   return [
-    `The CI pipeline of the merge request failed (pipeline #${p.id}${p.web_url ? `, ${p.web_url}` : ''}). Fix the cause in the code so that it passes.`,
+    `${CI_FAILED} (pipeline #${p.id}${p.web_url ? `, ${p.web_url}` : ''}). Fix the cause in the code so that it passes.`,
     ...jobs.map((j) => `## Job "${j.job.name}"${j.job.stage ? ` (stage ${j.job.stage})` : ''} – ${j.reason}\n\`\`\`\n${j.excerpt}\n\`\`\``),
     'If the failure is not caused by the change (the environment, a dependency that cannot be downloaded, a flaky test), do not change the code: finish with status no_change and say why.',
   ].join('\n\n');
