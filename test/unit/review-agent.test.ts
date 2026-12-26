@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { answerIn } from '../../src/desktop/review-flow.js';
-import { ClosingWord, findingsInText, NO_FINDINGS, REVIEW_NUDGE, reviewLanguage, reviewNudge, reviewTool, toComment } from '../../src/desktop/review-agent.js';
+import { ClosingWord, findingsInText, NO_FINDINGS, REVIEW_NUDGE, reviewLanguage, reviewNudge, reviewTool, stepLine, toComment } from '../../src/desktop/review-agent.js';
 
 /** How a review by a bundled agent gives its findings: the tool's arguments, or JSON at the end of its message. */
 
@@ -70,6 +70,21 @@ describe('review by an agent: its findings', () => {
     assert.equal(findingsInText(`${before}\n\n${list}`).rest, before);
     // a few words after it are no closing word: nothing said is lost
     assert.equal(findingsInText(`${before}\n\n${list}\n\nHepsi bu.`).rest, `${before}\n\nHepsi bu.`);
+  });
+
+  it('a step of the reviewer is told with what it is about: the file as the project names it, what it searches for', () => {
+    const step = (x: Partial<Parameters<typeof stepLine>[0]>) => stepLine({ title: 'read', kind: 'read', status: 'pending', paths: [], ...x }, '/work/tree');
+    // the tool alone: the file comes with a later word of the step; one that ends without it is told as it is
+    assert.equal(step({}), undefined);
+    assert.equal(step({ paths: ['/work/tree/tools/average.py'], status: 'in_progress' }), 'read tools/average.py');
+    assert.equal(step({ status: 'completed' }), 'read');
+    // an agent that names the file in the title, one that names nothing but the file
+    assert.equal(step({ title: 'ReadFile: /work/tree/a.py', paths: ['/work/tree/a.py'] }), 'read a.py');
+    assert.equal(step({ title: 'tools/average.py' }), 'tools/average.py');
+    assert.equal(step({ paths: ['/work/tree', '/else/where.h', '/work/tree-2/x.h'] }), 'read ., /else/where.h, /work/tree-2/x.h');
+    assert.equal(step({ title: 'grep', kind: 'search' }), undefined);
+    assert.equal(step({ title: 'grep', kind: 'search', input: { pattern: 'average\\(' } }), 'search average\\(');
+    assert.equal(stepLine({ title: 'read', kind: 'read', status: 'pending', paths: ['c:\\work\\tree\\src\\a.cpp'] }, 'C:\\work\\tree'), 'read src/a.cpp');
   });
 
   it('the closing word is what came after the last step started: a late update of an earlier step keeps it', () => {

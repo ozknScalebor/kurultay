@@ -315,7 +315,9 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
   }
   if (c.name === 'read_file') {
     const path = abs(String(a.path));
-    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `read ${String(a.path)}`, kind: 'read', status: 'pending', locations: [{ path }], rawInput: a });
+    // (OpenCode names only its tool at first: the file comes with the next word of the step)
+    if (a.late) update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'read', kind: 'read', status: 'pending', locations: [], rawInput: {} });
+    update(s.id, { sessionUpdate: a.late ? 'tool_call_update' : 'tool_call', toolCallId: c.id, title: a.late ? 'read' : `read ${String(a.path)}`, kind: 'read', status: a.late ? 'in_progress' : 'pending', locations: [{ path }], rawInput: a });
     if (!(await permission(s, c.id, `read ${String(a.path)}`, 'read', [path]))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
     // a picture is shown to the model, as the real agents do
     const mime = /\.png$/i.test(path) ? 'image/png' : /\.jpe?g$/i.test(path) ? 'image/jpeg' : undefined;

@@ -6,6 +6,7 @@
  * which is read the same way. Its last message is the closing word.
  */
 import type { ReviewComment } from '../review/comment.js';
+import type { ToolStep } from '../agents/driver.js';
 import type { AgentId } from '../agents/specs.js';
 import type { KurultayTool } from '../agents/gateway.js';
 import type { KEvent } from '../util/events.js';
@@ -138,6 +139,23 @@ export class ClosingWord {
     this.text = '';
     return true;
   }
+}
+
+/**
+ * A step of the reviewer as its progress shows it: what it reads or searches for, a file as the project names it.
+ * Undefined while the agent has said no more than the tool ("read") – which file it is comes with a later word of the
+ * same step; one that ends without it is shown as it is.
+ */
+export function stepLine(step: Pick<ToolStep, 'title' | 'kind' | 'status' | 'paths' | 'input'>, root: string): string | undefined {
+  const slashes = (p: string) => p.replace(/\\/g, '/');
+  const top = slashes(root).replace(/\/+$/, '');
+  const files = [...new Set(step.paths.map(slashes).map((p) => (p.toLowerCase() === top.toLowerCase() ? '.' : p.toLowerCase().startsWith(`${top.toLowerCase()}/`) ? p.slice(top.length + 1) : p)))];
+  const title = step.title.split('\n')[0]!.trim();
+  if (step.kind === 'read' && files.length) return `read ${files.join(', ')}`;
+  const input = (step.input && typeof step.input === 'object' ? step.input : {}) as Record<string, unknown>;
+  const words = [input.pattern, input.query].find((x): x is string => typeof x === 'string' && !!x.trim());
+  if (step.kind === 'search' && words) return `search ${words.trim()}`;
+  return /^[\w-]*$/.test(title) && step.status !== 'completed' && step.status !== 'failed' ? undefined : title || undefined;
 }
 
 /** what Kurultay asks a reviewer that ended its turn with neither a word nor a finding (once) */

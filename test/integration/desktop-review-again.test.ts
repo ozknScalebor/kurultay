@@ -134,6 +134,20 @@ describe('desktop service: a review, and the one after it', () => {
     assert.equal((await get(svc, 2)).review, undefined);
   });
 
+  it('its progress names the file a step reads, also when the agent names only its tool at first', async () => {
+    const svc = await service();
+    gl.commit('feat/steps', { 'tools/mean.py': MEAN }, 'Mean');
+    gl.open({ iid: 6, title: 'Mean, its steps', author: 'ali', branch: 'feat/steps' });
+    const { reply, release } = silent();
+    script = (step) => [{ content: '', toolCall: { name: 'read_file', args: { path: 'tools/mean.py', late: true } } }, { content: '', toolCall: { name: 'read_file', args: { path: 'README.md' } } }, reply][step];
+    await svc.call('reviews.start', { id: gl.id(6) });
+    const st = await until(async () => { const r = (await get(svc, 6)).review; return r?.activity?.length === 2 && r; }, 'two steps');
+    release();
+    assert.deepEqual([st.activity, st.steps], [['read tools/mean.py', 'read README.md'], 2]);
+    await svc.call('reviews.stop', { id: gl.id(6) });
+    await ended(svc, 6);
+  });
+
   it('a draft with what the person wrote in it comes back when the review after it is stopped, fails, or is cut off with the app before it found anything', async () => {
     let svc = await service();
     gl.commit('feat/draft', { 'tools/mean.py': MEAN }, 'Mean');

@@ -48,7 +48,7 @@ import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
-import { ClosingWord, reviewTool, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { ClosingWord, reviewTool, stepLine, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { reviewFlow, type Talk } from './review-flow.js';
 import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
@@ -5712,11 +5712,17 @@ export class DesktopService extends EventEmitter {
       r.signal.throwIfAborted();
       // the closing word: what the agent wrote after the last step it started
       let word = new ClosingWord();
+      /** the steps told already, and the calls of Kurultay's own tools */
+      const told = new Set<string>();
       const onEvent = (id: string, e: AgentEvent) => {
         if (id !== sid) return;
-        if (!word.on(e) || e.type !== 'tool' || isKurultayTool(e.step.title) || /review_comment/.test(e.step.title)) return;
-        steps++;
-        r.onStep?.(e.step.title.slice(0, 160));
+        const first = word.on(e);
+        if (e.type !== 'tool' || told.has(e.step.id)) return;
+        const own = isKurultayTool(e.step.title) || /review_comment/.test(e.step.title);
+        if (first && !own) steps++;
+        const line = own ? undefined : stepLine(e.step, r.root);
+        if (own || line) told.add(e.step.id);
+        if (line) r.onStep?.(line.slice(0, 160));
       };
       run.rt.on('event', onEvent);
       talking.add({ rt: run.rt, sid, onEvent });
