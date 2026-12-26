@@ -1018,7 +1018,9 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.match(await launch.textContent(), /opencode\.json[\s\S]*"compaction": \{\s*"auto": false\s*\}[\s\S]*OPENCODE_CONFIG=<agent folder>/);
   await launch.getByRole('button', { name: 'Close' }).first().click();
   await coreCard.getByRole('button', { name: 'Reset to defaults' }).click();
-  await w.getByRole('alertdialog', { name: 'Reset OpenCode?' }).getByRole('button', { name: 'Reset' }).click();
+  const reset = w.getByRole('alertdialog', { name: 'Reset OpenCode?' });
+  assert.match(await reset.textContent(), /Its 1 setting you changed goes back to OpenCode's defaults\./);
+  await reset.getByRole('button', { name: 'Reset' }).click();
   await toast(/OpenCode: back to its defaults/);
   assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, undefined);
   // another agent: its own settings and its own search
@@ -2720,6 +2722,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await repoSel.locator('option', { hasText: 'team/app' }).waitFor({ state: 'attached' });
   await repoSel.selectOption(pathToFileURL(bare).href);
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  assert.match(await dlg.locator('[data-pane="git"]').textContent(), /a branch of its own from the branch chosen above, and the merge request to it\.$/, 'the line is under the branch');
   await dlg.locator('[data-mode="manual"]').click();
   assert.match(await dlg.locator('.askbody').textContent(), /Manual: you work on the issue with the agent/);
   // + under the note: a skill of the place chosen above (its project's, every project's), put in the note as $name; Esc
@@ -4098,7 +4101,9 @@ test('review, Local: a project open here – what is not committed, its findings
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(await w.locator('.rvsection button[data-same="1"]').count(), 1, 'not drawn again');
   await discardBtn.click();
-  await w.getByRole('alertdialog', { name: 'Put the applied fixes back?' }).getByRole('button', { name: 'Discard' }).click();
+  const putBack = w.getByRole('alertdialog', { name: 'Put the applied fixes back?' });
+  assert.match(await putBack.textContent(), /1 file goes back to how it was before the first fix\./);
+  await putBack.getByRole('button', { name: 'Discard' }).click();
   await toast(/^Put back: 1 file\.$/);
   await f1.getByRole('button', { name: 'Apply', exact: true }).waitFor();
   assert.equal(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), WRONG_CLAMP);
@@ -6645,6 +6650,12 @@ test('what the screens say of a work that is done: its merge request and where t
     assert.deepEqual(past, [true, true, true], 'the menu is inside the window');
     await snap('61-branch-menu');
     await w.keyboard.press('Escape');
+
+    // no skills yet: what Kurultay brings of its own is said here as Review says it
+    await w.getByRole('link', { name: 'Skills', exact: true }).click();
+    await w.locator('.empty', { hasText: 'No skills yet.' }).waitFor();
+    assert.match(await w.locator('.empty', { hasText: 'No skills yet.' }).textContent(), /Kurultay brings only the rules of its reviews \(general, C, C\+\+ and Java\)/);
+    await snap('62-no-skills');
   } finally {
     await second.close();
     delete MRS[40];

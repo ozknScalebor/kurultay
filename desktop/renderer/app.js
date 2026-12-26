@@ -4077,7 +4077,7 @@ async function runDialog(row, agent, opts = {}) {
       const b = await call('jira.branches', { repo });
       const want = branchSel.dataset.want || (repo === startRepo ? startTarget : undefined) || b.default;
       set(branchSel, b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
-      set(gitInfo, `Kurultay works in its own copy of ${repos.find((r) => r.url === repo)?.path ?? repo}: a branch of its own from the branch below, and the merge request to it.`);
+      set(gitInfo, `Kurultay works in its own copy of ${repos.find((r) => r.url === repo)?.path ?? repo}: a branch of its own from the branch chosen above, and the merge request to it.`);
     } catch (e) {
       set(branchSel, h('option', { value: '' }, 'The branches could not be read'));
       set(gitInfo, e.message);
@@ -5137,7 +5137,7 @@ function localReviewScreen(root) {
     return setInPlace(part('results', '', () => h('section', { class: 'rvsection', 'aria-label': 'Local review' })),
       h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
         copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings, rv.gaps)),
-        !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
+        !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} ${Object.keys(rv.applied).length === 1 ? 'goes back to how it was' : 'go back to how they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); if (r.done) toProject(r.session, 'git'); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
       rv.unseen ? h('div', { class: 'fwarn' }, rv.unseen) : null,
@@ -5899,7 +5899,7 @@ function agentCore() {
       h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, status,
         h('button', { class: 'btn small', onclick: () => showLaunch(id) }, 'What it starts with'),
         core.changed ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
-          if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed go back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
+          if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed ${core.changed === 1 ? 'goes' : 'go'} back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
           await call('agents.core.reset', { id });
           toast(`${core.title}: back to its defaults.`);
           await show(id);
@@ -6410,7 +6410,7 @@ function skillsScreen(arg) {
     const k = isNew ? null : data.skills.find((x) => `${x.target}::${x.name}` === arg) ?? (arg ? null : data.skills[0]);
     if (!isNew && !k) {
       titleEl.textContent = 'Skills';
-      set(editor, h('div', { class: 'empty', style: 'text-align:left' }, h('b', { style: 'color:var(--text)' }, data.skills.length ? 'Pick a skill in the panel.' : 'No skills yet.'), h('br'), 'Kurultay comes with no skills: + New skill writes one, Import a folder copies SKILL.md folders. A repository can carry its own (.agents/skills, .claude/skills …) – they show up here, read-only.'));
+      set(editor, h('div', { class: 'empty', style: 'text-align:left' }, h('b', { style: 'color:var(--text)' }, data.skills.length ? 'Pick a skill in the panel.' : 'No skills yet.'), h('br'), 'Kurultay brings only the rules of its reviews (general, C, C++ and Java), which are not in this list: + New skill writes one of your own, Import a folder copies SKILL.md folders. A repository can carry its own (.agents/skills, .claude/skills …) – they show up here, read-only.'));
       return;
     }
     const ro = k ? !k.editable : false;
