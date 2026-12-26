@@ -13,7 +13,7 @@
  *      when that took findings out, the closing word is written again for those that stay
  *   8  the findings, the unsure ones as questions, and what was not looked at
  */
-import { isTooLong } from '../agents/window.js';
+import { isTooLong } from '../llm/client.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { FileDiff } from '../review/diff.js';
 import { generated, mapChange, type Card, type ChangeMap, type Use } from '../review/change-map.js';

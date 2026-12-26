@@ -241,20 +241,28 @@ export function parseRetryAfter(value: string | null | undefined, now = Date.now
   return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
 }
 
+/** a request that does not fit, as servers, agents and Kurultay say it: these name the window itself … */
+const WINDOW = /context[ _](?:length|window|size|limit)|maximum context|context exceeds|context is too large|too large to compact|maximum model length|max_model_len|n_ctx|model token limit|prompt is too long|longer than the maximum allowed length|range of input length should be|`inputs` tokens \+ `max_new_tokens` must be/i;
+/** … and these say that there are too many tokens of it, or that it is longer than something */
+const TOO_MUCH = /too many (?:input |prompt )?tokens|reduce the length|\b(?:prompt|input|sequence|conversation|(?<!(?:output|completion|new) )tokens?)\b[^.\n]{0,60}exceeds? (?:the )?(?:model'?s )?(?:max|available)/i;
+/** a server allows only so many tokens in a time … */
+const RATE = /^429\b|\bHTTP 429\b|\brate[ _-]?limit|\bper (?:second|minute|hour|day)\b|please wait/i;
+/** … or pictures ("the number of input images (5) exceeds the maximum of 4") */
+const PICTURES = /(?:image|picture)[^\n]{0,60}exceeds? /i;
+
+/**
+ * Is it the model's window that a request did not fit into? Not a limit of tokens in a time, of the answer, of the tools,
+ * the pictures or the bytes: a larger window or a shorter conversation helps with none of these.
+ */
+export const isTooLong = (said: string): boolean => WINDOW.test(said) || (TOO_MUCH.test(said) && !RATE.test(said) && !(PICTURES.test(said) && !/token|prompt/i.test(said)));
+
 export function classifyHttp(status: number, text: string, model: string, retryAfter?: string | null): LlmError {
-  const lower = text.toLowerCase();
   const msg = `HTTP ${status} (${model}): ${text.slice(0, 400)}`;
   const ra = parseRetryAfter(retryAfter);
   if (status === 429) return new LlmError(msg, 'rate_limit', status, model, ra);
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);
-  if (
-    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length|maximum model length|max_model_len|model token limit|prompt exceeds max length|longer than the maximum allowed length|range of input length should be/.test(lower)
-    // ("the number of images (5) exceeds the maximum of 4")
-    && !(/(?:image|picture)[^\n]{0,60}exceeds the max/.test(lower) && !/token|context|prompt/.test(lower))
-  ) {
-    return new LlmError(msg, 'context_length', status, model);
-  }
-  if (status === 429) return new LlmError(msg, 'rate_limit', status, model);
+  // (also as a 500: llama.cpp, whose slots share one context – "Context size has been exceeded.")
+  if (isTooLong(text)) return new LlmError(msg, 'context_length', status, model);
   if (status === 401 || status === 403) return new LlmError(msg, 'auth', status, model);
   if (status === 404) return new LlmError(msg, 'not_found', status, model);
   if (status === 408 || status >= 500) return new LlmError(msg, 'server', status, model);

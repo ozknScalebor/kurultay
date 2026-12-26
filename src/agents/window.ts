@@ -3,6 +3,7 @@
  * that would not fit, and when a request did not. (What an agent is told is another text, gateway.ts: it is to shorten
  * its conversation.)
  */
+import { serverWords } from '../llm/images.js';
 import { AGENTS, type AgentId } from './specs.js';
 
 /** a review only reads, with fewer tools – a session has all of them */
@@ -43,12 +44,7 @@ export function smallWindow(agent: AgentId, work: AgentWork, window: number, who
   return { stops: false, text: `${has}: just enough for ${title}, which has to shorten its conversation often there and forgets a part of it each time. From ${more(good, window)}K on it seldom does.` };
 }
 
-/** a request that does not fit, as model servers, Kurultay's gateway, the agents and tooLongText say it */
-const TOO_LONG = /context[ _]length|maximum context|context window|too many tokens|prompt is too long|exceeds? the (?:model'?s )?(?:maximum|max|available)|context exceeds|reduce the length|context is too large|too large to compact/i;
-/** (a server may take only so many pictures: "the number of images (5) exceeds the maximum of 4") */
-export const isTooLong = (said: string): boolean => TOO_LONG.test(said) && !(/(?:image|picture)[^\n]{0,60}exceeds the max/i.test(said) && !/token|context|prompt/i.test(said));
-
-/** where such words name the tokens of the request and of the window */
+/** where the words of a request that does not fit (isTooLong) name the tokens of the request and of the window */
 const COUNTS = [
   /about (?<need>\d+) tokens, and the [^\d]*window[^\d]* (?<window>\d+)/,
   /request \((?<need>\d+) tokens\) exceeds the available context size \((?<window>\d+)/,
@@ -56,10 +52,16 @@ const COUNTS = [
   /prompt tokens: (?<need>\d+)/,
 ];
 
-/** What the person reads when a request did not fit: how large the window is, what the agent needed, and what they can do. `window`: of the model it works on, as far as Kurultay knows. */
+/**
+ * What the person reads when a request did not fit: how large the window is, what the agent needed, and what they can do –
+ * and the reason as it was given, when it names no numbers: it may say more. `window`: of the model it works on, as far as
+ * Kurultay knows.
+ */
 export function tooLongText(agent: AgentId, work: AgentWork, said: string, window?: number): string {
   const n = COUNTS.map((re) => re.exec(said)?.groups).find(Boolean) as { need?: string; window?: string } | undefined;
   const [has, need] = [Number(n?.window) || window, Number(n?.need) || 0];
-  if (!has) return `This is too long for the model's context window: ${instead(agent, work, 0)}.`;
-  return `The model's context window is ${k(has)}K tokens, ${AGENTS[agent].title} needs ${need ? `about ${more(need, has)}K` : 'more'} for this: ${instead(agent, work, has)}.`;
+  // (without what the gateway wrote around it for the agent)
+  const reason = need ? '' : ` The reason given: “${serverWords(said.replace(/^\d{3} /, '').replace(/^This model's maximum context length is exceeded: (.*)\. Shorten the conversation.*$/s, '$1'))}”`;
+  if (!has) return `This is too long for the model's context window: ${instead(agent, work, 0)}.${reason}`;
+  return `The model's context window is ${k(has)}K tokens, ${AGENTS[agent].title} needs ${need ? `about ${more(need, has)}K` : 'more'} for this: ${instead(agent, work, has)}.${reason}`;
 }

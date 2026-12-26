@@ -18,7 +18,8 @@ import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
 import { windowOf, type Asked, type KurultayTool } from './gateway.js';
-import { isTooLong, tooLongText } from './window.js';
+import { isTooLong } from '../llm/client.js';
+import { tooLongText } from './window.js';
 import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
