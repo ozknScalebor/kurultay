@@ -98,6 +98,54 @@ const body = (req: IncomingMessage): Promise<string> =>
     req.on('end', () => resolve(b));
   });
 
+/**
+ * A list as GitLab gives it: 20 of it unless `per_page` says more, never more than 100, and in the head of the answer
+ * where the rest is (docs.gitlab.com/api/rest, "Offset-based pagination").
+ */
+export function paged<T>(all: T[], q: URLSearchParams): [T[], Record<string, string>] {
+  const per = Math.min(Number(q.get('per_page')) || 20, 100);
+  const page = Number(q.get('page')) || 1;
+  const pages = Math.max(1, Math.ceil(all.length / per));
+  return [all.slice((page - 1) * per, page * per), { 'x-page': String(page), 'x-per-page': String(per), 'x-total': String(all.length), 'x-total-pages': String(pages), 'x-next-page': page < pages ? String(page + 1) : '' }];
+}
+
+/** The merge requests a list is asked for: without `state` the merged and closed ones too (docs.gitlab.com/api/merge_requests). */
+export function askedFor<T extends { state: string; source_branch: string; target_branch: string }>(all: T[], q: URLSearchParams): T[] {
+  const is = (name: string, v: string) => !q.get(name) || q.get(name) === 'all' || q.get(name) === v;
+  return all.filter((m) => is('state', m.state) && is('source_branch', m.source_branch) && is('target_branch', m.target_branch));
+}
+
+/**
+ * Whether GitLab has a line for a comment: a new line by its new number alone, one the change left as it is by both
+ * numbers – any other place is refused (docs.gitlab.com/api/discussions, "Create a new thread in the merge request diff").
+ */
+function lineIn(diff: string, line: number, old: number | undefined): boolean {
+  let moved = 0;
+  let [was, now] = [0, 0];
+  for (const l of diff.split('\n')) {
+    const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
+    if (at) {
+      [was, now] = [Number(at[1]), Number(at[2])];
+      // (a hunk before which the asked line stands: it is one of the lines between)
+      if (line < now) break;
+      continue;
+    }
+    if (l[0] === '+') {
+      if (now === line) return old === undefined;
+      now++;
+      moved--;
+    } else if (l[0] === '-') {
+      was++;
+      moved++;
+    } else if (l[0] === ' ') {
+      if (now === line) return old === was;
+      was++;
+      now++;
+    }
+  }
+  return old === line + moved;
+}
+
 export async function fakeGitLab(opts: { project?: string; projectId?: number; token?: string; me?: string; files?: Record<string, string> } = {}): Promise<FakeGitLab> {
   const project = opts.project ?? 'team/app';
   const root = mkdtempSync(join(tmpdir(), 'k-fake-gitlab-'));
@@ -227,6 +275,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       const path = url.pathname;
       g.hits.push(`${req.method} ${path}`);
       await g.hold;
+      const q = url.searchParams;
       const send = (status: number, value: unknown, headers: Record<string, string> = {}) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(value));
       if (!path.startsWith('/api/v4/')) return send(404, { message: '404 Not Found' });
       if (req.headers['private-token'] !== g.token) return send(401, { message: '401 Unauthorized' });
@@ -234,7 +283,12 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       const failed = g.fail?.(req.method ?? 'GET', p);
       if (failed) return send(failed, { message: `${failed} failed` });
       if (p === '/user') return send(200, { id: 5, ...user(opts.me ?? 'ozkan') });
-      if (p === '/merge_requests') return send(200, g.endless && url.searchParams.get('page') !== '1' ? [] : g.mrs.filter((x) => !x.merged && !g.unlisted.has(x.iid)).map(view), { 'x-next-page': '', ...(g.endless ? { 'x-total-pages': '21' } : {}) });
+      if (p === '/merge_requests') {
+        // (without a scope it is those of the token's user; the commits its change is between come with one alone, not in the list)
+        const mine = (x: FakeMr) => q.get('scope') === 'all' || (q.get('scope') === 'assigned_to_me' ? (x.assignees ?? []) : [x.author]).includes(opts.me ?? 'ozkan');
+        const [rows, head] = paged(askedFor(g.mrs.filter((x) => mine(x) && !g.unlisted.has(x.iid)).map((x) => ({ ...view(x), diff_refs: undefined })), q), q);
+        return send(200, rows, { ...head, ...(g.endless ? { 'x-total-pages': '21' } : {}) });
+      }
       if (p === `/projects/${g.projectId}`) return send(200, { path_with_namespace: project, http_url_to_repo: bare, ssh_url_to_repo: bare });
       if (g.fork && p === `/projects/${g.fork.id}`) return send(200, { path_with_namespace: 'ali/app', http_url_to_repo: g.fork.bare, ssh_url_to_repo: g.fork.bare });
       const an = new RegExp(`^/projects/${g.projectId}/merge_requests/(\\d+)/discussions/([^/]+)/notes$`).exec(p);
@@ -252,9 +306,9 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
         const of = g.mrs.find((x) => x.iid === Number(dm[1]));
         if (!of) return send(404, { message: '404 Not found' });
         const vs = g.versions.get(of.iid) ?? [];
-        if (dm[2] === 'diffs') return g.noDiffs ? send(404, { message: '404 Not Found' }) : send(200, fileDiffs(of.base, of.sha), { 'x-next-page': '' });
+        if (dm[2] === 'diffs') return g.noDiffs ? send(404, { message: '404 Not Found' }) : send(200, ...paged(fileDiffs(of.base, of.sha), q));
         if (dm[2] === 'changes') return send(200, { ...view(of), changes: fileDiffs(of.base, of.sha) });
-        if (!dm[3]) return send(200, vs.map((v) => ({ id: v.id, head_commit_sha: v.head, base_commit_sha: v.base })).reverse(), { 'x-next-page': '' });
+        if (!dm[3]) return send(200, ...paged(vs.map((v) => ({ id: v.id, head_commit_sha: v.head, base_commit_sha: v.base })).reverse(), q));
         const v = vs.find((x) => x.id === Number(dm[3]));
         return v ? send(200, { id: v.id, head_commit_sha: v.head, diffs: fileDiffs(v.base, v.head) }) : send(404, { message: '404 Not found' });
       }
@@ -264,14 +318,15 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
       if (!m[2]) return send(200, view(mr));
       if (req.method === 'GET') {
         const list = g.discussions.get(mr.iid) ?? [];
-        return send(200, list.map((d) => ({ id: d.id, individual_note: d.notes.length === 1 && !d.notes[0]!.position, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: user(n.author), created_at: n.at, system: n.system === true, resolvable: !!n.position, resolved: n.resolved === true, ...(n.position ? { position: n.position } : {}) })) })), { 'x-next-page': '' });
+        return send(200, ...paged(list.map((d) => ({ id: d.id, individual_note: d.notes.length === 1 && !d.notes[0]!.position, notes: d.notes.map((n) => ({ id: n.id, body: n.body, author: user(n.author), created_at: n.at, system: n.system === true, resolvable: !!n.position, resolved: n.resolved === true, ...(n.position ? { position: n.position } : {}) })) })), q));
       }
       const data = JSON.parse((await body(req)) || '{}') as { body?: string; position?: Record<string, unknown> };
       if (g.failPosts) return send(g.failPosts, { message: `${g.failPosts} refused` });
       if (m[2] === '/discussions') {
-        const line = Number(data.position?.new_line);
-        if (!data.position || g.refuseLines.has(line)) return send(400, { message: '400 Bad request - Note {:line_code=>["can\'t be blank", "must be a valid line code"]}' });
-        g.posts.push({ iid: mr.iid, kind: 'line', body: data.body ?? '', position: data.position });
+        const at = data.position as { new_line?: number; old_line?: number; new_path?: string; base_sha?: string; head_sha?: string } | undefined;
+        const file = at && fileDiffs(String(at.base_sha), String(at.head_sha)).find((f) => f.new_path === at.new_path);
+        if (!at || !file || g.refuseLines.has(Number(at.new_line)) || !lineIn(file.diff, Number(at.new_line), at.old_line)) return send(400, { message: '400 Bad request - Note {:line_code=>["can\'t be blank", "must be a valid line code"]}' });
+        g.posts.push({ iid: mr.iid, kind: 'line', body: data.body ?? '', position: data.position! });
         g.say(mr.iid, opts.me ?? 'ozkan', data.body ?? '', data.position);
         return send(201, { id: `d${discId - 1}` });
       }
