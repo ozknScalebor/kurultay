@@ -241,6 +241,14 @@ export class AgentHost {
     return g;
   }
 
+  /**
+   * The settings were saved or the models tested: the works that go on use the models as they are now from their next
+   * request on, not only those that start later. (Settings that cannot be read change nothing for them.)
+   */
+  async follow(): Promise<void> {
+    if (this.gateway) await this.gw().catch(() => undefined);
+  }
+
   spec(agent: AgentId): AgentSpec {
     return specFor(agent);
   }
@@ -252,7 +260,9 @@ export class AgentHost {
   async run(agent: AgentId, scope: string, o: RunOptions): Promise<RunHandle> {
     o.signal?.throwIfAborted();
     try {
-      return await abortable(this.ready(agent, scope, o), o.signal);
+      const h = await abortable(this.ready(agent, scope, o), o.signal);
+      this.routerRef?.tryPicturesAgain();
+      return h;
     } catch (e) {
       // (up already – the stop came in the same moment –: it serves the next message)
       if (o.signal?.aborted && !this.alive(agent, scope)) void this.end(agent, scope).catch(() => undefined);
@@ -266,6 +276,8 @@ export class AgentHost {
     if (have) {
       const h = await have.catch(() => undefined);
       if (h?.rt.alive) {
+        // (it was started a while ago: the models and what is known of them may be others by now)
+        await this.gw();
         // the same process serves the next turn: its questions go to whoever asks now
         h.rt.opts.askPermission = o.askPermission;
         this.gateway?.setStuck(h.key, o.onStuck, o.onAnswer);

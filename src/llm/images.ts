@@ -21,6 +21,48 @@ export const LEFT_OUT = '[A picture was here. It is not shown again: the model s
 /** for work with a picture: the models that are known to see come first, then the ones nobody asked yet, then the others */
 export const sight = (caps: { images?: boolean }): number => (caps.images === true ? 0 : caps.images === undefined ? 1 : 2);
 
+/**
+ * Why a model is taken for one that sees no pictures: its server refused one, or it was shown the test's picture and did
+ * not read the number in it. `said`: the server's own words, or the model's answer.
+ */
+export interface Blindness { why: 'refused' | 'unread'; said: string }
+
+/** what a server said of a request, without what stands around it (the status, the model, its JSON) */
+export function serverWords(message: string): string {
+  const text = message.replace(/^HTTP \d+ \([^\n]*?\): /, '');
+  // (a long answer is cut: no JSON any more)
+  const said = /"(?:message|error|detail)"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(text)?.[1];
+  return (said ? said.replace(/\\n/g, ' ').replace(/\\(.)/g, '$1') : text).replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+/** the same in words, after "it does not see pictures: " */
+export function blindReason(b: Blindness | undefined): string {
+  const said = b?.said ? `“${b.said}”` : '';
+  if (!b) return '';
+  return b.why === 'refused' ? `its server refused one${said ? `: ${said}` : ''}` : `it did not read the number in the test's picture${said ? ` – it answered ${said}` : ''}`;
+}
+
+/**
+ * What became of the pictures of a request (the event `llm.pictures`): the ones its model does not get, counted from the
+ * newest (0), and why. Told when a request goes without some, and (`taken`) of each one once the server took it.
+ */
+export interface PicturesTold { left: number[]; of: number; why?: string; /** it sees none at all */ blind?: boolean; taken?: true }
+
+/**
+ * The line that says in a work's log that a model did not get pictures of it (from the event `llm.pictures`), once for
+ * each model and reason. The agent's small requests (a title, `fast`) say nothing.
+ */
+export function unseenText(e: { type: string; source?: string; data?: Record<string, unknown> }, said: Set<string>): string | undefined {
+  const d = (e.data ?? {}) as Partial<PicturesTold> & { asked?: string };
+  if (e.type !== 'llm.pictures' || !e.source || !d.left?.length || d.asked === 'fast') return undefined;
+  const k = `${e.source} ${d.why ?? ''}`;
+  if (said.has(k)) return undefined;
+  said.add(k);
+  const model = e.source.split('@')[0];
+  const why = d.why ? ` (${d.why})` : '';
+  return d.blind ? `${model} does not see pictures${why}: it is told that they are there, not what is on them` : `${model} did not get ${d.left.length === 1 ? 'one' : String(d.left.length)} of the pictures${why}`;
+}
+
 type Part = { type?: string; text?: string; [k: string]: unknown };
 const isImage = (p: unknown): boolean => !!p && typeof p === 'object' && ((p as Part).type === 'image_url' || (p as Part).type === 'image');
 const urlOf = (p: unknown): string => {
@@ -92,7 +134,8 @@ export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): 
   const [prefix = '', model = ''] = /^HTTP \d+ \(([^\n]*?)(?:@[^\n@]*?)?\): /.exec(e.message) ?? [];
   const named = [model, model.split('/').pop()!].filter((m) => /image|vision|modal/i.test(m));
   const t = named.reduce((x, m) => x.replaceAll(m, ''), e.message.slice(prefix.length)).trim();
-  const none = /not support|no (?:endpoints?|models?|providers?)\b[^\n]{0,40}support|does ?n[o']t support|unsupported|only supported by|text[- ]only|only (?:supports? )?text|not a multi-?modal|multi-?modal[^.\n]{0,30}(?:disabled|not enabled)|unknown variant/i.test(t) && /image|multi-?modal|vision|modalit/i.test(t);
+  // (Ollama, a model whose file for its eyes is not there: "this model is missing data required for image input")
+  const none = /not support|missing [^\n]{1,40}required for|no (?:endpoints?|models?|providers?)\b[^\n]{0,40}support|does ?n[o']t support|unsupported|only supported by|text[- ]only|only (?:supports? )?text|not a multi-?modal|multi-?modal[^.\n]{0,30}(?:disabled|not enabled)|unknown variant/i.test(t) && /image|multi-?modal|vision|modalit/i.test(t);
   // (llama.cpp answers "image input is not supported" with 500)
   const asked = e.kind === 'bad_request';
   if (!asked && !(e.kind === 'server' && e.status === 500) && !(e.kind === 'not_found' && none)) return undefined;

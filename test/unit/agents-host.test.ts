@@ -27,9 +27,9 @@ class FakeHost extends AgentHost {
 describe('agent host', () => {
   const open: FakeHost[] = [];
   afterEach(async () => { for (const h of open.splice(0)) await h.close(); });
-  const setup = async (over: Partial<AgentSpec> = {}) => {
-    const router = routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), [caps('m', 'e')]);
-    const host = new FakeHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+  const routerOf = (...models: string[]) => routerFor(config({ endpoints: [{ name: 'e', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'k' }] }), models.map((m) => caps(m, 'e', { images: false, blind: { why: 'refused', said: 'no' } })));
+  const setup = async (over: Partial<AgentSpec> = {}, now: { router: ReturnType<typeof routerOf> } = { router: routerOf('m') }) => {
+    const host = new FakeHost({ router: () => now.router, bus: new EventBus(), clientVersion: 'test' });
     host.over = over;
     open.push(host);
     const root = tmpProject({});
@@ -65,6 +65,45 @@ describe('agent host', () => {
     assert.equal((await get(next.key)).status, 200);
     await host.end('opencode', 's');
     assert.deepEqual([host.alive('opencode', 's'), (await get(next.key)).status], [false, 401]);
+  });
+
+  it('an agent that runs already works on the models as they are now: settings saved or models tested since it started', async () => {
+    const now = { router: routerOf('old') };
+    const { host, run } = await setup({}, now);
+    const names = async () => (await host.gw()).models().map((m) => m.id).filter((m) => m.endsWith('@e'));
+    // (what the gateway has without being asked for: gw() itself brings it up to date)
+    const has = () => (host as unknown as { gateway: { router: ReturnType<typeof routerOf> } }).gateway.router;
+    const first = await run('s');
+    assert.deepEqual(await names(), ['old@e']);
+    now.router = routerOf('new');
+    assert.equal(await run('s'), first, 'the same process');
+    assert.equal(has(), now.router);
+    // … and a turn that goes on, from its next request
+    now.router = routerOf('newer');
+    await host.follow();
+    assert.equal(has(), now.router);
+    const { router } = now;
+    Object.defineProperty(now, 'router', { get: () => { throw new Error('the settings cannot be read'); } });
+    await host.follow();
+    assert.equal(has(), router, 'it goes on with what it has');
+  });
+
+  it('each run gives a model whose server refused a picture the next one', async () => {
+    const now = { router: routerOf('m') };
+    const { run } = await setup({}, now);
+    const caps = now.router.get('m@e')!.caps;
+    for (let i = 0; i < 2; i++) {
+      caps.images = false;
+      await run('s');
+      assert.equal(caps.images, undefined, i ? 'the next turn of the same process, too' : 'the first');
+    }
+  });
+
+  it('nothing to follow before the first run: no gateway is started for it', async () => {
+    const host = new FakeHost({ router: () => { throw new Error('not asked'); }, bus: new EventBus(), clientVersion: 'test' });
+    open.push(host);
+    await host.follow();
+    assert.equal((host as unknown as { gateway?: unknown }).gateway, undefined);
   });
 
   it('an agent started again without its own interface keeps the run\'s key: it reaches the models', async () => {

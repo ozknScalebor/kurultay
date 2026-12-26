@@ -5,6 +5,7 @@ import { primaryModelOf, type GitLabConfig, type JiraConfig, type KurultayConfig
 import { AzureDevOps, AzureError, azureRepoOf, CONNECTION_DATA, type AzureRepoRef } from '../integrations/azure.js';
 import { GitRepo, projectOf } from '../integrations/gitlab.js';
 import { JiraClient } from '../integrations/jira.js';
+import type { Blindness } from '../llm/images.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
 import { runProbe } from '../probe/profile.js';
@@ -327,6 +328,10 @@ export interface ModelRow {
   nativeTools?: boolean;
   /** it sees pictures (undefined: not tested, or it gave no answer to it) */
   images?: boolean;
+  /** … why it is taken for one that does not */
+  blind?: Blindness;
+  /** when its server took (or refused) a picture in the work, after the test */
+  sightAt?: string;
   /** it was shown one, and it is still not known: not asked again at every start */
   sightOpen?: true;
   editFormat?: string;
@@ -341,16 +346,20 @@ export interface ModelRow {
 /**
  * A model's row as known now: the full probe's measurements, with whether it answers from the
  * newer of the probe and the last quick test – a model the probe could not reach once is not
- * shown as down after a quick test reached it.
+ * shown as down after a quick test reached it. Whether it sees pictures: also what the work found since.
  */
 export function currentRow(key: string, profile: ModelRow[], quick: { at?: string; rows?: ModelRow[] } | undefined): ModelRow | undefined {
   const p = profile.find((x) => x.key === key);
   const q = quick?.rows?.find((x) => x.key === key);
   if (!p || !q) return p ?? q;
-  if ((Date.parse(quick?.at ?? '') || 0) < (Date.parse(p.at ?? '') || 0)) return p;
+  const probed = Date.parse(p.at ?? '') || 0;
+  const newer = Math.max(Date.parse(quick?.at ?? '') || 0, Date.parse(q.sightAt ?? '') || 0) >= probed;
+  const { images: _i, blind: _b, ...rest } = p;
+  const eyes = newer && q.images !== undefined ? { images: q.images, ...(q.blind ? { blind: q.blind } : {}) } : { ...(p.images === undefined ? {} : { images: p.images }), ...(p.blind ? { blind: p.blind } : {}) };
+  if ((Date.parse(quick?.at ?? '') || 0) < probed) return { ...rest, ...eyes };
   // the quick test is newer: it says whether the model answers; the probe's measurements stay
-  const { error: _e, detail: _d, ...base } = p;
-  return { ...base, ...(q.reachable ? {} : { error: q.error, detail: q.detail }), reachable: q.reachable, ...(p.reachable ? {} : { ttftMs: q.ttftMs, tokensPerSec: q.tokensPerSec, nativeTools: q.nativeTools, editFormat: q.editFormat, contextWindow: q.contextWindow }), ...(q.images === undefined ? {} : { images: q.images }) };
+  const { error: _e, detail: _d, ...base } = rest;
+  return { ...base, ...(q.reachable ? {} : { error: q.error, detail: q.detail }), reachable: q.reachable, ...(p.reachable ? {} : { ttftMs: q.ttftMs, tokensPerSec: q.tokensPerSec, nativeTools: q.nativeTools, editFormat: q.editFormat, contextWindow: q.contextWindow }), ...eyes };
 }
 
 /** The role a model has in the screen: the first model is the primary one, the helper server's are helpers. */
@@ -371,7 +380,7 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
     reachable: m.reachable,
     ...(m.reachable ? {} : unreachable(m.notes)),
     // a speed that could not be measured (no answer in time, a rate limit) is not shown as 0
-    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, ...(m.images === undefined ? { sightOpen: true as const } : { images: m.images }), editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
+    ...(m.reachable ? { ...(m.streaming === false || !m.tokensPerSec ? {} : { ttftMs: m.ttftMs, tokensPerSec: m.tokensPerSec }), nativeTools: m.nativeTools, ...(m.images === undefined ? { sightOpen: true as const } : { images: m.images, ...(m.blind ? { blind: m.blind } : {}) }), editFormat: m.editFormat, contextWindow: m.contextWindow } : {}),
     notes: m.notes,
     ...(m.probedAt ? { at: m.probedAt } : {}),
   }));

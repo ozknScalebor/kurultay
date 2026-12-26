@@ -63,6 +63,10 @@ describe('files in a question', () => {
     assert.equal(t.turns[0].a, 'Cevap.', JSON.stringify(t));
     assert.equal(t.title, 'picture.png');
     assert.deepEqual([seen[0].model, seen[0].req.images], ['blind', []]);
+    // … and the person is told so beside the answer, with why
+    assert.equal(t.turns[0].note, 'blind does not see pictures (it did not read the number in the test\'s picture – it answered “Cevap.”): it is told that they are there, not what is on them');
+    const t2 = await ask('Peki?', { id: t.id });
+    assert.deepEqual([t2.turns[1].a, t2.turns[1].note], ['Cevap.', undefined], 'said of the question that has it');
     assert.match(JSON.stringify(seen[0].req.messages), /picture/i);
     await svc.call('ask.remove', { id: t.id });
   });

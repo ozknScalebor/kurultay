@@ -564,7 +564,8 @@ aside.details section { display: flex; flex-direction: column; gap: 7px; }
 
 /* ---------- settings ---------- */
 .modelgrid { border: 1px solid var(--line); border-radius: var(--rc); overflow-x: auto; }
-.modelgrid .tr { display: grid; grid-template-columns: minmax(0, 2.2fr) 90px repeat(6, minmax(0, 1fr)); gap: 12px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line2); font-size: 13px; min-width: 980px; }
+.modelgrid .tr { display: grid; grid-template-columns: minmax(0, 2.2fr) 90px repeat(7, minmax(0, 1fr)); gap: 12px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line2); font-size: 13px; min-width: 880px; }
+.modelgrid .why { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .modelgrid .th { background: var(--panel); font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--muted); border-top: none; padding: 10px 16px; }
 .c-ok { color: var(--green); } .c-warn { color: var(--yellow); } .c-fail { color: var(--red); } .c-dash { color: var(--muted); }
 .modelnames { display: flex; flex-direction: column; gap: 8px; }
@@ -1008,6 +1009,7 @@ select.lrtarget:disabled { opacity: 0.55; }
 .fchip .foff svg { width: 11px; height: 11px; }
 .fwarn { font-size: 12.5px; line-height: 1.45; color: var(--yellow); }
 .fwarn:empty { display: none; }
+.fwarn.unseen { align-self: flex-end; max-width: 640px; text-align: right; overflow-wrap: anywhere; }
 .bubble.withfiles { display: flex; flex-direction: column; gap: 8px; }
 .bubble.withfiles > * { margin: 0; }
 .goalbox .attached { flex: 1 0 100%; padding: 6px 6px 0; }

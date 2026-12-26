@@ -808,7 +808,8 @@ test('settings: a model added or removed counts at once – the table, the sideb
   await w.locator('.modelgrid [data-model="mock-coder-slow"]').waitFor();
   await w.waitForFunction(() => document.querySelectorAll('.side .status .model').length === 3);
   assert.deepEqual(models(), ['mock-coder-strong', 'mock-coder-weak', 'mock-coder-slow']);
-  await w.locator('.modelgrid [data-model="mock-coder-slow"]').getByText(/^(✓ )?(yes|no)$|^✕ no$/).waitFor({ timeout: 60_000 });
+  // (the third column: whether it answers)
+  await w.locator('.modelgrid [data-model="mock-coder-slow"] > span').nth(2).getByText(/^(✓ )?(yes|no)$|^✕ no$/).waitFor({ timeout: 60_000 });
   await w.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Quick test/.test(b.textContent) && !b.disabled));
   assert.equal(await note.textContent(), '');
   await shot('02b-model-added');

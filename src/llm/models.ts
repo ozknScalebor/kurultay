@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import type { Role } from '../config.js';
+import type { Blindness } from './images.js';
 import { knownContextWindow } from './known-windows.js';
 
 /** What we know about a single model on a single endpoint (filled by the probe). */
@@ -14,6 +15,8 @@ export interface ModelCapabilities {
   jsonMode: boolean;
   /** it sees pictures (the test showed it one); undefined = not known yet */
   images?: boolean;
+  /** … and why it is taken for one that does not */
+  blind?: Blindness;
   /** response_format json_schema (constrained decoding) works; undefined = not known yet */
   jsonSchema?: boolean;
   streaming: boolean;

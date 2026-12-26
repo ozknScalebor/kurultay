@@ -93,7 +93,7 @@ Every field is optional unless marked *required*; the defaults are what Kurultay
 | `contextWindow` | probe / server / model family | Context size in tokens (when the server reports none and the family is unknown) |
 | `maxOutputTokens` | model dependent | Upper limit for one answer |
 | `nativeTools` | probe | Force native tool calling on or off – an agent needs it |
-| `images` | probe | Whether the model sees pictures: `true` sends them to it, `false` never does. Without it the models' test decides (it shows each model a small picture), and a server that refuses a picture is believed |
+| `images` | probe | Whether the model sees pictures: `true` sends them to it, `false` never does. Without it the models' test decides (it shows each model a small picture), and a server that refuses a picture is believed until the next message with one |
 | `roles`, `rolesOnly` | probe scores | Pin roles (`coder`, `fast`, `summarizer`, …); `rolesOnly` uses the model only for them |
 | `temperature`, `preset`, `thinking`, `extraBody` | publisher preset | Sampling of the model's requests; `thinking: true` keeps a hybrid model's hidden reasoning on |
 | `timeoutMs`, `firstTokenTimeoutMs`, `idleTimeoutMs` | from the endpoint / `llm` | Watchdog times for this model |

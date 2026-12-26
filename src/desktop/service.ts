@@ -57,12 +57,12 @@ import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitC
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
 import { replaceFile } from '../util/replace-file.js';
 import { addAttachment, attachmentsDir, filesIn, getAttachment, markOf, pathIn, pictureUrl, removeAttachment, replaceMarks, spelled, sweepAttachments, titleOf, wordsOf } from '../attachments/store.js';
-import { hasPicture, kindOf, picturesAgain, tellModel, withWords } from '../attachments/tell.js';
+import { hasPicture, kindOf, picturesAgain, picturesIn, tellModel, withWords } from '../attachments/tell.js';
 import { attachmentOf, attachmentsOf, looksLikePicture, noText, type KeptFiles } from '../integrations/jira-files.js';
 import { WindowEyes } from './window-eyes.js';
 import { isPicture } from '../attachments/extract.js';
 import { LIMITS as FILE_LIMITS } from '../attachments/limits.js';
-import { IMAGE_TOKENS } from '../llm/images.js';
+import { blindReason, IMAGE_TOKENS, unseenText, type Blindness, type PicturesTold } from '../llm/images.js';
 import { LlmError, type ChatMessage } from '../llm/types.js';
 
 /**
@@ -109,6 +109,8 @@ export interface Turn {
   todoOwner?: string;
   /** the model the agent worked on (the last one, after a change) */
   model?: string;
+  /** a model works on it without `n` of the `of` pictures of its message, and why: shown under the message */
+  unseen?: { model: string; n: number; of: number; why?: string; blind?: boolean };
   /** the model's answers so far and their tokens (in and out): counted as they come, while the turn runs too */
   spent?: { tokens: number; requests: number };
   result?: {
@@ -444,8 +446,8 @@ export interface JiraRow {
 /** an issue's saved progress (what a stopped run goes on from) */
 const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${key.replace(/[^A-Za-z0-9._-]/g, '_')}.json`);
 
-/** the model an issue is on sees none of the pictures attached to it */
-const BLIND = (model: string): string => `${model} does not see pictures: it is told that they are there, not what is on them – choose another model beside Run`;
+/** … where the model of an issue is chosen: said when the one it is on does not get its pictures */
+const BESIDE_RUN = ' – choose another model beside Run';
 
 interface IssueStateFile {
   issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; kept?: string; note?: string } }>;
@@ -541,6 +543,39 @@ function movedStep(e: KEvent, said: Set<string>, step: (what: string) => void): 
   said.add(k);
   step(`works on ${short(e.source)} – not on ${short(of)}: ${why}`);
 }
+
+/**
+ * What became of the pictures of the requests of a work: the ones its model did not get are said in the log, and the turn
+ * keeps it of the pictures of its own message – those no model got in it. (The agent adds the pictures it opens itself
+ * after those: the first request of a turn has the message's own ones last.)
+ */
+function pictureWatch(turn: () => Turn, warn: (what: string) => void): (e: KEvent) => void {
+  const said = new Set<string>();
+  /** the turn, how many pictures its first request had, and which of its own a model got (counted from the newest) */
+  let at: { t: Turn; of: number; got: Set<number> } | undefined;
+  return (e) => {
+    const d = (e.data ?? {}) as Partial<PicturesTold> & { asked?: string };
+    if (e.type !== 'llm.pictures' || !e.source || !d.left || !d.of || d.asked === 'fast') return;
+    const t = turn();
+    if (at?.t !== t) {
+      at = { t, of: d.of, got: new Set() };
+      said.clear();
+    }
+    const what = unseenText(e, said);
+    if (what) warn(what);
+    const added = d.of - at.of;
+    // (the agent shortened its conversation: which pictures are in it is not known)
+    if (added < 0) return;
+    const left = new Set(d.left.map((i) => i - added));
+    const of = picturesIn(t.text);
+    const own = Array.from({ length: of }, (_, i) => i);
+    if (d.taken) for (const i of own) if (!left.has(i)) at.got.add(i);
+    const n = own.filter((i) => left.has(i) && !at!.got.has(i)).length;
+    if (n) t.unseen = { model: short(e.source), n, of, ...(d.why ? { why: d.why } : {}), ...(d.blind ? { blind: true } : {}) };
+    else delete t.unseen;
+  };
+}
+
 // one layout with the console and the command line, all in ~/.kurultay:
 //   sessions/        the app's sessions (conversations with their work logs)
 //   jira-logs/       the work log of every Jira issue (next to jira.log, jira-state.json, jira-progress/)
@@ -1492,7 +1527,7 @@ export class DesktopService extends EventEmitter {
       const ok = ended ? ended.reachable : waits ? undefined : seen ? seen.ok : known ? known.reachable : undefined;
       const error = ended ? ended.error : seen ? seen.error : known && !known.reachable ? known.error : undefined;
       const alias = cfg?.models[key]?.alias?.trim();
-      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), images: cfg ? this.sees(cfg, key, r) : undefined, tps: ended?.tps ? Math.round(ended.tps) : r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
+      return { name: short(key), key, ...(alias ? { alias } : {}), role: cfg ? modelRole(cfg, key) : 'backup', ok, ...(ok === false && error ? { error } : {}), ...(cfg ? this.sight(cfg, key, r) : {}), tps: ended?.tps ? Math.round(ended.tps) : r?.tokensPerSec ? Math.round(r.tokensPerSec) : undefined, usage: this.usageOf(short(key), cfg), jira: jiraModel === short(key) ? this.jira?.key ?? 'Jira' : undefined };
     });
     return { fileLimits: { bytes: FILE_LIMITS.fileBytes, perMessage: FILE_LIMITS.perMessage }, models, ...(this.modelTest ? { testing: this.modelTest.kind } : this.testQueued ? { testing: 'full' as const } : {}), jiraModel, jiraKey: this.jira?.key, jira: jira ? (c.jira?.version ?? 'Jira') : undefined, jiraOk: this.jiraOk(c.jira), gitKind, git: gitName, gitOk: gitName ? this.gitOk(git) : undefined };
   }
@@ -1506,6 +1541,7 @@ export class DesktopService extends EventEmitter {
     if (now.all !== was.all) this.jiraAnew(now.url !== was.url);
     // the models may have changed: Auto's best is ranked again (it named a model of the settings before)
     this.best = undefined;
+    void this.host?.follow();
     this.changed('status');
     this.changed('settings');
     return r;
@@ -1518,6 +1554,7 @@ export class DesktopService extends EventEmitter {
     if (!Array.isArray(p.models) || !texts(p.models) || !aliases || typeof aliases !== 'object' || Array.isArray(aliases) || !texts(Object.values(aliases))) throw new Error('which models? – nothing was saved');
     saveModels(p.models as string[], aliases as Record<string, string>);
     this.best = undefined;
+    void this.host?.follow();
     this.changed('status');
     this.changed('settings');
     return this.modelTable();
@@ -1527,7 +1564,7 @@ export class DesktopService extends EventEmitter {
    * The table of Settings › Models: every model set up now with what is known of it – one just added is there without
    * measurements, a removed one is gone. An endpoint that names no models shows the ones its server reported.
    */
-  private modelTable(): { at?: string; rows: Array<Partial<ModelRow> & Pick<ModelRow, 'name' | 'key' | 'role'> & { testing?: boolean }> } {
+  private modelTable(): { at?: string; rows: Array<Partial<ModelRow> & Pick<ModelRow, 'name' | 'key' | 'role'> & { testing?: boolean; unseeing?: { why: string } }> } {
     let cfg: KurultayConfig;
     try {
       cfg = this.userConfig();
@@ -1540,7 +1577,8 @@ export class DesktopService extends EventEmitter {
     const keys = cfg.endpoints.filter((e) => !e.disabled).flatMap((e) => (e.models?.length ? e.models.map((m) => `${m}@${e.name}`) : (quick?.rows ?? []).map((r) => r.key).filter((k) => k.endsWith(`@${e.name}`))));
     const rows = [...new Set(keys)].map((key) => {
       const testing = this.addedModels.has(key) || (!!t && !t.ended?.has(key) && (!t.only || t.only.has(key)));
-      return { ...currentRow(key, profile, quick), name: short(key), key, role: modelRole(cfg, key), ...(testing ? { testing } : {}) };
+      const row = currentRow(key, profile, quick);
+      return { ...row, ...this.sight(cfg, key, row), name: short(key), key, role: modelRole(cfg, key), ...(testing ? { testing } : {}) };
     });
     return { ...(quick?.at ? { at: quick.at } : {}), rows };
   }
@@ -1723,8 +1761,9 @@ export class DesktopService extends EventEmitter {
         clearTimeout(timer);
         this.endUsage('test');
         if (this.modelTest === test) this.modelTest = undefined;
-        // what the test measured ranks the models again
+        // what the test measured ranks the models again, for the works that go on too
         this.best = undefined;
+        if (!this.closing) void this.host?.follow();
         this.changed('status');
         this.emit('change', { topic: 'test', id: '' });
         // the Jira queue waited for the test
@@ -2188,7 +2227,7 @@ export class DesktopService extends EventEmitter {
   /** Count the model requests of one owner (a session, the Jira work, a test) for the usage bars. */
   private track(owner: string, label: string | (() => string), kind: 'jira' | 'session' | 'test'): (e: KEvent) => void {
     return (e) => {
-      if (e.source && e.type === 'llm.blind') this.noteBlind(e.source);
+      this.noteSight(e);
       if (!e.source || (e.type !== 'llm.request' && e.type !== 'llm.response' && e.type !== 'llm.error')) return;
       let u = this.usage.get(owner);
       const name = typeof label === 'function' ? label() : label;
@@ -2336,7 +2375,7 @@ export class DesktopService extends EventEmitter {
       .map((key) => {
         const r = currentRow(key, rows, quick);
         const name = short(key);
-        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, images: this.sees(cfg, key, r), editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: held.get(key)!.map((w) => this.workName(w)) } : {}) };
+        return { name, key, role: modelRole(cfg, key), reachable: r?.reachable, ttftMs: r?.ttftMs, tokensPerSec: r?.tokensPerSec, nativeTools: r?.nativeTools, ...this.sight(cfg, key, r), editFormat: r?.editFormat, contextWindow: r?.contextWindow, usage: this.usageOf(name, cfg), jira: jm === name ? this.jira?.key ?? 'Jira' : undefined, ...(held.has(key) ? { works: held.get(key)!.map((w) => this.workName(w)) } : {}) };
       });
     return { models, jiraModel: jm, jiraKey: this.jira?.key, best: this.bestModel(held) };
   }
@@ -2346,18 +2385,38 @@ export class DesktopService extends EventEmitter {
     return (cfg.models[key] ?? cfg.models[short(key)])?.images ?? row?.images;
   }
 
+  /** … with why it does not, in words; `tried`: a picture is given to it all the same (its server may take one now) */
+  private sight(cfg: KurultayConfig, key: string, row: ModelRow | undefined): { images?: boolean; unseeing?: { why: string; tried?: boolean } } {
+    const images = this.sees(cfg, key, row);
+    const told = (cfg.models[key] ?? cfg.models[short(key)])?.images === false;
+    const why = images !== false ? '' : told ? 'the settings say so (images)' : blindReason(row?.blind);
+    return { images, ...(why ? { unseeing: { why, ...(!told && row?.blind?.why === 'refused' ? { tried: true } : {}) } } : {}) };
+  }
+
   /** what the tests found about seeing, for a router made from the settings and the full test alone */
   private addSight(router: Router): void {
     const [rows, quick] = [this.profileRows(), this.checks().models];
-    for (const h of router.list()) h.caps.images = h.override.images ?? currentRow(h.caps.key, rows, quick)?.images ?? h.caps.images;
+    for (const h of router.list()) {
+      const row = currentRow(h.caps.key, rows, quick);
+      if (h.override.images !== undefined || row?.images === undefined) continue;
+      h.caps.images = row.images;
+      h.caps.blind = row.blind;
+    }
   }
 
-  /** a model's server refused a picture, and no test had asked it: known from now on (the next test looks again) */
-  private noteBlind(key: string): void {
+  /**
+   * A model's server refused a picture and nobody knew, or took one after it had refused them: known from now on (the
+   * next test looks again).
+   */
+  private noteSight(e: KEvent): void {
+    if (e.type !== 'llm.blind' && e.type !== 'llm.sees') return;
     const c = this.checks();
-    const row = c.models?.rows.find((r) => r.key === key);
-    if (!row || row.images !== undefined) return;
-    row.images = false;
+    const row = c.models?.rows.find((r) => r.key === e.source);
+    const sees = e.type === 'llm.sees';
+    const blind = sees ? undefined : (e.data as unknown as Blindness);
+    // (a model that saw the test's picture sees, whatever one refusal says)
+    if (!row || row.images === true || (!sees && row.images === false && row.blind?.said === blind?.said)) return;
+    Object.assign(row, { images: sees, blind, sightAt: new Date().toISOString() });
     writeJson(checksFile(), c);
     this.changed('status');
   }
@@ -3493,8 +3552,10 @@ export class DesktopService extends EventEmitter {
     // the gateway's events name the run (its key's label): the session's usage bars, model and context
     const usage = this.track(s.id, `${basename(s.project)}: ${s.title}`, 'session');
     const moved = new Set<string>();
+    const pictures = pictureWatch(() => t, (what) => log.step('warn', `${what}${s.jira ? BESIDE_RUN : ''}`, [], { stage: 'agent' }));
     this.runEvents.set(s.id, (e) => {
       usage(e);
+      pictures(e);
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
       spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
@@ -3689,9 +3750,6 @@ export class DesktopService extends EventEmitter {
       // which agent works on it: said when it is not the one of the session's turn before
       const who = `${title} ${h.rt.init?.agentInfo?.version ?? h.rt.spec.version} works on it`;
       if (this.saidAgent.get(s.id) !== who) log.step('model', who, [], { stage: 'agent' });
-      // (the pictures attached to an issue came by themselves: no box told the person before)
-      const on = s.jira && hasPicture(t.text) ? this.modelKey(router, s.model) : undefined;
-      if (on && this.sees(this.userConfig(), on) === false) log.step('warn', BLIND(short(on)), [], { stage: 'agent' });
       this.saidAgent.set(s.id, who);
       // rules or skills written since the conversation began: told again, as they are now
       if (guide.text && s.agent.guide !== undefined && s.agent.guide !== textHash(guide.text)) {
@@ -4415,6 +4473,7 @@ export class DesktopService extends EventEmitter {
     await this.agentsReady();
     if (!this.host) {
       this.agentBus.on('event', (e: KEvent) => {
+        this.noteSight(e);
         const label = typeof e.data?.label === 'string' ? e.data.label : undefined;
         if (label) this.runEvents.get(label)?.(e);
       });
@@ -5179,6 +5238,7 @@ export class DesktopService extends EventEmitter {
     const host = await abortable(this.agentHost(), ctx.signal);
     const router = this.agentRouter();
     const chosen = this.issueModel(run.key);
+    router.tryPicturesAgain();
     const taken = jiraModel(router, chosen, host.held(), hasPicture(task));
     // no model answers at all: the issue waits and is taken up again later (jira.maxWaitMinutes)
     if (!router.size) throw new ModelsDownError('no model could be reached');
@@ -5204,15 +5264,13 @@ export class DesktopService extends EventEmitter {
       run.log?.step('warn', what, [], { stage: 'agent' });
       cur.log.step('warn', what, [], { stage: 'agent' });
     };
-    const blind = (text: string): void => {
-      if (pick.images === false && hasPicture(text)) warn(BLIND(pick.model));
-    };
-    blind(task);
+    const pictures = pictureWatch(() => cur.turn, (what) => warn(`${what}${BESIDE_RUN}`));
     const runStart = cur.before;
     this.changed('issue', run.key);
     const moved = new Set<string>();
     this.runEvents.set(label, (e) => {
       track(e);
+      pictures(e);
       spend(cur.turn, e);
       movedStep(e, moved, (what) => {
         run.log?.step('model', what, [], { stage: 'agent' });
@@ -5240,9 +5298,12 @@ export class DesktopService extends EventEmitter {
         // a picture that comes while it works, and Auto took a model that sees none: one that does goes on
         modelFor: (text) => {
           if (!hasPicture(text)) return undefined;
-          const other = seeingModel(router, pick, chosen, host.held());
-          if (!other) return void blind(text);
-          warn(`${other.model} goes on with it: there is a picture now, and ${pick.model} ${pick.images === false ? 'does not see pictures' : 'was not asked yet whether it sees them'}`);
+          const now = this.agentRouter();
+          const on = now.get(pick.key)?.caps;
+          pick = { ...pick, images: on?.images };
+          const other = seeingModel(now, pick, chosen, host.held());
+          if (!other) return void now.tryPicturesAgain();
+          warn(`${other.model} goes on with it: there is a picture now, and ${pick.model} ${pick.images === false || on?.blind ? 'does not see pictures' : 'was not asked yet whether it sees them'}`);
           pick = other;
           run.model = other.model;
           this.changed('usage', '', 0);
@@ -5709,10 +5770,16 @@ export class DesktopService extends EventEmitter {
         // its requests count for the usage bars and the models' marks, like a session's
         const bus = new EventBus();
         bus.on('event', this.track(`ask:${t.id}`, `Ask: ${t.title}`, 'session'));
+        let unseen: string | undefined;
+        bus.on('llm.pictures', (e: KEvent) => {
+          const own = (e.data as unknown as PicturesTold).left.some((i) => i < picturesIn(turn.q));
+          unseen = own ? unseenText(e, new Set()) : undefined;
+        });
         const app = await abortable(createApp({ root: join(askDir(), 'work'), bus, requireModels: true, discoverTimeoutMs: this.opts.discoverTimeoutMs ?? 20_000, learn: false }), ctl.signal);
         app.router.pinned = t.model;
         this.pauseSilent(app.router);
         this.addSight(app.router);
+        app.router.tryPicturesAgain();
         // as much of the attached files as fits beside the question and the answer
         const windows = app.router.list().filter((h) => (t.model ? h.caps.key === t.model || h.caps.model === t.model : h.caps.reachable !== false)).map((h) => h.caps.contextWindow);
         const talk = t.turns.slice(-7).reduce((n, x) => n + tokensAtMost(wordsOf(x.q)).tokens + tokensAtMost(x.a ?? '').tokens, 0);
@@ -5765,6 +5832,7 @@ export class DesktopService extends EventEmitter {
         }
         turn.a = r.content.trim();
         turn.model = short(r.model);
+        if (unseen) turn.note = [turn.note, unseen].filter(Boolean).join('; ');
       } catch (e) {
         turn.error = ctl.signal.aborted ? errorMessage(ctl.signal.reason) : connectionText(errorMessage(e));
         // stopped while it was written: what came stays, and is said to be a part of the answer
@@ -6610,14 +6678,14 @@ function setUp(cfg: KurultayConfig, key: string): boolean {
 
 /**
  * The models the app tests when it opens: the ones that did not answer at the last test (red) and the ones never
- * measured – or never shown a picture (by a version before that; Auto would give one to a model that does not see) –
- * the others keep their result. An endpoint without a list of models (every model its server reports) is tested whole
- * ("*@name") when one of its models is to be tested or none was measured yet.
+ * measured – or never shown a picture, or found to see none without a word why (by the versions before that; Auto would
+ * give one to a model that does not see) – the others keep their result. An endpoint without a list of models (every
+ * model its server reports) is tested whole ("*@name") when one of its models is to be tested or none was measured yet.
  */
-export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean; images?: boolean; sightOpen?: boolean }>): Set<string> {
+export function modelsToRecheck(cfg: KurultayConfig, rows: ReadonlyArray<{ key: string; reachable?: boolean; images?: boolean; blind?: Blindness; sightOpen?: boolean }>): Set<string> {
   const out = new Set<string>();
   const told = (key: string): boolean => (cfg.models[key] ?? cfg.models[key.slice(0, key.lastIndexOf('@'))])?.images !== undefined;
-  const open = (r: (typeof rows)[number]): boolean => !r.reachable || (r.images === undefined && !r.sightOpen && !told(r.key));
+  const open = (r: (typeof rows)[number]): boolean => !r.reachable || (!told(r.key) && (r.images === undefined ? !r.sightOpen : !r.images && !r.blind));
   for (const e of cfg.endpoints.filter((x) => !x.disabled)) {
     const mine = rows.filter((r) => r.key.endsWith(`@${e.name}`));
     if (!e.models?.length) {

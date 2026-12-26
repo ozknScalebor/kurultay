@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 import { LlmGateway } from '../../src/agents/gateway.js';
 import { classifyHttp } from '../../src/llm/client.js';
-import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, chatTokens, imageRefusal, messageTokens, wireMessages, withoutImages } from '../../src/llm/images.js';
+import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, chatTokens, imageRefusal, messageTokens, serverWords, unseenText, wireMessages, withoutImages, type PicturesTold } from '../../src/llm/images.js';
 import type { ModelCapabilities } from '../../src/llm/models.js';
 import { probeAll } from '../../src/probe/probe.js';
 import { TEST_NUMBER, TEST_PICTURE } from '../../src/probe/test-picture.js';
@@ -78,6 +78,9 @@ describe('pictures in a request', () => {
       'Multimodal input is disabled', 'image_url is only supported by certain models', 'content must be a string', 'Input should be a valid string: messages.0.content', 'This is a text-only model, images are unsupported',
     ]) assert.deepEqual(say(m), { why: 'blind' }, m);
     assert.deepEqual(say('image input is not supported - hint: provide the mmproj', 'server', 500), { why: 'blind' });
+    // (Ollama, a model without the file of its eyes)
+    assert.deepEqual(say('this model is missing data required for image input', 'server', 500), { why: 'blind' });
+    assert.equal(say('the model runner is missing memory required for a prompt of this length', 'server', 500), undefined);
     assert.deepEqual(say('No endpoints found that support image input', 'not_found', 404), { why: 'blind' });
     assert.deepEqual(say('At most 4 image(s) may be provided in one prompt.'), { why: 'most', most: 4 });
     assert.deepEqual(say('Too many images: the maximum is 8 images'), { why: 'most', most: 8 });
@@ -90,6 +93,36 @@ describe('pictures in a request', () => {
     assert.equal(say('CUDA out of memory', 'server', 500), undefined);
     assert.equal(say('image service unavailable', 'server', 503), undefined, 'a server in trouble says nothing about its eyes');
     assert.equal(say('model not found', 'not_found', 404), undefined);
+  });
+
+  it('the server\'s own words, out of what stands around them', () => {
+    const words = (body: string, status = 500) => serverWords(classifyHttp(status, body, 'qwen (local)@main').message);
+    assert.equal(words('{"error":{"code":500,"message":"image input is not supported - hint: you may need to provide the \\"mmproj\\"","type":"server_error"}}'), 'image input is not supported - hint: you may need to provide the "mmproj"');
+    assert.equal(words('{"error":"this model is missing data required for image input"}'), 'this model is missing data required for image input');
+    assert.equal(words('{"detail":"no\\npictures"}', 400), 'no pictures');
+    assert.equal(words('  text only,\n sorry '), 'text only, sorry');
+    // a long answer is cut in its middle: what is there of the words
+    assert.ok(words(`{"error":{"message":"${'uzun '.repeat(200)}"}}`).startsWith('uzun uzun') && words(`{"error":{"message":"${'uzun '.repeat(200)}"}}`).length <= 300);
+  });
+
+  it('why a model is taken for one that sees none, in words', () => {
+    assert.equal(blindReason({ why: 'refused', said: 'no mmproj' }), 'its server refused one: “no mmproj”');
+    assert.equal(blindReason({ why: 'refused', said: '' }), 'its server refused one');
+    assert.equal(blindReason({ why: 'unread', said: 'A cat' }), 'it did not read the number in the test\'s picture – it answered “A cat”');
+    assert.equal(blindReason(undefined), '');
+  });
+
+  it('the line for a work\'s log: once for a model and a reason, nothing of the agent\'s small requests or when all went', () => {
+    const said = new Set<string>();
+    const say = (data: Partial<PicturesTold> & { asked?: string }, source = 'qwen@main', type = 'llm.pictures') => unseenText({ type, source, data: { left: [0], of: 1, ...data } }, said);
+    assert.equal(say({ asked: 'fast', blind: true }), undefined);
+    assert.equal(say({ left: [] }), undefined);
+    assert.equal(say({ blind: true }, 'qwen@main', 'llm.request'), undefined);
+    assert.equal(say({ blind: true, why: 'its server refused one' }), 'qwen does not see pictures (its server refused one): it is told that they are there, not what is on them');
+    assert.equal(say({ blind: true, why: 'its server refused one' }), undefined);
+    assert.equal(say({ blind: true }, 'glm@main'), 'glm does not see pictures: it is told that they are there, not what is on them');
+    assert.equal(say({ why: 'its server takes 1 in one request', left: [1, 2], of: 3 }), 'qwen did not get 2 of the pictures (its server takes 1 in one request)');
+    assert.equal(say({ why: 'its server did not take it: “x”' }), 'qwen did not get one of the pictures (its server did not take it: “x”)');
   });
 
   it('… and not what the model or its server is called', () => {
@@ -270,6 +303,71 @@ describe('an agent\'s request with pictures', () => {
     }
   });
 
+  it('a server started anew with what the model needs to see: the next work gives it the pictures again, and it is known to see from then on', async () => {
+    const m = model('only', 'mmproj');
+    const { ask, router, bus } = await setup([m]);
+    assert.equal((await ask([user('bak', A)])).said, 'only saw 0');
+    assert.deepEqual(router.get('only@a')!.caps.blind, { why: 'refused', said: 'image input is not supported - hint: if this is unexpected, you may need to provide the mmproj' });
+    assert.deepEqual(bus.ofType('llm.blind')[0].data, router.get('only@a')!.caps.blind, 'the app keeps why');
+    // still none: one more refusal for the work, and the work goes on
+    router.tryPicturesAgain();
+    const still = await ask([user('bak', A)]);
+    assert.deepEqual([still.status, still.said, still.sent.length], [200, 'only saw 0', 2]);
+    assert.equal((await ask([user('bak', A), user('ve bu', B)])).sent.length, 1, 'not again within the work');
+    m.images = true;
+    assert.equal((await ask([user('bak', A)])).said, 'only saw 0', 'it is asked when a work begins');
+    router.tryPicturesAgain();
+    assert.equal((await ask([user('yalnız yazı')])).said, 'only saw 0');
+    assert.deepEqual([router.get('only@a')!.caps.images, bus.ofType('llm.sees').length], [undefined, 0], 'a request without one says nothing');
+    assert.equal((await ask([user('bak', A), user('ve bu', B)])).said, 'only saw 2');
+    assert.deepEqual([router.get('only@a')!.caps.images, router.get('only@a')!.caps.blind], [true, undefined]);
+    assert.deepEqual(bus.ofType('llm.sees').map((e) => e.source), ['only@a']);
+  });
+
+  it('… not a model that answered without seeing, nor one the person\'s settings say it of', async () => {
+    const { ask, router } = await setup([model('unread', true), model('told', true)], { unread: { images: false, blind: { why: 'unread', said: 'a cat' } }, told: { images: false, blind: { why: 'refused', said: 'x' } } }, { models: { 'told@a': { images: false } } });
+    router.tryPicturesAgain();
+    for (const id of ['unread', 'told']) assert.deepEqual((await ask([user('bak', A)], { model: `${id}@a` })).sent.map((x) => x.images.length), [0], id);
+  });
+
+  it('what became of the pictures is told: the ones left out and why when the request goes, that all went when the server took it', async () => {
+    // (each is told once more, as taken)
+    const told = (bus: ReturnType<typeof recordingBus>) => {
+      const all = bus.ofType('llm.pictures').map((e) => e.data as unknown as PicturesTold & { label?: string; asked: string });
+      const { taken, ...last } = all.at(-1)!;
+      assert.equal(taken, true);
+      const before = all.filter((x) => !x.taken);
+      if (last.left.length) assert.deepEqual(before.at(-1), last);
+      return last.left.length ? before : [...before, last];
+    };
+    // a model that sees none
+    const blind = await setup([model('m')], { m: { images: false, blind: { why: 'unread', said: 'a cat' } } });
+    await blind.ask([user('bak', A), user('ve bu', B)], { key: blind.g.issueKey({ purpose: 'session', label: 's1' }) });
+    assert.deepEqual(told(blind.bus), [{ label: 's1', asked: 'auto', left: [0, 1], of: 2, blind: true, why: 'it did not read the number in the test\'s picture – it answered “a cat”' }]);
+    await blind.ask([user('yalnız yazı')]);
+    assert.equal(blind.bus.ofType('llm.pictures').length, 2, 'nothing of a request without one');
+    // one that takes the newest only
+    const one = await setup([model('m', 1)], { m: { images: true } });
+    await one.ask([user('bak', A), user('ve bu', B)]);
+    assert.deepEqual(told(one.bus).map((x) => [x.left, x.of, x.blind, x.why]), [[[1], 2, false, 'its server takes 1 in one request']]);
+    // one it cannot read, then all of them
+    const bad = await setup([model('m', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) })], { m: { images: true } });
+    await bad.ask([user('bak', A), user('ve bu', B)]);
+    assert.deepEqual(told(bad.bus).map((x) => [x.left, x.of, x.blind, x.why]), [[[0], 2, false, 'its server did not take it: “cannot identify image file”']]);
+    await bad.ask([user('bak', A)]);
+    assert.deepEqual(told(bad.bus).at(-1), { label: undefined, asked: 'auto', left: [], of: 1 });
+  });
+
+  it('… and before the answer: the person knows while a slow model still reads', async () => {
+    let go = (): void => undefined;
+    const answer = new Promise<void>((r) => (go = r));
+    const { ask, bus } = await setup([model('m', undefined, { handler: () => ({ content: 'ok', after: answer }) })], { m: { images: false } });
+    const r = ask([user('bak', A)]);
+    while (!bus.ofType('llm.pictures').length) await new Promise((done) => setTimeout(done, 5));
+    go();
+    assert.equal((await r).said, 'ok');
+  });
+
   it('a large picture fits in a small window (its base64 is no text)', async () => {
     const { ask } = await setup([model('small', true, { ctx: 32_768 })], { small: { images: true } });
     const big = `data:image/png;base64,${'A'.repeat(1_000_000)}`;
@@ -314,9 +412,24 @@ describe('Kurultay\'s own requests with pictures (Ask)', () => {
     await assert.rejects(router.chat({ messages: [{ role: 'user', content: 'bak', images: [A] }], maxTokens: 50 }), /max_tokens must be positive/);
   });
 
-  it('no model sees: the answer comes all the same', async () => {
-    const { router } = await setup([model('only', 'type')]);
-    assert.equal((await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 })).content, 'only saw 0');
+  it('no model sees: the answer comes all the same; its server takes them later: asked again, they go', async () => {
+    const m = model('only', 'type');
+    const { router, bus } = await setup([m]);
+    const ask = async () => (await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 })).content;
+    const told = () => bus.ofType('llm.pictures').at(-1)!.data as unknown as PicturesTold;
+    assert.equal(await ask(), 'only saw 0');
+    assert.deepEqual(told(), { taken: true, left: [0, 1], of: 2, blind: true, why: 'its server refused one: “messages[1].content[1]: unknown variant `image_url`, expected `text`”' });
+    m.images = true;
+    assert.equal(await ask(), 'only saw 0');
+    router.tryPicturesAgain();
+    assert.equal(await ask(), 'only saw 2');
+    assert.deepEqual([told(), router.get('only@a')!.caps.images], [{ taken: true, left: [], of: 2 }, true]);
+  });
+
+  it('the ones a server did not take are told with its words, the newest first', async () => {
+    const { router, bus } = await setup([model('m', true, { handler: (r: MockRequest) => (r.images.includes(B) ? { status: 400, error: 'cannot identify image file' } : { content: `saw ${r.images.length}` }) })], { m: { images: true } });
+    await router.chat({ messages: [{ role: 'user', content: 'bak', images: [A, B] }], maxTokens: 50 });
+    assert.deepEqual(bus.ofType('llm.pictures').at(-1)!.data, { taken: true, left: [0], of: 2, blind: false, why: 'its server did not take it: “cannot identify image file”' });
   });
 });
 
@@ -338,6 +451,18 @@ describe('the test of a model: does it see pictures', () => {
       const { c } = await probe(plain('blind', { images }));
       assert.equal(c.images, false, String(images));
       assert.ok(c.reachable && c.nativeTools, 'the rest of the test stands');
+      // … and it is known why
+      assert.equal(c.blind?.why, images === undefined ? 'unread' : 'refused');
+      if (images === 'mmproj') assert.match(c.blind!.said, /^image input is not supported - hint: /);
+      if (images === undefined) assert.ok(c.blind!.said.length > 0 && c.blind!.said.length <= 120);
+    }
+    assert.equal(yes.c.blind, undefined);
+  });
+
+  it('the number only in its thinking: it sees; no word at all: not known (it was no answer about the picture)', async () => {
+    for (const [content, images] of [[`<think>I see ${TEST_NUMBER}.</think>`, true], [`<think>I see 4,827 here</think>The picture shows a number.`, true], ['', undefined], ['<think>hm</think>', undefined], ['<think>hm</think>A cat', false]] as const) {
+      const { c } = await probe(plain('m', { images: true, handler: (r) => (r.images.length ? { content } : undefined) }));
+      assert.deepEqual([c.images, c.blind], [images, images === false ? { why: 'unread', said: 'A cat' } : undefined], content);
     }
   });
 

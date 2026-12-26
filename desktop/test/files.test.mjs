@@ -32,6 +32,8 @@ const errors = [];
 let app;
 let w;
 let mock;
+/** its models: changed here, they are other models from the next request on */
+let served;
 let host;
 let jira;
 /** every request of an agent's turn and of Ask: the last message and the pictures of the request */
@@ -137,7 +139,8 @@ before(async () => {
     if (/# Review comments on the merge request/.test(last)) return { content: 'Comment 1: do – as it says' };
     return { content: `I see ${r.images.length} picture${r.images.length === 1 ? '' : 's'}.` };
   };
-  mock = await startMockServer([{ id: 'seer', images: true }, { id: 'reader' }].map((m) => ({ ...m, quality: 'good', tools: true, ctx: 65_536, handler: answer })));
+  served = [{ id: 'seer', images: true }, { id: 'reader' }].map((m) => ({ ...m, quality: 'good', tools: true, ctx: 65_536, handler: answer }));
+  mock = await startMockServer(served);
   host = await fakeHost('gitlab', { files: FILES, me: 'ozkan' });
   host.commit('feat/twice', { 'src/math.js': `${FILES['src/math.js']}export var twice = (a) => a * 2;\n` }, 'Add twice');
   host.open({ iid: 1, title: 'Add twice', description: 'Doubles.', author: 'ali', branch: 'feat/twice' });
@@ -321,6 +324,8 @@ const asked = (re) => until(() => seen.findLast((x) => re.test(x.text)), `the re
 const composer = () => ({ area: w.locator('.composer'), input: w.locator('.composer textarea') });
 
 let sid = '';
+/** what is said where `reader` was picked for pictures, with what its test found */
+const saysBlind = (there) => new RegExp(`^reader.* does not see pictures: it is told that ${there}\\. Pick another model, or Auto\\. Why: it did not read the number in the test's picture – it answered “mock\\(reader\\) reply”\\.$`);
 test('a session: the first message and the next; the model gets the picture, the texts and no mark; the title is the words; the session deleted, the files are gone', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const first = await screen('new-session', {
@@ -615,7 +620,7 @@ test('Jira: pictures are attached to the issue and its model sees none: said und
   const box = w.locator('[data-issue-part="files"]');
   await box.getByText('ATTACHMENTS · 1').waitFor();
   await until(async () => /your account may not read it/.test(await box.locator('.fchip small').textContent().catch(() => '')), 'why there is no picture');
-  const SAYS = /^reader.* does not see pictures: it is told that the issue has one\. Pick another model, or Auto\.$/;
+  const SAYS = saysBlind('the issue has one');
   assert.match(await box.locator('.fwarn').textContent(), SAYS);
   await w.getByRole('button', { name: 'Run', exact: true }).first().click();
   const run = w.locator('.rundlg');
@@ -771,12 +776,15 @@ test('a model picked by hand that sees no pictures: said before it is sent, gone
   assert.equal(await warn.textContent(), '');
   const model = async (name) => {
     await area.getByRole('button', { name: /Model/ }).click();
+    const cells = (m) => w.locator(`.pickrow[data-model^="${m}"] > span`).allTextContents();
+    await w.locator('.pickrow[data-model^="reader"]').waitFor();
+    assert.deepEqual([(await cells('seer'))[6], (await cells('reader'))[6]], ['yes', 'no'], 'which one sees is in the list of the models');
     await w.locator(`.pickrow[data-model="${name}"]`).click();
     await w.locator('.modal[aria-label="Choose the model"]').waitFor({ state: 'detached' });
   };
   const blind = (await call('models.list')).models.find((m) => /reader/.test(m.name)).name;
   await model(blind);
-  assert.match(await warn.textContent(), /^reader.* does not see pictures: it is told that there is one\. Pick another model, or Auto\.$/);
+  assert.match(await warn.textContent(), saysBlind('there is one'));
   await shot('files-blind-model');
   await model('auto');
   assert.equal(await warn.textContent(), '');
@@ -1131,7 +1139,7 @@ test('a look at a file: Esc closes it and not the window under it, a double clic
 test('the model that was chosen sees no pictures: said in Run\'s window, in Add a note, and beside the notes of a review – as soon as it is chosen', async () => {
   const models = (await call('models.list')).models.map((m) => m.name);
   const blind = models.find((m) => /reader/.test(m));
-  const SAYS = /^reader.* does not see pictures: it is told that there is one\. Pick another model, or Auto\.$/;
+  const SAYS = saysBlind('there is one');
   const warned = (area) => until(async () => SAYS.test(await area.locator('.fwarn').textContent()), 'the word about the model');
   await call('jira.setModel', { key: 'ABC-4', model: blind });
   await go('#/jira');
@@ -1163,6 +1171,53 @@ test('the model that was chosen sees no pictures: said in Run\'s window, in Add 
     await warned(box);
     await pick.selectOption('');
     await until(async () => (await box.locator('.fwarn').textContent()) === '', 'gone with Auto');
+  }
+});
+
+test('a server that takes no pictures: why, in Settings and under the message that has one; started anew with what the model needs, the next message of the conversation is seen, with no test', async () => {
+  const row = w.locator('.modelgrid [data-model^="reader"]');
+  const cell = () => row.locator('> span').nth(6).textContent();
+  const why = w.locator('[data-unseeing^="reader"]');
+  const WHY = 'its server refused one: “image input is not supported - hint: if this is unexpected, you may need to provide the mmproj”';
+  await go('#/settings/models');
+  assert.equal(await cell(), '! no');
+  assert.equal(await why.textContent(), 'Pictures: it did not read the number in the test\'s picture – it answered “mock(reader) reply”.');
+  const reader = served.find((m) => m.id === 'reader');
+  reader.images = 'mmproj';
+  try {
+    await call('test.models', { kind: 'quick' });
+    await go('#/skills');
+    await go('#/settings/models');
+    await until(async () => (await why.textContent()) === `Pictures: ${WHY}. If the model can see, its server runs without its vision part (llama.cpp: start it with the model's mmproj file, and without --no-mmproj).`, 'why, in Settings');
+    assert.equal(await cell(), '! no');
+    // (the whole table is seen: no column is behind its edge)
+    assert.ok(await w.locator('.modelgrid').evaluate((g) => { for (let e = g; e; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 1 && globalThis.getComputedStyle(e).overflowX !== 'visible') return false; return true; }));
+    await shot('models-unseeing');
+    await go(`#/new/${encodeURIComponent(project)}`);
+    const { area, input } = composer();
+    await choose(area, true, fx('picture.png'));
+    await chips(area, 1);
+    await area.getByRole('button', { name: /Model/ }).click();
+    await w.locator('.pickrow[data-model^="reader"]').click();
+    await until(async () => (await area.locator('.fwarn').textContent()).endsWith(` did not see pictures so far: ${WHY}. This one is tried all the same; refused again, the model is only told that there is one.`), 'said before it is sent');
+    await input.fill('what is REFUSED here');
+    await w.getByLabel('Send').click();
+    assert.equal((await asked(/what is REFUSED here/)).images.length, 0);
+    const under = w.locator('.conv .fwarn.unseen');
+    await until(async () => (await under.allTextContents()).join('|').endsWith(` did not get the picture: it does not see pictures (${WHY}).`), 'said under the message');
+    await shot('files-unseen');
+    reader.images = true;
+    await input.fill('and what is SEEN now');
+    await area.getByLabel('Send').click();
+    assert.deepEqual([(await asked(/and what is SEEN now/)).model, (await asked(/and what is SEEN now/)).images.length], ['reader', 1]);
+    await until(async () => !(await call('sessions.get', { id: (await w.evaluate(() => location.hash)).split('/')[2] })).running, 'the end of the turn');
+    assert.equal(await under.count(), 1, 'under the first message only');
+    await go('#/settings/models');
+    await until(async () => (await cell()) === '✓ yes', 'in Settings, too');
+    assert.equal(await why.count(), 0);
+  } finally {
+    delete reader.images;
+    await call('test.models', { kind: 'quick' });
   }
 });
 
