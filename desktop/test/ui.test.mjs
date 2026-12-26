@@ -6680,6 +6680,12 @@ test('what the screens say of a work that is done: its merge request and where t
     await snap('61-branch-menu');
     await w.keyboard.press('Escape');
 
+    // how long ago something was moves on while the window stays open
+    const when = panel.locator('.gcommit', { hasText: 'docs: said now' }).locator('.when');
+    assert.match(await when.textContent(), /^just now/);
+    await w.evaluate(() => { const now = Date.now; Date.now = () => now() + 360_000; });
+    await when.filter({ hasText: /^6 min ago/ }).waitFor();
+
     // no skills yet: what Kurultay brings of its own is said here as Review says it
     await w.getByRole('link', { name: 'Skills', exact: true }).click();
     await w.locator('.empty', { hasText: 'No skills yet.' }).waitFor();

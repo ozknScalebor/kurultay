@@ -4856,7 +4856,7 @@ export class DesktopService extends EventEmitter {
       if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : man.ready ? 'handing it on' : 'getting its work tree ready', last: 'now' };
       const last = sess.turns.at(-1)?.result;
       const why = last?.error && (last.status === 'failed' || last.status === 'stopped') ? `the agent ${last.status === 'stopped' ? 'was stopped' : 'stopped'}: ${last.error.split('\n')[0].slice(0, 200)} – write to it to go on` : 'your turn in its conversation – write to the agent; Commit, Push and Finish are in its Git tab';
-      return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt) };
+      return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt), at: sess.updatedAt };
     }
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
