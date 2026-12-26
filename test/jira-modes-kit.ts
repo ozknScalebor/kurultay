@@ -306,9 +306,10 @@ export async function handOn(key: string, o: { files?: string[]; message?: strin
 
 export const SVC_OPTS: NonNullable<ConstructorParameters<typeof DesktopService>[0]> = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300, noteWaitMs: 1000, issueReadMs: 1500 };
 
-/** the app closed and opened again (its settings, state and conversations stay on disk) */
-export async function restartApp(): Promise<void> {
+/** the app closed and opened again (its settings, state and conversations stay on disk; `closed`: what the person does meanwhile) */
+export async function restartApp(closed?: () => void): Promise<void> {
   await svc.dispose();
+  closed?.();
   svc = new DesktopService(SVC_OPTS);
   await svc.call('test.models', { kind: 'quick' });
 }
