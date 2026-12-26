@@ -44,6 +44,58 @@ describe('commands that only read', () => {
     assert.equal(onlyReads('dir', root, false), false, 'not a command there');
   });
 
+  it('PowerShell: its cmdlets that only look, alone and in a pipe of such ones', () => {
+    const w = 'C:\\work\\app';
+    for (const c of [
+      'Get-ChildItem', 'get-childitem -Recurse -File -Filter *.ts', 'Get-ChildItem -Path src -Include *.ts, *.tsx -Recurse', 'Get-ChildItem C:\\work\\app\\src -Force -Depth 2', "Get-ChildItem 'my folder'", 'gci src -Directory', 'dir src -Recurse', 'ls -Name', 'ls *.ts',
+      'Get-Content src\\a.ts', 'Get-Content -Path "src\\my file.ts" -TotalCount 20', 'Get-Content a.txt -Tail 5 -Encoding UTF8', 'Get-Content -Raw a.txt', 'gc a.txt,b.txt', 'cat a.txt -Head 3', 'type a.txt -Raw',
+      'Get-Content src\\a.ts | Measure-Object -Line', 'cat a.txt | measure -Line -Word', 'Get-Content a.txt | Select-Object -First 20', 'gc a.txt | select -Skip 5 -First 10',
+      'Test-Path src\\a.ts', 'Test-Path -Path src -PathType Container', 'Test-Path a.txt; Test-Path b.txt', 'Test-Path a.txt -ErrorAction SilentlyContinue', 'Get-Item package.json', 'gi a.txt | Format-List', 'gi a.txt | fl *',
+      'Select-String -Path src\\*.ts -Pattern "main"', "Select-String -Pattern '\\bmain\\(' -Path src\\a.ts -Context 2,3", 'Select-String "function main" src\\a.ts', 'sls main a.txt -SimpleMatch', 'Get-ChildItem -Recurse -Filter *.ts | Select-String -Pattern "a|b" -List', 'gc a.txt | sls "C:\\x"',
+      'Get-ChildItem | Sort-Object Length -Descending | Select-Object Name, Length -First 5', 'gci | sort LastWriteTime | select Name,Length | ft -AutoSize', 'Get-ChildItem -Recurse -File | Measure-Object -Property Length -Sum', 'Get-ChildItem | Format-Table -Property Name, Length -Wrap', 'Get-ChildItem | Select-Object -ExpandProperty FullName',
+      'Get-ChildItem | Where-Object { $_.Length -gt 10kb }', 'Get-ChildItem -Recurse | Where-Object { $_.Name -like "*.ts" -and -not $_.PSIsContainer } | Select-Object Name', "gci | where { $_.Extension -in '.ts', '.js' -or !$_.PSIsContainer }", 'gc a.txt | Where-Object { $_ -match "main" }', 'Get-ChildItem | Where-Object Length -gt 100', 'Get-ChildItem | where Name -Like "*.ts"', 'gci | where PSIsContainer',
+      'Get-Location', 'pwd', 'gl', 'Resolve-Path src', 'Resolve-Path .\\src -Relative', 'Split-Path -Parent src\\a.ts', 'Split-Path src\\a.ts -Leaf', 'Join-Path src a.ts', 'Join-Path -Path src -ChildPath a.ts',
+      'ls -R src', 'ls -lA', 'cat -A a.txt', 'git blame -L 1,20 a.txt',
+      'git log --oneline | Select-Object -First 5', 'git status; Get-ChildItem', 'git diff --stat && Get-ChildItem src', 'git show HEAD:src/a.ts | Select-String main', 'git log --grep="a fix"',
+    ]) {
+      assert.equal(onlyReads(c, w, true), true, c);
+      if (!/^(git|ls|cat|pwd)\b[^|]*$/.test(c)) assert.equal(onlyReads(c, root, false), false, `not a command there: ${c}`);
+    }
+  });
+
+  it('PowerShell: what writes, runs something, reaches outside or is read in another way by another shell is asked', () => {
+    const w = 'C:\\work\\app';
+    for (const c of [
+      // writes, starts, changes
+      'Set-Content a.txt x', 'Get-Content a.txt | Set-Content b.txt', 'Get-Content a.txt | Out-File b.txt', 'Get-Content a.txt | Tee-Object b.txt', 'gc a.txt | tee b.txt', 'Get-ChildItem | Export-Csv b.csv', 'Get-ChildItem | Remove-Item', 'gci | ri', 'Remove-Item a.txt', 'New-Item b.txt', 'Copy-Item a.txt b.txt', 'Clear-Content a.txt', 'Get-ChildItem | Out-Null',
+      'Invoke-Expression "del b"', 'iex x', 'Invoke-WebRequest x', 'Invoke-Item a.txt', 'Start-Process a.exe', 'gc a.txt | iex', 'Get-ChildItem; npm test', 'npm test | Select-Object -Last 5', 'Get-ChildItem && del b', 'Get-ChildItem | cmd', 'Set-Location ..; Get-ChildItem', 'cd src; Get-ChildItem', 'Get-Process', 'Get-ItemProperty HKLM:\\x', 'Import-Module x', '.\\Get-ChildItem', 'x\\Get-ChildItem', 'Get-ChildItemx',
+      // redirection, call and dot, assignment, variables, subexpressions, .NET, escapes
+      'Get-ChildItem > b.txt', 'Get-ChildItem >> b.txt', 'Get-ChildItem 2>$null', 'Get-ChildItem *> b.txt', '& Get-ChildItem', '. .\\a.ps1', 'Get-ChildItem & del b', 'Get-ChildItem & Get-ChildItem', 'Get-ChildItem &', 'Get-ChildItem; & del', '$x = Get-ChildItem', '$env:X = 1', '$env:PATH', 'Get-Content $HOME\\x', 'Get-Content $(del b)', 'Get-Content (del b)', '(Get-ChildItem).Delete()', 'Get-Content "$(del b)"', 'Get-Content "$HOME\\x"', 'Get-Content @(del b)', 'Get-ChildItem @HOME', 'Get-ChildItem @x', 'ls @?', 'cat a.txt,@x', '[IO.File]::Delete("a.txt")', 'Get-Content ([IO.File]::ReadAllText("x"))',
+      'Get-Content `$x', 'Get-Content a.txt `\ndel b', 'Get-Content a.txt`;del b', 'Get-Content "a`"; del b"', 'Get-Content a.txt\ndel b', 'Get-Content a.txt # x', 'Get-Content --% a.txt',
+      // options that keep something, never end, run something, or are none
+      'Get-ChildItem -OutVariable x', 'Get-ChildItem -ov x', 'ls -OutVariable x', 'ls -ov x', 'cat a.txt -OutVariable x', 'cat a.txt -outv x', 'Get-ChildItem -PipelineVariable x', 'ls -pv x', 'Get-ChildItem | Select-Object Name -OutVariable x', 'Get-Content a.txt -Wait', 'cat a.txt -Wait', 'cat a.txt -wait', 'type a.txt -w', 'cat a.txt -wai', 'ls -outva x', 'ls -EV x', 'Get-Content a.txt -Stream x', 'Get-ChildItem -Path:C:\\x', 'Get-ChildItem -Path:Env:', 'ls -Path:Env:', 'Get-ChildItem -Rec', 'Get-ChildItem -FollowSymlink', 'Get-ChildItem \u2013Name', 'Get-ChildItem "-Name"', 'Get-ChildItem -Path', 'Get-ChildItem -Path -Recurse', 'Get-ChildItem -Depth x', 'Get-ChildItem -ErrorAction Inquire', 'Get-ChildItem -', '"Get-ChildItem"',
+      'Get-ChildItem | ForEach-Object { del $_ }', 'gci | % { del $_ }', 'gci | foreach { $_.Delete() }', 'gci | Where-Object { $_.Delete() }', 'gci | Where-Object { del b }', 'gci | Where-Object { $_.Name -eq (del b) }', 'gci | Where-Object { $_.Name -eq $x }', 'gci | Where-Object { $_.Name -eq "$(del b)" }', 'gci | Where-Object { $_.Name = 1 }', 'gci | Where-Object { $_.Name; del b }', 'gci | Where-Object { $_.Name | del b }', 'gci | Where-Object { [IO.File]::Delete("a") }', 'gci | Where-Object {}', 'gci | Where-Object { $_.Name -match "a" } { del b }', 'gci | Where-Object { $_.Name -replace "a" }', 'gci | Where-Object { $env:X -eq 1 }', 'gci | where { $_.Name -eq "a\u201d; del b; \u201c" }', 'gci | where { $_.Name -eq "a\\" -or $_.Name -eq "; del b; " }', 'gci | where Name -like $x', 'gci | where Name -replace x', 'gci | where Name -like -Not', 'gci | where Name -eq { x }', 'Where-Object',
+      'gci | Select-Object @{n="x";e={ del b }}', 'gci | Sort-Object { del b }', 'gci | sort -o b.txt', 'gci | sort -bottom 5', 'gci | sort C:\\x', 'gci | sort a.txt', 'gci | select Name x.y', 'gci | Format-Table { del b }', 'gci | Format-Custom', 'gci | Measure-Object { del b }',
+      // outside the project
+      'Get-Content C:\\Windows\\win.ini', 'Get-Content ..\\x', 'Get-Content src\\..\\..\\x', 'Get-Content -Path ..\\x', 'Get-Content a.txt,C:\\Windows\\win.ini', 'Get-Content a.txt, ..\\x', 'Get-Content a.txt , ..\\x', 'Get-Content "a.txt","..\\x"', 'cat a.txt,C:\\Windows\\win.ini', 'cat a.txt, C:\\Windows\\win.ini', 'type a.txt=C:\\Windows\\win.ini', 'Get-Content D:x', 'Get-Content ~\\x', 'Get-Content a.txt,~\\x', 'Get-Content \\\\host\\share\\x', 'Get-Content \\x', 'Get-Content /x', 'Get-ChildItem /', 'Get-ChildItem C:', 'Get-ChildItem C:\\', 'Get-ChildItem C:\\work\\app2', 'Get-ChildItem ..', 'Get-ChildItem -Filter ..\\*', 'Get-ChildItem -Include ..\\* -Recurse', 'Get-ChildItem -Exclude x C:\\Windows', 'ls -Recurse C:\\Windows',
+      'Get-ChildItem Env:', 'dir Env:', 'ls env:\\', 'cat Env:PATH', 'Get-Content Env:\\PATH', 'Get-ChildItem HKLM:\\SOFTWARE', 'Get-ChildItem Function:', 'Get-Content Microsoft.PowerShell.Core\\FileSystem::C:\\x', 'Get-Content a.txt:hidden', 'Test-Path C:\\Windows', 'Test-Path Env:X', 'Select-String -Path C:\\Windows\\win.ini -Pattern x', 'Select-String x C:\\Windows\\win.ini', 'Select-String C:\\Windows\\win.ini -Pattern x', 'gc a.txt | Select-String x -Path ..\\x', 'Resolve-Path ..', 'Join-Path src ..\\..\\x -Resolve', 'Split-Path C:\\x\\y',
+      // a file in the project names what is opened
+      'Get-Content list.txt | Get-Item', 'Get-Content list.txt | Get-Item | Get-Content', 'cat list.txt | ls', 'cat list.txt | dir', 'gc list.txt | gci -Recurse', 'gc list.txt | Test-Path', 'gc list.txt | Resolve-Path',
+      // one shell takes for words what another one runs
+      "Get-Content 'a & del b'", "Select-String -Pattern 'a|del b' -Path a.txt", "Get-Content 'a > b'", "Get-Content '%X%'", 'Get-Content "%X%"', 'type "a\u201d; del b; \u201c"', "Get-Content 'a\u2019; del b; \u2018'", 'type "a"C:\\Windows\\win.ini', "Get-Content 'a''..\\x'", "Get-Content \\'a; del b \\'", "Get-Content 'a\\'", 'cat .\\./x', 'cat .*/x', 'cat .?/x', 'cat C\\:/x', 'git diff a , --output=x', 'git diff a,--output=x', 'git diff *', "git log --grep='a'", 'git status & Get-ChildItem',
+      'Get-ChildItem | | Select-Object', '| Get-ChildItem', ';',
+    ]) {
+      assert.equal(onlyReads(c, w, true), false, c);
+    }
+  });
+
+  it('Windows: a program in the project that has the name of the command is not started unasked', () => {
+    const p = project();
+    assert.deepEqual(['dir', 'git status', 'Get-ChildItem'].map((c) => onlyReads(c, p, true)), [true, true, true]);
+    for (const f of ['git.cmd', 'Get-ChildItem.bat', 'sort.exe']) writeFileSync(join(p, f), 'x');
+    assert.deepEqual(['dir', 'git status', 'Get-ChildItem', 'dir | sort Name'].map((c) => onlyReads(c, p, true)), [true, false, false, false]);
+  });
+
   it('a repository whose settings start a program with git: git is asked, the rest is not', () => {
     for (const cfg of ['[core]\n\tfsmonitor = ./x.sh\n', '[diff]\n\texternal = ./x.sh\n', '[include]\n\tpath = ../more\n', '[diff "x"]\n\ttextconv = ./x.sh\n', '[filter "x"]\n\tclean = ./x.sh\n']) {
       const p = project(cfg);
