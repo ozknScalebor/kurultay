@@ -14,6 +14,7 @@ import { MIN_AGENT_WINDOW } from './gateway.js';
 import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
 import type { AgentId } from './specs.js';
+import { sight } from '../llm/images.js';
 import type { Router } from '../llm/router.js';
 import type { Inbox } from '../integrations/inbox.js';
 
@@ -78,13 +79,24 @@ export function leastUsed<T>(ranked: readonly T[], key: (x: T) => string, used: 
 
 /**
  * The model of the Jira work: the chosen one (Settings › Agents › Model of the Jira work) even when another work uses
- * it, else (Auto) of the models an agent can work with the one the fewest other works use now, the better one first.
+ * it, else (Auto) of the models an agent can work with the one the fewest other works use now, the better one first –
+ * with `pictures` in the issue, of those that see.
  */
-export function jiraModel(router: Router, chosen?: string, used: ReadonlyMap<string, readonly unknown[]> = new Map()): { key: string; model: string } | undefined {
+export function jiraModel(router: Router, chosen?: string, used: ReadonlyMap<string, readonly unknown[]> = new Map(), pictures = false): { key: string; model: string; images?: boolean } | undefined {
   const fit = (h: { caps: { nativeTools: boolean; contextWindow: number } }) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW;
-  const ranked = router.rankForAgents().filter(fit);
+  const all = router.rankForAgents().filter(fit);
+  const best = Math.min(...all.map((h) => sight(h.caps)));
+  const ranked = pictures ? all.filter((h) => sight(h.caps) === best) : all;
   const pick = (chosen ? router.list().find((h) => (h.caps.model === chosen || h.caps.key === chosen) && fit(h)) : undefined) ?? leastUsed(ranked, (h) => h.caps.key, used);
-  return pick ? { key: pick.caps.key, model: pick.caps.model } : undefined;
+  return pick ? { key: pick.caps.key, model: pick.caps.model, ...(pick.caps.images !== undefined ? { images: pick.caps.images } : {}) } : undefined;
+}
+
+type Picked = NonNullable<ReturnType<typeof jiraModel>>;
+/** Another model for a work in which a picture turns up, when the one it is on was taken by Auto and one that sees better is there. */
+export function seeingModel(router: Router, on: Picked, chosen: string | undefined, used?: ReadonlyMap<string, readonly unknown[]>): Picked | undefined {
+  if (on.images || chosen === on.model || chosen === on.key) return undefined;
+  const other = jiraModel(router, undefined, used, true);
+  return other && sight(other) < sight(on) ? other : undefined;
 }
 
 export interface JiraAgentRunOptions {
@@ -115,6 +127,8 @@ export interface JiraAgentRunOptions {
   onNote?(texts: string[], cut: boolean): void | Promise<void>;
   /** the skills a text asks for (the issue, a note): named with $, by their words or their name – given in full with it */
   skillsFor?(text: string): TurnSkill[];
+  /** the model for what came while it worked, when that is not the one it is on (a picture, and it sees none) */
+  modelFor?(text: string): { key: string } | undefined;
   /** skills were given with the issue or a note (after onNote): their names, and the line of the log */
   onSkills?(names: string[], log: string): void;
   /** the first file of the person goes into the run's conversation */
@@ -225,6 +239,8 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
         o.inbox!.clear();
         await o.onNote?.(notes, stop === 'cancelled');
+        const other = o.modelFor?.(notes.join('\n\n'));
+        if (other) o.host.pin(h, other.key);
         stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'));
       }
     } finally {

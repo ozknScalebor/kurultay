@@ -6,17 +6,19 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { AgentEvent } from '../../src/agents/driver.js';
 import { AgentHost, forgetConversation } from '../../src/agents/host.js';
-import { jiraAgentRun } from '../../src/agents/jira-run.js';
+import { jiraAgentRun, seeingModel } from '../../src/agents/jira-run.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { getAttachment, pathIn } from '../../src/attachments/store.js';
+import { hasPicture } from '../../src/attachments/tell.js';
 import { DesktopService } from '../../src/desktop/service.js';
+import { Inbox } from '../../src/integrations/inbox.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
 import { bytesOf, file } from '../attachment-files.js';
@@ -53,7 +55,8 @@ export function agentFiles(id: AgentId): void {
       if (!tool) return { content: 'A title' };
       seen.push(r);
       const at = r.messages.map((m) => m.role).lastIndexOf('user');
-      const print = /^PRINT (\S+)/m.exec(text(r.messages[at]))?.[1];
+      // (not at the start of a line: a notice of the agent's own – its tool server was late – stands right before the person's words)
+      const print = /PRINT (\S+)/.exec(text(r.messages[at]))?.[1];
       if (print && r.messages.at(-1)!.role === 'user') {
         const shell = r.tools!.map((t) => (t as { function: { name: string } }).function.name).find((n) => /^(bash|run_shell_command)$/.test(n))!;
         return { content: '', toolCall: { name: shell, args: { command: `node "${join(base, 'print.mjs')}" "${print}"`, description: 'prints the document', is_background: false } } };
@@ -172,7 +175,7 @@ export function agentFiles(id: AgentId): void {
         v = await turn(sid);
       }
       assert.match(v.turns.at(-1)!.result?.status ?? '', /^(answered|done)$/, v.turns.at(-1)!.result?.error);
-      assert.ok(outputs().length > 0, 'its file is there');
+      assert.ok(outputs().length > 0, `its file is there: ${JSON.stringify(v.turns.at(-1)).slice(0, 2000)}`);
     });
 
     it('the session deleted: its picture and the document are in none of the agent\'s records any more; another conversation is left as it is', async () => {
@@ -183,6 +186,8 @@ export function agentFiles(id: AgentId): void {
       const kept = outputs();
       const theirs = join(home, kept[0], '..', id === 'opencode' ? 'tool_other' : 'other.output');
       writeFileSync(theirs, 'of another conversation');
+      // (a command that ends while OpenCode begins the file of its output leaves one more, of the same moment, that nothing names)
+      if (id === 'opencode') copyFileSync(join(home, kept[0]), join(home, kept[0]).replace(/\w{14}$/, 'x'.repeat(14)));
       const talk = (await view(sid)).agent!.sessionId!;
       await svc.call('sessions.remove', { id: sid });
       const end = Date.now() + 60_000;
@@ -234,6 +239,35 @@ export function agentFiles(id: AgentId): void {
       } finally {
         await host.close();
       }
+    });
+
+    it('a picture attached to the issue while a model that sees none works on it: handed over at once, and one that sees goes on in the same conversation; an old Word and Excel file are read', async () => {
+      const inbox = new Inbox();
+      const [doc97, sheet97, p] = [await add('old.doc'), await add('old.xls'), await add('picture.png')];
+      const asked: Array<{ model: string; r: MockRequest }> = [];
+      const two = await startMockServer(['blind', 'eyes'].map((m) => ({ id: m, quality: 'good' as const, tools: true, ctx: 200_000, images: m === 'eyes', handler: (r: MockRequest): MockReply => {
+        if (r.tools?.length) {
+          if (!asked.length) inbox.post(`Files attached to the issue in Jira that you do not have yet:\n${p.mark}`);
+          asked.push({ model: m, r });
+        }
+        return model(r);
+      } })));
+      const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: two.url, apiKey: 'K' }] }), [caps('blind', 'mock', { contextWindow: 200_000, images: false }), caps('eyes', 'mock', { contextWindow: 200_000, images: true })]);
+      const host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test' });
+      const on = { key: 'blind@mock', model: 'blind', images: false };
+      try {
+        const r = await jiraAgentRun({ host, agent: id, root: work, task: `READ ${join(work, 'README.md')}\n\n${doc97.mark} ${sheet97.mark}`, label: 'jira:F-2', model: on, guidance: { text: '', readRoots: [], skills: [] }, signal: AbortSignal.timeout(90_000), inbox, modelFor: (t) => (hasPicture(t) ? seeingModel(router, on, undefined) : undefined) });
+        assert.equal(r.status, 'completed', JSON.stringify(r));
+      } finally {
+        await host.close();
+        await two.close();
+      }
+      const first = asked[0].r.messages.map((m) => text(m)).join('\n');
+      for (const x of ['1.250,00 TL', 'kind="Excel workbook, 4 sheets"', '| 5 | Toplam |']) assert.ok(first.includes(x), x);
+      const then = asked.filter((a) => a.model === 'eyes');
+      assert.ok(asked[0].model === 'blind' && then.length, asked.map((a) => a.model).join());
+      assert.deepEqual(then[0].r.images, [`data:image/png;base64,${PICTURE}`]);
+      assert.ok(then[0].r.messages.map((m) => text(m)).join('\n').includes('1.250,00 TL'), 'the same conversation');
     });
 
     it('the smallest window an agent works in (16K), and no other model: two documents of a few pages and a long one – nothing is refused as too long or summed up, the one it needs is read', async () => {

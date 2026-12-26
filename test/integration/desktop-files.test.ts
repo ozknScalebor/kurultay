@@ -454,6 +454,6 @@ describe('files in a session', () => {
     assert.equal(p.url, PICTURE);
     const limits = ((await svc.call('status.get')) as { fileLimits: unknown }).fileLimits;
     assert.deepEqual(limits, { bytes: 50 * 1024 * 1024, perMessage: 10 });
-    await assert.rejects(add('old.doc'), /^Error: old\.doc: the old \.doc format cannot be read – save it as a Word document \(\.docx\)$/);
+    await assert.rejects(add('old.ppt'), /^Error: old\.ppt: the old \.ppt format cannot be read – save it as a PowerPoint presentation \(\.pptx\)$/);
   });
 });

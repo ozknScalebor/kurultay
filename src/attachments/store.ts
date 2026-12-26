@@ -12,6 +12,7 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { kurultayHome } from '../config.js';
 import { Semaphore } from '../util/async.js';
+import { writeFileAtomic } from '../util/replace-file.js';
 import { FileProblem, IMAGE_TYPES, MIME, imageType, type FileType } from './extract.js';
 import { LIMITS } from './limits.js';
 import type { Extracted } from './office.js';
@@ -101,9 +102,24 @@ export interface NewAttachment {
 
 const reading = new Semaphore(2);
 
+/** a name without the folder before it */
+const plainName = (name: string): string => name.replace(/^.*[\\/]/, '').trim().slice(0, 200) || 'file';
+
+/** the attachment under another name (its file stays as it is) */
+export function renameAttachment(a: Attachment, name: string): Attachment {
+  const b = { ...a, name: plainName(name) };
+  if (b.name === a.name) return a;
+  try {
+    writeFileAtomic(join(dirOf(a.id), 'meta.json'), JSON.stringify(b, null, 1));
+    return b;
+  } catch {
+    return a;
+  }
+}
+
 /** keep a file; what is wrong with one that cannot be taken is said in words for the person */
-export async function addAttachment(n: NewAttachment, o: { readMs?: number; textChars?: number } = {}): Promise<Attachment> {
-  const name = (n.name || (n.path ? basename(n.path) : '') || 'file').replace(/^.*[\\/]/, '').trim().slice(0, 200) || 'file';
+export async function addAttachment(n: NewAttachment, o: { readMs?: number; textChars?: number; signal?: AbortSignal } = {}): Promise<Attachment> {
+  const name = plainName(n.name || (n.path ? basename(n.path) : ''));
   const no = (why: string): FileProblem => new FileProblem(`${name}: ${why}`);
   if (n.path !== undefined) {
     if (!isAbsolute(n.path)) throw no('it is not there');
@@ -154,7 +170,7 @@ export async function addAttachment(n: NewAttachment, o: { readMs?: number; text
       if (!type) throw no('the picture could not be read');
       a = keepView({ ...base, type, kind: 'image' }, b, no, n);
     } else {
-      const r = await readInWorker(at, name, o).catch((e: Error) => { throw no(e.message); });
+      const r = await readInWorker(at, name, o).catch((e: Error) => { throw o.signal?.aborted ? e : no(e.message); });
       if (IMAGE_TYPES.includes(r.type)) {
         if (n.unseen) throw no('the picture could not be opened – it is damaged, not complete or far too large');
         a = keepView({ ...base, type: r.type, kind: 'image' }, readFileSync(at), no, n);
@@ -210,13 +226,16 @@ function keepText(a: Omit<Attachment, 'text'>, r: Extracted, raw: Buffer): Attac
 interface Read { type: FileType; text?: Extracted }
 
 /** reads a file in a thread of its own: the app goes on meanwhile, and a file that takes for ever or all the memory is let go */
-async function readInWorker(path: string, name: string, o: { readMs?: number; textChars?: number }): Promise<Read> {
-  await reading.acquire();
+async function readInWorker(path: string, name: string, o: { readMs?: number; textChars?: number; signal?: AbortSignal }): Promise<Read> {
+  await reading.acquire(o.signal);
   try {
+    o.signal?.throwIfAborted();
     return await new Promise<Read>((resolve, reject) => {
       const w = new Worker(new URL('./worker.js', import.meta.url), { workerData: { path, name, max: o.textChars }, resourceLimits: { maxOldGenerationSizeMb: 1500 }, stdout: true, stderr: true });
       const ms = o.readMs ?? LIMITS.readMs;
-      const end = (f: () => void): void => { clearTimeout(t); f(); void w.terminate(); };
+      const end = (f: () => void): void => { clearTimeout(t); o.signal?.removeEventListener('abort', stop); f(); void w.terminate(); };
+      const stop = (): void => end(() => reject(o.signal!.reason as Error));
+      o.signal?.addEventListener('abort', stop, { once: true });
       const t = setTimeout(() => end(() => reject(new Error(`reading it took longer than ${Math.round(ms / 1000)} seconds`))), ms);
       w.once('message', (m: { type?: FileType; text?: Extracted; problem?: string }) => end(() => (m.problem ? reject(new Error(m.problem)) : resolve({ type: m.type!, text: m.text }))));
       w.once('error', (e: NodeJS.ErrnoException) => end(() => reject(new Error(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'what is packed in it is far too large to read' : 'it could not be read'))));

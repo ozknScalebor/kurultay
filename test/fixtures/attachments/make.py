@@ -265,6 +265,38 @@ def numbered():
     d.save('numbered.docx')
 
 
+def rich():
+    """what an old Word file keeps in lists of its own: a box to tick, raised letters, signs, a text box, a table in a table"""
+    d = Document()
+    ns = nsdecls('w')
+    run = lambda t, pr='': f'<w:r><w:rPr>{pr}</w:rPr><w:t xml:space="preserve">{t}</w:t></w:r>'
+    def para(xml):
+        d.element.body.insert(len(d.element.body) - 1, parse_xml(f'<w:p {ns}>{xml}</w:p>'))
+    d.sections[0].footer.paragraphs[0].text = 'Belge no: KRL-7'
+    d.add_heading('Teslim formu', 1)
+    para(run('Alan 25 m') + run('2', '<w:vertAlign w:val="superscript"/>') + run(', H') + run('2', '<w:vertAlign w:val="subscript"/>') + run('O, 10') + run('6', '<w:vertAlign w:val="superscript"/>') + run(' adet'))
+    box = lambda name, on: (f'<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="{name}"/><w:enabled/><w:checkBox><w:sizeAuto/><w:default w:val="{on}"/></w:checkBox></w:ffData></w:fldChar></w:r>'
+                            '<w:r><w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>')
+    para(box('kabul', 1) + run(' kabul edildi'))
+    para(box('ret', 0) + run(' reddedildi'))
+    para(run('Sonuç ') + '<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>' + run(' tamam'))
+    t = d.add_table(rows=3, cols=3)
+    t.style = 'Table Grid'
+    t.cell(0, 0).merge(t.cell(0, 1)).text = 'iki sütunluk başlık'
+    t.cell(0, 2).text = 'üçüncü'
+    for r in (1, 2):
+        for c in range(3):
+            t.cell(r, c).text = f's{r}{c + 1}'
+    inner = t.cell(2, 1).add_table(rows=2, cols=2)
+    for r in range(2):
+        for c in range(2):
+            inner.cell(r, c).text = f'iç{r + 1}{c + 1}'
+    d.add_paragraph('tablodan sonra')
+    para('<w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml"><v:shape id="kutu" type="#_x0000_t202" style="position:absolute;margin-left:300pt;margin-top:0;width:150pt;height:40pt;z-index:1"><v:textbox><w:txbxContent>'
+         f'<w:p>{run("KUTU: önce yedek alın")}</w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>' + run('kutunun yanındaki satır'))
+    d.save('rich.docx')
+
+
 def drawn():
     """an Excel sheet with a text box, a chart and a cell of two lines with Windows line ends"""
     import xlsxwriter
@@ -348,7 +380,7 @@ def office(src, to, out):
         shutil.move(os.path.join(t, os.path.splitext(os.path.basename(src))[0] + '.' + ext), out)
 
 
-word(); numbered(); excel(); drawn(); powerpoint(); pdf(); marked(); pictures()
+word(); numbered(); rich(); excel(); drawn(); powerpoint(); pdf(); marked(); pictures()
 if '--no-office' not in sys.argv:
     # LibreOffice: the same documents as another program writes them (with the values of the formulas)
     office('excel-no-values.xlsx', 'xlsx', 'excel.xlsx')
@@ -362,6 +394,10 @@ if '--no-office' not in sys.argv:
     office('word.docx', 'doc', 'old.doc')
     office('excel.xlsx', 'xls', 'old.xls')
     office('slides.pptx', 'ppt', 'old.ppt')
+    office('numbered.docx', 'doc', 'old-numbered.doc')
+    office('rich.docx', 'doc', 'old-rich.doc')
+    office('drawn.xlsx', 'xls', 'old-drawn.xls')
+    office('excel-1904.xlsx', 'xls', 'old-1904.xls')
     office('word.docx', 'rtf', 'text.rtf')
     shutil.copy('excel.xlsx', 'macro.xlsm')
     rezip('macro.xlsm', lambda n, b: b.replace(b'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml', b'application/vnd.ms-excel.sheet.macroEnabled.main+xml') if n == '[Content_Types].xml' else b)

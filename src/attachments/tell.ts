@@ -6,7 +6,7 @@ import { LIMITS } from './limits.js';
 import { filesIn, getAttachment, markOf, pathIn, pictureUrl, replaceMarks, wordsOf, type Attachment } from './store.js';
 
 const count = (n: number): string => n.toLocaleString('en-US');
-const KIND: Record<string, string> = { pdf: 'PDF', docx: 'Word document', xlsx: 'Excel workbook', pptx: 'PowerPoint presentation', odt: 'text document', ods: 'spreadsheet', odp: 'presentation', text: 'text file' };
+const KIND: Record<string, string> = { pdf: 'PDF', docx: 'Word document', doc: 'Word document', xlsx: 'Excel workbook', xls: 'Excel workbook', pptx: 'PowerPoint presentation', odt: 'text document', ods: 'spreadsheet', odp: 'presentation', text: 'text file' };
 
 /** what it is, in a few words: "PDF, 12 pages" */
 export const kindOf = (a: Attachment): string => (a.kind === 'image' ? 'picture' : [KIND[a.type] ?? a.type, a.text?.size].filter(Boolean).join(', '));
@@ -16,6 +16,8 @@ const missing = (a: Attachment): string[] => [
   ...(a.text?.pictures ? [`${a.text.pictures} picture${a.text.pictures === 1 ? '' : 's'} in it ${a.text.pictures === 1 ? 'is' : 'are'} not shown`] : []),
   ...(a.text?.notes ?? []),
 ];
+/** a picture the agent opens itself: the file, or – where no model's server takes its format – the picture made of it */
+const eyes = (a: Attachment): string => (/\.(png|jpe?g|webp|gif)$/i.test(a.file) || !a.view ? 'it' : pathIn(a, a.view.file));
 const attr = (s: string): string => s.replace(/["\n]/g, "'");
 /** what is in a file stays in its tag: it cannot close it and go on as if it were said by somebody else */
 const inTag = (s: string): string => s.replace(/<(?=\/?file\b)/gi, '&lt;');
@@ -52,6 +54,12 @@ export interface Told {
 /** the characters of all texts that may stand in one message: of what the agent leaves of a small window about a third */
 export const roomFor = (window?: number): number => (window ? Math.max(1_000, Math.min(LIMITS.inlineAllChars, window - LIMITS.agentTokens)) : LIMITS.inlineAllChars);
 
+/** is there a picture among the files of a text */
+export const hasPicture = (text: string): boolean => filesIn(text).some((f) => getAttachment(f.id)?.kind === 'image');
+
+/** how many pictures stand in one message: they take at most half of what the agent leaves of the window */
+export const picturesFor = (window?: number): number => (window ? Math.max(1, Math.min(LIMITS.perMessage, Math.floor((window - LIMITS.agentTokens) / 2 / IMAGE_TOKENS))) : LIMITS.perMessage);
+
 /** A message for an agent: short texts stand in it, of long ones the beginning and where the rest is – it reads what it needs. */
 export function tellAgent(text: string, o: { images?: boolean; /** of the model that gets it, in tokens */ window?: number } = {}): Told {
   // (a mark nobody made here – code under review may have one in it – is text)
@@ -61,13 +69,14 @@ export function tellAgent(text: string, o: { images?: boolean; /** of the model 
   const roots: string[] = [];
   const parts: string[] = [];
   let room = roomFor(o.window);
+  const most = picturesFor(o.window);
   for (const a of files) {
     roots.push(pathIn(a, ''));
     const head = `name="${attr(a.name)}" kind="${attr(kindOf(a))}" path="${attr(pathIn(a))}"`;
     if (a.kind === 'image') {
-      const url = o.images === false ? undefined : pictureUrl(a);
+      const url = o.images === false || images.length === most ? undefined : pictureUrl(a);
       if (url) images.push({ mimeType: a.view!.mime, data: url.slice(url.indexOf(',') + 1) });
-      parts.push(`<file ${head}>${url ? `(picture ${images.length} of this message)` : '(open it with your file tool)'}</file>`);
+      parts.push(`<file ${head}>${url ? `(picture ${images.length} of this message)` : `(open ${eyes(a)} with your file tool)`}</file>`);
       continue;
     }
     const t = a.text!;

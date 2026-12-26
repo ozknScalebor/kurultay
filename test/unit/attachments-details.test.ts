@@ -3,11 +3,12 @@ import { chmodSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, describe, it } from 'node:test';
-import { extract, sniff, type FileType } from '../../src/attachments/extract.js';
+import { extract, isPicture, sniff, type FileType } from '../../src/attachments/extract.js';
 import { numberAs, showNumber, shownAs } from '../../src/attachments/office.js';
 import { addAttachment, getAttachment, markOf, pathIn, removeAttachment, wrapLines } from '../../src/attachments/store.js';
 import { tellAgent, tellModel } from '../../src/attachments/tell.js';
 import { bytesOf, docx, file, para, pdf, put, xlsx, zip } from '../attachment-files.js';
+import { compound } from '../old-office-files.js';
 
 /** What stands on a page and is easily lost or changed on the way to a model: numbers of chapters, signs, currencies, notes. */
 const dir = mkdtempSync(join(tmpdir(), 'k-unit-details-'));
@@ -106,8 +107,10 @@ describe('Excel', () => {
     const rows = [row(1, ' t="shared" ref="B1:B3" si="0">A1*2</f>', '2'), row(2, ' t="shared" si="0"/>', '4'), row(3, ' t="shared" si="0"/>', '6'), row(4, '>IF(A4&gt;9,"x","")</f>', '', ' t="str"'), row(5, ' t="array" ref="B5:B6">A5:A6*3</f>', '15')].join('');
     const { text } = await read('shared.xlsx', xlsx({ S: rows }));
     assert.ok(text.includes('| 1 | 1 | 2 |\n| 2 | 2 | 4 |\n| 3 | 3 | 6 |\n| 4 | 4 |'), text);
-    assert.ok(text.includes('B1:B3: =A1*2 (written for B1, filled over all of them)') && text.includes('B5:B6: =A5:A6*3'), text);
+    assert.ok(text.includes('B1:B3: =A1*2 (written for B1, filled over all of them)') && text.includes('B5:B6: {=A5:A6*3} (one array formula for all of them)'), text);
     assert.ok(!/\| 4 \| 4 \| =/.test(text), 'a formula that comes to nothing is no formula without a value');
+    const table = await read('table.xlsx', xlsx({ S: '<row r="2"><c r="B2"><f t="dataTable" ref="B2:C3" dt2D="1" dtr="1" r1="A10" r2="B10"/><v>1</v></c><c r="E2"><f t="dataTable" ref="E2:E4" dt2D="0" dtr="0" r1="D10"/><v>2</v></c></row>' }));
+    assert.ok(table.text.includes('Formulas: B2:C3: {=TABLE(A10,B10)} (one array formula for all of them); E2:E4: {=TABLE(,D10)} (one array formula for all of them)'), table.text);
     // a file a program wrote: no values at all
     const none = await read('novalues.xlsx', xlsx({ S: '<row r="1"><c r="A1"><f t="shared" ref="A1:A2" si="3">B1+1</f></c></row><row r="2"><c r="A2"><f t="shared" si="3"/></c></row>' }));
     assert.ok(none.text.includes('| 1 | =B1+1 |\n| 2 | =B1+1 (as in A1) |'), none.text);
@@ -178,6 +181,25 @@ describe('PDF', () => {
 });
 
 describe('what kind of file it is', () => {
+  it('a drawing is one by its first element, after any number of comments – and what is none is told at once, here and in the window', async () => {
+    const window = (await import(new URL('../../../desktop/renderer/files.js', import.meta.url).href)) as { pictureType: (b: Uint8Array, name: string) => { type: string } | undefined };
+    const lines = Array.from({ length: 60 }, (_, i) => `<!-- line ${i} -->`).join('\n');
+    const head = '<?xml version="1.0"?>\n';
+    const cases: Array<[string, string, boolean]> = [
+      ['a.xml', `${head}${lines}\n<project/>`, false],
+      ['app.config', `<!-- the settings -->\n<configuration>${lines}</configuration>`, false],
+      ['page.html', `<!DOCTYPE html>${'<!DOCTYPE x [ ]>'.repeat(200)}<html><svg></svg></html>`, false],
+      ['a.dat', `\uFEFF${head}${lines}<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "svg11.dtd" [ <!ENTITY a "b"> ]>\n<!-- one more -->\n<svg xmlns="http://www.w3.org/2000/svg"/>`, true],
+      ['a.svg', `<x:y/> <svg `, true],
+    ];
+    for (const [name, t, is] of cases) {
+      const at = performance.now();
+      const b = Buffer.from(t);
+      assert.deepEqual([isPicture(b, name), window.pictureType(b, name)?.type === 'svg'], [is, is], name);
+      assert.ok(performance.now() - at < 1000, `${name}: ${performance.now() - at} ms`);
+    }
+  });
+
   const kind = async (name: string, data: string | Buffer): Promise<FileType> => sniff(put(join(dir, 'kind', name), data), name);
   it('a text that talks about PDFs, or begins with MZ, is a text; a PDF after some bytes of rubbish is a PDF', async () => {
     assert.equal(await kind('not.md', 'A file begins with "%PDF-1.7" when it is a PDF.\n'), 'text');
@@ -189,10 +211,10 @@ describe('what kind of file it is', () => {
     await assert.rejects(kind('p.txt', Buffer.from('MZ\x90\0\x03\0', 'latin1')), /programs cannot be read/);
   });
   it('an Office file with a password, also when the list of what is in it stands far into the file', async () => {
-    const old = Buffer.from('d0cf11e0a1b11ae1', 'hex');
-    const far = Buffer.concat([old, Buffer.alloc(300_000, 1), Buffer.from('EncryptedPackage', 'utf16le'), Buffer.alloc(100)]);
+    const far = compound({ EncryptionInfo: Buffer.alloc(224, 1), EncryptedPackage: Buffer.alloc(300_000, 1) });
+    assert.ok(far.indexOf(Buffer.from('EncryptedPackage', 'utf16le')) > 65_536);
     await assert.rejects(kind('parola.xlsx', far), /it is protected with a password/);
-    await assert.rejects(kind('eski.xls', Buffer.concat([old, Buffer.alloc(300_000, 1)])), /old/i);
+    await assert.rejects(kind('eski.xls', Buffer.concat([Buffer.from('d0cf11e0a1b11ae1', 'hex'), Buffer.alloc(300_000, 1)])), /it is damaged or not complete/);
   });
 });
 

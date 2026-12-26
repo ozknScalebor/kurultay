@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.6.0
+
+- **What is attached to a Jira issue goes to the agent**, everything: pictures as pictures, documents and texts as Kurultay reads them, in Auto, in Manual and in `kurultay jira`. A file attached while the agent works is handed to it within half a minute. What it does not get – a video, a packed file, one with a password, one that is too large – is told by its name and why. Up to 50 files and 300 MB of an issue.
+- **The issue's page shows them** under the description: pictures small, other files by their name; a click opens the picture, or the text the agent gets. When the model chosen for the issue sees no pictures it says so, there and in Run's window; *Auto model* takes one that sees.
+- They are deleted with the work, as other files are (*Clean*, merged), or with the issue's conversation when it has one. A Jira Server before 8.17 gives files to a user name and password only, not to a personal access token: then the log says what to do.
+- **The old Word and Excel files (.doc, .xls) are read**, wherever a file can be put in: Word 6 to 2003 and Excel 2 to 2003, with headings, numbered lists, tables, notes and comments, every sheet with its formulas. The old .ppt still says to save it as .pptx.
+- In .docx, a numbered list begins again where Word begins it again; in .xlsx, an array formula and a data table are said as what they are, and the date formats of the Japanese, Chinese and Korean Excel are dates.
+- *Create merge request* and *Finish* do what was pressed, also when something new was asked for on the issue while the app was closed: they no longer start the agent for it. The next Run has it, and the issue is not told that it was done.
+- A deleted conversation leaves nothing of a long output behind: OpenCode sometimes writes one into two files and remembers one of them, and the other stayed for up to a week – with the text of an attached document, when a command had printed it.
+- The app no longer asks the internet for a spelling dictionary when it opens.
+
 ## v0.5.40
 
 - **Pictures and files in every chat and every note.** The **+** of a box opens a menu, *Skills* and *File*; Ctrl+V puts in a copied picture, and files can be dropped on the box: a session, a Jira issue's conversation and its notes, *Fix with AI*, Ask, the notes on a review. Up to 10 files with a message, of up to 50 MB each. Pictures (PNG, JPEG, WebP, AVIF, BMP, GIF, SVG) go to the model as pictures; Word, Excel, PowerPoint, LibreOffice, PDF and text files are read on this computer, and of a long one the agent reads the parts it needs. What cannot be read (.doc and the other old formats, a scanned PDF, a password) says so on the file, before anything is sent.

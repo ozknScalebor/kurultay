@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { opencodeOutputs, opencodeRewrite, qwenOutputs, removeFiles } from './records.js';
+import { opencodeOutputs, opencodeRewrite, qwenOutputs, qwenPrograms, removeFiles } from './records.js';
 import type { SideChannel } from './sub-agents.js';
 
 export type AgentId = 'opencode' | 'qwen';
@@ -393,7 +393,7 @@ export const qwen: AgentSpec = {
   // a conversation is some files named after it: projects/<folder>/chats/<id>.jsonl, <id>.title.json, …
   losesPictures: true,
   async forget({ home, id }) {
-    await removeFiles(qwenOutputs(join(home, 'qwen'), id));
+    await removeFiles([...qwenOutputs(join(home, 'qwen'), id), ...qwenPrograms(join(home, 'qwen'), id)]);
     await removeNamed(join(home, 'qwen', 'projects'), id, 3);
   },
 };
