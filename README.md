@@ -133,7 +133,7 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 
 Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue assigned to you. Kurultay then:
 
-1. clones the repository and opens a branch named after the work (`kurultay/ABC-12-show-threat-id-column`);
+1. clones the repository and opens a branch for the issue (`kurultay/ABC-12`);
 2. lets the agent do the issue unattended, and takes in new `@kurultay` comments while it works;
 3. commits the Conventional Commits way (`fix: …`), pushes, opens the merge request and comments on the issue;
 4. follows the pipeline and fixes failures caused by the change;
