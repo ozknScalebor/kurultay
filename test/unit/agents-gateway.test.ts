@@ -57,6 +57,37 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).status, 401);
   });
 
+  it('a conversation the agent shortened has what the person asked last again: once, in its first message – not a sub-agent\'s, and not while the message is there', async () => {
+    const { g, sa } = await setup({ a: [good('m1')] });
+    const k = g.issueKey({ purpose: 'session' });
+    const sent = 'the rules\n\nOnly a plan.';
+    let words = 'Only a plan.';
+    g.setAsked(k, (session) => (session === 's1' ? { sent, words } : undefined));
+    const tools = [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: {} } } }];
+    const ask = async (messages: unknown[], over: { session?: string; tools?: unknown[]; model?: string } = {}) => {
+      const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': over.session ?? 's1' }, body: JSON.stringify({ model: over.model ?? 'auto', messages, tools: over.tools ?? tools }) });
+      await res.text();
+      assert.equal(res.status, 200);
+      return sa.log[sa.log.length - 1].body.messages as Array<{ role: string; content: unknown }>;
+    };
+    const short = [{ role: 'system', content: 'You are an agent' }, { role: 'user', content: 'What did we do so far?' }, { role: 'assistant', content: 'A summary' }, { role: 'user', content: 'Continue' }];
+    const got = await ask(short);
+    assert.deepEqual([got[0], ...got.slice(2)], [short[0], ...short.slice(2)], 'the rest is as it was');
+    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*in their own words.*\n\nOnly a plan\.$/s);
+    // (its parts are one text for a model that takes no pictures)
+    assert.equal((await ask([{ role: 'user', content: [{ type: 'text', text: 'What did we do so far?' }] }]))[0].content, got[1].content);
+    const there = [...short, { role: 'user', content: `${sent}\nmore` }];
+    assert.deepEqual(await ask(there), there);
+    assert.deepEqual(await ask(short, { session: 'its sub-agent' }), short);
+    assert.deepEqual(await ask(short, { tools: [] }), short, 'the request for the summary itself');
+    assert.deepEqual(await ask([short[0]]), [short[0]]);
+    // a long one: its beginning and its end, in a small part of the window
+    words = `START ${'x'.repeat(50_000)} END`;
+    const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
+    assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
+    assert.ok(long.length < 2500, `${long.length} characters`);
+  });
+
   it('passes the request through with the real model name and the endpoint\'s own key; the agent never sees it', async () => {
     const { g, sa, bus } = await setup({ a: [good('qwen-coder')] });
     const k = g.issueKey({ purpose: 'jira', label: 'ABC-1' });

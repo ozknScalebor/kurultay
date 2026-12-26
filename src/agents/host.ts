@@ -327,6 +327,7 @@ export class AgentHost {
       ...(process.versions.electron ? { node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
     });
     slot.rt = rt;
+    g.setAsked(key, (session) => rt.askedIn(session));
     if (asks) g.setTools(key, [...(o.tools ?? []), rt.askPersonTool()]);
     rt.on('exit', () => g.revokeKey(key));
     try {

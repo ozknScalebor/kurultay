@@ -395,13 +395,18 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
       api.send('message.updated', message('other', 'a sub-agent', true));
       api.send('message.updated', message('m2', sid, true));
       api.send('message.updated', message('m2', sid, true));
+      assert.equal(rt.askedIn(sid), undefined, 'the whole conversation is there');
       await until('the shortening', () => shortened() > 0);
+      asked = rt.askedIn(sid);
       return 'allow';
     };
+    let asked: ReturnType<typeof rt.askedIn>;
     const texts = [{ messageId: 'm1', text: 'I look at it.' }, { messageId: 'm2', text: '## Objective\n' }, { messageId: 'm2', text: '- the task' }, { messageId: 'm3', text: '## Objective of the class: it adds.' }];
-    assert.equal(await rt.prompt(sid, `messages ${JSON.stringify(texts)}`), 'end_turn');
+    const text = `messages ${JSON.stringify(texts)}`;
+    assert.equal(await rt.prompt(sid, text, undefined, undefined, 'Only a plan [[file:0123456789ab a.txt]]'), 'end_turn');
     assert.deepEqual(said(), ['I look at it.', '## Objective of the class: it adds.'], 'known by its mark, not by its words');
     assert.equal(shortened(), 1);
+    assert.deepEqual([asked, rt.askedIn(sid)], [{ sent: text, words: 'Only a plan (attached: a.txt)' }, undefined], 'what the person asked is given to the model again, in that turn');
   });
 
   it('… also one it began while Kurultay\'s own stream was away, and in what it said last when the end of the turn was lost', async () => {

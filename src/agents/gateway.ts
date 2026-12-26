@@ -21,7 +21,7 @@ import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../
 import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
-import { estimateTokens } from '../util/text.js';
+import { estimateTokens, truncateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 
@@ -82,6 +82,23 @@ export type StuckAnswer = { model: string } | 'retry';
 /** a run whose conversation does not get shorter is told so this often, then its request waits for the larger model */
 const TELL_SMALLER = 3;
 
+/** a message the agent was sent, and what the person asked with it */
+export interface Asked { sent: string; words: string }
+
+/**
+ * A conversation the agent shortened, with what the person asked last: when its summary stands for that message, too,
+ * their words are put beside the first message left – there they stay for the whole turn, and a server's prompt cache
+ * with them. A long message is cut in its middle (`tokens`): the room was short already.
+ */
+export function withAsked(messages: unknown[], asked: Asked, tokens: number): unknown[] {
+  type M = { role?: string; content?: unknown };
+  const parts = (m: M): Array<{ text?: string }> => (Array.isArray(m.content) ? m.content as Array<{ text?: string }> : [{ text: String(m.content ?? '') }]);
+  const users = (messages as M[]).filter((m) => m.role === 'user');
+  if (!users.length || users.some((m) => parts(m).some((p) => p.text?.includes(asked.sent)))) return messages;
+  const text = `\n\n[Kurultay] The conversation was shortened. This is what the person asked last, in their own words – it still holds, with every limit it sets:\n\n${truncateTokens(asked.words, tokens)}`;
+  return (messages as M[]).map((m) => (m !== users[0] ? m : { ...m, content: typeof m.content === 'string' ? m.content + text : [...parts(m), { type: 'text', text }] }));
+}
+
 export interface GatewayKey {
   purpose: GatewayPurpose;
   label?: string;
@@ -101,6 +118,8 @@ export interface GatewayKey {
   onStuck?: (m: StuckModel, signal: AbortSignal) => Promise<StuckAnswer>;
   /** a model answers the run (its first words are here) */
   onAnswer?: () => void;
+  /** what the person asked in a conversation of the agent that was shortened since (its id, as the agent names it in its requests) */
+  asked?: (session: string) => Asked | undefined;
   /** the tools Kurultay's MCP server gives this run (served at /kurultay/tools) */
   tools?: KurultayTool[];
   /** the agent's MCP server has read them (the agent has them from then on) */
@@ -320,6 +339,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   setTools(key: string, tools: KurultayTool[]): void {
     const k = this.keys.get(key);
     if (k) k.tools = tools;
+  }
+
+  /** where a run's agent works on a conversation it shortened: what the person asked in it */
+  setAsked(key: string, asked: GatewayKey['asked']): void {
+    const k = this.keys.get(key);
+    if (k) k.asked = asked;
   }
 
   /** who is asked about a model that does not answer (a run's process serves many turns) */
@@ -630,6 +655,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const named = String(body.model ?? 'auto').replace(/^kurultay\//, '');
     const asked = windowOf(named) ? 'auto' : named;
     const tools = Array.isArray(body.tools) && body.tools.length > 0;
+    // (OpenCode names the conversation of each request; the one that asks for the summary has no tools)
+    const lost = tools ? key.asked?.(String(req.headers['x-opencode-session-id'] ?? '')) : undefined;
+    if (lost) body.messages = withAsked(body.messages ?? [], lost, Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 32));
     const pictures = imagesOf(body.messages).map(pictureId);
     const promptTokens = messageTokens(body.messages) + (tools ? estimateTokens(JSON.stringify(body.tools)) : 0);
     // (nobody says when a message is sent: the request after it ends with it, the later ones with what a tool gave)

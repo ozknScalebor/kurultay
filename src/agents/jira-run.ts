@@ -200,13 +200,15 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       o.host.holdNext(h, stopNow);
     }, NOTE_LOOK_MS);
     look.unref?.();
+    // what it works on: the issue, and what came to it since
+    const asked = [o.task];
     const turn = async (text: string) => {
       if (o.signal.aborted) return 'cancelled';
       turning = true;
       forNote = 0;
       cut = false;
       try {
-        return await h!.rt.prompt(sid!, text, o.signal, o.onSent);
+        return await h!.rt.prompt(sid!, text, o.signal, o.onSent, asked.join('\n\n'));
       } finally {
         turning = false;
         o.host.releaseHeld(h!);
@@ -241,6 +243,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
         o.inbox!.clear();
         await o.onNote?.(notes, stop === 'cancelled');
+        asked.push(noteMessage(notes));
         const other = o.modelFor?.(notes.join('\n\n'));
         if (other) o.host.pin(h, other.key);
         stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'));

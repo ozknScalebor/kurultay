@@ -120,7 +120,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     });
     live = true;
     // stopped (Ctrl+C, a time limit): the agent is told, and ended when it does not end its turn
-    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'), o.signal);
+    const stop = await h.rt.prompt(sid, [told, message].filter(Boolean).join('\n\n'), o.signal, undefined, message);
     write('\n');
     return { stop, answer: answer.trim(), agent: title, sessionId: sid };
   } finally {

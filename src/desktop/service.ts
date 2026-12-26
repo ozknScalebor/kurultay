@@ -3858,7 +3858,7 @@ export class DesktopService extends EventEmitter {
       let stop: string;
       try {
         carried = s.notes?.length ?? 0;
-        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true));
+        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), t.text);
       } finally {
         h.rt.readOnly.delete(sid);
       }

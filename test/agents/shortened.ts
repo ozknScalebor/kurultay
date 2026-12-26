@@ -2,6 +2,7 @@
  * A conversation that becomes too long for the window of the model, against the real agent program: the agent writes a
  * summary of it and goes on with that. ACP passes the summary on as if it were said to the person – it stood in the
  * answer, at a 16K window in almost every turn, and more than once. Kurultay knows it by its mark and leaves it out.
+ * And the summary stood for the person's message, too: Kurultay gives the model their words again.
  */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -35,7 +36,7 @@ export function agentShortened(id: AgentId): void {
     /** the requests of the work, and how many summaries of the conversation the agent asked for */
     const seen: MockRequest[] = [];
     let summaries = 0;
-    let left = FILES;
+    let left = 0;
 
     const answer = (req: MockRequest): MockReply => {
       const names = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
@@ -67,7 +68,7 @@ export function agentShortened(id: AgentId): void {
       for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     });
 
-    it('its summary is no part of the answer, and that it shortens the conversation is told each time', async () => {
+    it('its summary is no part of the answer, that it shortens the conversation is told each time, and the model still has what the person asked', async () => {
       const h = await host.run(id, 'shortened', { cwd: work, purpose: 'session', label: 'shortened' });
       const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
       const said: string[] = [];
@@ -77,12 +78,23 @@ export function agentShortened(id: AgentId): void {
         if (e.type === 'text') said.push(e.text);
         if (e.type === 'shortened') shortened++;
       });
-      assert.equal(await h.rt.prompt(sid, 'Read the files, one after another.'), 'end_turn');
-      assert.equal(left, 0);
-      assert.ok(summaries > 0, `the conversation became too long: ${seen.length} requests`);
-      assert.doesNotMatch(said.join(''), /SUMMARY/);
-      assert.match(said.join(''), /Reading part 7\..*Reading part 0\..*All of them are read\.$/s);
-      assert.equal(shortened, summaries);
+      for (const n of [1, 2]) {
+        left = FILES;
+        summaries = shortened = said.length = seen.length = 0;
+        const words = `Message ${n}: read the files, change nothing.`;
+        assert.equal(await h.rt.prompt(sid, `[Kurultay] Some rules.\n\n${words}`, undefined, undefined, words), 'end_turn');
+        assert.equal(left, 0);
+        assert.ok(summaries > 0, `the conversation became too long: ${seen.length} requests`);
+        assert.doesNotMatch(said.join(''), /SUMMARY/);
+        assert.match(said.join(''), /Reading part 7\..*Reading part 0\..*All of them are read\.$/s);
+        assert.equal(shortened, summaries);
+        // … in every request of the turn: in the message itself (OpenCode sends it again in some cases), else given again
+        const all = seen.map((r) => JSON.stringify(r.messages));
+        assert.deepEqual(all.filter((m) => !m.includes(words)), []);
+        const again = all.filter((m) => m.includes('The conversation was shortened'));
+        assert.ok(n > 1 || again.length > 0, 'the first message was not left in the shortened conversation');
+        assert.deepEqual(again.filter((m) => m.split(words).length !== 2), [], 'once');
+      }
       await host.end(id, 'shortened');
     });
   });
