@@ -5141,7 +5141,9 @@ async function answersWindow(q) {
     const sync = () => (why.style.display = done.checked ? 'none' : '');
     done.onchange = sync;
     sync();
-    return { c, done, why, el: h('div', { class: 'field mrans', 'data-comment': c.id }, h('label', { class: 'finrow' }, done, h('b', {}, `${c.n}.`), h('span', { class: 'mono' }, c.where), h('span', { class: 'muted' }, c.text)), why) };
+    // (its beginning, in one line: a suggested block and Kurultay's mark are not of what is asked)
+    const text = c.text.replace(/\s*(?:```|~~~|<sub>— Kurultay)[^]*$/, '') || c.text;
+    return { c, done, why, el: h('div', { class: 'field mrans', 'data-comment': c.id }, h('label', { class: 'finrow' }, done, h('b', {}, `${c.n}.`), h('span', { class: 'mono', title: c.where }, h('bdi', {}, c.where)), h('span', { class: 'muted md' }, inlineEl(text))), why) };
   });
   const sends = q.commits ? `${plural(q.commits, 'commit')} ${q.commits === 1 ? 'goes' : 'go'} to ${q.branch}, the branch of ${q.label}. ` : `Nothing is pushed: only the answers go on ${q.label}. `;
   const ok = await ask(q.commits ? `Push and answer – ${q.label}` : `Answer – ${q.label}`, [

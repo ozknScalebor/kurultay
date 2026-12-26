@@ -92,6 +92,9 @@ const localScript = (step) => [
   { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } }, after: localHeld },
 ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
+const STATS_PATH = 'src/reporting/quarterly/aggregated-user-statistics-of-every-department/stats.py';
+const STATS = 'def mean(values):\n    total = sum(values)\n    return total / len(values)\n\n\ndef read_config(path):\n    f = open(path)\n    data = f.read()\n    return eval(data)\n\n\ndef find_user(conn, name):\n    cur = conn.execute("SELECT id FROM users WHERE name = \'" + name + "\'")\n    return cur.fetchone()[0]\n';
+const STATS_FIXED = STATS.replace('def read_config', 'import ast\n\n\ndef read_config').replace('eval(data)', 'ast.literal_eval(data)').replace(/ {4}cur = conn[^]*$/, '    cur = conn.execute("SELECT id FROM users WHERE name = ?", [name])\n    row = cur.fetchone()\n    return row[0] if row else None\n');
 const DONE_CLAMP = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n';
 /** … as the local reviewer finds it: its upper bound is wrong */
 const WRONG_CLAMP = DONE_CLAMP.replace('min), max)', 'min), min)');
@@ -117,6 +120,9 @@ function agentScript(r) {
   if (/Also write mid2\.txt/.test(user)) return [call('write_file', { path: 'mid2.txt', content: 'two\n' })][step] ?? say('mid2.txt is written too.');
   if (/Tell me slowly about clamp|ABC-13: Slow issue/.test(user)) return { content: SLOW_UI, chunkMs: 40 };
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
+  // a small model at the comments of a merge request: it answers in its own form and leaves one out, then does the one it was to leave, too
+  if (/# Review comments on the merge request[^]*User statistics/.test(user)) return say('**Comment 1 (satır 9):** `eval()` güvenli değil, `ast.literal_eval()` kullanılmalı.\n\nComment 2 (satır 13): SQL injection riski var, parametreli sorgu kullanılmalı.\n\nİkisi de doğru.');
+  if (/# What I chose[^]*stats\.py/.test(user)) return [call('write_file', { path: STATS_PATH, content: STATS_FIXED })][step] ?? say('Comment 1: done\nComment 2: done\nComment 3: not done – İstenmedi.');
   // the comments of a merge request handed to the work (Fix with AI): weighed first, then what the developer decided
   if (/# Review comments on the merge request/.test(user)) return say('Comment 1: do – a named constant reads better; I would add LIMIT.\nComment 2: skip – this project has no test framework.');
   // a finding of a local review handed to the agent: weighed first, then what the person says
@@ -5708,6 +5714,92 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
   } finally {
     await second.close().catch(() => undefined);
     delete MRS[30];
+  }
+});
+
+test('Fix with AI with a small model: its words are read in its own form, a comment it left out says so; Skip with no reason stays the person\'s when the agent reports on it, and says that its line was changed all the same; Push shows the comments as they read, with the end of a long path', async () => {
+  const own = tmp('k-ui-mrsmall-home-');
+  openMr(34, 'feat/stats', { [STATS_PATH]: STATS }, 'User statistics');
+  const on = (line) => ({ new_path: STATS_PATH, old_path: STATS_PATH, new_line: line });
+  mrTalk[34] = [
+    { id: 's1', notes: [{ id: 741, body: '**Blocker:** `eval(data)` kullanımı kritik güvenlik açığıdır. `ast.literal_eval()` kullanın.\n\n```suggestion:-0+0\n    return ast.literal_eval(data)\n```\n\n<sub>— Kurultay</sub>', author: 'ayse', position: on(9) }] },
+    { id: 's2', notes: [{ id: 742, body: '**Blocker:** SQL injection yuvası: `name` doğrudan SQL sorgusuna ekleniyor. Parametreli sorgu kullanın.', author: 'ayse', position: on(13) }] },
+    { id: 's3', notes: [{ id: 743, body: '**Blocker:** Kullanıcı bulunamazsa `fetchone()` `None` döner ve `[0]` IndexError verir.', author: 'ayse', position: on(14) }] },
+  ];
+  write(own, { 'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], gitlab: { url: fake.url, token: 'glpat-ui', repo: pathToFileURL(bare).href } }) });
+  const second = await _electron.launch(launchOptions(own));
+  const wrong = [];
+  try {
+    const w = await second.firstWindow();
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+    await w.evaluate((h) => (location.hash = h), `#/review/${encodeURIComponent('7!34')}`);
+    await w.locator('[data-fix-ai]').click({ timeout: 30_000 });
+    const row = (n) => w.locator('.fixlist [data-fix]').nth(n - 1);
+    const button = (n, name) => row(n).getByRole('button', { name, exact: true });
+    // weighed: its words on two of them, nothing chosen for the person, and nothing on the third
+    await row(3).getByText('The agent gave no answer for this comment.').waitFor({ timeout: 60_000 });
+    assert.equal(await row(1).locator('[data-agent-says]').textContent(), 'Agent: eval() güvenli değil, ast.literal_eval() kullanılmalı.');
+    assert.equal(await row(2).locator('[data-agent-says]').textContent(), 'Agent: SQL injection riski var, parametreli sorgu kullanılmalı.');
+    assert.equal(await w.locator('.fixlist .seg [aria-pressed="true"]').count(), 0);
+    assert.equal(await w.locator('.fixlist [data-silent]').count(), 1);
+    await snap('mrsmall-1-weighed');
+    await button(1, 'Do it').click();
+    await w.getByRole('button', { name: 'Do what I chose (1)' }).waitFor();
+    await button(2, 'Do it').click();
+    await w.getByRole('button', { name: 'Do what I chose (2)' }).waitFor();
+    await button(3, 'Skip').click();
+    const why = row(3).getByLabel('Why comment 3 is skipped');
+    await why.waitFor();
+    await w.getByRole('button', { name: 'Do what I chose (2)' }).click();
+    await row(2).getByText('Done', { exact: true }).waitFor({ timeout: 60_000 });
+    // what the agent says of the comment it was to leave is its word: the reason stays empty
+    assert.equal(await row(3).locator('[data-agent-says]').textContent(), 'Agent: İstenmedi.');
+    assert.deepEqual([await why.inputValue(), await button(3, 'Skip').getAttribute('aria-pressed')], ['', 'true']);
+    assert.equal(await row(3).locator('[data-anyway]').textContent(), 'It is on Skip, but the agent changed the line it is on – View diff shows what it changed.');
+    assert.equal(await w.locator('.fixlist [data-anyway]').count(), 1);
+    // (beside "Done" and a long path the choice keeps its one line)
+    assert.equal(await button(1, 'Do it').evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().height === document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().height && e.getBoundingClientRect().width >= document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().width - 1), true);
+    await row(3).scrollIntoViewIfNeeded();
+    await snap('mrsmall-2-done');
+    const { dir } = (await w.evaluate(async () => (await window.kurultay.call('reviews.get', { id: '7!34' })).value.fix.work));
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@t');
+    const panel = w.locator('aside.details .gitp');
+    await panel.getByRole('button', { name: 'Stage all' }).click({ timeout: 20_000 });
+    await panel.getByRole('button', { name: 'Commit 1 file' }).click();
+    const push = panel.locator('[data-git-act="git.push"]:not([disabled])', { hasText: 'Push and answer (2)' });
+    await push.click({ timeout: 30_000 });
+    const box = w.getByRole('alertdialog', { name: 'Push and answer – !34' });
+    await box.waitFor();
+    // the comments read as on the merge request: no marks, no suggested block; the file and its line can be read
+    const first = box.locator('[data-comment="s1"]');
+    assert.equal(await first.locator('.finrow .muted').textContent(), 'Blocker: eval(data) kullanımı kritik güvenlik açığıdır. ast.literal_eval() kullanın.');
+    assert.deepEqual([await first.locator('.finrow .muted b').textContent(), await first.locator('.finrow .muted code').allTextContents()], ['Blocker:', ['eval(data)', 'ast.literal_eval()']]);
+    const cut = await first.locator('.finrow .mono').evaluate((e) => {
+      const text = e.querySelector('bdi').firstChild;
+      const at = (from, to) => {
+        const range = document.createRange();
+        range.setStart(text, from);
+        range.setEnd(text, to);
+        return range.getBoundingClientRect();
+      };
+      const [all, end] = [e.getBoundingClientRect(), at(text.length - 'stats.py:9'.length, text.length)];
+      return { long: e.scrollWidth > e.clientWidth, end: end.left >= all.left - 1 && end.right <= all.right + 1, start: at(0, 3).right > all.left, title: e.title };
+    });
+    assert.deepEqual(cut, { long: true, end: true, start: false, title: `${STATS_PATH}:9` });
+    assert.deepEqual([await box.getByLabel('Comment 2 done').isChecked(), await box.getByLabel('Comment 3 done').isChecked(), await box.getByLabel('Why comment 3 was not done').inputValue()], [true, false, '']);
+    await snap('mrsmall-3-answers');
+    await box.getByRole('button', { name: 'Push and answer' }).click();
+    await w.locator('[data-fix-ended]').waitFor({ timeout: 60_000 });
+    // written in the language of the reviews; nothing on the one that was skipped
+    const sha = git(bare, 'rev-parse', '--short=8', 'feat/stats').trim();
+    assert.deepEqual(mrReplies.filter((x) => x.iid === 34).map((x) => [x.discussion, x.body]), ['s1', 's2'].map((d) => [d, `Yapıldı (${sha}): \`${STATS_PATH}\`.\n\n— Kurultay`]));
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    delete MRS[34];
   }
 });
 
