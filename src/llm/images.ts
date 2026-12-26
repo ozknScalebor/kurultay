@@ -153,7 +153,7 @@ export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): 
   // (llama.cpp answers "image input is not supported" with 500; some say it in a stream that began well)
   const asked = e.kind === 'bad_request';
   if (!asked && !(e.kind === 'server' && (e.status === 500 || e.status === undefined)) && !(e.kind === 'not_found' && none)) return undefined;
-  const most = /at most (\d+) (?:image|picture)/i.exec(t) ?? /up to (\d+) (?:image|picture)/i.exec(t) ?? /(?:maximum|max|limit)\D{0,30}?(\d+) (?:image|picture)/i.exec(t)
+  const most = /at most (\d+) (?:image|picture)/i.exec(t) ?? /(?:image|picture) count \d+ exceeds limit (\d+)/i.exec(t) ?? /exceeds? max(?:imum)? input (?:image|picture) number (\d+)/i.exec(t) ?? /up to (\d+) (?:image|picture)/i.exec(t) ?? /(?:maximum|max|limit)\D{0,30}?(\d+) (?:image|picture)/i.exec(t)
     ?? /(?:many|number of) (?:image|picture)s[^\n]{0,40}?\d+\)? ?(?:>|exceeds?|is (?:more|greater|larger) than|is over)\D{0,40}(\d+)/i.exec(t);
   if (most) return Number(most[1]) > 0 ? { why: 'most', most: Number(most[1]) } : { why: 'blind' };
   if (/too many (?:image|picture)s/i.test(t)) {
@@ -161,9 +161,9 @@ export function imageRefusal(e: Pick<LlmError, 'kind' | 'message' | 'status'>): 
     return n ? { why: 'most', most: Number(n) } : { why: 'many' };
   }
   // (they are too large together, or one is by itself)
-  if (e.status === 413 || /(?:request|body|payload|entity)[^\n]{0,20} too (?:large|big)/i.test(t)) return { why: 'many' };
+  if (e.status === 413 || /(?:request|body|payload|entity|message|file)(?: payload)?(?: size)?[^\n]{0,20} (?:too (?:large|big)|exceeds (?:the )?limit)|(?:image|picture)s exceed the/i.test(t)) return { why: 'many' };
   // one of them: its format, its size, what is in it
-  if (/(?:unsupported|invalid|unknown) (?:image|picture)(?:[ _](?:format|type|mime|media|size|file|data))|unsupported image[.:]|following formats|(?:image|picture)[ _](?:format|type|mime|size|dimension)s?\b[^\n]{0,40}not (?:supported|allowed|valid)|(?:image|picture)[^.\n]{0,40}(?:too (?:large|big|small|wide|tall|long)|exceeds)/i.test(t)) return { why: 'broken' };
+  if (/(?:unsupported|invalid|unknown) (?:image|picture)(?:[ _](?:format|type|mime|media|size|file|data)| url)|unsupported image[.:]|following formats|(?:image|picture)[ _](?:format|type|mime|size|dimension)s?\b[^\n]{0,40}not (?:supported|allowed|valid)|(?:image|picture)[^.\n]{0,40}(?:too (?:large|big|small|wide|tall|long)|exceeds)/i.test(t)) return { why: 'broken' };
   // … a type that not every server knows, by its name (one that takes no PNG or JPEG takes nothing it is given here)
   if (/(?<!data:)\bimage\/(?:gif|webp|avif|bmp|tiff?|hei[cf]|svg|x-|vnd)|\b(?:gif|webp|avif|bmp|tiff?|hei[cf]|svg|ico) (?:image|picture)/i.test(t)) return { why: 'broken' };
   if (none) return { why: 'blind' };

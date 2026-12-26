@@ -2,8 +2,8 @@ import { ALL_ROLES, DEFAULT_CONFIG, primaryModelOf, type KurultayConfig, type Ll
 import { RateLimiter, Semaphore, errorMessage, sleep } from '../util/async.js';
 import type { EventBus } from '../util/events.js';
 import { OpenAICompatClient, clientFor } from './client.js';
-import { NO_EYES, blindReason, chatTokens, imageRefusal, leftOut, notTaken, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
-import { PictureMemory, PictureSearch, pictureId, type Goes } from './picture-search.js';
+import { IMAGE_TOKENS, NO_EYES, blindReason, chatTokens, imageRefusal, leftOut, serverWords, sight, triedAgain, type ImageRefusal, type PicturesTold } from './images.js';
+import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut, type Out } from './picture-search.js';
 import type { ModelStats } from './stats.js';
 import { defaultCapabilities, NON_CHAT_MODEL, type ModelCapabilities } from './models.js';
 import { knownContextWindow } from './known-windows.js';
@@ -516,11 +516,6 @@ export class Router {
     this.bus?.emitEvent('llm.blind', { source: h.caps.key, message: `${h.caps.key} does not take pictures`, data: { ...h.caps.blind } });
   }
 
-  /** a model that is tried again has no room for a picture: not with each request until the next message */
-  notNow(h: ModelHandle): void {
-    if (triedAgain(h.caps)) h.caps.images = false;
-  }
-
   /** a server answered a request with pictures: one that had refused them before takes them now */
   notePictures(h: ModelHandle): void {
     if (!triedAgain(h.caps)) return;
@@ -662,9 +657,9 @@ export class Router {
     const memory = this.pictures.get(h.caps.key) ?? new PictureMemory();
     this.pictures.set(h.caps.key, memory);
     memory.again();
-    const search = new PictureSearch(memory, urls.map(pictureId));
-    let most = count;
-    let goes: Goes[] = [];
+    const ids = urls.map(pictureId);
+    const search = new PictureSearch(memory, ids);
+    let goes: Array<true | Out> = [];
     let first: LlmError | undefined;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       if (h.health.circuitOpenUntil > Date.now()) {
@@ -700,7 +695,11 @@ export class Router {
         ? Math.max(req.maxTokens ?? 0, thinkingFloor)
         : (req.maxTokens ?? Math.min(h.caps.maxOutputTokens, 8192));
       const maxTokens = h.outputBoost && req.maxTokens ? Math.round(Math.min(asked * h.outputBoost, Math.max(asked, h.caps.contextWindow - promptEstimate - 256))) : asked;
-      goes = h.caps.images === false ? urls.map(() => 'most') : search.pick(most);
+      const blind = h.caps.images === false;
+      if (blind) memory.without(ids);
+      const again = triedAgain(h.caps);
+      const costs = promptEstimate - (count - (again ? 0 : memory.sure(ids))) * IMAGE_TOKENS;
+      goes = blind ? urls.map(() => 'room') : search.pick(roomBeside(h.caps.contextWindow, costs, Math.min(1024, h.caps.contextWindow / 8), maxTokens), again);
       try {
         const send = async (tokens: number, messages = req.messages): Promise<ChatResult> => {
           // prompt estimate + window: the console shows how full each model's context is while it works
@@ -731,10 +730,8 @@ export class Router {
               this.notePictures(h);
             }
             const blind = h.caps.images === false;
-            // (what it said of the newest one, or of so many)
             const newest = goes.findLast((ok) => ok !== true);
-            const said = typeof newest === 'object' ? newest.said : serverWords(first?.message ?? '');
-            this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { taken: true, left, of: count, ...(left.length ? { blind, why: blind ? blindReason(h.caps.blind) : notTaken(said, left.length > 1) } : {}) } satisfies PicturesTold });
+            this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { taken: true, left, of: count, ...(left.length ? { blind, why: blind ? blindReason(h.caps.blind) : whyOut(newest!, memory.most, left.length > 1) } : {}) } satisfies PicturesTold });
           }
           this.bus?.emitEvent('llm.response', {
             source: h.caps.key,
@@ -758,9 +755,14 @@ export class Router {
             search.forget();
             this.noteBlind(h, err);
             if (seeing) throw new BlindError(err.message, 'bad_request', err.status, h.caps.key);
-          } else if (refused.why === 'most' && refused.most < sent) most = refused.most;
-          else if (refused.why === 'many' && sent > 1 && !search.known) search.half(serverWords(err.message));
+          } else if (refused.why === 'most' && refused.most < sent) search.limit(refused.most);
+          else if (refused.why === 'many' && !search.known) search.half(serverWords(err.message));
           else search.refused(serverWords(err.message));
+          attempt--;
+          continue;
+        }
+        // too long with pictures that are only tried: with fewer of them
+        if (sent && err.kind === 'context_length' && search.fewer()) {
           attempt--;
           continue;
         }
@@ -914,7 +916,7 @@ export class Router {
 class BlindError extends LlmError {}
 
 /** the messages as a model gets them: a line in the place of the pictures it does not see, or its server did not take */
-function shown(messages: ChatMessage[], h: ModelHandle, goes: Goes[]): ChatMessage[] {
+function shown(messages: ChatMessage[], h: ModelHandle, goes: Array<true | Out>): ChatMessage[] {
   if (goes.every((x) => x === true)) return messages;
   let n = 0;
   return messages.map((m) => {

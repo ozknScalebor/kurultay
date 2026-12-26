@@ -16,8 +16,8 @@ import { EventEmitter } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo } from 'node:net';
 import { classifyHttp, streamedError, toLlmError } from '../llm/client.js';
-import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, notTaken, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
-import { PictureMemory, PictureSearch, pictureId, type Goes } from '../llm/picture-search.js';
+import { IMAGE_TOKENS, LEFT_OUT, NO_EYES, blindReason, imageRefusal, imagesOf, messageTokens, serverWords, sight, triedAgain, withoutImages, type PicturesTold } from '../llm/images.js';
+import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../llm/picture-search.js';
 import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
@@ -181,7 +181,6 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.router = r;
     // (a server may take more pictures now, or some it did not take before)
     r.tryPicturesAgain();
-    this.most.clear();
     for (const key of this.keys.values()) {
       for (const memory of this.memories.get(key)?.values() ?? []) memory.again();
     }
@@ -198,7 +197,6 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
 
   private giveAgain(k: GatewayKey): void {
     this.router.tryPicturesAgain();
-    for (const model of this.most.keys()) this.more.add(model);
     for (const memory of this.memories.get(k)?.values() ?? []) memory.again();
   }
 
@@ -830,9 +828,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       // what an answer that began says of its pictures
       let took = (): void => undefined;
       let begun!: Begun;
+      const wanted = [upstream.max_tokens, upstream.max_completion_tokens].filter((x) => typeof x === 'number');
       for (;;) {
         arm(firstMs, noFirst);
-        const { messages, told } = this.pictured(h, key, body.messages, allTokens, pictures, search);
+        const window = h.caps.contextWindow;
+        const room = roomBeside(window, this.costs(h, key, allTokens, pictures), answerRoom(window), Math.max(0, ...wanted));
+        const { messages, told } = this.pictured(h, key, body.messages, pictures, room, search);
         const tell = (o: Pick<PicturesTold, 'taken' | 'looking'> = {}): void => void this.bus?.emitEvent('llm.pictures', { source: h.caps.key, data: { label: key.label, asked, ...told, ...o } });
         // what it does not get is said when the request goes (a long one is answered minutes later) …
         if (told.left.length) tell(search.looking ? { looking: true } : {});
@@ -843,7 +844,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
           begun = await begin(up, h.caps.key, stream, () => arm(idleMs, silent));
           // (some servers refuse in a stream that began well)
           const said = given > 0 && begun.empty ? streamedError(begun.text) : undefined;
-          if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, 'server', undefined, h.caps.key);
+          if (said !== undefined) err = new LlmError(`stream error (${h.caps.key}): ${said}`, classifyHttp(500, said, h.caps.key).kind, undefined, h.caps.key);
         } else {
           const text = (await up.text().catch(() => '')).slice(0, 2000);
           err = classifyHttp(up.status, text, h.caps.key, up.headers.get('retry-after'));
@@ -858,10 +859,6 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
           took = () => {
             if (told.of) tell({ taken: true });
             if (!given) return;
-            // (it was given more than it took before, as far as there is room: it takes them, or not with each request)
-            const most = this.most.get(h.caps.key) ?? told.of;
-            if (given > most) this.most.delete(h.caps.key);
-            if (told.of > most) this.more.delete(h.caps.key);
             search.took();
             this.router.notePictures(h);
           };
@@ -933,49 +930,37 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     }
   }
 
-  /** how many pictures a model's server takes in one request, where it said so */
-  private readonly most = new Map<string, number>();
-  /** the models among them that are given more of them once: their server may take more by now */
-  private readonly more = new Set<string>();
   /** what each run knows of its pictures, by the model */
   private readonly memories = new WeakMap<GatewayKey, Map<string, PictureMemory>>();
 
   /**
-   * How many of a request's pictures this model is given for sure: those that its server most likely takes. Its window
-   * has to have room for them; the others are tried as far as there is room beside the rest – they shorten nothing.
+   * What a request of `promptTokens` (with all its pictures) costs this model: only the pictures it is given for sure
+   * count (see PictureMemory.sure).
    */
-  private sure(h: ModelHandle, key: GatewayKey, pictures: readonly string[]): number {
-    if (h.caps.images === false || triedAgain(h.caps)) return 0;
-    const memory = this.memories.get(key)?.get(h.caps.key);
-    return Math.min(pictures.filter((id) => !memory?.found(id)).length, this.most.get(h.caps.key) ?? Infinity);
-  }
-
-  /** what a request of `promptTokens` (with all its pictures) costs this model: only the pictures it is given for sure count */
   private costs(h: ModelHandle, key: GatewayKey, promptTokens: number, pictures: readonly string[]): number {
-    return promptTokens - (pictures.length - this.sure(h, key, pictures)) * IMAGE_TOKENS;
+    const sure = h.caps.images === false || triedAgain(h.caps) ? 0 : this.memories.get(key)?.get(h.caps.key)?.sure(pictures) ?? pictures.length;
+    return promptTokens - (pictures.length - sure) * IMAGE_TOKENS;
   }
 
   /** the messages as this model gets them: a line in the place of each picture it does not see, or its server does not take; and which these are */
-  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, promptTokens: number, pictures: readonly string[], s: PictureSearch): { messages: unknown[] | undefined; told: PicturesTold } {
-    const count = pictures.length;
-    const most = this.most.get(h.caps.key) ?? count;
+  private pictured(h: ModelHandle, key: GatewayKey, messages: unknown[] | undefined, pictures: readonly string[], room: number, s: PictureSearch): { messages: unknown[] | undefined; told: PicturesTold } {
+    const memory = this.memoryOf(key, h);
     const again = triedAgain(h.caps);
-    const room = h.caps.contextWindow - answerRoom(h.caps.contextWindow) - this.costs(h, key, promptTokens, pictures);
-    const goes: Goes[] = h.caps.images === false ? [] : s.pick(again ? 0 : most, this.more.has(h.caps.key) ? count : most, Math.floor(room / IMAGE_TOKENS));
+    const goes = h.caps.images === false ? [] : s.pick(room, again);
     // (one that is tried again and has no room for a picture gets none, as before)
     const blind = h.caps.images === false || (again && goes.every((x) => x === 'room'));
-    const why = (x: Exclude<Goes, true>): string => (x === 'room' ? 'there is no room for it in its window beside the rest' : x === 'most' ? `its server takes ${most} in one request` : notTaken(x.said));
+    if (blind) memory.without(pictures);
     /** those left out, by their place (the oldest is 0): why */
     const out = new Map<number, string>();
-    for (let i = 0; i < count; i++) {
+    for (const i of pictures.keys()) {
       const x = goes[i];
       if (blind) out.set(i, blindReason(h.caps.blind));
-      else if (x !== true) out.set(i, why(x));
+      else if (x !== true) out.set(i, whyOut(x, memory.most));
     }
-    const left = [...out.keys()].map((i) => count - 1 - i).reverse();
+    const left = [...out.keys()].map((i) => pictures.length - 1 - i).reverse();
     return {
       messages: messages && out.size ? withoutImages(messages, (_url, i) => out.has(i), blind ? NO_EYES : LEFT_OUT) : messages,
-      told: { left, of: count, ...(left.length ? { blind, why: [...out.values()].at(-1) } : {}) },
+      told: { left, of: pictures.length, ...(left.length ? { blind, why: [...out.values()].at(-1) } : {}) },
     };
   }
 
@@ -984,32 +969,19 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
    * of them. Blind: it takes none, which nobody knew – a model that sees may do it. Undefined: it is not about pictures.
    */
   private refusedPictures(h: ModelHandle, err: LlmError, s: PictureSearch, given: number): 'again' | Blind | undefined {
-    const model = h.caps.key;
-    const said = serverWords(err.message);
-    if (err.kind === 'context_length') {
-      const fewer = s.fewer(said);
-      // (not with each request of the turn)
-      if (fewer === 'none') {
-        this.more.delete(model);
-        this.router.notNow(h);
-      }
-      return fewer ? 'again' : undefined;
-    }
+    if (err.kind === 'context_length') return s.fewer() ? 'again' : undefined;
     const r = imageRefusal(err);
     if (!r) return undefined;
-    if (r.why === 'most' && r.most < given) {
-      this.most.set(model, r.most);
-      this.more.delete(model);
-      return 'again';
-    }
     // (refused with one it never took before, that one may be of a kind it cannot read)
     if (this.router.saysBlind(h, r.why, err, s.none)) {
       // (it was none of those left out before)
       s.forget();
       this.router.noteBlind(h, err);
-      return new Blind(err.message, 'bad_request', err.status, model);
+      return new Blind(err.message, 'bad_request', err.status, h.caps.key);
     }
-    if (r.why === 'many' && given > 1 && !s.known) s.half(said);
+    const said = serverWords(err.message);
+    if (r.why === 'most' && r.most < given) s.limit(r.most);
+    else if (r.why === 'many' && !s.known) s.half(said);
     else s.refused(said);
     return 'again';
   }

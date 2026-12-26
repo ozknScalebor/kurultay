@@ -9,6 +9,8 @@
 - **Why a model sees no pictures is said**: *Settings › Models* has a column *Pictures*, and under the model the server's own words, or what the model answered when it was shown the test's picture. The list that a session's model is chosen from has the column, too.
 - **A picture the model did not get is said under the message**, with the reason, and in the turn's log; Ask says it beside the answer, a review (the picture of a note) on its screen.
 - **One picture that the model's server cannot read no longer takes the others with it**: it is found and left out, and the model keeps the rest, also those it had seen before. A server that refuses a picture in the middle of a streamed answer is understood, too; the turn ended without an answer.
+- **Pictures that a model was not given do not make its conversation too long.** With a small window they were counted all the same, and the agent was told to shorten the conversation for them. They go again as far as there is room for them, the newest first.
+- A conversation that is too long is recognized with GLM, SGLang and DashScope as well: the agent shortens it, its turn no longer ends with the server's error.
 - The list that a session's model is chosen from had all its models side by side in one row that had to be scrolled; they stand one under the other again.
 - A model that wrote the number of the test's picture only while it was thinking counts as one that sees.
 

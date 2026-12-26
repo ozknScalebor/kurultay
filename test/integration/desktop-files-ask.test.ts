@@ -77,7 +77,7 @@ describe('files in a question', () => {
     let bad = '';
     kit.script = (o) => {
       seen.push({ model: o.req.model, req: o.req });
-      bad ||= o.req.images.at(-1) ?? '';
+      bad ||= o.req.images[0] ?? '';
       return o.req.images.includes(bad) ? { status: 400, error: 'cannot identify image file' } : say(`${o.req.images.length} resim`);
     };
     try {
