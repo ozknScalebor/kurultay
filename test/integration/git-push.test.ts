@@ -85,6 +85,75 @@ describe('the push of a work', () => {
     assert.equal(git(t.bare, 'rev-parse', 'work'), git(t.dir, 'rev-parse', 'HEAD'));
   });
 
+  it('undone here: a commit of one\'s own goes from the server too, one of others does not – it is named, and taken in again', async () => {
+    const t = await setUp();
+    git(t.dir, '-c', 'user.email=me@localhost', 'commit', '-q', '--allow-empty', '-m', 'mine, wrong');
+    await t.repo.push('work');
+    git(t.dir, 'reset', '-q', '--hard', 'HEAD~1');
+    await t.repo.push('work');
+    assert.deepEqual(t.there(), ['mine']);
+    git(t.mate, 'fetch', '-q');
+    git(t.mate, 'reset', '-q', '--hard', 'origin/work');
+    const theirs = t.theirs('theirs', 'theirs.txt');
+    await t.repo.onServer('work');
+    await t.repo.takeIn(theirs, 'both');
+    // (written again with the rest, or changed: it is still there)
+    git(t.dir, 'rebase', '-q', '--force-rebase', 'main');
+    git(t.dir, '-c', 'user.email=me@localhost', 'commit', '-q', '--amend', '-m', 'theirs, better');
+    assert.equal(await t.repo.had('work', theirs), true);
+    git(t.dir, 'reset', '-q', '--hard', 'HEAD~1');
+    t.commit(t.dir, 'instead');
+    assert.equal(await t.repo.had('work', theirs), false);
+    await assert.rejects(t.repo.push('work'), (e: unknown) => e instanceof PushedMeanwhile && /^work here does not have the commits of others any more that the server has \("theirs" by t\)\. Nothing was pushed/.test(e.message));
+    assert.deepEqual(t.there(), ['theirs', 'mine']);
+    assert.deepEqual(await t.repo.takeIn(theirs, 'both'), { took: 'merged' });
+    await t.repo.push('work');
+    assert.deepEqual([t.there().includes('theirs'), t.there().includes('instead')], [true, true]);
+  });
+
+  it('what was merged is not gone on from, and a new work takes its place – until somebody pushes to it', async () => {
+    const t = await setUp();
+    t.repo.merged = git(t.dir, 'rev-parse', 'HEAD');
+    git(t.dir, 'checkout', '-q', 'main');
+    git(t.dir, 'branch', '-q', '-D', 'work');
+    git(t.dir, 'checkout', '-q', '-b', 'work');
+    t.commit(t.dir, 'anew');
+    await t.repo.push('work');
+    assert.deepEqual(t.there(), ['anew']);
+    git(t.dir, 'reset', '-q', '--hard', 'main');
+    git(t.bare, 'update-ref', 'refs/heads/work', t.repo.merged);
+    t.theirs('theirs');
+    await assert.rejects(t.repo.push('work'), PushedMeanwhile);
+    assert.deepEqual(t.there(), ['theirs', 'mine']);
+  });
+
+  it('a branch that is gone from the server and in its way here ("work" for "work/1"): found and gone on from all the same, and what is here stays', async () => {
+    const t = await setUp();
+    git(t.bare, 'branch', '-q', '-m', 'work', 'work/1');
+    const there = await t.repo.onServer('work/1');
+    assert.deepEqual([there, git(t.dir, 'rev-parse', 'refs/remotes/upstream/work')], [git(t.bare, 'rev-parse', 'work/1'), there]);
+    const theirs = t.commit(t.mate, 'theirs');
+    git(t.mate, 'push', '-q', 'origin', 'HEAD:work/1');
+    assert.equal(await t.repo.onServer('work/1'), theirs);
+    git(t.dir, 'checkout', '-q', '-b', 'later', theirs);
+    git(t.dir, 'branch', '-q', '-D', 'work');
+    git(t.dir, 'branch', '-q', '-m', 'work/1');
+    const mine = t.commit(t.dir, 'more');
+    await t.repo.push('work/1');
+    assert.equal(git(t.bare, 'rev-parse', 'work/1'), mine);
+  });
+
+  it('the server\'s branch is not as it was, and cannot be read: that is said, not that somebody pushed', async () => {
+    const t = await setUp();
+    t.theirs('theirs');
+    t.commit(t.dir, 'more');
+    // (the push goes to the server, what is asked goes elsewhere)
+    git(t.dir, 'remote', 'set-url', '--push', 'upstream', t.bare);
+    git(t.dir, 'remote', 'set-url', 'upstream', pathToFileURL(join(t.dir, 'nowhere.git')).href);
+    await assert.rejects(t.repo.push('work'), (e: unknown) => !(e instanceof PushedMeanwhile) && /^work on the server is not as it was last fetched, and it could not be read now\. Nothing was pushed/.test((e as Error).message));
+    assert.deepEqual(t.there(), ['theirs', 'mine']);
+  });
+
   it('deleted on the server, and still known here: it is put there again', async () => {
     const t = await setUp();
     git(t.bare, 'branch', '-q', '-D', 'work');
@@ -181,5 +250,18 @@ describe('what others pushed, taken into the folder', () => {
       assert.equal(git(t.dir, 'rev-parse', 'HEAD'), mine);
     }
     assert.deepEqual(await t.repo.takeIn(theirs, 'both'), { took: 'merged' });
+  });
+
+  it('git stops in the middle – it cannot write one of the files: what it left there is said', async () => {
+    const t = await setUp();
+    for (const f of ['aaa.txt', 'zzz.txt']) writeFileSync(join(t.mate, f), 'theirs\n');
+    const theirs = t.theirs('theirs', 'b.txt', 'theirs\n');
+    await t.repo.onServer('work');
+    // (a file another program has open, on Windows; here a filter of git's that fails)
+    writeFileSync(join(t.dir, '.git', 'info', 'attributes'), 'b.txt filter=no\n');
+    for (const [k, v] of [['smudge', 'exit 1'], ['clean', 'cat'], ['required', 'true']]) git(t.dir, 'config', `filter.no.${k}`, v!);
+    writeFileSync(join(t.dir, 'mine.txt'), 'not committed\n');
+    const r = await t.repo.takeIn(theirs, 'both');
+    assert.deepEqual([r.took, r.left?.sort(), existsSync(join(t.dir, 'aaa.txt'))], [undefined, ['aaa.txt', 'b.txt'], true]);
   });
 });

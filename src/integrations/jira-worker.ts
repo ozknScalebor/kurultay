@@ -1293,8 +1293,8 @@ ${mine[0].excerpt.slice(-1500)}
 
   /**
    * The issue's branch on the server, for a work that has none here (another PC had it, a colleague, a work in Git
-   * before): it goes on from there. None, or one that is all in `start` already (merged): the branch is new, made from
-   * that. A server that cannot be reached: as it was last fetched.
+   * before): it goes on from there. None, or one that was merged (all in `start` already, or as Kurultay saw it): the
+   * branch is new, made from that. A server that cannot be reached: as it was last fetched.
    */
   private async fromServer(repo: GitRepo, branch: string, start?: string): Promise<string | undefined> {
     if (!(await repo.git(['remote'], { allowFail: true })).stdout.trim()) return undefined;
@@ -1304,7 +1304,9 @@ ${mine[0].excerpt.slice(-1500)}
       there = (await repo.git(['rev-parse', '--verify', '--quiet', ref], { allowFail: true })).stdout.trim();
       this.log(`branch\tthe server could not be asked for ${branch} – ${there ? 'it is taken as it was last fetched' : 'as last fetched, it is not there'}`, 'warn');
     }
-    return there && !(start && (await repo.within(ref, start))) ? ref : undefined;
+    if (!there || (start && (await repo.within(there, start))) || (await repo.over(there))) return undefined;
+    // (by its commit when it could not be kept as the remote's branch here)
+    return (await repo.git(['rev-parse', '--verify', '--quiet', ref], { allowFail: true })).stdout.trim() === there ? ref : there;
   }
 
   /**
@@ -1325,6 +1327,7 @@ ${mine[0].excerpt.slice(-1500)}
         this.log(`branch\t${what} that change what is not committed here (${listed(r.files)}) – not taken in yet`, 'warn');
         return false;
       }
+      if (r.left) throw new Error(`${what}, and git could not write all of them in ${tree.dir}: ${r.why}. What it had written is there now, not committed: ${listed(r.left)} – put these back (and close what has the other file open), then run it again`);
       throw new Error(r.files?.length && !r.conflict
         ? `${what} that change files with changes of yours in ${tree.dir} (${listed(r.files)}) – commit or put aside your changes there first, then run it again`
         : `${what} that do not go together with the ones here: ${r.conflict ? `both change ${listed(r.files!)}` : r.why}. Nothing was changed – merge ${at}/${branch} into ${branch} in ${tree.dir} (git merge), then run it again`);

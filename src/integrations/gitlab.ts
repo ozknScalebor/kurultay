@@ -49,10 +49,21 @@ export function useSshPass(url: string, pass: string): void {
 
 export class GitError extends Error {}
 
+/** What came of taking in others' commits (GitRepo.takeIn). */
+interface TakenIn {
+  took?: 'up' | 'merged';
+  why?: string;
+  files?: string[];
+  conflict?: boolean;
+  left?: string[];
+}
+
 /** The server's branch has commits of others that were never in the work: nothing was pushed. */
 export class PushedMeanwhile extends GitError {
-  constructor(branch: string) {
-    super(`somebody pushed to ${branch}: the server has commits there that this work does not have. Nothing was pushed, and nothing is lost – run it again: their commits are taken in first`);
+  constructor(branch: string, dropped: string[] = []) {
+    super(dropped.length
+      ? `${branch} here does not have the commits of others any more that the server has (${dropped.join(', ')}). Nothing was pushed, and nothing is lost – run it again: they are taken in first. If one of them is to go, ask for a commit that takes it back (git revert)`
+      : `somebody pushed to ${branch}: the server has commits there that this work does not have. Nothing was pushed, and nothing is lost – run it again: their commits are taken in first`);
   }
 }
 
@@ -131,7 +142,12 @@ export class GitRepo {
     private readonly cfg: GitLabConfig = {},
     /** a stop ends the git command that runs (a clone, a fetch, a submodule update), with what it started; one that writes has `WRITE_MS` to end by itself */
     private readonly signal?: AbortSignal,
+    /** its commands are part of a work that goes on in the folder after a stop (`lasting`): they do not wait for its end */
+    private readonly inside = false,
   ) {}
+
+  /** The work on the branch up to this commit was merged: a branch of the server's that stands there still is not gone on from, and a new work takes its place. */
+  merged?: string;
 
   /** The contents of files at a commit, in their order (undefined: not there, or larger than `max`), read by one git process. */
   contents(commit: string, files: string[], max = 8 * 1024 * 1024): AsyncGenerator<Buffer | null | undefined> {
@@ -159,7 +175,7 @@ export class GitRepo {
     const tls = await windowsTls();
     this.signal?.throwIfAborted();
     // a command of a work that was stopped still goes on in this folder
-    await abortable(gitStillIn(resolve(cwd)) ?? Promise.resolve(), this.signal);
+    if (!this.inside) await abortable(gitStillIn(resolve(cwd)) ?? Promise.resolve(), this.signal);
     const once = (asked: string[], runEnv: NodeJS.ProcessEnv): Promise<GitResult> => pastLocks(async (again) => {
       const all = again ? anew(asked) : asked;
       const at = Date.now();
@@ -180,7 +196,7 @@ export class GitRepo {
     };
     const ssh = NETWORK.has(args[0]) ? await this.sshRemote(args, opts.cwd) : undefined;
     const r = ssh ? await this.overSsh(ssh, run, env) : await run();
-    if (r.code && !opts.allowFail) throw new GitError(`git ${args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
+    if (r.code && !opts.allowFail) throw new GitError(`git ${verbOf(args) ?? args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
     return r;
   }
 
@@ -404,12 +420,13 @@ export class GitRepo {
     }
   }
 
-  /** Target branch and the commit an issue's branch starts from: its own branch on the server when it exists (earlier work goes on), else the target. */
+  /** Target branch and the commit an issue's branch starts from: its own branch on the server when it exists (earlier work goes on) and was not merged, else the target. */
   async startOf(branch: string): Promise<{ target: string; start: string; continued: boolean }> {
     // an empty targetBranch (as in config_template.json) means the default branch
     const target = this.cfg.targetBranch?.trim() || (await this.defaultBranch());
     if ((await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${target}`], { allowFail: true })).code !== 0) throw new GitError(`the target branch "${target}" does not exist on the server`);
-    const continued = (await this.git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], { allowFail: true })).code === 0;
+    const there = await this.tip(`refs/remotes/origin/${branch}`);
+    const continued = !!there && !(await this.over(there));
     return { target, start: continued ? `origin/${branch}` : `origin/${target}`, continued };
   }
 
@@ -427,7 +444,7 @@ export class GitRepo {
     if (await this.hasTree(dir)) {
       if (keep) {
         kept = true;
-        await tree.upTo(branch);
+        if (detached) await tree.upTo(branch);
       } else {
         await tree.git(['reset', '--quiet', '--hard']);
         await tree.git(['clean', '-fdq', '-e', '.kurultay']);
@@ -557,6 +574,11 @@ export class GitRepo {
     return (await this.git(['merge-base', '--is-ancestor', commit, ref], { allowFail: true })).code === 0;
   }
 
+  /** all of a commit was merged already */
+  async over(commit: string): Promise<boolean> {
+    return !!this.merged && (commit === this.merged || (await this.within(commit, this.merged)));
+  }
+
   /**
    * A branch as the server has it now, brought here as its remote's branch: its commit – '' when the server has none of
    * that name, undefined when it could not be asked.
@@ -569,27 +591,38 @@ export class GitRepo {
     const there = r.stdout.split('\n').map((l) => l.trim().split('\t')).find(([, x]) => x === name)?.[0] ?? '';
     if (!there || (await this.tip(ref)) === there) return there;
     const got = await this.git(['fetch', '--quiet', '--no-tags', at, `+${name}:${ref}`], { allowFail: true });
-    return got.code ? undefined : this.tip(ref);
+    if (!got.code) return this.tip(ref);
+    // (one that is gone from the server is in its way here: "x" for "x/y". The person's repository keeps it – the commits are fetched beside it)
+    await this.git(['fetch', '--quiet', '--no-tags', '--refmap=', at, name], { allowFail: true });
+    return (await this.tip(`${there}^{commit}`)) || undefined;
   }
 
   /**
    * What `ref` has and this folder's branch does not, taken into it: brought up to it, or merged with what is only here
    * (`took`). When that does not work out the folder is as it was: `why`, with the `files` in the way – changed on both
-   * sides (`conflict`), or changed here and not committed. A merge that is open there already is not touched: that is an error.
+   * sides (`conflict`), or changed here and not committed. (`left`: git could not write one of theirs – another program
+   * has it open – and these it had written are there now.) A merge that is open there already is not touched: that is an error.
    */
-  async takeIn(ref: string, message: string): Promise<{ took?: 'up' | 'merged'; why?: string; files?: string[]; conflict?: boolean }> {
+  async takeIn(ref: string, message: string): Promise<TakenIn> {
     nothingOpen(this.dir);
     const up = await this.within('HEAD', ref);
-    // (to its end, also when the work is stopped: half a merge is not left in a folder)
-    const git = (args: string[]) => new GitRepo(this.dir, this.cfg).git(args, { allowFail: true });
+    // (to its end, also when the work is stopped: half a merge is not left in a folder. The stop waits a moment for it – a
+    // hook may hang, or a question for the key that signs – and what comes next in the folder waits for its end)
+    return lasting(resolve(this.dir), new GitRepo(this.dir, this.cfg, undefined, true).merge(ref, message, up), this.signal && abortLater(this.signal, WRITE_MS));
+  }
+
+  private async merge(ref: string, message: string, up: boolean): Promise<TakenIn> {
+    const git = (args: string[]) => this.git(args, { allowFail: true });
+    const before = new Set(await this.changed());
     const who = (await git(['config', 'user.email'])).stdout.trim() ? [] : ['-c', 'user.name=Kurultay', '-c', 'user.email=kurultay@localhost'];
     const m = await git([...who, '-c', 'merge.autoStash=false', 'merge', '--quiet', ...(up ? ['--ff-only'] : ['--no-ff', '-m', message]), ref]);
     if (!m.code) return { took: up ? 'up' : 'merged' };
     const both = (await git(['diff', '--name-only', '--diff-filter=U', '-z'])).stdout.split('\0').filter(Boolean);
     await git(['merge', '--abort']);
     const said = (m.stderr || m.stdout).trim().split('\n');
+    const left = (await this.changed()).filter((f) => !before.has(f));
     // (git names the files it would have to write over on lines of their own, set in)
-    return { why: said[0] ?? '', files: both.length ? both : said.slice(1).filter((l) => /^\s/.test(l)).map((l) => l.trim()), conflict: both.length > 0 };
+    return { why: said[0] ?? '', ...(left.length ? { left } : {}), files: both.length ? both : said.slice(1).filter((l) => /^\s/.test(l)).map((l) => l.trim()), conflict: both.length > 0 };
   }
 
   async defaultBranch(): Promise<string> {
@@ -679,18 +712,32 @@ export class GitRepo {
   }
 
   /**
-   * All of a commit is in the branch – or the branch stood on it once: what the server has then was written again here
-   * (amended, rebased).
+   * All of a commit is in the branch, or was merged – or the branch stood on it once: what the server has then was
+   * written again here (amended, rebased, taken back), and no commit of others went with that.
    */
   async had(branch: string, commit: string): Promise<boolean> {
-    const ref = `refs/heads/${branch}`;
-    return (await this.within(commit, ref)) || (await this.git(['rev-list', '-g', ref], { allowFail: true })).stdout.split('\n').includes(commit);
+    return (await this.within(commit, `refs/heads/${branch}`)) || (await this.over(commit)) || ((await this.stoodOn(branch, commit)) && !(await this.dropped(branch, commit)).length);
+  }
+
+  private async stoodOn(branch: string, commit: string): Promise<boolean> {
+    return (await this.git(['rev-list', '-g', `refs/heads/${branch}`], { allowFail: true })).stdout.split('\n').includes(commit);
+  }
+
+  /**
+   * The commits of others in a commit of the server's that the branch does not have (an agent reset it, say): "subject"
+   * (author). One written again is there: the same change, or the same author at the same time (amended, rebased).
+   */
+  private async dropped(branch: string, commit: string): Promise<string[]> {
+    const mine = ['kurultay@localhost', (await this.git(['config', 'user.email'], { allowFail: true })).stdout.trim().toLowerCase()];
+    const line = (await this.git(['log', '--left-right', '--cherry-pick', '--no-merges', '--format=%m%x1f%ae %at%x1f%ae%x1f%ce%x1f%an%x1f%s', `refs/heads/${branch}...${commit}`], { allowFail: true })).stdout.split('\n').map((l) => l.split('\x1f'));
+    const here = new Set(line.filter(([side]) => side === '<').map(([, id]) => id));
+    return line.filter(([side, id, author, by]) => side === '>' && !here.has(id) && ![author!, by!].every((x) => mine.includes(x.toLowerCase()))).map(([, , , , name, subject]) => `"${subject}" by ${name}`);
   }
 
   /**
    * Push the branch; `options` are git push options (GitLab creates the merge request from them). It takes the place of
    * what the server has only while that is a commit this branch had: what somebody else pushed is never replaced, also
-   * when it was fetched since (by the person's IDE, say) – PushedMeanwhile then.
+   * when it was fetched since (by the person's IDE, say), or taken in and dropped here – PushedMeanwhile then.
    */
   async push(branch: string, options: string[] = []): Promise<GitResult> {
     const at = await this.remote();
@@ -702,9 +749,11 @@ export class GitRepo {
         // (the lease names the commit – none: the server may not have the branch –, so a fetch meanwhile changes nothing)
         const r = await this.git(['push', `--force-with-lease=${branch}:${there}`, ...options.flatMap((o) => ['-o', o]), '-u', at, branch], { allowFail: true, timeoutMs: 30 * 60_000 });
         if (!r.code) return r;
-        if (!/stale info/.test(r.stderr)) throw new GitError(`git push failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
+        if (asked || !/stale info/.test(r.stderr)) throw new GitError(`git push failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
+      } else if (asked) {
+        if (there === undefined) throw new GitError(`${branch} on the server is not as it was last fetched, and it could not be read now. Nothing was pushed – "git fetch" in ${this.dir} says why`);
+        throw new PushedMeanwhile(branch, (await this.stoodOn(branch, there)) ? await this.dropped(branch, there) : []);
       }
-      if (asked) throw new PushedMeanwhile(branch);
       there = await this.onServer(branch);
     }
   }
