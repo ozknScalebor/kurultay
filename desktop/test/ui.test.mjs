@@ -457,7 +457,7 @@ async function newSessionIn(root) {
   const name = root.split(/[\\/]/).pop();
   await w.locator('.side .places').getByRole('link', { name: 'Projects', exact: true }).click();
   await w.locator('.side .proj a.pl', { hasText: name }).click();
-  await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).click();
+  await hoverClick(w.locator('.side .proj', { hasText: name }), w.locator('.side').getByRole('button', { name: `New session in ${name}` }));
   // the project's own screen asks "What should Kurultay do?" too: wait for the new session's
   await w.waitForFunction(() => location.hash.startsWith('#/new/'));
   await w.waitForFunction((r) => document.querySelector('select[aria-label="Project"]')?.value === r, root);
@@ -3260,8 +3260,9 @@ test('notes on an issue, and a question with no project', async () => {
   assert.equal(await w.locator('.side .brand').getByRole('button', { name: 'New session', exact: true }).count(), 1);
   await w.locator('.side .proj a.pl', { hasText: name }).click();
   await w.getByRole('heading', { name, exact: true }).first().waitFor();
-  // the open project's + shows without a hover
-  assert.equal(await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).count(), 1);
+  // the open project's + shows under the pointer only, as its delete button does
+  await w.mouse.move(900, 400);
+  await w.locator('.side').getByRole('button', { name: `New session in ${name}` }).waitFor({ state: 'hidden' });
   await w.getByLabel('Message').waitFor();
   assert.equal(await w.getByRole('group', { name: 'Mode' }).count(), 0);
   await shot('35-project');
@@ -5077,6 +5078,50 @@ test('Projects: every project has its sessions under it before one is opened; a 
   // a session opens straight from the panel
   await tree(few).locator('.sess a').click();
   await w.locator('.sessionhead h1', { hasText: 'Fix the login page' }).waitFor();
+  // … and is the one row marked, in a light tone: its project is not marked with it
+  const marked = () => w.locator('.side .scroll .on').evaluateAll((els) => els.map((e) => (e.matches('.sess') ? e.querySelector('a').title : e.title)));
+  const colour = (row) => row.evaluate((e) => window.getComputedStyle(e).backgroundColor);
+  const [project, open] = [tree(few).locator('.proj'), tree(few).locator('.sess')];
+  await w.locator('.side .sess.on').waitFor();
+  assert.deepEqual(await marked(), ['Fix the login page']);
+  const none = 'rgba(0, 0, 0, 0)';
+  await w.mouse.move(900, 400);
+  assert.equal(await colour(project), none);
+  const tone = await colour(open);
+  assert.ok(tone !== none && Number(/, ([\d.]+)\)$/.exec(tone)?.[1]) < 0.1, `a light tone: ${tone}`);
+  // the project's + comes with the pointer, as the delete buttons do, and goes with it – also after a click on the row
+  const plus = project.locator('button[aria-label^="New session in "]');
+  const buttons = [plus, project.locator('.del'), open.locator('.del')];
+  const gone = () => Promise.all(buttons.map((b) => b.waitFor({ state: 'hidden' })));
+  await gone();
+  await open.locator('a').click();
+  await w.mouse.move(900, 400);
+  await gone();
+  if (shots) await w.screenshot({ path: join(shots, '35d-session-open.png') });
+  // the keyboard reaches them, too: Tab goes from the project's name to its + (a hidden button takes no focus)
+  await project.locator('a.pl').focus();
+  await w.keyboard.press('Shift+Tab');
+  const label = await plus.getAttribute('aria-label');
+  const reached = [];
+  while (reached.length < 6 && reached.at(-1) !== label) {
+    await w.keyboard.press('Tab');
+    reached.push(await w.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName));
+  }
+  assert.equal(reached.at(-1), label, reached.join(', '));
+  // a project closed over the open session is marked in its place
+  await fold(few).click();
+  await tree(few).locator('.proj.on').waitFor();
+  assert.deepEqual(await marked(), [few]);
+  await fold(few).click();
+  await w.locator('.side .sess.on').waitFor();
+  assert.deepEqual(await marked(), ['Fix the login page']);
+  // its + starts a new session: no session is open yet, the project is what is marked
+  await hoverClick(project, plus);
+  await w.waitForFunction(() => location.hash.startsWith('#/new/'));
+  await tree(few).locator('.proj.on').waitFor();
+  assert.deepEqual(await marked(), [few]);
+  await w.mouse.move(900, 400);
+  await gone();
   } finally {
     await second.close();
   }

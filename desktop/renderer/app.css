@@ -22,7 +22,7 @@
   --sel: #2C2A29; --code: #100E0D; --add-bg: rgba(77, 147, 78, 0.15); --del-bg: rgba(224, 96, 92, 0.15);
   --r: 9px; --rc: 12px; --rl: 14px;
   /* the controls' light (one family: buttons raised, fields set in; a hairline inside, a short shadow) */
-  --accent-text: #EB8C57; --focus: rgba(218, 124, 71, 0.6); --hover: rgba(255, 255, 255, 0.05); --press: rgba(255, 255, 255, 0.09);
+  --accent-text: #EB8C57; --focus: rgba(218, 124, 71, 0.6); --hover: rgba(255, 255, 255, 0.05); --press: rgba(255, 255, 255, 0.09); --row-over: rgba(235, 231, 220, 0.03); --row-open: rgba(235, 231, 220, 0.07);
   --edge: rgba(235, 231, 220, 0.13); --edge-soft: rgba(235, 231, 220, 0.07); --lift: 0 1px 2px rgba(0, 0, 0, 0.45); --sink: inset 0 1px 2px rgba(0, 0, 0, 0.25);
   --raised: #1F1D1C; --field: #161413; --float: 0 12px 32px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
   --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239A978D' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -44,7 +44,7 @@
   --brand: linear-gradient(90deg, #262521 0%, #45443E 100%);
   --primary: #B35017; --on-primary: #FFFFFF; --rail: #F7F6F4; --ring: rgba(179, 80, 23, 0.33); --glow: rgba(179, 80, 23, 0.07);
   --sel: #E9E6E2; --code: #FAF9F7; --add-bg: rgba(31, 138, 54, 0.12); --del-bg: rgba(196, 65, 59, 0.12);
-  --accent-text: #9A4310; --focus: rgba(179, 80, 23, 0.55); --hover: rgba(0, 0, 0, 0.04); --press: rgba(0, 0, 0, 0.08);
+  --accent-text: #9A4310; --focus: rgba(179, 80, 23, 0.55); --hover: rgba(0, 0, 0, 0.04); --press: rgba(0, 0, 0, 0.08); --row-over: rgba(38, 37, 33, 0.025); --row-open: rgba(38, 37, 33, 0.055);
   --edge: rgba(38, 37, 33, 0.16); --edge-soft: rgba(38, 37, 33, 0.08); --lift: 0 1px 1.5px rgba(0, 0, 0, 0.08); --sink: inset 0 1px 2px rgba(0, 0, 0, 0.04);
   --raised: #FFFFFF; --field: #FFFFFF; --float: 0 12px 32px rgba(38, 37, 33, 0.14), 0 2px 6px rgba(38, 37, 33, 0.08);
   --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23696960' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -183,10 +183,14 @@ nav.side { position: relative; width: 300px; flex: none; height: 100vh; backgrou
 .side .smore { all: unset; box-sizing: border-box; cursor: pointer; margin: 1px 8px; padding: 4px 10px 4px 32px; border-radius: 10px; font-size: 12px; color: var(--muted); }
 .side .smore:hover { color: var(--text); text-decoration: underline; }
 .side .smore:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.side .sess:not(.wk):hover, .side .sess:not(.wk).on { background: var(--sel); }
+/* the open session: a light tone, a shade more than the row under the pointer */
+.side .sess:not(.wk):hover { background: var(--row-over); }
+.side .sess:not(.wk).on, .side .proj.on { background: var(--row-open); }
 .side .sess:not(.wk):hover a, .side .sess:not(.wk).on a { color: var(--text); text-decoration: none; }
 .side .sess:not(.wk) .del, .side .proj .del { visibility: hidden; }
-.side .sess:not(.wk):hover .del, .side .sess:not(.wk):focus-within .del, .side .proj:focus-within button { visibility: visible; }
+/* a row's buttons: under the pointer, or while the keyboard is in the row – a click does not leave them there. Not
+   :has(:focus-visible): on Tab the name has lost the focus before the button has it, the button is hidden then and gets none */
+.side .sess:not(.wk):hover .del, .side :is(.sess:not(.wk), .proj):focus-within:not(:has(:focus:not(:focus-visible))) button { visibility: visible; }
 .side .iconbtn.del { border: none; color: var(--muted); }
 .side .sess .iconbtn.del { width: 28px; height: 28px; margin-right: 4px; }
 .side .iconbtn.del:hover { color: var(--red); }
@@ -722,9 +726,6 @@ input.switch:checked::after { left: 17px; }
 .side a.q.on { background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge-soft); color: var(--text); font-weight: 600; text-decoration: none; }
 .side .qn { width: 20px; height: 20px; flex: none; border-radius: 3px; background: var(--chip); font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .side .proj .pl { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; }
-.side .proj.on { background: var(--chip); }
-/* the open project's + is always there: it is how a new session starts in Projects */
-.side .proj.on button:not(.del) { visibility: visible; }
 .side .scroll { scrollbar-gutter: stable; }
 /* Task / Question */
 .seg { display: inline-flex; border: 1px solid var(--input-line); border-radius: var(--r); overflow: hidden; }
