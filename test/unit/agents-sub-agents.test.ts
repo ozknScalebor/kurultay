@@ -406,7 +406,16 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.equal(await rt.prompt(sid, text, undefined, undefined, 'Only a plan [[file:0123456789ab a.txt]]'), 'end_turn');
     assert.deepEqual(said(), ['I look at it.', '## Objective of the class: it adds.'], 'known by its mark, not by its words');
     assert.equal(shortened(), 1);
-    assert.deepEqual([asked, rt.askedIn(sid)], [{ sent: text, words: 'Only a plan (attached: a.txt)' }, undefined], 'what the person asked is given to the model again, in that turn');
+    const first = { sent: text, words: 'Only a plan (attached: a.txt)' };
+    assert.deepEqual(asked, [first], 'what the person asked is given to the model again');
+    // … also in the turns after it: alone, or beside what holds from before (an issue, a note on it)
+    rt.opts.askPermission = async () => 'allow';
+    await rt.prompt(sid, 'messages []', undefined, undefined, undefined, true);
+    assert.deepEqual(rt.askedIn(sid), [first]);
+    await rt.prompt(sid, 'messages [ ]', undefined, undefined, 'A note.', true);
+    assert.deepEqual(rt.askedIn(sid), [first, { sent: 'messages [ ]', words: 'A note.' }]);
+    await rt.prompt(sid, 'messages []', undefined, undefined, 'Do it.');
+    assert.deepEqual(rt.askedIn(sid), [{ sent: 'messages []', words: 'Do it.' }]);
   });
 
   it('… also one it began while Kurultay\'s own stream was away, and in what it said last when the end of the turn was lost', async () => {

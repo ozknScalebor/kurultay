@@ -211,7 +211,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** the messages that are summaries the agent wrote for itself, to go on in a shortened conversation: no part of its answer */
   private readonly summaries = new Set<string>();
   /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
-  private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout; /** the message, and the person's own words in it */ sent: string; words?: string; shortened?: boolean }>();
+  private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
+  /** the conversations the agent shortened, and what holds in each: the messages, with the person's own words in them */
+  private readonly shortened = new Set<string>();
+  private readonly holds = new Map<string, Asked[]>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -333,19 +336,17 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private onSummary(sessionId: string, messageId: string, written: boolean): void {
     if (this.summaries.has(messageId)) return;
     this.summaries.add(messageId);
-    const turn = this.turns.get(sessionId);
-    if (turn) turn.shortened = true;
+    this.shortened.add(sessionId);
     if (this.turns.has(sessionId) && !written) this.emit('event', sessionId, { type: 'shortened' });
   }
 
   /**
-   * What the person asked in the turn that runs, once the agent has shortened the conversation in it: the summary stands
-   * for all but the last steps then, also for the message it works on. The model went on by the summary alone (seen: a
-   * request for "only a plan" was carried out after it) – the gateway gives it the person's words again.
+   * What the person asked in a conversation, once the agent has shortened it: the summary stands for all but the last
+   * steps then, also for the message it works on. The model went on by the summary alone (seen: a request for "only a
+   * plan" was carried out after it) – the gateway gives it the person's words again, where they are not there any more.
    */
-  askedIn(sessionId: string): Asked | undefined {
-    const t = this.turns.get(sessionId);
-    return t?.shortened && t.words ? { sent: t.sent, words: t.words } : undefined;
+  askedIn(sessionId: string): Asked[] | undefined {
+    return this.shortened.has(sessionId) ? this.holds.get(sessionId) : undefined;
   }
 
   private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
@@ -421,9 +422,10 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /**
    * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
    * `stopMs`, whatever the agent does (see `stop`). The files the text names (attachments/store.ts) go with it. `onSent`: the message went out to the agent (a stop before that: never).
-   * `words`: what the person asked with it, without what Kurultay tells beside it – not lost when the conversation is shortened.
+   * `words`: what the person asked with it, without what Kurultay tells beside it – not lost when the conversation is
+   * shortened; `more`: what they asked with the messages before it holds as well.
    */
-  async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string): Promise<AcpStopReason> {
+  async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
     if (signal?.aborted) return 'cancelled';
     this.opts.onMessage?.();
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
@@ -432,10 +434,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.withFiles.add(sessionId);
       this.emit('files', sessionId);
     }
+    this.holds.set(sessionId, [...(more ? this.holds.get(sessionId) ?? [] : []), ...(words ? [{ sent: text, words: spelled(words) }] : [])]);
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      return await this.turn(sessionId, text, images, onSent, words && spelled(words));
+      return await this.turn(sessionId, text, images, onSent);
     } finally {
       signal?.removeEventListener('abort', onAbort);
       // (a command of the ended agent writes in the folder until it is gone: what the turn changed is looked at after that)
@@ -443,7 +446,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
-  private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void, words?: string): Promise<AcpStopReason> {
+  private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void): Promise<AcpStopReason> {
     this.turnsRunning.add(sessionId);
     const stuckMs = this.opts.stuckMs ?? STUCK_MS;
     let timer: NodeJS.Timeout | undefined;
@@ -455,7 +458,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // a stopped turn is a stopped one, whatever the agent says: OpenCode first ends the sub-agent, and the agent may
       // get a last request in before its own turn is stopped (it then said end_turn)
       const ended = new Promise<{ stopReason: AcpStopReason }>((resolve, reject) => {
-        this.turns.set(sessionId, { said: new Map(), sent: text, words, end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
+        this.turns.set(sessionId, { said: new Map(), end: (r) => (r instanceof Error ? reject(r) : resolve({ stopReason: r })) });
       });
       this.answered.delete(sessionId);
       const sent = this.need().prompt(sessionId, text, images);

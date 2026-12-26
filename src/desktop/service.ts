@@ -3890,7 +3890,7 @@ export class DesktopService extends EventEmitter {
       const silent = () => !!r && !said.text.slice(r.at).trim();
       if (silent() && stop !== 'cancelled' && !ctl.signal.aborted) {
         live.refused = undefined;
-        stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal);
+        stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
       // the model's last word was a tool call written as text: no work that ended (it stays to be read: the person may have asked for just that)

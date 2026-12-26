@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
-import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
+import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type Asked, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
+import { isTooLong } from '../../src/llm/client.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
@@ -57,12 +58,13 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).status, 401);
   });
 
-  it('a conversation the agent shortened has what the person asked last again: once, in its first message – not a sub-agent\'s, and not while the message is there', async () => {
+  it('a conversation the agent shortened has what the person asked again: once, in its first message – not a sub-agent\'s, and not while the message is there', async () => {
     const { g, sa } = await setup({ a: [good('m1')] });
     const k = g.issueKey({ purpose: 'session' });
     const sent = 'the rules\n\nOnly a plan.';
     let words = 'Only a plan.';
-    g.setAsked(k, (session) => (session === 's1' ? { sent, words } : undefined));
+    let holds: Asked[] | undefined;
+    g.setAsked(k, (session) => (session === 's1' ? holds ?? [{ sent, words }] : undefined));
     const tools = [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: {} } } }];
     const ask = async (messages: unknown[], over: { session?: string; tools?: unknown[]; model?: string } = {}) => {
       const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': over.session ?? 's1' }, body: JSON.stringify({ model: over.model ?? 'auto', messages, tools: over.tools ?? tools }) });
@@ -81,7 +83,11 @@ describe('LLM gateway', () => {
     assert.deepEqual(await ask(short, { session: 'its sub-agent' }), short);
     assert.deepEqual(await ask(short, { tools: [] }), short, 'the request for the summary itself');
     assert.deepEqual(await ask([short[0]]), [short[0]]);
+    // of several messages that hold (an issue, a note on it) those that are gone
+    holds = [{ sent: 'the rules\n\nThe issue.', words: 'The issue.' }, { sent, words }, { sent: 'A note.', words: 'A note.' }];
+    assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /sets:\n\nThe issue\.\n\nA note\.$/);
     // a long one: its beginning and its end, in a small part of the window
+    holds = undefined;
     words = `START ${'x'.repeat(50_000)} END`;
     const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
     assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
@@ -792,6 +798,39 @@ describe('LLM gateway', () => {
       // a first message has nothing to shorten: it waits
       const k2 = g.issueKey({ purpose: 'session' });
       assert.equal((await chat(g, k2, { model: 'auto-131072', messages: msg('word '.repeat(40_000)), tools })).status, 503);
+    });
+
+    it('a conversation that is too long again and again: after three times the turn ends, in words OpenCode does not shorten for – what it sends twice is given once', async () => {
+      const long = 'word '.repeat(8000);
+      const refused: string[] = [];
+      for (const [name, handler] of [['by its length', undefined], ['by its server', () => ({ status: 400, error: "This model's maximum context length is 16384 tokens. However, you requested 17000 tokens." })]] as const) {
+        const { g, sa } = await setup({ a: [good('small', { ctx: 16_384, handler: (r) => (r.tools?.length ? handler?.() : { content: 'A summary' }) })] });
+        const k = g.issueKey({ purpose: 'session' });
+        const ask = async (of: string, messages: unknown[], more: Record<string, unknown> = { tools }) => {
+          const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': of }, body: JSON.stringify({ model: 'auto-16384', messages, ...more }) });
+          return { status: res.status, text: await res.text() };
+        };
+        const work = handler ? talk(10) : [...talk(4000), { role: 'user', content: long }];
+        for (let turn = 0; turn < 2; turn++) {
+          for (let i = 0; i < 3; i++) {
+            assert.match((await ask('s1', work)).text, /context_length_exceeded/, name);
+            assert.equal((await ask('s1', msg('summarize it'), {})).status, 200);
+          }
+          assert.match((await ask('s2', work)).text, /context_length_exceeded/, 'another conversation of the run counts for itself');
+          const last = await ask('s1', work);
+          assert.equal(last.status, 400);
+          refused.push(last.text);
+        }
+        if (handler) continue;
+        assert.equal((await ask('s1', [...talk(10), { role: 'user', content: long }, { role: 'user', content: long }])).status, 200);
+        assert.equal((sa.log.at(-1)!.body.messages as unknown[]).length, 4);
+      }
+      for (const text of refused) {
+        assert.match(text, /The conversation does not get short enough for the context window of the model \(asked for it 3 times\): about \d+ tokens, and the (?:largest )?window of the models? is 16384/);
+        assert.ok(isTooLong(text), 'a review makes its parts smaller for it');
+        // (of the words OpenCode 1.19 shortens a conversation for)
+        assert.doesNotMatch(text, /prompt is too long|exceeds the context window|maximum context length|context[_ ]length[_ ]exceeded|too many tokens|token limit exceeded|reduce the length/i);
+      }
     });
 
     it('an answer longer than the model has room for is asked shorter: a server refuses the whole request otherwise', async () => {

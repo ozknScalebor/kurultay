@@ -201,15 +201,14 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       o.host.holdNext(h, stopNow);
     }, NOTE_LOOK_MS);
     look.unref?.();
-    // what it works on: the issue, and what came to it since
-    const asked = [o.task];
-    const turn = async (text: string) => {
+    /** `words`: the issue, or what came to it since – all of it holds to the end */
+    const turn = async (text: string, words?: string) => {
       if (o.signal.aborted) return 'cancelled';
       turning = true;
       forNote = 0;
       cut = false;
       try {
-        return await h!.rt.prompt(sid!, text, o.signal, o.onSent, asked.join('\n\n'));
+        return await h!.rt.prompt(sid!, text, o.signal, o.onSent, words, true);
       } finally {
         turning = false;
         o.host.releaseHeld(h!);
@@ -225,7 +224,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     };
     let stop: string;
     try {
-      stop = await turn([o.guidance.text, skillsOf(o.task), o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+      stop = await turn([o.guidance.text, skillsOf(o.task), o.task, UNATTENDED].filter(Boolean).join('\n\n'), o.task);
       for (;;) {
         // nobody can allow it: the agent is told so and goes on without it – twice at most for the same thing (it keeps
         // trying it), and not without end
@@ -244,10 +243,9 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         if (!notes.length || (stop !== 'end_turn' && stop !== 'cancelled')) break;
         o.inbox!.clear();
         await o.onNote?.(notes, stop === 'cancelled');
-        asked.push(noteMessage(notes));
         const other = o.modelFor?.(notes.join('\n\n'));
         if (other) o.host.pin(h, other.key);
-        stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'));
+        stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'), noteMessage(notes));
       }
     } finally {
       clearInterval(look);

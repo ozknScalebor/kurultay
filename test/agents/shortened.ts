@@ -3,6 +3,7 @@
  * summary of it and goes on with that. ACP passes the summary on as if it were said to the person – it stood in the
  * answer, at a 16K window in almost every turn, and more than once. Kurultay knows it by its mark and leaves it out.
  * And the summary stood for the person's message, too: Kurultay gives the model their words again.
+ * One that does not get short enough was shortened without end: Kurultay ends the turn.
  */
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
@@ -11,6 +12,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AgentHost } from '../../src/agents/host.js';
+import { jiraAgentRun } from '../../src/agents/jira-run.js';
 import { AGENTS, type AgentId } from '../../src/agents/specs.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { EventBus } from '../../src/util/events.js';
@@ -96,6 +98,45 @@ export function agentShortened(id: AgentId): void {
         assert.deepEqual(again.filter((m) => m.split(words).length !== 2), [], 'once');
       }
       await host.end(id, 'shortened');
+    });
+
+    it('a Jira work: the model has the issue to the end, also in the turn of a note', async () => {
+      left = FILES;
+      summaries = seen.length = 0;
+      const [task, note] = ['Return int64, never touch the public API of the parser.', 'Also write a test.'];
+      let notes = [note];
+      const at: number[] = [];
+      const r = await jiraAgentRun({
+        host, agent: id, root: work, task, label: 'jira:A-1', model: { key: 'm@mock', model: 'm' }, signal: new AbortController().signal, guidance: { text: '[Kurultay] Some rules.', readRoots: [] } as never,
+        // (it comes when the first turn is at its end)
+        inbox: { unread: () => (left ? [] : notes), clear: () => void (notes = []) } as never,
+        onNote: () => {
+          at.push(seen.length, summaries);
+          left = 2;
+        },
+      });
+      assert.equal(r.status, 'completed');
+      assert.ok(at[1] > 0 && seen.length > at[0] + 1, `shortened before the note: ${at}, ${seen.length} requests`);
+      const all = seen.map((x) => JSON.stringify(x.messages));
+      assert.equal(all.filter((m) => m.split(task).length === 2).length, all.length, 'once in every request');
+      assert.equal(all.slice(at[0]).filter((m) => m.split(note).length === 2).length, all.length - at[0]);
+    });
+
+    it('a long message after others: the turn goes on once the conversation is shortened; one that never fits ends it, and it does not shorten without end', async () => {
+      const h = await host.run(id, 'long', { cwd: work, purpose: 'session', label: 'long' });
+      for (const [length, fits] of [[16_000, true], [24_000, false]] as const) {
+        const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+        const say = (text: string) => h.rt.prompt(sid, text, undefined, undefined, text);
+        left = 0;
+        for (let i = 0; i < 6; i++) await say(`Message ${i}: ${'word '.repeat(600)}`);
+        summaries = 0;
+        const end = await say(`Look at this: ${'the limit holds '.repeat(length / 16)}`).catch((e: Error) => e.message);
+        if (fits) assert.equal(end, 'end_turn');
+        else assert.match(end, /^The model's context window is 16K tokens, /);
+        assert.ok(summaries > 0 && summaries <= 4, `${length} characters: ${summaries} summaries`);
+        assert.equal(await say('And a short one.'), 'end_turn');
+      }
+      await host.end(id, 'long');
     });
   });
 }
