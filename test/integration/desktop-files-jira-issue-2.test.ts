@@ -93,7 +93,8 @@ describe('a picture attached to a Jira issue, and the model', () => {
     assert.ok(all.every((a) => !a.images.length));
     assert.match(all[0].user, /<file name="ekran\.png" kind="picture" path="[^"]+">[^<]*<\/file>\n\[A picture was given here, but you cannot see pictures\./);
     const w = warned(lines((await view('ABC-413')).log));
-    assert.ok(w.length && w.every((x) => /^BLIND does not see pictures \(it did not read the number in the test's picture – it answered “[^”]+”\): it is told that they are there, not what is on them – choose another model beside Run$/.test(x.trim().replace(BLIND, 'BLIND'))), w.join('\n'));
+    // (the one that came while it worked is a message of its own)
+    assert.ok(w.length === 2 && w.every((x) => /^BLIND does not see pictures \(it did not read the number in the test's picture – it answered “[^”]+”\): it is told that they are there, not what is on them – choose another model beside Run$/.test(x.trim().replace(BLIND, 'BLIND'))), w.join('\n'));
     await over('ABC-413');
     // worked on with the person: said in the conversation, too
     await svc.call('jira.run', { key: 'ABC-413', source: fromServer(repoUrl(), 'main'), mode: 'manual' });

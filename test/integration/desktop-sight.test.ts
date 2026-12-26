@@ -105,18 +105,55 @@ describe('a picture in an open session', () => {
     assert.deepEqual([(await shown('local')).images, (await shown('local')).unseeing], [true, undefined]);
   });
 
-  it('settings saved while a turn waits for the person: its next request goes to the model of now', async () => {
-    await models('old');
+  /** a turn on the model `old`, which sees none: it waits for the person's answer, `change` is done, and it goes on */
+  const during = async (change: () => Promise<unknown>): Promise<Session> => {
     kit.script = seen((step) => (step === 0 ? runCmd(nodeCmd('1')) : say('Tamam.')));
     asked.length = 0;
     const { id } = (await svc.call('sessions.start', { project: root, text: `Bu ne?\n\n${await mark('picture.png')}` })) as { id: string };
     await until(async () => (await kit.session(svc, id)).ask, 20_000, 'the question');
-    kit.script = seen(() => say('Tamam.'));
-    await models('new');
+    assert.deepEqual(asked, [{ model: 'old', images: [] }]);
+    asked.length = 0;
+    await change();
     await svc.call('sessions.reply', { id, answers: ['Allow'] });
-    const s = await kit.ended(svc, id);
-    assert.deepEqual(asked.filter((a) => a.images[0] !== undefined || a.model === 'old'), [{ model: 'old', images: [] }, { model: 'new', images: [PNG] }]);
-    assert.equal(last(s).unseen, undefined, 'a model got it in the end');
+    return kit.ended(svc, id);
+  };
+
+  it('a turn that waits for the person while the models are changed or tested: its next request goes to the model as it is now', async () => {
+    const access = { baseUrl: kit.mock.url, apiKey: '', models: ['new'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } };
+    for (const [what, change] of [['models.save', () => svc.call('models.save', { models: ['new'], aliases: {} })], ['settings.save', () => svc.call('settings.save', { access })]] as const) {
+      await models('old');
+      const s = await during(change);
+      assert.deepEqual([asked, last(s).unseen], [[{ model: 'new', images: [PNG] }], undefined], what);
+    }
+    await models('old');
+    const old = kit.models.find((m) => m.id === 'old')!;
+    old.images = true;
+    try {
+      const s = await during(() => svc.call('test.models', { kind: 'quick' }));
+      assert.deepEqual([asked, last(s).unseen], [[{ model: 'old', images: [PNG] }], undefined], 'the end of a test');
+    } finally {
+      delete old.images;
+    }
+  });
+
+  it('a picture its server cannot read, and then one the agent opens that it can: the one of the message is still said', async () => {
+    await models('new');
+    const m = kit.models.find((x) => x.id === 'new')!;
+    const was = m.handler!;
+    m.handler = (r) => (r.images.includes(PNG) ? { status: 400, error: 'cannot identify image file' } : was(r));
+    try {
+      const other = kit.project({}, { git: false });
+      copyFileSync(file('photo.jpg'), join(other, 'photo.jpg'));
+      kit.script = seen((step) => (step === 0 ? { toolCall: { name: 'read_file', args: { path: 'photo.jpg' } } } : say('Tamam.')));
+      asked.length = 0;
+      const { id } = (await svc.call('sessions.start', { project: other, text: `Bu ne?\n\n${await mark('picture.png')}` })) as { id: string };
+      const s = await kit.ended(svc, id);
+      assert.deepEqual(asked.map((a) => a.images), [[], [JPG]]);
+      assert.deepEqual(last(s).unseen, { model: 'new', n: 1, of: 1, why: 'its server did not take it: “cannot identify image file”' });
+      assert.deepEqual(lines(s), ['new did not get one of the pictures (its server did not take it: “cannot identify image file”)']);
+    } finally {
+      m.handler = was;
+    }
   });
 
   it('a server that takes one picture: how many of the message it did not get; not one it got before the agent opened another', async () => {
