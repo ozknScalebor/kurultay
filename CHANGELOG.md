@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.1
 
 - **Projects marks one row, in a light tone**: the open session. Its project is no longer marked with it – only when the project's own page is open, or when it is closed over that session.
 - A project's **+** shows when the pointer is on its row, as the delete button does. A click on a row no longer leaves its buttons there.
