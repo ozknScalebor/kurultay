@@ -1325,6 +1325,8 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .selpop .selopt[hidden], .selpop .selgrp[hidden] { display: none; }
 .selpop .selopt .ck { width: 16px; flex: none; display: inline-flex; color: var(--accent-text); }
 .selpop .selopt .sv { overflow: hidden; text-overflow: ellipsis; }
+.selpop .selopt .sv:has(+ .sd) { flex: none; }
+.selpop .selopt .sd { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 .selpop .selopt.act { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .selpop .selopt[aria-selected='true'] { color: var(--text); font-weight: 500; }
 .selpop .selopt[aria-disabled='true'] { opacity: 0.45; cursor: default; }

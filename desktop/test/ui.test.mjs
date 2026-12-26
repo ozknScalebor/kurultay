@@ -5523,6 +5523,113 @@ test('a numbered list in an answer is a plan only when one was asked for, or the
   }
 });
 
+test('$ in the box: the skills this message can use as a list – filtered while one types, by the keys and the pointer; Esc leaves the text, and "$" alone is not sent while it is open', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-dollar-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await madeSession(second, { id: 'dollar', title: 'Dollar', name: 'p', project: '/p', turns: [madeTurn('one', { answer: 'Hello.' })] });
+    await w.evaluate(() => (location.hash = '#/s/dollar'));
+    const box = w.getByLabel('Message');
+    const list = w.getByRole('listbox', { name: 'Skills' });
+    const names = () => list.getByRole('option').locator('.sv').allTextContents();
+    const marked = () => list.locator('.selopt.act .sv').textContent();
+    const sent = () => second.evaluate(() => globalThis.__made.sent);
+    const gone = () => list.waitFor({ state: 'detached' });
+    await box.click();
+    // no skill: where to add one – and Enter sends no message "$"
+    await w.keyboard.type('$');
+    await list.getByText('No skill here yet – add one on the Skills screen.').waitFor();
+    await w.keyboard.press('Enter');
+    await w.keyboard.press('Control+Enter');
+    assert.equal(await box.inputValue(), '$');
+    await w.keyboard.press('Escape');
+    await gone();
+    assert.equal(await box.inputValue(), '$', 'Esc leaves the text');
+    for (const [name, description, enabled] of [['review-notes', 'How to look at a change', true], ['sum-table', 'A table of the sums', true], ['unit-tests', 'When a unit test is written', true], ['zz-off', 'Switched off', false]]) {
+      const r = await w.evaluate((p) => window.kurultay.call('skills.save', p), { target: 'global', name, body: `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n`, enabled, always: false, keywords: [], tag: 'general' });
+      assert.ok(r.ok, r.error);
+    }
+    await box.fill('');
+    assert.deepEqual(await sent(), []);
+    // Enter faster than the skills are read
+    await box.evaluate((el) => {
+      el.setRangeText('$', 0, 0, 'end');
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+      el.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await list.waitFor();
+    assert.deepEqual(await sent(), [], 'Enter while they are read sends nothing');
+    // the ones that are on, with what they are for, over the box, which keeps the focus; the first one is marked
+    await box.fill('Look at this ');
+    await gone();
+    await w.keyboard.type('$');
+    await list.waitFor();
+    assert.deepEqual(await names(), ['$review-notes', '$sum-table', '$unit-tests']);
+    assert.deepEqual(await list.locator('.sd').allTextContents(), ['How to look at a change', 'A table of the sums', 'When a unit test is written']);
+    assert.equal(await marked(), '$review-notes');
+    assert.ok(await box.evaluate((el) => document.activeElement === el));
+    const at = await w.evaluate(() => { const l = document.querySelector('#skill-list').getBoundingClientRect(); const b = document.querySelector('.composer textarea').getBoundingClientRect(); return { over: l.bottom <= b.top, inside: l.top >= 0 && l.left >= 0 && l.right <= window.innerWidth }; });
+    assert.deepEqual(at, { over: true, inside: true });
+    if (shots) await w.screenshot({ path: join(shots, '09k-skill-list.png') });
+    // the keys: ↓ marks, Enter puts it in
+    await w.keyboard.press('ArrowDown');
+    assert.equal(await marked(), '$sum-table');
+    await w.keyboard.press('Enter');
+    await gone();
+    assert.equal(await box.inputValue(), 'Look at this $sum-table ');
+    // filtered while one types: the ones that begin with it, then those that have it; Tab puts it in, too
+    await w.keyboard.type('$n');
+    await list.waitFor();
+    assert.deepEqual(await names(), ['$review-notes', '$unit-tests']);
+    await w.keyboard.type('ot');
+    await w.waitForFunction(() => document.querySelectorAll('#skill-list .selopt').length === 1);
+    await w.keyboard.press('Tab');
+    await gone();
+    assert.equal(await box.inputValue(), 'Look at this $sum-table $review-notes ');
+    // the pointer; in the middle of the text the words after it stay
+    await box.fill('With  please');
+    await box.evaluate((el) => el.setSelectionRange(5, 5));
+    await w.keyboard.type('$u');
+    await list.getByRole('option', { name: /^\$unit-tests/ }).click();
+    await gone();
+    assert.equal(await box.inputValue(), 'With $unit-tests please');
+    await w.keyboard.type('now ');
+    assert.equal(await box.inputValue(), 'With $unit-tests now please');
+    // Esc: closed for this word, the text stays – and Enter is the box's again
+    await box.fill('');
+    await w.keyboard.type('$un');
+    await list.waitFor();
+    await w.keyboard.press('Escape');
+    await gone();
+    await w.keyboard.type('i');
+    assert.equal(await box.inputValue(), '$uni');
+    assert.equal(await list.count(), 0);
+    assert.deepEqual(await sent(), [], 'nothing was sent so far');
+    const send = async (text, open) => {
+      await box.fill('');
+      await w.keyboard.type(text);
+      if (open) await list.waitFor();
+      else {
+        await gone();
+        await w.waitForTimeout(150);
+        assert.equal(await list.count(), 0, text);
+      }
+      const n = (await sent()).length;
+      await w.keyboard.press('Enter');
+      await w.waitForFunction(() => document.querySelector('.composer textarea').value === '');
+      assert.deepEqual((await sent()).slice(n), [text]);
+    };
+    // money and a $ within a word are text; a skill's whole name needs no second Enter
+    await send('It costs $5');
+    await send('a$u');
+    await send('$unit-tests', true);
+    await gone();
+  } finally {
+    await second.close();
+  }
+});
+
 test('a model that does not answer: the question in the conversation and in a review – its countdown, tried again in its place, another model picked and kept', async () => {
   const own = tmp('k-ui-stuck-home-');
   const root = write(tmp('k-ui-stuck-'), { 'a.js': 'export const a = 1;\n' });

@@ -1563,6 +1563,136 @@ function skillItems(input, all) {
   return byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put);
 }
 
+/**
+ * `$` at the start of a word opens the skills of a box as a list, over it or under it: what is typed after the `$` filters
+ * them, ↑ ↓ and Enter or Tab (or a click) put one in the text as $name, Esc closes the list and leaves the text. The box
+ * keeps the focus; a word no skill has in its name (`$5`) shows no list and keeps its keys.
+ */
+function skillList(input, skills) {
+  /** the list: { from: where its $ is, all: the skills (none yet: they are being read), pop, up, q, items: [{ el, k }], at: the marked one } */
+  let cur;
+  /** where the $ is whose list was closed with Esc: it stays closed while its word is written on */
+  let closed = -1;
+  const word = () => {
+    const at = input.selectionStart;
+    const m = at === input.selectionEnd && /(?:^|[\s(`])\$([\w-]*)$/.exec(input.value.slice(0, at));
+    return m ? { from: at - m[1].length - 1, q: m[1].toLowerCase() } : undefined;
+  };
+  const hide = () => {
+    cur.pop?.remove();
+    cur.pop = cur.at = undefined;
+    cur.items = [];
+    input.removeAttribute('aria-controls');
+    input.removeAttribute('aria-activedescendant');
+  };
+  const close = () => {
+    if (!cur) return;
+    hide();
+    cur = undefined;
+    window.removeEventListener('keydown', key, true);
+    window.removeEventListener('scroll', place, true);
+    for (const ev of ['resize', 'hashchange']) window.removeEventListener(ev, close);
+  };
+  function place() {
+    if (!cur?.pop) return;
+    const r = input.getBoundingClientRect();
+    const [tall, wide] = [cur.pop.offsetHeight, cur.pop.offsetWidth];
+    cur.up ??= r.top - 8 >= tall + 6;
+    cur.pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - wide - 8))}px`;
+    cur.pop.style.top = `${Math.max(8, cur.up ? r.top - tall - 6 : Math.min(r.bottom + 6, window.innerHeight - tall - 8))}px`;
+  }
+  const mark = (x) => {
+    for (const y of cur.items) {
+      y.el.classList.toggle('act', y === x);
+      y.el.setAttribute('aria-selected', String(y === x));
+    }
+    cur.at = x;
+    input.setAttribute('aria-activedescendant', x.el.id);
+    x.el.scrollIntoView({ block: 'nearest' });
+  };
+  const put = ({ k }) => {
+    const { from } = cur;
+    close();
+    const end = from + 1 + /^[\w-]*/.exec(input.value.slice(from + 1))[0].length;
+    input.setRangeText(`$${k.name}${/^[ \t]/.test(input.value.slice(end)) ? '' : ' '}`, from, end);
+    input.focus();
+    input.selectionStart = input.selectionEnd = from + k.name.length + 2;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  function paint(q) {
+    hide();
+    cur.q = q;
+    const starts = (k) => k.name.toLowerCase().startsWith(q);
+    const hits = cur.all.filter((k) => k.name.toLowerCase().includes(q));
+    if (!hits.length && (cur.all.length || q)) return;
+    cur.items = [...hits.filter(starts), ...hits.filter((k) => !starts(k))].map((k, i) => {
+      const el = h('div', { class: 'selopt', role: 'option', id: `skill-option-${i}`, 'aria-selected': 'false', title: k.description || undefined },
+        h('span', { class: 'sv' }, `$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`), h('span', { class: 'sd' }, k.description));
+      const x = { el, k };
+      el.addEventListener('mousemove', () => cur?.at !== x && mark(x));
+      el.addEventListener('click', () => put(x));
+      return x;
+    });
+    cur.pop = h('div', { class: 'selpop', id: 'skill-list', role: 'listbox', 'aria-label': 'Skills' },
+      hits.length ? h('div', { class: 'selitems' }, cur.items.map((x) => x.el)) : h('div', { class: 'selnone' }, 'No skill here yet – add one on the Skills screen.'));
+    // (a click in it leaves the focus in the box)
+    cur.pop.addEventListener('mousedown', (e) => e.preventDefault());
+    document.body.append(cur.pop);
+    input.setAttribute('aria-controls', 'skill-list');
+    if (hits.length) mark(cur.items[0]);
+    place();
+  }
+  function key(e) {
+    if (document.activeElement !== input) return close();
+    // (a key that finishes a word of an input method is its own)
+    if (e.isComposing) return;
+    const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    // nothing to pick yet, or at all: Enter does not send a message that is only the word begun here
+    const alone = e.key === 'Enter' && /^\$[\w-]*$/.test(input.value.trim());
+    if (!cur.all) return void (alone && stop());
+    if (!cur.pop) return;
+    if (e.key === 'Escape') {
+      stop();
+      closed = cur.from;
+      close();
+    } else if (!cur.at) {
+      if (alone) stop();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      stop();
+      const i = cur.items.indexOf(cur.at) + (e.key === 'ArrowDown' ? 1 : -1);
+      mark(cur.items[Math.max(0, Math.min(cur.items.length - 1, i))]);
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+      // (its name is there already: Enter is the box's)
+      if (e.key === 'Enter' && cur.at.k.name.toLowerCase() === cur.q) return close();
+      stop();
+      put(cur.at);
+    }
+  }
+  /** `typed`: only what is typed opens it – a caret that goes to a `$` does not */
+  function look(typed) {
+    const w = word();
+    if (w?.from !== closed) closed = -1;
+    if (cur && cur.from !== w?.from) close();
+    if (!w || w.from === closed) return;
+    if (cur) return void (cur.all && cur.q !== w.q && paint(w.q));
+    if (!typed) return;
+    const mine = cur = { from: w.from, items: [] };
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('scroll', place, true);
+    for (const ev of ['resize', 'hashchange']) window.addEventListener(ev, close);
+    skills().catch(() => []).then((all) => {
+      if (cur !== mine) return;
+      mine.all = all;
+      const now = word();
+      if (now?.from === mine.from) paint(now.q);
+      else close();
+    });
+  }
+  input.addEventListener('input', () => look(true));
+  for (const ev of ['keyup', 'click']) input.addEventListener(ev, () => cur && look());
+  input.addEventListener('blur', close);
+}
+
 /** The skills of an issue's work: its project's and every project's (`source`: the place Run's window shows now). */
 const issueSkills = async (key, source) => (await call('skills.issue', { key, ...(source ? { source } : {}) })).skills;
 
@@ -1853,6 +1983,7 @@ function attachments(input, { skills, model, changed, tell, pictures } = {}) {
     const all = await skills().catch(() => []);
     popMenu(btn, 'Add', [{ text: 'Skills', icon: 'skills', items: skillItems(input, all) }, ['File', choose, '', { icon: 'file', hint: 'Ctrl+V' }]]);
   } }, icon('attach'));
+  if (skills) skillList(input, skills);
   input.addEventListener('paste', (e) => {
     const files = filesOf(e.clipboardData, api.pathOf);
     if (!files.length || input.disabled) return;
