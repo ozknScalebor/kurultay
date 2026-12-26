@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
+import { sameComment, withCode } from '../../src/desktop/review-shared.js';
 import { covers, fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
@@ -154,10 +155,32 @@ describe('a suggestion in the indentation of its line', () => {
     // (no heredoc: a shift, a stream)
     assert.equal(indented('x = a << b\ny = x', '    x = a'), '    x = a << b\n    y = x');
   });
-  it('one with an indentation of its own stays as it is (moving the line may be the fix), and so does one for a line at the left', () => {
+  it('one that only moves its line stays as it is, and so does one for a line at the left', () => {
     for (const [fix, line] of [['    return total', '        return total'], ['        a();', '    a();'], ['\ta();', '    a();'], ['a();\n  b();', 'a();'], ['', '    a();'], ['\n', '    a();'], ['return total', '        return total'], ['a();\n', '    a();\r']]) assert.equal(indented(fix!, line!), fix);
     // (spaces at the end of the line are no indentation)
     assert.equal(indented('a();', '    a();   '), '    a();');
+    assert.equal(indented('        a();', '    a();   '), '        a();');
+  });
+  it('one that stands further in or out than its line as a whole is moved by the difference', () => {
+    // (as a model gave it on 2026-12-26: put in as it was, the file was no Python any more)
+    assert.equal(indented('        import ast\n        return ast.literal_eval(data)', '    return eval(data)', 'a.py'), '    import ast\n    return ast.literal_eval(data)');
+    assert.equal(indented('  if (a) {\r\n    b();\r\n\r\n  }', '      c();\r'), '      if (a) {\r\n        b();\r\n\r\n      }');
+    assert.equal(indented('    import ast\n    x = 2', 'x = 1'), 'import ast\nx = 2');
+    assert.equal(indented('      - name: build\n        run: make', '  - name: test'), '  - name: build\n    run: make');
+    assert.equal(indented('      {{ if .a }}\n      b: 1\n      {{ end }}', '  b: 1'), '  {{ if .a }}\n  b: 1\n  {{ end }}');
+    // tabs for spaces where the lines all begin alike
+    assert.equal(indented('\ta();\n\tb();', '    c();'), '    a();\n    b();');
+    assert.equal(indented('    @a\n    @b', '\t@c'), '\t@a\n\t@b');
+    // … not what stands at the very left whatever is around it
+    assert.equal(indented('        cat <<EOF\na: 1\n  b: 2\nEOF\n        c', '    d'), '    cat <<EOF\na: 1\n  b: 2\nEOF\n    c');
+    assert.equal(indented('        a();\n#ifdef B\n        b();\n#endif', '    c();'), '    a();\n#ifdef B\n    b();\n#endif');
+    // only its first line stands further in: the others are where they belong
+    assert.equal(indented('        import ast\n    return 1', '    return 0'), '    import ast\n    return 1');
+    // the first line has it already
+    assert.equal(indented('    if a:\n        b()', '    c()'), '    if a:\n        b()');
+  });
+  it('… and it is not certain how far: the lines do not stand together, or have steps of tabs where the line has spaces', () => {
+    for (const [fix, line] of [['        a()\n  b()', '    c()'], ['  a()\nb()', '    c()'], ['        if a:\n    b()', '    c()'], ['\tif a:\n\t\tb()', '    c()'], ['    if a:\n        b()', '\tc()']]) assert.equal(indented(fix!, line!), undefined, JSON.stringify(fix));
   });
 });
 
@@ -175,12 +198,12 @@ describe('a suggestion takes the place of one line', () => {
     assert.deepEqual(fix(2, 'con = connect(path)\ncur = con.execute(q2)'), without(3));
     // the lines below as they are, however short
     assert.deepEqual(fix(4, 'return cur.fetchone()\nreturn'), without(5));
-    assert.deepEqual(fixFor({ path: 'a.yaml', line: 1, severity: 'major', comment: 'x', suggestion: 'cat <<A\nb\nA' }, { line: 1, text: '  touch a' }, () => undefined), { suggestion: '  cat <<A\n  b\n  A' });
+    assert.deepEqual(fixFor({ path: 'a.yaml', line: 1, severity: 'major', comment: 'x', suggestion: 'cat <<A\nb\nA' }, { line: 1, text: '  cat b' }, () => undefined), { suggestion: '  cat <<A\n  b\n  A' });
   });
   it('… and no other: a line that may well stand there twice, one that is not below it, the lines that are not known', () => {
-    assert.deepEqual(fix(2, 'x = 1\nreturn cur.fetchone()[0]'), { suggestion: '    x = 1\n    return cur.fetchone()[0]' });
+    assert.deepEqual(fix(2, 'con = connect(1)\nreturn cur.fetchone()[0]'), { suggestion: '    con = connect(1)\n    return cur.fetchone()[0]' });
     assert.deepEqual(fix(4, 'if a: b()\nreturn\nc()'), { suggestion: '    if a: b()\n    return\n    c()' });
-    assert.deepEqual(fix(5, 'a.b()\nc.d()'), { suggestion: '    a.b()\n    c.d()' });
+    assert.deepEqual(fix(5, 'a.b()\nreturn c.d()'), { suggestion: '    a.b()\n    return c.d()' });
     // a check that the file has further down once more
     const go = ['a, err := f()', 'b, err := g()', 'if err != nil {', '\treturn err', '}'];
     const check = 'a, err := f()\nif err != nil {\n\treturn err\n}';
@@ -214,12 +237,112 @@ describe('a suggestion takes the place of one line', () => {
     assert.equal(covers('rows = q(a, b)\nres.json(rows);', { text: 'res.json(rows);', suggestion: 'x();' }), true);
     assert.equal(covers('if a is None:\n    return None', { text: 'c = b.d', suggestion: 'if b is None:\n    return None\nc = b.d' }), false);
   });
-  it('a very long line below it (a packed file) takes no time', () => {
+  it('a very long line below it, or its own (a packed file) takes no time', () => {
     const long = `${'a'.repeat(200_000)};`;
     const t = performance.now();
-    assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'b();\nc();' }, { line: 1, text: 'a();' }, () => long), { suggestion: 'b();\nc();' });
+    assert.deepEqual(fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: 'a(1);\nc();' }, { line: 1, text: 'a();' }, () => long), { suggestion: 'a(1);\nc();' });
     assert.equal(redoes('b();\nc();', long), false);
     assert.ok(performance.now() - t < 2000);
+    // (looked at sign by sign: some tenths of a second, not minutes)
+    for (const own of [long, `a(${'b,"c",'.repeat(30_000)}d);`, `${'('.repeat(50_000)}${')'.repeat(50_000)}`, `if (${'a && '.repeat(40_000)}b) {`]) fixFor({ path: 'a.js', line: 1, severity: 'major', comment: 'x', suggestion: `${own}\n${own.replace('a', 'b')}` }, { line: 1, text: `${own} ` }, () => long);
+    assert.ok(performance.now() - t < 30_000);
+  });
+  const put = (path: string, text: string, suggestion: string) => fixFor({ path, line: 7, severity: 'major', comment: 'x', suggestion }, { line: 7, text }, () => undefined);
+  it('one that only adds lines is left out: its line would be gone – and the reviewer is told to repeat it', () => {
+    // (as a model gave them on 2026-12-26: the return and the load were gone)
+    assert.deepEqual(put('a.py', '    return cur.fetchone()[0]', 'con.close()'), { without: 'it takes the place of line 7 and does not do what that line does, which would be gone: return cur.fetchone()[0] – give the same comment once more, with that line in the suggestion, too, changed or as it is' });
+    assert.match(put('a.py', '        self.store[key] = self.load(key)', 'if len(self.store) > 100:\n    self.store.clear()').without ?? '', /^it takes the place of line 7 /);
+    for (const [path, line, fix] of [
+      // a check before a way out: it does not always leave
+      ['a.py', '    return a / b', '    if not b:\n        return 0'],
+      ['a.js', '  return a / b;', 'if (!b) return 0;'],
+      ['a.js', '  return a / b;', 'for (const x of a) {\n  if (!x) {\n    log(x);\n    return 0;\n  }\n}'],
+      ['a.py', '        raise', 'log("failed")'],
+      // … before a value, which is only asked for
+      ['a.py', '    path = cfg.path', 'if cfg.path is None:\n    raise ValueError("no path")'],
+      ['a.js', '  const path = cfg.path;', 'if (!cfg.path) throw new Error("no path");'],
+      ['a.js', '  save(user);', 'if (!user) return;'],
+      ['a.go', '\tf, err := os.Open(name)', 'defer f.Close()'],
+      ['a.js', '  let count = 0;', 'let total = 0;'],
+      ['a.py', '    n += len(x)', 'log(n)'],
+      // a note, a text or another import only
+      ['a.js', 'function save(user) {', '/** Saves the user. */'],
+      ['A.java', '  int sum(int a) { return a; }', '  int twice(int b) { return 2 * b; }'],
+      ['a.c', '#include <stdio.h>', '#include <string.h>'],
+      ['a.py', 'import os', 'import ast'],
+      ['a.yml', '  image: node:22', 'timeout-minutes: 10'],
+      ['a.css', '  outline: none;', 'border: 1px solid red;'],
+    ]) assert.match(put(path!, line!, fix!).without ?? 'taken', /^it (takes the place of line 7 and does not do|does not open and close)/, fix);
+  });
+  it('… one that does the work of its line another way is taken', () => {
+    for (const [path, line, fix] of [
+      ['a.py', '    return cur.fetchone()[0]', '    try:\n        return cur.fetchone()[0]\n    finally:\n        con.close()'],
+      ['a.py', '    return cur.fetchone()[0]', '    row = cur.fetchone()\n    return row[0] if row else None'],
+      ['a.py', '    return a / b', '    if b:\n        return a / b\n    else:\n        return 0'],
+      ['a.js', '  return total;', '  if (!total) {\n    return 0;\n  } else {\n    return round(sum);\n  }'],
+      ['a.js', '  return a;', '  throw new Error("not here");'],
+      ['a.py', '        self.store[key] = self.load(key)', '        if len(self.store) > 100:\n            self.store.clear()\n        self.store[key] = self.load(key)'],
+      ['a.py', '    f = open(path)', '    with open(path) as f:\n        data = f.read()'],
+      ['a.py', '    n += len(x)', '    n = n + size(x)'],
+      ['a.js', '  const data = JSON.parse(text);', '  const parsed = JSON.parse(text);'],
+      ['a.js', '  items.forEach(async (i) => { await save(i); });', '  for (const i of items) await save(i);'],
+      ['a.js', '  save(user);', '  if (user) save(user);'],
+      ['a.js', '  save(user);', '  if (user) {\n    save(user, true);\n  }'],
+      ['a.js', '  if (a == b) {', '  if (a === b) {'],
+      ['a.py', '    for i in range(len(v)):', '    for x in items:'],
+      ['a.py', '    except:', '    except ValueError:'],
+      ['a.py', '    def stls(self, keyfile=None, certfile=None):', '    def stls(self, context=None):'],
+      ['A.java', '  String ad() { return "Odeme"; }', '  String ad() { return "Ödeme"; }'],
+      ['a.py', '        pass', '        log.exception("failed")'],
+      ['a.yml', '  image: node', '  image: python:3'],
+      ['a.json', '  "version": "1.0.0",', '  "version": "2.4.1",'],
+      ['a.go', '\tf, _ := os.Open(name)', '\tf, err := os.Open(name)\n\tif err != nil {\n\t\treturn err\n\t}'],
+      ['a.html', '<img src="a.png">', '<img src="a.png" alt="The plan">'],
+      // nothing is lost with a note or an empty line, and a sentence may be written anew
+      ['a.py', '    # todo: close it', '    con.close()'],
+      ['a.js', '  // todo: close it', '  con.close();'],
+      ['a.js', '', 'con.close();'],
+      ['a.md', 'The old words.', 'A new sentence'],
+    ]) assert.deepEqual(put(path!, line!, fix!), { suggestion: fix }, fix);
+  });
+  it('one that does not open and close what its line does is left out: the lines around it would not fit', () => {
+    for (const [path, line, fix] of [['a.js', '  if (a) {', '  if (a && b) c();'], ['a.js', '}', 'con.close();'], ['a.js', '  run(a,', '  run(a, b);'], ['a.js', '  run(a);', '  run(a).then(() => {']]) assert.match(put(path!, line!, fix!).without ?? 'taken', /^it does not open and close the same brackets as line 7, /, fix);
+    // (a bracket of a text or of a note is none; a // in Python is a division, in an address no note)
+    for (const [path, line, fix] of [['a.js', '  log(a);', '  log(a, ":(");'], ['a.js', '  log(a);', '  log(a); // (both'], ['a.js', '  } else {', '  } else if (a) {\n    b();\n  } else {'], ['a.py', '    n = (a // 2)', '    n = (a // (2 + b))'], ['a.py', '    a = b  # (one', '    a = b + 1'], ['a.js', '  get("https://x", a);', '  get("https://y", a, 1);']]) assert.deepEqual(put(path!, line!, fix!), { suggestion: fix }, fix);
+  });
+  it('one that is no Python in place of its line is left out: a head that holds nothing, a line further in under none', () => {
+    for (const [line, fix] of [
+      ['    con = connect(path)', '    with connect(path) as con:'],
+      ['    def average(values):', '    """The average of the values."""'],
+      ['    if key in store:', '    key = store.get(key)'],
+      ['    a = b(c)', '    a = b\n        a = b(c, d)'],
+      ['    a = b(c)', '    if c:\n    a = b(c, d)'],
+      ['    a = b(c)', '    if c:\n        a = b(c)\n      d()'],
+      ['    a = b(c)', '    if c:\n\t\ta = b(c)'],
+    ]) assert.match(put('a.py', line!, fix!).without ?? 'taken', /^it is no Python in place of line 7, which begins with 4 spaces: /, fix);
+    for (const [line, fix] of [
+      ['    def get(self, key, store={}):', '    def get(self, key, store=None):\n        if store is None:\n            store = {}'],
+      ['    with open(path) as f:', '    with open(\n            path,\n            encoding="utf-8") as f:'],
+      ['    if a', '    if a:'],
+      ['    a = b(c)', '    a = {\n        "b": b(c),\n    }'],
+      ['    a = b(c)', '    a = """\n  b:\n        c\n"""'],
+      ['    a = b(c)', '    a = b(c) + \\\n        d'],
+      ['        a = b(c)', '        a = b(c)\n    d()'],
+      ['            size=None):', '            size=None,\n            most=9):'],
+      ['    "a",', '    "a"\n      "b",'],
+    ]) assert.deepEqual(put('a.py', line!, fix!), { suggestion: fix }, fix);
+  });
+  it('how far its lines go in is not certain: said with what the line begins with', () => {
+    assert.match(put('a.py', '\treturn a', '    if a:\n        return a\n    return b').without ?? '', /^line 7 begins with 1 tab, and it is not clear how far in its lines belong there – give the same comment once more, with the suggestion as it is to stand in the file$/);
+    assert.match(put('a.py', 'b = a', 'b = a\n  c()').without ?? 'taken', /^it is no Python in place of line 7, which begins with no space/);
+  });
+  it('the code of one that was left out is read in the comment; the same comment once more is known by its words', () => {
+    assert.equal(withCode('Never closed.', 'con.close()'), 'Never closed.\n\n```\ncon.close()\n```');
+    assert.equal(withCode('A block.', '```js\na\n```'), 'A block.\n\n````\n```js\na\n```\n````');
+    assert.equal(withCode('Call `con.close()` first.', 'con.close()'), 'Call `con.close()` first.', 'it is there already');
+    for (const code of ['con.close()', 'a\n\nb', '```\na\n```']) assert.equal(sameComment(withCode('Never closed.', code), 'never  closed.'), true, code);
+    assert.equal(sameComment('Use this:\n\n```\na\n```', 'Use this:\n\n```\na\n```'), true);
+    assert.equal(sameComment(withCode('Never closed.', 'con.close()'), 'Never opened.'), false);
   });
   it('one that ends with its own line adds lines before it; one for another line, and none at all', () => {
     assert.deepEqual(fix(3, 'cur = con.execute(q)\nreturn cur.fetchone()[0]\ncur = con.execute(q)'), { suggestion: '    cur = con.execute(q)\n    return cur.fetchone()[0]\n    cur = con.execute(q)' });

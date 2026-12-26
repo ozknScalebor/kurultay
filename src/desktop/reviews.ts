@@ -16,7 +16,7 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, textBefore } from './review-shared.js';
+import { judge, rulesBudget, sameComment, textBefore, withCode } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -900,17 +900,20 @@ export class Reviews {
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
-      const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
-      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment));
+      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment));
+      // (one that is left out stays in the comment, as code to read)
+      const body = without && rc.suggestion ? withCode(rc.comment, rc.suggestion) : rc.comment;
+      const left = without ? ` Its suggestion was left out: ${without}.` : '';
       // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && suggestion && had.suggestion === undefined && had.state === 'draft') {
-        had.suggestion = suggestion;
+      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'draft') {
+        had.body = body;
+        if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
       }
-      if (had) return { ok: false, message: 'You already gave this comment on this line.' };
-      if (earlier.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
+      if (had) return { ok: false, message: `You already gave this comment on this line.${left}` };
+      if (earlier.some((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
       const fid = `f${++ids}`;
       st.findings.push({
         id: fid,
@@ -920,13 +923,13 @@ export class Reviews {
         ...(at.old !== undefined ? { oldLine: at.old } : {}),
         ...(at.line !== rc.line ? { asked: rc.line } : {}),
         severity: rc.severity,
-        body: rc.comment,
+        body,
         ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'draft',
       });
       this.save(st);
-      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
+      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${left}` };
     };
 
     show('reviewing');

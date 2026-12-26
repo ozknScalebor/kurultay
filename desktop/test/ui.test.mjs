@@ -87,7 +87,7 @@ const reviewScript = (task, step) =>
 /** the reviewer of a local review: a finding with a fix, one without, then its closing word */
 const localScript = (step) => [
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
-  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.' } } },
+  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.', suggestion: 'import assert from "node:assert";\nassert.ok(true);' } } },
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'major', comment: 'Bu sabit başka yerde de tanımlı olabilir.' } } },
   { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } }, after: localHeld },
 ][step];
@@ -3958,6 +3958,10 @@ test('review, Local: a project open here – what is not committed, its findings
   assert.deepEqual(await w.evaluate(() => [...document.querySelectorAll('.rvsug pre, .rvsug code, .lrdiff .dl')].slice(0, 6).map((e) => window.getComputedStyle(e).fontVariantLigatures).filter((x, i, a) => a.indexOf(x) === i)), ['none']);
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with AI' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with AI' }).count(), 0, 'a finding with a fix is applied, not sent');
+  // … one whose fix would take its line away: the code is read in the comment, there is nothing to apply
+  const adds = w.locator('.lrf[data-finding="f2"]');
+  assert.equal((await adds.locator('.rvbody pre').innerText()).trim(), 'import assert from "node:assert";\nassert.ok(true);');
+  assert.deepEqual([await adds.locator('.rvsug').count(), await adds.getByRole('button', { name: 'Apply', exact: true }).count()], [0, 0]);
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
   // one the second look could not settle: apart under the files, with its question and its lines, not under the change
   const f3 = w.locator('.lrf[data-finding="f3"]');

@@ -361,6 +361,63 @@ describe('desktop service: a local review', () => {
     await svc.call('projects.remove', { path: root });
   });
 
+  it('a fix that only adds lines would take its line away: it is code to read in the comment, the reviewer is told and may repeat the line; one that stands further in as a whole is put in where its line stands; a review of an earlier Kurultay, too', async () => {
+    const root = tmpProject({ 'stats.py': '' }, { prefix: 'k-local-review-adds-' });
+    g(root, 'init', '-q');
+    g(root, 'add', '.');
+    g(root, 'commit', '-qm', 'base');
+    const code = ['def read_config(path):', '    f = open(path)', '    data = f.read()', '    return eval(data)', '', '', 'def find_user(conn, name):', '    cur = conn.execute("SELECT id FROM users")', '    return cur.fetchone()[0]', '', '', 'class Cache:', '    def fill(self, key):', '        self.store[key] = self.load(key)', ''];
+    writeFileSync(join(root, 'stats.py'), code.join('\n'));
+    await svc.call('projects.add', { path: root });
+    // as a model gave them (the real ones of 2026-12-26)
+    const said: string[] = [];
+    script = (step, req) => {
+      said[step] = String(req.messages.at(-1)?.content ?? '');
+      return [
+        comment('stats.py', 4, 'blocker', 'eval runs the file.', { suggestion: '        import ast\n        return ast.literal_eval(data)' }),
+        comment('stats.py', 9, 'major', 'The connection stays open.', { suggestion: 'conn.close()' }),
+        comment('stats.py', 14, 'major', 'It grows for ever.', { suggestion: 'if len(self.store) > 100:\n    self.store.clear()' }),
+        // … that one once more, with its line in it; the one before it still without
+        comment('stats.py', 14, 'major', 'It grows for ever.', { suggestion: 'if len(self.store) > 100:\n    self.store.clear()\nself.store[key] = self.load(key)' }),
+        comment('stats.py', 9, 'major', 'The connection stays open.', { suggestion: 'conn.commit()\nconn.close()' }),
+        call('finish', { summary: 'three' }),
+      ][step];
+    };
+    const review = async () => ((await svc.call('local.get', { root })) as Get).review;
+    await svc.call('local.start', { root });
+    const r = await until(async () => { const x = await review(); return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+    const gone = 'Its suggestion was left out: it takes the place of line 9 and does not do what that line does, which would be gone: return cur.fetchone()[0] – give the same comment once more, with that line in the suggestion, too, changed or as it is.';
+    assert.deepEqual(said.slice(1), [
+      'Taken: stats.py:4.',
+      `Taken: stats.py:9. ${gone}`,
+      `Taken: stats.py:14. ${gone.replace('line 9', 'line 14').replace('return cur.fetchone()[0]', 'self.store[key] = self.load(key)')}`,
+      'Taken: the suggestion for stats.py:14.',
+      `You already gave this comment on this line. ${gone}`,
+    ]);
+    const adds = '        if len(self.store) > 100:\n            self.store.clear()\n        self.store[key] = self.load(key)';
+    assert.deepEqual(r.findings.map((f) => [f.line, f.body, f.suggestion]), [
+      [4, 'eval runs the file.', '    import ast\n    return ast.literal_eval(data)'],
+      [9, 'The connection stays open.\n\n```\nconn.commit()\nconn.close()\n```', undefined],
+      [14, 'It grows for ever.', adds],
+    ]);
+    const all = (await svc.call('local.applyAll', { root })) as Applied;
+    assert.deepEqual([all.done, all.skipped], [2, []]);
+    const fixed = [...code.slice(0, 3), '    import ast', '    return ast.literal_eval(data)', ...code.slice(4, 13), adds, ''];
+    assert.equal(readFileSync(join(root, 'stats.py'), 'utf8'), fixed.join('\n'));
+    await assert.rejects(svc.call('local.apply', { root, finding: 'f2' }), /this finding has no fix to apply – send it to the agent/);
+    await svc.call('local.discard', { root });
+    // (as an earlier Kurultay kept it: with the fix as the model wrote it)
+    const kept = join(stateDirFor(root), 'local-review.json');
+    const st = JSON.parse(readFileSync(kept, 'utf8')) as LocalReviewState;
+    Object.assign(st.findings[0]!, { suggestion: '        import ast\n        return ast.literal_eval(data)' });
+    Object.assign(st.findings[1]!, { body: 'The connection stays open.', suggestion: '    conn.close()' });
+    writeFileSync(kept, JSON.stringify(st));
+    assert.deepEqual((await review())!.findings.slice(1, 2).map((f) => [f.body, f.suggestion]), [['The connection stays open.\n\n```\n    conn.close()\n```', undefined]]);
+    await svc.call('local.applyAll', { root });
+    assert.equal(readFileSync(join(root, 'stats.py'), 'utf8'), fixed.join('\n'));
+    await svc.call('projects.remove', { path: root });
+  });
+
   it('files git writes with CRLF (core.autocrlf, as Git for Windows sets it): the changed line is one line, not the whole file', async () => {
     const lf = Array.from({ length: 30 }, (_, i) => `int v${i + 1};`).join('\n') + '\n';
     const root = tmpProject({ 'a.c': lf }, { prefix: 'k-local-review-crlf-' });

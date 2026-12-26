@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, ut
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
-import { covers, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
+import { covers, fitted, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
@@ -14,7 +14,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, textBefore } from './review-shared.js';
+import { judge, rulesBudget, sameComment, textBefore, withCode } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -315,6 +315,12 @@ export class LocalReviews {
         st.error = 'Kurultay was closed while the review ran';
         st.phase = undefined;
       }
+      // (a review kept by an earlier Kurultay may have a fix that would break the file, or take away what its line does)
+      for (const f of st.findings) {
+        if (!f.suggestion || f.state === 'applied' || 'fix' in fitted(f.suggestion, f, f.path)) continue;
+        f.body = withCode(f.body, f.suggestion);
+        delete f.suggestion;
+      }
       return st;
     } catch {
       return undefined;
@@ -568,16 +574,19 @@ export class LocalReviews {
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this change'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines of the change in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem, or say it in the summary.` };
-      const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
-      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment));
+      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment));
+      // (one that is left out stays in the comment, as code to read)
+      const body = without && rc.suggestion ? withCode(rc.comment, rc.suggestion) : rc.comment;
+      const left = without ? ` Its suggestion was left out: ${without}.` : '';
       // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && suggestion && had.suggestion === undefined && had.state === 'open') {
-        had.suggestion = suggestion;
+      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'open') {
+        had.body = body;
+        if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
       }
-      if (had) return { ok: false, message: 'You already gave this comment on this line.' };
+      if (had) return { ok: false, message: `You already gave this comment on this line.${left}` };
       const id = `f${++ids}`;
       st.findings.push({
         id,
@@ -586,13 +595,13 @@ export class LocalReviews {
         reviewedLine: at.line,
         text: at.text,
         severity: rc.severity,
-        body: rc.comment,
+        body,
         ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'open',
       });
       this.save(st);
-      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
+      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${left}` };
     };
     show('reviewing');
     const r = await this.deps.review({
@@ -746,8 +755,8 @@ export class LocalReviews {
     } catch {
       throw new Error(`${f.path} is not there any more`);
     }
-    // (a review kept by an earlier Kurultay has the fix as the model wrote it)
-    const fix = indented(f.suggestion, f.text, f.path);
+    // (a review kept by an earlier Kurultay has the fix as the model wrote it; one that cannot be put in is none: see state)
+    const fix = indented(f.suggestion, f.text, f.path) ?? f.suggestion;
     const next = replaceLine(content, f.line, f.text, fix);
     if (next === undefined) throw new Error(`line ${f.line} of ${f.path} changed since the review – review again`);
     writeFileSync(file, encodeText(next, encoding));
