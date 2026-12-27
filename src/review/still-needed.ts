@@ -37,7 +37,7 @@ interface Head { /** the name of the method */ name?: string; /** it is called o
 interface Gives { /** to the lines it holds */ held: string[]; /** to those that follow it, too */ kept: string[]; /** to a part of itself */ own: string[]; from: number; to: number; method?: { name: string; bound: boolean } }
 
 const step = (l: string): number => /^[ \t]*/.exec(l)![0].length;
-const esc = (n: string): string => n.replace(/\$/g, '\\$');
+const esc = (n: string): string => n.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 /** the name on its own, not of another thing (`x.name`, but `...name`) */
 const word = (n: string, flags = ''): RegExp => new RegExp(`(?<![\\p{L}\\p{N}_$]|(?<!\\.\\.)\\.|->|::)${esc(n)}(?![\\p{L}\\p{N}_$])`, `u${flags}`);
 /** the last name of a text */
@@ -152,7 +152,7 @@ function gives(code: string[], i: number, path: string): Gives {
   const brings = /^\s*(?:from\s+\S+\s+)?import\s+(?:type\s+)?(.*)/.exec(l)?.[1];
   if (brings) for (const x of brings.replace(/\bfrom\b.*/, '').split(/[,{}]/)) kept.push(...(/^\W*(?:type\s+)?(?:[\w$*]+\s+as\s+)?([\w$]+)\W*$/.exec(x)?.slice(1) ?? []));
   const names = (all: string[]) => [...new Set(all)].filter((n) => !NO_NAME.test(n));
-  return { held: names(held), kept: names(kept), own: names(own), from: head?.from ?? i, to: head?.to ?? i, ...(head?.name && !/[.?!]/.test(head.name) ? { method: { name: head.name, bound: head.bound } } : {}) };
+  return { held: names(held), kept: names(kept), own: names(own), from: head?.from ?? i, to: head?.to ?? i, ...(head?.name && /^[\p{L}\p{N}_$]+$/u.test(head.name) ? { method: { name: head.name, bound: head.bound } } : {}) };
 }
 
 /** the lines below a place that a name given there is for: those it holds, or all to the end of its block (`far`: of its method) */
@@ -205,13 +205,21 @@ const needs = (l: string, name: string, path: string): boolean => {
 const calls = (l: string, name: string, bound: boolean): boolean =>
   [...l.matchAll(new RegExp(`(?<![\\w$])${esc(name)}\\s*\\(`, 'g'))].some((m) => /\b(?:self|this|cls)(?:\.|->)$/.test(l.slice(0, m.index)) || (!bound && /(?:^|[^\w$.:>\s]|=>|\b(?:return|await|yield|and|or|not|in|if|elif|else|while|throw|raise|assert|print|case))\s*$/.test(l.slice(0, m.index))));
 
+/** a text brings the name in itself: behind a type or a declaring word, in a pattern, or in a list that gets its values */
+const declares = (text: string, name: string, path: string): boolean => {
+  const n = esc(name);
+  return new RegExp(`\\b(?:let|var|val|const|my|our|local|read|def|class)\\b[^=;]*?(?<![\\w$.])${n}(?![\\w$])|^\\s*[[({]?\\s*(?:[\\w$,*\\s]*[\\s,*])?\\$?${n}\\s*(?:,[\\w$,*\\s]*)?[\\])}]?\\s*=(?![=>~])`, 'm').test(text)
+    || (!HASH.test(path) && [...text.matchAll(word(name, 'g'))].some((m) => { const type = /([\p{L}\p{N}_$]+)[>\]?*&]*\s+[*&]*$/u.exec(text.slice(0, m.index))?.[1]; return !!type && !BEHIND.test(type); }));
+};
+
 /** what a text gives the name: `name: type = value` */
 const value = (text: string, name: string): string | undefined =>
   /^\??\s*(?::(?:[^=\n]|=>)*)?=(?![=>])\s*(\S[^]*)/.exec(split(text.slice(word(name).exec(text)?.index ?? text.length).slice(name.length))[0]!)?.[1];
 
 /** the file that was read last: a kept review asks for the same one with each of its fixes, whenever it is looked at */
-let read: { text: string; path: string; lines: string[]; code: string[] } | undefined;
-function linesOf(text: string, path: string): { lines: string[]; code: string[] } {
+interface Read { text: string; path: string; lines: string[]; code: string[]; /** see methods */ of?: number[] }
+let read: Read | undefined;
+function linesOf(text: string, path: string): Read {
   if (read?.text !== text || read.path !== path) {
     const lines = text.replace(/\r\n?/g, '\n').split('\n');
     read = { text, path, lines, code: maskCode(lines.join('\n'), HASH.test(path)).split('\n').map((l) => (l.length > LONG ? '' : l)) };
@@ -265,4 +273,51 @@ export function stillNeeded(fix: string, line: number, text: string, path: strin
   if (named.some((n) => opening(code[n]!, path)?.[2] === name && gives(code, n, path).method?.name === name)) return undefined;
   const n = named.find((k) => calls(code[k]!, name, bound));
   return n === undefined ? undefined : found(name, n);
+}
+
+/** A fix for one line of a file. */
+export interface FixAt { line: number; fix: string }
+
+/** the first line of the method each line is in, the outermost one (-1: in none) */
+function methods(code: string[], path: string): number[] {
+  let of = -1;
+  let to = -1;
+  return code.map((l, n) => {
+    if (of >= 0 && n > to && l.trim() && step(l) <= step(code[of]!) && !/^\s*[)\]}{]/.test(l)) of = -1;
+    const head = of < 0 && opening(l, path) ? headOf(code, n, path, within(code, n)) : undefined;
+    if (head) [of, to] = [n, head.to];
+    return of;
+  });
+}
+
+/**
+ * The name a fix uses that only another one gives it, one that was left out (undefined: there is none, or it is not known):
+ * a name renamed in two comments, one for each of its lines – without the first, the second line fails. In doubt it is there
+ * without the other one, too: only a name that the file has nowhere, or in other methods alone, counts, and none that the
+ * line gives as it is. `text`: the file as it is.
+ */
+export function onlyWith(of: FixAt, other: FixAt, text: string, path: string): string | undefined {
+  if (of.line === other.line || text.length > MOST || !CODE.test(path)) return undefined;
+  const file = linesOf(text, path);
+  const { code } = file;
+  if (Math.max(of.line, other.line) > code.length) return undefined;
+  const [own, put] = [of, other].map((x) => maskCode(x.fix.replace(/\r\n?/g, '\n').replace(/\n$/, ''), HASH.test(path)).split('\n')) as [string[], string[]];
+  const then = code.toSpliced(other.line - 1, 1, ...put);
+  const at = of.line - 1 + (of.line > other.line ? put.length - 1 : 0);
+  const names = put.flatMap((_, k) => {
+    const g = gives(then, other.line - 1 + k, path);
+    return [...(g.method ? [g.method.name] : []), ...(reached(then, g, true).includes(at) ? g.held : []), ...(reached(then, g, false, WIDE.test(path)).includes(at) ? g.kept : [])];
+  });
+  const was = gives(code, other.line - 1, path);
+  const stay = [...(was.method ? [was.method.name] : []), ...was.held, ...was.kept];
+  const now = code.toSpliced(of.line - 1, 1, ...own);
+  const its = own.flatMap((_, k) => { const g = gives(now, of.line - 1 + k, path); return [...g.held, ...g.kept, ...g.own]; });
+  // (`json:` and `:json` are Ruby's names of a key)
+  const said = /\.rb$/i.test(path) ? own.map((l) => l.replace(/(?<![:\w]):[a-z_]\w*|\b[a-z_]\w*:(?!:)/gi, '')) : own;
+  return names.find((name) => said.some((l) => uses(l, name, l, path)) && ![...its, ...stay].includes(name) && !declares(own.join('\n'), name, path)
+    && !code.some((l, n) => {
+      if (!l.includes(name) || !word(name).test(l)) return false;
+      const inside = (file.of ??= methods(code, path));
+      return inside[n]! < 0 || inside[n] === inside[of.line - 1];
+    }));
 }

@@ -629,6 +629,35 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     assert.deepEqual(st.findings.map((f) => [f.line, f.body, f.suggestion]), [[5, 'One list for all calls.', 'def best_of(rows, found=None):\n    found = [] if found is None else found']]);
   });
 
+  it('a name renamed in two comments, one for each of its lines: neither fix works alone, so none is published as one – nor when the second look takes out the one that brings the name in', async () => {
+    const svc = service();
+    gl.commit('pair/base', { 'src/store.py': 'pass\n' }, 'Store');
+    gl.commit('pair/get', { 'src/store.py': 'class Store:\n    def get(self, id):\n        return self.db.get(id)\n\n    def size(self):\n        n = len(self.db)\n        return 1\n' }, 'Get', 'pair/base');
+    gl.open({ iid: 24, title: 'Get', author: 'ali', branch: 'pair/get', target: 'pair/base' });
+    await setup(svc);
+    await list(svc);
+    let told = '';
+    script = (step, r) => {
+      if (step === 2) told ||= String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? '');
+      return [
+        comment('src/store.py', 3, 'minor', 'The new name.', { suggestion: '        return self.db.get(order_id)' }),
+        comment('src/store.py', 2, 'minor', 'id hides one of Python.', { suggestion: '    def get(self, order_id):' }),
+        comment('src/store.py', 6, 'minor', 'A name that says it.', { suggestion: '        count = len(self.db)' }),
+        comment('src/store.py', 7, 'major', 'It counts nothing.', { suggestion: '        return count' }),
+        finish('Two.'),
+      ][step];
+    };
+    looks = (f) => (/A name that says it/.test(f) ? { verdict: 'wrong', why: 'All of Store has short names, as `get`.', proof: { path: 'src/store.py', line: 2, code: 'def get(self, id):' } } : { verdict: 'right' });
+    try {
+      const st = await review(svc, 24);
+      assert.match(told, /^Taken: src\/store\.py:2\. Its suggestion was left out: with it id is gone, .* So was the one for line 3: only this one brings in a name that is used there\.$/);
+      assert.deepEqual(st.findings.map((f) => [f.line, f.body.includes('```\n'), f.suggestion]).toSorted((a, b) => Number(a[0]) - Number(b[0])), [[2, true, undefined], [3, true, undefined], [7, true, undefined]]);
+      assert.deepEqual(st.leftOut?.map((f) => f.line), [6]);
+    } finally {
+      looks = undefined;
+    }
+  });
+
   it('what Kurultay asked, or was answered, is not asked again some lines away in the same method, whatever the second look says of the two; a question on another method is asked', async () => {
     const svc = service();
     const cache = (load: string) => `class Cache:\n    def __init__(self):\n        self.store = {}\n\n    def load(self, key):\n        path = self.path_of(key)\n        data = ${load}\n        if not data:\n            return None\n        return data\n\n    def drop(self, key):\n        return self.store.pop(key)\n`;

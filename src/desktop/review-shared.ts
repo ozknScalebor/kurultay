@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { App } from '../app.js';
 import { fitted, sameLine, type ReviewComment } from '../review/comment.js';
+import { onlyWith, type FixAt } from '../review/still-needed.js';
 import { decodeText } from '../util/encoding.js';
 import { git } from './local-review.js';
 import { afterQuestion, sameText, type Verdict } from './review-flow.js';
@@ -41,17 +42,18 @@ export interface LeftOut {
   why: string;
 }
 
-/** What the second look says of a finding, in the review: a wrong one is left out (with the reason, for the person to see), an unsure one is marked, what would settle it in front of it. */
-export function judge<F extends Omit<LeftOut, 'why'> & { id: string; unsure?: true }>(st: { findings: F[]; leftOut?: LeftOut[] }, id: string, v: Verdict): void {
+/** What the second look says of a finding, in the review: a wrong one is left out (with the reason, for the person to see), an unsure one is marked, what would settle it in front of it. Gives back the one that is left out. */
+export function judge<F extends Omit<LeftOut, 'why'> & { id: string; unsure?: true }>(st: { findings: F[]; leftOut?: LeftOut[] }, id: string, v: Verdict): F | undefined {
   const f = st.findings.find((x) => x.id === id);
-  if (!f || v.kind === 'right') return;
+  if (!f || v.kind === 'right') return undefined;
   if (v.kind === 'wrong') {
     st.findings = st.findings.filter((x) => x !== f);
     st.leftOut = [...(st.leftOut ?? []), { path: f.path, line: f.line, severity: f.severity, body: f.body, why: v.why }];
-    return;
+    return f;
   }
   f.unsure = true;
   if (v.question) f.body = `${v.question}\n\n${f.body}`;
+  return undefined;
 }
 
 /** A comment with the code of a suggestion that cannot take the place of its line, to be read: a plain block, not one that is applied with a click. */
@@ -68,6 +70,57 @@ const CODE_BELOW = /\n\n(`{3,})\n(?:(?!\n\n```)[^])*\n\1$/;
 export function withoutCode(comment: string, again: string): string | undefined {
   const bare = comment.replace(CODE_BELOW, '');
   return comment !== bare && comment !== again && (bare.endsWith(again) || !CODE_BELOW.test(again)) ? bare : undefined;
+}
+
+/** The suggestions of a review that were left out, by their files. */
+export type Gone = Array<FixAt & { path: string }>;
+interface Fixed { path: string; line: number; body: string; suggestion?: string }
+/** the name a suggestion needs of one that was left out – unless another one that stays gives it, too */
+const missing = (f: Gone[number], from: FixAt, findings: Fixed[], file: string): string | undefined => {
+  const name = onlyWith(f, from, file, f.path);
+  return name && findings.some((x) => x.suggestion && x.path === f.path && onlyWith(f, { line: x.line, fix: x.suggestion }, file, f.path) === name) ? undefined : name;
+};
+
+/** A suggestion was left out: those of the same file that use a name only it gives go, too – their code stays in the comments. Gives back their lines. */
+export function goWith(it: Gone[number], gone: Gone, findings: Fixed[], file: string | undefined): number[] {
+  const lines: number[] = [];
+  gone.push(it);
+  if (file !== undefined) {
+    for (let i = gone.length - 1; i < gone.length; i++) {
+      for (const f of findings) {
+        if (!f.suggestion || f.path !== it.path || !missing({ path: f.path, line: f.line, fix: f.suggestion }, gone[i]!, findings, file)) continue;
+        gone.push({ path: f.path, line: f.line, fix: f.suggestion });
+        lines.push(f.line);
+        f.body = withCode(f.body, f.suggestion);
+        delete f.suggestion;
+      }
+    }
+  }
+  return lines;
+}
+
+/**
+ * What became of a comment's suggestion, beside the others of its review: each one is applied by itself, so one that needs
+ * what a left-out one would have given is left out as well, whichever of them came first. `also`: what the reviewer is told of those.
+ */
+export function together(is: { suggestion?: string; without?: string }, it: Gone[number], gone: Gone, findings: Fixed[], file: string | undefined): { suggestion?: string; without?: string; also: string } {
+  if (!is.without && !is.suggestion) return { also: '' };
+  let without = is.without;
+  if (is.suggestion) {
+    const own = { ...it, fix: is.suggestion };
+    for (const g of gone) {
+      const name = !without && g.path === it.path && file !== undefined ? missing(own, g, findings, file) : undefined;
+      if (name) without = `it uses ${name}, which only the suggestion for line ${g.line} brings in, and that one was left out – give the same comment once more, with a suggestion that works by itself, or with none`;
+    }
+    if (!without) {
+      // (another one for its line that was left out before does not count any more)
+      gone.splice(0, gone.length, ...gone.filter((g) => g.path !== it.path || g.line !== it.line));
+      return { ...is, also: '' };
+    }
+  }
+  // (its line has one that can be taken: that one counts)
+  const lines = findings.some((f) => f.path === it.path && f.line === it.line && f.suggestion) ? [] : goWith(it, gone, findings, file);
+  return { without, also: lines.length ? ` So ${lines.length > 1 ? 'were those for lines' : 'was the one for line'} ${lines.join(', ')}: only this one brings in a name that is used there.` : '' };
 }
 
 /** A finding kept by an earlier Kurultay may offer a fix that would break the file (`file`: its text), or take away what its line (`text`) does: its code goes into the comment. */

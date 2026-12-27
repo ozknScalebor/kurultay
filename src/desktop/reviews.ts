@@ -18,7 +18,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
 import { saidThere, type Said } from './review-flow.js';
-import { fileText, judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, withoutCode, type LeftOut } from './review-shared.js';
+import { fileText, goWith, judge, refit, repeated, rulesBudget, sameComment, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -1198,18 +1198,20 @@ export class Reviews {
     }
     const standing = earlier.filter((x) => !x.settled);
     let ids = 0;
+    const gone: Gone = [];
     const onComment = (rc: ReviewComment, own?: boolean): ReturnType<ReviewRunRequest['onComment']> => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
       if (!f) return { ok: false, message: `${rc.path} is not a file of this merge request. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
-      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text, rc.suggestion ? fileText(join(dir, f.path)) : undefined);
+      const text = rc.suggestion ? fileText(join(dir, f.path)) : undefined;
+      const { suggestion, without, also } = together(fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text, text), { path: f.path, line: at.line, fix: rc.suggestion ?? '' }, gone, st.findings.filter((x) => x.state === 'draft' && !x.suggestionEdited), text);
       const placed = { path: f.path, line: at.line, body: rc.comment };
       const had = repeated(st.findings, placed, own);
       // (one that is left out stays in the comment, as code to read – not the line as it is)
       const body = without && rc.suggestion && !sameLine(rc.suggestion, at.text) ? withCode(rc.comment, rc.suggestion) : rc.comment;
-      const left = without ? ` Its suggestion was left out: ${without}.` : '';
+      const left = without ? ` Its suggestion was left out: ${without}.${also}` : '';
       // (the same comment once more, after a suggestion that was left out: with one that can be taken, or with none)
       const bare = had && !rc.suggestion ? withoutCode(had.body, rc.comment) : undefined;
       if (had && (suggestion || without || bare) && had.suggestion === undefined && had.state === 'draft') {
@@ -1261,7 +1263,8 @@ export class Reviews {
       said: earlier,
       onComment,
       onVerdict: (fid, v) => {
-        judge(st, fid, v);
+        const out = judge(st, fid, v);
+        if (out?.suggestion) goWith({ path: out.path, line: out.line, fix: out.suggestion }, gone, st.findings.filter((x) => x.state === 'draft' && !x.suggestionEdited), fileText(join(dir, out.path)));
         this.save(st);
       },
       onPhase: show,
