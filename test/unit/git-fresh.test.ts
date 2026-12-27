@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { aheadBehind, failure, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, sshAskpass, upstreamOf, type Upstream } from '../../src/desktop/git-fresh.js';
+import { aheadBehind, failure, fastForward, fetchUpstream, netGit, remoteHost, remoteKind, remoteUser, sshAskpass, upstreamOf, type Upstream } from '../../src/desktop/git-fresh.js';
 import { tmpProject } from '../helpers.js';
 
 // git on Windows checks text out with CRLF
@@ -99,6 +99,65 @@ describe('git: is the branch behind its server', () => {
       assert.equal(r.ok, false);
       assert.ok(seen.includes(`Basic ${Buffer.from('ozkan:s3cret!$x').toString('base64')}`), seen.join(' | '));
       assert.ok(!readFileSync(join(project, '.git', 'config'), 'utf8').includes('s3cret'));
+    } finally {
+      server.close();
+    }
+  });
+
+  it('HTTPS: the secret goes with the first request; refused, git signs in its own way; it is in no command line and in no answer', async () => {
+    const seen: Array<string | undefined> = [];
+    let takes = true;
+    const server = createServer((req, res) => {
+      seen.push(req.headers.authorization);
+      if (takes && req.headers.authorization) return res.writeHead(404).end();
+      // (IIS with Windows sign-in: no Basic)
+      res.writeHead(401, { 'www-authenticate': ['Negotiate', 'NTLM'] }).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/tfs/Def/Shop/_git/api`;
+      const project = tmpProject({ 'a.txt': '' }, { git: true });
+      const trace = join(tmpProject({}), 'trace.txt');
+      const ask = async () => {
+        seen.length = 0;
+        process.env.GIT_TRACE = trace;
+        try {
+          return await netGit(project, url, ['ls-remote', url], { secret: { pass: 's3cret!$x' }, askpassDir: tmpProject({}), timeoutMs: 60_000 });
+        } finally {
+          delete process.env.GIT_TRACE;
+        }
+      };
+      const basic = `Basic ${Buffer.from(':s3cret!$x').toString('base64')}`;
+      const taken = await ask();
+      assert.ok(seen.length && seen.every((x) => x === basic), seen.join(' | '));
+      assert.match(taken.stderr, /not found/);
+      takes = false;
+      const refused = await ask();
+      assert.equal(seen[0], basic);
+      assert.ok(seen.includes(undefined), `once more without it: ${seen.join(' | ')}`);
+      assert.equal(failure(refused.stderr, url).auth, 'https', refused.stderr);
+      for (const text of [taken.stderr, refused.stderr, readFileSync(trace, 'utf8'), readFileSync(join(project, '.git', 'config'), 'utf8')]) assert.ok(!text.includes('s3cret') && !text.includes(basic.slice(6)), text);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('HTTPS: a sign-in of the person\'s own git settings (http.extraHeader) goes on: a server refuses two of them', async () => {
+    const seen: string[][] = [];
+    const server = createServer((req, res) => {
+      const given = req.rawHeaders.filter((_, i, all) => i % 2 && all[i - 1]!.toLowerCase() === 'authorization');
+      seen.push(given);
+      // (a server that takes the token asks for no other one: here the repository is not there)
+      res.writeHead(given.length > 1 ? 400 : given[0] === 'Bearer own' ? 404 : 401).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/tfs/Def/Shop/_git/api`;
+      const project = tmpProject({ 'a.txt': '' }, { git: true });
+      execFileSync('git', ['config', 'http.extraHeader', 'Authorization: Bearer own'], { cwd: project });
+      const r = await netGit(project, url, ['ls-remote', url], { secret: { pass: 's3cret' }, askpassDir: tmpProject({}), timeoutMs: 60_000 });
+      assert.match(r.stderr, /not found/, JSON.stringify(seen));
+      assert.deepEqual(seen.at(-1), ['Bearer own']);
     } finally {
       server.close();
     }

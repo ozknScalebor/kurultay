@@ -1,7 +1,7 @@
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { anew, pastLocks } from '../util/git-lock.js';
 import { gitProcess, rewrites } from '../util/git-process.js';
-import { longPaths, ownGitDirs, PLAIN_NAMES, schannelRetry, windowsTls } from '../integrations/gitlab.js';
+import { longPaths, ownGitDirs, PLAIN_NAMES, redact, schannelRetry, signInFirst, windowsTls } from '../integrations/gitlab.js';
 import { remoteKind, remoteUser, sshPassEnv, sshRefused, type GitSecret } from '../util/git-remote.js';
 
 export { remoteHost, remoteKind, remoteUser, sshAskpass, type GitSecret } from '../util/git-remote.js';
@@ -80,26 +80,33 @@ export function failure(stderr: string, url: string): FetchResult & { ok: false 
  * credential helper that reads them from the environment, an SSH passphrase through SSH_ASKPASS.
  */
 export async function fetchUpstream(root: string, up: Upstream, opts: { secret?: GitSecret; askpassDir: string; signal?: AbortSignal; timeoutMs?: number }): Promise<FetchResult> {
-  const { env, pre } = await netEnv(root, up.url, opts);
-  const r = await git(root, [...pre, 'fetch', '--quiet', '--no-tags', up.remote], env, opts.timeoutMs ?? 60_000, opts.signal);
-  if (!r.code) return { ok: true };
-  return failure(hide(r.stderr, opts.secret), up.url);
+  const r = await netGit(root, up.url, ['fetch', '--quiet', '--no-tags', up.remote], { ...opts, timeoutMs: opts.timeoutMs ?? 60_000 });
+  return r.code ? failure(r.stderr, up.url) : { ok: true };
 }
 
 /**
- * What a git command that reaches a server runs with: nothing is asked on a terminal or in a
- * window; the secret the user typed, if any, through a credential helper (HTTPS) or SSH_ASKPASS.
+ * A git command that reaches a server: nothing is asked on a terminal or in a window; the secret, if any, goes to it through a
+ * credential helper (HTTPS) or SSH_ASKPASS. Over HTTPS it goes with the first request, too (signInFirst). Refused, the server
+ * is asked once more as git itself signs in: a password for Windows sign-in is no Basic one, and curl would send both. So it
+ * is after a 400: a header of the person's own git settings (http.extraHeader) goes with it, and a server takes only one.
  */
-export async function netEnv(root: string, url: string, opts: { secret?: GitSecret; askpassDir: string }): Promise<{ env: NodeJS.ProcessEnv; pre: string[] }> {
-  const up = { url };
+export async function netGit(root: string, url: string, args: string[], opts: { secret?: GitSecret; askpassDir: string; signal?: AbortSignal; timeoutMs: number }): Promise<Run> {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASK_YESNO: 'false' };
   const pre: string[] = [...(await windowsTls())];
-  const kind = remoteKind(up.url);
+  const kind = remoteKind(url);
+  const go = async (all: NodeJS.ProcessEnv): Promise<Run> => {
+    const r = await git(root, [...pre, ...args], all, opts.timeoutMs, opts.signal);
+    return { ...r, stdout: redact(r.stdout, all), stderr: redact(r.stderr, all) };
+  };
   if (opts.secret && kind === 'https') {
-    env.KURULTAY_GIT_USER = opts.secret.user ?? remoteUser(up.url) ?? '';
+    env.KURULTAY_GIT_USER = opts.secret.user ?? remoteUser(url) ?? '';
     env.KURULTAY_GIT_PASS = opts.secret.pass;
     // an empty helper first drops the configured ones, then one that answers from the environment
     pre.push('-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f');
+    const first = { ...env };
+    signInFirst(first, { url }, env.KURULTAY_GIT_USER, env.KURULTAY_GIT_PASS);
+    const r = await go(first);
+    return r.code && (failure(r.stderr, url).auth || /returned error: 400\b/.test(r.stderr)) ? go(env) : r;
   }
   if (kind === 'ssh') {
     // the ssh command the user set up (GIT_SSH_COMMAND, core.sshCommand) with: no question on a
@@ -108,11 +115,7 @@ export async function netEnv(root: string, url: string, opts: { secret?: GitSecr
     if (opts.secret) Object.assign(env, sshPassEnv(own, opts.secret.pass, opts.askpassDir));
     else env.GIT_SSH_COMMAND = `${own} -o BatchMode=yes`;
   }
-  return { env, pre };
-}
-
-export function hide(text: string, secret?: GitSecret): string {
-  return secret && secret.pass.length > 2 ? text.split(secret.pass).join('***') : text;
+  return go(env);
 }
 
 /** Commits on each side: the branch's own (ahead) and the upstream's the branch lacks (behind). */

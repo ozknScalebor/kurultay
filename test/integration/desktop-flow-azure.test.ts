@@ -134,6 +134,21 @@ describe('one flow: Azure DevOps Server', () => {
     assert.deepEqual(host.az!.prs.filter((x) => x.branch === w.name).map((x) => x.status), ['completed', 'active']);
   });
 
+  it('a server that offers Windows sign-in (Negotiate, NTLM) and not Basic, as IIS does: Commit, Push and Create pull request go through with the token', async () => {
+    host.az!.challenge = ['Negotiate', 'NTLM'];
+    try {
+      const w = await begin('project session');
+      await w.commit('src/one.js', 'feat: one', { name: w.name });
+      const p = await w.act('git.push');
+      assert.equal(p.ok, true, p.error);
+      const r = await w.act('git.request');
+      assert.equal(r.ok, true, r.error);
+      assert.equal(prOf(w.name)?.sha, tip(w.name));
+    } finally {
+      host.az!.challenge = undefined;
+    }
+  });
+
   it('a repository in another collection of the server: the token does not go there, and its pull request is not opened in the one of the settings', async () => {
     const w = await begin('project session');
     git(w.root, 'remote', 'set-url', 'origin', host.repoUrl.replace('/Coll/', '/Other/'));

@@ -900,7 +900,6 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
   throw new GitError(`gitlab: could not open the merge request: HTTP ${r.status} ${(await r.text()).slice(0, 300)}`);
 }
 
-/** Never echo the password or token in an error message. */
 /**
  * The configured server's address (Settings › Git): where git sends the credentials with its first request. git
  * itself sends them only after a 401, by the strongest way the server offers – Azure DevOps Server (IIS) offers
@@ -909,7 +908,7 @@ export async function openMergeRequest(repo: GitRepo, repoUrl: string, cfg: GitL
  * (http.<server>.extraHeader, as its documentation says for a token). It is handed to git in the environment
  * (GIT_CONFIG_COUNT: git 2.31 or newer, else the helper alone) – never on the disk, in the URL or the command line.
  */
-function signInFirst(env: NodeJS.ProcessEnv, cfg: GitLabConfig, user: string, pass: string): void {
+export function signInFirst(env: NodeJS.ProcessEnv, cfg: Pick<GitLabConfig, 'url' | 'repo'>, user: string, pass: string): void {
   let origin: string | undefined;
   for (const v of [cfg.url, cfg.repo]) {
     if (origin || !v || !/^https?:\/\//i.test(v.trim())) continue;
@@ -940,7 +939,8 @@ export function addressOf(url: string): string {
   }
 }
 
-function redact(text: string, env: NodeJS.ProcessEnv): string {
+/** Never echo the password or token in an error message. */
+export function redact(text: string, env: NodeJS.ProcessEnv): string {
   let out = text;
   for (const v of [env.KURULTAY_GIT_PASS, env.KURULTAY_GIT_BASIC, env.KURULTAY_SSH_PASS]) if (v && v.length > 3) out = out.split(v).join('***');
   return out;
