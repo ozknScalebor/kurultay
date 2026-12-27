@@ -293,6 +293,22 @@ describe('a large file Qwen Code reads in a small window', () => {
     assert.equal((await ask([system, user(order.sent)])).told, undefined, 'nothing of it is told to the agent that started it');
   });
 
+  it('the same task given to a sub-agent once more, or to two at once: each is told only what it read itself', async () => {
+    const { ask, shorten } = await talk();
+    await ask([system, user(order.sent)]);
+    const helper = { role: 'system', content: 'You are a general-purpose subagent' };
+    const task = user('Read radio.cpp and tell me what it does.');
+    await ask([helper, task]);
+    await ask([helper, task, ...part('a1', 1, 400)]);
+    // (nothing was shortened)
+    assert.equal((await ask([helper, task])).told, undefined, 'the second one, which has read nothing');
+    assert.equal((await ask([helper, task, ...part('b1', 1, 200)])).told, undefined);
+    assert.equal((await ask([helper, task, ...part('a1', 1, 400), ...part('a2', 401, 600)])).told, undefined, 'the first one still works');
+    const on = await shorten([task, ...part('a1', 1, 400), ...part('a2', 401, 600)], false);
+    assert.match((await ask([helper, ...on.slice(1)])).told ?? '', /lines 1-600 – go on with offset=600$/);
+    assert.equal((await ask([helper, task])).told, undefined, 'one after a helper whose conversation was shortened');
+  });
+
   it('a new message of the person: what was read for the one before is not told', async () => {
     const { g, k, ask, shorten } = await talk();
     const on = await shorten([user(order.sent), ...part('c1', 1, 400)]);

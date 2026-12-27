@@ -277,7 +277,10 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.roles.set(key, known);
     if (c.turn && !known.has(c.turn.session)) known.set(c.turn.session, is);
     const own = c.turn && known.get(c.turn.session) === is;
-    return this.readingOf(key, own ? c.id : sub, own ? undefined : (c.turn ?? turns[0])?.session, true);
+    const [id, parent] = own ? [c.id, undefined] : [sub, (c.turn ?? turns[0])?.session];
+    // (the same task given once more is another conversation, which has read nothing yet)
+    if (!c.shortened && !this.readings.get(key)?.get(id)?.goesOn(messages)) this.readings.get(key)?.delete(id);
+    return this.readingOf(key, id, parent, true);
   }
 
   private giveAgain(k: GatewayKey): void {

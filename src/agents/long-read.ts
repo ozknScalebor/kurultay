@@ -243,6 +243,13 @@ export class Reading {
     return (messages as Msg[]).some((m) => m.tool_calls?.some((c) => [...this.there].some((k) => k.startsWith(`${c.id}\n`))));
   }
 
+  /** Do these messages, of a conversation that was never shortened, go on with this one? What stood in its last request is in them then. */
+  goesOn(messages: unknown[]): boolean {
+    if (this.told) return false;
+    const here = new Set((messages as Msg[]).flatMap((m) => m.tool_calls?.map((c) => `${c.id}\n${c.function?.name}\n${c.function?.arguments}`) ?? []));
+    return [...this.there].every((k) => here.has(k));
+  }
+
   /** a model has answered the last request: what is new in it was read, and done */
   answered(): void {
     this.circles = this.round;
