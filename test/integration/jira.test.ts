@@ -752,7 +752,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       if (/note: also b/.test(user)) return step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'b.txt', content: 'b\n' } } } : { content: 'b is written.' };
       if (step > 0) return { content: 'more steps would come' };
       return first === 'answer'
-        ? { content: '', toolCall: { name: 'write_file', args: { path: 'a.txt', content: 'a\n' } }, after: held }
+        ? { content: '', toolCall: { name: 'run_command', args: { command: 'node -e "setTimeout(() => fs.writeFileSync(\'a.txt\', \'a\'), 500)"' } }, after: held }
         : { content: '', toolCall: { name: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 8000)"' } } };
     } }]);
     closers.push(() => void mock.close());
@@ -770,14 +770,16 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       const notes: Array<{ texts: string[]; cut: boolean }> = [];
       seen.length = 0;
       const lost = mock.aborted();
+      const wait = first === 'answer' ? 3000 : 800;
       try {
-        const p = jiraAgentRun({ host, agent: agentFor('opencode'), root, task: 'fix it', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never, inbox, noteWaitMs: 800, onNote: (texts, cut) => { notes.push({ texts, cut }); } });
+        const p = jiraAgentRun({ host, agent: agentFor('opencode'), root, task: 'fix it', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never, inbox, noteWaitMs: wait, onNote: (texts, cut) => { notes.push({ texts, cut }); } });
         await until(() => seen.length > 0, 30_000);
         await new Promise((r) => setTimeout(r, first === 'command' ? 400 : 0));
         const at = Date.now();
         inbox.post('note: also b');
         if (first === 'answer') {
-          await new Promise((r) => setTimeout(r, 1500));
+          // (longer than a step is waited for: the step this answer asks for is still done to its end)
+          await new Promise((r) => setTimeout(r, wait + 300));
           release();
         }
         const r = await p;

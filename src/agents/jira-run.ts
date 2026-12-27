@@ -191,8 +191,10 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     const look = setInterval(() => {
       if (!turning || !h || !sid) return;
       if (forNote) {
-        // a long step (a command) is not waited for without end; a model that answers now is (its answer is the point)
-        if (Date.now() - forNote >= (o.noteWaitMs ?? NOTE_WAIT_MS) && !(h.rt.opts.activity?.().open ?? 0)) stopNow();
+        // a long step (a command) is not waited for without end; a model that answers now is (its answer is the point), and
+        // the step it asks for has that time, too
+        const model = h.rt.opts.activity?.();
+        if (!model?.open && Date.now() - Math.max(forNote, model?.at ?? 0) >= (o.noteWaitMs ?? NOTE_WAIT_MS)) stopNow();
         return;
       }
       if (!o.inbox?.unread().length) return;
