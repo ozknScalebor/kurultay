@@ -306,6 +306,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       this.holds.delete(k);
       this.avoided.delete(k);
       this.toldLong.delete(k);
+      this.wrote.delete(k);
       k.switched = k.left = undefined;
     }
   }

@@ -5786,6 +5786,7 @@ test('a model that does not answer: the question in the conversation and in a re
   };
   const server = await startMockServer(['one', 'two', 'three'].map((id) => ({ id, quality: 'good', tools: true, ctx: 65_536, handler: (r) => does(id, r) })));
   writeFileSync(join(own, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one', 'two', 'three'] }] }));
+  write(join(own, 'sessions'), { 'closed.json': JSON.stringify({ id: 'closed', project: root, title: 'Look', createdAt: '2026-12-01', updatedAt: '2026-12-01', status: 'done', turns: [{ id: 't1', text: 'Look', mode: 'task', at: '2026-12-01', answer: 'It is right as it is.', todos: [], result: { status: 'done', files: [] } }] }) });
   const second = await _electron.launch(launchOptions(own));
   try {
     const w = await second.firstWindow();
@@ -5841,7 +5842,11 @@ test('a model that does not answer: the question in the conversation and in a re
     first = { content: '' };
     assert.equal(await silent('What is in a.js?'), 'Failed: no answer came – one sent an empty answer. Send the message again, or choose another model.');
     first = (r) => (r.messages.at(-1).role === 'tool' ? { content: '' } : { content: '', toolCall: { name: 'read_file', args: { path: 'a.js' } } });
-    assert.equal(await silent('Look at a.js'), 'The agent ended without an answer, and no file was changed.');
+    assert.equal(await silent('Look at a.js'), 'The agent ended without an answer.');
+    // (one that has its answer, and the app closed before it was known what it changed)
+    await w.evaluate(() => (location.hash = '#/s/closed'));
+    await w.locator('.answer', { hasText: 'It is right as it is.' }).waitFor();
+    assert.equal(await w.locator('.turn .result').count(), 0);
     // a review of the project's change: the same question on its screen
     first = { status: 500, error: 'the server is down' };
     await core('local.start', { root, scope: 'uncommitted', model: 'one' });

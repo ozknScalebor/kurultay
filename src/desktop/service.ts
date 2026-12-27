@@ -3917,7 +3917,6 @@ export class DesktopService extends EventEmitter {
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(t.spent?.tokens ? { tokens: t.spent.tokens, requests: t.spent.requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
-        if (!stopped) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
       }
       if (stopped) {
         log.step('warn', errorMessage(ctl.signal.reason ?? new Error('stopped by you')));
@@ -3936,7 +3935,7 @@ export class DesktopService extends EventEmitter {
         log.step('fail', t.result.error);
         log.finish('failed');
         s.status = 'failed';
-      } else if (t.model && !files.length && !t.answer && said.nothing()) {
+      } else if (t.model && !t.answer && said.nothing()) {
         t.result.status = 'failed';
         t.result.error = said.nothing(t.model);
         log.step('fail', t.result.error!);
@@ -3945,6 +3944,7 @@ export class DesktopService extends EventEmitter {
       } else {
         log.finish('done');
         s.status = 'done';
+        if (files.length) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
       }
     } catch (e) {
       const stopped = ctl.signal.aborted;

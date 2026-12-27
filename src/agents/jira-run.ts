@@ -166,6 +166,8 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     sid = (await abortable(h.rt.newSession(o.root, h.mcp), o.signal)).sessionId;
     h.rt.opts.readRoots = o.guidance.readRoots;
     const said = new AnswerText();
+    // the turn that runs, by itself: what the ones before it did is no answer to its message
+    let last = new AnswerText();
     const mine = sid;
     // a step Kurultay refused: some agents (OpenCode, Qwen Code) end their turn there without a word
     let refused: { what: string; why: string; at: number } | undefined;
@@ -173,6 +175,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       if (id !== mine) return;
       o.onEvent?.(e, title);
       said.add(e);
+      last.add(e);
       if (e.type === 'refused') refused = { what: e.step.title.split('\n')[0].slice(0, 200), why: e.why, at: said.text.length };
     };
     h.rt.on('event', onEvent);
@@ -209,6 +212,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       turning = true;
       forNote = 0;
       cut = false;
+      last = new AnswerText();
       try {
         return await h!.rt.prompt(sid!, text, o.signal, o.onSent, words, true);
       } finally {
@@ -255,7 +259,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
     const changed = await changedIn(o.root, o.signal);
     const written = o.host.textCall(h);
-    const error = written ? textCallError(written) : stop !== 'end_turn' ? unfinished(stop, title) : changed.length ? undefined : said.nothing(o.model.model);
+    const error = written ? textCallError(written) : stop !== 'end_turn' ? unfinished(stop, title) : last.nothing(o.model.model);
     return {
       status: error ? 'failed' : 'completed',
       ...(error ? { error } : {}),

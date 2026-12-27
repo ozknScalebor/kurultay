@@ -651,6 +651,9 @@ describe('LLM gateway', () => {
       assert.deepEqual([r2.status, r2.model, sa.log.length, sb!.log.length], [200, 'gemma@a', 4, 1]);
       assert.equal(saidIn(r2.text), TEXT);
       assert.deepEqual(g.textCall(s), { model: 'gemma@a', tool: 'read', text: TEXT });
+      // (the next turn may ask for a summary alone, without tools: that one did not end with it)
+      g.setActive(s, false);
+      assert.equal(g.textCall(s), undefined);
       // the only model there is: asked once more, too – and the next request of the run begins anew
       const one = await setup({ a: [good('only', { handler: (q) => ({ content: q.n < 3 ? TEXT : 'Done.' }) })] });
       const o = one.g.issueKey({ purpose: 'session' });
