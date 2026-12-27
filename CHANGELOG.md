@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.3
 
 - **Settings has no Save button any more.** What you change is saved when you leave its field, a switch or a choice at once – also an address and a token. Under each address stands whether it is connected, or why not, so a typing mistake is seen where it was made. A value that cannot be stored says why under its field.
 - **Settings can no longer wipe your addresses and tokens.** *Save* pressed before the screen had read the settings wrote its empty fields over them. Only what you change is written now. A `config.json` that is not valid (a missing bracket) is kept beside the new one when you change something; it was replaced.
