@@ -421,6 +421,12 @@ async function remoteOf(root: string): Promise<{ remote: string; url: string; up
   return { remote, url, branch, upstream, ...(name !== branch ? { other: name } : {}), ...(gone ? { gone } : {}) };
 }
 
+/**
+ * What a refused push says. Azure DevOps gives its reason with the branch ("! <from>:<to> [remote rejected] (TF402455: …)"), and
+ * --porcelain puts that on the other output; what a hook says (GitLab's reason) is among git's own errors.
+ */
+const refusal = (p: { stdout: string; stderr: string }): string => /^!\t.*\[remote rejected\] \(([A-Z]{2}\d+: .+)\)\r?$/m.exec(p.stdout)?.[1] ?? (p.stderr || p.stdout);
+
 function netFailure(stderr: string, url: string, secret?: GitSecret): NetResult {
   const f = failure(stderr, url);
   return { ok: false, error: f.error, ...(f.auth ? { auth: f.auth, host: remoteHost(url), user: secret?.user ?? remoteUser(url) } : {}), ...(f.hostKey ? { hostKey: true } : {}) };
@@ -461,7 +467,7 @@ export async function gitPush(root: string, o: NetOpts): Promise<Pushed> {
   if (p.code) {
     if (o.force && /stale info|\[rejected\]/i.test(p.stderr + p.stdout)) return { ok: false, error: `the server's branch changed since it was last fetched – Update project first, then force push again`, url: r.url, command };
     if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, behind: true, error: `the server has commits your branch does not have – pull first (or force push to replace them)`, url: r.url, command };
-    return { ...netFailure(p.stderr || p.stdout, o.web?.url ?? r.url, o.secret), url: r.url, command };
+    return { ...netFailure(refusal(p), o.web?.url ?? r.url, o.secret), url: r.url, command };
   }
   const why = !r.upstream ? 'it was not on the server' : r.gone ? `${r.upstream} was gone from the server` : `it tracked ${r.upstream}, another branch`;
   return { ok: true, text: fresh ? `pushed ${r.branch} to ${r.remote}/${r.branch} with ${command} (${why}) – its upstream from now on` : `${o.force ? 'force pushed' : 'pushed'} ${r.branch} to ${r.upstream}`, url: r.url, command, ...(o.options ? { said: p.stderr } : {}) };
@@ -492,7 +498,7 @@ async function pushOnto(root: string, branch: string, o: NetOpts): Promise<Pushe
   if (!p.code) return { ok: true, text: `${o.force ? 'force pushed' : 'pushed'} to ${branch}`, url, command, ...(o.options ? { said: p.stderr } : {}) };
   if (o.force && /stale info/i.test(p.stderr + p.stdout)) return { ok: false, error: `${branch} changed on the server since it was last fetched – nothing was pushed. Pull first`, url, command };
   if (/\[rejected\]|non-fast-forward|fetch first/i.test(p.stderr + p.stdout)) return { ok: false, behind: true, error: `${branch} on the server has commits the work does not have – nothing was pushed`, url, command };
-  return { ...netFailure(p.stderr || p.stdout, o.web?.url ?? url, o.secret), url, command };
+  return { ...netFailure(refusal(p), o.web?.url ?? url, o.secret), url, command };
 }
 
 /**

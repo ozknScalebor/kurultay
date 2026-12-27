@@ -99,6 +99,8 @@ export interface FakeAzure {
   onBuilds?: () => void;
   /** every request waits for it (a slow server) */
   hold?: Promise<void>;
+  /** every push is refused with this reason, as a branch policy does */
+  refusePush?: string;
   /** the sign-ins git's 401 offers (by default Basic; IIS with Windows sign-in: Negotiate, NTLM) */
   challenge?: string[];
   git(args: string[], cwd?: string): string;
@@ -353,6 +355,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     }
     // git over HTTP: {collection}/{project}/_git/{repo}/... → the bare repository
     const gm = new RegExp(`^/Coll/${project}/_git/${repo}(/.*)$`, 'i').exec(path);
+    if (gm?.[1] === '/git-receive-pack' && az.refusePush) return refusal(req, res, az.refusePush);
     if (gm) return gitBackend(req, res, `${repo}.git${gm[1]}`);
     const fm = az.fork && new RegExp(`^/Coll/${project}/_git/${repo}-ali(/.*)$`, 'i').exec(path);
     if (fm) return gitBackend(req, res, `${basename(az.fork!.bare)}${fm[1]}`);
@@ -478,6 +481,13 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       return text === undefined ? send(404, { message: 'no log' }) : res.writeHead(200, { 'content-type': 'text/plain' }).end(text);
     }
     return send(404, { message: `no route ${req.method} ${p}` });
+  };
+
+  /** git's report of a push (gitprotocol-pack, "Report Status"): the branch was not taken, and why */
+  const refusal = async (req: IncomingMessage, res: ServerResponse, reason: string) => {
+    const ref = /refs\/heads\/[^\0\s]+/.exec(await body(req))?.[0];
+    const line = (s: string) => `${(Buffer.byteLength(s) + 4).toString(16).padStart(4, '0')}${s}`;
+    res.writeHead(200, { 'content-type': 'application/x-git-receive-pack-result' }).end(`${line(`\x01${line('unpack ok\n')}${line(`ng ${ref} ${reason}\n`)}0000`)}0000`);
   };
 
   const gitBackend = (req: IncomingMessage, res: ServerResponse, rest: string) => {

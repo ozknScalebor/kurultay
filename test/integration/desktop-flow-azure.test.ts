@@ -149,6 +149,18 @@ describe('one flow: Azure DevOps Server', () => {
     }
   });
 
+  it('a push the server\'s policy refuses: its reason is said, and nothing else', async () => {
+    const w = await begin('project session');
+    await w.commit('src/one.js', 'feat: one', { name: w.name });
+    host.az!.refusePush = 'TF402455: Pushes to this branch are not permitted; you must use a pull request to update this branch.';
+    try {
+      const p = await w.act('git.push');
+      assert.deepEqual([p.ok, p.error], [false, host.az!.refusePush]);
+    } finally {
+      host.az!.refusePush = undefined;
+    }
+  });
+
   it('a repository in another collection of the server: the token does not go there, and its pull request is not opened in the one of the settings', async () => {
     const w = await begin('project session');
     git(w.root, 'remote', 'set-url', 'origin', host.repoUrl.replace('/Coll/', '/Other/'));
