@@ -70,7 +70,16 @@ bool operator==(const A& a, const A& b) { return a.x == b.x; }
     assert.ok(!/g\(2\)/.test(m));
     // Python's strings with a letter in front; a number, a lifetime and the ' of a name open none
     assert.deepEqual(maskCode("x = f'a {(}' + g(1)\ny = Rb'(' + h(2)\n", true).split('\n').map((l) => l.replace(/ +/g, ' ')), ['x = f" + g(1)', 'y = Rb" + h(2)', '']);
-    for (const same of ["int n = 1'000'000; f(n);", "fn a<'a>(x: &'a str) {}", "let it = don't(x);"]) assert.equal(maskCode(same, false), same);
+    for (const same of ["int n = 1'000'000; f(n);", "fn a<'a>(x: &'a str) {}", "let it = don't(x);", "fn a(f: Box<dyn F + 'static>, n: usize) {}"]) assert.equal(maskCode(same, false), same);
+    // what a string takes in is code – its names, not a key, a format or a doubled brace; // divides where blocks have no braces
+    assert.equal(maskCode('f"{a} {{b}} {c[\'d\']!r:>10}"', true), 'f" a         c             ');
+    assert.equal(maskCode('g($"{a} b");', false), 'g($" a    );');
+    assert.equal(maskCode('def f(a):\n    return (a // 2)\n'), 'def f(a):\n    return (a // 2)\n');
+    assert.equal(maskCode('x = a // 2').trimEnd(), 'x = a', 'a line that tells nothing');
+  });
+
+  it('Python: a division hides no bracket of its line from the methods below', () => {
+    assert.deepEqual(methods('def half(a):\n    return int(a // 2)\n\ndef both(a, b=(1 // 1)):\n    return a\n'), ['half:1-2', 'both:4-5']);
   });
 
   it('a class without the bodies of its methods: its fields and heads, each with its line', () => {
