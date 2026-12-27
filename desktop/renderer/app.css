@@ -1391,9 +1391,16 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .filerow button.fpath, .gitp .gfile button.p { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: inherit; border-radius: 4px; }
 .filerow button.fpath:hover, .gitp .gfile button.p:hover { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 .filerow button.fpath:focus-visible, .gitp .gfile button.p:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-/* the settings' Save: under them, at the right (as the Skills screen has it) */
-.savefoot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; }
-.savefoot .unsaved { font-size: 12px; color: var(--muted); }
+/* the settings: what was changed is saved */
+.savenote { font-size: 12px; color: var(--muted); }
+/* the state of a connection, under its address: its line is there from the start, so nothing moves when it comes */
+.conncell { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.connstate { min-height: 18px; font-size: 12.5px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.connstate[data-state='ok'] { color: var(--green); }
+.connstate[data-state='fail'] { color: var(--red); }
+.connstate[data-state='ok']::before { content: '✓ ' / ''; }
+.connstate[data-state='fail']::before { content: '✕ ' / ''; }
+.setrow .wrong { grid-column: 1 / -1; font-size: 12px; line-height: 1.5; color: var(--red); overflow-wrap: anywhere; }
 /* a model's short name beside its name (Settings › Models) */
 .modelnames .r input.malias { flex: 0 0 190px; }
 

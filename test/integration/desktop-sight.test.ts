@@ -46,7 +46,7 @@ describe('a picture in an open session', () => {
 
   const mark = async (name: string): Promise<string> => ((await svc.call('files.add', { name, path: file(name) })) as { mark: string }).mark;
   const models = async (...names: string[]): Promise<void> => {
-    await svc.call('models.save', { models: names, aliases: {} });
+    await svc.call('settings.save', { access: { models: names, aliases: {} } });
     await svc.call('test.models', { kind: 'quick' });
   };
   const start = async (text: string): Promise<Session> => {
@@ -152,7 +152,7 @@ describe('a picture in an open session', () => {
 
   it('a turn that waits for the person while the models are changed or tested: its next request goes to the model as it is now', async () => {
     const access = { baseUrl: kit.mock.url, apiKey: '', models: ['new'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' } };
-    for (const [what, change] of [['models.save', () => svc.call('models.save', { models: ['new'], aliases: {} })], ['settings.save', () => svc.call('settings.save', { access })]] as const) {
+    for (const [what, change] of [['the models', () => svc.call('settings.save', { access: { models: ['new'], aliases: {} } })], ['every part', () => svc.call('settings.save', { access })]] as const) {
       await models('old');
       const s = await during(change);
       assert.deepEqual([asked, last(s).unseen], [[{ model: 'new', images: [PNG] }], undefined], what);
@@ -179,7 +179,7 @@ describe('a picture in an open session', () => {
     asked.length = 0;
     const { id } = (await svc.call('sessions.start', { project: root, text: `Bu ne?\n\n${await mark('picture.png')}` })) as { id: string };
     await until(() => asked.length > 0, 20_000, 'the request');
-    await svc.call('models.save', { models: ['local'], aliases: { local: 'yerel' } });
+    await svc.call('settings.save', { access: { models: ['local'], aliases: { local: 'yerel' } } });
     answer();
     await until(async () => (await kit.session(svc, id)).ask, 20_000, 'the question');
     await svc.call('sessions.reply', { id, answers: ['Allow'] });

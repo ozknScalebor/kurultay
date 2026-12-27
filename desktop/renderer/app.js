@@ -5762,18 +5762,72 @@ function askScreen(id) {
 function testPanel(title, run) {
   const summary = h('span', { class: 'muted', style: 'font-size:12px' }, 'not tested yet');
   const rows = h('div');
-  const btn = h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, async () => {
-    summary.textContent = 'testing…';
-    show(await run());
-  }) }, 'Test');
+  const btn = h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, run) }, 'Test');
   function show(r) {
     if (!r) return;
     const n = (st) => r.rows.filter((x) => x.st === st).length;
     set(summary, 'tested ', since(r.at), ` · ${n('ok')} passed${n('warn') ? ` · ${n('warn')} warning` : ''}${n('fail') ? ` · ${n('fail')} failed` : ''}`);
     set(rows, ...r.rows.map((x) => h('div', { class: 'r', 'data-st': x.st }, h('span', { class: `sym ${x.st}`, 'aria-hidden': 'true' }, { ok: '✓', warn: '!', fail: '✕' }[x.st]), h('span', { class: 'lbl' }, x.label, h('span', { class: 'sr' }, ` – ${{ ok: 'passed', warn: 'warning', fail: 'failed' }[x.st]}`)), h('span', { class: 'det' }, x.detail))));
   }
-  return { el: h('div', { class: 'testpanel' }, h('div', { class: 'hd' }, h('b', {}, title), summary, btn), rows), show };
+  return { el: h('div', { class: 'testpanel' }, h('div', { class: 'hd' }, h('b', {}, title), summary, btn), rows), show, runs: () => { summary.textContent = 'testing…'; } };
 }
+
+/**
+ * The state of a connection, under its address: "Connected", or why not. It is asked when its tab opens and when what it
+ * is made with changes (its address, its key). `isSet`: something of it is entered; `panel`: its test with every step.
+ */
+function connection(kind, isSet, panel) {
+  const el = h('div', { class: 'connstate', role: 'status', 'data-connection': kind });
+  let asked = 0;
+  const say = (st, text) => {
+    el.dataset.state = st;
+    el.textContent = text;
+  };
+  function show(r) {
+    const bad = r.rows.find((x) => x.st === 'fail');
+    // (a server that says one thing only: what it lacks)
+    const lacks = r.rows.length === 1 && r.rows[0].st === 'warn' ? ` – ${r.rows[0].detail}` : '';
+    say(bad ? 'fail' : 'ok', bad ? `Not connected – ${bad.detail.replace(/^Not connected – /, '')}` : `Connected${lacks}`);
+    panel?.show(r);
+  }
+  /** asked now; `always`: also with nothing entered (its Test button: what is missing is said); `again`: what it was stays there until the answer */
+  async function check({ always = false, again = false } = {}) {
+    const mine = ++asked;
+    if (!isSet() && !always) return say('', '');
+    if (!again || !el.textContent) {
+      say('asks', 'checking …');
+      panel?.runs();
+    }
+    try {
+      const r = await call(`test.${kind}`);
+      // (changed again meanwhile: the answer to that one is on its way)
+      if (mine === asked) show(r);
+    } catch (e) {
+      if (mine === asked) show({ at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Test', detail: e.message }] });
+    }
+  }
+  return { el, check, isSet };
+}
+
+/** Under a setting: why its value cannot be stored (nothing: it can). */
+function reasonUnder(row) {
+  const el = h('span', { class: 'wrong', role: 'alert' });
+  return (why) => {
+    el.textContent = why ?? '';
+    if (why) row.append(el);
+    else el.remove();
+  };
+}
+
+/**
+ * What a save changes on the screen waits for the end of the press that left the field: a button that moved away under
+ * the pointer (a banner went, a reason came) would not get its click.
+ */
+let pointerDown = false;
+for (const [type, down] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) window.addEventListener(type, () => { pointerDown = down; }, true);
+const pressEnded = async () => {
+  while (pointerDown) await new Promise((r) => window.setTimeout(r, 20));
+};
 
 /** What the access fields mean (they are kept in config.json). */
 const ACCESS_HELP = {
@@ -5890,24 +5944,24 @@ function settingControl(d) {
     tipOnHover(h('label', { for: id }, d.unit ? `${d.label} (${d.unit})` : d.label), tip),
     tip,
     h('span', { class: 'ctl' }, input));
-  return { row, input, get, put, saved, changed, d };
+  return { row, input, get, put, saved, changed, d, wrong: reasonUnder(row) };
 }
 
 /**
  * Settings › Agents › Agent Core: every setting of each bundled agent, from the schema of its
  * pinned version – a tab per agent, the settings in the agent's own groups, each with its ⓘ;
- * what Kurultay decides is locked with the reason. Saved in settings.json (agentCore.<agent>).
+ * what Kurultay decides is locked with the reason. Saved in settings.json (agentCore.<agent>), each when its field is
+ * left; `say` tells the screen that something was saved, or that it was not.
  */
-function agentCore() {
+function agentCore(say) {
   const tabs = h('div', { class: 'tabs coretabs', role: 'tablist', 'aria-label': 'Agent Core' });
   const panel = h('div', { class: 'corepanel', role: 'tabpanel' });
   let current = 'opencode';
-  let rows = [];
   const el = h('section', { class: 'card', 'aria-label': 'Agent Core', style: 'display:flex;flex-direction:column;gap:12px' },
     h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--text)' }, 'Agent Core'), h('span', { class: 'muted', style: 'font-size:12px' }, "Each agent's own settings – used the next time it starts.")),
     tabs, panel);
-  const control = (d) => {
-    const id = `core-${current}-${d.key.replace(/\W/g, '-')}`;
+  const control = (d, agent) => {
+    const id = `core-${agent}-${d.key.replace(/\W/g, '-')}`;
     const disabled = !!d.locked;
     let input;
     let get;
@@ -5931,26 +5985,38 @@ function agentCore() {
       else input.value = String(v);
     };
     put(d.value);
-    const initial = JSON.stringify(get());
     const label = d.label ?? d.key;
-    const tip = info(label, { help: d.description || `${core.title} ${core.version} gives no description for this setting.`, values: d.options?.length ? `${d.values ? `${d.values} – ` : ''}one of ${d.options.join(', ')}` : d.values ?? { boolean: 'On or off.', number: 'A number.', text: 'A text.', list: 'One per line.', json: 'JSON, as the agent\'s own settings file has it.' }[d.type], def: d.default !== undefined ? String(d.default) : undefined, file: `settings.json: agentCore.${current} › "${d.key}"` });
+    const tip = info(label, { help: d.description || `${core.title} ${core.version} gives no description for this setting.`, values: d.options?.length ? `${d.values ? `${d.values} – ` : ''}one of ${d.options.join(', ')}` : d.values ?? { boolean: 'On or off.', number: 'A number.', text: 'A text.', list: 'One per line.', json: 'JSON, as the agent\'s own settings file has it.' }[d.type], def: d.default !== undefined ? String(d.default) : undefined, file: `settings.json: agentCore.${agent} › "${d.key}"` });
     const row = h('div', { class: 'setrow corerow', 'data-key': d.key },
       tipOnHover(h('label', { for: id }, label), tip), tip,
       h('span', { class: 'ctl' }, input));
-    return { row, d, changed: () => JSON.stringify(get()) !== initial, get };
+    const wrong = reasonUnder(row);
+    input.addEventListener('change', () => void say.saves(call('agents.core.save', { id: agent, values: { [d.key]: get() } }).then(async (r) => {
+      await pressEnded();
+      wrong(r.problems.join('; '));
+      if (current === agent) counted(r);
+      say.said(r.said);
+      return !r.problems.length;
+    })));
+    return { row, d };
   };
+  // what is changed, beside each group and the agent's name: said again after each save
+  let counted = () => undefined;
   let core = {};
   async function show(id) {
     current = id;
     for (const b of tabs.children) b.setAttribute('aria-selected', String(b.dataset.agent === id));
-    core = await call('agents.core', { id });
+    const read = await call('agents.core', { id });
+    if (current !== id) return;
+    core = read;
     // what Kurultay decides (the gateway, ACP, the closed network, no self-update …) cannot be changed: not listed
     const fixed = core.fields.filter((d) => d.locked);
-    rows = core.fields.filter((d) => !d.locked).map(control);
+    const rows = core.fields.filter((d) => !d.locked).map((d) => control(d, id));
     const groups = new Map();
     for (const r of rows) (groups.get(r.d.group) ?? groups.set(r.d.group, []).get(r.d.group)).push(r);
     const search = h('input', { class: 'inp', type: 'search', 'aria-label': `Find a setting of ${core.title}`, placeholder: `Find a setting of ${core.title} – ${rows.length} settings`, style: 'flex:1;min-width:220px' });
-    const boxes = [...groups].map(([g, list]) => h('details', { class: 'coregroup', 'data-group': g }, h('summary', {}, h('b', {}, g), h('span', { class: 'muted' }, ` · ${list.length}${list.some((r) => r.d.value !== undefined) ? ` · ${list.filter((r) => r.d.value !== undefined).length} changed` : ''}`)), list.map((r) => r.row)));
+    const sums = new Map();
+    const boxes = [...groups].map(([g, list]) => h('details', { class: 'coregroup', 'data-group': g }, h('summary', {}, h('b', {}, g), sums.set(g, h('span', { class: 'muted' })).get(g)), list.map((r) => r.row)));
     search.addEventListener('input', () => {
       const q = search.value.trim().toLowerCase();
       for (const r of rows) r.row.hidden = !!q && !`${r.d.key} ${r.d.label ?? ''} ${r.d.description ?? ''}`.toLowerCase().includes(q);
@@ -5962,24 +6028,29 @@ function agentCore() {
     });
     const kept = fixed.length ? h('span', { class: 'corefixed' }, `${plural(fixed.length, 'setting')} set by Kurultay`) : null;
     if (kept) tipOnHover(kept, kept.appendChild(info('Set by Kurultay', { help: `Not listed: Kurultay sets them for ${core.title} and they cannot be changed here. ${[...new Set(fixed.map((d) => d.locked))].join(' ')}`, file: `${core.title} ${core.version} · read from ${core.source || 'its package'}` })));
-    const status = h('span', { class: 'muted', style: 'font-size:12px;flex:1;min-width:200px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap' }, `${core.title} ${core.version}${core.changed ? ` · ${plural(core.changed, 'setting')} changed` : ''}`, kept ? ' · ' : null, kept);
+    const named = h('span');
+    const status = h('span', { class: 'muted', style: 'font-size:12px;flex:1;min-width:200px;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap' }, named, kept ? ' · ' : null, kept);
+    const reset = h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
+      if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed ${core.changed === 1 ? 'goes' : 'go'} back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
+      say.said((await call('agents.core.reset', { id })).said);
+      toast(`${core.title}: back to its defaults.`);
+      await show(id);
+    }) }, 'Reset to defaults');
+    counted = (c) => {
+      core = c;
+      const set = new Set(c.fields.filter((d) => d.value !== undefined).map((d) => d.key));
+      for (const [g, list] of groups) {
+        const n = list.filter((r) => set.has(r.d.key)).length;
+        sums.get(g).textContent = ` · ${list.length}${n ? ` · ${n} changed` : ''}`;
+      }
+      named.textContent = `${c.title} ${c.version}${c.changed ? ` · ${plural(c.changed, 'setting')} changed` : ''}`;
+      reset.style.display = c.changed ? '' : 'none';
+    };
+    counted(core);
     set(panel,
       h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, status,
         h('button', { class: 'btn small', onclick: () => showLaunch(id) }, 'What it starts with'),
-        core.changed ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
-          if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed ${core.changed === 1 ? 'goes' : 'go'} back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
-          await call('agents.core.reset', { id });
-          toast(`${core.title}: back to its defaults.`);
-          await show(id);
-        }) }, 'Reset to defaults') : null,
-        h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, async () => {
-          const values = Object.fromEntries(rows.filter((r) => r.changed()).map((r) => [r.d.key, r.get()]));
-          if (!Object.keys(values).length) return toast('Nothing changed.');
-          const r = await call('agents.core.save', { id, values });
-          if (r.problems.length) toast(`Not saved: ${r.problems.join('; ')}`, true);
-          else toast(`${core.title}: saved – used the next time it starts.`);
-          await show(id);
-        }) }, `Save ${core.title} settings`)),
+        reset),
       h('div', { style: 'display:flex;gap:10px' }, search),
       h('div', { class: 'coregroups' }, boxes));
   }
@@ -6008,16 +6079,19 @@ function settingsScreen(tabArg) {
   const titleEl = h('h1', {}, 'Settings');
   const banner = h('div');
   const panes = {};
-  const saveBtn = h('button', { class: 'btn small primary', onclick: (e) => act(e.currentTarget, () => save(true)) }, 'Save');
-  // what Save is for: said while something typed is not saved yet
-  const unsaved = h('span', { class: 'unsaved', role: 'status' });
+  // the last thing that was changed is saved (nothing while a field is being written in: it is saved when it is left)
+  const note = h('span', { class: 'savenote', role: 'status' });
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
-    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json'))),
-    // Save under the settings, at the right – as on the Skills screen
-    banner, h('div', { class: 'panes' }), h('div', { class: 'savefoot' }, unsaved, saveBtn)));
+    h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json')), note),
+    banner, h('div', { class: 'panes' })));
   const paneHost = el.querySelector('.panes');
+  // (closed until the fields hold what is stored)
+  paneHost.inert = true;
+  el.addEventListener('input', () => { note.textContent = ''; });
 
   const f = (label, input, help) => h('label', { class: 'field' }, h('span', { class: 'flabel' }, h('span', {}, label), help ? info(label, ACCESS_HELP[help]) : null), input);
+  /** an address, with the state of its connection under it */
+  const fc = (kind, ...field) => h('div', { class: 'conncell' }, f(...field), conns[kind].el);
   // the settings of settings.json, by tab and card; filled with the values when they come
   const controls = [];
   const cards = (tabName) => {
@@ -6027,6 +6101,26 @@ function settingsScreen(tabArg) {
   };
   const tabFields = { models: h('div', { class: 'setgrid' }), agents: h('div', { class: 'setgrid' }), jira: h('div', { class: 'setgrid' }), gitlab: h('div', { class: 'setgrid' }), general: h('div', { class: 'setgrid' }) };
   const inp = (attrs = {}) => h('input', { class: 'inp', spellcheck: 'false', ...attrs });
+  // --- the connections, each with its state under its fields
+  const some = (...inputs) => inputs.some((i) => i.value.trim());
+  const panelOf = (get) => ({ show: (x) => get().show(x), runs: () => get().runs() });
+  const conns = {
+    server: connection('server', () => some(baseUrl)),
+    helper: connection('helper', () => some(helperUrl)),
+    jira: connection('jira', () => some(jUrl, jToken), panelOf(() => jiraTest)),
+    gitlab: connection('gitlab', () => some(gUrl, gToken), panelOf(() => gitTest)),
+    azure: connection('azure', () => some(aUrl, aToken), panelOf(() => azureTest)),
+  };
+  // what each is made with: another one is asked at once (a server's address that is none keeps the other one from being asked, too)
+  const MADE_WITH = { server: ['baseUrl', 'apiKey', 'helper.baseUrl'], helper: ['helper.baseUrl', 'baseUrl'], jira: ['jira.url', 'jira.token', 'jira.username'], gitlab: ['gitlab.url', 'gitlab.token'], azure: ['azure.url', 'azure.token'] };
+  // … and when its tab is opened
+  function look() {
+    if (view) for (const k of { models: ['server', 'helper'], jira: ['jira'], git: [gitSub] }[tab] ?? []) void conns[k].check({ again: true });
+  }
+  const retest = async (kind) => {
+    await flush();
+    await conns[kind].check({ always: true });
+  };
   // --- models
   const baseUrl = inp({ placeholder: 'http://10.0.0.5:8000/v1' });
   const apiKey = inp({ type: 'password', placeholder: 'none' });
@@ -6039,10 +6133,9 @@ function settingsScreen(tabArg) {
     const a = inp({ value: alias, placeholder: 'short name (optional)', 'aria-label': 'Short name', class: 'inp malias', title: 'What Kurultay shows for this model – the server is always asked by its own name' });
     const r = h('div', { class: 'r' }, i, a, h('button', { class: 'iconbtn', 'aria-label': 'Remove model', title: 'Remove', onclick: () => {
       r.remove();
-      void modelsChanged();
+      modelsChanged();
     } }, icon('x')));
-    // a name or a short name is taken when its field is left (or Enter)
-    for (const x of [i, a]) x.addEventListener('change', () => void modelsChanged());
+    for (const x of [i, a]) x.addEventListener('change', modelsChanged);
     names.append(r);
     return i;
   };
@@ -6066,8 +6159,8 @@ function settingsScreen(tabArg) {
     call('test.wait').then((r) => r?.error && toast(r.error, true)).catch((e) => toast(e.message, true)).finally(testEnded);
   }).catch(() => undefined);
   panes.models = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
-    h('div', { class: 'card grid-form' }, f('Server (OpenAI-compatible, ends in /v1)', baseUrl, 'baseUrl'), f('API key', apiKey, 'apiKey'), f('Helper server (summaries only, optional)', helperUrl, 'helperUrl'), f('Helper models', helperModels, 'helperModels')),
-    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports. Once the server is saved, a model added or removed here counts at once, and an added one gets its quick test.')),
+    h('div', { class: 'card grid-form' }, fc('server', 'Server (OpenAI-compatible, ends in /v1)', baseUrl, 'baseUrl'), f('API key', apiKey, 'apiKey'), fc('helper', 'Helper server (summaries only, optional)', helperUrl, 'helperUrl'), f('Helper models', helperModels, 'helperModels')),
+    h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, h('div', { style: 'display:flex;align-items:center;gap:10px' }, h('b', { style: 'flex:1;display:flex;align-items:center;gap:6px' }, 'Models', info('Models', ACCESS_HELP.models)), h('button', { class: 'btn small', onclick: () => addName().focus() }, '+ Add model')), names, h('span', { class: 'muted', style: 'font-size:12px' }, 'The first one is the primary model; the others are backups. An empty list uses every model the server reports. A model added or removed here counts at once, and an added one gets its quick test.')),
     h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, h('h2', { style: 'margin:0;font-size:15px;flex:1;min-width:200px' }, 'Test'), progress, quick, full, stopTest),
     grid,
     h('p', { class: 'muted', style: 'margin:0;font-size:12px;line-height:1.7' }, 'Quick test: the model list, one short answer (first token, tokens per second), one native tool call and one small picture (does it see?) – nothing is saved. Full probe adds a small code edit in every edit format, a long prompt near the context window and parallel requests; the result is the capability profile the agent uses, kept for every project.'),
@@ -6110,31 +6203,27 @@ function settingsScreen(tabArg) {
     if (!st.running) void loadSide();
     testing(st.running);
     if (!st.running && !/^measured/.test(progress.textContent)) progress.textContent = '';
+    // (it asked the servers: the state under their addresses is as new as the table)
+    if (!st.running && tab === 'models') look();
     await drawTable();
   }
   // the names of a list that another one does not have
   const newIn = (list, before) => list.filter((m) => !before.includes(m));
-  /**
-   * A model was added, removed or given a short name: saved at once – only the list of models, nothing else typed on
-   * the screen – and the sidebar and the table follow; an added one gets its quick test. While the server itself is
-   * not saved (the first start, another address typed) the list waits for Save: its models belong to that server.
-   */
-  let saving = Promise.resolve();
-  const modelsChanged = () => (saving = saving.then(async () => {
-    paintUnsaved();
-    if (!view?.access.baseUrl || baseUrl.value.trim() !== view.access.baseUrl.trim() || apiKey.value.trim() !== view.access.apiKey.trim()) return;
-    const { models, aliases } = access();
-    const before = view.access;
+  const modelList = () => ({
+    models: [...names.querySelectorAll('input.mname')].map((i) => i.value.trim()).filter(Boolean),
+    aliases: Object.fromEntries([...names.querySelectorAll('.r')].map((r) => [r.querySelector('input.mname').value.trim(), r.querySelector('input.malias').value.trim()]).filter(([n, al]) => n && al)),
+  });
+  // the list as it was last saved
+  let listed = '';
+  /** a model was added, removed or given a short name */
+  function modelsChanged() {
+    const { models, aliases } = modelList();
     const list = [...new Set(models)];
     if (list.length < models.length) toast(`${models.find((m, i) => models.indexOf(m) !== i)} is in the list already.`, true);
-    if (JSON.stringify([list, aliases]) === JSON.stringify([before.models, before.aliases ?? {}])) return;
-    await call('models.save', { models: list, aliases });
-    view.access = { ...before, models: list, aliases };
-    saved = { ...saved, models, aliases };
-    paintUnsaved();
-    testNew(newIn(list, before.models));
-    await Promise.all([drawTable(), loadSide()]);
-  }).catch((e) => toast(e.message, true)));
+    if (JSON.stringify([list, aliases]) === listed) return;
+    listed = JSON.stringify([list, aliases]);
+    void save({ 'access.models': list, 'access.aliases': aliases });
+  }
   /** the quick test of models just added; nothing waits for it */
   function testNew(added) {
     if (!added.length) return;
@@ -6143,7 +6232,7 @@ function settingsScreen(tabArg) {
     call('test.added', { models: added }).then((r) => r.error && toast(r.error, true)).catch((e) => toast(e.message, true)).finally(testEnded);
   }
   async function testModels(kind, btn) {
-    await save(false);
+    await flush();
     testing(true);
     progress.textContent = 'starting…';
     try {
@@ -6175,7 +6264,10 @@ function settingsScreen(tabArg) {
         }) }, 'Check'));
     }));
   }
-  const core = agentCore();
+  const core = agentCore({ saves, said: (x) => {
+    begun(x);
+    showBanner();
+  } });
   panes.agents = h('section', { style: 'display:flex;flex-direction:column;gap:16px' },
     h('div', { class: 'card', style: 'display:flex;flex-direction:column;gap:10px' },
       h('div', { style: 'display:flex;align-items:baseline;gap:10px;flex-wrap:wrap' }, h('h2', { style: 'margin:0;font-size:14px;font-weight:600;color:var(--text)' }, 'Bundled agents'), h('span', { class: 'muted', style: 'font-size:12px' }, 'In the package, offline – Check starts one.')),
@@ -6189,21 +6281,21 @@ function settingsScreen(tabArg) {
   const jToken = inp({ type: 'password', placeholder: 'personal access token' });
   const jUser = inp({ placeholder: 'only for Jira Cloud (your e-mail) or a password login' });
   const jMention = inp({ placeholder: '@kurultay' });
-  const jiraTest = testPanel('Test connection', async () => { await save(false); return call('test.jira'); });
-  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Request word in comments', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
+  const jiraTest = testPanel('Test connection', () => retest('jira'));
+  panes.jira = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, fc('jira', 'Jira address', jUrl, 'jiraUrl'), f('Personal access token', jToken, 'jiraToken'), f('User name (optional)', jUser, 'jiraUser'), f('Request word in comments', jMention, 'jiraMention')), jiraTest.el, tabFields.jira);
   // --- git: GitLab or Azure DevOps – the one with a token is the server used, the other cannot be set up meanwhile
   const gUrl = inp({ placeholder: 'https://gitlab.company.local' });
   const gToken = inp({ type: 'password', placeholder: 'access token with scope api' });
-  const gitTest = testPanel('Test GitLab', async () => { await save(false); return call('test.gitlab'); });
+  const gitTest = testPanel('Test GitLab', () => retest('gitlab'));
   const aUrl = inp({ placeholder: 'https://server/tfs/DefaultCollection' });
   const aToken = inp({ type: 'password', placeholder: 'personal access token (Code: read & write)' });
-  const azureTest = testPanel('Test Azure DevOps', async () => { await save(false); return call('test.azure'); });
+  const azureTest = testPanel('Test Azure DevOps', () => retest('azure'));
   const envTokens = { gitlab: false, azure: false };
   let gitSub = 'gitlab';
   const SUBS = { gitlab: 'GitLab', azure: 'Azure DevOps' };
   const subPanes = {
-    gitlab: h('div', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('GitLab address', gUrl, 'gitUrl'), f('Access token (scope api)', gToken, 'gitToken')), gitTest.el),
-    azure: h('div', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, f('Collection address', aUrl, 'azureUrl'), f('Personal access token', aToken, 'azureToken')), azureTest.el),
+    gitlab: h('div', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, fc('gitlab', 'GitLab address', gUrl, 'gitUrl'), f('Access token (scope api)', gToken, 'gitToken')), gitTest.el),
+    azure: h('div', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { class: 'card grid-form' }, fc('azure', 'Collection address', aUrl, 'azureUrl'), f('Personal access token', aToken, 'azureToken')), azureTest.el),
   };
   const subTabs = h('div', { class: 'seg gitsubs', role: 'tablist', 'aria-label': 'Git server' });
   const subNote = h('div', { class: 'note gitnote' });
@@ -6213,12 +6305,13 @@ function settingsScreen(tabArg) {
   function paintGit() {
     const owner = holder();
     if (owner) gitSub = owner;
-    set(subTabs, ...Object.entries(SUBS).map(([k, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(gitSub === k), 'aria-pressed': String(gitSub === k), disabled: owner && owner !== k ? true : undefined, title: owner && owner !== k ? `${SUBS[owner]} is in use – remove its token to set up ${label}` : `Use ${label}`, onclick: () => { gitSub = k; paintGit(); } }, label)));
+    set(subTabs, ...Object.entries(SUBS).map(([k, label]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(gitSub === k), 'aria-pressed': String(gitSub === k), disabled: owner && owner !== k ? true : undefined, title: owner && owner !== k ? `${SUBS[owner]} is in use – remove its token to set up ${label}` : `Use ${label}`, onclick: () => { gitSub = k; paintGit(); look(); } }, label)));
     const other = owner && owner === 'gitlab' ? 'azure' : 'gitlab';
     set(subNote, owner
       ? `${SUBS[owner]} is the git server Kurultay uses${envTokens[owner] ? ` – its token comes from ${owner === 'gitlab' ? 'GITLAB_TOKEN' : 'AZURE_TOKEN'}` : ''}. ${SUBS[other]} cannot be set up while it has a token.`
       : 'Set up GitLab or Azure DevOps: the one you give a token is the git server Kurultay uses.');
-    set(subHost, subPanes[gitSub]);
+    // (not anew at every letter of a token: its field would be left, and saved, with the first one)
+    if (subHost.firstChild !== subPanes[gitSub]) set(subHost, subPanes[gitSub]);
   }
   for (const t of [gToken, aToken]) t.addEventListener('input', () => paintGit());
   panes.git = h('section', { style: 'display:flex;flex-direction:column;gap:16px' }, h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, subTabs, subNote), subHost, tabFields.gitlab);
@@ -6236,12 +6329,12 @@ function settingsScreen(tabArg) {
     light: { label: 'Light', note: 'for bright rooms', bg: '#FAFAFA', side: '#F4F4F5', panel: '#FFFFFF', line: '#E4E4E7', text: '#18181B', muted: '#D4D4D8', a: '#7563A8', b: '#3E8A5C', c: '#8F7230' },
   };
   function renderThemes() {
-    set(themeBtns, ...Object.entries(PREVIEW).map(([idk, p]) => h('button', { class: 'theme', role: 'radio', 'aria-checked': String(theme === idk), onclick: () => act(null, async () => {
+    set(themeBtns, ...Object.entries(PREVIEW).map(([idk, p]) => h('button', { class: 'theme', role: 'radio', 'aria-checked': String(theme === idk), onclick: () => {
       theme = idk;
       setTheme(theme);
       renderThemes();
-      await call('settings.save', { theme });
-    }) },
+      void saves(call('settings.save', { theme }).then(took));
+    } },
       h('span', { class: 'pv', 'aria-hidden': 'true', style: `background:${p.bg};border-color:${p.line}` },
         h('span', { class: 'sb', style: `background:${p.side};border-color:${p.line}` }, h('span', { style: 'height:10px;background:#8AA6E0' }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` }), h('span', { style: `background:${p.muted}` })),
         h('span', { class: 'mn' }, h('span', { style: `height:8px;width:60%;background:${p.text}` }), h('span', { style: `height:20px;border-radius:5px;background:${p.panel};border:1px solid ${p.line}` }), h('span', { style: 'display:flex;gap:6px;height:8px' }, h('span', { style: `width:28px;height:8px;background:${p.a}` }), h('span', { style: `width:40px;height:8px;background:${p.b}` }), h('span', { style: `width:22px;height:8px;background:${p.c}` })))),
@@ -6251,22 +6344,22 @@ function settingsScreen(tabArg) {
   let textSize = 100;
   const sizeBtns = h('div', { class: 'tags sizes', role: 'radiogroup', 'aria-label': 'Text size' });
   function renderSizes() {
-    set(sizeBtns, ...[80, 90, 100, 110, 125, 150].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(textSize === n), onclick: () => act(null, async () => {
+    set(sizeBtns, ...[80, 90, 100, 110, 125, 150].map((n) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(textSize === n), onclick: () => {
       textSize = n;
       setTextSize(n);
       renderSizes();
-      await call('settings.save', { textSize: n });
-    }) }, n === 100 ? '100 % (default)' : `${n} %`)));
+      void saves(call('settings.save', { textSize: n }).then(took));
+    } }, n === 100 ? '100 % (default)' : `${n} %`)));
   }
   // the key that sends a message: Enter by default, Ctrl+Enter for whoever prefers it
   const sendBtns = h('div', { class: 'tags sizes', role: 'radiogroup', 'aria-label': 'Send with' });
   function renderSend() {
     const now = S.info?.sendKey === 'ctrl-enter' ? 'ctrl-enter' : 'enter';
-    set(sendBtns, ...[['enter', 'Enter (default)'], ['ctrl-enter', 'Ctrl+Enter']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'data-send': k, 'aria-checked': String(now === k), onclick: () => act(null, async () => {
-      await call('settings.save', { ui: { sendKey: k } });
+    set(sendBtns, ...[['enter', 'Enter (default)'], ['ctrl-enter', 'Ctrl+Enter']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'data-send': k, 'aria-checked': String(now === k), onclick: () => void saves(call('settings.save', { ui: { sendKey: k } }).then((r) => {
       if (S.info) S.info.sendKey = k;
       renderSend();
-    }) }, label)));
+      return took(r);
+    })) }, label)));
   }
   const sample = h('div', { class: 'worklog', 'aria-hidden': 'true' }, h('div', { class: 'log', style: 'max-height:none' },
     h('div', { class: 'step t-read' }, h('h3', {}, h('span', { class: 'tt' }, '0:04'), h('span', { class: 'tag' }, 'READ'), h('span', { class: 'what' }, 'reading src/main.c')), h('div', { class: 'ln' }, '42| int main(void) {'))));
@@ -6302,53 +6395,109 @@ function settingsScreen(tabArg) {
     more,
   );
 
-  function access() {
-    return {
-      baseUrl: baseUrl.value, apiKey: apiKey.value,
-      models: [...names.querySelectorAll('input.mname')].map((i) => i.value.trim()).filter(Boolean),
-      aliases: Object.fromEntries([...names.querySelectorAll('.r')].map((r) => [r.querySelector('input.mname').value.trim(), r.querySelector('input.malias').value.trim()]).filter(([n, al]) => n && al)),
-      helper: { baseUrl: helperUrl.value, models: helperModels.value.split(',').map((x) => x.trim()).filter(Boolean) },
-      jira: { url: jUrl.value, token: jToken.value, username: jUser.value, mention: jMention.value },
-      gitlab: { url: gUrl.value, token: gToken.value },
-      azure: { url: aUrl.value, token: aToken.value },
-    };
+  // --- saving. One rule for every field: what was changed is saved when the field is left (a switch, a choice: at once).
+  // Only that is sent – what the screen does not know cannot take the place of what is stored.
+  const FIELDS = {
+    baseUrl, apiKey, 'helper.baseUrl': helperUrl, 'helper.models': helperModels,
+    'jira.url': jUrl, 'jira.token': jToken, 'jira.username': jUser, 'jira.mention': jMention,
+    'gitlab.url': gUrl, 'gitlab.token': gToken, 'azure.url': aUrl, 'azure.token': aToken,
+  };
+  for (const [k, i] of Object.entries(FIELDS)) i.addEventListener('change', () => void save({ [`access.${k}`]: k === 'helper.models' ? i.value.split(',').map((x) => x.trim()).filter(Boolean) : i.value }));
+  // what was not taken (another program holds the file, say) goes with the next one
+  const waiting = new Map();
+  let behind = false;
+  let saving = Promise.resolve();
+  /** `p`: a save on its way – true once everything of it is stored */
+  function saves(p) {
+    const done = p.then((all) => { note.textContent = behind ? 'Not saved' : all ? 'Saved' : ''; }, (e) => {
+      note.textContent = 'Not saved';
+      toast(`Not saved: ${e.message}`, true);
+    });
+    saving = Promise.all([saving, done]);
+    return done;
   }
-  // what the servers' fields held when they were last saved, to tell when something typed is not
-  let saved;
-  function paintUnsaved() {
-    const open = !!saved && (JSON.stringify(access()) !== JSON.stringify(saved) || controls.some((c) => c.changed()));
-    unsaved.textContent = open ? 'Not saved yet' : '';
-  }
-  el.addEventListener('input', paintUnsaved);
-  el.addEventListener('change', paintUnsaved);
-  async function save(say) {
-    // a model just added or removed is saved first (its field was left by the click on Save)
-    await saving;
-    const before = view?.access.models ?? [];
-    const sent = access();
-    // only what was changed on the screen: a value edited in the files meanwhile is not overwritten
-    const values = Object.fromEntries(controls.filter((c) => c.changed()).map((c) => [c.d.path, c.get()]));
-    const r = await call('settings.save', { access: sent, values, theme });
-    view = r.view;
-    saved = sent;
-    for (const c of controls) {
-      const field = view.fields?.find((x) => x.path === c.d.path);
-      if (!field) continue;
-      // a field not edited here shows what the files hold now (they may have been edited meanwhile)
-      if (!(c.d.path in values)) c.put(field.value);
-      c.saved(field.value);
-      c.row.dataset.from = field.from;
+  let shown = Promise.resolve();
+  function save(changed) {
+    for (const [k, v] of Object.entries(changed)) waiting.set(k, v);
+    const sent = new Map(waiting);
+    const p = {};
+    for (const [k, v] of sent) {
+      const [of, name] = [k.slice(0, k.indexOf('.')), k.slice(k.indexOf('.') + 1)];
+      const part = (p[of] ??= {});
+      if (of === 'values' || !name.includes('.')) part[name] = v;
+      else (part[name.split('.')[0]] ??= {})[name.split('.')[1]] = v;
     }
+    return saves(call('settings.save', p).then((r) => {
+      behind = false;
+      for (const [k, v] of sent) if (waiting.get(k) === v) waiting.delete(k);
+      const before = view.access;
+      view = r.view;
+      shown = shown.then(pressEnded).then(() => showSaved(r, sent, before));
+      return shown.then(() => !Object.keys(r.wrong).length);
+    }, (e) => {
+      behind = true;
+      throw e;
+    }));
+  }
+  /** … of what has no field to be said under */
+  const took = (r) => {
+    view = r.view;
+    begun(r.said);
+    showBanner(r.problems);
+    return true;
+  };
+  /** the screen after a save: what the files hold now, the reasons of what could not be stored, the connections it changed */
+  function showSaved(r, sent, before) {
+    for (const c of controls) {
+      const field = r.view.fields.find((x) => x.path === c.d.path);
+      const mine = sent.has(`values.${c.d.path}`);
+      if (mine) c.wrong(r.wrong[c.d.path]);
+      // a field that is written in now, or whose value cannot be stored, keeps what is in it
+      if (!field || r.wrong[c.d.path] || (!mine && c.changed())) continue;
+      // (the files may have been edited meanwhile)
+      if (!mine) c.put(field.value);
+      c.saved(field.value);
+      from(c, field);
+    }
+    begun(r.said);
     showBanner(r.problems);
     agentsCache = undefined;
-    showAgents().catch(() => undefined);
-    paintUnsaved();
-    if (say) {
-      toast(r.problems.length ? 'Saved – something is still missing (see above).' : 'Saved.');
-      // models that came with this Save get their quick test (Quick test itself asks every model)
-      if (view.access.baseUrl) testNew(newIn(view.access.models, before));
-    }
-    await Promise.all([drawTable(), loadSide()]);
+    for (const [kind, keys] of Object.entries(MADE_WITH)) if (keys.some((k) => sent.has(`access.${k}`))) void conns[kind].check();
+    // the models that came with it get their quick test: the ones added, or all of them once their server has its address
+    const now = r.view.access;
+    if (now.baseUrl) testNew(newIn(now.models, before.baseUrl ? before.models : []));
+    void drawTable();
+    void loadSide();
+  }
+  const from = (c, field) => {
+    c.row.dataset.from = field.from;
+    c.row.title = field.from === 'config.json' ? 'Set in config.json – changed here, it moves to settings.json' : '';
+  };
+  /** the field that is written in now is left */
+  const leaveField = () => {
+    const now = document.activeElement;
+    if (now?.matches('input, textarea, select') && el.contains(now)) now.blur();
+  };
+  /** everything changed so far is saved */
+  const flush = async () => {
+    leaveField();
+    if (waiting.size) void save({});
+    await saving;
+  };
+  // the screen is left without its field being left first (a key opened another one), or the window closes
+  const leave = () => {
+    leaveField();
+    if (waiting.size) void save({});
+  };
+  window.addEventListener('beforeunload', leave);
+  window.addEventListener('screenleave', () => {
+    window.removeEventListener('beforeunload', leave);
+    leave();
+  }, { once: true });
+  // files that began anew, and where what they held is: said as long as the screen is open
+  const anew = [];
+  function begun(said = []) {
+    anew.push(...said);
   }
   let lastProblems = [];
   function showBanner(problems = lastProblems) {
@@ -6356,11 +6505,14 @@ function settingsScreen(tabArg) {
     const items = [];
     if (view?.error) items.push(h('div', { class: 'banner fail' }, view.error));
     // the welcome belongs to the Models tab, and only until the model server is entered
-    if (tab === 'models' && view && !view.access.baseUrl) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names, then save: the models get their quick test.'));
+    const welcome = tab === 'models' && view && !view.access.baseUrl;
+    if (welcome) items.push(h('div', { class: 'banner info' }, 'Welcome. Enter the address of your model server and the model names. Each is saved when you leave its field, and the models get their quick test.'));
     if (view?.unfilled?.length) items.push(h('div', { class: 'banner warn' }, `Still to fill in: ${view.unfilled.join(', ')}`));
     // settings of Kurultay's own agent (an earlier version): said once, gone with the next save
     // (settings of an earlier version that nothing reads any more are not named: they go from settings.json at the next save)
-    for (const p of problems) items.push(h('div', { class: 'banner warn' }, p));
+    // (the missing address is what the welcome asks for)
+    for (const p of anew) items.push(h('div', { class: 'banner warn' }, p));
+    for (const p of problems) if (!welcome || !/address is missing$/.test(p)) items.push(h('div', { class: 'banner warn' }, p));
     set(banner, ...items);
     banner.style.cssText = items.length ? 'display:flex;flex-direction:column;gap:8px' : 'display:none';
   }
@@ -6370,16 +6522,17 @@ function settingsScreen(tabArg) {
     baseUrl.value = a.baseUrl; apiKey.value = a.apiKey; helperUrl.value = a.helper.baseUrl; helperModels.value = a.helper.models.join(', ');
     set(names);
     (a.models.length ? a.models : ['']).forEach((m) => addName(m, a.aliases?.[m] ?? ''));
+    listed = JSON.stringify(Object.values(modelList()));
     jUrl.value = a.jira.url; jToken.value = a.jira.token; jUser.value = a.jira.username; jMention.value = a.jira.mention;
     gUrl.value = a.gitlab.url; gToken.value = a.gitlab.token;
     aUrl.value = a.azure?.url ?? ''; aToken.value = a.azure?.token ?? '';
     Object.assign(envTokens, a.envTokens ?? {});
     if (!holder() && aUrl.value.trim() && !gUrl.value.trim()) gitSub = 'azure';
     paintGit();
-    const first = !controls.length;
-    if (first) {
+    if (!controls.length) {
       // the settings for special cases stay in settings.json: the screen shows the ones a user changes
       for (const d of v.fields) if (!d.advanced) controls.push(settingControl(d));
+      for (const c of controls) c.input.addEventListener('change', () => void save({ [`values.${c.d.path}`]: c.get() }));
       for (const t of Object.keys(tabFields)) set(tabFields[t], cards(t));
       const hidden = v.fields.filter((d) => d.advanced).length;
       set(more, `${hidden} more settings for special cases are in settings.json, with their explanations.`, h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, () => api.openSettingsFile()) }, 'Open settings.json'));
@@ -6387,12 +6540,9 @@ function settingsScreen(tabArg) {
     for (const c of controls) {
       const field = v.fields.find((x) => x.path === c.d.path);
       if (!field) continue;
-      // the screen is read again when something saves (the theme, a test): what is being edited stays
-      if (!first && c.changed()) continue;
       c.put(field.value);
       c.saved(field.value);
-      c.row.dataset.from = field.from;
-      c.row.title = field.from === 'config.json' ? 'Set in config.json – saving here moves it to settings.json' : '';
+      from(c, field);
     }
     theme = v.theme;
     renderThemes();
@@ -6403,9 +6553,10 @@ function settingsScreen(tabArg) {
     void drawTable();
     jiraTest.show(v.checks.jira);
     gitTest.show(v.checks.gitlab);
+    azureTest.show(v.checks.azure);
     showBanner();
-    saved = access();
-    paintUnsaved();
+    paneHost.inert = false;
+    look();
   }
   function showTab() {
     titleEl.textContent = `Settings · ${TAB_NAMES[tab]}`;
@@ -6424,11 +6575,17 @@ function settingsScreen(tabArg) {
   }
   let stepOf = '';
   showTab();
-  call('settings.get').then(fill).catch((e) => toast(e.message, true));
-  // the tabs are the links in the panel: switching one keeps what is typed but not saved yet
+  const read = () => call('settings.get').then(fill);
+  read().catch((e) => {
+    banner.style.cssText = 'display:block';
+    set(banner, h('div', { class: 'banner fail' }, `The settings could not be read: ${e.message} `, h('button', { class: 'btn small', onclick: (x) => act(x.currentTarget, read) }, 'Try again')));
+  });
+  // the tabs are the links in the panel
   const setTab = (t) => {
+    leaveField();
     tab = TAB_NAMES[t] ? t : 'models';
     showTab();
+    look();
   };
   return { el, setTab, refresh: (topic, id) => (topic === 'update' ? showUpdate() : topic === 'test' ? testStep(id) : undefined) };
 }

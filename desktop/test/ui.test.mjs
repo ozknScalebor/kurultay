@@ -442,6 +442,11 @@ const toast = async (re) => {
   assert.deepEqual(covered, [], 'what the message covers');
 };
 const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+/** the settings: the field that was written in is left – nothing else saves it */
+const leave = async () => {
+  await w.keyboard.press('Tab');
+  await w.locator('.savenote', { hasText: /^Saved$/ }).waitFor();
+};
 /** waits in the test until a Jira issue is in a state (a page predicate that returns a promise is true at once) */
 const issueIn = async (key, states, ms = 180_000) => {
   const end = Date.now() + ms;
@@ -626,14 +631,9 @@ test('first start: the settings ask for the model server', async () => {
   await w.getByText('Welcome. Enter the address of your model server').waitFor();
   // the settings panel lists the tabs
   await w.locator('.side a.q', { hasText: /^Git$/ }).waitFor();
-  // Save is under the settings, at the right – as on the Skills screen – not in the head
-  const savePlace = await w.evaluate(() => {
-    const b = [...document.querySelectorAll('main button')].find((x) => x.textContent === 'Save');
-    const panes = document.querySelector('.panes').getBoundingClientRect();
-    const r = b.getBoundingClientRect();
-    return { inHead: !!b.closest('.pagehead'), below: r.top >= panes.bottom - 1, right: Math.abs(r.right - panes.right) <= 2 };
-  });
-  assert.deepEqual(savePlace, { inHead: false, below: true, right: true });
+  // nothing to press: what is written is saved when its field is left
+  assert.equal(await w.locator('main').getByRole('button', { name: /^Save/ }).count(), 0);
+  assert.equal(await w.locator('.savenote').textContent(), '');
   // the welcome is only on the Models tab
   await w.locator('.side a.q', { hasText: /^Jira$/ }).click();
   await w.locator('.side a.q.on', { hasText: /^Jira$/ }).waitFor();
@@ -701,7 +701,7 @@ test('first start: the settings ask for the model server', async () => {
   await go('#/settings/models');
 });
 
-test('settings: models, save, quick test, full probe', async () => {
+test('settings: models, saved as their fields are left, quick test, full probe', async () => {
   await w.getByPlaceholder('http://10.0.0.5:8000/v1').fill(mock.url);
   await w.getByLabel('Model name').first().fill('mock-coder-strong');
   await w.getByRole('button', { name: '+ Add model' }).click();
@@ -710,12 +710,13 @@ test('settings: models, save, quick test, full probe', async () => {
   assert.equal(await w.getByLabel('Model name').count(), 3);
   await w.getByRole('button', { name: 'Remove model' }).nth(2).click();
   assert.equal(await w.getByLabel('Model name').count(), 2);
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await toast(/^Saved\.$/);
+  await w.locator('.savenote', { hasText: /^Saved$/ }).waitFor();
   const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   assert.deepEqual(cfg.models, ['mock-coder-strong', 'mock-coder-weak']);
   assert.equal(await w.getByText('Welcome. Enter the address').count(), 0);
-  // the models that came with Save are tested by themselves; Quick test asks every model again
+  // the server's state stands under its address
+  await w.locator('.connstate[data-connection="server"][data-state="ok"]', { hasText: /^Connected$/ }).waitFor();
+  // the models are tested by themselves; Quick test asks every model again
   const measured = () => w.waitForFunction(() => {
     const rows = [...document.querySelectorAll('.modelgrid [data-model]')];
     const quick = [...document.querySelectorAll('button')].find((b) => /^Quick test/.test(b.textContent));
@@ -792,7 +793,7 @@ test('settings: how long a work waits for an answer is a setting of its own, bes
   await shot('02-wait-for-an-answer');
   for (const [minutes, ms] of [['15', 900_000], ['10', 600_000]]) {
     await wait.fill(minutes);
-    await w.getByRole('button', { name: 'Save', exact: true }).click();
+    await leave();
     let saved;
     for (let i = 0; i < 100 && saved !== ms; i++) {
       saved = JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).llm.answerWaitMs;
@@ -802,18 +803,11 @@ test('settings: how long a work waits for an answer is a setting of its own, bes
   }
 });
 
-test('settings: a model added or removed counts at once – the table, the sidebar, its quick test – without Save', async () => {
+test('settings: a model added or removed counts at once – the table, the sidebar, its quick test', async () => {
   const models = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models;
   const side = w.locator('.side .status .model');
   const rows = w.locator('.modelgrid [data-model]');
   assert.equal(await side.count(), 2);
-  const note = w.locator('.savefoot .unsaved');
-  assert.equal(await note.textContent(), '');
-  // an address that is typed only: said as not saved
-  await w.getByPlaceholder('none').fill('typed-only');
-  assert.equal(await note.textContent(), 'Not saved yet');
-  await w.getByPlaceholder('none').fill('');
-  assert.equal(await note.textContent(), '');
   // added: Enter takes the name; it is saved, listed and tested by itself
   await w.getByRole('button', { name: '+ Add model' }).click();
   const name = w.getByLabel('Model name').nth(2);
@@ -825,7 +819,6 @@ test('settings: a model added or removed counts at once – the table, the sideb
   // (the third column: whether it answers)
   await w.locator('.modelgrid [data-model="mock-coder-slow"] > span').nth(2).getByText(/^(✓ )?(yes|no)$|^✕ no$/).waitFor({ timeout: 60_000 });
   await w.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => /^Quick test/.test(b.textContent) && !b.disabled));
-  assert.equal(await note.textContent(), '');
   await shot('02b-model-added');
   // removed: gone from both at once
   await w.getByRole('button', { name: 'Remove model' }).nth(2).click();
@@ -877,11 +870,8 @@ test('settings: Jira and GitLab with their tests', async () => {
   await w.getByPlaceholder('access token with scope api').fill('gl-token');
   assert.equal(await subs.getByRole('tab', { name: 'Azure DevOps' }).isDisabled(), true);
   assert.match(await w.locator('.gitnote').textContent(), /^GitLab is the git server Kurultay uses\. Azure DevOps cannot be set up while it has a token\.$/);
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await toast(/Saved/);
-  // the GitLab section is in the file once the save is done (a "Saved" of an earlier screen may still show)
+  await leave();
   const saved = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-  for (let i = 0; i < 100 && !saved().gitlab?.token; i++) await w.waitForTimeout(100);
   // saved as gitlab.url, without the slash at the end
   assert.deepEqual([saved().gitlab.url, saved().gitlab.token, saved().gitlab.repo], [fake.url, 'gl-token', undefined]);
   await w.getByRole('button', { name: 'Test' }).click();
@@ -1009,8 +999,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   });
   assert.ok(coreGaps.length >= 2 && coreGaps.every((g) => g >= 10), `apart: ${coreGaps}`);
   await shot('05c-agent-core');
-  await coreCard.getByRole('button', { name: 'Save OpenCode settings' }).click();
-  await toast(/OpenCode: saved – used the next time it starts/);
+  await w.locator('.savenote', { hasText: /^Saved$/ }).waitFor();
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, { opencode: { 'compaction.auto': false } });
   await coreCard.locator('details.coregroup[data-group="compaction"] .muted', { hasText: '1 changed' }).waitFor();
   // what it starts with: the file Kurultay writes for it, with the setting in it
@@ -1058,10 +1047,6 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   // the window's title bar follows it
   for (let i = 0; i < 50 && (await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)) !== 'light'; i++) await w.waitForTimeout(50);
   assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'light');
-  // an earlier "Saved." may still be on screen: wait for the file itself
-  await w.locator('.toast').waitFor({ state: 'detached', timeout: 15_000 }).catch(() => undefined);
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await toast(/Saved/);
   const settingsFile = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
   for (let i = 0; i < 100 && settingsFile().jira.intervalMinutes !== 7; i++) await w.waitForTimeout(100);
   const s = settingsFile();
@@ -1090,16 +1075,20 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.deepEqual(await palette(), ['#120F0E', '#0E0C0B', '#EBE7DC', '#DA7C47', '#2D1C12']);
   assert.equal(await w.evaluate(() => window.getComputedStyle(document.body).backgroundColor), 'rgb(18, 15, 14)');
   await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
-  // a wrong value is named and not written
+  // a wrong value is named under its field and not written
+  const mcp = w.locator('.setrow[data-path="mcp.servers"]');
   await w.getByLabel('MCP servers', { exact: true }).fill('{ not json');
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await w.locator('.banner.warn', { hasText: 'MCP servers: not valid JSON' }).waitFor();
+  await w.keyboard.press('Tab');
+  await mcp.locator('.wrong', { hasText: 'MCP servers: not valid JSON' }).waitFor();
+  assert.equal(await w.locator('.savenote').textContent(), '', 'it is not saved');
+  assert.equal(await w.getByLabel('MCP servers', { exact: true }).inputValue(), '{ not json', 'what was typed stays, to be put right');
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).mcp.servers, { tracker: { command: 'node', args: ['t.js'] } });
   await w.getByLabel('MCP servers', { exact: true }).fill('{}');
+  await w.keyboard.press('Tab');
   await w.getByLabel('Jira issues', { exact: true }).selectOption('opencode');
   await w.getByLabel('Ask before', { exact: true }).selectOption('ask-commands');
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await toast(/Saved\.$/);
+  await w.locator('.savenote', { hasText: /^Saved$/ }).waitFor();
+  assert.equal(await mcp.locator('.wrong').count(), 0, 'the value is right now: its reason is gone');
   await w.locator('.side a.q', { hasText: /^Editor$/ }).click();
   await w.getByRole('radio', { name: /Dark/ }).click();
   assert.equal(await w.evaluate(() => document.documentElement.dataset.theme), 'dark');
@@ -2192,8 +2181,7 @@ test('a model short name: set in Settings › Models, shown in the sidebar and t
   const [n, a] = await Promise.all([row.getByLabel('Model name').boundingBox(), row.getByLabel('Short name').boundingBox()]);
   assert.ok(Math.abs(n.y - a.y) <= 1 && a.x > n.x + n.width - 1, JSON.stringify({ n, a }));
   await row.getByLabel('Short name').fill('Weak');
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await toast(/^Saved\.$/);
+  await leave();
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models, ['mock-coder-strong', { id: 'mock-coder-weak', alias: 'Weak' }]);
   // the sidebar: the short name, the whole name on hover
   const weak = w.locator('.side .status .model[data-usage="mock-coder-weak"] .mname');
@@ -2222,8 +2210,7 @@ test('a model short name: set in Settings › Models, shown in the sidebar and t
   // taken away again: the plain name everywhere, config.json back to the names
   await go('#/settings/models');
   await w.locator('.modelnames .r').nth(1).getByLabel('Short name').fill('');
-  await w.getByRole('button', { name: 'Save', exact: true }).click();
-  await toast(/^Saved\.$/);
+  await leave();
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).models, ['mock-coder-strong', 'mock-coder-weak']);
   await w.waitForFunction(() => document.querySelector('.side .status .model[data-usage="mock-coder-weak"] .mname')?.textContent === 'mock-coder-weak');
   await go(back);
@@ -4491,9 +4478,9 @@ test('no title bar: the window is the app, the system buttons stand over its top
   const wco = await w.evaluate(() => ({ visible: window.navigator.windowControlsOverlay?.visible ?? false, rect: window.navigator.windowControlsOverlay?.getTitlebarAreaRect().toJSON(), width: document.documentElement.clientWidth }));
   assert.equal(wco.visible, true, 'frameless, with the window controls over the app');
   assert.ok(wco.rect.width < wco.width && wco.rect.height >= 30, JSON.stringify(wco));
-  // nothing of the settings stands under the buttons: Save is under the settings, below the strip they are in
-  const save = await w.getByRole('button', { name: 'Save', exact: true }).boundingBox();
-  assert.ok(save.y >= wco.rect.y + wco.rect.height, `Save (top ${save.y}) below the buttons' strip (${wco.rect.y + wco.rect.height})`);
+  // nothing of the settings stands under the buttons: what says "Saved" ends before them
+  const note = await w.locator('.savenote').evaluate((e) => { e.textContent = 'Not saved'; const r = e.getBoundingClientRect().toJSON(); e.textContent = ''; return r; });
+  assert.ok(note.width > 20 && note.right <= wco.rect.x + wco.rect.width, `"Saved" (to ${note.right}) beside the buttons (from ${wco.rect.x + wco.rect.width})`);
   await go('#/new');
   // the top of the app moves the window; its buttons do not (read in the page at once: the sidebar is
   // drawn again after a navigation, and a node it replaced has no style any more)

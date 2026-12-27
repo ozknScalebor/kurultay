@@ -134,7 +134,7 @@ describe('desktop service: GitLab by its address alone', () => {
       await svc.startupChecks();
       assert.deepEqual(seen, []);
       const r = (await svc.call('test.gitlab')) as { rows: Row[] };
-      assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab address', 'warn']]);
+      assert.deepEqual(r.rows.map((x) => [x.label, x.st]), [['GitLab address', 'fail']]);
       assert.deepEqual(seen, []);
     } finally {
       await svc.dispose();

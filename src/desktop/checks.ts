@@ -1,11 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { primaryModelOf, type GitLabConfig, type JiraConfig, type KurultayConfig } from '../config.js';
+import { primaryModelOf, type EndpointConfig, type GitLabConfig, type JiraConfig, type KurultayConfig } from '../config.js';
 import { AzureDevOps, AzureError, azureRepoOf, CONNECTION_DATA, type AzureRepoRef } from '../integrations/azure.js';
 import { GitRepo, projectOf } from '../integrations/gitlab.js';
 import { GitLabError, GitLabMrs } from '../integrations/gitlab-mr.js';
 import { JiraClient } from '../integrations/jira.js';
+import { OpenAICompatClient } from '../llm/client.js';
 import type { Blindness } from '../llm/images.js';
 import type { ModelCapabilities } from '../llm/models.js';
 import { probeAll } from '../probe/probe.js';
@@ -91,7 +92,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   const doFetch = opts.fetch ?? fetch;
   const server = gl.url?.trim().replace(/\/+$/, '');
   if (!gl.repo && !server) {
-    rows.unshift(row('warn', 'GitLab address', 'not set – enter the GitLab address (the Jira work uses the repository each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
+    rows.unshift(row('fail', 'GitLab address', 'not set – enter the GitLab address (the Jira work uses the repository each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
     return { at, rows };
   }
   let base: string;
@@ -234,7 +235,7 @@ export async function testAzure(azure: GitLabConfig | undefined, opts: { fetch?:
   }
   const collection = az.url?.trim().replace(/\/+$/, '') || place?.collection;
   if (!collection) {
-    rows.push(row('warn', 'Collection address', 'not set – enter the collection address, e.g. https://server/tfs/DefaultCollection'));
+    rows.push(row('fail', 'Collection address', 'not set – enter the collection address, e.g. https://server/tfs/DefaultCollection'));
     return { at, rows };
   }
   if (!az.token) {
@@ -393,6 +394,23 @@ export function modelRows(cfg: KurultayConfig, models: ModelCapabilities[]): Mod
 export const QUICK_ANSWER_MS = 15_000;
 /** The most one model's quick test may take: then the next model of its server is tested. */
 export const QUICK_MODEL_MS = 45_000;
+
+/** A model server at its address (Settings › Models): does it answer, with this key? Its list of models is asked, nothing else. */
+export async function testServer(ep: EndpointConfig, opts: { timeoutMs?: number } = {}): Promise<CheckResult> {
+  const at = new Date().toISOString();
+  const timeout = opts.timeoutMs ?? 15_000;
+  const t0 = Date.now();
+  try {
+    const list = await new OpenAICompatClient(ep).listModels(AbortSignal.timeout(timeout));
+    return { at, rows: [row('ok', 'Server answers', `${plural(list.length, 'model')} · ${Date.now() - t0} ms`)] };
+  } catch (e) {
+    const said = errorMessage(e);
+    // (a server that only answers chats: it is there – its models are named on the screen)
+    if (/\bHTTP (404|405|501)\b/.test(said)) return { at, rows: [row('warn', 'Server answers', 'it does not list its models – check that the address ends as the server has it (often /v1)')] };
+    const conn = connectionText(said).replace(/^Not connected – /, '');
+    return { at, rows: [row('fail', 'Server answers', conn === said ? (/aborted|timeout/i.test(said) ? why(e, timeout) : httpText(said)) : conn)] };
+  }
+}
 
 /**
  * Quick test (about 15 s a model): every model once – the list, a short streamed answer (first token,

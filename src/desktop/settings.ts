@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { ConfigError, ensureSettingsFile, kurultayHome, normalizeRawConfig, parseConfig, placeholdersIn, SETTINGS_TEMPLATE, settingsPath } from '../config.js';
 import { errorMessage } from '../util/async.js';
 import { gitlabBase } from '../integrations/gitlab-mr.js';
@@ -40,25 +40,38 @@ export interface AccessForm {
   envTokens?: { gitlab: boolean; azure: boolean };
 }
 
+/** What is changed of the servers' form: only the parts that are there – a part that is left out keeps what is stored. */
+export type AccessPatch = Partial<Pick<AccessForm, 'baseUrl' | 'apiKey' | 'models' | 'aliases'>> & {
+  helper?: Partial<AccessForm['helper']>;
+  jira?: Partial<AccessForm['jira']>;
+  gitlab?: Partial<AccessForm['gitlab']>;
+  azure?: Partial<NonNullable<AccessForm['azure']>>;
+};
+
 /**
- * The servers' form as the window sends it – each part there with its text: anything else is refused before a file is
- * written (a form with parts missing would have written a config.json without the model server).
+ * What the window changed of the servers' form. Each part it sends holds its kind of value: anything else is refused
+ * before a file is written. What it does not send stays as it is stored – nothing that is not known to the screen (it
+ * has not read the settings yet, say) can take the place of what is there.
  */
-export function accessFormOf(v: unknown): AccessForm {
+export function accessPatchOf(v: unknown): AccessPatch {
   const o = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : undefined);
   const text = (x: unknown) => typeof x === 'string';
-  const names = (x: unknown) => Array.isArray(x) && x.every((n) => typeof n === 'string');
+  const names = (x: unknown) => Array.isArray(x) && x.every(text);
+  const texts = (...keys: string[]) => (x: unknown) => !!o(x) && keys.every((k) => o(x)![k] === undefined || text(o(x)![k]));
+  const parts: Record<string, (x: unknown) => boolean> = {
+    baseUrl: text,
+    apiKey: text,
+    models: names,
+    aliases: (x) => !!o(x) && Object.values(o(x)!).every(text),
+    helper: (x) => texts('baseUrl')(x) && (o(x)!.models === undefined || names(o(x)!.models)),
+    jira: texts('url', 'token', 'username', 'mention'),
+    gitlab: texts('url', 'token'),
+    azure: texts('url', 'token'),
+  };
   const a = o(v);
-  const helper = o(a?.helper);
-  const jira = o(a?.jira);
-  const gitlab = o(a?.gitlab);
-  const azure = a?.azure === undefined ? undefined : o(a.azure);
-  const ok = !!a && text(a.baseUrl) && text(a.apiKey) && names(a.models) && !!helper && text(helper.baseUrl) && names(helper.models)
-    && !!jira && ['url', 'token', 'username', 'mention'].every((k) => text(jira[k])) && !!gitlab && text(gitlab.url) && text(gitlab.token)
-    && (a.azure === undefined || (!!azure && text(azure.url) && text(azure.token)))
-    && (a.aliases === undefined || (!!o(a.aliases) && Object.values(o(a.aliases)!).every(text)));
-  if (!ok) throw new Error('the form of the servers is not complete – nothing was saved');
-  return a as unknown as AccessForm;
+  const wrong = a ? Object.keys(parts).find((k) => a[k] !== undefined && !parts[k]!(a[k])) : 'access';
+  if (!a || wrong) throw new Error(`the form of the servers has a value of another kind (${wrong}) – nothing was saved`);
+  return a as AccessPatch;
 }
 
 /** The General tab: the settings a user changes, in the units the screen shows. */
@@ -147,6 +160,15 @@ const strings = (v: unknown) => (Array.isArray(v) ? v.map((m) => (typeof m === '
 /** a value still written as <...> is shown empty (the screen asks for it) */
 const filled = (v: string) => (/^<[^<>]*>$/.test(v.trim()) ? '' : v);
 
+/** config.json names its servers as a list ("endpoints") only: the screen shows and edits the first one */
+const longForm = (raw: Record<string, unknown>) => Array.isArray(raw.endpoints) && raw.endpoints.length > 0 && raw.baseUrl === undefined;
+/** … with the list of models where the server is: written beside its one server, that list is the one that counts */
+function oneList(raw: Record<string, unknown>): Record<string, unknown> & { endpoints: unknown[] } {
+  const { models, endpoints, ...rest } = raw as Record<string, unknown> & { endpoints: unknown[] };
+  if (!Array.isArray(models)) return { ...raw, endpoints };
+  return { ...rest, endpoints: [{ ...obj(endpoints[0]), models }, ...endpoints.slice(1)] };
+}
+
 /** Number at path a.b in the settings (config.json wins over settings.json, as when Kurultay loads them). */
 function num(settings: Record<string, unknown>, config: Record<string, unknown>, path: string, fallback: number): number {
   const get = (o: Record<string, unknown>) => path.split('.').reduce<unknown>((x, k) => obj(x)[k], o);
@@ -171,8 +193,7 @@ export function readSettingsView(): SettingsView {
   } catch (e) {
     error ??= errorMessage(e);
   }
-  // models of the short form, or of the first endpoint
-  const ep0 = obj(Array.isArray(raw.endpoints) ? raw.endpoints[0] : undefined);
+  const server = longForm(raw) ? obj(oneList(raw).endpoints[0]) : raw;
   const helper = obj(raw.helper);
   const jira = obj(raw.jira);
   const gitlab = obj(raw.gitlab);
@@ -206,10 +227,10 @@ export function readSettingsView(): SettingsView {
     unfilled: error ? [] : placeholdersIn(raw),
     ...(error ? { error } : {}),
     access: {
-      baseUrl: filled(str(raw.baseUrl) || str(ep0.baseUrl)),
-      apiKey: filled(str(raw.apiKey) || str(ep0.apiKey)),
-      models: strings(raw.models ?? ep0.models).map(filled).filter(Boolean),
-      aliases: aliasesOf(raw.models ?? ep0.models),
+      baseUrl: filled(str(server.baseUrl)),
+      apiKey: filled(str(server.apiKey)),
+      models: strings(server.models).map(filled).filter(Boolean),
+      aliases: aliasesOf(server.models),
       helper: { baseUrl: filled(str(helper.baseUrl)), models: strings(helper.models).map(filled).filter(Boolean) },
       jira: { url: filled(str(jira.url)), token: filled(str(jira.token)), username: filled(str(jira.username)), mention: str(jira.mention) },
       // the address: config.json's, else settings.json's, else the server of an earlier version's test repository
@@ -322,13 +343,13 @@ export function fromScreen(d: SettingDef, v: unknown): { value: unknown } | { er
 
 /**
  * The screen's setting values into settings.json. A setting the user's config.json also has is
- * taken out of config.json – otherwise the value on the screen would not count. Values that
- * cannot be stored are reported and left as they were.
+ * taken out of config.json – otherwise the value on the screen would not count. A value that
+ * cannot be stored is left as it was; `wrong` says why, by its setting.
  */
-export function applyFields(settings: Record<string, unknown>, raw: Record<string, unknown>, values: Record<string, unknown>): { settings: Record<string, unknown>; raw: Record<string, unknown>; problems: string[]; rawChanged: boolean } {
+export function applyFields(settings: Record<string, unknown>, raw: Record<string, unknown>, values: Record<string, unknown>): { settings: Record<string, unknown>; raw: Record<string, unknown>; wrong: Record<string, string>; rawChanged: boolean } {
   const out = structuredClone(Object.keys(settings).length ? settings : SETTINGS_TEMPLATE) as Record<string, unknown>;
   const cfg = structuredClone(raw);
-  const problems: string[] = [];
+  const wrong: Record<string, string> = {};
   let rawChanged = false;
   for (const [path, v] of Object.entries(values)) {
     const d = SETTINGS_CATALOG.find((x) => x.path === path);
@@ -336,7 +357,7 @@ export function applyFields(settings: Record<string, unknown>, raw: Record<strin
     if (d.type === 'enum' && v === 'custom') continue; // kept as written in the file
     const r = fromScreen(d, v);
     if ('error' in r) {
-      problems.push(r.error);
+      wrong[path] = r.error;
       continue;
     }
     setPath(out, path, r.value);
@@ -345,7 +366,7 @@ export function applyFields(settings: Record<string, unknown>, raw: Record<strin
       rawChanged = true;
     }
   }
-  return { settings: out, raw: cfg, problems, rawChanged };
+  return { settings: out, raw: cfg, wrong, rawChanged };
 }
 
 /** A file is replaced in one step: a crash never leaves half a configuration behind. */
@@ -372,60 +393,48 @@ function keepModels(old: unknown, names: string[], aliases?: Record<string, stri
 }
 
 /**
- * Only the list of models (and their short names) into config.json: a model added or removed on the screen counts at
- * once, and nothing else that is typed there and not saved yet goes with it. A config.json that cannot be read is
- * not replaced.
+ * The raw config.json with what was changed on the screen; everything else in it stays. Empty sections are left out;
+ * models given as objects ({"id", "apiKey"…}) keep their settings when their name stays.
  */
-export function saveModels(names: string[], aliases: Record<string, string>): void {
-  const raw = readJson(userConfigPath());
-  const long = Array.isArray(raw.endpoints) && raw.endpoints.length > 0 && !raw.baseUrl;
-  const first = obj(long ? (raw.endpoints as unknown[])[0] : undefined);
-  if (!filled(str(long ? first.baseUrl : raw.baseUrl))) throw new ConfigError('the model server address is missing: enter it and save first');
-  const unique = [...new Set(names.map((n) => n.trim()))];
-  const next = long
-    ? { ...raw, endpoints: [{ ...first, models: keepModels(first.models, unique, aliases) }, ...(raw.endpoints as unknown[]).slice(1)] }
-    : { ...raw, models: keepModels(raw.models, unique, aliases) };
-  writeJson(userConfigPath(), next);
-}
-
-/**
- * The raw config.json with the screen's values. Empty sections are left out; models given as
- * objects ({"id", "apiKey"…}) keep their settings when their name stays.
- */
-export function applyAccess(raw: Record<string, unknown>, a: AccessForm): Record<string, unknown> {
-  const out: Record<string, unknown> = { ...raw };
-  if (Array.isArray(raw.endpoints) && raw.endpoints.length && !raw.baseUrl) {
-    // the long form: the screen edits the first server
-    const eps = [...(raw.endpoints as unknown[])];
-    const e0: Record<string, unknown> = { ...obj(eps[0]), baseUrl: a.baseUrl.trim(), models: keepModels(obj(eps[0]).models, a.models, a.aliases) };
-    if (a.apiKey.trim()) e0.apiKey = a.apiKey.trim();
-    else delete e0.apiKey;
-    eps[0] = e0;
-    out.endpoints = eps;
-  } else {
-    out.baseUrl = a.baseUrl.trim();
-    if (a.apiKey.trim()) out.apiKey = a.apiKey.trim();
-    else delete out.apiKey;
-    out.models = keepModels(raw.models, a.models, a.aliases);
-  }
-  const section = (name: string, values: Record<string, string>, keep = obj(raw[name])) => {
-    const s: Record<string, unknown> = { ...keep };
-    for (const [k, v] of Object.entries(values)) {
-      if (v.trim()) s[k] = v.trim();
-      else delete s[k];
-    }
-    const meaningful = Object.keys(s).filter((k) => !k.startsWith('$'));
-    if (meaningful.length) out[name] = s;
+export function applyAccess(raw: Record<string, unknown>, a: AccessPatch): Record<string, unknown> {
+  const out: Record<string, unknown> = longForm(raw) ? oneList(raw) : { ...raw };
+  const put = (o: Record<string, unknown>, k: string, v: string | undefined) => {
+    // (a value still written as <...> is shown empty, and empty it is)
+    const next = v === undefined ? filled(str(o[k])) : v.trim();
+    if (next) o[k] = next;
+    else if (v !== undefined || typeof o[k] === 'string') delete o[k];
+  };
+  const list = (old: unknown, names: string[] | undefined, aliases?: Record<string, string>) =>
+    names || aliases || strings(old).some((n) => !filled(n)) ? keepModels(old, [...new Set((names ?? strings(old).filter(filled)).map((n) => n.trim()))], aliases) : old;
+  const server = (o: Record<string, unknown>) => {
+    // (an address taken away stays there, empty: which server the screen edits does not change with it)
+    if (a.baseUrl !== undefined) o.baseUrl = a.baseUrl.trim();
+    else if (o.baseUrl !== undefined) o.baseUrl = filled(str(o.baseUrl));
+    put(o, 'apiKey', a.apiKey);
+    const models = list(o.models, a.models, a.aliases);
+    if (models !== undefined) o.models = models;
+    return o;
+  };
+  if (longForm(raw)) out.endpoints = (out.endpoints as unknown[]).map((e, i) => (i ? e : server({ ...obj(e) })));
+  else server(out);
+  // (what else the template has as <...> there has no field on the screen: it would wait for its value for good)
+  const own = (name: string) => Object.fromEntries(Object.entries(obj(raw[name])).filter(([, v]) => typeof v !== 'string' || !v || filled(v)));
+  const section = (name: string, values: Record<string, string | undefined>) => {
+    const s: Record<string, unknown> = own(name);
+    for (const [k, v] of Object.entries(values)) put(s, k, v);
+    // (an address taken away does not come back from the repository an earlier version was tried with)
+    if (values.url === '') delete s.repo;
+    if (Object.keys(s).some((k) => !k.startsWith('$'))) out[name] = s;
     else delete out[name];
   };
-  if (a.helper.baseUrl.trim()) out.helper = { ...obj(raw.helper), baseUrl: a.helper.baseUrl.trim(), models: keepModels(obj(raw.helper).models, a.helper.models) };
+  const helper = own('helper');
+  const [url, small] = [a.helper?.baseUrl?.trim() ?? str(helper.baseUrl), list(helper.models, a.helper?.models)];
+  // (names without an address yet, or an address taken away – its key and what else it has: kept, and not used)
+  if (url || strings(small).length || Object.keys(helper).some((k) => !/^(\$|baseUrl$|models$)/.test(k))) out.helper = { ...helper, baseUrl: url, models: small ?? [] };
   else delete out.helper;
-  section('jira', { url: a.jira.url, token: a.jira.token, username: a.jira.username, mention: a.jira.mention });
-  if (!str(obj(out.jira).url)) delete out.jira;
-  // one git server: GitLab or Azure DevOps – the one with a token is used, so both cannot have one
-  if (a.azure && a.gitlab.token.trim() && a.azure.token.trim()) throw new Error('GitLab and Azure DevOps cannot both have a token: the one with a token is the git server Kurultay uses – remove one');
-  section('gitlab', { url: String(a.gitlab.url ?? '').replace(/\/+$/, ''), token: a.gitlab.token });
-  if (a.azure) section('azure', { url: String(a.azure.url ?? '').replace(/\/+$/, ''), token: a.azure.token });
+  section('jira', { url: a.jira?.url?.trim(), token: a.jira?.token, username: a.jira?.username, mention: a.jira?.mention });
+  section('gitlab', { url: a.gitlab?.url?.trim().replace(/\/+$/, ''), token: a.gitlab?.token });
+  section('azure', { url: a.azure?.url?.trim().replace(/\/+$/, ''), token: a.azure?.token });
   return out;
 }
 
@@ -451,40 +460,54 @@ export function applyGeneral(settings: Record<string, unknown>, g: Partial<Gener
 
 export interface SaveResult {
   view: SettingsView;
-  /** what is still missing or wrong (the files were written anyway) */
+  /** what is missing or wrong in config.json now (whatever was saved) */
   problems: string[];
+  /** a file that could not be read began anew: where what it held is kept */
+  said: string[];
+  /** the settings whose value cannot be stored, with the reason (by their path): they stay as they were */
+  wrong: Record<string, string>;
 }
 
-/** Write the screen's values: config.json (access) and settings.json (general, theme). */
-export function saveSettings(input: { access?: AccessForm; general?: Partial<GeneralForm>; theme?: Theme; textSize?: number; ui?: UiPrefs; values?: Record<string, unknown> }): SaveResult {
-  const problems: string[] = [];
+/**
+ * A file of settings before something of it is written. One that is no JSON object starts anew – and is kept beside
+ * it under another name first: what is in it is the person's, and one bracket may be all that is wrong with it. A file
+ * that cannot be read at all (another program holds it) is not replaced: the save fails and says so.
+ */
+function toWrite(file: string, said: string[] = []): Record<string, unknown> {
+  if (!existsSync(file)) return {};
+  const text = readFileSync(file, 'utf8');
+  try {
+    const v = JSON.parse(text) as unknown;
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch {
+    /* kept below */
+  }
+  if (text.trim()) {
+    const kept = `${file}.unreadable-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`;
+    writeFileSync(kept, text, { mode: 0o600 });
+    said.push(`${basename(file)} could not be read, so it starts anew: what it held is kept in ${kept}`);
+  }
+  return {};
+}
+
+/** Write what was changed on the screen: config.json (access) and settings.json (general, theme, values). */
+export function saveSettings(input: { access?: AccessPatch; general?: Partial<GeneralForm>; theme?: Theme; textSize?: number; ui?: UiPrefs; values?: Record<string, unknown> }): SaveResult {
+  const said: string[] = [];
+  let wrong: Record<string, string> = {};
   if (input.access) {
-    let raw: Record<string, unknown> = {};
-    try {
-      raw = readJson(userConfigPath());
-    } catch {
-      /* a broken file is replaced by the screen's values */
+    writeJson(userConfigPath(), applyAccess(toWrite(userConfigPath(), said), input.access));
+    // (an address taken away does not come back from settings.json, where an earlier version has it)
+    for (const kind of ['gitlab', 'azure'] as const) {
+      if (input.access[kind]?.url?.trim() !== '' || !existsSync(settingsPath())) continue;
+      const s = toWrite(settingsPath(), said);
+      if (!str(getPath(s, `${kind}.url`))) continue;
+      setPath(s, `${kind}.url`, '');
+      writeJson(settingsPath(), s);
     }
-    const next = applyAccess(raw, input.access);
-    if (!str(next.baseUrl) && !(Array.isArray(next.endpoints) && next.endpoints.length)) problems.push('the model server address is missing');
-    else {
-      try {
-        parseConfig(normalizeRawConfig(next));
-      } catch (e) {
-        problems.push(errorMessage(e));
-      }
-    }
-    writeJson(userConfigPath(), next);
   }
   if (input.general || input.theme || input.textSize !== undefined || input.ui) {
     ensureSettingsFile();
-    let s: Record<string, unknown> = {};
-    try {
-      s = readJson(settingsPath());
-    } catch {
-      /* replaced */
-    }
-    const next = applyGeneral(s, input.general ?? {}, input.theme, input.textSize);
+    const next = applyGeneral(toWrite(settingsPath(), said), input.general ?? {}, input.theme, input.textSize);
     const ui: Record<string, unknown> = { ...obj(next.ui) };
     if (input.ui?.sendKey !== undefined) ui.sendKey = sendKeyOf(input.ui.sendKey);
     if (typeof input.ui?.modelInfo === 'boolean') ui.modelInfo = input.ui.modelInfo;
@@ -495,26 +518,37 @@ export function saveSettings(input: { access?: AccessForm; general?: Partial<Gen
   }
   if (input.values && Object.keys(input.values).length) {
     ensureSettingsFile();
-    let s: Record<string, unknown> = {};
     let raw: Record<string, unknown> = {};
-    try {
-      s = readJson(settingsPath());
-    } catch {
-      /* replaced */
-    }
     try {
       raw = readJson(userConfigPath());
     } catch {
       /* a broken config.json is not touched */
     }
-    const r = applyFields(s, raw, input.values);
-    problems.push(...r.problems);
+    const r = applyFields(toWrite(settingsPath(), said), raw, input.values);
+    wrong = r.wrong;
     writeJson(settingsPath(), r.settings);
     if (r.rawChanged) writeJson(userConfigPath(), r.raw);
   }
   // what belonged to Kurultay's own agent goes with the first save (the screen said so before)
   dropObsolete();
-  return { view: readSettingsView(), problems };
+  return { view: readSettingsView(), problems: configProblems(), said, wrong };
+}
+
+/** what is missing or wrong in config.json (one that is no JSON is named by the view's `error`) */
+function configProblems(): string[] {
+  let raw: Record<string, unknown>;
+  try {
+    raw = readJson(userConfigPath());
+  } catch {
+    return [];
+  }
+  if (!filled(str(raw.baseUrl)) && !longForm(raw)) return ['the model server address is missing'];
+  try {
+    parseConfig(normalizeRawConfig(raw));
+    return [];
+  } catch (e) {
+    return [errorMessage(e)];
+  }
 }
 
 /** the user's Agent Core values of one agent (settings.json: agentCore.<id>) */
@@ -526,19 +560,16 @@ export function readAgentCore(id: string): Record<string, unknown> {
   }
 }
 
-/** the user's Agent Core values of one agent, written (none: the entry goes) */
-export function writeAgentCore(id: string, values: Record<string, unknown>): void {
+/** The user's Agent Core values of one agent, written (none: the entry goes); what is to be said of the file, as in SaveResult. */
+export function writeAgentCore(id: string, values: Record<string, unknown>): string[] {
   ensureSettingsFile();
-  let s: Record<string, unknown> = {};
-  try {
-    s = readJson(settingsPath());
-  } catch {
-    /* replaced */
-  }
+  const said: string[] = [];
+  const s = toWrite(settingsPath(), said);
   const core = { ...obj(s.agentCore) };
   if (Object.keys(values).length) core[id] = values;
   else delete core[id];
   if (Object.keys(core).length) s.agentCore = core;
   else delete s.agentCore;
   writeJson(settingsPath(), s);
+  return said;
 }

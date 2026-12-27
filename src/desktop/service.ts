@@ -26,8 +26,8 @@ import { gitStillIn } from '../util/git-process.js';
 import { defaultCapabilities } from '../llm/models.js';
 import { plural, stripThinking, tokensAtMost } from '../util/text.js';
 import { sessionHistory, withHistory } from './history.js';
-import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, type CheckResult, type ModelRow } from './checks.js';
-import { accessFormOf, readAgentCore, readSettingsView, saveModels, saveSettings, userConfigPath, writeAgentCore, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
+import { currentRow, modelRole, modelRows, testAzure, testGitLab, testJira, testModels, testServer, type CheckResult, type ModelRow } from './checks.js';
+import { accessPatchOf, readAgentCore, readSettingsView, saveSettings, userConfigPath, writeAgentCore, type AccessForm, type GeneralForm, type Theme, type UiPrefs } from './settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, globalSkillsDir, importSkills, listSkills, NEW_SKILL, saveSkill, skillProjects, type SkillProject } from './skills.js';
 import { LocalReviews, type LocalScope } from './local-review.js';
 import { ForgetTalks, type OverTalk } from './forget.js';
@@ -145,6 +145,16 @@ const otherWorkNote = (key: string, from: string, to: string) => `[Kurultay] Mea
 const unreadNote = (text: string, how: string) => `[Kurultay] Before the message below the person had written this and ${how} before it reached you – you do not know it yet, and nothing of it is done:\n\n${text.trim()}`;
 const UNREAD = ['stopped it', 'the turn failed'] as const;
 const isUnread = (note: string, text: string) => UNREAD.some((how) => note === unreadNote(text, how));
+
+/** the connections of the settings: what of the screen's form each is made with */
+const CONNECTIONS = {
+  server: (a: AccessForm) => [a.baseUrl, a.apiKey],
+  helper: (a: AccessForm) => [a.helper.baseUrl],
+  jira: (a: AccessForm) => [a.jira.url, a.jira.token, a.jira.username],
+  gitlab: (a: AccessForm) => [a.gitlab.url, a.gitlab.token],
+  azure: (a: AccessForm) => [a.azure?.url ?? '', a.azure?.token ?? ''],
+};
+type Connection = keyof typeof CONNECTIONS;
 
 /** something of a review is on its merge request, or on its way there */
 const said = (st: ReviewState) => !!st.summaryPublished || !!st.closing?.sending || st.findings.some((f) => f.state === 'published' || f.sending);
@@ -977,8 +987,6 @@ export class DesktopService extends EventEmitter {
         return this.modelList();
       case 'models.rows':
         return this.modelTable();
-      case 'models.save':
-        return this.saveModelList(p);
       case 'settings.get':
         return { ...readSettingsView(), checks: this.checks(), profile: this.profileRows() };
       case 'settings.save':
@@ -989,6 +997,10 @@ export class DesktopService extends EventEmitter {
         return this.runCheck('gitlab');
       case 'test.azure':
         return this.runCheck('azure');
+      case 'test.server':
+        return this.runCheck('server');
+      case 'test.helper':
+        return this.runCheck('helper');
       case 'agents.list':
         // not waited for: the first start after an install or an update unpacks the agents (seconds) – the list is
         // known from the package meanwhile
@@ -1003,13 +1015,13 @@ export class DesktopService extends EventEmitter {
       case 'agents.core.save': {
         const id = this.agentId(s('id'));
         const r = applyCore(id, readAgentCore(id), (p.values && typeof p.values === 'object' ? p.values : {}) as Record<string, unknown>);
-        writeAgentCore(id, r.values);
-        return { ...this.agentCore(id), problems: r.problems };
+        const said = writeAgentCore(id, r.values);
+        return { ...this.agentCore(id), problems: r.problems, said };
       }
       case 'agents.core.reset': {
         const id = this.agentId(s('id'));
-        writeAgentCore(id, {});
-        return this.agentCore(id);
+        const said = writeAgentCore(id, {});
+        return { ...this.agentCore(id), said };
       }
       case 'agents.core.launch': {
         const id = this.agentId(s('id'));
@@ -1412,7 +1424,7 @@ export class DesktopService extends EventEmitter {
   }
 
   private userConfig(): KurultayConfig {
-    if (!existsSync(userConfigPath())) throw new ConfigError('No settings yet: enter the model server in Settings › Models and save.');
+    if (!existsSync(userConfigPath())) throw new ConfigError('No settings yet: enter the model server in Settings › Models.');
     return loadConfig(kurultayHome(), userConfigPath()).config;
   }
 
@@ -1496,11 +1508,14 @@ export class DesktopService extends EventEmitter {
   private savedPeaks: Record<string, number> = {};
   private peaksTimer?: ReturnType<typeof setTimeout>;
 
-  private checks(): { jira?: CheckResult; gitlab?: CheckResult; azure?: CheckResult; models?: { at: string; rows: ModelRow[] }; speedPeaks?: Record<string, number> } {
+  private checks(): Partial<Record<Connection, CheckResult>> & { models?: { at: string; rows: ModelRow[] }; speedPeaks?: Record<string, number> } {
     return readJson(checksFile()) ?? {};
   }
 
-  private saveCheck(kind: 'jira' | 'gitlab' | 'azure' | 'models', r: unknown): void {
+  /** how often each connection was asked for its state: only the last one counts */
+  private readonly checkAsked: Partial<Record<Connection, number>> = {};
+
+  private saveCheck(kind: Connection | 'models', r: unknown): void {
     writeJson(checksFile(), { ...this.checks(), [kind]: r });
   }
 
@@ -1559,29 +1574,23 @@ export class DesktopService extends EventEmitter {
   private saveSettings(p: Record<string, unknown>) {
     const values = p.values && typeof p.values === 'object' && !Array.isArray(p.values) ? (p.values as Record<string, unknown>) : undefined;
     const was = this.jiraSettings();
-    const r = saveSettings({ access: p.access === undefined ? undefined : accessFormOf(p.access), general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
+    const access = p.access === undefined ? undefined : readSettingsView().access;
+    const r = saveSettings({ access: p.access === undefined ? undefined : accessPatchOf(p.access), general: p.general as Partial<GeneralForm> | undefined, theme: p.theme === 'light' || p.theme === 'dark' ? (p.theme as Theme) : undefined, textSize: typeof p.textSize === 'number' ? p.textSize : undefined, ui: uiPrefs(p.ui), values });
     // (another Jira, or asked in another way: what is on its way now is not its answer)
     const now = this.jiraSettings();
     if (now.all !== was.all) this.jiraAnew(now.url !== was.url);
+    // a connection whose address or key changed: what was known of it was of the other one
+    if (access) for (const [kind, of] of Object.entries(CONNECTIONS) as Array<[Connection, (a: AccessForm) => string[]]>) {
+      if (of(access).join('\n') === of(r.view.access).join('\n')) continue;
+      this.checkAsked[kind] = (this.checkAsked[kind] ?? 0) + 1;
+      if (this.checks()[kind]) this.saveCheck(kind, undefined);
+    }
     // the models may have changed: Auto's best is ranked again (it named a model of the settings before)
     this.best = undefined;
     void this.host?.follow();
     this.changed('status');
     this.changed('settings');
     return r;
-  }
-
-  /** The models of the screen, saved at once (Settings › Models: one added, removed or given a short name). */
-  private saveModelList(p: Record<string, unknown>) {
-    const aliases = p.aliases === undefined ? {} : p.aliases;
-    const texts = (v: unknown[]) => v.every((x) => typeof x === 'string');
-    if (!Array.isArray(p.models) || !texts(p.models) || !aliases || typeof aliases !== 'object' || Array.isArray(aliases) || !texts(Object.values(aliases))) throw new Error('which models? – nothing was saved');
-    saveModels(p.models as string[], aliases as Record<string, string>);
-    this.best = undefined;
-    void this.host?.follow();
-    this.changed('status');
-    this.changed('settings');
-    return this.modelTable();
   }
 
   /**
@@ -1642,19 +1651,34 @@ export class DesktopService extends EventEmitter {
     })());
   }
 
-  private async runCheck(kind: 'jira' | 'gitlab' | 'azure'): Promise<CheckResult> {
-    // the screen's test is of the GitLab address and the token: a repository is named by each Jira issue
-    let cfg: KurultayConfig | undefined;
-    let error: string | undefined;
-    try {
-      cfg = this.userConfig();
-    } catch (e) {
-      error = errorMessage(e);
-    }
-    const r: CheckResult = cfg ? (kind === 'jira' ? await testJira(cfg.jira, { fetch: this.opts.fetch }) : kind === 'azure' ? await testAzure(addressOnly(cfg.azure, 'azure'), { fetch: this.opts.fetch }) : await testGitLab(addressOnly(cfg.gitlab), { fetch: this.opts.fetch })) : { at: new Date().toISOString(), rows: [{ st: 'fail', label: 'Settings', detail: error ?? 'not configured' }] };
+  /** The state of a connection of the settings: asked now, and kept for the marks in the sidebar. */
+  private async runCheck(kind: Connection): Promise<CheckResult> {
+    const mine = (this.checkAsked[kind] = (this.checkAsked[kind] ?? 0) + 1);
+    const { asked, ...r } = await this.checked(kind);
+    // (its address or token changed meanwhile, or it was asked again: this is not its state any more; and one that
+    // could not be asked, because the settings lack something else, says nothing of it)
+    if (mine !== this.checkAsked[kind] || asked === false) return r;
     this.saveCheck(kind, r);
     this.changed('status');
     return r;
+  }
+
+  private async checked(kind: Connection): Promise<CheckResult & { asked?: false }> {
+    const not = (label: string, detail: string) => ({ at: new Date().toISOString(), rows: [{ st: 'fail' as const, label, detail }], asked: false as const });
+    const access = readSettingsView().access;
+    const server = (kind === 'helper' ? access.helper.baseUrl : access.baseUrl).trim();
+    if (!server) return not('Model server', kind === 'server' || kind === 'helper' ? 'not set' : 'not set yet – enter it first (Settings › Models)');
+    let cfg: KurultayConfig;
+    try {
+      cfg = this.userConfig();
+    } catch (e) {
+      return not('Settings', errorMessage(e));
+    }
+    // (the helper is the last of the servers: normalizeRawConfig puts it there)
+    if (kind === 'server' || kind === 'helper') return testServer(kind === 'server' ? cfg.endpoints[0]! : cfg.endpoints.at(-1)!);
+    if (kind === 'jira') return testJira(cfg.jira, { fetch: this.opts.fetch });
+    // the screen's test is of the GitLab address and the token: a repository is named by each Jira issue
+    return kind === 'azure' ? testAzure(addressOnly(cfg.azure, 'azure'), { fetch: this.opts.fetch }) : testGitLab(addressOnly(cfg.gitlab), { fetch: this.opts.fetch });
   }
 
   /**

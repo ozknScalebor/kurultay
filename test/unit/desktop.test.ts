@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
 import { defaultCapabilities } from '../../src/llm/models.js';
 import { Router } from '../../src/llm/router.js';
 import { longPaths, windowsTls, schannelRetry } from '../../src/integrations/gitlab.js';
-import { applyAccess, applyGeneral, readSettingsView, saveSettings, type AccessForm } from '../../src/desktop/settings.js';
+import { applyAccess, applyGeneral, readAgentCore, readSettingsView, saveSettings, writeAgentCore, type AccessForm, type AccessPatch } from '../../src/desktop/settings.js';
 import { adoptAgentSkills, agentSkillsBefore, deleteSkill, importSkills, listSkills, readSkillDir, saveSkill, setFrontmatter, skillName, skillProjects } from '../../src/desktop/skills.js';
 import { diffFiles } from '../../src/desktop/service.js';
 import { toolKind, WorkLog } from '../../src/desktop/worklog.js';
-import { parseConfig } from '../../src/config.js';
+import { activeGit, loadConfig, normalizeRawConfig, parseConfig } from '../../src/config.js';
 import { tmpProject } from '../helpers.js';
 
 const ev = (type: string, data: Record<string, unknown> = {}, extra: { source?: string; message?: string } = {}) => ({ ts: 0, type, data, ...extra });
@@ -370,17 +370,104 @@ describe('desktop: settings', () => {
     assert.equal(t.access.baseUrl, '');
     assert.deepEqual(t.access.models, []);
     assert.deepEqual(t.unfilled, ['baseUrl', 'models[0]', 'jira.url']);
-    // a broken file is reported, and replaced by the next save
+    // a broken file is reported, and starts anew with the next save: what it held is kept beside it, and where is said
     writeFileSync(v.configPath, '{ broken');
     assert.match(readSettingsView().error ?? '', /could not|JSON|Unexpected|Expected/i);
     const missing = saveSettings({ access: blank });
-    assert.deepEqual(missing.problems, ['the model server address is missing']);
+    const kept = readdirSync(dirname(v.configPath)).filter((f) => f.startsWith('config.json.unreadable-'));
+    assert.deepEqual(kept.map((f) => readFileSync(join(dirname(v.configPath), f), 'utf8')), ['{ broken']);
+    assert.deepEqual([missing.said, missing.problems], [[`config.json could not be read, so it starts anew: what it held is kept in ${join(dirname(v.configPath), kept[0]!)}`], ['the model server address is missing']]);
     const invalid = saveSettings({ access: { ...blank, baseUrl: 'not a url' } });
     assert.match(invalid.problems[0], /Invalid baseUrl/);
+    // … and is said with every save as long as it is so
+    assert.deepEqual(saveSettings({ values: { 'jira.comment': false } }).problems, invalid.problems);
+    assert.deepEqual(saveSettings({ theme: 'light' }).problems, invalid.problems);
     writeFileSync(r.view.settingsPath, '[1]');
     assert.match(readSettingsView().error ?? '', /not a JSON object/);
-    saveSettings({ theme: 'dark' });
+    // (whatever is changed first says where the old one is)
+    const anew = saveSettings({ theme: 'dark' });
     assert.equal(readSettingsView().theme, 'dark');
+    const old2 = readdirSync(dirname(v.configPath)).filter((f) => f.startsWith('settings.json.unreadable-'));
+    assert.deepEqual([old2.length, anew.said.map((x) => x.includes(old2[0]!))], [1, [true]]);
+    writeFileSync(r.view.settingsPath, '{ "llm": ');
+    assert.match(writeAgentCore('opencode', { share: 'disabled' }).join(), /settings\.json could not be read, so it starts anew: what it held is kept in .*settings\.json\.unreadable-/);
+    assert.deepEqual(readAgentCore('opencode'), { share: 'disabled' });
+    // a file that cannot be read at all (here: a folder in its place) is not replaced: the save fails
+    rmSync(v.configPath);
+    mkdirSync(v.configPath);
+    assert.throws(() => saveSettings({ access: { baseUrl: 'http://10.0.0.5:8000/v1' } }), /EISDIR|EPERM|EACCES/);
+  });
+
+  it('a field at a time: only what is given is written, whatever is there or not there yet', () => {
+    process.env.KURULTAY_HOME = tmpProject({});
+    const file = join(process.env.KURULTAY_HOME, 'config.json');
+    const now = () => JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    const save = (access: AccessPatch) => { const r = saveSettings({ access }); return [now(), r.problems]; };
+    // in any order: a token before its address, the helper's models before its server, Jira before the model server
+    assert.deepEqual(save({ jira: { token: 't' } }), [{ jira: { token: 't' } }, ['the model server address is missing']]);
+    assert.deepEqual(save({ jira: { url: ' https://jira.local ' } })[0], { jira: { url: 'https://jira.local', token: 't' } });
+    assert.deepEqual(save({ models: ['a', 'b', 'a'] })[0], { jira: { url: 'https://jira.local', token: 't' }, models: ['a', 'b'] });
+    assert.deepEqual(save({ baseUrl: 'http://10.0.0.5:8000/v1' })[1], []);
+    assert.deepEqual(save({ helper: { models: ['small'] } }), [{ jira: { url: 'https://jira.local', token: 't' }, models: ['a', 'b'], baseUrl: 'http://10.0.0.5:8000/v1', helper: { baseUrl: '', models: ['small'] } }, []], 'the rest works while the helper has no address');
+    assert.deepEqual(parseConfig(now()).endpoints.map((e) => e.name), ['main']);
+    save({ helper: { baseUrl: 'http://127.0.0.1:8080/v1' } });
+    assert.deepEqual(parseConfig(now()).endpoints.map((e) => [e.name, e.models]), [['main', ['a', 'b']], ['helper', ['small']]]);
+    // taken away: the address only – its token stays for the next one
+    assert.deepEqual((save({ jira: { url: '' } })[0] as { jira: object }).jira, { token: 't' });
+    assert.deepEqual((save({ jira: { token: '' } })[0] as { jira?: object }).jira, undefined);
+    assert.deepEqual(save({ aliases: { b: 'Bee' } })[0]!, { ...now(), models: ['a', { id: 'b', alias: 'Bee' }] });
+    // nothing given: nothing changed
+    const before = now();
+    assert.deepEqual(save({})[0], before);
+    // a server's address taken away: its models stay, and the next address is again the one of this server – not of another one of the file
+    writeFileSync(file, JSON.stringify({ baseUrl: 'http://a/v1', models: ['m'], endpoints: [{ name: 'two', baseUrl: 'http://b/v1', models: ['n'] }] }));
+    assert.match((save({ baseUrl: '' })[1] as string[])[0]!, /address is missing/);
+    assert.deepEqual([readSettingsView().access.baseUrl, readSettingsView().access.models], ['', ['m']]);
+    save({ baseUrl: 'http://c/v1' });
+    assert.deepEqual(now(), { baseUrl: 'http://c/v1', models: ['m'], endpoints: [{ name: 'two', baseUrl: 'http://b/v1', models: ['n'] }] });
+    // the values of the template that are still <...> are shown empty: the first field that is filled in is not held up by them
+    writeFileSync(file, JSON.stringify({ baseUrl: '<address>', apiKey: '<key>', models: ['<model>'], helper: { baseUrl: '<small>', models: ['<x>'] }, jira: { url: '<jira>', token: '<token>' }, gitlab: { url: '<git>', token: '<t>', targetBranch: 'dev' } }));
+    assert.deepEqual(save({ baseUrl: 'http://10.0.0.5:8000/v1' }), [{ baseUrl: 'http://10.0.0.5:8000/v1', models: [], gitlab: { targetBranch: 'dev' } }, []]);
+    // a file with a token for both git servers (the screen closes the one for the other): GitLab's is the one that is
+    // used, and a new token for it is saved like everything else
+    save({ gitlab: { url: 'https://g.local/', token: 'g' } });
+    assert.deepEqual(now().gitlab, { targetBranch: 'dev', url: 'https://g.local', token: 'g' });
+    writeFileSync(file, JSON.stringify({ ...now(), azure: { token: 'by hand' } }));
+    assert.deepEqual(save({ gitlab: { token: 'new' } })[1], []);
+    assert.deepEqual([(now().gitlab as { token: string }).token, activeGit(parseConfig(normalizeRawConfig(now()))).kind], ['new', 'gitlab']);
+    // an address taken away does not come back from settings.json (an earlier version kept it there)
+    const set = readSettingsView().settingsPath;
+    writeFileSync(set, JSON.stringify({ ...JSON.parse(readFileSync(set, 'utf8')), gitlab: { url: 'https://old.local' } }));
+    save({ gitlab: { url: '' } });
+    assert.equal(readSettingsView().access.gitlab.url, '');
+    // … nor from the repository an earlier version was tried with
+    writeFileSync(file, JSON.stringify({ gitlab: { url: 'https://g.local', repo: 'https://g.local/t/app.git', token: 'g' }, azure: { repo: 'https://tfs.local/tfs/C/P/_git/App' } }));
+    save({ gitlab: { url: '' }, azure: { url: ' ' } });
+    assert.deepEqual([now(), readSettingsView().access.gitlab.url, readSettingsView().access.azure?.url], [{ gitlab: { token: 'g' } }, '', '']);
+    // the helper's address taken away to write another one: its key and what it is for are the person's own, and wait
+    const small = { baseUrl: 'http://h/v1', apiKey: 'HK', roles: ['fast'] };
+    writeFileSync(file, JSON.stringify({ baseUrl: 'http://a/v1', helper: small }));
+    assert.deepEqual(save({ helper: { baseUrl: '' } }), [{ baseUrl: 'http://a/v1', helper: { ...small, baseUrl: '', models: [] } }, []]);
+    assert.deepEqual(save({ helper: { baseUrl: 'http://h2/v1' } })[0], { baseUrl: 'http://a/v1', helper: { ...small, baseUrl: 'http://h2/v1', models: [] } });
+  });
+
+  it('the list of models written beside the one server of "endpoints" is the one shown and changed', () => {
+    process.env.KURULTAY_HOME = tmpProject({});
+    const file = join(process.env.KURULTAY_HOME, 'config.json');
+    writeFileSync(file, JSON.stringify({ endpoints: [{ name: 'gpu', baseUrl: 'http://a/v1' }], models: ['a', { id: 'b', alias: 'Bee' }] }));
+    const used = () => parseConfig(normalizeRawConfig(JSON.parse(readFileSync(file, 'utf8')))).endpoints.map((e) => e.models);
+    assert.deepEqual([readSettingsView().access.models, readSettingsView().access.aliases, used()], [['a', 'b'], { b: 'Bee' }, [['a', 'b']]]);
+    saveSettings({ access: { models: ['a', 'c'] } });
+    assert.deepEqual([readSettingsView().access.models, used()], [['a', 'c'], [['a', 'c']]]);
+  });
+
+  it('a config.json made from the template is complete once the fields of the screen are filled in', () => {
+    process.env.KURULTAY_HOME = tmpProject({});
+    const file = join(process.env.KURULTAY_HOME, 'config.json');
+    writeFileSync(file, readFileSync('config_template.json', 'utf8'));
+    const r = saveSettings({ access: { baseUrl: 'http://10.0.0.5:8000/v1', models: ['a'] } });
+    assert.deepEqual([r.view.unfilled, r.problems], [[], []]);
+    assert.equal(loadConfig(process.env.KURULTAY_HOME, file).config.endpoints[0]!.baseUrl, 'http://10.0.0.5:8000/v1');
   });
 
   it('the language of the review is a choice of Turkish and English; the GitLab address is asked on its tab only; the send key and Model info are kept', () => {
@@ -729,7 +816,7 @@ describe('desktop: checks', () => {
 
   it('tests GitLab step by step', async () => {
     const noRepo = await testGitLab({});
-    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['GitLab address', 'warn']]);
+    assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['GitLab address', 'fail']]);
     assert.match(noRepo.rows[0].detail, /enter the GitLab address \(the Jira work uses the repository each issue names with @kurultay\{repo:<url>,target_branch:<branch>\}/);
     const badUrl = await testGitLab({ repo: '::nonsense' });
     assert.equal(badUrl.rows[0].st, 'fail');

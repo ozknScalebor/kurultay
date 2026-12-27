@@ -321,7 +321,8 @@ describe('settings: every setting in settings.json and on the screen', () => {
     assert.equal(getPath(r.settings, 'agents.session'), 'qwen');
     assert.equal(getPath(r.settings, 'agents.permissions'), 'ask-commands', 'custom: what the file has is kept');
     assert.deepEqual(getPath(r.settings, 'mcp.servers'), {}, 'a wrong value is not written');
-    assert.equal(r.problems.length, 1);
+    assert.deepEqual(Object.keys(r.wrong), ['mcp.servers']);
+    assert.match(r.wrong['mcp.servers']!, /not valid JSON/);
     assert.ok(r.rawChanged);
     assert.equal(getPath(r.raw, 'jira.intervalMinutes'), undefined);
     assert.equal(r.raw.baseUrl, 'http://x/v1');
