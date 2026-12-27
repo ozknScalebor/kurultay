@@ -1144,11 +1144,12 @@ test('Settings: a field is saved when it is left – an address and a token like
   // a wrong address: saved like a right one, and why it does not connect is said where it was typed
   await address.fill('http://127.0.0.1:9');
   assert.equal(configFile().jira.url, jira.url, 'nothing is saved while the field is written in');
-  assert.equal(await w.locator('.savenote').textContent(), '');
   await w.keyboard.press('Tab');
-  await note('Saved').waitFor();
+  await until(() => configFile().jira.url !== jira.url, 'the address in the file');
   assert.deepEqual(configFile(), { ...stored, jira: { ...stored.jira, url: 'http://127.0.0.1:9' } }, 'only this field is written');
   await connected('jira').getByText(/^Not connected – ./).waitFor();
+  // that it is saved is a matter of course: no word of it
+  assert.deepEqual([await w.locator('.savenote').textContent(), await w.getByText('Saved', { exact: true }).count()], ['', 0]);
   assert.equal(await connected('jira').getAttribute('data-state'), 'fail');
   await shot('settings-not-connected');
   // put right: connected, with nothing pressed
@@ -1209,8 +1210,9 @@ test('Settings: what could not be saved is said and goes with the next field; a 
   await go('#/settings/jira');
   await w.getByPlaceholder('only for Jira Cloud (your e-mail) or a password login').fill('ozkan');
   await w.keyboard.press('Tab');
-  await note('Saved').waitFor();
-  assert.deepEqual([configFile().jira.mention, configFile().jira.username], ['@robot', 'ozkan']);
+  await until(() => configFile().jira.username === 'ozkan', 'the next field in the file');
+  assert.equal(configFile().jira.mention, '@robot');
+  await note('').waitFor({ state: 'attached' });
   await call('settings.save', { access: { jira: { mention: '', username: '' } } });
   assert.deepEqual(configFile(), stored);
   // the server's address taken away: the welcome asks for it above the fields. Typed again, "+ Add model" pressed: the
@@ -1254,7 +1256,7 @@ test('Settings › Git: a token typed letter by letter is saved whole, once its 
   assert.deepEqual([await token.inputValue(), await token.evaluate((x) => x === document.activeElement)], ['glpat-NEW', true], 'the field is still written in');
   assert.deepEqual(configFile(), stored, 'nothing is saved with its first letters');
   await w.keyboard.press('Tab');
-  await note('Saved').waitFor();
+  await until(() => configFile().gitlab?.token !== stored.gitlab?.token, 'the token in the file');
   assert.equal(configFile().gitlab?.token, 'glpat-NEW');
   if (!stored.gitlab?.url) await connected('gitlab').getByText(/^Not connected – not set – enter the GitLab address/).waitFor();
   await token.fill('');
@@ -1288,9 +1290,12 @@ test('Settings: the state of a connection is as new as its tab – asked again w
   await connected('server').getByText(/^Not connected – Invalid baseUrl/).waitFor();
   await tab('Git');
   const follow = w.locator('.setrow[data-path="gitlab.followPipeline"] input');
+  const follows = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).gitlab.followPipeline;
   for (const times of [1, 2]) {
+    const before = follows();
     await follow.click();
-    await note('Saved').waitFor();
+    await until(() => follows() === !before, 'the switch');
+    await moment();
     assert.equal(await wrong.count(), 1, `still said after a switch (${times})`);
   }
   await tab('Models');

@@ -5999,7 +5999,6 @@ function agentCore(say) {
       wrong(r.problems.join('; '));
       if (current === agent) counted(r);
       say.said(r.said);
-      return !r.problems.length;
     })));
     return { row, d };
   };
@@ -6082,7 +6081,7 @@ function settingsScreen(tabArg) {
   const titleEl = h('h1', {}, 'Settings');
   const banner = h('div');
   const panes = {};
-  // the last thing that was changed is saved (nothing while a field is being written in: it is saved when it is left)
+  // what could not be saved is said here; of what is saved nothing is said
   const note = h('span', { class: 'savenote', role: 'status' });
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead' }, h('div', { class: 'titles' }, titleEl, h('span', { class: 'muted', style: 'font-size:12px' }, 'Access in ~/.kurultay/config.json · everything with a default in ~/.kurultay/settings.json')), note),
@@ -6361,7 +6360,7 @@ function settingsScreen(tabArg) {
     set(sendBtns, ...[['enter', 'Enter (default)'], ['ctrl-enter', 'Ctrl+Enter']].map(([k, label]) => h('button', { type: 'button', role: 'radio', 'data-send': k, 'aria-checked': String(now === k), onclick: () => void saves(call('settings.save', { ui: { sendKey: k } }).then((r) => {
       if (S.info) S.info.sendKey = k;
       renderSend();
-      return took(r);
+      took(r);
     })) }, label)));
   }
   const sample = h('div', { class: 'worklog', 'aria-hidden': 'true' }, h('div', { class: 'log', style: 'max-height:none' },
@@ -6410,9 +6409,9 @@ function settingsScreen(tabArg) {
   const waiting = new Map();
   let behind = false;
   let saving = Promise.resolve();
-  /** `p`: a save on its way – true once everything of it is stored */
+  /** `p`: a save on its way */
   function saves(p) {
-    const done = p.then((all) => { note.textContent = behind ? 'Not saved' : all ? 'Saved' : ''; }, (e) => {
+    const done = p.then(() => { note.textContent = behind ? 'Not saved' : ''; }, (e) => {
       note.textContent = 'Not saved';
       toast(`Not saved: ${e.message}`, true);
     });
@@ -6436,7 +6435,7 @@ function settingsScreen(tabArg) {
       const before = view.access;
       view = r.view;
       shown = shown.then(pressEnded).then(() => showSaved(r, sent, before));
-      return shown.then(() => !Object.keys(r.wrong).length);
+      return shown;
     }, (e) => {
       behind = true;
       throw e;
@@ -6447,7 +6446,6 @@ function settingsScreen(tabArg) {
     view = r.view;
     begun(r.said);
     showBanner(r.problems);
-    return true;
   };
   /** the screen after a save: what the files hold now, the reasons of what could not be stored, the connections it changed */
   function showSaved(r, sent, before) {
