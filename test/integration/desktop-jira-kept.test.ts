@@ -49,6 +49,19 @@ describe('what a Run finds', () => {
     assert.match(readFileSync(at, 'utf8'), /^\/\/ mine$/m);
   });
 
+  for (const place of ['Work tree', 'Git'] as const) it(`${place}: the person wrote a comment into a file there, and the next Run finds nothing to change – the comment stays`, async () => {
+    const w = next();
+    const [local, own] = [localProject(bare), `src/${w.key}.js`];
+    const at = () => join(place === 'Git' ? treeOf(w.key) : git(local, 'worktree', 'list').split('\n').map((l) => l.split(' ')[0]!).find((x) => x.endsWith(w.key))!, own);
+    agent(w.key, [own, 'export const a = 1;\n']);
+    ok(await run(w.key, sourceOf(place, local)));
+    writeFileSync(at(), '// why it is one\nexport const a = 1;\n');
+    fake.issues.find((i) => i.key === w.key)!.fields.description += '\nSee my comment in the file.';
+    agent(w.key);
+    assert.equal((await run(w.key, sourceOf(place, local))).state, 'nochange');
+    assert.equal(readFileSync(at(), 'utf8'), '// why it is one\nexport const a = 1;\n');
+  });
+
   for (const merged of [false, true]) for (const how of ['not committed', 'committed by hand'] as const) it(`Git, ${merged ? 'its merge request merged and its work tree kept' : 'a follow-up'}: what is ${how} in the work tree is not thrown away by the next Run`, async () => {
     const w = next();
     const own = `src/${w.key}.js`;

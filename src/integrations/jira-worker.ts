@@ -1008,7 +1008,8 @@ ${mine[0].excerpt.slice(-1500)}
       // In project: the person's own changes, there before the work began – theirs, not committed with it (unless this run
       // changes such a file further). What an earlier run of the work wrote is the work's, as that left it
       const wrote = resuming && cur.folder?.dir === tree.dir ? cur.folder.wrote : undefined;
-      const before = new Map(inPlace ? [...(await changedContents(tree.dir, this.opts.signal))].filter(([f, c]) => wrote?.[f] !== c) : []);
+      const was = await changedContents(tree.dir, this.opts.signal);
+      const before = new Map(inPlace ? [...was].filter(([f, c]) => wrote?.[f] !== c) : []);
       // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
       // taken up again (Auto in the person's own folder: the target may have been pulled meanwhile, what came with it is not)
       const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
@@ -1115,12 +1116,12 @@ ${mine[0].excerpt.slice(-1500)}
         return finish({ status: 'no-change' });
       }
       if (files.length && !committed.length && (await this.onlyComments(tree, files))) {
-        // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found
-        this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request`, 'warn');
+        // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found. It is taken back, or a
+        // later run would hand it on – but not in a file that was changed before this run: git would take that back, too. (When
+        // an earlier run is taken up again, what was changed is its work, but for the person's own in their folder)
+        const back = files.filter((f) => !(resuming ? before : was).has(f));
+        this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request${back.length ? ` – taken back: ${listed(back)}` : ''}`, 'warn');
         await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
-        // (taken back, or a later run would hand it on – but not in a file with changes of the person's: git would take them
-        // back, too)
-        const back = files.filter((f) => !before.has(f));
         if (back.length) await tree.git(['--literal-pathspecs', 'checkout', 'HEAD', '--', ...back], { allowFail: true });
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
