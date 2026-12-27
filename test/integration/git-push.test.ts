@@ -188,7 +188,8 @@ describe('the push of a work', () => {
 });
 
 describe('what others pushed, taken into the folder', () => {
-  const state = (dir: string) => [git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain'), readFileSync(join(dir, 'a.txt'), 'utf8')];
+  // (its lines, not its bytes: a merge that cannot start puts a staged file back itself, with the line ends core.autocrlf says)
+  const state = (dir: string) => [git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain'), readFileSync(join(dir, 'a.txt'), 'utf8').replaceAll('\r\n', '\n')];
 
   it('only there: brought up to it, with the person\'s other changes left alone', async () => {
     const t = await setUp();
