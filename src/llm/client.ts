@@ -65,11 +65,15 @@ export class OpenAICompatClient {
       const body = (await res.json()) as { data?: Array<Record<string, unknown>>; models?: Array<Record<string, unknown>> };
       const items = body.data ?? body.models ?? [];
       return items
-        .map((m) => ({
-          id: String(m.id ?? m.name ?? m.model ?? ''),
-          // vLLM: max_model_len, llama.cpp: meta.n_ctx_train, LM Studio: max_context_length
-          contextWindow: num(m.max_model_len) ?? num(m.context_length) ?? num(m.max_context_length) ?? num((m.meta as Record<string, unknown> | undefined)?.n_ctx_train),
-        }))
+        .map((m) => {
+          const meta = m.meta as Record<string, unknown> | undefined;
+          return {
+            id: String(m.id ?? m.name ?? m.model ?? ''),
+            // vLLM: max_model_len, LM Studio: max_context_length; llama.cpp: what it was started with (-c) and, in every
+            // version, what the model was trained with – that one is often many times larger
+            contextWindow: num(m.max_model_len) ?? num(m.context_length) ?? num(m.max_context_length) ?? num(meta?.n_ctx) ?? num(meta?.n_ctx_train),
+          };
+        })
         .filter((m) => m.id);
     } catch (e) {
       throw toLlmError(e, `${this.endpoint.name}/models`);
