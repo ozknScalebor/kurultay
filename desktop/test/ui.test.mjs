@@ -5506,7 +5506,7 @@ test('a numbered list in an answer is a plan only when one was asked for, or the
   try {
     const w = await second.firstWindow();
     await w.setViewportSize({ width: 1280, height: 900 });
-    const heads = 'README.md dosyasında toplam **3 başlık** bulunmaktadır:\n\n1. SimpleLora\n2. Introduction\n3. Hardware';
+    const heads = 'README.md dosyasında toplam **3 başlık** bulunmaktadır:\n\n1. Gateway\n2. Introduction\n3. Hardware';
     await madeSession(second, { id: 'lists', title: 'Lists', name: 'p', project: '/p', turns: [
       madeTurn('asked', { text: 'tools/stats.py için yalnızca plan yap, dosyayı değiştirme', answer: '1. find_user None döndürsün\n2. mean boş listede 0 döndürsün' }),
       madeTurn('said', { text: 'clamp nasıl düzelir?', answer: '## Plan\n\n1. Write a test\n2. Return the value' }),

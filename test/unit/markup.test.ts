@@ -179,7 +179,7 @@ describe('desktop: the steps of a plan in an answer', () => {
     const not = (t: string) => assert.deepEqual(M.planSteps(t, false), [], t);
     const is = (t: string, n = 2) => assert.equal(M.planSteps(t, false).length, n, t);
     // the headings of a README, numbered in an answer
-    not('README.md dosyasında toplam **6 başlık** bulunmaktadır:\n\n1. SimpleLora\n2. 1. Introduction\n3. 2. Hardware\n4. 3. Software\n5. 4. Tutorial\n6. 5. References\n\nIMZA-42');
+    not('README.md dosyasında toplam **6 başlık** bulunmaktadır:\n\n1. Gateway\n2. 1. Introduction\n3. 2. Hardware\n4. 3. Software\n5. 4. Tutorial\n6. 5. References\n\nIMZA-42');
     not('1. a\n2. b');
     not('The files:\n\n1. a.ts\n2. b.ts\n\nShall I make a plan?');
     not('PLAN.md has two headings:\n1. a\n2. b');
