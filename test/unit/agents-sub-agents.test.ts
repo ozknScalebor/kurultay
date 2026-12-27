@@ -425,7 +425,7 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.equal(await rt.prompt(sid, text, undefined, undefined, 'Only a plan [[file:0123456789ab a.txt]]'), 'end_turn');
     assert.deepEqual(said(), ['I look at it.', '## Objective of the class: it adds.'], 'known by its mark, not by its words');
     assert.equal(shortened(), 1);
-    const first = { sent: text, words: 'Only a plan (attached: a.txt)' };
+    const first = { sent: text, words: 'Only a plan [attached: a.txt, not there any more]' };
     assert.deepEqual(asked, [first], 'what the person asked is given to the model again');
     // … also in the turns after it, beside what is asked then: "go on" says nothing alone
     rt.opts.askPermission = async () => 'allow';

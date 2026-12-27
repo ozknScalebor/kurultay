@@ -6,8 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { spelled } from '../attachments/store.js';
-import { tellAgent } from '../attachments/tell.js';
+import { tellAgain, tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
@@ -495,7 +494,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     try {
       return await this.turn(sessionId, text, images, () => {
         // (to shorten the conversation by hand asks for nothing)
-        if (words && command !== 'compact') this.hold(sessionId, { sent: text, words: spelled(words) });
+        if (words && command !== 'compact') this.hold(sessionId, { sent: text, words: tellAgain(words) });
         onSent?.();
       });
     } finally {
