@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { onlyReads } from '../../src/agents/read-command.js';
 import { tmpProject } from '../helpers.js';
 
@@ -16,6 +17,10 @@ const project = (config = '[core]\n\tbare = false\n') => {
 
 describe('commands that only read', () => {
   const root = project();
+  // (elsewhere than on Windows C:\work\app is a name in the folder the tests run in, and the settings of its repository count)
+  const cwd = process.cwd();
+  before(() => process.chdir(tmpdir()));
+  after(() => process.chdir(cwd));
 
   it('looking at the project and its history', () => {
     for (const c of [
