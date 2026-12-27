@@ -3,7 +3,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { bare, ctl, fake, git, list, localProject, prompts, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
-import { agent, changes, kurultayClone, next, ok, onServer, PLACES, push, run, sourceOf, treeOf, write } from './jira-branch-kit.js';
+import { agent, changes, kurultayClone, next, ok, onServer, PLACES, push, run, sourceOf, subjects, treeOf, write } from './jira-branch-kit.js';
 
 /**
  * Run on an issue whose folder has something from before that run: what an earlier run of the work wrote is the work's,
@@ -129,6 +129,17 @@ describe('what a Run finds', () => {
     git(treeOf(w.key), 'checkout', '-q', '--', own);
     ok(await run(w.key, sourceOf('Git', '')));
     assert.deepEqual([own, 'src/b.js'].map((f) => onServer(w.branch, f)), [fixed, 'export const b = 1;']);
+  });
+
+  it('Git, a follow-up: the work tree was set back behind the merge request – the next Run goes on from the server, and nothing of it is lost there', async () => {
+    const w = next();
+    for (const f of ['one', 'two', 'three']) {
+      if (f === 'three') git(treeOf(w.key), 'reset', '-q', '--hard', 'HEAD~1');
+      agent(w.key, [`src/${f}.js`, `export const ${f} = 1;\n`]);
+      fake.issues.find((i) => i.key === w.key)!.fields.description += `\nThen ${f}.`;
+      ok(await run(w.key, sourceOf('Git', '')));
+    }
+    assert.deepEqual(subjects(w.branch), ['feat: Add numbers', 'feat: Then two', 'feat: Then three']);
   });
 
   for (const place of PLACES) it(`${place}: a file the agent moved or deleted with git is moved, or gone, in the merge request, too – and the next Run works`, async () => {

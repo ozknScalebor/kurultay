@@ -437,7 +437,7 @@ export class GitRepo {
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
    * on), otherwise it is put where the branch is on the server – unless something was committed on the branch after `sent`
-   * (the commit that was last handed on), or it is only behind the server's: that is taken in afterwards, as in every other
+   * (the commit that was last handed on), or it is only behind what others pushed: that is taken in afterwards, as in every other
    * folder. What is not committed goes along; when git refuses that, the tree is gone on from as it is. `detached`: no
    * branch yet (Manual work – the person is asked for it at the first commit), unless it is there already.
    */
@@ -450,7 +450,7 @@ export class GitRepo {
       kept = keep || (await tree.onTop(branch, sent));
       // (one that is only behind is not checked out: that ends well also when git could not write a file – another program has
       // it open –, and the next commit took back what others had changed in it)
-      if (!kept && !(continued && (await tree.isOn(branch)) && (await tree.within('HEAD', start)))) {
+      if (!kept && !(continued && (await tree.behind(branch, start)))) {
         const args = noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start];
         await tree.git(args).catch(async (e: unknown) => {
           kept = (await tree.changed()).length > 0;
@@ -583,6 +583,11 @@ export class GitRepo {
 
   private async isOn(branch: string): Promise<boolean> {
     return (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === branch;
+  }
+
+  /** the branch is out here, and others pushed more to it (not: it was set back here – the server's would not be taken in again) */
+  private async behind(branch: string, ref: string): Promise<boolean> {
+    return (await this.isOn(branch)) && (await this.within('HEAD', ref)) && !(await this.stoodOn(branch, await this.tip(ref)));
   }
 
   /** the branch is out here, with commits made since this one */
