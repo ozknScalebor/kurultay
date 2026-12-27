@@ -96,7 +96,7 @@ describe('LLM gateway', () => {
     words = `START ${'x'.repeat(50_000)} END`;
     const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
     assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
-    assert.ok(long.length < 2500, `${long.length} characters`);
+    assert.ok(long.length > 3500 && long.length < 4200, `${long.length} characters`);
     assert.doesNotMatch(long, /word for word/);
   });
 

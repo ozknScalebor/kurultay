@@ -742,7 +742,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     const lost = tools && talk ? key.asked?.(talk) : undefined;
     const turns = talk ? [] : key.turns?.() ?? [];
     if (!talk) body.messages = withoutPlace(body.messages ?? []);
-    const orderRoom = Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 32);
+    const orderRoom = Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 16);
     const ending = talk ? undefined : summaryEnding(body.messages ?? [], turns, orderRoom);
     const pictures = imagesOf(body.messages).map(pictureId);
     const toolTokens = tools ? estimateTokens(JSON.stringify(body.tools)) : 0;
