@@ -166,7 +166,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     sid = (await abortable(h.rt.newSession(o.root, h.mcp), o.signal)).sessionId;
     h.rt.opts.readRoots = o.guidance.readRoots;
     const said = new AnswerText();
-    // the turn that runs, by itself: what the ones before it did is no answer to its message
+    // what came since the agent got the last note (or the issue): the work before a note is no answer to it
     let last = new AnswerText();
     const mine = sid;
     // a step Kurultay refused: some agents (OpenCode, Qwen Code) end their turn there without a word
@@ -212,7 +212,6 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       turning = true;
       forNote = 0;
       cut = false;
-      last = new AnswerText();
       try {
         return await h!.rt.prompt(sid!, text, o.signal, o.onSent, words, true);
       } finally {
@@ -251,6 +250,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         await o.onNote?.(notes, stop === 'cancelled');
         const other = o.modelFor?.(notes.join('\n\n'));
         if (other) o.host.pin(h, other.key);
+        last = new AnswerText();
         stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'), noteMessage(notes));
       }
     } finally {

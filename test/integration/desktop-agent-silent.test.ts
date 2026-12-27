@@ -79,6 +79,12 @@ describe('a model that answers with nothing', () => {
         return step ? say('new.txt is there.') : write('new.txt', 'x\n');
       };
       assert.deepEqual(await run(inbox), nothing);
+      // (what is said of a refused step is no note: the work is done, and there is nothing to add)
+      kit.script = ({ user, step }) => {
+        if (user.startsWith('[Kurultay] `git push` was refused')) return say('');
+        return step ? { content: 'It is done. I push it.', toolCall: { name: 'run_command', args: { command: 'git push', stopOnReject: true } } } : write('new.txt', 'x\n');
+      };
+      assert.deepEqual(await run(), ['completed', undefined]);
       kit.script = () => say('');
     } finally {
       await host.close().catch(() => undefined);
