@@ -4,11 +4,12 @@ import { calledInText, type ToolNames } from '../../src/agents/text-call.js';
 
 /** A tool call written as text: the forms models use, what is none, and how early a text is known to be none. */
 
-// (as the agents give them)
+// (as the agents give them: name, what it needs, what else it takes – of OpenCode 1.19.6 and Qwen Code 0.29)
 const TOOLS: ToolNames[] = [
-  ['read', 'filePath', 'offset limit'], ['edit', 'filePath oldString newString', 'replaceAll'], ['write', 'content filePath'], ['bash', 'command', 'timeout workdir description'], ['glob', 'pattern', 'path'],
-  ['task', 'description prompt subagent_type', 'task_id'], ['todowrite', 'todos'], ['skill', 'name'], ['kurultay_review_comment', 'path line'],
-].map(([name, needs, more]) => ({ name, needs: needs.split(' '), takes: [...needs.split(' '), ...(more?.split(' ') ?? [])] }));
+  ['bash', 'command', 'timeout workdir'], ['edit', 'filePath oldString newString', 'replaceAll'], ['glob', 'pattern', 'path'], ['grep', 'pattern', 'path include'], ['question', 'questions'], ['read', 'filePath', 'offset limit'],
+  ['skill', 'name'], ['task', 'description prompt subagent_type', 'task_id command'], ['todowrite', 'todos'], ['write', 'content filePath'], ['kurultay_review_comment', 'path line'],
+  ['enter_plan_mode', '', 'userRequested'], ['grep_search', 'pattern', 'glob path limit'], ['read_file', 'file_path', 'offset limit pages'], ['run_shell_command', 'command', 'is_background timeout description directory'], ['write_file', 'file_path content', 'record_as_artifact'],
+].map(([name, needs, more]) => ({ name, needs: needs ? needs.split(' ') : [], takes: `${needs} ${more ?? ''}`.trim().split(' ') }));
 
 describe('a tool call written as text', () => {
   const calls: Array<[string, string]> = [
@@ -39,6 +40,14 @@ describe('a tool call written as text', () => {
     ['read', '[TOOL_CALLS]read[ARGS]{"filePath": "a.py"}'],
     ['read', '<|python_tag|>{"name": "read", "parameters": {"filePath": "a.py"}}<|eom_id|>'],
     ['read', 'Read(filePath="a.py")'],
+    // a name the tool does not know, beside all it needs (OpenCode's bash takes no description); in the tags of a call any name
+    ['bash', '<tool_call>{"name": "bash", "arguments": {"command": "npm test", "description": "Runs the tests"}}</tool_call>'],
+    ['bash', '{"name": "bash", "arguments": {"command": "npm test", "description": "Runs the tests"}}'],
+    ['bash', '[bash{command: "npm test", description: "Runs the tests"}]'],
+    ['bash', '<function=bash><parameter=command>npm test</parameter><parameter=description>Runs the tests</parameter></function>'],
+    ['read', '<tool_call>{"name": "read", "arguments": {"path": "a.py"}}</tool_call>\n<tool_call>{"name": "read", "arguments": {"path": "b.py"}}</tool_call>'],
+    ['read_file', '<tool_call>\n<function=read_file>\n<parameter=path>\na.py\n</parameter>\n</function>\n</tool_call>'],
+    ['write', '<write>\n<filePath>a.html</filePath>\n<content><p>one</p></content>\n</write>'],
     ['kurultay_review_comment', '{"name": "kurultay_review_comment", "arguments": {"path": "a", "line": 1}}'],
     // cut off at the length limit: still nothing but a call
     ['write', '[write{filePath: "a.py", content: "one\ntwo'],
@@ -83,6 +92,9 @@ describe('a tool call written as text', () => {
     ['<Edit id={3} />', 6],
     ['<task><title>Milk</title></task>', 13],
     ['<task><description>Milk</description></task>', undefined],
+    ['<skill><name>Java</name><level>5</level></skill>', 31],
+    ['<skill>\n  <name>Java</name>\n  <level max="10">5</level>\n</skill>', undefined],
+    ['enter_plan_mode({ a: 1 })', 20],
     ['{"action": "edit", "id": 5}', 23],
     ['{"id": 1, "name": "task"}', 25],
     ['{"name": "read", "arguments": {}}', 32],
