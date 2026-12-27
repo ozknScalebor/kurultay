@@ -69,6 +69,12 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
     const onServer = (file: string, b = branch, bare = host.bare) => host.git(['show', `refs/heads/${b}:${file}`], bare);
     const tip = (b = branch, bare = host.bare) => host.git(['rev-parse', `refs/heads/${b}`], bare);
     const threads = async () => (await detail()).discussions.map((d) => d.id);
+    /** the comment that was written beside the two (a server slow to answer: the screen shows what is known first) */
+    const third = async () => {
+      let all: string[] = [];
+      await until(async () => (all = await threads()).length > 2, 20_000, 'the third comment');
+      return all.at(-1)!;
+    };
     const session = async (sid: string) => (await kit.ended(svc, sid)) as MrSession;
     /** the person's own clone of the repository, open in Kurultay */
     const mine = async (on?: string) => {
@@ -256,7 +262,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       host.resolve(iid, d1);
       assert.deepEqual((await detail()).fix!.waiting, []);
       host.say(iid, 'ayse', 'A test as well, please');
-      const d3 = (await threads()).at(-1)!;
+      const d3 = await third();
       assert.deepEqual((await detail()).fix!.waiting, [d3]);
       host.sync(iid);
       const again = await fix();
@@ -457,7 +463,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const r = await fix();
       await go();
       host.say(iid, 'ayse', 'A test as well, please');
-      const d3 = (await threads()).at(-1)!;
+      const d3 = await third();
       const f = (await detail()).fix!;
       assert.deepEqual([f.waiting, f.work!.rows.length], [[d3], 2]);
       kit.script = () => say('Comment 3: do – add a test');
@@ -761,7 +767,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       await detail();
       host.say(iid, 'ayse', 'Why null here?', { path: 'src/f.js', line: 2, head: older });
       host.commit(branch, { 'src/f.js': 'const a = 1;\nreturn null;\nconst b = 1;\nreturn null;\n' }, 'Add a');
-      const d3 = (await threads()).at(-1)!;
+      const d3 = await third();
       kit.script = ({ user, step }) => (/What I chose/.test(user) ? [write('src/f.js', 'const a = 1;\nreturn a;\nconst b = 1;\nreturn null;\n')][step] ?? say('Comment 1: done') : say('Comment 1: do'));
       await fix();
       await choose(d3, { do: false });
