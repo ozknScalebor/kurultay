@@ -3936,6 +3936,12 @@ export class DesktopService extends EventEmitter {
         log.step('fail', t.result.error);
         log.finish('failed');
         s.status = 'failed';
+      } else if (t.model && !files.length && !t.answer && said.nothing()) {
+        t.result.status = 'failed';
+        t.result.error = said.nothing(t.model);
+        log.step('fail', t.result.error!);
+        log.finish('failed');
+        s.status = 'failed';
       } else {
         log.finish('done');
         s.status = 'done';
@@ -5448,7 +5454,7 @@ export class DesktopService extends EventEmitter {
         onFiles: (id) => this.forgetting.begin({ agent, root: resolve(root), id }),
         onOver: (id) => this.forgetting.ended({ agent, root: resolve(root), id }),
       });
-      await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
+      await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : r.error ?? `${AGENTS[agent].title} did not end its work`);
       return r;
     } catch (e) {
       const stopped = ctx.signal.aborted;

@@ -142,6 +142,8 @@ export interface JiraAgentRunOptions {
 
 export interface JiraAgentResult {
   status: 'completed' | 'failed';
+  /** why it failed */
+  error?: string;
   changedFiles: string[];
   finalVerify: { skipped: true; ok: true; score: 1; steps: []; note: string };
   reportPath: string;
@@ -253,9 +255,10 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
     const changed = await changedIn(o.root, o.signal);
     const written = o.host.textCall(h);
+    const error = written ? textCallError(written) : stop !== 'end_turn' ? unfinished(stop, title) : changed.length ? undefined : said.nothing(o.model.model);
     return {
-      status: stop === 'end_turn' && !written ? 'completed' : 'failed',
-      ...(written ? { error: textCallError(written) } : stop === 'end_turn' ? {} : { error: unfinished(stop, title) }),
+      status: error ? 'failed' : 'completed',
+      ...(error ? { error } : {}),
       changedFiles: changed,
       finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
       reportPath: '',

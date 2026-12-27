@@ -71,6 +71,7 @@ flowchart LR
 | `429` / `503` with `Retry-After` | Waits as long as asked; `requestsPerMinute` spaces requests for rate-limited providers. |
 | A truncated answer | Cut-off JSON or tool calls are asked again with a larger limit; plain text is continued. |
 | A model writes its tool call as text instead of calling the tool | It is asked once more; when it does so again, the work ends as failed and says why – text is never run as a call. |
+| A model answers with nothing, or only thinks | The work ends as failed and says so – not as done. |
 | A turn you do not want | Kurultay records the folder before every turn: **Discard** puts every file back. Files you changed since are named and left alone. |
 
 ## Quick start

@@ -7,17 +7,29 @@ import type { AgentEvent } from './driver.js';
 export class AnswerText {
   text = '';
   private afterStep = false;
+  private acted = false;
+  private thought = false;
 
   /** takes an event of the turn; returns the text to add ('' when there is none) */
   add(e: AgentEvent): string {
     if (e.type === 'tool' || e.type === 'shortened') {
-      this.afterStep = true;
+      this.afterStep = this.acted = true;
       return '';
     }
+    if (e.type === 'thought') this.thought = true;
     if (e.type !== 'text' || !e.text) return '';
     const sep = this.afterStep && this.text.trim() && !/\n\s*$/.test(this.text) && !e.text.startsWith('\n') ? '\n\n' : '';
     this.afterStep = false;
     this.text += sep + e.text;
     return sep + e.text;
+  }
+
+  /**
+   * The turn ended and nothing came of it, no word and no step (a small model does that; so does a busy server): that is
+   * no work that is done, and what is said of it. Undefined: something came.
+   */
+  nothing(model = 'the model'): string | undefined {
+    if (this.acted || this.text.trim()) return undefined;
+    return `no answer came – ${model} sent ${this.thought ? 'only its thinking' : 'an empty answer'}. Send the message again, or choose another model.`;
   }
 }

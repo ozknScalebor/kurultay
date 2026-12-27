@@ -5782,7 +5782,7 @@ test('a model that does not answer: the question in the conversation and in a re
   let first = { status: 500, error: 'the server is down' };
   const does = (id, r) => {
     if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
-    return id === 'one' ? first : { content: `Answered by ${id}.` };
+    return id === 'one' ? (typeof first === 'function' ? first(r) : first) : { content: `Answered by ${id}.` };
   };
   const server = await startMockServer(['one', 'two', 'three'].map((id) => ({ id, quality: 'good', tools: true, ctx: 65_536, handler: (r) => does(id, r) })));
   writeFileSync(join(own, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one', 'two', 'three'] }] }));
@@ -5831,6 +5831,17 @@ test('a model that does not answer: the question in the conversation and in a re
     await w.locator('.answer', { hasText: 'Answered by three.' }).waitFor({ timeout: 30_000 });
     await bar.waitFor({ state: 'detached' });
     await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^three$/ }).waitFor();
+    // a model that answers with nothing: that is said, and no turn that is done – also after a step it had no word for
+    const silent = async (text) => {
+      const s = await core('sessions.start', { project: root, text, model: 'one' });
+      await w.evaluate((x) => (location.hash = `#/s/${x}`), s.id);
+      await w.locator('.turn', { hasText: text }).locator('.result').waitFor({ timeout: 60_000 });
+      return w.locator('.turn', { hasText: text }).locator('.result .txt').textContent();
+    };
+    first = { content: '' };
+    assert.equal(await silent('What is in a.js?'), 'Failed: no answer came – one sent an empty answer. Send the message again, or choose another model.');
+    first = (r) => (r.messages.at(-1).role === 'tool' ? { content: '' } : { content: '', toolCall: { name: 'read_file', args: { path: 'a.js' } } });
+    assert.equal(await silent('Look at a.js'), 'The agent ended without an answer, and no file was changed.');
     // a review of the project's change: the same question on its screen
     first = { status: 500, error: 'the server is down' };
     await core('local.start', { root, scope: 'uncommitted', model: 'one' });

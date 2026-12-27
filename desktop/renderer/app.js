@@ -2962,6 +2962,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
     if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Changed ${place}: ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`, lost), viewDiff, discard);
     if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not ${place} (${r.status}): ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`), viewDiff);
+    // (it took steps, and had no word for them)
+    if (r.status === 'done') return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, 'The agent ended without an answer, and no file was changed.'));
     return h('div', { class: `result ${r.status === 'failed' ? 'fail' : 'warn'}` }, h('span', { class: 'txt' }, `No change (${r.status}).`));
   }
 

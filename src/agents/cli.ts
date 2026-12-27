@@ -125,7 +125,7 @@ export async function cliRun(app: App, message: string, o: CliRunOptions = {}): 
     write('\n');
     // (the text of a tool call is no end of a work: the command says so, and ends with an error)
     const written = stop === 'end_turn' ? host.textCall(h) : undefined;
-    return { stop: written ? textCallError(written) : stop, answer: answer.trim(), agent: title, sessionId: sid };
+    return { stop: written ? textCallError(written) : (stop === 'end_turn' && said.nothing()) || stop, answer: answer.trim(), agent: title, sessionId: sid };
   } finally {
     await host.close().catch(() => undefined);
   }
