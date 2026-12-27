@@ -73,10 +73,10 @@ const HARMLESS = new RegExp(`^(?:${[
   'core\\.(?:abbrev|autocrlf|bare|bigfilethreshold|checkstat|commentchar|commitgraph|compression|editor|eol|excludesfile|filemode|fscache|hidedotfiles|ignorecase|logallrefupdates|longpaths|multipackindex|precomposeunicode|preloadindex|protecthfs|protectntfs|quotepath|repositoryformatversion|safecrlf|sharedrepository|sparsecheckout|sparsecheckoutcone|splitindex|symlinks|trustctime|untrackedcache|whitespace)',
   'diff\\.(?!external$)[\\w-]+',
   'merge\\.[\\w-]+',
-  'remote\\.(?:\\*\\.)?(?:fetch|followremotehead|gh-resolved|glab-resolved|mirror|proxy|prune|prunetags|push|pushdefault|pushurl|skipdefaultupdate|skipfetchall|tagopt|url)',
+  'remote\\.(?:\\*\\.)?(?:fetch|followremotehead|gh-resolved|glab-resolved|mirror|proxy|prune|prunetags|push|pushdefault|pushurl|puttykeyfile|skipdefaultupdate|skipfetchall|tagopt|url)',
   'extensions\\.(?:objectformat|refstorage|relativeworktrees|worktreeconfig)',
   'lfs\\.(?:\\*\\.)?(?:access|locksverify|repositoryformatversion|url)',
-  '(?:advice|apply|author|blame|branch|bugtraq|color|column|commit|committer|credential|feature|fetch|format|gc|gitflow|grep|gui|http|i18n|index|init|log|maintenance|notes|pack|pretty|pull|push|rebase|receive|rerere|safe|stash|status|submodule|svn|svn-remote|tag|tgit|url|user)\\..+',
+  '(?:advice|apply|author|blame|branch|bugtraq|color|column|commit|committer|credential|difftool|feature|fetch|format|gc|gitflow|grep|gui|http|i18n|index|init|log|maintenance|mergetool|notes|pack|pretty|pull|push|rebase|receive|rerere|safe|stash|status|submodule|svn|svn-remote|tag|tgit|url|user)\\..+',
 ].join('|')})$`, 'i');
 
 /** the one hook a looking command runs (it refreshes the index) */
@@ -91,7 +91,10 @@ function harmless(text: string, top: string, sub: boolean): boolean {
     if (head) section = head[1] + (head[2] ? '.*' : '');
     const rest = line.slice(head?.[0].length ?? 0);
     if (/^\s*(?:[#;]|$)/.test(rest)) return true;
-    const name = `${section}.${/^\s*([\w-]*)/.exec(rest)![1]}`.toLowerCase();
+    const key = /^\s*([\w-]+)/.exec(rest)?.[1];
+    // (for git `[branch "x"] [core] fsmonitor = …` is a setting of the second)
+    if (!key) return false;
+    const name = `${section}.${key}`.toLowerCase();
     // (git says there itself where the files of a submodule are)
     if (name === 'core.worktree') return sub;
     // a folder of hooks alone – as husky sets – is usual
