@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.2
 
 - **An issue's commits on the server are never lost.** An issue run in the project's folder or in a work tree did not look whether its branch was on the server already – pushed from another PC, by a colleague, or by an earlier run in Git mode. The branch was made anew, and the push put it in the place of theirs. The work goes on from the server's branch now, in every mode, unless it was merged.
 - **Kurultay never pushes over commits its work has not had**, on GitLab and on Azure DevOps. When somebody pushed to the issue's branch while Kurultay worked on it, the issue says so, and *Retry* takes their commits in and sends both. When both changed the same lines, the message names the files, and your folder stays as it was. A commit of a colleague that the agent took off the branch stays on the server too; the issue names it.
@@ -36,6 +36,7 @@
 - **A follow-up's commit says what you asked for**: a note on a Jira issue stood in the commit, in the comment on the issue and in the log as "Note added by the user in Kurultay …", and every commit of the issue had the same title. The commit is now named by the note itself (`feat: shorten the title`), its text lists all that was asked, and a new merge request lists it too. The comment on the issue no longer lists files a colleague changed on the branch as Kurultay's.
 - A note on a Jira issue still said "In use" after the work was stopped. It now says that it waits, and the next Run gives it to the agent, also after *Clean*; a note deleted meanwhile is no longer given to it. When a note comes while the model works on a long answer, the step that answer asks for is done to its end; it could be cut off.
 - An issue whose description was changed just before *Run* said "the description changed" for up to half a minute after the work was done; it says so no longer.
+- Another screen chosen in the moment a session or a question was sent could give way to the session again; it stays.
 - An issue worked on In project stood twice on Home, as the issue and as its session; it is one row, which says so when a message written after the work was done failed. Times such as "24 min ago" stood still while the window stayed open.
 - The code of a suggestion on a merge request has the colours of its file's language; it was labelled "Text". The branch menu of the Git panel stays inside the window when a branch has a long name. The Skills screen names the rules Kurultay brings for its reviews (general, C, C++ and Java); it said that there were none.
 
