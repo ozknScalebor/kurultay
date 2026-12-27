@@ -21,12 +21,12 @@ import { PictureMemory, PictureSearch, pictureId, roomBeside, whyOut } from '../
 import { recordTokens } from '../llm/throughput.js';
 import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
-import { estimateTokens, truncateTokens } from '../util/text.js';
+import { estimateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 import { partOf, Reading } from './long-read.js';
-import { conversationOf, summaryEnding, WithEnding, withoutPlace, type Asked, type RunningTurn } from './summary.js';
+import { conversationOf, orderAgain, summaryEnding, WithEnding, withoutPlace, type Asked, type RunningTurn } from './summary.js';
 import { TextCallWatch, type TextCall } from './text-call.js';
 
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
@@ -89,7 +89,7 @@ const TELL_LONG = 3;
 /**
  * A conversation the agent shortened, with what the person asked: the words of each message the summary stands for, too,
  * are put beside the first message left – there they stay for the whole turn, and a server's prompt cache with them.
- * Long ones are cut in their middle (`tokens`): the room was short already.
+ * `tokens`: the room for them.
  */
 export function withAsked(messages: unknown[], asked: Asked[], tokens: number, /** what else is gone with it, and is told */ more = ''): unknown[] {
   type M = { role?: string; content?: unknown };
@@ -97,7 +97,7 @@ export function withAsked(messages: unknown[], asked: Asked[], tokens: number, /
   const users = (messages as M[]).filter((m) => m.role === 'user');
   const gone = asked.filter((a) => !users.some((m) => parts(m).some((p) => p.text?.includes(a.sent))));
   if (!users.length || (!gone.length && !more)) return messages;
-  const text = `${gone.length ? `\n\n[Kurultay] The conversation was shortened. This is what the person asked, in their own words – it still holds, with every limit it sets:\n\n${truncateTokens(gone.map((a) => a.words).join('\n\n'), tokens)}` : ''}${more}`;
+  const text = `${gone.length ? `\n\n${orderAgain(gone.map((a) => a.words), tokens)}` : ''}${more}`;
   return (messages as M[]).map((m) => (m !== users[0] ? m : { ...m, content: typeof m.content === 'string' ? m.content + text : [...parts(m), { type: 'text', text }] }));
 }
 

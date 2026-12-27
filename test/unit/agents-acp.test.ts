@@ -354,15 +354,17 @@ describe('agent runtime', () => {
     assert.deepEqual(evs.find((e) => e.type === 'usage'), { type: 'usage', used: 1200, size: 16_384 });
   });
 
-  it('resuming a session replays its history as user and text events', async () => {
+  it('resuming a session replays its history as user and text events; what was asked in it is not lost with the process before', async (t) => {
     const rt = runtime();
+    t.after(() => rt.close());
     await rt.start();
     assert.equal(rt.canLoad, true);
     const evs: AgentEvent[] = [];
     rt.on('event', (_sid, e) => evs.push(e));
     await rt.loadSession('s-2', '/w');
-    assert.deepEqual(evs, [{ type: 'user', text: 'earlier question' }, { type: 'text', text: 'earlier answer' }]);
-    await rt.close();
+    assert.deepEqual(evs, [{ type: 'user', text: 'earlier question' }, { type: 'text', text: 'earlier answer' }, { type: 'user', text: 'Continue if you have next steps' }]);
+    await rt.prompt('s-2', 'hello', undefined, undefined, 'hello');
+    assert.deepEqual(rt.askedIn('s-2'), ['earlier question', 'hello'].map((words) => ({ sent: words, words })), 'not what the agent told itself');
   });
 
   it('setModel sends the agent its own name for the gateway model', async () => {

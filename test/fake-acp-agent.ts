@@ -52,6 +52,8 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
     case 'session/load': {
       update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'earlier question' } });
       text(String(p.sessionId), 'earlier answer');
+      // (a message OpenCode wrote itself, when it shortened the conversation)
+      update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Continue if you have next steps', annotations: { audience: ['assistant'] } } });
       return reply(null);
     }
     case 'session/set_config_option': return p.value === 'kurultay/fast' ? reply({}) : out({ jsonrpc: '2.0', id: m.id, error: { code: -32602, message: `model not found: ${String(p.value)}` } });

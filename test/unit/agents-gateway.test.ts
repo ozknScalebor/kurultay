@@ -80,7 +80,7 @@ describe('LLM gateway', () => {
     const short = [{ role: 'system', content: 'You are an agent' }, { role: 'user', content: 'What did we do so far?' }, { role: 'assistant', content: 'A summary' }, { role: 'user', content: 'Continue' }];
     const got = await ask(short);
     assert.deepEqual([got[0], ...got.slice(2)], [short[0], ...short.slice(2)], 'the rest is as it was');
-    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*in their own words.*\n\nOnly a plan\.$/s);
+    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*what was asked, word for word, .*\n\nOnly a plan\.$/s);
     // (its parts are one text for a model that takes no pictures)
     assert.equal((await ask([{ role: 'user', content: [{ type: 'text', text: 'What did we do so far?' }] }]))[0].content, got[1].content);
     const there = [...short, { role: 'user', content: `${sent}\nmore` }];
@@ -90,13 +90,14 @@ describe('LLM gateway', () => {
     assert.deepEqual(await ask([short[0]]), [short[0]]);
     // of several messages that hold (an issue, a note on it) those that are gone
     holds = [{ sent: 'the rules\n\nThe issue.', words: 'The issue.' }, { sent, words }, { sent: 'A note.', words: 'A note.' }];
-    assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /sets:\n\nThe issue\.\n\nA note\.$/);
+    assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /otherwise:\n\nThe issue\.\n\nA note\.$/);
     // a long one: its beginning and its end, in a small part of the window
     holds = undefined;
     words = `START ${'x'.repeat(50_000)} END`;
     const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
     assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
     assert.ok(long.length < 2500, `${long.length} characters`);
+    assert.doesNotMatch(long, /word for word/);
   });
 
   describe('a file larger than the window, which OpenCode reads in parts of 50 KB', () => {

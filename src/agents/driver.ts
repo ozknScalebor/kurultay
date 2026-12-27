@@ -250,7 +250,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private readonly summaries = new Set<string>();
   /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
   private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
-  /** the conversations the agent shortened, and what holds in each: the messages, with the person's own words in them */
+  /** the conversations the agent shortened, and what was asked in each: the messages, with the person's own words in them */
   private readonly shortened = new Set<string>();
   private readonly holds = new Map<string, Asked[]>();
   /** what each running turn was sent */
@@ -440,6 +440,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<void> {
     if (!this.canLoad) throw new Error(`${this.spec.title} cannot resume sessions`);
     this.cwds.set(sessionId, cwd);
+    // (whether it was shortened before nobody says: its requests show what is gone)
+    this.shortened.add(sessionId);
     try {
       await this.need().loadSession(sessionId, cwd, this.mcp(mcpServers));
     } catch (e) {
@@ -471,7 +473,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
    * `stopMs`, whatever the agent does (see `stop`). The files the text names (attachments/store.ts) go with it. `onSent`: the message went out to the agent (a stop before that: never).
    * `words`: what the person asked with it, without what Kurultay tells beside it – not lost when the conversation is
-   * shortened; `more`: what they asked with the messages before it holds as well.
+   * shortened, nor what they asked before; `more`: the agent goes on with the same task.
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
     // (OpenCode takes a first word such as "/api/users" for a command, and ends the turn without a word when it knows none of
@@ -487,17 +489,24 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.withFiles.add(sessionId);
       this.emit('files', sessionId);
     }
-    this.holds.set(sessionId, [...(more ? this.holds.get(sessionId) ?? [] : []), ...(words ? [{ sent: text, words: spelled(words) }] : [])]);
     this.sent.set(sessionId, text);
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      return await this.turn(sessionId, text, images, onSent);
+      return await this.turn(sessionId, text, images, () => {
+        // (to shorten the conversation by hand asks for nothing)
+        if (words && command !== 'compact') this.hold(sessionId, { sent: text, words: spelled(words) });
+        onSent?.();
+      });
     } finally {
       signal?.removeEventListener('abort', onAbort);
       // (a command of the ended agent writes in the folder until it is gone: what the turn changed is looked at after that)
       await this.ending;
     }
+  }
+
+  private hold(sessionId: string, asked: Asked): void {
+    this.holds.set(sessionId, [...(this.holds.get(sessionId) ?? []), asked]);
   }
 
   private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void): Promise<AcpStopReason> {
@@ -657,7 +666,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // (nor is the summary of a conversation it shortens)
       case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); if (SHORTENS.test(t)) { this.shortened.add(sid); emit({ type: 'shortened' }); return; } const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
-      case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
+      case 'user_message_chunk': {
+        const t = contentText(u.content);
+        // (a conversation that is resumed: what was asked before this process started – not what the agent told itself)
+        if (t && !this.turnsRunning.has(sid) && !(u.content as { annotations?: object }).annotations) this.hold(sid, { sent: t, words: t });
+        if (t) emit({ type: 'user', text: t });
+        return;
+      }
       case 'tool_call':
       case 'tool_call_update': {
         const id = u.toolCallId ?? `t${this.steps.size}`;

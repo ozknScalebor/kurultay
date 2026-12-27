@@ -82,12 +82,13 @@ describe('Qwen Code: a conversation it shortens', { skip: installed ? false : 'Q
     for (const [k, v] of Object.entries(env)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
   });
 
-  /** a conversation with a model of that window */
-  async function talk<T>(window: number, run: (say: (words: string) => Promise<string>) => Promise<T>): Promise<T> {
+  /** a conversation with a model of that window (`resume`: it goes on in a new process) */
+  async function talk<T>(window: number, run: (say: (words: string) => Promise<string>, resume: () => Promise<void>) => Promise<T>): Promise<T> {
     const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps(`m${window}`, 'mock', { contextWindow: window, maxOutputTokens: 4096 })]);
     const host = new AgentHost({ router: () => router, bus: new EventBus(), clientVersion: 'test', permissions: () => 'auto' });
     try {
-      const h = await host.run('qwen', `talk-${window}`, { cwd: work, purpose: 'session', label: 'talk' });
+      const start = () => host.run('qwen', `talk-${window}`, { cwd: work, purpose: 'session', label: 'talk' });
+      let h = await start();
       const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
       return await run(async (words) => {
         let said = '';
@@ -96,6 +97,10 @@ describe('Qwen Code: a conversation it shortens', { skip: installed ? false : 'Q
         const end = await h.rt.prompt(sid, `[Kurultay] Some rules.\n\n${words}`, undefined, undefined, words).catch((e: Error) => e.message);
         h.rt.off('event', hear);
         return end === 'end_turn' ? said : end;
+      }, async () => {
+        await host.end('qwen', `talk-${window}`);
+        h = await start();
+        await h.rt.loadSession(sid, work, h.mcp);
       });
     } finally {
       await host.close();
@@ -142,6 +147,24 @@ describe('Qwen Code: a conversation it shortens', { skip: installed ? false : 'Q
       assert.ok(summaries > 5, `${summaries} summaries`);
       assert.equal(got.size, LINES);
       assert.ok(summaries < 25, `${summaries} summaries: it reads as much at once as fits`);
+    });
+  });
+
+  it('a turn that ended too early, and "go on": the order and its limits stay in front of that when the conversation is shortened then, also in a new process', async () => {
+    await talk(32_768, async (say, resume) => {
+      const order = 'Read radio.cpp, then write MARKER-4444 into notes.md. Do NOT commit.';
+      model = () => ({ content: 'Paused.' });
+      assert.equal(await say(order), 'Paused.');
+      for (const [i, words] of ['devam et', 'ok'].entries()) {
+        if (i) await resume();
+        seen = [];
+        summaries = 0;
+        rmSync(out, { force: true });
+        model = (all) => (!all.includes(order) ? { content: lost } : existsSync(out) ? { content: 'Done.' } : summaries ? write('MARKER-4444') : reads(all.slice(all.lastIndexOf(words))));
+        assert.equal(await say(words), 'Done.');
+        assert.equal(readFileSync(out, 'utf8'), 'MARKER-4444');
+        assert.match(seen.at(-1)!, new RegExp(`word for word, [^\\n]*\\n\\n(?:[^\\n]*\\n\\n)?${order}\\n\\ndevam et\\n\\n${i ? 'ok\\n\\n' : ''}Resume the prior`));
+      }
     });
   });
 

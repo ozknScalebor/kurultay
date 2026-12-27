@@ -1,21 +1,21 @@
 /**
  * Qwen Code shortens a conversation that became too long for the model: it asks for a summary and goes on with that
  * alone. What the person asked is in it only as far as the model wrote it down, and a small one left it out: the agent
- * asked what it was to do, and the turn ended as if the work were done. So the gateway ends each summary with the order,
- * word for word, and with a name for the conversation – Qwen Code's requests have none. Both stand in the conversation
- * from then on: a sub-agent's, too, and when the summary is summed up in its turn.
+ * asked what it was to do, and the turn ended as if the work were done. So the gateway ends each summary with what was
+ * asked, and with a name for the conversation – Qwen Code's requests have none. Both stand in the conversation from then
+ * on: a sub-agent's, too, and when the summary is summed up in its turn.
  */
 import { createHash } from 'node:crypto';
-import { truncateTokens } from '../util/text.js';
+import { truncateMiddle } from '../util/text.js';
 
 /** a message the agent was sent, and what the person asked with it */
 export interface Asked { sent: string; words: string }
 
-/** a turn that runs: its conversation, the message it was sent, and what the person asked with it and with those before it that hold as well */
+/** a turn that runs: its conversation, the message it was sent, and what the person asked in the conversation so far */
 export interface RunningTurn { session: string; sent: string; asked: Asked[] }
 
-/** a conversation, as one of its requests shows it: the order it works on, and the turn it is of (else it is a sub-agent's) */
-export interface Conversation { id: string; name: string; turn?: RunningTurn; words: string }
+/** a conversation, as one of its requests shows it: what was asked in it, the turn it is of (else it is a sub-agent's), and whether it was shortened before */
+export interface Conversation { id: string; name: string; turn?: RunningTurn; words: string[]; shortened: boolean }
 
 interface Msg { role?: string; content?: unknown }
 
@@ -25,16 +25,18 @@ const WANTED = /\s*First, reason in your <analysis> block\. Then, produce the <s
 const PLACE = /<compaction-transcript-hint>[\s\S]*?<\/compaction-transcript-hint>\s*/;
 /** … and to go on */
 const GO_ON = '\n\nResume the prior task using the summary above.';
-/** what it says in the model's name to a summary */
-const TAKEN = 'Got it. Thanks for the additional context!';
+/** how the messages begin that it writes itself: what it adds to a summary, and to go on after an answer that broke off */
+const OWN = /^(?:The following files were recently accessed|Recently accessed file \(|Recent visual snapshots|The summary above covers only|Output token limit hit\. |The connection dropped mid-response\. |Please continue\.$)/;
+/** where it cut a long message for the summary */
+const CUT = '\n[...truncated for compaction]';
 const BEGINS = '[Kurultay] The conversation was shortened (';
 const ENDING = /^\[Kurultay\] The conversation was shortened \((\w+)\)\.[^\n]*\n\n([\s\S]*)$/;
-/** a message longer than this may have been cut for the summary: it is known by its beginning */
-const LONG = 400;
 
 const textOf = (m: Msg): string => (typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? (m.content as Array<{ text?: unknown }>).map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '').replace(/\r\n?/g, '\n');
-/** a message without what Qwen Code puts beside it (<system-reminder>, <task-notification>) */
-const plain = (text: string): string => text.replace(/<([a-z]+(?:-[a-z]+)+)>[\s\S]*?<\/\1>/g, '').trim();
+/** a message without what Qwen Code puts beside it: only the tags it uses, the person's own text may have others */
+const plain = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/<(system-reminder|task-notification|background-tasks|plan-mode-active|qwen:[a-z-]+)>[\s\S]*?<\/\1>/g, '').trim();
+/** is a message the one that was sent? The whole of it counts, or all that is left of one that was cut */
+const is = (text: string, sent: string): boolean => text === sent || (text.includes(CUT) && sent.startsWith(text.slice(0, text.indexOf(CUT))));
 const nameOf = (text: string): string => createHash('sha1').update(text).digest('hex').slice(0, 10);
 
 /** what stands behind a summary the gateway ended */
@@ -46,35 +48,52 @@ function endingOf(text: string): { name: string; words: string } | undefined {
   return found ? { name: found[1]!, words: found[2]! } : undefined;
 }
 
-/** Which conversation a request of Qwen Code is about, and what is asked in it. */
+/** Which conversation a request of Qwen Code is about, and what was asked in it: what its summary says, and each message since. */
 export function conversationOf(messages: unknown[], turns: RunningTurn[]): Conversation | undefined {
-  const all = (messages as Msg[]).filter((m) => m.role !== 'system');
-  const said = all.map((m) => (m.role === 'user' ? textOf(m).replace(WANTED, '') : ''));
+  const said = (messages as Msg[]).filter((m) => m.role === 'user').map((m) => textOf(m).replace(WANTED, ''));
   const last = said.findLastIndex((t) => t.includes(BEGINS));
   const before = last < 0 ? undefined : endingOf(said[last]!);
-  const has = ({ sent }: { sent: string }): boolean => {
-    const text = sent.replace(/\r\n?/g, '\n').trim();
-    return !!text && said.some((t) => t.includes(text) || (text.length > LONG && t.includes(text.slice(0, LONG))));
-  };
-  const turn = turns.find((t) => has(t) || t.asked.some(has)) ?? turns.find((t) => before && nameOf(t.session) === before.name);
-  if (turn) {
-    // (a message that is still to come – the conversation is shortened before it goes – is not told beforehand)
-    const holds = has(turn) ? turn.asked : turn.asked.slice(0, turn.asked.findLastIndex(has) + 1);
-    const words = holds.map((a) => a.words).join('\n\n') || (has(turn) ? plain(turn.sent) : before?.words ?? '');
-    return { id: turn.session, name: nameOf(turn.session), turn, words };
-  }
-  // (right behind a summary stands what Qwen Code adds to it: the files the agent had open)
-  const given = said.map(plain).filter((t, i) => t && i > last && !(before && i === last + 2 && textOf(all[i - 1]!).startsWith(TAKEN)));
-  const name = before?.name ?? (given.length ? nameOf(given[0]!) : '');
-  return name ? { id: `sub-${name}`, name, words: given.at(-1) ?? before?.words ?? '' } : undefined;
+  const since = said.slice(last + 1).map(plain).filter((t) => t && !OWN.test(t));
+  // (one that several turns were sent is no sign of any: it is told as it stands)
+  const all = turns.map((turn) => {
+    const sent = plain(turn.sent);
+    // (where a person asks, only their own words count; the message of a review is an order as a whole)
+    return { turn, known: [...turn.asked.map((a) => ({ sent: plain(a.sent), words: a.words })), { sent, words: turn.asked.length ? '' : sent }] };
+  });
+  const fits = all.filter(({ known }) => since.some((m) => known.some((a) => is(m, a.sent))));
+  const found = all.find((t) => nameOf(t.turn.session) === before?.name) ?? (fits.length === 1 ? fits[0] : undefined);
+  const turn = found?.turn;
+  const name = turn ? nameOf(turn.session) : before?.name ?? (since.length ? nameOf(since[0]!) : '');
+  if (!name) return undefined;
+  const words = since.map((m) => found?.known.find((a) => is(m, a.sent))?.words ?? (turn?.asked.length ? '' : m));
+  return { id: turn?.session ?? `sub-${name}`, name, ...(turn ? { turn } : {}), words: [before?.words ?? '', ...words].filter(Boolean), shortened: !!before };
 }
 
-/** What the answer to a request is to end with, when the request asks for the summary of a conversation (`tokens`: the room for the order: a long one is cut in its middle). */
+/**
+ * What was asked in a conversation, told again once it was shortened: all of it, for "go on" says nothing alone. What there
+ * is no room for (in tokens) is missing in the oldest messages first, each cut in its middle. `name`: of the conversation.
+ */
+export function orderAgain(words: string[], tokens: number, name = ''): string {
+  const all = words.filter((w, i) => words.lastIndexOf(w) === i);
+  const kept: string[] = [];
+  let left = Math.floor(tokens * 3.6);
+  for (const w of all.toReversed()) {
+    if (left < 100) break;
+    kept.unshift(truncateMiddle(w, left));
+    left -= kept[0]!.length + 2;
+  }
+  const text = kept.join('\n\n');
+  const whole = text === all.join('\n\n') && !/…\[\d+ characters cut\]…/.test(text);
+  return `[Kurultay] The conversation was shortened${name && ` (${name})`}. This is what was asked, ${whole ? 'word for word' : 'as far as there was room for it'}, the newest last – it still holds, with every limit it sets, unless it is done already or a later message says otherwise:\n\n${text}`;
+}
+
+/** What the answer to a request is to end with, when the request asks for the summary of a conversation (`tokens`: the room for what was asked). */
 export function summaryEnding(messages: unknown[], turns: RunningTurn[], tokens: number): string | undefined {
   const last = (messages as Msg[]).at(-1);
   if (last?.role !== 'user' || !WANTED.test(textOf(last))) return undefined;
   const c = conversationOf(messages, turns);
-  return c?.words ? `\n\n${BEGINS}${c.name}). This is what was asked, word for word – it still holds, with every limit it sets, unless a later message says otherwise:\n\n${truncateTokens(c.words, tokens)}` : undefined;
+  // (Qwen Code takes the empty block out again – and a block before it that the model did not close ends there, too)
+  return c?.words.length ? `\n\n<analysis></analysis>${orderAgain(c.words, tokens, c.name)}` : undefined;
 }
 
 /** A conversation without the place of its file: it is outside the work folder, and the agent asked the person to let it look there. */

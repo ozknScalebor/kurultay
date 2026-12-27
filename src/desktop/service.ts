@@ -3919,7 +3919,8 @@ export class DesktopService extends EventEmitter {
       let stop: string;
       try {
         carried = s.notes?.length ?? 0;
-        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), t.text);
+        // (a note holds as long as the message does: that the work of an earlier one was discarded)
+        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), [...notes, asked].join('\n\n'));
       } finally {
         h.rt.readOnly.delete(sid);
       }

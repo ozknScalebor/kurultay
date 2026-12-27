@@ -106,6 +106,28 @@ export function agentShortened(id: AgentId): void {
       await host.end(id, 'shortened');
     });
 
+    it('"go on" after a turn that ended too early: what was asked before stays in every request, also in a new process', async () => {
+      const words = 'Read the files. Change nothing, commit nothing.';
+      const run = () => host.run(id, 'go on', { cwd: work, purpose: 'session', label: 'go on' });
+      let h = await run();
+      const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+      left = 1;
+      assert.equal(await h.rt.prompt(sid, `[Kurultay] Some rules.\n\n${words}`, undefined, undefined, words), 'end_turn');
+      for (const again of [false, true]) {
+        if (again) {
+          await host.end(id, 'go on');
+          h = await run();
+          await h.rt.loadSession(sid, work, h.mcp);
+        }
+        left = FILES;
+        summaries = seen.length = 0;
+        assert.equal(await h.rt.prompt(sid, 'Go on.', undefined, undefined, 'Go on.'), 'end_turn');
+        assert.ok(summaries > 0, `the conversation became too long: ${seen.length} requests`);
+        assert.deepEqual(seen.map((r) => JSON.stringify(r.messages).split(words).length - 1).filter((n) => n !== 1), [], 'once in each request');
+      }
+      await host.end(id, 'go on');
+    });
+
     it('a Jira work: the model has the issue to the end, also in the turn of a note', async () => {
       left = FILES;
       summaries = seen.length = 0;
