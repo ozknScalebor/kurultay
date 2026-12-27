@@ -102,7 +102,8 @@ describe('the push of a work', () => {
     git(t.dir, '-c', 'user.email=me@localhost', 'commit', '-q', '--amend', '-m', 'theirs, better');
     assert.equal(await t.repo.had('work', theirs), true);
     git(t.dir, 'reset', '-q', '--hard', 'HEAD~1');
-    t.commit(t.dir, 'instead');
+    // (by its own author: one of the same author in the same second is taken for theirs, written again)
+    git(t.dir, '-c', 'user.email=me@localhost', 'commit', '-q', '--allow-empty', '-m', 'instead');
     assert.equal(await t.repo.had('work', theirs), false);
     await assert.rejects(t.repo.push('work'), (e: unknown) => e instanceof PushedMeanwhile && /^work here does not have the commits of others any more that the server has \("theirs" by t\)\. Nothing was pushed/.test(e.message));
     assert.deepEqual(t.there(), ['theirs', 'mine']);
