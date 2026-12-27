@@ -320,7 +320,7 @@ describe('desktop service: a local review', () => {
     g(root, 'commit', '-qm', 'base');
     const code = ['def f(a, b):', '    c = a / b', '    d = c * 2', '    return d', ''];
     for (const f of ['a.py', 'b.py']) writeFileSync(join(root, f), code.join('\n'));
-    writeFileSync(join(root, 'c.py'), 'a = 1\nb = 2\nc = 3\nfor i in range(9):\n    t += v[i]\n');
+    writeFileSync(join(root, 'c.py'), 'a = 1\nb = 2\nc = 3\nfor i in range(9):\n    t += 2\n');
     await svc.call('projects.add', { path: root });
     script = (step) =>
       [

@@ -488,7 +488,36 @@ describe('a suggestion takes the place of one line', () => {
       // its own name, which the file calls
       ['a.py', '>def parseLog(path, mode, size):\n    return 1\n\nprint(parseLog("a", 1, 2))', 'def parse_log(path, mode, size):', 4],
       ['a.py', 'class A:\n>    def parseLog(self, path, mode):\n        return 1\n    def b(self):\n        return self.parseLog(1, 2)', '    def parse_log(self, path, mode):', 5],
-    ] as const) assert.match(inFile(path, marked, fix).without ?? 'taken', new RegExp(`^with it \\w+ (is gone|may be empty), and line ${line}, `), `${marked}\n→ ${fix}`);
+      ['a.c', 'static int\n>count(int a, int b)\n{\n  return a;\n}\nint all(void)\n{\n  return count(1, 2);\n}', 'counted(int a, int b)', 8],
+      // nothing in it, whatever its type is, and whatever cannot work with that
+      ['a.py', '>def add(item, seen: Dict[str, int] = {}) -> int:\n    return seen[item]', 'def add(item, seen: Optional[Dict[str, int]] = None) -> int:', 2],
+      ['a.py', '>def add(item, seen: dict[str, int] = {}):\n    if item in seen:\n        return', 'def add(item, seen: dict[str, int] | None = None):', 2],
+      ['a.py', '>def f(xs: Callable[[int], str] = str):\n    return xs(1)', 'def f(xs: Callable[[int], str] | None = None):', 2],
+      ['a.ts', '>function f(o: Record<string, string> = {}) {\n  return o.a;\n}', 'function f(o: Record<string, string> | undefined = undefined) {', 2],
+      ['a.ts', '>function f(cb: (a: string) => void = noop) {\n  cb("a");\n}', 'function f(cb: ((a: string) => void) | null = null) {', 2],
+      ['a.py', '>def f(rows=[]):\n    rows += [1]', 'def f(rows=None):', 2],
+      ['a.py', '>def f(rows=[]):\n    return sorted(rows)', 'def f(rows=None):', 2],
+      ['a.py', '>def f(opts={}):\n    return g(1, **opts)', 'def f(opts=None):', 2],
+      // used in a text that takes values in, behind a division
+      ['a.py', '>def greet(name, greeting="Hi"):\n    return f"{greeting} {name}"', 'def greet(name):', 2],
+      ['A.cs', 'class A {\n>  void F(string name, int a) {\n    Log($"{a} {name}");\n  }\n}', '  void F(int a) {', 3],
+      ['a.py', 'def f(a):\n    return g(a // 2)\n>def h(a, b):\n    return b', 'def h(a):', 4],
+      // Python has no blocks for values: to the end of the method
+      ['a.py', 'def f(p):\n    try:\n>        data = json.loads(p)\n    except ValueError:\n        return None\n    return data["x"]', '        parsed = json.loads(p)', 6],
+      // brought in; a value whose call goes on below; a function that is a value; a name that is a key now
+      ['a.py', '>import os, sys\n\nprint(os.environ["A"])', 'import sys', 3],
+      ['a.py', '>import numpy as np\nx = np.zeros(3)', 'import numpy', 2],
+      ['a.tsx', ">import { Card, Row } from './x.js';\nexport const A = () => <Row />;", "import { Card } from './x.js';", 2],
+      ['a.py', '>    rows = db.query(sql, (1, 2),\n                    3)\n    return rows', '    result = db.query(sql, (1, 2),', 3],
+      ['a.ts', '>export const load = async (id: string) => {\n  return db.get(id);\n};\nawait load("a");', 'export const loadItem = async (id: string) => {', 4],
+      ['a.tsx', '>export const Card = ({ title, body }: Props) => (\n  <div>{title}{body}</div>\n);', 'export const Card = ({ body }: Props) => (', 2],
+      ['a.ts', '>  const { data } = await load(id);\n  return data.x;', '  const { data: result } = await load(id);', 2],
+      ['a.ts', 'class A {\n>  private async get<T>(path: string): Promise<T> {\n    return go(path);\n  }\n}', '  private async get<T>(url: string): Promise<T> {', 3],
+      ['a.go', '>func (s *Server) Get(id int) error {\n\treturn s.db.Get(id)\n}', 'func (srv *Server) Get(id int) error {', 2],
+      // names that are words of another language, or have letters of one
+      ['a.py', '>for key, val in d.items():\n    print(key, val)', 'for key, value in d.items():', 2],
+      ['a.py', '>def f(satır, değer):\n    return satır + değer', 'def f(satır):', 2],
+    ] as const) assert.match(inFile(path, marked, fix).without ?? 'taken', new RegExp(`^with it \\S+ (is gone|may be empty), and line ${line}, `), `${marked}\n→ ${fix}`);
   });
   it('… one that no line below needs what is gone of, or that gives it another way, is taken', () => {
     for (const [path, marked, fix] of [
@@ -498,10 +527,37 @@ describe('a suggestion takes the place of one line', () => {
       ['a.py', '>def best(rows, found=[]):\n    if found is None:\n        found = []\n    found.append(1)', 'def best(rows, found=None):'],
       ['a.py', '>def best(rows, found=[]):\n    if rows and not found:\n        return\n    found.append(1)', 'def best(rows, found=None):'],
       ['a.py', '>def best(rows, found=[]):\n    keep(rows, found)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    found = as_list(found)\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def run(cb=print):\n    if callable(cb):\n        cb(1)', 'def run(cb=None):'],
+      ['a.js', '>function f(items = []) {\n  if (!Array.isArray(items)) return [];\n  return items.map(g);\n}', 'function f(items = null) {'],
+      ['a.php', '<?php\n>function f($a, $opts = []) {\n    if (isset($opts["x"])) return 1;\n}', 'function f($a, ?array $opts = null) {'],
+      ['a.js', '>function f(opts = {}) {\n  return { ...D, ...opts };\n}', 'function f(opts = null) {'],
+      ['a.js', 'function f(xs) {\n>  let best = xs[0];\n  for (const x of xs) {\n    if (best.n < x.n) stop();\n    best = x;\n  }\n}', '  let best = null;'],
       ['a.py', '>def best(rows, found=None):\n    found.append(1)', 'def best(rows: list, found=None):'],
       // not used, only in a text or a note, of another thing, the name of an argument or of a value
       ['a.py', '>def best(rows, found=[]):\n    # found is gone\n    """found"""\n    self.found = best(rows, found=1)\n    return {"found": 1}', 'def best(rows):'],
       ['a.ts', '>function f(a: A, found: B) {\n  return { found: 1, x: a.found };\n}', 'function f(a: A) {'],
+      ['a.py', '>def fetch(url, timeout=5):\n    return get(\n        url,\n        timeout=TIMEOUT,\n    )', 'def fetch(url):'],
+      ['a.ts', '>export function make(id: string, status: string) {\n  return {\n    id,\n    status: "new",\n  };\n}', 'export function make(id: string) {'],
+      ['a.go', '>func New(addr string, debug bool) *Server {\n\treturn &Server{\n\t\tdebug: false,\n\t\taddr: addr,\n\t}\n}', 'func New(addr string) *Server {'],
+      ['a.py', ">def f(name, a):\n    return f\"{a['name']} {{name}} {a:name}\"", 'def f(a):'],
+      ['a.ts', ">import { a, b } from './x.js';\nuse(a.b, { b: 1 });", "import { a } from './x.js';"],
+      ['a.py', '>def key(self, backend=None):\n    from x import (\n        backend as own,\n    )\n    return own.key(self)', 'def key(self):'],
+      ['a.py', '>def f(satır, de):\n    değer = 1\n    return satır + değer', 'def f(satır):'],
+      // an attribute, a tag, a word of a text
+      ['a.html', '>  <a target="_blank" href="x">X</a>\n  <a href="y" target="_blank">Y</a>', '  <a href="x" rel="noopener">X</a>'],
+      ['a.tsx', '>  <Row key={i} item={item} onPick={pick} />\n  <Row item={other} key="x" />', '  <Row item={item} onPick={pick} />'],
+      ['a.tsx', '  <input\n>    value={x}\n    type="text"\n  />\n  <p>{value}</p>', '    defaultValue={x}'],
+      ['a.jsx', '>const Card = ({ label, onClick }) => {\n  return <label title="x" onClick={onClick}>The label of it</label>;\n};', 'const Card = ({ onClick }) => {'],
+      // a line below has its own of that name
+      ['a.ts', '>  const err = check();\n  go().catch((err) => log(err));', '  check();'],
+      ['a.py', '>def f(rows, row):\n    rows.sort(key=lambda row: row.at)\n    return [row.id for row in rows]', 'def f(rows):'],
+      ['a.go', '>\t_, err := w.Write(b)\n\tif err := w.Close(); err != nil {\n\t\treturn err\n\t}', '\tw.Write(b)'],
+      ['a.js', 'const x = 1;\n>if (xs.some((x) => x.ok)) {\n  use(x);\n}', 'if (xs.some((y) => y.ok)) {'],
+      ['a.py', 'if a:\n>    data = load(1)\nelse:\n    data = 2\nprint(data)', '    result = load(1)'],
+      ['a.py', 'def f(p):\n    if p:\n>        data = load(p)\n    return 1\n\ndef g(data):\n    return data', '        load(p)'],
+      // a lifetime opens no text
+      ['a.rs', '>pub fn boxed(f: Box<dyn Fn(u8) + Send>, n: usize) {\n    f(n as u8);\n}', "pub fn boxed(f: Box<dyn Fn(u8) + Send + 'static>, n: usize) {"],
       // of another method, or it gets its own value first
       ['a.py', '>def best(rows, found=[]):\n    return rows\n\ndef worst(rows, found):\n    return found', 'def best(rows):'],
       ['a.py', '>def best(rows, found=[]):\n    found = []\n    return found', 'def best(rows):'],
@@ -519,6 +575,11 @@ describe('a suggestion takes the place of one line', () => {
       ['a.js', 'class A {\n>  load(a, b, c) {\n    return a;\n  }\n}\nclass B {\n  load(a, b, c) {\n    return other.load(a);\n  }\n}', '  read(a, b, c) {'],
       // … or it is called for another one; it was there before, or is of a class
       ['a.py', 'class A:\n>    def stop(self, a, b):\n        return 1\nclass B:\n    def stop(self, a, b):\n        self.stop(1, 2)', '    def _stop(self, a, b):'],
+      // … a function of that name is called, not the method
+      ['a.py', 'class A:\n>    def open(self, path, mode):\n        self.f = open(path, mode)', '    def open_file(self, path, mode):'],
+      ['a.ts', 'class A {\n>  async fetch(url: string, id: number) {\n    return fetch(url);\n  }\n}', '  async fetchItem(url: string, id: number) {'],
+      ['a.go', '>func (s *Server) close(ctx context.Context) error {\n\tclose(s.done)\n\treturn nil\n}', 'func (s *Server) shutdown(ctx context.Context) error {'],
+      ['a.c', 'void f(void)\n{\n>\teach(pos, head) {\n\t\tfree(pos);\n\t}\n\teach(pos, other)\n\t\tuse(pos);\n}', '\teach_safe(pos, n, head) {'],
       ['a.py', 'def f(label):\n>    label = add(prefix, label, end)\n    return label', '    full = add(prefix, end)'],
       ['a.py', '>Proxy = make(a, b)\nclass Proxy(Base):\n    pass', 'Base = make(a, b)'],
       ['a.ts', '>  const { n: _n, ...side } = had;\n  return side;', '  const { n: _n, at: _at, ...side } = had;'],
@@ -532,7 +593,7 @@ describe('a suggestion takes the place of one line', () => {
     const started = Date.now();
     const many = Array.from({ length: 40_000 }, (_, i) => `    a${i} = f(${i})`).join('\n');
     assert.ok(inFile('a.py', `>def best(rows, found=[]):\n${many}\n    return found`, 'def best(rows):').without);
-    assert.deepEqual(inFile('a.js', `>  const a = load(x);\n  ${'x(('.repeat(50_000)}`, '  const b = load(x);'), { suggestion: '  const b = load(x);' });
+    for (const long of ['x(('.repeat(50_000), `${'data'.repeat(50_000)} a`]) assert.deepEqual(inFile('a.js', `>  const a = load(x);\n  ${long}`, '  const b = load(x);'), { suggestion: '  const b = load(x);' });
     assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
   });
   it('the code of one that was left out is read in the comment; the same comment once more is known by its words', () => {
