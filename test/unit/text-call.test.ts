@@ -44,6 +44,8 @@ describe('a tool call written as text', () => {
     ['bash', '<tool_call>{"name": "bash", "arguments": {"command": "npm test", "description": "Runs the tests"}}</tool_call>'],
     ['bash', '{"name": "bash", "arguments": {"command": "npm test", "description": "Runs the tests"}}'],
     ['bash', '[bash{command: "npm test", description: "Runs the tests"}]'],
+    ['bash', '[bash{description: "Runs the tests", command: "npm test"}]'],
+    ['bash', '<bash>\n<command>npm test</command>\n<description>Runs the tests</description>\n</bash>'],
     ['bash', '<function=bash><parameter=command>npm test</parameter><parameter=description>Runs the tests</parameter></function>'],
     ['read', '<tool_call>{"name": "read", "arguments": {"path": "a.py"}}</tool_call>\n<tool_call>{"name": "read", "arguments": {"path": "b.py"}}</tool_call>'],
     ['read_file', '<tool_call>\n<function=read_file>\n<parameter=path>\na.py\n</parameter>\n</function>\n</tool_call>'],

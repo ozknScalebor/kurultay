@@ -80,7 +80,8 @@ export function calledInText(text: string, tools: readonly ToolNames[], tagged =
   const takes = (t: ToolNames, names: string[], whole: boolean, only = !t.needs.length): string | undefined => {
     const has = names.length > 0 && t.needs.every((n) => names.includes(n));
     if (tagged || (has && !only)) return t.name;
-    return !names.every((n) => t.takes.includes(n)) ? undefined : has ? t.name : whole ? undefined : '';
+    // (what a command does is written beside it, whether the tool takes that or not)
+    return !names.every((n) => t.takes.includes(n) || (n === 'description' && t.needs.includes('command'))) ? undefined : has ? t.name : whole ? undefined : '';
   };
   /** the call has ended: nothing else may come but another one */
   const ends = (name: string, rest: string): string | undefined => {
