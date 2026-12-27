@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { agentContract } from './contract.js';
 import { agentFiles } from './files.js';
 import { agentIdleResume } from './idle-resume.js';
+import { agentSmallWindow } from './small-window.js';
 import { agentWindow } from './window.js';
 import { agentJiraGuard } from './jira-guard.js';
 
@@ -27,6 +28,7 @@ agentContract('qwen', {
 agentIdleResume('qwen');
 agentJiraGuard('qwen');
 agentWindow('qwen');
+agentSmallWindow('qwen');
 agentFiles('qwen');
 
 // Windows only (specs.ts): the switch is not a documented one, so a new version of the agent must not lose it unseen
