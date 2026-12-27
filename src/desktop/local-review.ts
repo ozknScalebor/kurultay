@@ -15,7 +15,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
-import { judge, refit, repeated, rulesBudget, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { fileText, judge, refit, repeated, rulesBudget, textBefore, withCode, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -235,14 +235,6 @@ export function replaceLine(content: string, line: number, expect: string, fix: 
 const firstLine = (s: string) => {
   const l = s.trim().split('\n')[0]!.trim();
   return l.length > 160 ? `${l.slice(0, 159)}…` : l;
-};
-
-const textOf = (file: string): string | undefined => {
-  try {
-    return decodeText(readFileSync(file)).text;
-  } catch {
-    return undefined;
-  }
 };
 
 const fixLines = (fix: string) => fix === '' ? 0 : fix.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').length;
@@ -582,7 +574,7 @@ export class LocalReviews {
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this change'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines of the change in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem, or say it in the summary.` };
-      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
+      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text, rc.suggestion ? fileText(join(st.root, f.path)) : undefined);
       const had = repeated(st.findings, { path: f.path, line: at.line, body: rc.comment }, own);
       // (one that is left out stays in the comment, as code to read – not the line as it is)
       const body = without && rc.suggestion && !sameLine(rc.suggestion, at.text) ? withCode(rc.comment, rc.suggestion) : rc.comment;
@@ -868,7 +860,7 @@ export class LocalReviews {
     for (const [path, { after }] of Object.entries(st.applied ?? {})) {
       // the fixes went into those commits: the file is as the last fix left it, or a commit changed it (stashed away: neither)
       const changed = !st.head || (await git(key, ['diff', '--quiet', st.head, head, '--', `:(literal)${path}`])).code !== 0;
-      if (!changed && textOf(resolve(key, path)) !== after) return false;
+      if (!changed && fileText(resolve(key, path)) !== after) return false;
     }
     if (!(await git(key, ['for-each-ref', '--contains', head, '--count=1', '--format=%(refname)', 'refs/remotes'])).stdout.trim()) return false;
     this.remove(key);

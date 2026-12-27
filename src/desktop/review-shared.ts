@@ -1,9 +1,20 @@
+import { readFileSync } from 'node:fs';
 import type { App } from '../app.js';
 import { fitted, sameLine, type ReviewComment } from '../review/comment.js';
+import { decodeText } from '../util/encoding.js';
 import { git } from './local-review.js';
 import { sameText, type Verdict } from './review-flow.js';
 
 /** What the merge request review and the local review share. */
+
+/** the text of a file; undefined: it is not there */
+export const fileText = (file: string): string | undefined => {
+  try {
+    return decodeText(readFileSync(file)).text;
+  } catch {
+    return undefined;
+  }
+};
 
 /** the text of a file at a commit; undefined: it was not there */
 export const textBefore = (root: string, commit: string, signal: AbortSignal) => async (path: string): Promise<string | undefined> => {

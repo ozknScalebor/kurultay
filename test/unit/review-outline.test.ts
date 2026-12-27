@@ -68,6 +68,9 @@ bool operator==(const A& a, const A& b) { return a.x == b.x; }
     assert.deepEqual(m.split('\n').map((l) => l.length), text.split('\n').map((l) => l.length));
     assert.equal(m.split('\n')[0]!.trimEnd(), 'int a = f("     );');
     assert.ok(!/g\(2\)/.test(m));
+    // Python's strings with a letter in front; a number, a lifetime and the ' of a name open none
+    assert.deepEqual(maskCode("x = f'a {(}' + g(1)\ny = Rb'(' + h(2)\n", true).split('\n').map((l) => l.replace(/ +/g, ' ')), ['x = f" + g(1)', 'y = Rb" + h(2)', '']);
+    for (const same of ["int n = 1'000'000; f(n);", "fn a<'a>(x: &'a str) {}", "let it = don't(x);"]) assert.equal(maskCode(same, false), same);
   });
 
   it('a class without the bodies of its methods: its fields and heads, each with its line', () => {

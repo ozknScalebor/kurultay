@@ -456,6 +456,85 @@ describe('a suggestion takes the place of one line', () => {
     assert.match(put('a.py', '\treturn a', '    if a:\n        return a\n    return b').without ?? '', /^line 7 begins with 1 tab, and it is not clear how far in its lines belong there – give the same comment once more, with the suggestion as it is to stand in the file$/);
     assert.match(put('a.py', 'b = a', 'b = a\n  c()').without ?? 'taken', /^it is no Python in place of line 7, which begins with no space/);
   });
+  /** … with the file it is for: the line that begins with `>` is the one */
+  const inFile = (path: string, marked: string, suggestion: string) => {
+    const lines = marked.split('\n');
+    const i = lines.findIndex((l) => l.startsWith('>'));
+    lines[i] = lines[i]!.slice(1);
+    return fixFor({ path, line: i + 1, severity: 'major', comment: 'x', suggestion }, { line: i + 1, text: lines[i]! }, () => undefined, lines.join('\n'));
+  };
+  it('one that takes a name away which a line below still uses is left out: applied, that line fails', () => {
+    const best = '>def best(rows, found=[]):\n    """The best rows (found)."""\n    for r in rows:\n        if r["ber"] < 1e-3:\n            found.append(r)\n    return found';
+    // (as a model gave them on 2026-12-27, one in each of two reviews)
+    assert.deepEqual(inFile('a.py', best, 'def best(rows):'), { without: 'with it found is gone, and line 5, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 5 still works with (it may have several lines), or with none' });
+    assert.deepEqual(inFile('a.py', best, 'def best(rows, found=None):'), { without: 'with it found may be empty, and line 5, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 5 still works with (it may have several lines), or with none' });
+    for (const [path, marked, fix, line] of [
+      ['a.py', '>def best(rows, found=[]):\n    for r in found:\n        print(r)', 'def best(rows, found: list | None = None):', 2],
+      ['a.py', 'class A:\n>    async def get(self, key: str, *, store: dict = {}) -> str:\n        return store[key]', '    async def get(self, key: str) -> str:', 3],
+      // the head over several lines, its brackets closed further down
+      ['a.py', 'def best(\n    rows: list,\n>    found: list = [],\n) -> list:\n    for r in rows:\n        found.append(r)\n    return found', '    found: list = None,', 6],
+      // what a loop, a block or a value gives
+      ['a.py', '>for i in range(len(rows)):\n    print(rows[i])', 'for row in rows:', 2],
+      ['a.py', '>with open(path) as f:\n    data = f.read()', 'with open(path) as src:', 2],
+      ['a.py', 'def f():\n>    con = connect(path)\n    cur = 1\n    return con.execute(q)', '    connection = connect(path)', 4],
+      ['a.js', '>  const data = JSON.parse(text);\n  log(1);\n  return data.x;', '  const parsed = JSON.parse(text);', 3],
+      ['a.ts', '>  const { data, error } = await load(id);\n  if (error) throw error;\n  return data;', '  const { data } = await load(id);', 2],
+      ['a.ts', '>export async function sum(items: Item[], start = 0): Promise<number> {\n  return items.reduce((a, b) => a + b, start);\n}', 'export async function sum(items: Item[]): Promise<number> {', 2],
+      ['a.ts', '>rows.map((row, i) => {\n  return row.x + i;\n});', 'rows.map((row) => {', 2],
+      ['A.java', 'class A {\n>  int sum(List<Integer> xs, final int start) {\n    int s = start;\n  }\n}', '  int sum(List<Integer> xs) {', 3],
+      ['a.cpp', '>int get(const std::vector<int>& v, size_t at) {\n  return v[at];\n}', 'int get(const std::vector<int>& v) {', 2],
+      ['a.go', '>func (s *Server) Get(w http.ResponseWriter, r *http.Request) (int, error) {\n\tlog(r.URL)\n}', 'func (s *Server) Get(w http.ResponseWriter, req *http.Request) (int, error) {', 2],
+      ['A.java', '    } catch (IOException e) {\n>    } catch (SQLException e) {\n      log(e);\n    }', '    } catch (SQLException error) {', 3],
+      // its own name, which the file calls
+      ['a.py', '>def parseLog(path, mode, size):\n    return 1\n\nprint(parseLog("a", 1, 2))', 'def parse_log(path, mode, size):', 4],
+      ['a.py', 'class A:\n>    def parseLog(self, path, mode):\n        return 1\n    def b(self):\n        return self.parseLog(1, 2)', '    def parse_log(self, path, mode):', 5],
+    ] as const) assert.match(inFile(path, marked, fix).without ?? 'taken', new RegExp(`^with it \\w+ (is gone|may be empty), and line ${line}, `), `${marked}\n→ ${fix}`);
+  });
+  it('… one that no line below needs what is gone of, or that gives it another way, is taken', () => {
+    for (const [path, marked, fix] of [
+      ['a.py', '>def best(rows, found=[]):\n    found.append(1)', 'def best(rows, found=None):\n    if found is None:\n        found = []'],
+      ['a.py', '>def best(rows, found=[]):\n    found.append(1)', 'def best(rows):\n    found = []'],
+      ['a.py', '>def best(rows, found=[]):\n    found = found or []\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    if found is None:\n        found = []\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    if rows and not found:\n        return\n    found.append(1)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=[]):\n    keep(rows, found)', 'def best(rows, found=None):'],
+      ['a.py', '>def best(rows, found=None):\n    found.append(1)', 'def best(rows: list, found=None):'],
+      // not used, only in a text or a note, of another thing, the name of an argument or of a value
+      ['a.py', '>def best(rows, found=[]):\n    # found is gone\n    """found"""\n    self.found = best(rows, found=1)\n    return {"found": 1}', 'def best(rows):'],
+      ['a.ts', '>function f(a: A, found: B) {\n  return { found: 1, x: a.found };\n}', 'function f(a: A) {'],
+      // of another method, or it gets its own value first
+      ['a.py', '>def best(rows, found=[]):\n    return rows\n\ndef worst(rows, found):\n    return found', 'def best(rows):'],
+      ['a.py', '>def best(rows, found=[]):\n    found = []\n    return found', 'def best(rows):'],
+      ['a.py', '>for i in range(3):\n    a()\nfor i in range(4):\n    b(i)', 'for _ in range(3):'],
+      ['a.js', 'function f() {\n>  const data = JSON.parse(text);\n  return 1;\n}\nfunction g(data) {\n  return data;\n}', '  const parsed = JSON.parse(text);'],
+      // its type changes, or that of another one
+      ['A.java', 'class A {\n>  int sum(String xs, int start) {\n    String s = xs;\n  }\n}', '  int sum(Object xs, int start) {'],
+      ['a.go', '>func Get(a int) (int, error) {\n\tvar err error\n}', 'func Get(a int) int {'],
+      // an argument of a call, a condition, a call with a block
+      ['a.py', 'get(url,\n>    timeout=seconds,\n    headers=h)\nprint(timeout)', '    timeout_s=seconds,'],
+      ['a.js', '>  if (a == b && ok) {\n    use(a, b);\n  }', '  if (a === ok) {'],
+      ['a.js', '>describe(name, () => {\n  it(name, run);\n});', 'describe(title(name), () => {'],
+      // another name, and no line of the file calls it; another class has one of that name
+      ['a.py', '>def parseLog(path, mode, size):\n    return path', 'def parse_log(path, mode, size):'],
+      ['a.js', 'class A {\n>  load(a, b, c) {\n    return a;\n  }\n}\nclass B {\n  load(a, b, c) {\n    return other.load(a);\n  }\n}', '  read(a, b, c) {'],
+      // … or it is called for another one; it was there before, or is of a class
+      ['a.py', 'class A:\n>    def stop(self, a, b):\n        return 1\nclass B:\n    def stop(self, a, b):\n        self.stop(1, 2)', '    def _stop(self, a, b):'],
+      ['a.py', 'def f(label):\n>    label = add(prefix, label, end)\n    return label', '    full = add(prefix, end)'],
+      ['a.py', '>Proxy = make(a, b)\nclass Proxy(Base):\n    pass', 'Base = make(a, b)'],
+      ['a.ts', '>  const { n: _n, ...side } = had;\n  return side;', '  const { n: _n, at: _at, ...side } = had;'],
+      ['a.md', '>x = 1\ny = x', 'z = 1 x'],
+    ] as const) assert.deepEqual(inFile(path, marked, fix), { suggestion: fix }, `${marked}\n→ ${fix}`);
+    // the file was changed since, or is not known: nothing is said of it
+    const c = { path: 'a.py', line: 1, severity: 'major' as const, comment: 'x', suggestion: 'def best(rows):' };
+    for (const file of [undefined, 'x\nfound.append(r)']) assert.deepEqual(fixFor(c, { line: 1, text: 'def best(rows, found=[]):' }, () => undefined, file), { suggestion: 'def best(rows):' });
+  });
+  it('… a very large file, or a very long line, takes no time', () => {
+    const started = Date.now();
+    const many = Array.from({ length: 40_000 }, (_, i) => `    a${i} = f(${i})`).join('\n');
+    assert.ok(inFile('a.py', `>def best(rows, found=[]):\n${many}\n    return found`, 'def best(rows):').without);
+    assert.deepEqual(inFile('a.js', `>  const a = load(x);\n  ${'x(('.repeat(50_000)}`, '  const b = load(x);'), { suggestion: '  const b = load(x);' });
+    assert.ok(Date.now() - started < 4000, `${Date.now() - started} ms`);
+  });
   it('the code of one that was left out is read in the comment; the same comment once more is known by its words', () => {
     assert.equal(withCode('Never closed.', 'con.close()'), 'Never closed.\n\n```\ncon.close()\n```');
     assert.equal(withCode('A block.', '```js\na\n```'), 'A block.\n\n````\n```js\na\n```\n````');

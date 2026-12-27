@@ -603,5 +603,26 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     await until(async () => !existsSync(tree(3)), 10_000, 'the tree of the merge request closed meanwhile to go');
     assert.deepEqual(asked, [tree(2), tree(3)]);
   });
+
+  it('a fix for the head of a method that a line further down cannot work with – one the merge request does not show – is no suggestion: the reviewer is told, and gives one that fits', async () => {
+    const svc = service();
+    const rows = Array.from({ length: 8 }, (_, i) => `    # step ${i + 1}`).join('\n');
+    const stats = (head: string) => `def best(rows):\n    return best_of(rows, [])\n\n\n${head}\n${rows}\n    for r in rows:\n        found.append(r)\n    return found\n`;
+    gl.commit('stats/base', { 'src/stats.py': stats('def best_of(rows, found):') }, 'Stats');
+    gl.commit('stats/default', { 'src/stats.py': stats('def best_of(rows, found=[]):') }, 'A default', 'stats/base');
+    gl.open({ iid: 20, title: 'A default', author: 'ali', branch: 'stats/default', target: 'stats/base' });
+    await setup(svc);
+    await list(svc);
+    const told: string[] = [];
+    script = (step, r) => {
+      if (step > 0) told.push(String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? ''));
+      const say = (suggestion: string) => comment('src/stats.py', 5, 'blocker', 'One list for all calls.', { suggestion });
+      return [say('def best_of(rows, found=None):'), say('def best_of(rows):'), say('def best_of(rows, found=None):\n    found = [] if found is None else found'), finish('One.')][step];
+    };
+    const st = await review(svc, 20);
+    const why = (what: string) => `Its suggestion was left out: with it found ${what}, and line 15, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 15 still works with (it may have several lines), or with none.`;
+    assert.deepEqual(told, [`Taken: src/stats.py:5. ${why('may be empty')}`, `You already gave this comment on this line. ${why('is gone')}`, 'Taken: the suggestion for src/stats.py:5.']);
+    assert.deepEqual(st.findings.map((f) => [f.line, f.body, f.suggestion]), [[5, 'One list for all calls.', 'def best_of(rows, found=None):\n    found = [] if found is None else found']]);
+  });
 });
 }

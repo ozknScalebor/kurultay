@@ -18,7 +18,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
 import { saidThere } from './review-flow.js';
-import { judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { fileText, judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -1105,7 +1105,7 @@ export class Reviews {
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
-      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
+      const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text, rc.suggestion ? fileText(join(dir, f.path)) : undefined);
       const placed = { path: f.path, line: at.line, body: rc.comment };
       const had = repeated(st.findings, placed, own);
       // (one that is left out stays in the comment, as code to read – not the line as it is)

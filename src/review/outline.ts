@@ -45,8 +45,8 @@ const SOFT = new Set('and or not until delete function with when match loop is s
 const DECLARES = /(?:^|\s)(?:function|func|fun|def|fn|sub|proc)\b/;
 const TYPE_WORD = /^(?:class|struct|interface|enum|union|record|trait|impl|object|protocol|extension|namespace|module|package|mixin)$/;
 
-/** The text with comments and strings blanked out (a string leaves its first mark: there is something): every other character keeps its place, line ends too. */
-export function maskCode(text: string): string {
+/** The text with comments and strings blanked out (a string leaves its first mark: there is something): every other character keeps its place, line ends too. `hash`: a # begins a comment (not where a file has braces: `#include`). */
+export function maskCode(text: string, hash = !bracesFile(text)): string {
   const out = text.split('');
   const n = text.length;
   const blank = (from: number, to: number) => {
@@ -60,8 +60,6 @@ export function maskCode(text: string): string {
     blank(from, to);
     out[from] = '"';
   };
-  // braces: `#` starts a comment only where the file has none (Python, Ruby, shell); `#include` is no comment
-  const hashComments = !bracesFile(text);
   // where a template string's ${ … } ends, by the depth of braces in it
   const templates: number[] = [];
   let depth = 0;
@@ -101,7 +99,7 @@ export function maskCode(text: string): string {
       const e = text.indexOf('*/', i + 2);
       blank(i, e < 0 ? n : e + 2);
       i = e < 0 ? n : e + 2;
-    } else if (c === '#' && hashComments && (i === 0 || /\s/.test(text[i - 1]!))) {
+    } else if (c === '#' && hash && (i === 0 || /\s/.test(text[i - 1]!))) {
       const e = lineEnd(i);
       blank(i, e);
       i = e;
@@ -118,11 +116,11 @@ export function maskCode(text: string): string {
       i = e < 0 ? n : e + close.length;
       before = 'x';
     } else if (c === '"' || c === "'") {
-      // a ' in a number (1'000) or before a lifetime ('a) opens no string
+      // a ' in a number (1'000) or before a lifetime ('a) opens no string (behind the f of Python's f'…' it does)
       const e = lineEnd(i);
       let k = i + 1;
       while (k < e && text[k] !== c) k += text[k] === '\\' ? 2 : 1;
-      if (c === "'" && (/[\w]/.test(text[i - 1] ?? '') || (/[<&]/.test(text[i - 1] ?? '') && /^'\w+[^\w']/.test(text.slice(i, i + 40))))) i++;
+      if (c === "'" && ((/\w/.test(text[i - 1] ?? '') && !(hash && /(?:^|\W)(?:[rbuf]|[rf]b|b[rf]|fr|rf)$/i.test(text.slice(Math.max(0, i - 3), i)))) || (/[<&]/.test(text[i - 1] ?? '') && /^'\w+[^\w']/.test(text.slice(i, i + 40))))) i++;
       else {
         string(i, Math.min(k + 1, e));
         i = Math.min(k + 1, e);

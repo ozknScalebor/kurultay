@@ -420,6 +420,27 @@ describe('desktop service: a local review', () => {
     await svc.call('projects.remove', { path: root });
   });
 
+  it('a fix for the head of a method that a line further down cannot work with – one the change does not show – is no fix to apply: its code is read in the comment', async () => {
+    const stats = (head: string) => `${head}\n${Array.from({ length: 8 }, (_, i) => `    # step ${i + 1}`).join('\n')}\n    for r in rows:\n        found.append(r)\n    return found\n`;
+    const root = tmpProject({ 'stats.py': stats('def best(rows, found):') }, { prefix: 'k-local-review-head-' });
+    g(root, 'init', '-q');
+    g(root, 'add', '.');
+    g(root, 'commit', '-qm', 'base');
+    writeFileSync(join(root, 'stats.py'), stats('def best(rows, found=[]):'));
+    await svc.call('projects.add', { path: root });
+    let told = '';
+    script = (step, req) => {
+      if (step === 1) told = String(req.messages.at(-1)?.content ?? '');
+      return [comment('stats.py', 1, 'blocker', 'One list for all calls.', { suggestion: 'def best(rows, found=None):' }), call('finish', { summary: 'one' })][step];
+    };
+    await svc.call('local.start', { root });
+    const r = await until(async () => { const x = ((await svc.call('local.get', { root })) as Get).review; return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+    assert.match(told, /^Taken: stats\.py:1\. Its suggestion was left out: with it found may be empty, and line 11, which stays in the file, needs it: found\.append\(r\) – /);
+    assert.deepEqual(r.findings.map((f) => [f.body, f.suggestion]), [['One list for all calls.\n\n```\ndef best(rows, found=None):\n```', undefined]]);
+    await assert.rejects(svc.call('local.applyAll', { root }));
+    await svc.call('projects.remove', { path: root });
+  });
+
   it('files git writes with CRLF (core.autocrlf, as Git for Windows sets it): the changed line is one line, not the whole file', async () => {
     const lf = Array.from({ length: 30 }, (_, i) => `int v${i + 1};`).join('\n') + '\n';
     const root = tmpProject({ 'a.c': lf }, { prefix: 'k-local-review-crlf-' });

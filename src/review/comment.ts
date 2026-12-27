@@ -1,3 +1,5 @@
+import { stillNeeded } from './still-needed.js';
+
 /** A finding of a review, as the reviewer gives it (review_comment). */
 export interface ReviewComment {
   path: string;
@@ -333,9 +335,10 @@ function twice(fix: string, own: string, over: Line[]): number | undefined {
 
 /**
  * The fix a comment can be applied with, for the line it stands on – or why it has none: a suggestion takes the place
- * of one line. `at`: the line; `below`: the text of the line so many further down (none: not known).
+ * of one line. `at`: the line; `below`: the text of the line so many further down (none: not known); `file`: the text of
+ * the file with that line in it.
  */
-export function fixFor(c: ReviewComment, at: { line: number; text: string }, below: (n: number) => string | undefined): { suggestion?: string; without?: string } {
+export function fixFor(c: ReviewComment, at: { line: number; text: string }, below: (n: number) => string | undefined, file?: string): { suggestion?: string; without?: string } {
   if (!c.suggestion) return {};
   if (at.line !== c.line) return { without: 'it is for another line' };
   const over: Line[] = [];
@@ -348,15 +351,19 @@ export function fixFor(c: ReviewComment, at: { line: number; text: string }, bel
   const mine = target(at.text);
   const before = !!mine && mine === target(all.at(-1) ?? '') && mine !== target(own) && mine !== target(below(1) ?? '');
   const rest = !before && reach(fix, at.text) > 1 ? all : [];
-  const file = rest.map((_, i) => below(i + 1)?.trim());
+  const under = rest.map((_, i) => below(i + 1)?.trim());
   const inIt = (line: number) => ({ without: `it has line ${line} in it, which stays in the file` });
   // nothing but the lines below, as they are: they only show where it belongs, too – unless the fix moves them: all with its line, or under it
-  if (rest.some(Boolean) && rest.every((l, i) => l === file[i])) return own.trim() === text || opens(own.trim()) !== opens(text) ? inIt(at.line + 1) : fixFor({ ...c, suggestion: fix.split('\n').find((l) => l.trim())! }, at, below);
+  if (rest.some(Boolean) && rest.every((l, i) => l === under[i])) return own.trim() === text || opens(own.trim()) !== opens(text) ? inIt(at.line + 1) : fixFor({ ...c, suggestion: fix.split('\n').find((l) => l.trim())! }, at, below, file);
   // (the next line anywhere in it, one further down only in its place: the same check may well follow there)
-  const i = rest.findIndex((l, n) => !!file[n] && ((wordy(file[n]) && ((l === file[n] && !LEAVES.test(l)) || (n === 0 && rest.includes(file[n])))) || sameTarget(l, file[n], own)));
+  const i = rest.findIndex((l, n) => !!under[n] && ((wordy(under[n]) && ((l === under[n] && !LEAVES.test(l)) || (n === 0 && rest.includes(under[n])))) || sameTarget(l, under[n], own)));
   if (i >= 0) return inIt(at.line + 1 + i);
   const up = twice(indented(fix, at.text, c.path) ?? fix, text, over);
   if (up) return inIt(up);
   const put = fitted(fix, at, c.path);
-  return 'fix' in put ? { suggestion: put.fix } : put;
+  if (!('fix' in put)) return put;
+  // (a file that was changed since says nothing of it)
+  const its = PROSE.test(c.path) || file?.split('\n')[at.line - 1]?.trim() !== text ? undefined : stillNeeded(put.fix, at.line, file!, c.path);
+  if (its) return { without: `with it ${its.name} ${its.empty ? 'may be empty' : 'is gone'}, and line ${its.line}, which stays in the file, needs it: ${its.text.slice(0, 200)} – give the same comment once more, with a suggestion that line ${its.line} still works with (it may have several lines), or with none` };
+  return { suggestion: put.fix };
 }
