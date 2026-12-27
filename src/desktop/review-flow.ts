@@ -44,6 +44,9 @@ export interface FlowHost {
 /** what a second look says of a finding (`why`: what makes a wrong one wrong, for the person) */
 export type Verdict = { kind: 'right' } | { kind: 'wrong'; why: string } | { kind: 'unsure'; question?: string };
 
+/** a comment that stands on a line already (`asked`: Kurultay asked there, or was answered; `answer`: the last answer) */
+export interface Said { path: string; line: number; body: string; asked?: true; answer?: string }
+
 export interface FlowInput {
   root: string;
   role: string;
@@ -52,7 +55,7 @@ export interface FlowInput {
   files: FileDiff[];
   before(path: string): Promise<string | undefined>;
   /** comments that stand on lines already */
-  said?: Array<{ path: string; line: number; body: string }>;
+  said?: Said[];
   language: ReviewLanguage;
   signal: AbortSignal;
   onComment: ReviewRunRequest['onComment'];
@@ -78,7 +81,7 @@ const CHECK_AT_ONCE = 8;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
 
-const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string; there: (at: string) => string; open: (at: string) => string }> = {
+const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string; there: (at: string) => string; asked: (at: string) => string; open: (at: string) => string }> = {
   Turkish: {
     breaks: 'Bu değişiklik kullanıldığı yerleri bozuyor:',
     maybe: 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:',
@@ -94,6 +97,7 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     sum: (n) => `Değişiklik ${n} parçada review edildi.`,
     same: (at) => `${at} ile aynı sorun`,
     there: (at) => `${at} için aynı sorun önceden yazılmış`,
+    asked: (at) => `bu konu ${at} yorumunda zaten konuşuluyor, yeni bir soru sorulmadı`,
     open: (at) => `Yeni bir sorun bulunmadı; daha önce yazılan şu yorumlar hâlâ geçerli: ${at}.`,
   },
   English: {
@@ -111,6 +115,7 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     sum: (n) => `The change was reviewed in ${n} parts.`,
     same: (at) => `the same problem as ${at}`,
     there: (at) => `the same problem was written before, at ${at}`,
+    asked: (at) => `this is talked about already in the comment at ${at}, so it is not asked once more`,
     open: (at) => `No new problem was found; what was written before still stands: ${at}.`,
   },
 };
@@ -734,11 +739,15 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
 
     // ==== 7
     /** what is said close to a finding already: by one found before it, or on the change itself (two of Kurultay's own are about two methods) */
-    function near(f: Candidate): Array<{ id: string; path: string; line: number; body: string; there?: true }> {
+    function near(f: Candidate): Array<Said & { id: string; there?: true }> {
       return [
         ...found.slice(0, found.indexOf(f)).filter((x) => !gone.some((g) => g.f === x) && !(f.places.length && x.places.length)).map((x) => ({ id: x.id, path: x.rc.path, line: x.rc.line, body: x.rc.comment })),
         ...(input.said ?? []).map((x, i) => ({ ...x, id: `S${i + 1}`, there: true as const })),
       ].filter((x) => x.path === f.rc.path && Math.abs(x.line - f.rc.line) <= CLOSE_BY).sort((a, b) => Math.abs(a.line - f.rc.line) - Math.abs(b.line - f.rc.line));
+    }
+    /** the method a line stands in (none: the file's own) */
+    function methodAt(x: { path: string; line: number }) {
+      return map.outlines.get(x.path)?.methods.filter((m) => m.start <= x.line && x.line <= m.end).sort((a, b) => b.start - a.start)[0];
     }
     async function check(): Promise<void> {
       const due = found.filter((f) => !f.checked);
@@ -754,7 +763,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         }
         // (one problem in other words, close by: nobody says so unasked)
         const beside = near(f).slice(0, 3);
-        const asks = beside.length ? `\nClose to it: ${beside.map((x) => `${x.id} (line ${x.line}${x.there ? ', written there before' : ''}): "${short(x.body)}"`).join('; ')}. Is ${f.id} the same problem as one of them, in other words – not the same mistake at another place? Then answer "same" with its id for ${f.id}: "same": "${beside[0]!.id}".` : '';
+        const asks = beside.length ? `\nClose to it: ${beside.map((x) => `${x.id} (line ${x.line}${x.there ? ', written there before' : ''}${x.answer ? `, answered: "${short(x.answer)}"` : ''}): "${short(x.body)}"`).join('; ')}. Is ${f.id} the same problem as one of them, in other words – not the same mistake at another place? Then answer "same" with its id for ${f.id}: "same": "${beside[0]!.id}".` : '';
         return `${f.id}, ${f.rc.path}:${f.rc.line}: ${f.rc.comment}${f.rc.suggestion ? `\nSuggested in place of that line:\n${f.rc.suggestion}` : ''}${asks}\n${code.join('\n')}`;
       };
       const batches: Array<{ list: Candidate[]; text: string }> = [];
@@ -783,9 +792,13 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         for (const f of b.list) {
           f.checked = true;
           const a = r.ok ? r.value.get(f.id) : undefined;
-          const { there, ...v } = await verdict(a, f, b.list, r.ok ? r.value : new Map());
+          const { there, ...said } = await verdict(a, f, b.list, r.ok ? r.value : new Map());
+          let v: Verdict = said;
           // (one that stands on the change already is not refuted: the closing word may speak of it)
           if (there) open.add(there);
+          // (nobody is asked twice, whatever a weak model says of the two questions)
+          const before = v.kind === 'unsure' && !f.places.length ? near(f).find((x) => x.asked && methodAt(x) === methodAt(f.rc)) : undefined;
+          if (before) v = { kind: 'wrong', why: w.asked(`${before.path}:${before.line}`) };
           if (v.kind === 'wrong') gone.push({ f, why: v.why, ...(there ? { told: true } : {}) });
           else if (v.kind === 'unsure') unsure.add(f);
           input.onVerdict(f.ref, v);

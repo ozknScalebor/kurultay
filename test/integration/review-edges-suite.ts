@@ -75,6 +75,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
   /** what the model answers when it is asked to choose the skills (undefined: nothing useful) */
   let chooses: string[] | undefined;
   const choices: string[] = [];
+  /** what the second look answers for each finding (none: that it is right) */
+  let looks: ((finding: string) => Record<string, unknown>) | undefined;
   const briefs: Array<{ system: string; task: string }> = [];
   const svcs: DesktopService[] = [];
   const service = () => {
@@ -129,6 +131,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
             choices.push(text);
             return { content: chooses ? JSON.stringify({ skills: chooses }) : 'I cannot say.' };
           }
+          const brief = String(r.messages.findLast((m) => m.role === 'user')?.content ?? '');
+          if (looks && brief.startsWith('You check the findings of a code review')) return { content: JSON.stringify({ findings: [...brief.matchAll(/^(F\d+), .*$/gm)].map((m) => ({ id: m[1], ...looks!(m[0]) })) }) };
           return reviewerTurn(r, /You review a merge request/, script, (brief) => briefs.push({ system: brief, task: brief }));
         },
       },
@@ -623,6 +627,33 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     const why = (what: string) => `Its suggestion was left out: with it found ${what}, and line 15, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 15 still works with (it may have several lines), or with none.`;
     assert.deepEqual(told, [`Taken: src/stats.py:5. ${why('may be empty')}`, `You already gave this comment on this line. ${why('is gone')}`, 'Taken: the suggestion for src/stats.py:5.']);
     assert.deepEqual(st.findings.map((f) => [f.line, f.body, f.suggestion]), [[5, 'One list for all calls.', 'def best_of(rows, found=None):\n    found = [] if found is None else found']]);
+  });
+
+  it('what Kurultay asked, or was answered, is not asked again some lines away in the same method, whatever the second look says of the two; a question on another method is asked', async () => {
+    const svc = service();
+    const cache = (load: string) => `class Cache:\n    def __init__(self):\n        self.store = {}\n\n    def load(self, key):\n        path = self.path_of(key)\n        data = ${load}\n        if not data:\n            return None\n        return data\n\n    def drop(self, key):\n        return self.store.pop(key)\n`;
+    gl.commit('cache/base', { 'src/cache.py': 'pass\n' }, 'Cache');
+    gl.commit('cache/load', { 'src/cache.py': cache('read(path)') }, 'Load', 'cache/base');
+    gl.open({ iid: 21, title: 'Load', author: 'ali', branch: 'cache/load', target: 'cache/base' });
+    // (the first as Kurultay publishes what it is not certain of, with the answer of its Fix with AI)
+    gl.say(21, 'ozkan', `**Soru:** \`load\` boş dosyada \`None\` dönüyor, bu bilerek mi?\n\n<sub>${REVIEW_MARK}</sub>`, { path: 'src/cache.py', line: 9 }, [['ozkan', `Değiştirilmedi: mevcut davranış böyle.\n\n<sub>${REVIEW_MARK}</sub>`]]);
+    await setup(svc);
+    await list(svc);
+    script = (step) => [
+      comment('src/cache.py', 7, 'major', 'Okunan veri boşsa çağıran bunu bilmiyor olabilir.'),
+      comment('src/cache.py', 6, 'major', 'Yol dışarı çıkabilir.'),
+      comment('src/cache.py', 13, 'minor', 'Anahtar yoksa hata verir.'),
+      finish('Önbellek.'),
+    ][step];
+    looks = (f) => (/Yol dışarı/.test(f) ? { verdict: 'right' } : { verdict: 'unsure', question: 'Bu bilerek mi?' });
+    try {
+      const st = await review(svc, 21);
+      assert.match(briefs.at(-1)!.task, /- src\/cache\.py:9 – [^:]+: \*\*Soru:\*\* .*bu bilerek mi\?.* \(answered: Değiştirilmedi: mevcut davranış böyle\.\)/);
+      assert.deepEqual(st.findings.map((f) => [f.line, f.unsure ?? false, f.body]), [[6, false, 'Yol dışarı çıkabilir.'], [13, true, 'Bu bilerek mi?\n\nAnahtar yoksa hata verir.']]);
+      assert.deepEqual(st.leftOut?.map((f) => [f.line, f.body, f.why]), [[7, 'Okunan veri boşsa çağıran bunu bilmiyor olabilir.', 'bu konu src/cache.py:9 yorumunda zaten konuşuluyor, yeni bir soru sorulmadı']]);
+    } finally {
+      looks = undefined;
+    }
   });
 });
 }

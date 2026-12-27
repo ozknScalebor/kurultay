@@ -17,7 +17,7 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
-import { saidThere } from './review-flow.js';
+import { saidThere, type Said } from './review-flow.js';
 import { fileText, judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -296,6 +296,15 @@ export function commentBody(f: Pick<Finding, 'severity' | 'body' | 'suggestion' 
 
 /** … and what it says, without what commentBody puts around it */
 const plainBody = (note: string): string => (!note.includes(REVIEW_MARK) ? note : note.replace(/^(?:`[^`\n]+` – )?\*\*[^*\n]+:\*\* /, '').replace(/\s*<sub>[^<]*<\/sub>\s*$/, '').replace(/\n\n(```|~~~)suggestion[^\n]*\n[^]*\n\1$/, '')).trim();
+
+/** What came of a comment of Kurultay: it asked there, or it was answered. */
+function talkOf(d: MrDiscussion): Pick<Said, 'asked' | 'answer'> {
+  const [first, ...answers] = d.notes;
+  if (!first?.body.includes(REVIEW_MARK)) return {};
+  const answer = answers.at(-1)?.body.replace(/\s*<sub>[^<]*<\/sub>\s*$/, '').trim();
+  const asks = Object.values(WORDS).some((w) => first.body.replace(/^`[^`\n]+` – /, '').startsWith(`**${w.question}:**`));
+  return { ...(asks || answer ? { asked: true } : {}), ...(answer ? { answer } : {}) };
+}
 
 /** The note that closes a review on the merge request. */
 export function summaryBody(st: Pick<ReviewState, 'summary' | 'findings' | 'languages' | 'skills' | 'sha' | 'since' | 'model' | 'gaps'>, language: string): string {
@@ -1073,7 +1082,7 @@ export class Reviews {
     const madeOn = (d: MrDiscussion): string => (d.sha ? (d.sha === mr.sha ? '' : d.sha) : old && d.notes[0]?.body.includes(REVIEW_MARK) ? old.sha : '');
     const said = discussions
       .filter((d) => d.notes.length)
-      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}${settled(d) ? ' (settled since)' : ''}${madeOn(d) ? ` (made on the older commit ${madeOn(d).slice(0, 10)})` : ''}`)
+      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}${settled(d) ? ' (settled since)' : talkOf(d).answer ? ` (answered: ${talkOf(d).answer!.replace(/\s+/g, ' ').slice(0, 160)})` : ''}${madeOn(d) ? ` (made on the older commit ${madeOn(d).slice(0, 10)})` : ''}`)
       .slice(0, 60);
     const older = said.some((l) => / \(made on the older commit \w+\)$/.test(l));
     const overview = this.overview(project.path || mr.project);
@@ -1093,10 +1102,10 @@ export class Reviews {
 
     const byPath = new Map(files.map((f) => [f.path, f]));
     // what stands on the server unanswered is said already; Kurultay's own record counts where the server does not show the comment (on a line)
-    const earlier: Array<{ path: string; line: number; body: string }> = discussions.flatMap((d) => (d.path && d.line !== undefined && d.notes[0] && !settled(d) ? [{ path: d.path, line: d.line, body: plainBody(d.notes[0].body) }] : []));
-    for (let b = st.before; b; b = b.before) earlier.push(...b.findings.filter((f) => {
+    const earlier: Said[] = discussions.flatMap((d) => (d.path && d.line !== undefined && d.notes[0] && !settled(d) ? [{ path: d.path, line: d.line, body: plainBody(d.notes[0].body), ...talkOf(d) }] : []));
+    for (let b = st.before; b; b = b.before) earlier.push(...b.findings.flatMap((f) => {
       const its = discussions.filter((d) => d.path === (f.general ? undefined : f.path) && d.notes[0] && sameComment(plainBody(d.notes[0].body), f.body));
-      return f.state === 'published' && (!its.length || (f.general && !its.every(settled)));
+      return f.state === 'published' && (!its.length || (f.general && !its.every(settled))) ? [{ path: f.path, line: f.line, body: f.body, ...(f.unsure ? { asked: true as const } : {}), ...(its[0] ? talkOf(its[0]) : {}) }] : [];
     }));
     let ids = 0;
     const onComment = (rc: ReviewComment, own?: boolean): ReturnType<ReviewRunRequest['onComment']> => {

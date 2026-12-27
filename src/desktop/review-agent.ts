@@ -11,7 +11,7 @@ import type { AgentId } from '../agents/specs.js';
 import type { KurultayTool } from '../agents/gateway.js';
 import type { KEvent } from '../util/events.js';
 import type { FileDiff } from '../review/diff.js';
-import type { Verdict } from './review-flow.js';
+import type { Said, Verdict } from './review-flow.js';
 
 export interface ReviewRunRequest {
   /** the folder the agent reads (the merge request's work tree, the project) */
@@ -27,7 +27,7 @@ export interface ReviewRunRequest {
   /** `own`: one Kurultay wrote (they all begin alike); `there`: not taken, as it is said already – on the change, from before: at that place */
   onComment: (rc: ReviewComment, own?: boolean) => { ok: boolean; message: string; id?: string; there?: string | true };
   /** the comments that stand on lines already: a finding close to one of them is asked whether it says the same */
-  said?: Array<{ path: string; line: number; body: string }>;
+  said?: Said[];
   /** what the second look says of a finding, by the id onComment gave it */
   onVerdict: (id: string, v: Verdict) => void;
   signal: AbortSignal;
