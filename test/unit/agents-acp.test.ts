@@ -393,6 +393,24 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('"ask before commands" on Windows, where the agent\'s shell is PowerShell: its commands that only look are not asked about, one that deletes is', async () => {
+    const asked: string[] = [];
+    const rt = runtime({ askPermission: async (a) => { asked.push((a.step.input as { command: string }).command); return 'allow'; } });
+    await rt.start();
+    const s = await rt.newSession(cwd);
+    const was = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    try {
+      Object.defineProperty(process, 'platform', { ...was, value: 'win32' });
+      for (const command of ['Get-ChildItem -Recurse -Name', 'Test-Path tools\\stats.py', 'Get-Content tools\\stats.py | Measure-Object -Line', 'Remove-Item tools\\stats.py']) {
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: 'c1', title: 'shell', kind: 'execute', rawInput: { command } } })}`);
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', was);
+      await rt.close();
+    }
+    assert.deepEqual(asked, ['Remove-Item tools\\stats.py']);
+  });
+
   it('"ask before everything" asks for the edit too; "Always" picks the agent\'s allow_always option', async () => {
     const asked: string[] = [];
     const rt = runtime({ permissions: 'ask-all', askPermission: async (a) => { asked.push(a.step.kind); return 'always'; } });
