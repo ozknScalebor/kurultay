@@ -621,11 +621,11 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     script = (step, r) => {
       if (step > 0) told.push(String(r.messages.filter((m) => m.role === 'tool').at(-1)?.content ?? ''));
       const say = (suggestion: string) => comment('src/stats.py', 5, 'blocker', 'One list for all calls.', { suggestion });
-      return [say('def best_of(rows, found=None):'), say('def best_of(rows):'), say('def best_of(rows, found=None):\n    found = [] if found is None else found'), finish('One.')][step];
+      return [say('def best_of(rows, found=None):'), say('def best_of(rows):'), comment('src/stats.py', 5, 'blocker', 'One list for all calls.'), say('def best_of(rows, found=None):\n    found = [] if found is None else found'), finish('One.')][step];
     };
     const st = await review(svc, 20);
     const why = (what: string) => `Its suggestion was left out: with it found ${what}, and line 15, which stays in the file, needs it: found.append(r) – give the same comment once more, with a suggestion that line 15 still works with (it may have several lines), or with none.`;
-    assert.deepEqual(told, [`Taken: src/stats.py:5. ${why('may be empty')}`, `You already gave this comment on this line. ${why('is gone')}`, 'Taken: the suggestion for src/stats.py:5.']);
+    assert.deepEqual(told, [`Taken: src/stats.py:5. ${why('may be empty')}`, `You already gave this comment on this line. ${why('is gone')}`, 'Taken: src/stats.py:5, without a suggestion.', 'Taken: the suggestion for src/stats.py:5.']);
     assert.deepEqual(st.findings.map((f) => [f.line, f.body, f.suggestion]), [[5, 'One list for all calls.', 'def best_of(rows, found=None):\n    found = [] if found is None else found']]);
   });
 

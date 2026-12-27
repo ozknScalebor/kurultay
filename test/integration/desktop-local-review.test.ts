@@ -453,6 +453,11 @@ describe('desktop service: a local review', () => {
     Object.assign(st.findings[0]!, { body: 'One list for all calls.', suggestion: 'def best(rows, found=None):' });
     writeFileSync(kept, JSON.stringify(st));
     assert.deepEqual((await get())!.findings.map((f) => [f.body, f.suggestion]), [[asCode, undefined]]);
+    // the reviewer takes it back, as it was told it may: the comment stands without that code; once more says nothing new
+    const plain = comment('stats.py', 1, 'blocker', 'One list for all calls.');
+    const back = await review(refused, plain, plain);
+    assert.deepEqual(said.slice(2), ['Taken: stats.py:1, without a suggestion.', 'You already gave this comment on this line.']);
+    assert.deepEqual(back.findings.map((f) => [f.body, f.suggestion]), [['One list for all calls.', undefined]]);
     await svc.call('projects.remove', { path: root });
   });
 

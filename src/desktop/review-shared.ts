@@ -62,6 +62,14 @@ export function withCode(comment: string, code: string): string {
   return `${comment}\n\n${fence}\n${code}\n${fence}`;
 }
 
+/** the code `withCode` put below a comment */
+const CODE_BELOW = /\n\n(`{3,})\n(?:(?!\n\n```)[^])*\n\1$/;
+/** A comment without the code of its suggestion, when it is given `again` with none (undefined: it has no such code – what `again` has, too, is its own). */
+export function withoutCode(comment: string, again: string): string | undefined {
+  const bare = comment.replace(CODE_BELOW, '');
+  return comment !== bare && comment !== again && (bare.endsWith(again) || !CODE_BELOW.test(again)) ? bare : undefined;
+}
+
 /** A finding kept by an earlier Kurultay may offer a fix that would break the file (`file`: its text), or take away what its line (`text`) does: its code goes into the comment. */
 export function refit(f: { path: string; line: number; body: string; suggestion?: string }, text: string | undefined, file?: string): void {
   if (!f.suggestion || text === undefined || 'fix' in fitted(f.suggestion, { line: f.line, text }, f.path, file)) return;
@@ -71,7 +79,7 @@ export function refit(f: { path: string; line: number; body: string; suggestion?
 
 /** the same comment once more, by how it begins (the code `withCode` put below it does not count) */
 export function sameComment(a: string, b: string): boolean {
-  const start = (t: string) => t.replace(/\n\n(`{3,})\n(?:(?!\n\n```)[^])*\n\1$/, '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
+  const start = (t: string) => t.replace(CODE_BELOW, '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
   return start(a) === start(b);
 }
 

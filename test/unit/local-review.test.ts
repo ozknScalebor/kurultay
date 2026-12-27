@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
-import { refit, sameComment, withCode } from '../../src/desktop/review-shared.js';
+import { refit, sameComment, withCode, withoutCode } from '../../src/desktop/review-shared.js';
 import { covers, fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
@@ -603,6 +603,12 @@ describe('a suggestion takes the place of one line', () => {
     for (const code of ['con.close()', 'a\n\nb', '```\na\n```']) assert.equal(sameComment(withCode('Never closed.', code), 'never  closed.'), true, code);
     assert.equal(sameComment('Use this:\n\n```\na\n```', 'Use this:\n\n```\na\n```'), true);
     assert.equal(sameComment(withCode('Never closed.', 'con.close()'), 'Never opened.'), false);
+  });
+  it('… and goes when the comment is given again without it; code of the comment itself stays', () => {
+    for (const code of ['con.close()', 'a\n\nb', '```\na\n```']) assert.equal(withoutCode(withCode('Never closed.', code), 'Never closed.'), 'Never closed.', code);
+    const own = 'Use this:\n\n```\na\n```';
+    assert.equal(withoutCode(withCode(own, 'b'), own), own);
+    for (const [had, again] of [['Never closed.', 'Never closed.'], [own, own], [own, 'Use this:\n\n```\nb\n```']]) assert.equal(withoutCode(had!, again!), undefined, had);
   });
   it('one kept by an earlier Kurultay is looked at again with the file as it is now, where that is known', () => {
     const file = 'def best(rows, found=[]):\n    found.append(1)\n';

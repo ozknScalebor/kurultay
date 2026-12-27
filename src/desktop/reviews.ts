@@ -18,7 +18,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
 import { saidThere, type Said } from './review-flow.js';
-import { fileText, judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { fileText, judge, refit, repeated, rulesBudget, sameComment, textBefore, withCode, withoutCode, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -1210,12 +1210,13 @@ export class Reviews {
       // (one that is left out stays in the comment, as code to read – not the line as it is)
       const body = without && rc.suggestion && !sameLine(rc.suggestion, at.text) ? withCode(rc.comment, rc.suggestion) : rc.comment;
       const left = without ? ` Its suggestion was left out: ${without}.` : '';
-      // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'draft') {
-        had.body = body;
+      // (the same comment once more, after a suggestion that was left out: with one that can be taken, or with none)
+      const bare = had && !rc.suggestion ? withoutCode(had.body, rc.comment) : undefined;
+      if (had && (suggestion || without || bare) && had.suggestion === undefined && had.state === 'draft') {
+        had.body = bare ?? body;
         if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion || bare) return { ok: true, id: had.id, message: `Taken: ${suggestion ? 'the suggestion for ' : ''}${f.path}:${at.line}${bare ? ', without a suggestion' : ''}.` };
       }
       if (had) return { ok: false, there: true, message: `You already gave this comment on this line.${left}` };
       if (repeated(standing, placed, own)) {
