@@ -5,7 +5,7 @@ import { recordTokens } from './throughput.js';
 import type { EndpointConfig } from '../config.js';
 import { errorMessage, withTimeout } from '../util/async.js';
 import { wireMessages } from './images.js';
-import { stripThinking } from '../util/text.js';
+import { keepSecret, stripThinking, withoutSecrets } from '../util/text.js';
 import { RepetitionDetector, cutRepetition, findRepetition, type Repetition } from './repetition.js';
 import { LlmError, type ChatRequest, type ChatResult, type ToolCall } from './types.js';
 
@@ -22,8 +22,13 @@ export function clientFor(ep: EndpointConfig, override?: { apiKey?: string }): O
 const plainAgent = new HttpAgent({ keepAlive: false });
 const tlsAgent = new HttpsAgent({ keepAlive: false });
 
+/** headers whose value everybody may see */
+const OPEN_HEADER = /^(?:accept|content-|user-agent$|(?:http-)?referer$|x-title$)/i;
+
 export class OpenAICompatClient {
-  constructor(readonly endpoint: EndpointConfig) {}
+  constructor(readonly endpoint: EndpointConfig) {
+    keepSecret(endpoint.apiKey, ...Object.entries(endpoint.headers ?? {}).map(([name, v]) => (OPEN_HEADER.test(name) ? undefined : String(v))));
+  }
 
   /**
    * A raw POST to the endpoint (the LLM gateway passes agents' requests through as they are). Only `signal` ends the
@@ -60,11 +65,15 @@ export class OpenAICompatClient {
       const body = (await res.json()) as { data?: Array<Record<string, unknown>>; models?: Array<Record<string, unknown>> };
       const items = body.data ?? body.models ?? [];
       return items
-        .map((m) => ({
-          id: String(m.id ?? m.name ?? m.model ?? ''),
-          // vLLM: max_model_len, llama.cpp: meta.n_ctx_train, LM Studio: max_context_length
-          contextWindow: num(m.max_model_len) ?? num(m.context_length) ?? num(m.max_context_length) ?? num((m.meta as Record<string, unknown> | undefined)?.n_ctx_train),
-        }))
+        .map((m) => {
+          const meta = m.meta as Record<string, unknown> | undefined;
+          return {
+            id: String(m.id ?? m.name ?? m.model ?? ''),
+            // vLLM: max_model_len, LM Studio: max_context_length; llama.cpp: what it was started with (-c) and, in every
+            // version, what the model was trained with – that one is often many times larger
+            contextWindow: num(m.max_model_len) ?? num(m.context_length) ?? num(m.max_context_length) ?? num(meta?.n_ctx) ?? num(meta?.n_ctx_train),
+          };
+        })
         .filter((m) => m.id);
     } catch (e) {
       throw toLlmError(e, `${this.endpoint.name}/models`);
@@ -241,20 +250,28 @@ export function parseRetryAfter(value: string | null | undefined, now = Date.now
   return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
 }
 
+/** a request that does not fit, as servers, agents and Kurultay say it: these name the window itself … */
+const WINDOW = /context[ _](?:length|window|size|limit)|maximum context|context exceeds|context is too large|too large to compact|maximum model length|max_model_len|n_ctx|model token limit|prompt is too long|longer than the maximum allowed length|range of input length should be|`inputs` tokens \+ `max_new_tokens` must be/i;
+/** … and these say that there are too many tokens of it, or that it is longer than something */
+const TOO_MUCH = /too many (?:input |prompt )?tokens|reduce the length|\b(?:prompt|input|sequence|conversation|(?<!(?:output|completion|new) )tokens?)\b[^.\n]{0,60}exceeds? (?:the )?(?:model'?s )?(?:max|available)/i;
+/** a server allows only so many tokens in a time … */
+const RATE = /^429\b|\bHTTP 429\b|\brate[ _-]?limit|\bper (?:second|minute|hour|day)\b|please wait/i;
+/** … or pictures ("the number of input images (5) exceeds the maximum of 4") */
+const PICTURES = /(?:image|picture)[^\n]{0,60}exceeds? /i;
+
+/**
+ * Is it the model's window that a request did not fit into? Not a limit of tokens in a time, of the answer, of the tools,
+ * the pictures or the bytes: a larger window or a shorter conversation helps with none of these.
+ */
+export const isTooLong = (said: string): boolean => WINDOW.test(said) || (TOO_MUCH.test(said) && !RATE.test(said) && !(PICTURES.test(said) && !/token|prompt/i.test(said)));
+
 export function classifyHttp(status: number, text: string, model: string, retryAfter?: string | null): LlmError {
-  const lower = text.toLowerCase();
-  const msg = `HTTP ${status} (${model}): ${text.slice(0, 400)}`;
+  const msg = `HTTP ${status} (${model}): ${withoutSecrets(text).slice(0, 400)}`;
   const ra = parseRetryAfter(retryAfter);
   if (status === 429) return new LlmError(msg, 'rate_limit', status, model, ra);
   if (status === 503 && ra !== undefined) return new LlmError(msg, 'server', status, model, ra);
-  if (
-    /context length|maximum context|context_length_exceeded|too many tokens|prompt is too long|exceeds the (model'?s )?(maximum|max)|n_ctx|reduce the length|maximum model length|max_model_len|model token limit|prompt exceeds max length|longer than the maximum allowed length|range of input length should be/.test(lower)
-    // ("the number of images (5) exceeds the maximum of 4")
-    && !(/(?:image|picture)[^\n]{0,60}exceeds the max/.test(lower) && !/token|context|prompt/.test(lower))
-  ) {
-    return new LlmError(msg, 'context_length', status, model);
-  }
-  if (status === 429) return new LlmError(msg, 'rate_limit', status, model);
+  // (also as a 500: llama.cpp, whose slots share one context – "Context size has been exceeded.")
+  if (isTooLong(text)) return new LlmError(msg, 'context_length', status, model);
   if (status === 401 || status === 403) return new LlmError(msg, 'auth', status, model);
   if (status === 404) return new LlmError(msg, 'not_found', status, model);
   if (status === 408 || status >= 500) return new LlmError(msg, 'server', status, model);

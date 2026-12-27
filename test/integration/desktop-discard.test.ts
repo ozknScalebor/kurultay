@@ -47,7 +47,7 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     // the command is asked first (ask before commands): the answer is given in the session
     const asked = await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the permission question');
     assert.match(asked.questions[0].question, /^The agent wants to run: node -e/);
-    assert.deepEqual(asked.questions[0].options.map((o) => o.label), ['Allow', 'Always allow', 'Reject']);
+    assert.deepEqual(asked.questions[0].options.map((o) => o.label), ['Allow', 'Allow all commands for this session', 'Reject']);
     await svc.call('sessions.reply', { id, answers: ['Allow'] });
     const done = await ended(id);
     assert.equal(done.status, 'done');
@@ -126,6 +126,19 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     const all = await discard(id2, 'all');
     assert.deepEqual([all.ok, [...all.restored!].sort(), all.kept], [true, ['a.txt', 'b.txt'], []]);
     assert.deepEqual([read(root2, 'a.txt'), read(root2, 'b.txt')], ['one\n', 'two\n']);
+  });
+
+  it('a repository with "* text=auto" whose files have CRLF on the disk, as git writes them on Windows: a changed line counts as one line, and Discard writes the same bytes back', async () => {
+    const before = Array.from({ length: 40 }, (_, i) => `line ${i + 1}\r\n`).join('');
+    const root = kit.project({ '.gitattributes': '* text=auto\n', 'node.ino': before });
+    // (an agent's edit keeps the line ends of the file)
+    kit.script = ({ step }) => [write('node.ino', before.replace('line 5\r\n', 'line 5, changed\r\n'))][step];
+    const id = await start(root, 'Implement the change in node.ino');
+    const done = await ended(id);
+    assert.deepEqual(done.turns[0].result!.files, [{ path: 'node.ino', added: 1, removed: 1 }]);
+    assert.deepEqual(((await svc.call('sessions.diff', { id })) as { diff: string }).diff.split('\n').filter((l) => /^[+-](?![+-])/.test(l)).map((l) => l.trimEnd()), ['-line 5', '+line 5, changed']);
+    assert.deepEqual((await discard(id)).restored, ['node.ino']);
+    assert.equal(read(root, 'node.ino'), before);
   });
 
   it('several tasks in a session: Discard takes the last one whose changes are still there, then the one before; never while it works', async () => {

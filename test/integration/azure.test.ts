@@ -207,6 +207,16 @@ describe('Azure DevOps: a pull request for a branch, and the connection test', (
     await repo.git(['commit', '-q', '--allow-empty', '-m', 'fix: more']);
     assert.deepEqual(await openPullRequest(repo, az.repoUrl, cfg, { branch: 'kurultay/ABC-1-fix', target: 'main', title: 'fix: it', description: '' }), { url: `${az.collection}/Proj/_git/app/pullrequest/1`, iid: 1, existed: true });
     assert.equal(az.prs[0]!.iterations.length, 2, 'the new commit is a new iteration');
+    // asked for into another branch: the open one goes on, no second one is opened
+    await repo.git(['push', '-q', 'origin', 'refs/remotes/origin/main:refs/heads/dev']);
+    assert.deepEqual(await openPullRequest(repo, az.repoUrl, cfg, { branch: 'kurultay/ABC-1-fix', target: 'dev', title: 'fix: it', description: '' }), { url: `${az.collection}/Proj/_git/app/pullrequest/1`, iid: 1, existed: true, target: 'main' });
+    assert.equal(az.prs.length, 1);
+    // what somebody pushed to its branch and this clone fetched since is not replaced
+    const theirs = (await repo.git(['commit-tree', '-m', 'theirs', '-p', 'HEAD', 'HEAD^{tree}'])).stdout.trim();
+    await repo.git(['push', '-q', 'origin', `${theirs}:refs/heads/kurultay/ABC-1-fix`]);
+    await repo.git(['commit', '-q', '--allow-empty', '-m', 'fix: on']);
+    await assert.rejects(openPullRequest(repo, az.repoUrl, cfg, { branch: 'kurultay/ABC-1-fix', target: 'main', title: 'fix: it', description: '' }), /^Error: somebody pushed to kurultay\/ABC-1-fix: /);
+    assert.equal((await repo.git(['ls-remote', 'origin', 'refs/heads/kurultay/ABC-1-fix'])).stdout.split('\t')[0], theirs);
   });
   it('the test: the server, whose the token is, the pull requests; with a repository its access, git over HTTPS and the target branch', async () => {
     const r = await testAzure({ url: az.collection, token: az.token, repo: az.repoUrl });

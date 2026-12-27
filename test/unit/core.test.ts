@@ -55,6 +55,8 @@ describe('llm client', () => {
   });
   it('classifies context-length errors', () => {
     assert.equal(classifyHttp(400, "This model's maximum context length is 8192 tokens", 'm').kind, 'context_length');
+    // (llama.cpp, its words alone: behind a proxy)
+    assert.equal(classifyHttp(400, 'request (40000 tokens) exceeds the available context size (32768 tokens), try increasing it', 'm').kind, 'context_length');
     assert.equal(classifyHttp(503, 'loading', 'm').kind, 'server');
     assert.equal(classifyHttp(401, 'no', 'm').kind, 'auth');
   });

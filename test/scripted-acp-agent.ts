@@ -111,11 +111,15 @@ if (INTERACTIVE) {
 if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
   if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
-  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String((e as Error)?.message ?? e) } }); });
+  // (an error of the agent's own is "Internal error" with the reason beside it: the ACP library of OpenCode and Qwen Code makes that of it)
+  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error', data: { details: String((e as Error)?.message ?? e) } } }); });
 });
 
 /** nothing runs in this process any more: no message is heard, not even the end of its input */
 const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+
+/** (as OpenCode: a moment after the conversation is open) */
+const sayCommands = (id: string): void => void setTimeout(() => update(id, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'init' }] }), 20);
 
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
@@ -137,6 +141,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       // (and the tools it read reach its list a moment after – their answer was still on its way when Kurultay saw them read)
       if (late > 0) setTimeout(() => void connectMcp(s.id, p.mcpServers, 120), late);
       else await connectMcp(s.id, p.mcpServers);
+      sayCommands(s.id);
       return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
     }
     case 'session/load': {
@@ -149,6 +154,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: textOf(x) } });
         else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: textOf(x) } });
       }
+      sayCommands(s.id);
       return reply(null);
     }
     case 'session/set_config_option': {
@@ -162,7 +168,9 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
       sessions.set(s.id, s);
       const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
-      const text = parts.map((x) => x.text ?? '').join('');
+      const text = parts.map((x) => x.text ?? '').join('').replace(/^\s*\/init\b/, 'Create AGENTS.md.');
+      // (as OpenCode: a first word with a slash is a command, and one it does not know ends the turn without a word)
+      if (/^\s*\/\S/.test(text)) return reply({ stopReason: 'end_turn' });
       const pictures = parts.filter((x) => x.type === 'image');
       s.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map((x) => picture(x.mimeType!, x.data!))] : text });
       // (kept as it comes, as the real ones do: a process that is ended in the middle has it when it is started again)
@@ -218,9 +226,10 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
       };
       for await (const line of lines()) {
         if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
-        const j = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { content?: string; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> } }>; usage?: { prompt_tokens?: number } };
+        const j = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> } }>; usage?: { prompt_tokens?: number } };
         if (j.usage) usage = j.usage;
         const d = j.choices?.[0]?.delta;
+        if (d?.reasoning_content) update(s.id, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: d.reasoning_content } });
         if (d?.content) { content += d.content; update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: d.content } }); }
         for (const tc of d?.tool_calls ?? []) {
           const c = (calls[tc.index] ??= { id: tc.id ?? `c${Date.now()}${tc.index}`, name: '', args: '' });
@@ -315,7 +324,9 @@ async function tool(s: Session, c: { id: string; name: string; args: string }, s
   }
   if (c.name === 'read_file') {
     const path = abs(String(a.path));
-    update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: `read ${String(a.path)}`, kind: 'read', status: 'pending', locations: [{ path }], rawInput: a });
+    // (OpenCode names only its tool at first: the file comes with the next word of the step)
+    if (a.late) update(s.id, { sessionUpdate: 'tool_call', toolCallId: c.id, title: 'read', kind: 'read', status: 'pending', locations: [], rawInput: {} });
+    update(s.id, { sessionUpdate: a.late ? 'tool_call_update' : 'tool_call', toolCallId: c.id, title: a.late ? 'read' : `read ${String(a.path)}`, kind: 'read', status: a.late ? 'in_progress' : 'pending', locations: [{ path }], rawInput: a });
     if (!(await permission(s, c.id, `read ${String(a.path)}`, 'read', [path]))) { update(s.id, { sessionUpdate: 'tool_call_update', toolCallId: c.id, status: 'failed' }); return 'refused'; }
     // a picture is shown to the model, as the real agents do
     const mime = /\.png$/i.test(path) ? 'image/png' : /\.jpe?g$/i.test(path) ? 'image/jpeg' : undefined;

@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
+import { until } from '../desktop-agent.js';
 import { fakeHost, HOST_KINDS, type FakeHost } from '../fake-git-host.js';
 import { tmpProject } from '../helpers.js';
 
@@ -137,7 +138,8 @@ for (const kind of HOST_KINDS) describe(`desktop service: the lines a comment on
     } finally {
       gl.fail(undefined);
     }
-    const again = await get(svc);
-    assert.equal(show(again.discussions.find((x) => x.notes[0]!.body === 'And this one?')!.code).at(-1), '|12|+line 12 changed again', 'the failed read was not kept');
+    // (a server slow to answer: the screen shows what is known first)
+    const code = async () => (await get(svc)).discussions.find((x) => x.notes[0]!.body === 'And this one?')!.code;
+    assert.equal(show(await until(code, 20_000, 'the lines, the failed read was not kept')).at(-1), '|12|+line 12 changed again');
   });
 });

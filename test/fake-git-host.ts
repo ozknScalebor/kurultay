@@ -64,6 +64,8 @@ export interface FakeHost {
   sync(iid: number): void;
   /** merged or closed: no longer open */
   shut(iid: number): void;
+  /** its target is changed on the server */
+  retarget(iid: number, branch: string): void;
   /** a merge request whose head commit never reached the repository */
   ghost(iid: number, title: string, author: string, sha: string): void;
   head(iid: number): string;
@@ -136,6 +138,7 @@ function gitlabHost(gl: FakeGitLab): FakeHost {
     },
     sync: (iid) => void gl.sync(iid),
     shut: (iid) => gl.shut(iid),
+    retarget: (iid, branch) => void (gl.mrs.find((m) => m.iid === iid)!.target = branch),
     ghost(iid, title, author, sha) {
       gl.mrs.push({ iid, title, author, branch: 'lost', target: 'main', sha, base: gl.git(['rev-parse', 'refs/heads/main'], gl.bare) });
     },
@@ -241,6 +244,7 @@ function azureHost(az: FakeAzure): FakeHost {
     shut(iid) {
       pr(iid).status = 'completed';
     },
+    retarget: (iid, branch) => void (pr(iid).target = branch),
     ghost(iid, title, author, sha) {
       const main = az.git(['rev-parse', 'refs/heads/main'], az.bare);
       az.prs = az.prs.filter((p) => p.id !== iid);

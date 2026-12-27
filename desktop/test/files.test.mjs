@@ -1067,6 +1067,24 @@ test('on another screen when the file is read: the person stays there with what 
   }
 });
 
+test('another screen chosen in the moment the sent session, or the question, has begun: the person gets that screen and is not taken back', async () => {
+  for (const [from, to, method] of [[boxes()[0], '#/ask', 'sessions.start'], [boxes()[1], `#/new/${encodeURIComponent(project)}`, 'ask.send']]) {
+    await from.open();
+    const text = `Gone at once, ${from.name}`;
+    await from.input.fill(text);
+    const release = await hold(method);
+    await from.input.press('Enter');
+    await until(() => app.evaluate(() => globalThis.kHeld.count), 'the message on its way');
+    // the address is the new one, and its screen comes a moment later: the answer is there first
+    await w.evaluate((h) => window.history.pushState(null, '', h), to);
+    await release();
+    await until(async () => (await from.count(text)) === 1, `${from.name}: it went`);
+    await moment();
+    assert.equal(await w.evaluate(() => location.hash), to, from.name);
+    await w.evaluate(() => window.dispatchEvent(new window.Event('hashchange')));
+  }
+});
+
 test('a send that failed: its files stay in the box, and go from the disk when the box is left', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const { area, input } = composer();

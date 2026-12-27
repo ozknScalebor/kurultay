@@ -161,7 +161,7 @@ describe('git, stopped or cut off', () => {
     git(repo.dir, 'commit', '-qm', 'three', '--allow-empty');
     // (nor the next time, nor when what the server has was fetched into the same name before)
     for (let i = 0; i < 3; i++) {
-      await assert.rejects(repo.push('work'), /stale info/);
+      await assert.rejects(repo.push('work'), /^Error: somebody pushed to work: /);
       assert.equal(git(bare, 'log', '-1', '--format=%s', 'work'), 'theirs');
     }
   });
@@ -193,6 +193,29 @@ describe('git, stopped or cut off', () => {
     } finally {
       slow.close();
     }
+  });
+
+  it('others\' commits taken in, and a hook of the merge hangs: the stop does not wait for it, and what comes next there does – no half a merge is left', { skip: !posix, timeout: 60_000 }, async () => {
+    const repo = await cloned('hangs');
+    git(repo.dir, 'checkout', '-q', '-b', 'theirs');
+    writeFileSync(join(repo.dir, 'theirs.txt'), 'x');
+    git(repo.dir, 'add', '-A');
+    git(repo.dir, 'commit', '-qm', 'theirs');
+    git(repo.dir, 'checkout', '-q', 'main');
+    git(repo.dir, 'commit', '-qm', 'mine', '--allow-empty');
+    const hook = join(repo.dir, '.git', 'hooks', 'pre-merge-commit');
+    mkdirSync(dirname(hook), { recursive: true });
+    writeFileSync(hook, '#!/bin/sh\necho > "$0.ran"\nsleep 8\nexit 1\n', { mode: 0o755 });
+    const ctl = new AbortController();
+    const run = new GitRepo(repo.dir, {}, ctl.signal).takeIn('theirs', 'both');
+    await until(() => existsSync(`${hook}.ran`), 'the hook');
+    const t0 = Date.now();
+    ctl.abort(new Error('stopped by you'));
+    await assert.rejects(run, /stopped by you/);
+    assert.ok(Date.now() - t0 < 7500, `${Date.now() - t0} ms`);
+    assert.equal((await repo.git(['status', '--porcelain'])).stdout, '');
+    assert.ok(Date.now() - t0 > 7500, 'it waited for the hook');
+    assert.equal(existsSync(join(repo.dir, '.git', 'MERGE_HEAD')), false);
   });
 
   it('a commit that had to be ended leaves its lock in Kurultay\'s own clone: it is taken away – in a folder of the person it is not', { skip: !posix, timeout: 60_000 }, async () => {

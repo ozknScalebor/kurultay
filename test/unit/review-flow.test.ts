@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
-import { reviewFlow, type FlowResult, type Verdict } from '../../src/desktop/review-flow.js';
+import { proves, reviewFlow, type FlowResult, type Verdict } from '../../src/desktop/review-flow.js';
 import type { ReviewNote } from '../../src/desktop/review-notes.js';
 import type { ReviewComment } from '../../src/review/comment.js';
 import { anchor, parseDiff } from '../../src/review/diff.js';
@@ -14,6 +14,7 @@ import { tmpProject } from '../helpers.js';
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd, encoding: 'utf8', maxBuffer: 1e8 });
 const json = (v: unknown) => `\`\`\`json\n${JSON.stringify(v)}\n\`\`\``;
 const isCheck = (t: string) => t.startsWith('You check the findings');
+const isAgain = (t: string) => t.startsWith('[Kurultay] The findings were checked once more');
 const isPlaces = (t: string) => t.startsWith('You check the places');
 const idsOf = (t: string, kind: 'finding' | 'place') => (new RegExp(`Answer for every ${kind} \\(([^)]*)\\)`).exec(t)?.[1] ?? '').match(/[UF]\d+/g) ?? [];
 
@@ -138,18 +139,44 @@ describe('a review, step by step: a small change', () => {
         return 'done';
       }
       if (turn) {
-        assert.match(t, /No answer came for: F6\./);
+        assert.match(t, /No answer came for: F6\. .*a " or a \\ in code you quote there is written \\" or \\\\\.$/);
         return 'I do not know';
       }
       return json({ findings: [
-        { id: 'F1', verdict: 'wrong', why: 'no', proof: { path: 'src/use.ts', line: 3 } },
+        { id: 'F1', verdict: 'wrong', why: 'rate is called with 3 only', proof: { path: 'src/use.ts', line: 3, code: 'export const tax = rate(3);' } },
         { id: 'F2', verdict: 'wrong', why: 'no' },
         { id: 'F3', verdict: 'wrong', proof: { path: 'src/use.ts', line: 300 } },
         { id: 'F4', verdict: 'unsure', question: 'Can b be zero?' },
         { id: 'F5', verdict: 'wrong', same: 'F4' },
       ] });
     } });
-    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong' }, { kind: 'unsure' }, { kind: 'unsure' }, { kind: 'unsure', question: 'Can b be zero?' }, { kind: 'wrong' }, { kind: 'right' }]);
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong', why: 'rate is called with 3 only' }, { kind: 'unsure' }, { kind: 'unsure' }, { kind: 'unsure', question: 'Can b be zero?' }, { kind: 'wrong', why: 'the same problem as src/calc.ts:1' }, { kind: 'right' }]);
+  });
+
+  it('an answer that is no JSON because of the code it quotes is read all the same, finding by finding; only one that cannot be read is asked for again', async () => {
+    const lines = ['if (mode != "r") {', 'const re = /^\\d+\\s$/;', 'const opts = {"path": "a", "b": {"c": "d"}};', 'const s = `a', 'b`;'];
+    const at = (id: string, line: number, code: string, why = 'mode, re, opts and s are set there') => `{"id": "${id}", "verdict": "wrong", "why": "${why}", "proof": {"path": "src/q.ts", "line": ${line}, "code": "${code}"}}`;
+    const x = await flow({ ...small, change: { ...small.change, 'src/q.ts': `${lines.join('\n')}\n` }, say: (t, { find, turn }) => {
+      if (!isCheck(t) && !/No answer came/.test(t)) {
+        for (let i = 1; i <= 7; i++) find({ path: 'src/calc.ts', line: 1, comment: `c${i}` });
+        return 'done';
+      }
+      if (turn) {
+        assert.match(t, /No answer came for: F6\./);
+        return '{"id": "F6", "verdict": "unsure", "question": "Is \\d meant?"}';
+      }
+      return `They are:\n\`\`\`json\n{"findings": [\n${[
+        at('F1', 1, lines[0]!, 'mode is "r" or "w" here'),
+        at('F2', 2, lines[1]!),
+        at('F3', 3, lines[2]!),
+        at('F4', 4, `${lines[3]}\n${lines[4]}`),
+        '{"id": "F5", "verdict": "unsure", "question": "Is "w" given?"}',
+        '{"id": "F6", "verdict" "wrong"}',
+        '{"id": "F7", "verdict": "right"}',
+      ].join(',\n')}\n]}\n\`\`\`\nThat is all of them.`;
+    } });
+    const why = 'mode, re, opts and s are set there';
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong', why: 'mode is "r" or "w" here' }, { kind: 'wrong', why }, { kind: 'wrong', why }, { kind: 'wrong', why }, { kind: 'unsure', question: 'Is "w" given?' }, { kind: 'unsure', question: 'Is \\d meant?' }, { kind: 'right' }]);
   });
 
   it('a proof outside the project, or on an empty line, proves nothing', async () => {
@@ -160,6 +187,81 @@ describe('a review, step by step: a small change', () => {
       return 'done';
     } });
     assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['unsure', 'unsure', 'unsure']);
+  });
+
+  it('a true finding is not thrown out by a second look that names just any line: what it quotes stands there, and its reason speaks of it', async () => {
+    const PY = 'STORES = {}\n\n\ndef mean(values):\n    total = 0\n    for i in range(1, len(values)):\n        total += values[i]\n    # every value is counted once\n    return total / len(values)\n\n\ndef remember(key, value, store={}):\n    if key is None:\n        return store\n    store[key] = value\n    return store\n';
+    const run = async (answer: Record<string, unknown>, at = 6) => {
+      const x = await flow({ base: { 'readme.txt': 'x\n' }, change: { 'tools/average.py': PY }, say: (t, { find }) => {
+        if (isCheck(t)) return json({ findings: [{ id: 'F1', verdict: 'wrong', ...answer }] });
+        if (!isAgain(t)) find({ path: 'tools/average.py', line: at, comment: at === 6 ? 'range(1, …) skips the first element' : 'the default store={} is shared by every call' });
+        return 'It adds a mean.';
+      } });
+      return [...x.verdicts.values()][0]!.kind;
+    };
+    const path = 'tools/average.py';
+    // the line the finding is about, with "it is meant so": it cannot vouch for itself
+    assert.equal(await run({ why: 'range(1, len(values)) goes over all values', proof: { path, line: 6, code: 'for i in range(1, len(values)):' } }), 'unsure');
+    assert.equal(await run({ why: 'store={} is a usual default in Python', proof: { path, line: 12, code: 'def remember(key, value, store={}):' } }, 12), 'unsure');
+    // another line, and a reason that says nothing of it
+    assert.equal(await run({ why: 'The code works as intended.', proof: { path, line: 7, code: 'total += values[i]' } }), 'unsure');
+    assert.equal(await run({ why: '', proof: { path, line: 7, code: 'total += values[i]' } }), 'unsure');
+    // a line that does not stand there, or only a comment
+    assert.equal(await run({ why: 'values is walked from 0', proof: { path, line: 7, code: 'for i in range(0, len(values)):' } }), 'unsure');
+    assert.equal(await run({ why: 'every value is counted once', proof: { path, line: 8, code: '# every value is counted once' } }), 'unsure');
+    assert.equal(await run({ why: 'returns the store', proof: { path: 'tools/other.py', line: 1, code: 'return store' } }, 12), 'unsure');
+  });
+
+  it('a wrong finding goes: with the line that shows it, one or two beside where it was said to stand, and the reason goes with it', async () => {
+    const CODE = 'export function mean(values: number[]): number {\n  if (values.length === 0) return 0;\n  let total = 0;\n  for (const v of values) total += v;\n  return total / values.length;\n}\n';
+    const run = async (language: 'Turkish' | 'English', answer: Record<string, unknown>) => {
+      const x = await flow({ ...small, language, change: { 'src/mean.ts': CODE }, say: (t, { find }) => {
+        if (isCheck(t)) return json({ findings: [{ id: 'F1', verdict: 'wrong', ...answer }] });
+        if (!isAgain(t)) find({ path: 'src/mean.ts', line: 5, comment: 'an empty list divides by zero' });
+        return 'It adds a mean.';
+      } });
+      return [...x.verdicts.values()][0]!;
+    };
+    const proof = { path: 'src/mean.ts', line: 2, code: 'if (values.length === 0) return 0;' };
+    assert.deepEqual(await run('English', { why: 'an empty values returns 0 before the division', proof }), { kind: 'wrong', why: 'an empty values returns 0 before the division' });
+    assert.equal((await run('Turkish', { why: '`values` boşsa bölmeden önce 0 döner', proof: { ...proof, line: 3 } })).kind, 'wrong');
+    // (with the number in front, as the lines are shown to it; and with no quote, the line itself)
+    assert.equal((await run('Turkish', { why: 'values.length sıfırsa döner', proof: { ...proof, code: '   2  if (values.length === 0) return 0;' } })).kind, 'wrong');
+    assert.equal((await run('English', { why: 'values.length is checked first', proof: { path: 'src\\mean.ts', line: 2 } })).kind, 'wrong');
+  });
+
+  it('what proves something: a name of the line in the reason, not a word every code has, not a part of another name', () => {
+    const lines = ['int rate(int a) {', '  if (rows$ == null) return 0;', '  return a;', '}', 'String kind = "the value is never zero";'];
+    assert.equal(proves(lines, { line: 2, code: '' }, 'rows$ null ise döner'), true);
+    assert.equal(proves(lines, { line: 2, code: '' }, 'it does return null'), false);
+    assert.equal(proves(lines, { line: 2, code: '' }, 'myrows$ is checked'), false);
+    assert.equal(proves(lines, { line: 5, code: '' }, 'the value is never zero'), false);
+    assert.equal(proves(lines, { line: 3, code: 'return a;' }, 'a person would see it'), false);
+    assert.equal(proves(lines, { line: 900, code: 'if (rows$ == null) return 0;' }, 'rows$ is checked'), false);
+  });
+
+  it('… a text of one word is a name, too: a line of a JSON file, an include, a setting', () => {
+    for (const [line, why, file = [line]] of [
+      ['  "lodash": "^4.17.21",', 'package.json lists lodash in its dependencies', ['{', '  "lodash": "^4.17.21",', '}']],
+      ['#include "total.h"', 'total.h declares it', ['#include "total.h"', 'int f() { return 1; }']],
+      ['    "timeout": 30,', 'the timeout is 30 by default'],
+      ['- name: "TIMEOUT"', 'TIMEOUT is set for every job'],
+    ] as Array<[string, string, string[]?]>) {
+      assert.equal(proves(file, { line: 1, code: line }, why), true, line);
+      assert.equal(proves(file, { line: 1, code: line }, 'it works as intended'), false, line);
+    }
+    // … not in a note, and not what describes a method
+    assert.equal(proves(['int a = 1; // "total" is set'], { line: 1, code: '' }, 'total is set'), false);
+    assert.equal(proves(['def f():', '    """total"""'], { line: 2, code: '' }, 'total is right'), false);
+  });
+
+  it('the line the finding is about cannot vouch for itself, also when its number is off: it is the nearest one the finding speaks of', () => {
+    const lines = ['total = sum(marks)', 'count = max(1, len(marks))', '', 'mean = total / count', 'return mean', '}'];
+    const why = 'mean is total divided by count, count is at least 1';
+    const proof = (n: number, line: number, comment = 'count may be 0: the division fails') => proves(lines, { line: n, code: lines[n - 1]!, of: { line, comment } }, why);
+    for (const line of [4, 5, 6]) assert.deepEqual([proof(4, line), proof(2, line)], [false, true], `given for line ${line}`);
+    // (one that names nothing near it: only the line it was given for)
+    assert.deepEqual([proof(4, 5, 'an empty list fails'), proof(5, 5, 'an empty list fails')], [true, false]);
   });
 
   it('two findings that name each other as the same: one of them stays', async () => {
@@ -204,6 +306,58 @@ describe('a review, step by step: a small change', () => {
     const never = await flow({ ...small, say: () => '' });
     assert.equal(never.r.status, 'failed');
     assert.match(never.r.error!, /ended without a word/);
+  });
+});
+
+describe('a review, step by step: the closing word when the second look took findings out', () => {
+  const wrong = (id: string) => ({ id, verdict: 'wrong', why: 'rate is called with 3 only', proof: { path: 'src/use.ts', line: 3, code: 'export const tax = rate(3);' } });
+  /** four findings, of which the second look takes `out` out; `again`: what the reviewer says when it is asked for the word once more */
+  const run = (out: string[], again: (find: (rc: { path: string; line: number }) => { ok: boolean; message: string }) => string, language: 'Turkish' | 'English' = 'English') => flow({ ...small, language, say: (t, { find }) => {
+    if (isCheck(t)) return json({ findings: idsOf(t, 'finding').map((id) => (out.includes(id) ? wrong(id) : id === 'F4' ? { id, verdict: 'unsure' } : { id, verdict: 'right' })) });
+    if (isAgain(t)) return again(find);
+    for (const [i, severity] of (['blocker', 'major', 'major', 'minor'] as const).entries()) find({ path: 'src/calc.ts', line: 1, severity, comment: `problem ${i + 1}` });
+    return 'It multiplies by b. There are 4 serious problems.';
+  } });
+
+  it('the reviewer writes it again, in its own conversation, told what went and what stays; no new finding is taken then', async () => {
+    let refused: { ok: boolean; message: string } | undefined;
+    const x = await run(['F1', 'F3'], (find) => {
+      refused = find({ path: 'src/calc.ts', line: 2 });
+      return `It multiplies by b.\n\n${json([{ path: 'src/calc.ts', line: 2, severity: 'major', comment: 'late' }])}`;
+    });
+    assert.equal(x.r.summary, 'It multiplies by b.');
+    const last = x.asked.at(-1)!;
+    assert.equal(last.n, 1, 'the conversation that wrote the first word');
+    assert.match(last.text, /Taken out[^\n]*:\n- src\/calc\.ts:1 problem 1 – rate is called with 3 only\n- src\/calc\.ts:1 problem 3 – [^\n]*\n\n/);
+    assert.match(last.text, /These stay[^\n]*:\n- \[major\] src\/calc\.ts:1 problem 2\n- \[minor, asked as a question\] src\/calc\.ts:1 problem 4\n\n/);
+    assert.equal(refused?.ok, false);
+    assert.equal(x.findings.size, 4);
+  });
+
+  it('nothing comes back, or it fails: no word is better than one that does not fit; with no finding left, that is said', async () => {
+    assert.equal((await run(['F1', 'F3'], () => '')).r.summary, '');
+    const failed = await run(['F1', 'F2', 'F4'], () => { throw new Error('connection refused'); }, 'Turkish');
+    assert.equal(failed.r.status, 'done');
+    assert.equal(failed.r.summary, '');
+    assert.equal((await run(['F1', 'F2', 'F3', 'F4'], () => '', 'Turkish')).r.summary, 'Bulgu yok: değişiklik sağlam görünüyor.');
+  });
+
+  it('nothing was taken out: the word stays, and is not asked for again', async () => {
+    const x = await run([], () => assert.fail('asked again'));
+    assert.equal(x.r.summary, 'It multiplies by b. There are 4 serious problems.');
+  });
+
+  it('in parts, with no look over the whole: what the parts said of their findings is not repeated', async () => {
+    const x = await flow({ base: small.base, change: long(6), say: (t, { find }) => {
+      if (isCheck(t)) return json({ findings: idsOf(t, 'finding').map((id) => (id === 'F1' ? wrong(id) : { id, verdict: 'right' })) });
+      if (/was reviewed in 3 parts/.test(t)) throw new Error('500 broken');
+      const f = /### (src\/m\d)\.ts/.exec(t)![1]!;
+      find({ path: `${f}.ts`, line: 5, comment: `in ${f}` });
+      return `${f} has a grave problem.`;
+    } });
+    assert.equal(x.r.status, 'done');
+    assert.match(x.r.summary, /^The change was reviewed in 3 parts\.(?:\n\n|$)/);
+    assert.doesNotMatch(x.r.summary, /grave/);
   });
 });
 
@@ -294,6 +448,48 @@ describe('a review, step by step: a change of several parts', () => {
       for (const r of rows) if (r.startsWith('### ')) f = r; else seen.add(f + /\d+/.exec(r)![0]);
     }
     assert.equal(seen.size, 4 * 150);
+  });
+
+  it('it is what goes with the lines that is too long: they are reviewed with less of it', async () => {
+    const method = (v: number) => `export function big(a: number) {\n${Array.from({ length: 200 }, (_, k) => (k === 100 ? `  a = ${v};` : `  a += ${k}; // ${'x'.repeat(60)}`)).join('\n')}\n  return a;\n}\n`;
+    const x = await flow({ base: { 'src/big.ts': method(1) }, change: { 'src/big.ts': method(2) }, say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (t.length > 8000) throw new Error('This model\'s maximum context length is 8192 tokens');
+      return 'Another number.';
+    } });
+    assert.deepEqual([x.r.status, x.r.summary, x.r.gaps], ['done', 'Another number.', []]);
+    assert.match(x.asked.at(-1)!.text, /\+ {2}102 {4}a = 2;/);
+    assert.match(x.asked.at(-1)!.text, /\(long: the lines around its changes\)|Not shown here, there was no room/);
+  });
+
+  it('nothing fits the model, not even a few lines: the review ends soon and names what was not looked at', async () => {
+    let n = 0;
+    const x = await flow({ base: small.base, change: long(6), say: () => { n++; throw new Error('This model\'s maximum context length is 2048 tokens'); } });
+    assert.deepEqual([x.r.status, x.r.error], ['failed', 'This model\'s maximum context length is 2048 tokens']);
+    assert.ok(n < 20, `${n} conversations`);
+    for (let i = 0; i < 6; i++) assert.ok(x.r.gaps.some((g) => g.startsWith(`src/m${i}.ts`)), x.r.gaps.join('\n'));
+  });
+
+  it('one part never takes the others with it: lines of data as long as a page, and one that is too long however small', async () => {
+    const tooLong = () => new Error('This model\'s maximum context length is 8192 tokens');
+    const data = Object.fromEntries([1, 2, 3].map((i) => [`src/z${i}.json`, `[\n${Array.from({ length: 12 }, (_, k) => `  "${String(k).padStart(2, '0')}${'x'.repeat(960)}"`).join(',\n')}\n]\n`]));
+    // no part fits as it is, and the smallest number of lines is still 12,000 characters
+    const x = await flow({ base: small.base, change: { ...long(4), ...data }, say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (t.length > 6000) throw tooLong();
+      return 'ok';
+    } });
+    assert.deepEqual([x.r.status, x.r.gaps], ['done', []]);
+    const seen = new Set(x.asked.filter((a) => a.text.length <= 6000).flatMap((a) => a.text.match(/"\d\dx/g) ?? []));
+    assert.equal(seen.size, 12);
+    // the last part (the first that is made smaller) is refused down to its last lines, the others only when they are longer than half a page
+    const y = await flow({ base: small.base, change: long(6), say: (t) => {
+      if (calm(t)) return calm(t)!;
+      if (/### src\/m[45]/.test(t) || t.length > 3500) throw tooLong();
+      return 'ok';
+    } });
+    assert.equal(y.r.status, 'done');
+    assert.ok(y.r.gaps.length && y.r.gaps.every((g) => /^src\/m[45]\.ts/.test(g)), y.r.gaps.join('\n'));
   });
 
   it('a part that fails is named and the others are kept; a model that is gone is not asked for every part', async () => {

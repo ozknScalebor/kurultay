@@ -12,6 +12,7 @@ import { writeFileAtomic } from '../util/replace-file.js';
 import { plural } from '../util/text.js';
 import { git } from './git-fresh.js';
 import { takeIn } from './git-panel.js';
+import { reviewLanguage, type ReviewLanguage } from './review-agent.js';
 import { parseReviewId, REVIEW_MARK } from './reviews.js';
 
 /**
@@ -31,6 +32,10 @@ export interface FixComment {
   where: string;
   text: string;
   by: string;
+  /** the turn it was handed over in */
+  given?: number;
+  /** the text of the line it is on, while it has the number the comment knows it by (see lineChanged) */
+  line?: string;
   /** the person's choice; `turn`: how many turns the conversation had then (what the agent reports later is newer) */
   pick?: { do: boolean; why?: string; turn: number };
   /** the turn the agent was told to do it in (Do what I chose) */
@@ -72,8 +77,14 @@ export interface FixSession {
 }
 
 export interface FixTurn {
+  /** what the agent was told in it */
+  text?: string;
   answer: string;
   ok: boolean;
+  /** it is not over yet */
+  running?: boolean;
+  /** what it changed in the work tree, as text (unified); nothing when it was put back */
+  diff?: () => string;
 }
 
 export interface MrFixDeps {
@@ -114,6 +125,10 @@ export interface FixRow {
   why?: string;
   /** the agent says that it is done */
   done?: boolean;
+  /** the agent's turn on it is over, and nothing it said could be read as said of this comment */
+  silent?: true;
+  /** on Skip, and the agent did something there all the same: it says so, or the line of the comment is changed */
+  anyway?: 'said' | 'line';
 }
 
 interface Place {
@@ -166,28 +181,84 @@ async function remotesOf(dir: string): Promise<Array<{ name: string; url: string
   return out.split('\n').map((l) => /^remote\.(.+)\.url\s+(.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1]!, url: m[2]! }));
 }
 
+/** others' commits came into the work: a line of a comment may have another number now */
+const withoutLine = ({ line: _line, ...c }: FixComment): FixComment => c;
+
 /** the closing note of a Kurultay review: nothing to fix in it (its findings are comments of their own) */
 const isSummary = (d: MrDiscussion): boolean => !d.path && d.notes.length === 1 && d.notes[0]!.body.startsWith('## ') && d.notes[0]!.body.includes(REVIEW_MARK);
 
 /** what each comment of a work stands at: the agent's words, and the person's choice, which goes before a proposal */
 export function fixRows(mr: Pick<MrWork, 'round' | 'fromTurn'>, turns: FixTurn[]): FixRow[] {
-  const said = mrSays(turns.map((t) => t.answer), mr.fromTurn);
-  return mr.round.map(({ pick, asked, ...c }) => {
+  // it was told to do it (Do what I chose), and the person has not chosen anew since
+  const told = (n: number, turn: number) => mr.round.some(({ n: x, asked, pick }) => x === n && asked !== undefined && turn >= asked && !(pick && pick.turn > asked && turn >= pick.turn));
+  const said = mrSays(turns.map((t) => t.answer), mr.fromTurn, told);
+  return mr.round.map(({ pick, asked, given = mr.fromTurn, line: _line, ...c }) => {
     const a = said.get(c.n);
-    // what the agent reports of its work ("done", "not done") after the person chose is newer than the choice; a
-    // proposal it repeats is not
-    const mine = pick && !(a?.report && a.turn >= pick.turn) ? pick : undefined;
+    // it was told to do it and says that it did not
+    const refused = a?.do === false && asked !== undefined && a.turn >= asked && (a.report || a.turn === asked);
+    // that is newer than the choice Do it. Skip stays the person's, with their reason – also an empty one –, whatever
+    // the agent says of the comment later; so does a choice when a proposal is only repeated
+    const mine = pick && !(pick.do && refused && a.turn >= pick.turn) ? pick : undefined;
     const doIt = mine ? mine.do : a?.do;
-    const why = mine?.why ?? (a && !a.do ? a.why : undefined);
+    const why = mine?.why ?? (a?.do === false && !(mine && a.turn >= mine.turn) ? a.why : undefined);
+    /** … that it did it though it was not to; or that it is not done (yet): the person sees its words, and decides */
+    const claims = (yes: boolean, since: number) => a?.claims?.done === yes && a.claims.turn >= since;
     // told to do it, and the turn came to its end without another word on it: done, as far as is known
-    const undone = a?.report && !a.do && a.turn >= (asked ?? 0);
-    const done = doIt && ((a?.report && a.do) || (asked !== undefined && turns[asked]?.ok && !undone));
-    return { ...c, ...(a?.why ? { agent: a.why } : {}), ...(doIt === undefined ? {} : { do: doIt }), ...(doIt === false && why !== undefined ? { why } : {}), ...(done ? { done: true } : {}) };
+    const done = doIt && asked !== undefined && ((a?.report && a.do) || (turns[asked]?.ok && !refused && !claims(false, asked)));
+    const words = a?.says ?? a?.why;
+    const heard = a !== undefined || done || !turns[given] || turns[given]!.running;
+    return {
+      ...c, ...(words ? { agent: words } : {}), ...(doIt === undefined ? {} : { do: doIt }), ...(doIt === false && why !== undefined ? { why } : {}), ...(done ? { done: true } : {}),
+      ...(heard ? {} : { silent: true as const }), ...(pick && !pick.do && claims(true, pick.turn) ? { anyway: 'said' as const } : {}),
+    };
   });
 }
 
-/** the answers a push writes: "Done in …" on what was done, the reason on what is skipped; a comment with neither goes on waiting */
+/** what a turn's change took out of a file (by the numbers the lines had) and what it put in; nothing when it left the file alone */
+function changeOf(diff: string, path: string): { out: Map<number, string>; put: Set<string> } | undefined {
+  const rows = diff.split('\n');
+  const from = rows.findIndex((row, i) => row.trimEnd() === `--- a/${path}` && rows[i + 1]?.startsWith('+++ '));
+  if (from < 0) return undefined;
+  const out = new Map<number, string>();
+  const put = new Set<string>();
+  let at = 0;
+  for (let i = from + 2; i < rows.length; i++) {
+    const row = rows[i]!;
+    // (the next file)
+    if (row.startsWith('--- ') && rows[i + 1]?.startsWith('+++ ')) break;
+    const hunk = /^@@ -(\d+)/.exec(row);
+    if (hunk) at = Number(hunk[1]);
+    else if (row.startsWith('+')) put.add(row.slice(1).trim());
+    else if (row.startsWith('-')) out.set(at++, row.slice(1).trim());
+    else if (row.startsWith(' ')) at++;
+  }
+  return { out, put };
+}
+
+/**
+ * The agent changed the very line a comment on Skip is on. Told only where it is certain: by the first turn that changed
+ * the file since the comment was handed over (after it the lines have other numbers), when that turn came after the choice
+ * and the line was the one known then – and is not only somewhere else now.
+ */
+export function lineChanged(c: FixComment, turns: FixTurn[], from: number): boolean {
+  const at = /^(.*):(\d+)$/.exec(c.where);
+  const line = c.line?.trim();
+  if (!at || !line || !c.pick || c.pick.do) return false;
+  for (let i = c.given ?? from; i < turns.length; i++) {
+    const change = changeOf(turns[i]!.diff?.() ?? '', at[1]!);
+    if (change) return i >= c.pick.turn && change.out.get(Number(at[2])) === line && !change.put.has(line);
+  }
+  return false;
+}
+
+/** the answers a push writes: the commit on what was done, the reason on what is skipped; a comment with neither goes on waiting */
 export const fixAnswers = (rows: FixRow[]): MrAnswer[] => rows.filter((r) => r.done || (r.do === false && r.why?.trim())).map((r) => ({ id: r.id, done: r.done === true, ...(r.done ? {} : { why: r.why!.trim() }) }));
+
+/** what stands before the commit and before the person's reason, in the language the reviews are written in */
+const ANSWER: Record<ReviewLanguage, { done: (commit: string) => string; not: string }> = {
+  Turkish: { done: (commit) => `Yapıldı (${commit})`, not: 'Değiştirilmedi' },
+  English: { done: (commit) => `Done in ${commit}`, not: 'Not changed' },
+};
 
 export class MrFixes {
   /** what is being done now for a merge request (its comments are on their way to a session), and what stops it */
@@ -248,7 +319,7 @@ export class MrFixes {
     const s = this.of(id);
     const inWork = new Set(s?.mr.round.map((r) => r.id));
     const start = this.starting.get(id);
-    const rows = s ? fixRows(s.mr, s.turns) : [];
+    const rows = s ? fixRows(s.mr, s.turns).map((r, i) => (r.anyway || !lineChanged(s.mr.round[i]!, s.turns, s.mr.fromTurn) ? r : { ...r, anyway: 'line' as const })) : [];
     return {
       waiting: this.open(id, ds, mine).map((d) => d.id).filter((d) => !inWork.has(d)),
       ...(start ? { phase: start.phase } : {}),
@@ -387,13 +458,20 @@ export class MrFixes {
       const { dir, sha } = await this.deps.alone(at.path, () => this.tree(r, at!.path, at!.remote, signal, made), signal);
       const issue = await abortable(this.deps.issueOf(r.mr.webUrl).catch(() => undefined), signal);
       const old = had?.mr;
-      const round = [...(old?.round ?? [])];
-      const from = round.reduce((n, x) => Math.max(n, x.n), 0);
+      const round = old && old.start !== sha ? old.round.map(withoutLine) : [...(old?.round ?? [])];
+      // a number is given once: a comment that was answered is gone from the round, and what the agent said of it is not
+      const from = Math.max(0, ...round.map((x) => x.n), ...(had?.turns ?? []).flatMap((t) => [...(t.text ?? '').matchAll(/^## Comment (\d{1,4}) on /gm)].map((m) => Number(m[1]))));
       const mine = new Set(this.answered(id));
+      const given = had?.turns.length ?? 0;
+      // the files that are as they were when their comment was written: only there its line is the line of that number
+      const same = new Set<MrDiscussion>();
+      for (const d of r.ds) if (d.path && d.line && d.sha && !(await git(dir, ['--literal-pathspecs', 'diff', '--quiet', d.sha, '--', d.path], undefined, undefined, signal)).code) same.add(d);
       const parts = r.ds.map((d, i) => {
         const note = d.notes[0]!;
-        round.push({ id: d.id, n: from + i + 1, where: mrWhere(d), text: note.body.replace(/\s+/g, ' ').slice(0, 400), by: note.author.name || note.author.username || 'Reviewer' });
-        return mrCommentText(d, mine, '', from + i + 1, codeAt(dir, d));
+        const code = codeAt(dir, d);
+        const line = same.has(d) ? /^» *\d+ \| (.*)$/m.exec(code ?? '')?.[1] : undefined;
+        round.push({ id: d.id, n: from + i + 1, where: mrWhere(d), text: note.body.replace(/\s+/g, ' ').slice(0, 400), by: note.author.name || note.author.username || 'Reviewer', given, ...(line?.trim() ? { line } : {}) });
+        return mrCommentText(d, mine, '', from + i + 1, code);
       });
       const about = [`## The ${this.word()}`, `${r.mr.project}!${r.mr.iid}: ${r.mr.title}`, `By ${r.mr.author.name || r.mr.author.username}, ${r.mr.sourceBranch} → ${r.mr.targetBranch}. This folder has its branch. Do not commit or push: I do it when I have looked at the changes.`, ...(r.mr.description.trim() ? [r.mr.description.trim().slice(0, 3000)] : [])].join('\n');
       const why = issue ? [`## The Jira issue it is for\n${issue.key}: ${issue.summary}${issue.description.trim() ? `\n\n${issue.description.trim().slice(0, 6000)}` : ''}`] : [];
@@ -402,7 +480,7 @@ export class MrFixes {
         home: at.path, url: r.source.url, start: sha,
         round,
         ...(old?.sent ? { sent: old.sent } : {}),
-        fromTurn: old?.round.length ? old.fromTurn : (had?.turns.length ?? 0),
+        fromTurn: old?.round.length ? old.fromTurn : given,
       };
       const session = this.deps.tell({ ...(had ? { session: had.id } : {}), dir, title: `!${r.mr.iid} ${r.mr.title}`, text: [MR_REVIEW_NOTE, about, ...why, ...parts].join('\n\n'), mr: work });
       return { session, comments: r.ds.length };
@@ -423,7 +501,10 @@ export class MrFixes {
     const now = fixRows(s.mr, s.turns).find((x) => x.id === comment)!;
     const why = o.why ?? c.pick?.why;
     const pick = { do: o.do ?? now.do ?? o.why === undefined, ...(why === undefined ? {} : { why: why.trim() }), turn: s.turns.length };
-    const mr = { ...s.mr, round: s.mr.round.map((x) => (x.id === comment ? { ...x, pick } : x)) };
+    const put = (p: typeof pick) => ({ ...s.mr, round: s.mr.round.map((x) => (x.id === comment ? { ...x, pick: p } : x)) });
+    let mr = put(pick);
+    // (Skip with nothing written: the reason the agent gave stands in the box now – this one, or none, is the person's from here on)
+    if (!pick.do && why === undefined) mr = put({ ...pick, why: fixRows(mr, s.turns).find((x) => x.id === comment)!.why ?? '' });
     this.deps.update(s.id, mr);
     this.deps.changed(id);
     return { rows: fixRows(mr, s.turns) };
@@ -449,7 +530,7 @@ export class MrFixes {
     this.deps.update(s.id, { ...s.mr, round: s.mr.round.map((c) => {
       const r = rows.find((x) => x.id === c.id)!;
       if (r.do === undefined) return c;
-      return { ...c, pick: { do: r.do, ...(r.why === undefined ? {} : { why: r.why }), turn }, ...(todo.includes(r) ? { asked: turn } : {}) };
+      return { ...c, pick: { do: r.do, ...(r.do ? {} : { why: r.why ?? '' }), turn }, ...(todo.includes(r) ? { asked: turn } : {}) };
     }) });
     return { session: s.id, text, comments: todo.length };
   }
@@ -541,7 +622,7 @@ export class MrFixes {
     const why = await takeIn(s.project, sha, `Merge branch '${mr.branch}' of origin`);
     if (why) throw new Error(`${mr.branch} has new commits on the server that do not go together with yours: ${why}. Nothing was sent – ask the agent to merge refs/kurultay/mr-fix/${iid} into the work, commit, then Push again`);
     // (what others pushed is on the server: it is no commit of this work)
-    this.deps.update(session, { ...mr, start: sha });
+    this.deps.update(session, { ...mr, start: sha, ...(sha === mr.start ? {} : { round: mr.round.map(withoutLine) }) });
     const changed = (await new GitRepo(s.project).git(['diff', '--name-only', sha, 'HEAD'])).stdout.split('\n').filter(Boolean);
     return { at, branch: mr.branch, changed };
   }
@@ -568,13 +649,14 @@ export class MrFixes {
     const says = (given ?? fixAnswers(rows)).filter((a) => a.done || a.why?.trim());
     const { projectId, iid } = parseReviewId(mr.id);
     const c = this.api();
-    const done = `Done in ${(mr.sent ?? mr.start).slice(0, 8)}${changed.length ? `: ${changed.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${changed.length > 10 ? ` (+${changed.length - 10})` : ''}` : ''}.`;
+    const words = ANSWER[reviewLanguage(this.deps.config().review?.language)];
+    const done = `${words.done((mr.sent ?? mr.start).slice(0, 8))}${changed.length ? `: ${changed.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${changed.length > 10 ? ` (+${changed.length - 10})` : ''}` : ''}.`;
     const failed: string[] = [];
     const answered: string[] = [];
     const keep = new Set(rows.filter((r) => !says.some((a) => a.id === r.id) && (r.do === undefined || r.do)).map((r) => r.id));
     for (const a of says) {
       try {
-        const n = await c.reply(projectId, iid, a.id, `${a.done ? done : `Not changed: ${a.why!.trim()}`}\n\n— Kurultay`);
+        const n = await c.reply(projectId, iid, a.id, `${a.done ? done : `${words.not}: ${a.why!.trim()}`}\n\n— Kurultay`);
         if (n.id) this.keepAnswer(mr.id, n.id);
         answered.push(a.id);
       } catch (e) {

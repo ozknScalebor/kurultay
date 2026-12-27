@@ -38,6 +38,12 @@ export interface MockModel {
   /** like Ollama's /v1 endpoint: silently drop the start of a prompt longer than ctx instead of failing */
   truncateCtx?: boolean;
   /**
+   * as llama.cpp's llama-server, `ctx` its n_ctx: a prompt that fills it is refused in its words (HTTP 400,
+   * exceed_context_size_error, both numbers), GET /models tells its window beside the one the model was trained with,
+   * and what a model thinks comes beside its answer (reasoning_content)
+   */
+  llamacpp?: boolean;
+  /**
    * pictures: true – it sees them; a number – at most so many in a request (vLLM's refusal); 'mmproj' – refused as
    * llama.cpp does without the picture part of the model; 'type' – refused as a server that knows only text parts;
    * none – dropped without a word
@@ -88,6 +94,16 @@ const GOOD_CODE: Record<string, string> = {
 };
 
 const tok = (s: string) => Math.ceil(s.length / 3.6);
+
+/**
+ * The tokens of a request as a server counts them: all that goes into the prompt – the steps of the conversation and the
+ * tools, too, which are most of an agent's first request. For llama.cpp 4 characters to a token: the requests of both
+ * bundled agents have 4.2 to 4.5 with the tokenizer of Qwen3 and 4.1 to 4.3 with Gemma 3's.
+ */
+function promptTokens(model: MockModel, messages: Msg[], tools: unknown[] | undefined): number {
+  const text = allText(messages) + messages.map((m) => (m.tool_calls?.length ? JSON.stringify(m.tool_calls) : '')).join('') + (tools?.length ? JSON.stringify(tools) : '');
+  return model.llamacpp ? Math.ceil(text.length / 4) : tok(text);
+}
 
 /** The correct edits for the probe's edit tasks (probe/bench.ts EDIT_TASKS). */
 function benchEdits(path: string): Array<{ old: string; new: string; all?: boolean }> {
@@ -353,7 +369,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     const url = req.url ?? '';
     if (req.method === 'GET' && url.endsWith('/models')) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ object: 'list', data: models.map((m) => ({ id: m.id, object: 'model', ...(m.hideCtx ? {} : { max_model_len: m.ctx }) })) }));
+      res.end(JSON.stringify({ object: 'list', data: models.map((m) => ({ id: m.id, object: 'model', ...(m.hideCtx ? {} : m.llamacpp ? { owned_by: 'llamacpp', meta: { n_ctx: m.ctx, n_ctx_train: 131_072 } } : { max_model_len: m.ctx }) })) }));
       return;
     }
     if (req.method === 'POST' && url.endsWith('/embeddings')) {
@@ -403,6 +419,21 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     if (typeof model.images === 'number' && images.length > model.images) return refuse(400, `At most ${model.images} image(s) may be provided in one prompt.`);
     if (model.images === 'mmproj' && images.length) return refuse(500, 'image input is not supported - hint: if this is unexpected, you may need to provide the mmproj');
     if (model.images === 'type' && images.length) return refuse(400, "messages[1].content[1]: unknown variant `image_url`, expected `text`");
+    // (the model never sees a request that does not fit)
+    let promptTok = promptTokens(model, body.messages, body.tools);
+    if (promptTok > model.ctx && model.truncateCtx) {
+      const last = body.messages[body.messages.length - 1];
+      const text = String(last.content ?? '');
+      const keep = Math.max(0, text.length - Math.floor(text.length * (1 - model.ctx / promptTok)));
+      body.messages = [...body.messages.slice(0, -1), { ...last, content: text.slice(text.length - keep) }];
+      promptTok = model.ctx;
+    }
+    // (llama.cpp, tools/server/server-context.cpp: the prompt must leave room for a token)
+    if (model.llamacpp && promptTok >= model.ctx) {
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 400, message: `request (${promptTok} tokens) exceeds the available context size (${model.ctx} tokens), try increasing it`, type: 'exceed_context_size_error', n_prompt_tokens: promptTok, n_ctx: model.ctx } }));
+      return;
+    }
+    if (promptTok > model.ctx) return refuse(400, `This model's maximum context length is ${model.ctx} tokens. However, you requested ${promptTok} tokens.`);
     let custom: MockReply | undefined;
     if (model.handler) custom = model.handler({ model: model.id, messages: body.messages, tools: body.tools, n: nth, body: body as unknown as Record<string, unknown>, images: model.images ? images : [] });
     // the model test's picture (probe/test-picture.ts): a model that sees reads its number
@@ -453,18 +484,6 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       res.writeHead(503, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'model is loading' } }));
       return;
     }
-    let promptTok = tok(allText(body.messages));
-    if (promptTok > model.ctx && model.truncateCtx) {
-      const last = body.messages[body.messages.length - 1];
-      const text = String(last.content ?? '');
-      const keep = Math.max(0, text.length - Math.floor(text.length * (1 - model.ctx / promptTok)));
-      body.messages = [...body.messages.slice(0, -1), { ...last, content: text.slice(text.length - keep) }];
-      promptTok = model.ctx;
-    }
-    if (promptTok > model.ctx) {
-      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: `This model's maximum context length is ${model.ctx} tokens. However, you requested ${promptTok} tokens.` } }));
-      return;
-    }
     if (body.tools?.length && !model.tools && /strict-tools/.test(model.id)) {
       res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: 'tools are not supported for this model' } }));
       return;
@@ -483,16 +502,28 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
     }
     if (model.latencyMs) await new Promise((r) => setTimeout(r, model.latencyMs));
     const out: { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string } = custom ? { content: custom.content ?? '', toolCall: custom.toolCall, finish: 'finish' in custom ? custom.finish : undefined } : respond(model, body);
-    const content = model.thinks && out.content ? `<think>reasoning…</think>${out.content}` : out.content;
     const id = `chatcmpl-${count}`;
-    const toolCalls = out.toolCall ? [{ id: `call_${count}`, type: 'function', function: { name: out.toolCall.name, arguments: JSON.stringify(out.toolCall.args) } }] : undefined;
     const reported = custom && 'completionTokens' in custom ? custom.completionTokens : undefined;
+    // an answer ends at the length the request allows, and at the end of the window – in the middle of a word or of a
+    // tool call, whose arguments are sent as far as they are (llama.cpp, tools/server/server-task.cpp)
+    const thought = model.thinks ? 'reasoning…' : '';
+    const limit = Math.min(typeof body.max_tokens === 'number' ? body.max_tokens : Infinity, Math.max(1, model.ctx - promptTok)) - (thought ? tok(thought) : 0);
+    const whole = out.toolCall ? { name: out.toolCall.name, args: JSON.stringify(out.toolCall.args) } : undefined;
+    const long = reported === undefined && tok(out.content + (whole ? whole.name + whole.args : '')) > limit;
+    const fits = long ? Math.max(0, Math.floor(limit * 3.6)) : Infinity;
+    const said = out.content.slice(0, fits);
+    const left = fits - said.length - (whole?.name.length ?? 0);
+    const call = whole && left >= 0 ? { name: whole.name, args: whole.args.slice(0, left) } : undefined;
+    const finish = long ? 'length' : out.finish ?? (call ? 'tool_calls' : 'stop');
+    const beside = !!thought && (!!call || !!model.llamacpp);
+    const content = thought && !beside && said ? `<think>${thought}</think>${said}` : said;
+    const toolCalls = call ? [{ id: `call_${count}`, type: 'function', function: { name: call.name, arguments: call.args } }] : undefined;
     const usage = { prompt_tokens: promptTok, completion_tokens: reported ?? Math.max(1, tok(content) + (toolCalls ? 20 : 0)) };
     if (body.stream && !model.noStream) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
+      // reasoning models (Kimi, DeepSeek) stream their reasoning separately before a tool call, llama.cpp always
+      if (beside) sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: thought } }] });
       if (toolCalls) {
-        // reasoning models (Kimi, DeepSeek) stream their reasoning separately before a tool call
-        if (model.thinks) sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: 'reasoning…' } }] });
         // words before the call (GLM, Qwen say what they do next): streamed first, as the model writes them
         for (let i = 0; i < content.length; i += 12) {
           const every = (custom && 'chunkMs' in custom ? custom.chunkMs : undefined) ?? model.chunkMs;
@@ -503,7 +534,7 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
         sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: toolCalls[0].id, type: 'function', function: { name: toolCalls[0].function.name, arguments: '' } }] } }] });
         const args = toolCalls[0].function.arguments;
         for (let i = 0; i < args.length; i += 16) sse(res, { id, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: args.slice(i, i + 16) } }] } }] });
-        sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: out.finish ?? 'tool_calls' }] });
+        sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: finish }] });
       } else {
         for (let i = 0; i < content.length; i += 12) {
           const every = (custom && 'chunkMs' in custom ? custom.chunkMs : undefined) ?? model.chunkMs;
@@ -511,14 +542,14 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
           if (res.destroyed) return;
           sse(res, { id, choices: [{ index: 0, delta: { content: content.slice(i, i + 12) } }] });
         }
-        sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: out.finish ?? 'stop' }] });
+        sse(res, { id, choices: [{ index: 0, delta: {}, finish_reason: finish }] });
       }
       sse(res, { id, choices: [], usage });
       res.end('data: [DONE]\n\n');
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ id, choices: [{ index: 0, message: { role: 'assistant', content: toolCalls ? content || null : content, tool_calls: toolCalls, ...(toolCalls && model.thinks ? { reasoning_content: 'reasoning…' } : {}) }, finish_reason: out.finish ?? (toolCalls ? 'tool_calls' : 'stop') }], usage }));
+    res.end(JSON.stringify({ id, choices: [{ index: 0, message: { role: 'assistant', content: toolCalls ? content || null : content, tool_calls: toolCalls, ...(beside ? { reasoning_content: thought } : {}) }, finish_reason: finish }], usage }));
   });
   return new Promise((resolve) => {
     server.listen(port, '127.0.0.1', () => {

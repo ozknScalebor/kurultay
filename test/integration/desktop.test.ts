@@ -565,7 +565,7 @@ describe('desktop service', () => {
     g = (await svc.call('goals.list', { key: 'ABC-7' })) as G;
     assert.equal(g.goals[0].state, 'done');
     const issue = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log: WorkLogSnapshot };
-    assert.match(JSON.stringify(issue.log), /Note added by the user in Kurultay/);
+    assert.match(JSON.stringify(issue.log), /request: Also clamp NaN to min/, 'the note itself, not the sentence the agent gets with it');
     g = (await svc.call('goals.remove', { id: g.goals[0].id })) as G;
     assert.deepEqual(g.goals, []);
   });

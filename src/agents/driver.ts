@@ -6,17 +6,21 @@
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { spelled } from '../attachments/store.js';
 import { tellAgent } from '../attachments/tell.js';
 import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
+import { sleep } from '../util/async.js';
 import { readySoon } from '../util/process-tree.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
-import { windowOf, type KurultayTool } from './gateway.js';
+import { windowOf, type Asked, type KurultayTool } from './gateway.js';
+import { isTooLong } from '../llm/client.js';
+import { tooLongText } from './window.js';
 import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
@@ -41,6 +45,8 @@ export type AgentEvent =
   | { type: 'plan'; entries: Array<{ content: string; status: string }> }
   | { type: 'usage'; used?: number; size?: number }
   | { type: 'user'; text: string }
+  /** the agent shortens the conversation: it became too long for the window of the model (the summary it writes for that is not told) */
+  | { type: 'shortened' }
   /** Kurultay refused a step without asking anyone (a run nobody watches), and why */
   | { type: 'refused'; step: ToolStep; why: string }
   | { type: 'other'; update: AcpUpdate };
@@ -203,8 +209,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   private asking = new Map<string, number>();
   /** requests that came over ACP, by session and step, until the agent's own interface told of them too */
   private acpAsks = new Map<string, number>();
+  /** the messages that are summaries the agent wrote for itself, to go on in a shortened conversation: no part of its answer */
+  private readonly summaries = new Set<string>();
   /** per running turn: ends it when its end was lost, what it said so far (by message), and the wait for its end over ACP */
   private turns = new Map<string, { end(r: AcpStopReason | Error): void; said: Map<string, string>; timer?: NodeJS.Timeout }>();
+  /** the conversations the agent shortened, and what holds in each: the messages, with the person's own words in them */
+  private readonly shortened = new Set<string>();
+  private readonly holds = new Map<string, Asked[]>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -285,6 +296,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
           },
           asking: (own) => !!this.asking.get(own),
           onStatus: (own, idle) => this.onStatus(own, idle),
+          onSummary: (own, id, written) => this.onSummary(own, id, written),
           running: () => [...this.turns.keys()].map((id) => [id, this.cwds.get(id) ?? this.opts.cwd]),
         },
       }, this.opts.lostMs);
@@ -319,6 +331,23 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (!turn) return;
     clearTimeout(turn.timer);
     if (idle) turn.timer = setTimeout(() => void this.endLost(sessionId, turn), this.opts.lostMs ?? LOST_MS);
+  }
+
+  /** the agent writes a summary of the conversation and goes on with that: ACP passes it on as if it were said to the person */
+  private onSummary(sessionId: string, messageId: string, written: boolean): void {
+    if (this.summaries.has(messageId)) return;
+    this.summaries.add(messageId);
+    this.shortened.add(sessionId);
+    if (this.turns.has(sessionId) && !written) this.emit('event', sessionId, { type: 'shortened' });
+  }
+
+  /**
+   * What the person asked in a conversation, once the agent has shortened it: the summary stands for all but the last
+   * steps then, also for the message it works on. The model went on by the summary alone (seen: a request for "only a
+   * plan" was carried out after it) – the gateway gives it the person's words again, where they are not there any more.
+   */
+  askedIn(sessionId: string): Asked[] | undefined {
+    return this.shortened.has(sessionId) ? this.holds.get(sessionId) : undefined;
   }
 
   private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
@@ -376,6 +405,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
+  /** the commands the agent says it has: a message may begin with one ("/init") */
+  private readonly commands = new Set<string>();
+
   /** the folders of the files the person attached to what this agent was told: it reads them without asking */
   private readonly given = new Set<string>();
   /** the conversations that were told a file */
@@ -394,16 +426,24 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /**
    * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
    * `stopMs`, whatever the agent does (see `stop`). The files the text names (attachments/store.ts) go with it. `onSent`: the message went out to the agent (a stop before that: never).
+   * `words`: what the person asked with it, without what Kurultay tells beside it – not lost when the conversation is
+   * shortened; `more`: what they asked with the messages before it holds as well.
    */
-  async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void): Promise<AcpStopReason> {
+  async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
+    // (OpenCode takes a first word such as "/api/users" for a command, and ends the turn without a word when it knows none of
+    // that name; which it has, it says a moment after the conversation is open)
+    const command = this.spec.id === 'opencode' ? /^\s*\/(\S+)/.exec(message)?.[1] : undefined;
+    for (let i = 0; command && !this.commands.size && i < 40; i++) await sleep(50);
     if (signal?.aborted) return 'cancelled';
     this.opts.onMessage?.();
+    if (command && command !== 'compact' && !this.commands.has(command)) message = `[Kurultay] A message, not a command:\n${message}`;
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
     for (const r of roots) this.given.add(r);
     if (roots.length && !this.withFiles.has(sessionId)) {
       this.withFiles.add(sessionId);
       this.emit('files', sessionId);
     }
+    this.holds.set(sessionId, [...(more ? this.holds.get(sessionId) ?? [] : []), ...(words ? [{ sent: text, words: spelled(words) }] : [])]);
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
@@ -485,6 +525,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       }
       // stopped by the person: how the agent ended it (an error, its process ended) does not matter
       if (this.stops.has(sessionId)) return 'cancelled';
+      // what the agent and the model server tell each other about a request that is too long is not for the person
+      if (e instanceof AcpError && isTooLong(e.message)) throw new AcpError(tooLongText(this.spec.id, this.opts.permissions === 'read-only' ? 'review' : 'session', e.message, this.opts.window?.()), e.code, e.data);
       throw e;
     } finally {
       clearInterval(timer);
@@ -567,7 +609,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
-      case 'agent_message_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
+      // (nor is the summary of a conversation it shortens)
+      case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
       case 'tool_call':
@@ -599,7 +642,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         return;
       }
       case 'plan': emit({ type: 'plan', entries: (u.entries ?? []).map((e) => ({ content: e.content, status: e.status })) }); return;
-      case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) || undefined }); return;
+      // (the window is the model's: an agent may have been told another one – qwenWindow)
+      case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
+      case 'available_commands_update': { for (const c of (u.availableCommands as Array<{ name: string }> | undefined) ?? []) this.commands.add(c.name); emit({ type: 'other', update: u }); return; }
       default: emit({ type: 'other', update: u });
     }
   }

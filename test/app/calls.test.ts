@@ -28,6 +28,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['test.gitlab', OK, OK],
   ['test.azure', OK, OK],
   ['agents.list', OK, OK],
+  ['agents.window', OK, OK],
   ['agents.check', /^which agent\?$/, SKIP],
   ['agents.core', /^which agent\?$/, /^no such agent: nope$/],
   ['agents.core.save', /^which agent\?$/, /^no such agent: nope$/],
@@ -88,6 +89,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   // a page of the real server is not written to from here: covered with a stand-in Confluence (bugs.test.ts)
   ['bugs.report', /^write what the bug is \(its title\)$/, SKIP],
   ['jira.openLocal', /^which folder\?$/, /^not a folder: \/nope$/],
+  ['jira.request', /^which issue\?$/, OK],
   ['jira.repos', /^GitLab is not set up – its address and token are in Settings › Git$/, /^GitLab is not set up – its address and token are in Settings › Git$/],
   ['jira.branches', /^which repository\?$/, /^the branches of nope could not be read: 'nope' does not appear to be a git repository$/],
   ['jira.finish', /^which issue\?$/, /^NOPE-1 is not being worked on with you – Run it \(manual\) first$/],

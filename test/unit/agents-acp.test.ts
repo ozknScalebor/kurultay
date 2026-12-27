@@ -135,6 +135,30 @@ describe('ACP client', () => {
     await c.close();
   });
 
+  it('the reason an agent sends beside its error is what is said – with no key and no password in it', async (t) => {
+    const c = client();
+    t.after(() => c.close());
+    await c.initialize('test');
+    const s = await c.newSession(cwd);
+    const said = async (error: unknown): Promise<string> => {
+      const e = await c.prompt(s.sessionId, `fail ${JSON.stringify(error)}`).then(() => undefined, (x: Error & { data?: unknown }) => x);
+      assert.equal(e?.name, 'AcpError');
+      return e.message;
+    };
+    // as Qwen Code sends every error of its own (the ACP library's internalError)
+    assert.equal(await said({ code: -32603, message: 'Internal error', data: { details: '400 the prompt is too long' } }), '400 the prompt is too long');
+    assert.equal(await said({ code: -32603, message: 'Internal error', data: 'the disk is full' }), 'the disk is full');
+    assert.equal(await said({ code: -32603, message: 'Internal error', data: { message: 'no such session' } }), 'no such session');
+    // a message that says something stands before it; one that says it already is not said twice
+    assert.equal(await said({ code: -32602, message: 'Invalid params', data: { details: 'cwd is missing' } }), 'Invalid params: cwd is missing');
+    assert.equal(await said({ code: -32000, message: 'aborted: by the user', data: { details: 'by the user' } }), 'aborted: by the user');
+    // nothing that can be read beside it
+    for (const data of [undefined, null, {}, 7, [], { details: { a: 1 } }]) assert.equal(await said({ code: -32603, message: 'Internal error', data }), 'Internal error');
+    const secret = await said({ code: -32603, message: 'Internal error', data: { details: `HTTP 401 http://ali:S3cret@Pass@models.firma.local/v1?api_key=QWERTY123456&x=1: Incorrect API key provided: sk-abcdef1234567890. authorization: Bearer eyJhbGciOi.J9.abc, kurultay-review-${'0123456789ab'.repeat(3)}` } });
+    assert.doesNotMatch(secret, /S3cret|Pass|QWERTY123456|abcdef1234567890|eyJhbGciOi|0123456789ab/);
+    assert.match(secret, /^HTTP 401 http:\/\/\*\*\*@models\.firma\.local\/v1\?api_key=\*\*\*&x=1: Incorrect API key provided: \*\*\*/);
+  });
+
   it('a program that is not there fails the first request with a clear message', async () => {
     const c = new AcpClient({ command: join(cwd, 'no-such-agent'), args: [], cwd, env: process.env });
     c.start();
@@ -315,6 +339,21 @@ describe('agent runtime', () => {
     await rt.close();
   });
 
+  it('a request that does not fit the model ends the turn in words for the person, and how full the window is counts by the model\'s own', async (t) => {
+    const rt = runtime({ spec: { ...fakeSpec, modelValue: () => 'kurultay/fast' }, window: () => 16_384, models: [{ id: 'auto-16384', context: 16_384, output: 4096, tools: true }] });
+    t.after(() => rt.close());
+    await rt.start();
+    const s = await rt.newSession('/w');
+    const details = '400 This model\'s maximum context length is exceeded: about 23614 tokens, and the largest window of the models is 16384. Shorten the conversation (compact it) and send it again.';
+    await assert.rejects(rt.prompt(s.sessionId, `fail ${JSON.stringify({ code: -32603, message: 'Internal error', data: { details } })}`), { name: 'AcpError', message: 'The model\'s context window is 16K tokens, OpenCode needs about 24K for this: choose a model with a larger window.' });
+    await assert.rejects(rt.prompt(s.sessionId, `fail ${JSON.stringify({ code: -32603, message: 'Internal error', data: { details: 'the disk is full' } })}`), { message: 'the disk is full' });
+    // the agent says 32768: it may have been told another window than the model has
+    const evs: AgentEvent[] = [];
+    rt.on('event', (_sid, e) => evs.push(e));
+    await rt.prompt(s.sessionId, 'plan');
+    assert.deepEqual(evs.find((e) => e.type === 'usage'), { type: 'usage', used: 1200, size: 16_384 });
+  });
+
   it('resuming a session replays its history as user and text events', async () => {
     const rt = runtime();
     await rt.start();
@@ -352,6 +391,24 @@ describe('agent runtime', () => {
     assert.equal(asked[0].step.kind, 'execute');
     assert.deepEqual(asked[0].options.map((o) => o.kind), ['allow_once', 'allow_always', 'reject_once']);
     await rt.close();
+  });
+
+  it('"ask before commands" on Windows, where the agent\'s shell is PowerShell: its commands that only look are not asked about, one that deletes is', async () => {
+    const asked: string[] = [];
+    const rt = runtime({ askPermission: async (a) => { asked.push((a.step.input as { command: string }).command); return 'allow'; } });
+    await rt.start();
+    const s = await rt.newSession(cwd);
+    const was = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    try {
+      Object.defineProperty(process, 'platform', { ...was, value: 'win32' });
+      for (const command of ['Get-ChildItem -Recurse -Name', 'Test-Path tools\\stats.py', 'Get-Content tools\\stats.py | Measure-Object -Line', 'Remove-Item tools\\stats.py']) {
+        await rt.prompt(s.sessionId, `ask-step ${JSON.stringify({ call: { toolCallId: 'c1', title: 'shell', kind: 'execute', rawInput: { command } } })}`);
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', was);
+      await rt.close();
+    }
+    assert.deepEqual(asked, ['Remove-Item tools\\stats.py']);
   });
 
   it('"ask before everything" asks for the edit too; "Always" picks the agent\'s allow_always option', async () => {

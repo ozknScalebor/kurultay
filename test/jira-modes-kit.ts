@@ -13,6 +13,7 @@ import { DEFAULT_MOCK_MODELS, startMockServer, type MockReply, type MockRequest,
 import { CLAMP_PROJECT, tmpProject } from './helpers.js';
 import { TEST_AGENT } from './desktop-agent.js';
 import { jiraFiles } from './jira-attachments.js';
+import { askedFor, paged } from './fake-gitlab.js';
 
 /**
  * The desktop app for the Jira tests of Run's window (Auto / Manual, Local / Git, work trees): the
@@ -88,7 +89,7 @@ async function fakeServers(bare: string) {
     broken: new Set<number>(),
     /** every read of a merge request itself (by iid) */
     looks: [] as number[],
-    /** the head commit a merge request names (by iid; else a made-up one) */
+    /** the head commit a merge request names (by iid; else its branch's on the server – a made-up one where there is no such branch) */
     shas: new Map<number, string>(),
     /** a reviewer's comment on a line of merge request iid, or on the whole (a thread that can be resolved) */
     add(iid: number, text: string, at?: { path: string; line: number }): string {
@@ -127,7 +128,10 @@ async function fakeServers(bare: string) {
       if (!it) return json(404, {});
       if (im[2]) {
         comments.push({ key: it.key, body: String(b.body) });
-        return json(201, { id: String(100 + comments.length) });
+        const id = String(100 + comments.length);
+        // (Kurultay writes with the person's token: its comments are on the issue, as the person's, with the next read)
+        it.fields.comment.comments.push({ id, body: String(b.body) });
+        return json(201, { id });
       }
       return json(200, it);
     }
@@ -140,8 +144,12 @@ async function fakeServers(bare: string) {
       return json(200, all.filter((p) => p.path_with_namespace.includes(q)));
     }
     // the merge requests as GitLab gives them (the Review place lists the open ones)
-    const raw = (i: number) => ({ id: 1000 + i, iid: i, project_id: 1, title: mrs[i - 1].title, description: mrs[i - 1].description, author: { username: 'kurultay-bot', name: 'Kurultay Bot' }, source_branch: mrs[i - 1].source_branch, target_branch: mrs[i - 1].target_branch, web_url: `https://gitlab.local/team/app/-/merge_requests/${i}`, sha: review.shas.get(i) ?? `${i}`.padStart(40, '0'), state: review.merged.has(i) ? 'merged' : review.closed.has(i) ? 'closed' : 'opened', user_notes_count: (threads.get(i) ?? []).reduce((n, d) => n + d.notes.length, 0), references: { full: `team/app!${i}` } });
-    if (url.startsWith('/api/v4/merge_requests?')) return json(200, mrs.map((_, i) => raw(i + 1)).filter((m) => m.state === 'opened'));
+    const q = new URL(url, 'http://x').searchParams;
+    let tips: Map<string, string> | undefined;
+    const tip = (branch: string) => (tips ??= new Map(git(bare, 'for-each-ref', '--format=%(refname:lstrip=2)%09%(objectname)', 'refs/heads').split('\n').map((l) => l.split('\t') as [string, string]))).get(branch);
+    const raw = (i: number) => ({ id: 1000 + i, iid: i, project_id: 1, source_project_id: 1, target_project_id: 1, title: mrs[i - 1].title, description: mrs[i - 1].description, author: { username: 'kurultay-bot', name: 'Kurultay Bot' }, source_branch: mrs[i - 1].source_branch, target_branch: mrs[i - 1].target_branch, web_url: `https://gitlab.local/team/app/-/merge_requests/${i}`, sha: review.shas.get(i) ?? tip(mrs[i - 1].source_branch) ?? `${i}`.padStart(40, '0'), state: review.merged.has(i) ? 'merged' : review.closed.has(i) ? 'closed' : 'opened', user_notes_count: (threads.get(i) ?? []).reduce((n, d) => n + d.notes.length, 0), references: { full: `team/app!${i}` } });
+    // (all of every state, unless it is said which; without scope=all only the token's own – here Kurultay's, by another user)
+    if (url.startsWith('/api/v4/merge_requests?')) return json(200, ...paged(q.get('scope') === 'all' ? askedFor(mrs.map((_, i) => raw(i + 1)), q) : [], q));
     if (url === '/api/v4/user') return json(200, { username: 'oz', name: 'Ozkan E' });
     // a merge request's discussions: read, replied to, resolved; the merge request itself (open)
     const dm = /\/merge_requests\/(\d+)(\/discussions)?(?:\/([^/?]+))?(\/notes)?(?:\?(.*))?$/.exec(url);
@@ -158,7 +166,7 @@ async function fakeServers(bare: string) {
         // what was said when it was asked (a slow server answers with that)
         const said = JSON.parse(JSON.stringify(list));
         if (flags.slowTalk) await new Promise((r) => setTimeout(r, flags.slowTalk));
-        return json(200, said);
+        return json(200, ...paged(said, q));
       }
       const d = list.find((x) => x.id === decodeURIComponent(dm[3] ?? ''));
       if (!d) return json(404, {});
@@ -175,14 +183,12 @@ async function fakeServers(bare: string) {
       }
       return json(404, {});
     }
-    // the open merge request of a branch (GitLab answers 409 to a second one)
-    if (/\/merge_requests\?/.test(url) && req.method === 'GET') {
-      const branch = new URL(url, 'http://x').searchParams.get('source_branch');
-      return json(200, mrs.map((m, i) => ({ ...m, iid: i + 1, web_url: `https://gitlab.local/team/app/-/merge_requests/${i + 1}` })).filter((m) => m.source_branch === branch));
-    }
+    // those of the project: of a branch, in a state (GitLab answers 409 to a second open one into the same branch – another it opens)
+    if (/\/merge_requests\?/.test(url) && req.method === 'GET') return json(200, ...paged(askedFor(mrs.map((_, i) => raw(i + 1)), q), q));
     if (url.includes('/merge_requests') && req.method === 'POST') {
       posts.push(b as (typeof mrs)[number]);
-      if (mrs.some((m) => m.source_branch === b.source_branch)) return json(409, { message: ['Another open merge request already exists for this source branch'] });
+      const there = askedFor(mrs.map((_, i) => raw(i + 1)), new URLSearchParams({ state: 'opened', source_branch: String(b.source_branch), target_branch: String(b.target_branch) }))[0];
+      if (there) return json(409, { message: [`Another open merge request already exists for this source branch: !${there.iid}`] });
       mrs.push(b as (typeof mrs)[number]);
       // a server that answers without the request's address (an older or odd GitLab)
       if (flags.noMrUrl) return json(201, {});
@@ -300,9 +306,10 @@ export async function handOn(key: string, o: { files?: string[]; message?: strin
 
 export const SVC_OPTS: NonNullable<ConstructorParameters<typeof DesktopService>[0]> = { heartbeatMs: 20, quietMs: 30, upstreamEveryMs: 0, holdIdleMs: 300, noteWaitMs: 1000, issueReadMs: 1500 };
 
-/** the app closed and opened again (its settings, state and conversations stay on disk) */
-export async function restartApp(): Promise<void> {
+/** the app closed and opened again (its settings, state and conversations stay on disk; `closed`: what the person does meanwhile) */
+export async function restartApp(closed?: () => void): Promise<void> {
   await svc.dispose();
+  closed?.();
   svc = new DesktopService(SVC_OPTS);
   await svc.call('test.models', { kind: 'quick' });
 }

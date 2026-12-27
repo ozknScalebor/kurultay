@@ -123,6 +123,90 @@ export function parseDiff(text: string): FileDiff[] {
   return out;
 }
 
+/** The hunks of a file's diff: their text, and each line they add or remove with its number – and the place it stands at in the other version. */
+function hunksOf(f: FileDiff): Array<{ text: string[]; old: [number, number]; now: [number, number]; rows: Array<{ kind: '+' | '-'; old: number; now: number; text: string }> }> {
+  const out: ReturnType<typeof hunksOf> = [];
+  let o = 0;
+  let n = 0;
+  for (const r of f.text.split('\n')) {
+    const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(r);
+    if (h) {
+      o = Number(h[1]);
+      n = Number(h[3]);
+      out.push({ text: [r], old: [o, o + Number(h[2] ?? 1)], now: [n, n + Number(h[4] ?? 1)], rows: [] });
+      continue;
+    }
+    const hunk = out.at(-1);
+    if (!hunk) continue;
+    hunk.text.push(r);
+    if (r.startsWith('+')) hunk.rows.push({ kind: '+', old: o, now: n++, text: r.slice(1) });
+    else if (r.startsWith('-')) hunk.rows.push({ kind: '-', old: o++, now: n, text: r.slice(1) });
+    else if (r.startsWith(' ')) {
+      o++;
+      n++;
+    }
+  }
+  return out;
+}
+
+/**
+ * What of the diff between an earlier head of a merge request and its head now is the merge request's own. When its
+ * branch took in the target branch, that diff brings what others wrote there as well: a line is its own when the merge
+ * request adds or removes it now (`now`: its diff of today), or did then (`then`: its diff at the earlier head) – a line
+ * it added and took out again, one it removed and brought back. The hunks with such a line stay; what else changed in
+ * them is shown as it is now, unchanged. Nothing left: undefined.
+ */
+export function ownHunks(since: FileDiff, now: FileDiff | undefined, then: FileDiff | undefined): FileDiff | undefined {
+  const all = hunksOf(since);
+  // (a binary file, a file only renamed: there is nothing to tell apart)
+  if (!all.length) return since;
+  const rowsNow = now ? hunksOf(now).flatMap((h) => h.rows) : [];
+  const rowsThen = then ? hunksOf(then).flatMap((h) => h.rows) : [];
+  const adds = (rows: typeof rowsNow) => new Set(rows.filter((r) => r.kind === '+').map((r) => r.now));
+  const addsNow = adds(rowsNow);
+  const addedThen = adds(rowsThen);
+  // (a removed line has no number that both diffs know: its text, at the place)
+  const removes = (rows: typeof rowsNow, text: string, [from, to]: [number, number]) => !!text.trim() && rows.some((r) => r.kind === '-' && r.text === text && r.now >= from && r.now <= to);
+  let others = false;
+  const own = all.flatMap((h) => {
+    const mine = h.rows.map((r) => (r.kind === '+' ? addsNow.has(r.now) || removes(rowsThen, r.text, h.old) : addedThen.has(r.old) || removes(rowsNow, r.text, h.now)));
+    const some = mine.some(Boolean);
+    // (beside it, an empty line that is gone: nothing says whose it was)
+    const counts = mine.map((m, i) => m || (some && h.rows[i]!.kind === '-' && !h.rows[i]!.text.trim()));
+    if (counts.every(Boolean)) return h.text;
+    others = true;
+    return some ? settled(h, counts) : [];
+  });
+  if (!others) return since;
+  return own.length ? parseDiff([since.text.slice(0, since.text.search(/^@@ /m)).trimEnd(), ...own].join('\n'))[0] : undefined;
+}
+
+/** A hunk in which only some of the changed lines count (`its`, in their order): one removed by others is gone, one they added is there. */
+function settled(h: ReturnType<typeof hunksOf>[number], its: boolean[]): string[] {
+  const [head, ...rows] = h.text;
+  const out = [head!];
+  let o = h.old[0];
+  let n = h.now[0];
+  // the line of the old file whoever reads the hunk is at: where others' lines moved it, a hunk begins anew
+  let at = o;
+  let i = 0;
+  for (const r of rows) {
+    const sign = r[0];
+    if (sign !== '+' && sign !== '-' && sign !== ' ') continue;
+    const counts = sign === ' ' || its[i++]!;
+    if (counts && at !== o) {
+      out.push(`@@ -${o} +${n} @@`);
+      at = o;
+    }
+    if (counts) out.push(r);
+    else if (sign === '+') out.push(` ${r.slice(1)}`);
+    if (sign === ' ' || counts === (sign === '-')) at++;
+    if (sign !== '+') o++;
+    if (sign !== '-') n++;
+  }
+  return out;
+}
+
 /** The changed line ranges of a file's new version, as text ("12-18, 40, 55-57") – what a comment can be put on. */
 export function changedRanges(f: FileDiff, onlyAdded = false): string {
   const nums = [...f.lines.values()].filter((l) => !onlyAdded || l.kind === 'add').map((l) => l.line).sort((a, b) => a - b);

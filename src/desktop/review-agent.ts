@@ -6,6 +6,7 @@
  * which is read the same way. Its last message is the closing word.
  */
 import type { ReviewComment } from '../review/comment.js';
+import type { ToolStep } from '../agents/driver.js';
 import type { AgentId } from '../agents/specs.js';
 import type { KurultayTool } from '../agents/gateway.js';
 import type { KEvent } from '../util/events.js';
@@ -109,7 +110,7 @@ export function reviewTool(onComment: ReviewRunRequest['onComment'], counted?: {
         line: { type: 'integer', description: 'the line number in front of the diff line (the file as it is after the change)' },
         severity: { type: 'string', enum: SEVERITIES, description: 'blocker: must not be merged; major: a real bug or risk; minor: worth fixing; nit: small' },
         comment: { type: 'string', description: 'what is wrong and why, for the author' },
-        suggestion: { type: 'string', description: 'optional, only when the fix is short and certain: the text that takes the place of that ONE line, with its indentation. Every other line of the file stays, so do not repeat or rewrite the lines after it: when they must change too, say it in the comment and give no suggestion' },
+        suggestion: { type: 'string', description: 'optional, only when the fix is short and certain: the text that takes the place of that ONE line, with its indentation – a fix that only adds lines has that line in it, too. Every other line of the file stays, so do not repeat or rewrite the lines after it: when they must change too, say it in the comment and give no suggestion' },
       },
       required: ['path', 'line', 'severity', 'comment'],
     },
@@ -140,11 +141,38 @@ export class ClosingWord {
   }
 }
 
+/**
+ * A step of the reviewer as its progress shows it: what it reads or searches for, a file as the project names it.
+ * Undefined while the agent has said no more than the tool ("read") – which file it is comes with a later word of the
+ * same step; one that ends without it is shown as it is.
+ */
+export function stepLine(step: Pick<ToolStep, 'title' | 'kind' | 'status' | 'paths' | 'input'>, root: string): string | undefined {
+  const slashes = (p: string) => p.replace(/\\/g, '/');
+  const top = slashes(root).replace(/\/+$/, '');
+  const files = [...new Set(step.paths.map(slashes).map((p) => (p.toLowerCase() === top.toLowerCase() ? '.' : p.toLowerCase().startsWith(`${top.toLowerCase()}/`) ? p.slice(top.length + 1) : p)))];
+  const title = step.title.split('\n')[0]!.trim();
+  if (step.kind === 'read' && files.length) return `read ${files.join(', ')}`;
+  const input = (step.input && typeof step.input === 'object' ? step.input : {}) as Record<string, unknown>;
+  const words = [input.pattern, input.query].find((x): x is string => typeof x === 'string' && !!x.trim());
+  if (step.kind === 'search' && words) return `search ${words.trim()}`;
+  return /^[\w-]*$/.test(title) && step.status !== 'completed' && step.status !== 'failed' ? undefined : title || undefined;
+}
+
 /** what Kurultay asks a reviewer that ended its turn with neither a word nor a finding (once) */
 export const REVIEW_NUDGE = '[Kurultay] Your turn ended without a review: no finding and no closing word. Give your findings now as told above (the review_comment tool, or the JSON block), and end with your closing word – if you found nothing to comment on, say so in one or two sentences and give an empty JSON array.';
 
 /** the nudge in the review's language: the comments and the closing word it asks for are written in it */
 export const reviewNudge = (language: ReviewLanguage = 'Turkish'): string => `${REVIEW_NUDGE} ${writeIn(language)}`;
+
+/**
+ * What a message says beside the JSON in it. An agent told to end with the findings and to close with a word does it in
+ * either order, and a weak model says the word both before and after them: what stands after the JSON is its last word,
+ * the two are not put together. (A few words after it – "that is all" – are none.)
+ */
+export function wordsBeside(before: string, after: string): string {
+  const last = after.trim();
+  return (last.match(/\p{L}{2,}/gu) ?? []).length > 3 ? last : [before.trim(), last].filter(Boolean).join('\n\n');
+}
 
 /** the findings an agent wrote as JSON at the end of its message, and the message without them; `listed`: it gave a list (an empty one says: nothing found) */
 export function findingsInText(text: string): { findings: Array<Record<string, unknown>>; rest: string; listed: boolean } {
@@ -154,7 +182,7 @@ export function findingsInText(text: string): { findings: Array<Record<string, u
       const v = JSON.parse(b[1]) as unknown;
       const arr = Array.isArray(v) ? v : Array.isArray((v as { findings?: unknown })?.findings) ? (v as { findings: unknown[] }).findings : undefined;
       if (!arr) continue;
-      return { findings: arr.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object'), rest: (text.slice(0, b.index) + text.slice((b.index ?? 0) + b[0].length)).trim(), listed: true };
+      return { findings: arr.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object'), rest: wordsBeside(text.slice(0, b.index), text.slice((b.index ?? 0) + b[0].length)), listed: true };
     } catch {
       // not the findings: an example in the text
     }

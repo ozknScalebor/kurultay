@@ -70,6 +70,8 @@ flowchart LR
 | The connection drops, or every model is down | Retries with backoff and keeps trying. A Jira issue is paused after `jira.maxWaitMinutes` and resumed later from where it stopped. |
 | `429` / `503` with `Retry-After` | Waits as long as asked; `requestsPerMinute` spaces requests for rate-limited providers. |
 | A truncated answer | Cut-off JSON or tool calls are asked again with a larger limit; plain text is continued. |
+| A model writes its tool call as text instead of calling the tool | It is asked once more; when it does so again, the work ends as failed and says why – text is never run as a call. |
+| A model answers with nothing, or only thinks | The work ends as failed and says so – not as done. |
 | A turn you do not want | Kurultay records the folder before every turn: **Discard** puts every file back. Files you changed since are named and left alone. |
 
 ## Quick start
@@ -108,7 +110,7 @@ kurultay jira --watch                  # Jira issues → merge requests
 
 Projects and sessions, Jira issues, a work queue, reviews, notes, skills and settings, in one window with dark and light themes.
 
-- **Sessions.** One conversation per session with the chosen agent. Steps, edits and commands appear as they happen. The agent asks before it runs a command (*Allow*, *Always allow*, *Reject*). A session's agent left without a message for 15 minutes is closed to free its memory; the next message starts it again on the same conversation, all of it.
+- **Sessions.** One conversation per session with the chosen agent. Steps, edits and commands appear as they happen. The agent asks before it runs a command (*Allow*, *Allow all commands for this session*, *Reject*). A session's agent left without a message for 15 minutes is closed to free its memory; the next message starts it again on the same conversation, all of it.
 - **Plans and comments.** Comment on the steps of a plan, then *Revise the plan* or *Do it*. In *View diff*, comment on any line of a change and send the comments to the agent together.
 - **Git panel.** Branch and upstream, stage, a commit message written by the model, pull, switch branch. **Commit**, **Push** and **Create merge request** work the same beside a session and a Jira issue: the first commit asks on which branch – a new one, or the one you are on – and nothing is asked after it.
 - **Jira.** Issues with their state and a step-by-step work log, *Run*, *Queue* (the app does not look at Jira by itself – `kurultay jira --watch` does, on the command line), notes on top of an issue, *Pause* and *Resume*.
@@ -133,7 +135,7 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 
 Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue assigned to you. Kurultay then:
 
-1. clones the repository and opens a branch named after the work (`kurultay/ABC-12-show-threat-id-column`);
+1. clones the repository and opens a branch for the issue (`kurultay/ABC-12`);
 2. lets the agent do the issue unattended, and takes in new `@kurultay` comments while it works;
 3. commits the Conventional Commits way (`fix: …`), pushes, opens the merge request and comments on the issue;
 4. follows the pipeline and fixes failures caused by the change;
@@ -167,7 +169,7 @@ Rules (`~/.kurultay/projects/<project>/rules/*.md`) and [Agent Skills](https://a
 ## Limitations
 
 - How well a task is solved depends on the agent and, above all, on the models; `kurultay eval` measures both.
-- An agent needs a model with native tool calls and a context window of at least 16K tokens.
+- An agent needs a model with native tool calls and a context window of at least 16K tokens; a session has room from 24K on.
 - No IDE plug-in: Kurultay is a desktop app, a command line and a library.
 - The Windows exe is not code-signed, so SmartScreen asks once (*More info → Run anyway*).
 

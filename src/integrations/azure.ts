@@ -2,7 +2,7 @@ import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
 import { abortAfter, parallel } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
-import { GitError, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
+import { GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
@@ -602,15 +602,29 @@ export async function openPullRequest(
   const id = await api.repoId(at);
   const path = `/${encodeURIComponent(at.project)}/_apis/git/repositories/${id}/pullrequests`;
   const made = (n: number, existed = false): MergeRequest => ({ url: prWebUrl(at.collection, at.project, at.repo, n), iid: n, ...(existed ? { existed } : {}) });
+  // one of the branch that is active goes on, whatever branch it goes into: the push updated it. (The server refuses only a
+  // second one into the same branch.) Not one of a fork, whose branch may have the same name
+  const active = async (): Promise<MergeRequest | undefined> => {
+    const q = await api.request(`${path}?searchCriteria.sourceRefName=${encodeURIComponent(ref(pr.branch))}&searchCriteria.status=active`);
+    const own = (((await q.json()) as { value?: Array<{ pullRequestId: number; targetRefName?: string; forkSource?: unknown }> }).value ?? []).filter((x) => !x.forkSource);
+    const x = own.find((y) => y.targetRefName === ref(pr.target)) ?? own[0];
+    const into = unref(x?.targetRefName);
+    return x && { ...made(x.pullRequestId, true), ...(into && into !== pr.target ? { target: into } : {}) };
+  };
+  const there = await active().catch((e: unknown) => {
+    // (a server in trouble is not one that has none: a second one would be opened beside the one that is there)
+    if (e instanceof AzureError && inTrouble(e.status ?? 0)) throw new GitError(`azure: could not open the pull request: ${e.message}`);
+    return undefined;
+  });
+  if (there) return there;
   try {
     const r = await api.request(path, { method: 'POST', body: { sourceRefName: ref(pr.branch), targetRefName: ref(pr.target), title: pr.title.slice(0, 400), description: pr.description.slice(0, 4000) } });
     return made(((await r.json()) as { pullRequestId: number }).pullRequestId);
   } catch (e) {
-    // TF401179: an active pull request for these branches is already there – the push updated it
+    // TF401179: opened meanwhile
     if (!(e instanceof AzureError) || (e.status !== 409 && !/TF401179/.test(e.message))) throw new GitError(`azure: could not open the pull request: ${(e as Error).message}`);
-    const q = await api.request(`${path}?searchCriteria.sourceRefName=${encodeURIComponent(ref(pr.branch))}&searchCriteria.status=active`);
-    const list = ((await q.json()) as { value?: Array<{ pullRequestId: number }> }).value ?? [];
-    if (list[0]) return made(list[0].pullRequestId, true);
+    const now = await active();
+    if (now) return now;
     throw new GitError(`azure: could not open the pull request: ${e.message}`);
   }
 }

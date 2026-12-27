@@ -86,7 +86,8 @@ export async function fakeServers(issues: FakeIssue[], gitlab?: (method: string,
     if (req.url === '/api/v4/version') return json(200, { version: '19.2.7-ee' });
     const gl = gitlab?.(req.method ?? '', req.url ?? '', b);
     if (gl) return typeof gl.body === 'string' ? res.writeHead(gl.code, { 'content-type': 'text/plain' }).end(gl.body) : json(gl.code, gl.body);
-    if (req.url?.includes('/merge_requests')) return json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 });
+    // (one is opened, whatever is asked for; the lists – the open ones of a branch, what was said on one – are empty)
+    if (req.url?.includes('/merge_requests')) return req.method === 'POST' ? json(201, { web_url: 'https://gitlab.local/team/app/-/merge_requests/7', iid: 7 }) : json(200, []);
     return json(404, {});
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));

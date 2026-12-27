@@ -291,6 +291,33 @@ export const opencode: AgentSpec = {
 /** Qwen Code's own time limits, off: Kurultay's gateway decides when a model is late (120 s for an answer to begin, 240 s between two pieces, 30 min in all) */
 const NO_LIMITS = { timeout: 0, streamIdleTimeoutMs: 0, streamMaxLifetimeMs: 0 };
 
+/**
+ * The tools of Qwen Code a review has no use for: it reads and answers, alone, and every change and command would be
+ * refused. In a review each tool goes to the model with every request (tool_search is off there): with all of them the
+ * first request was 23,000 tokens, more than a window of 16K or 24K holds, before a line of the change was read. What
+ * is left reads, searches and looks at pictures; the tools of MCP servers are never among these. (Its skills go with
+ * `skill`: Kurultay gives a review its rules in full.) A new version of the agent may bring others: test/agents says so.
+ */
+const NOT_IN_A_REVIEW = [
+  'edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor', 'enter_worktree', 'exit_worktree',
+  'agent', 'list_agents', 'send_message', 'task_stop', 'workflow', 'skill', 'exit_plan_mode',
+  'cron_create', 'cron_list', 'cron_delete', 'loop_wakeup', 'get_goal', 'update_goal',
+  'web_fetch', 'report_findings', 'record_artifact',
+];
+
+/**
+ * The window Qwen Code is told for a model's. It shortens its conversation at 85% of a window – but from 33,000 tokens on
+ * at the window less 33,000 (20,000 for the summary it writes then, 13,000 to spare), when that is less: of 40K it used
+ * 8,000 tokens, less than an agent begins with. It shortened at every step and forgot what it was asked, or gave up; of
+ * 32K it uses 28,000. Told 20,000 more, it shortens at the window less 13,000, which hold its summary as well: Kurultay's
+ * gateway keeps every answer to the room there is. (Measured with 40K, 48K, 56K and 64K; above that its rule is fine.)
+ */
+export function qwenWindow(window: number): number {
+  if (window <= 33_000 || window > 66_000) return window;
+  // (up to 41,000 a window of 33,000 leaves it more)
+  return window < 41_000 ? 33_000 : window + 20_000;
+}
+
 export const qwen: AgentSpec = {
   id: 'qwen',
   title: 'Qwen Code',
@@ -321,10 +348,11 @@ export const qwen: AgentSpec = {
     // refuses what reaches outside the work folder – in yolo that guard never saw a command
     const approval = 'default';
     const allows = ctx.permissions === 'auto' && !ctx.unattended;
+    const denied = [...(ctx.unattended ? ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] : []), ...(ctx.permissions === 'read-only' ? NOT_IN_A_REVIEW : [])];
     const locked = {
       security: { auth: { selectedType: 'openai' } },
       model: { name: autoOf(ctx).id },
-      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: m.context, /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
+      modelProviders: { openai: ctx.models.map((m) => ({ id: m.id, name: m.name ?? m.id, baseUrl: ctx.baseUrl, envKey: 'OPENAI_API_KEY', generationConfig: { contextWindowSize: qwenWindow(m.context), /* (undeclared, it leaves a picture out itself) */ modalities: { image: true }, ...NO_LIMITS } })) },
       // the tools the model seldom needs stand behind Qwen Code's tool_search, as when it runs alone: all of them in every
       // request made it nearly twice as long, which a local server without a prompt cache reads again at every step.
       // Not in a review (it only reads): there every tool goes to the model directly – review_comment must be at hand,
@@ -339,7 +367,7 @@ export const qwen: AgentSpec = {
       // nobody watches: no tool that asks the person, and no plan mode, which only the person can end
       permissions: {
         ...(allows ? {} : { ask: ['edit', 'write_file', 'notebook_edit', 'run_shell_command', 'monitor'] }),
-        ...(ctx.unattended ? { deny: ['AskUserQuestionTool', 'ask_user_question', 'enter_plan_mode'] } : {}),
+        ...(denied.length ? { deny: denied } : {}),
       },
       privacy: { usageStatisticsEnabled: false },
       telemetry: { enabled: false },

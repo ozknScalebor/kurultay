@@ -7,7 +7,7 @@ import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type Kurultay
 import { GitRepo, repoSlug } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
-import { anchor, changedRanges, excerpt, hunkExcerpt, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
+import { anchor, changedRanges, excerpt, hunkExcerpt, ownHunks, parseDiff, type FileDiff, type HunkLine } from '../review/diff.js';
 import { detectLanguages, type ChangeLanguage } from '../review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection } from '../review/skills.js';
 import { SkillRegistry } from '../skills/skills.js';
@@ -16,7 +16,7 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, textBefore } from './review-shared.js';
+import { judge, refit, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -57,6 +57,8 @@ export interface Finding {
   severity: Severity;
   body: string;
   suggestion?: string;
+  /** the suggestion is as the person wrote it */
+  suggestionEdited?: true;
   /** a second look could not tell whether it is a problem: published as a question */
   unsure?: true;
   /** the lines of the change around it */
@@ -86,6 +88,8 @@ export interface ReviewState {
   refs?: DiffRefs;
   /** the head commit of the review before this one (this one looked at what changed since) */
   since?: string;
+  /** … and when what changed since could not be known, as that commit is gone: all of it was looked at */
+  sinceGone?: string;
   phase?: string;
   /** what the reviewer did last (while it runs) */
   activity?: string[];
@@ -109,6 +113,8 @@ export interface ReviewState {
   summary?: string;
   /** what was not looked at, and why */
   gaps?: string[];
+  /** what the second look took out, and why: for the person, never published */
+  leftOut?: LeftOut[];
   /** pictures of the person's notes that the model did not get, and why (stays on this computer) */
   unseen?: string;
   summaryPublished?: boolean;
@@ -122,6 +128,14 @@ export interface ReviewState {
    */
   byHand?: Array<{ at: string; text?: string }>;
   error?: string;
+  /**
+   * The review this one takes the place of: it comes back when this one ends with nothing, or is thrown away. Once this
+   * one is done, only the last published one is kept here – what was reviewed last is known by it – and with this one
+   * published, none.
+   */
+  before?: ReviewState;
+  /** a newer review ended with nothing, and this one is shown again: what became of that one */
+  newer?: string;
 }
 
 export type MrGroup = 'draft' | 'unreviewed' | 'changed' | 'reviewed';
@@ -161,8 +175,11 @@ const SENT_MS = 5000;
 const LATE_MS = 20_000;
 /** what the server said of one merge request is good for this long */
 const SIDE_MS = 30_000;
+/** a server that does not name the head Kurultay pushed to a merge request after this long will not any more */
+const PUSHED_MS = 10 * 60_000;
 /** why the work ends when the app does */
 const CLOSED = 'Kurultay was closed';
+const CLOSED_WHILE = 'Kurultay was closed while the review ran';
 
 /** the same in every language: established terms are not translated */
 const SEVERITY_WORDS: Record<Severity, string> = { blocker: 'Blocker', major: 'Major', minor: 'Minor', nit: 'Nit' };
@@ -196,6 +213,34 @@ const WORDS: Record<string, { title: string; none: string; comments: (n: number)
 };
 /** the mark at the end of every comment Kurultay writes: how its comments are told from people's */
 export const REVIEW_MARK = '— Kurultay';
+
+/** it failed, or was stopped, before it found anything: nothing of it is there to keep or to publish (a summary the person wrote is) */
+const isEmpty = (st: ReviewState): boolean => (st.status === 'failed' || (st.status === 'stopped' && !st.summary?.trim())) && !st.findings.length;
+/** the last review that is on the merge request: this one, or one before it whose place it did not take yet */
+const lastPublished = (st: ReviewState | undefined): ReviewState | undefined => (!st || st.status === 'published' ? st : lastPublished(st.before));
+/** the drafts behind each other with this published review as the last one */
+const behind = (st: ReviewState, last: ReviewState): ReviewState => ({ ...st, before: st.before && st.before.status !== 'published' ? behind(st.before, last) : last });
+/** An older review is the current one again: what is to be put right on the merge request, and what may still get there, is known by the newer one. */
+const comeBack = (old: ReviewState, from: ReviewState, newer?: string): ReviewState => {
+  const { byHand: _b, takenOut: _t, newer: _n, ...st } = old;
+  return { ...st, ...(from.byHand ? { byHand: from.byHand } : {}), ...(from.takenOut ? { takenOut: from.takenOut } : {}), ...(from.movedTo ? { movedTo: from.movedTo } : {}), ...(newer ? { newer } : {}) };
+};
+/**
+ * What a review that ended leaves: itself – or, when it ended with nothing, the draft it was to take the place of, with
+ * what the person had written in it. (A published one is not shown in its place: there is nothing in it to go on with.)
+ */
+const left = (st: ReviewState): ReviewState => {
+  const old = st.before;
+  if (!isEmpty(st) || !old || old.status === 'published') return st;
+  return comeBack(old, st, st.error === CLOSED_WHILE ? 'Kurultay was closed while a new review ran' : st.status === 'stopped' ? 'The new review was stopped before it found anything' : `The new review failed: ${st.error ?? 'it gave no reason'}`);
+};
+
+/** what is not published yet offers only fixes that fit their lines (one the person wrote is theirs) */
+const refitted = (st: ReviewState): ReviewState => {
+  for (const f of st.findings) if (f.state !== 'published' && !f.suggestionEdited) refit(f, f.code?.find((l) => l.line === f.line)?.text);
+  if (st.before) refitted(st.before);
+  return st;
+};
 
 /** is this what was sent? (a server may change the spaces and the line ends of a text) */
 const says = (d: MrDiscussion, body: string) => d.notes.some((n) => n.body.replace(/\s+/g, ' ').trim() === body.replace(/\s+/g, ' ').trim());
@@ -359,10 +404,10 @@ export class Reviews {
     // the app closed while it ran
     if (st?.status === 'running') {
       st.status = st.findings.length ? 'stopped' : 'failed';
-      st.error = 'Kurultay was closed while the review ran';
+      st.error = CLOSED_WHILE;
       st.phase = undefined;
     }
-    return st;
+    return st && left(refitted(st));
   }
 
   private save(st: ReviewState): void {
@@ -391,9 +436,32 @@ export class Reviews {
   private group(mr: MergeRequestInfo, st?: ReviewState): MrGroup {
     const drafts = !!st && st.status !== 'running' && (st.findings.some((f) => f.state !== 'published') || (st.status === 'draft' && !st.summaryPublished));
     if (drafts && st.status !== 'failed') return 'draft';
-    if (st?.status === 'published' && st.sha && mr.sha && st.sha !== mr.sha) return 'changed';
-    if (mr.userNotes > 0 || st?.status === 'published') return 'reviewed';
+    // (a review of the changes that failed, was stopped or was thrown away changes nothing of that)
+    const last = lastPublished(st);
+    const head = this.headOf(mr);
+    if (last?.sha && head && last.sha !== head) return 'changed';
+    if (mr.userNotes > 0 || last) return 'reviewed';
     return 'unreviewed';
+  }
+
+  /** the merge requests Kurultay pushed to, by their address: their new head, and what was known as their head until then */
+  private readonly heads = new Map<string, { sha: string; was: Set<string>; at: number }>();
+
+  /**
+   * Kurultay pushed to a merge request: this is its head from now on. The list is good for a while, and a server takes
+   * its time to name the new commit – the person sees at once that it changed since the review.
+   */
+  pushed(webUrl: string, sha: string): void {
+    const mine = [...(this.cache?.items ?? []), ...[...this.known.values()].map((k) => k.mr)].filter((m) => m.webUrl === webUrl);
+    if (!mine.length) return;
+    this.heads.set(webUrl, { sha, was: new Set(mine.map((m) => m.sha)), at: Date.now() });
+    this.deps.changed('reviews', mine[0]!.id);
+  }
+
+  /** the head commit of a merge request: the server's word, unless it is from before Kurultay's own push */
+  private headOf(mr: MergeRequestInfo): string {
+    const own = this.heads.get(mr.webUrl);
+    return own && own.was.has(mr.sha) && Date.now() - own.at < PUSHED_MS ? own.sha : mr.sha;
   }
 
   private async load(signal?: AbortSignal): Promise<void> {
@@ -450,20 +518,39 @@ export class Reviews {
     return { configured, fetchedAt: new Date(c.at).toISOString(), ...(c.error ? { error: c.error } : {}), ...(c.missing ? { missing: c.missing } : {}), me: c.me?.username, items, more: c.more, running: [...this.running.keys()] };
   }
 
-  /** The open merge request from a branch of a repository, as the list has it (an old list is read again in the background). */
-  openFrom(path: string, branch: string): MergeRequestInfo | undefined {
+  /**
+   * The open merge request from a branch of a repository, as the list has it (an old list is read again in the
+   * background). There are several: the one into `into`, where the work goes, else the first – the one the work updates.
+   */
+  openFrom(path: string, branch: string, into?: string, tell?: () => void): MergeRequestInfo | undefined {
+    return this.listed((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path, tell, (m) => m.targetBranch === into);
+  }
+
+  /** The open merge request at an address, the same way. */
+  openAt(url: string, tell?: () => void): MergeRequestInfo | undefined {
+    const clean = (u: string) => u.replace(/[#?].*$/, '').replace(/\/+$/, '');
+    return this.listed((m) => clean(m.webUrl) === clean(url), tell);
+  }
+
+  /** one of the list (`first`: this one of several); `tell`: the list being read in the background says another one, or another target of it */
+  private listed(is: (m: MergeRequestInfo) => boolean, tell = () => this.deps.changed('projects'), first: (m: MergeRequestInfo) => boolean = () => true): MergeRequestInfo | undefined {
     try {
       this.client();
     } catch {
       return undefined;
     }
-    if ((!this.cache || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000)) && !this.listing) {
-      const before = this.cache?.items.find((m) => m.sourceBranch === branch)?.id;
+    const now = () => {
+      const all = this.cache?.items.filter(is) ?? [];
+      return all.find(first) ?? all[0];
+    };
+    if (!this.cache || this.listing || Date.now() - this.cache.at > (this.deps.listTtlMs ?? 60_000)) {
+      const said = (m = now()) => m && `${m.id} ${m.targetBranch}`;
+      const before = said();
       void this.list().then(() => {
-        if (this.cache?.items.find((m) => m.sourceBranch === branch)?.id !== before) this.deps.changed('projects');
+        if (said() !== before) tell();
       }).catch(() => undefined);
     }
-    return this.cache?.items.find((m) => m.sourceBranch === branch && m.sourceProjectId === undefined && m.project.toLowerCase() === path);
+    return now();
   }
 
   /** Review's own clone of a repository, brought up to the server's (made when there is none). Fix with AI works from it when the project is not open here. */
@@ -666,14 +753,15 @@ export class Reviews {
     const { projectId, iid } = Reviews.parse(id);
     this.client();
     const known = this.mrOf(id);
-    const before = this.state(id);
+    const had = this.state(id);
+    const before = had && isEmpty(had) ? had.before : had;
     const st: ReviewState = {
       id,
       projectId,
       iid,
-      project: known?.project ?? before?.project ?? '',
-      title: known?.title ?? before?.title ?? id,
-      webUrl: known?.webUrl ?? before?.webUrl ?? '',
+      project: known?.project ?? had?.project ?? '',
+      title: known?.title ?? had?.title ?? id,
+      webUrl: known?.webUrl ?? had?.webUrl ?? '',
       status: 'running',
       mode,
       startedAt: new Date().toISOString(),
@@ -686,8 +774,9 @@ export class Reviews {
       removed: 0,
       findings: [],
       // (what is still to be put right on the merge request, and what may still get there)
-      ...(before?.byHand ? { byHand: before.byHand } : {}),
-      ...(before?.takenOut ? { takenOut: before.takenOut } : {}),
+      ...(had?.byHand ? { byHand: had.byHand } : {}),
+      ...(had?.takenOut ? { takenOut: had.takenOut } : {}),
+      ...(before ? { before } : {}),
       ...(agent ? { use: agent } : {}),
       ...(model ? { useModel: model } : {}),
     };
@@ -695,10 +784,10 @@ export class Reviews {
     const run = { ctl, state: st, done: Promise.resolve() };
     this.running.set(id, run);
     this.save(st);
-    run.done = this.run(st, before, ctl.signal)
+    run.done = this.run(st, ctl.signal)
       .catch((e: unknown) => {
         st.status = ctl.signal.aborted ? 'stopped' : 'failed';
-        st.error = ctl.signal.aborted ? 'stopped' : e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
+        st.error = ctl.signal.aborted ? (errorMessage(ctl.signal.reason) === CLOSED ? CLOSED_WHILE : 'stopped') : e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
       })
       .then(async () => {
         st.phase = undefined;
@@ -709,7 +798,7 @@ export class Reviews {
         if (ctl.signal.aborted) this.saidIsKnown(id);
         this.running.delete(id);
         this.deps.endUsage(`review:${id}`);
-        this.save(st);
+        this.save(left(st));
         this.deps.onEnd(id, st);
       });
     return st;
@@ -783,13 +872,18 @@ export class Reviews {
     return '';
   }
 
-  private async run(st: ReviewState, before: ReviewState | undefined, signal: AbortSignal): Promise<void> {
+  private async run(st: ReviewState, signal: AbortSignal): Promise<void> {
     const show = (phase: string) => {
       st.phase = phase;
       this.save(st);
     };
     const c = this.client();
-    const mr = await c.detail(st.projectId, st.iid, signal);
+    let mr = await c.detail(st.projectId, st.iid, signal);
+    // (Kurultay pushed to it a moment ago, and the server does not name that commit yet: the one before it was reviewed)
+    for (const end = Date.now() + LATE_MS; this.headOf(mr) !== mr.sha && Date.now() < end;) {
+      await sleep(1000, signal);
+      mr = await c.detail(st.projectId, st.iid, signal);
+    }
     Object.assign(st, { project: mr.project, title: mr.title, webUrl: mr.webUrl, sha: mr.sha, refs: mr.diffRefs });
     if (!mr.sha) throw new Error('the merge request has no commit yet');
     const discussions = await c.discussions(st.projectId, st.iid, signal).catch(() => [] as MrDiscussion[]);
@@ -804,6 +898,9 @@ export class Reviews {
     const cloneDir = this.cloneDir(project.path || mr.project);
     const clone = new GitRepo(cloneDir, this.gitlab(), signal);
     const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
+    // a review after a published one of an older commit: what changed since is what is looked at
+    const last = lastPublished(st.before);
+    const old = last?.sha && last.sha !== mr.sha ? last : undefined;
     // two reviews of one repository share its clone: their git work on it goes one after the other
     const base = await this.gitQueue.turn(cloneDir, async () => {
       await clone.sync(url);
@@ -812,6 +909,8 @@ export class Reviews {
       if (fetched.code !== 0) await clone.git(['fetch', '--quiet', 'origin', mr.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
       const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
       if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
+      // (the branch was pushed anew, and the clone is a new one: a server keeps such a commit for a while)
+      if (old && !(await has(old.sha))) await clone.git(['fetch', '--quiet', 'origin', old.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
       let from = mr.diffRefs?.base_sha;
       if (!from || !(await has(from))) {
         const mb = await clone.git(['merge-base', `origin/${mr.targetBranch}`, mr.sha], { allowFail: true });
@@ -832,28 +931,35 @@ export class Reviews {
       return from;
     }, signal);
     st.refs = { base_sha: base, start_sha: mr.diffRefs?.start_sha ?? base, head_sha: mr.sha };
-    const has = async (sha: string) => (await clone.git(['cat-file', '-e', `${sha}^{commit}`], { allowFail: true })).code === 0;
 
-    const diffText = (await clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', base, mr.sha])).stdout;
-    const files = parseDiff(diffText);
-    st.files = files.length;
-    st.added = files.reduce((n, f) => n + f.added, 0);
-    st.removed = files.reduce((n, f) => n + f.removed, 0);
+    const diff = (from: string, to: string, allowFail = false) => clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', from, to], { allowFail });
+    const files = parseDiff((await diff(base, mr.sha)).stdout);
     if (!files.length) {
       st.status = 'failed';
       st.error = 'the merge request changes nothing against its target branch';
       return;
     }
-    // a review after another one of an older commit: what changed since is what is looked at
-    let since: Set<string> | undefined;
-    if (before?.status === 'published' && before.sha && before.sha !== mr.sha && (await has(before.sha))) {
-      const names = await clone.git(['diff', '--name-only', '-M', before.sha, mr.sha], { allowFail: true });
-      if (names.code === 0) {
-        since = new Set(names.stdout.split('\n').map((l) => l.trim()).filter(Boolean));
-        st.since = before.sha;
-      }
+    let focus = files;
+    /** the target branch was taken in since: what others wrote there is not looked at */
+    let moved = false;
+    /** what the merge request had changed and the new commits took out again: files that are not in its diff any more */
+    let out: string[] = [];
+    if (old) {
+      const d = await diff(old.sha, mr.sha, true);
+      if (d.code === 0) {
+        st.since = old.sha;
+        moved = old.refs?.base_sha !== base;
+        const now = new Map(files.map((f) => [f.path, f]));
+        const then = new Map((moved && old.refs ? parseDiff((await diff(old.refs.base_sha, old.sha, true)).stdout) : []).map((f) => [f.path, f]));
+        // (with the target branch as it was, all of it is the merge request's own – also what is not in its diff any more)
+        focus = parseDiff(d.stdout).flatMap((f) => (!moved ? f : now.has(f.path) || then.has(f.oldPath) ? (ownHunks(f, now.get(f.path), then.get(f.oldPath)) ?? []) : []));
+        const shown = new Set(files.flatMap((f) => [f.path, f.oldPath]));
+        out = focus.map((f) => f.path).filter((p) => !shown.has(p));
+      } else st.sinceGone = old.sha;
     }
-    const focus = since ? files.filter((f) => since!.has(f.path)) : files;
+    st.files = focus.length;
+    st.added = focus.reduce((n, f) => n + f.added, 0);
+    st.removed = focus.reduce((n, f) => n + f.removed, 0);
     const code = focus.filter((f) => f.status !== 'deleted' && !f.binary);
     st.languages = detectLanguages(dir, code.map((f) => f.path));
     this.save(st);
@@ -872,10 +978,13 @@ export class Reviews {
     st.skills = choice.skills.map((s) => ({ name: s.name, builtin: s.builtin, source: s.source }));
     st.skippedSkills = choice.skipped;
 
+    // (a closing note has no commit of its own: Kurultay's is of its last review)
+    const madeOn = (d: MrDiscussion): string => (d.sha ? (d.sha === mr.sha ? '' : d.sha) : old && d.notes[0]?.body.includes(REVIEW_MARK) ? old.sha : '');
     const said = discussions
       .filter((d) => d.notes.length)
-      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}`)
+      .map((d) => `- ${d.path ? `${d.path}${d.line ? `:${d.line}` : ''}` : 'general'} – ${d.notes[0]!.author.name || d.notes[0]!.author.username}: ${d.notes[0]!.body.replace(/\s+/g, ' ').slice(0, 240)}${madeOn(d) ? ` (made on the older commit ${madeOn(d).slice(0, 10)})` : ''}`)
       .slice(0, 60);
+    const older = said.some((l) => / \(made on the older commit \w+\)$/.test(l));
     const overview = this.overview(project.path || mr.project);
     const intro = [
       `Review this merge request.`,
@@ -883,8 +992,8 @@ export class Reviews {
       `Author: ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch} · ${mr.project}`,
       mr.description.trim() ? `Description:\n${mr.description.trim().slice(0, 4000)}` : 'Description: (none)',
       st.languages.length ? `Languages: ${st.languages.map((l) => `${l.label}${l.version ? ` ${l.version} (from ${l.from})` : ' (standard not found in the build files – do not assume a new one)'}`).join('; ')}` : '',
-      since ? `This merge request was reviewed before, at commit ${before!.sha.slice(0, 10)}. Review what changed since then: ${focus.length} of its ${files.length} files, shown below.` : '',
-      said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}` : '',
+      st.since ? `This merge request was reviewed before, at commit ${st.since.slice(0, 10)}. Review what changed since then: ${focus.length - out.length} of its ${files.length} files${out.length ? ` and ${plural(out.length, 'file')} it no longer changes` : ''}, shown below. The change below goes from that commit to the new one: a "-" line is what that commit had, so a problem in it may be settled now.${moved ? ' What only came in from the target branch is left out.' : ''}${out.length ? ` The new commits took out again what it had changed in ${out.slice(0, 20).join(', ')}${out.length > 20 ? ` and ${out.length - 20} more` : ''}: does the rest still need it? No comment can stand there – put it on the changed line that needs what is gone, or say it in the closing word.` : ''}` : '',
+      said.length ? `Already said on this merge request (do not repeat it):\n${said.join('\n')}${older ? '\nWhat was made on an older commit speaks of the code as it was then, its line numbers too, and may be settled since. Do not take it for a problem that is still there, and do not write that it is, unless the code as it is now shows it.' : ''}` : '',
       overview ? `Project overview (from an analysis of this repository):\n${overview}` : '',
     ]
       .filter(Boolean)
@@ -892,7 +1001,8 @@ export class Reviews {
     const role = [REVIEW_ROLE(this.language()), skillsSection(choice.skills, rulesBudget(app))].filter(Boolean).join('\n\n');
 
     const byPath = new Map(files.map((f) => [f.path, f]));
-    const earlier = (before?.findings ?? []).filter((f) => f.state === 'published');
+    const earlier: Finding[] = [];
+    for (let b = st.before; b; b = b.before) earlier.push(...b.findings.filter((f) => f.state === 'published'));
     let ids = 0;
     const onComment = (rc: ReviewComment): { ok: boolean; message: string; id?: string } => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
@@ -900,17 +1010,20 @@ export class Reviews {
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this merge request'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines the merge request shows in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem (and name line ${rc.line} in the text), or say it in the summary.` };
-      const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
-      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment));
+      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment));
+      // (one that is left out stays in the comment, as code to read)
+      const body = without && rc.suggestion ? withCode(rc.comment, rc.suggestion) : rc.comment;
+      const left = without ? ` Its suggestion was left out: ${without}.` : '';
       // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && suggestion && had.suggestion === undefined && had.state === 'draft') {
-        had.suggestion = suggestion;
+      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'draft') {
+        had.body = body;
+        if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
       }
-      if (had) return { ok: false, message: 'You already gave this comment on this line.' };
-      if (earlier.some((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
+      if (had) return { ok: false, message: `You already gave this comment on this line.${left}` };
+      if (earlier.some((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment))) return { ok: false, message: 'This was already said in the review before; it is still on the merge request.' };
       const fid = `f${++ids}`;
       st.findings.push({
         id: fid,
@@ -920,13 +1033,13 @@ export class Reviews {
         ...(at.old !== undefined ? { oldLine: at.old } : {}),
         ...(at.line !== rc.line ? { asked: rc.line } : {}),
         severity: rc.severity,
-        body: rc.comment,
+        body,
         ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'draft',
       });
       this.save(st);
-      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
+      return { ok: true, id: fid, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${left}` };
     };
 
     show('reviewing');
@@ -935,7 +1048,7 @@ export class Reviews {
       role,
       intro,
       files: focus,
-      before: textBefore(dir, base, signal),
+      before: textBefore(dir, st.since ?? base, signal),
       label: `review:${st.id}`,
       ...(st.use ? { agent: st.use } : {}),
       ...(st.useModel ? { model: st.useModel } : {}),
@@ -968,8 +1081,10 @@ export class Reviews {
     if (r.agent) st.agent = r.agent;
     st.summary = r.summary;
     if (r.gaps?.length) st.gaps = r.gaps;
-    if (r.status === 'done') st.status = 'draft';
-    else if (st.findings.length) {
+    if (r.status === 'done') {
+      st.status = 'draft';
+      st.before = lastPublished(st.before);
+    } else if (st.findings.length) {
       // it did not come to its end, but what it found is real
       st.status = 'draft';
       st.error = `the reviewer did not finish (${r.error || r.status}) – the findings so far are kept`;
@@ -995,7 +1110,10 @@ export class Reviews {
         f.body = change.body.trim();
       }
       if (change.suggestion === null || change.suggestion === '') delete f.suggestion;
-      else if (typeof change.suggestion === 'string') f.suggestion = change.suggestion.replace(/\s+$/, '');
+      else if (typeof change.suggestion === 'string' && change.suggestion.replace(/\s+$/, '') !== f.suggestion) {
+        f.suggestion = change.suggestion.replace(/\s+$/, '');
+        f.suggestionEdited = true;
+      }
       if (change.severity) f.severity = change.severity;
       if (f.state === 'failed') {
         f.state = 'draft';
@@ -1035,15 +1153,17 @@ export class Reviews {
     return st;
   }
 
-  /** Throw a draft away (what is already on the merge request stays there). */
+  /** Throw a draft away (what is already on the merge request stays there): the review before it is the current one again. */
   discard(id: string): { ok: boolean } {
     const st = this.editable(id);
     const kept = st.findings.filter((f) => f.state === 'published');
     if (kept.length || st.summaryPublished) {
-      st.findings = kept;
-      st.status = 'published';
-      delete st.error;
-      this.save(st);
+      const { before, error: _e, newer: _n, ...rest } = st;
+      const there: ReviewState = { ...rest, findings: kept, status: 'published' };
+      // (what got to the merge request is the last published review now, also behind the draft that comes back)
+      this.save(before && before.status !== 'published' ? comeBack(behind(before, there), st) : there);
+    } else if (st.before) {
+      this.save(comeBack(st.before, st));
     } else {
       rmSync(this.file(id), { force: true });
       this.deps.changed('reviews', id);
@@ -1054,7 +1174,7 @@ export class Reviews {
   /** Put a draft on the merge request: each finding on its line, then the closing note. Stop ends it: what is not sent stays in the draft. */
   async publish(id: string): Promise<ReviewState> {
     const st = this.editable(id);
-    if (st.status === 'failed' && !st.findings.length) throw new Error('this review found nothing to publish – run it again');
+    if (isEmpty(st)) throw new Error('this review found nothing to publish – run it again');
     try {
       await this.publishState(st);
     } finally {
@@ -1191,6 +1311,10 @@ export class Reviews {
     }
     const failed = st.findings.filter((f) => f.state === 'failed').length;
     st.status = failed ? 'draft' : 'published';
+    if (!failed) {
+      delete st.before;
+      delete st.newer;
+    }
     st.error = said(failed ? `${failed} comment(s) could not be sent – Publish tries them again` : undefined);
   }
 

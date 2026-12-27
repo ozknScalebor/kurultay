@@ -9,17 +9,19 @@
  *   4  each part in a conversation of its own: its lines, its methods whole, their classes' outline
  *   5  the places that use a changed method: each is answered for (a method changed only inside: when 4 says callers feel it)
  *   6  a look over the whole, from the summaries: what no part could see alone
- *   7  every finding is checked again by somebody who tries to refute it: right, wrong (with the line that shows it), or unsure
+ *   7  every finding is checked again by somebody who tries to refute it: right, wrong (with the line that shows it), or unsure;
+ *      when that took findings out, the closing word is written again for those that stay
  *   8  the findings, the unsure ones as questions, and what was not looked at
  */
+import { isTooLong } from '../llm/client.js';
 import type { ReviewComment } from '../review/comment.js';
 import type { FileDiff } from '../review/diff.js';
 import { generated, mapChange, type Card, type ChangeMap, type Use } from '../review/change-map.js';
-import { skeleton } from '../review/outline.js';
+import { CONTROL, maskCode, skeleton } from '../review/outline.js';
 import { cardLine, classText, fits, halves, lineCount, methodText, nameOf, PART_CHARS, PART_LINES, partsOf, piecesOf, piecesText, placesList, windows, type Part } from '../review/parts.js';
 import { errorMessage } from '../util/async.js';
 import { tryExtractJson } from '../util/text.js';
-import { findingsInText, NO_FINDINGS, reviewNudge, toComment, writeIn, type ReviewLanguage } from './review-agent.js';
+import { findingsInText, NO_FINDINGS, reviewNudge, toComment, wordsBeside, writeIn, type ReviewLanguage } from './review-agent.js';
 import { laterNotes, notesSection, type ReviewNote } from './review-notes.js';
 
 /** one conversation with the agent */
@@ -39,8 +41,8 @@ export interface FlowHost {
   title(): string;
 }
 
-/** what a second look says of a finding */
-export type Verdict = { kind: 'right' } | { kind: 'wrong' } | { kind: 'unsure'; question?: string };
+/** what a second look says of a finding (`why`: what makes a wrong one wrong, for the person) */
+export type Verdict = { kind: 'right' } | { kind: 'wrong'; why: string } | { kind: 'unsure'; question?: string };
 
 export interface FlowInput {
   root: string;
@@ -72,9 +74,7 @@ const CHECK_AT_ONCE = 8;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
 
-const TOO_LONG = /context[ _]length|maximum context|context window|too many tokens|prompt is too long|exceeds? the (?:model'?s )?(?:maximum|max|available)|reduce the length/i;
-
-const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; sum: (n: number) => string }> = {
+const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string }> = {
   Turkish: {
     breaks: 'Bu değişiklik kullanıldığı yerleri bozuyor:',
     maybe: 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:',
@@ -86,7 +86,9 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     notReviewed: 'review edilemedi',
     notAnswered: 'kullanım yeri için cevap alınamadı',
     onlyGenerated: 'Değişiklikte yalnız generated dosyalar var, review edilecek kod yok.',
+    nothingNew: 'Son review\'dan bu yana gelen commit\'ler bu merge request\'in kendi değişikliklerine dokunmuyor, review edilecek yeni kod yok.',
     sum: (n) => `Değişiklik ${n} parçada review edildi.`,
+    same: (at) => `${at} ile aynı sorun`,
   },
   English: {
     breaks: 'This change breaks places that use it:',
@@ -99,16 +101,18 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     notReviewed: 'could not be reviewed',
     notAnswered: 'no answer for this place that uses it',
     onlyGenerated: 'The change has only generated files, there is no code to review.',
+    nothingNew: 'The commits since the last review touch nothing of what this merge request changes, there is no new code to review.',
     sum: (n) => `The change was reviewed in ${n} parts.`,
+    same: (at) => `the same problem as ${at}`,
   },
 };
 
 const GIVE = `How to give the findings:
 - Record each finding with the review_comment tool of the "kurultay" MCP server (its name may read kurultay_review_comment or similar): path, line, severity (blocker, major, minor, nit), comment, and a suggestion only when the fix is short and certain.
-- A suggestion takes the place of that ONE line: write it with the line's indentation. Every other line of the file stays, so do not repeat or rewrite the lines after it – when they must change too, say it in the comment and give no suggestion.
+- A suggestion takes the place of that ONE line: write it with the line's indentation, and when it only adds lines before or after that line, with the line itself in it. Every other line of the file stays, so do not repeat or rewrite the lines after it – when they must change too, say it in the comment and give no suggestion.
 - If you have no such tool, end your last message with the findings as a JSON array in a \`\`\`json block: [{"path": "...", "line": 12, "severity": "major", "comment": "...", "suggestion": "..."}] – an empty array when there are none.
 - You only read here: do not try to change files or run commands – they are refused.`;
-const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Do not repeat the findings there: they are checked once more and listed beside it.';
+const CLOSE = '- Your last message, apart from that JSON, is the closing word the author reads: what the change does in a sentence or two, and what you could not check. Write it once, before that JSON when you give one. Do not repeat the findings there: they are checked once more and listed beside it.';
 const CLOSE_PART = '- Your last message, apart from the JSON, says in one or two sentences what these lines do and what you could not check. Do not repeat the findings.';
 const READ_LITTLE = 'Open a file only to answer a question you have about this code, and read only the lines that answer it.';
 
@@ -136,7 +140,7 @@ export function answerIn(text: string): { value?: unknown; rest: string } {
   const blocks = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)];
   for (const b of blocks.reverse()) {
     const value = tryExtractJson(b[1]!);
-    if (value !== undefined && typeof value === 'object') return { value, rest: (text.slice(0, b.index) + text.slice(b.index + b[0].length)).trim() };
+    if (value !== undefined && typeof value === 'object') return { value, rest: wordsBeside(text.slice(0, b.index), text.slice(b.index + b[0].length)) };
   }
   const value = tryExtractJson(text);
   return value !== undefined && typeof value === 'object' ? { value, rest: '' } : { rest: text.trim() };
@@ -147,7 +151,67 @@ const itemsOf = (value: unknown, key: string): Array<Record<string, unknown>> =>
   const v = Array.isArray(value) ? value : (value as Record<string, unknown> | undefined)?.[key];
   return Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [];
 };
+/** the fields of the answers that are asked for by id */
+const FIELD = 'id|verdict|why|question|proof|path|line|code|same|answer|severity|method|affected';
+/** a field's name, or a text: it ends where the next field begins, or the item */
+const FIELD_OR_TEXT = new RegExp(`"(?:${FIELD})"\\s*:|"([^]*?)"(?=\\s*(?:,\\s*"(?:${FIELD})"\\s*:|[}\\]\\s,]*$))`, 'g');
+/**
+ * The items of an answer that is no JSON as a whole, each read by itself, from its id on. What breaks it is most often the
+ * code it quotes: a quote, a backslash or a line break in it that is written as it stands there.
+ */
+function itemsIn(text: string): Array<Record<string, unknown>> {
+  const escaped = (said: string) => said.replace(/\\(?:["\\/bfnrt]|u[\da-f]{4})|["\\\u0000-\u001f]/gi, (c) => (c.length > 1 ? c : JSON.stringify(c).slice(1, -1)));
+  return text.split(/(?=\{\s*"id"\s*:)/).filter((piece) => /^\{\s*"id"/.test(piece)).flatMap((piece) => {
+    // (up to the first bracket it can be read with; one in the code it quotes is not that – and an item is short)
+    for (let end = piece.indexOf('}'); end >= 0 && end < 4000; end = piece.indexOf('}', end + 1)) {
+      try {
+        return [JSON.parse(piece.slice(0, end + 1).replace(FIELD_OR_TEXT, (all, said?: string) => (said === undefined ? all : `"${escaped(said)}"`))) as Record<string, unknown>];
+      } catch {
+        // it goes on
+      }
+    }
+    return [];
+  });
+}
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+/** the closing word in a message: what it says beside the findings, or beside another JSON */
+const wordIn = (text: string): string => {
+  const got = findingsInText(text);
+  return got.listed ? got.rest : answerIn(text).rest;
+};
+const short = (text: string, n = 160) => text.replace(/\s+/g, ' ').slice(0, n);
+
+/** a line number of a proof may be this far off: models count badly, what they quote is exact */
+const NEAR = 3;
+/** names that say nothing of a line: every code has them, and a sentence too (its articles, "o" in Turkish) */
+const NO_NAME = new Set([...CONTROL, ...'a i o is to on of as at by be it no if self null none nil undefined true false let const var val public private protected internal static final abstract export import from class struct interface enum extends implements package namespace int long float double string str bool boolean char void auto'.split(' ')]);
+const namesIn = (line: string): string[] => [...new Set((line.match(/[\p{L}_$][\p{L}\p{N}_$]*/gu) ?? []).filter((n) => !NO_NAME.has(n.toLowerCase())))];
+/**
+ * Does a second look prove what it says? A line of the code that stands there as it is quoted, another one than the line
+ * the finding (`of`) is about (that one is the problem or it is not – it cannot vouch for itself), and a reason that
+ * speaks of that line by a name in it. "It works as intended", with any line of the file beside it, proves nothing.
+ */
+export function proves(lines: string[], at: { line: number; code: string; of?: { line: number; comment: string } }, why: string): boolean {
+  const bare = (t: string) => t.replace(/\s+/g, '');
+  const quoted = at.code.split('\n').map(bare).filter((q) => q.length > 2);
+  const code = maskCode(lines.join('\n')).split('\n');
+  const near = (line: number) => Array.from({ length: 2 * NEAR + 1 }, (_, i) => line - NEAR + i).sort((a, b) => Math.abs(a - line) - Math.abs(b - line));
+  /** a text speaks of a line: by a name in it – also one in quotes ("lodash": …, #include "total.h"), not by what a comment or a sentence in quotes says */
+  const speaks = (text: string, n: number) => {
+    const line = code[n - 1] ?? '';
+    const inQuotes = [...line.matchAll(/"/g)].map((m) => /^(["'`])([^\s"'`]+)\1/.exec(lines[n - 1]!.slice(m.index))?.[2] ?? '');
+    return namesIn([line, ...inQuotes].join(' ')).some((name) => new RegExp(`(?<![\\p{L}\\p{N}_$])${name.replace(/\$/g, '\\$')}(?![\\p{L}\\p{N}_$])`, 'iu').test(text));
+  };
+  // (the finding's number may be off as well: it is about the nearest line it speaks of)
+  const { of } = at;
+  const own = of ? [of.line, near(of.line).find((n) => speaks(of.comment, n))] : [];
+  return near(at.line).some((n) => {
+    const text = bare(lines[n - 1] ?? '');
+    // (a quote may hold less than its line, or the line's number before it)
+    const there = quoted.length ? quoted.some((q) => text.includes(q) || (text.length > 2 && q.includes(text))) : n === at.line;
+    return !own.includes(n) && there && speaks(why, n);
+  });
+}
 
 export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<FlowResult> {
   const { signal, language } = input;
@@ -170,7 +234,9 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     else if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
     return { ok: r.ok, message: r.message };
   };
-  host.onComment((rc) => take(rc));
+  /** only the closing word is asked: what is found now nobody would check */
+  let closed = false;
+  host.onComment((rc) => (closed ? { ok: false, message: 'The findings are closed: only the closing word is asked for now.' } : take(rc)));
   const takeText = (text: string) => {
     const got = findingsInText(text);
     for (const f of got.findings) {
@@ -201,7 +267,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     } catch (e) {
       if (e instanceof Stopped || signal.aborted) throw new Stopped();
       const error = errorMessage(e);
-      if (!TOO_LONG.test(error)) failed++;
+      if (!isTooLong(error)) failed++;
       lastError = error;
       return { ok: false, error };
     }
@@ -218,14 +284,15 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
   const answers = async (t: Talk, text: string, key: string, ids: string[], others?: (a: Record<string, unknown>) => void): Promise<Map<string, Record<string, unknown>>> => {
     const got = new Map<string, Record<string, unknown>>();
     const read = (said: string) => {
-      for (const a of itemsOf(answerIn(said).value, key)) {
+      const items = itemsOf(answerIn(said).value, key);
+      for (const a of items.length ? items : itemsIn(said)) {
         if (!str(a.id)) others?.(a);
         else if (ids.includes(str(a.id)) && !got.has(str(a.id))) got.set(str(a.id), a);
       }
     };
     read(await ask(t, text));
     const left = ids.filter((i) => !got.has(i));
-    if (left.length) read(await ask(t, `[Kurultay] No answer came for: ${left.join(', ')}. Answer for each of them now, as the same JSON in a \`\`\`json block.`));
+    if (left.length) read(await ask(t, `[Kurultay] No answer came for: ${left.join(', ')}. Answer for each of them now, as the same JSON in a \`\`\`json block – a " or a \\ in code you quote there is written \\" or \\\\.`));
     return got;
   };
 
@@ -239,7 +306,8 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       if (why) gaps.push(`${f.path}: ${w.generated}`);
       else files.push(f);
     }
-    if (!files.length) return { status: 'done', summary: w.onlyGenerated, gaps };
+    // (no file at all: a review of what changed since the last one, and only the target branch came in)
+    if (!files.length) return { status: 'done', summary: input.files.length ? w.onlyGenerated : w.nothingNew, gaps };
     const map = await mapChange({ root: input.root, files, before: input.before, signal });
     stopped();
     if (map.error) gaps.push(`${w.noSearch} (${map.error})`);
@@ -257,14 +325,16 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     };
     /**
      * What goes with some lines of the change: their methods whole, their classes' outline, the heads of what they call –
-     * as much of it again as a part may be; the reviewer reads the rest in the files.
+     * as much of it again as a part may be (`little`: as these lines are, their model has less room than that); the
+     * reviewer reads the rest in the files.
      */
-    const around = async (cards: Card[], pieces: Part['pieces']): Promise<string> => {
+    const around = async (cards: Card[], pieces: Part['pieces'], little = false): Promise<string> => {
       const out: string[] = [];
       if (cards.length) out.push(`The methods these lines touch:\n${cards.map(cardLine).join('\n')}`);
       let used = out.join('\n');
+      const most = little ? Math.max(2000, piecesText(pieces).length) : PART_CHARS;
       const room = (t: string): boolean => {
-        if (!fits(`${used}\n${t}`)) return false;
+        if (!fits(`${used}\n${t}`) || used.length + t.length > most) return false;
         used += `\n${t}`;
         return true;
       };
@@ -392,7 +462,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       if (r.ok) closer = r.value.me;
       else error = r.error;
       // the change is short, the model's room shorter still: in parts then
-      if (!r.ok && TOO_LONG.test(r.error)) {
+      if (!r.ok && isTooLong(r.error)) {
         whole = undefined;
         error = undefined;
       }
@@ -405,8 +475,21 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       let total = parts.length;
       const reviewed: Array<Part & { me: Reviewer }> = [];
       const progress = () => phase(total > 1 ? `reviewing the change – ${done} of ${total} parts done` : 'reviewing');
-      const work = [...parts];
-      const one = async (part: Part): Promise<void> => {
+      /** a part, or a piece of the part `of` */
+      type Work = Part & { of: number };
+      const work: Work[] = parts.map((p, of) => ({ ...p, of }));
+      /** what is left of parts whose smallest piece was too long all the same: it waits until every other part had its turn */
+      const last: Work[] = [];
+      const inPieces = (part: Work, next: Part[]): Work[] => {
+        total += next.length - 1;
+        return next.map((p) => ({ ...p, of: part.of, little: true }));
+      };
+      /** a part in pieces, the first of them as small as it gets */
+      const smallest = (part: Work): Work[] => {
+        const [first, ...rest] = inPieces(part, halves(part) ?? [part]);
+        return rest.length ? [...smallest(first!), ...rest] : [first!];
+      };
+      const one = async (part: Work): Promise<void> => {
         const inside = part.cards.filter((c) => c.kind === 'body' && c.uses.length + c.maybe.length > 0);
         const r = await talk(async (t) => {
           const { me, said } = await review(t, [
@@ -414,7 +497,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
             total > 1 ? `The change is reviewed in ${total} parts; this is one of them. Comment on this part only – the places elsewhere that use its methods are looked at after this.` : '',
             fileList,
             `${changeHead}\n\n${piecesText(part.pieces)}`,
-            await around(part.cards, part.pieces),
+            await around(part.cards, part.pieces, part.little),
             READ_LITTLE,
             `${GIVE}\n${total > 1 ? CLOSE_PART : CLOSE}`,
             inside.length ? `Say one more thing at the end of your last message, in a \`\`\`json block: for each method that changed only inside (${inside.map((c) => `${c.id} ${nameOf(c)}`).join(', ')}), whether its callers feel the change – another return value, null, an exception, another order, a check that is gone: {"callers": [{"id": "${inside[0]!.id}", "affected": true, "why": "..."}]} (findings you give as JSON go in the same object, under "findings").` : '',
@@ -434,11 +517,12 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         if (r.ok) {
           reviewed.push({ ...part, me: r.value });
           done++;
-        } else if (TOO_LONG.test(r.error) && halves(part)) {
-          input.onStep?.('a part was too long for the model – going on with it in two');
-          total++;
-          work.push(...halves(part)!);
+        } else if (failed < GIVE_UP && isTooLong(r.error) && !(part.little && !halves(part))) {
+          const next = halves(part) ?? [part];
+          input.onStep?.(`a part was too long for the model – going on with it ${next.length > 1 ? 'in two' : 'and less around it'}`);
+          work.unshift(...inPieces(part, next));
         } else {
+          if (failed < GIVE_UP && isTooLong(r.error)) for (const p of work.filter((x) => x.of === part.of)) last.push(...work.splice(work.indexOf(p), 1));
           total = Math.max(total, 1);
           error ??= r.error;
           // its methods' callers are looked at all the same: nobody said they are not affected
@@ -448,7 +532,18 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         progress();
       };
       progress();
-      while (work.length) await each(work.splice(0), one);
+      await each(work.splice(0), one);
+      // (as long as no part fitted, two at a time are made smaller; when not even a few lines of one did, a few lines of
+      // each other one are tried – one part never takes the others with it –, and when none of them fits, nothing will)
+      while (work.length || last.length) {
+        if (!work.length) {
+          if (!reviewed.length) failed = GIVE_UP;
+          work.push(...last.splice(0));
+        }
+        const hopeless = failed < GIVE_UP && !reviewed.length && last.length > 0;
+        if (hopeless) work.unshift(...smallest(work.shift()!));
+        await each(work.splice(0, reviewed.length ? work.length : hopeless ? 1 : AT_ONCE), one);
+      }
       if (reviewed.length) error = undefined;
       await catchUp();
 
@@ -487,12 +582,19 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     }
 
     // ---- 7: every finding once more; a note written meanwhile may bring new ones
-    await check();
-    while (await catchUp()) await check();
+    /** what the second look took out; `told`: the closing word was written with that in mind */
+    const gone: Array<{ f: Candidate; why: string; told?: true }> = [];
+    const unsure = new Set<Candidate>();
+    /** the closing word made here, when the agent's own does not fit any more */
+    let made: string | undefined;
+    do {
+      await check();
+      await wordAgain();
+    } while (await catchUp());
 
     // ---- 8
     const unused = map.error ? [] : map.cards.filter((c) => c.kind === 'new' && !c.uses.length && !c.maybe.length && c.name !== c.owner && !/^(?:main|constructor|__\w+__)$/.test(c.name) && !c.signature.includes('@') && !/\boverride\b|\bvirtual\b/.test(c.signature) && !/(?:^|[/._-])(?:tests?|specs?)(?:[/._-]|$)|Tests?\.\w+$/i.test(c.path) && /^[A-Za-z_$]/.test(c.name));
-    const said = closer?.word || partWords.join('\n');
+    const said = made ?? (closer?.word || partWords.join('\n'));
     const summary = [
       said || (error || found.length ? '' : NO_FINDINGS[language]),
       unplaced.length ? `${w.unplaced}:\n${unplaced.map((u) => `- ${u}`).join('\n')}` : '',
@@ -636,14 +738,18 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
           `The change is in the files already: the code below is as it is now. ${READ_LITTLE}`,
           b.text,
           notesSection(host.notes()),
-          `Answer for every finding (${b.list.map((f) => f.id).join(', ')}) in one \`\`\`json block at the end of your last message:\n{"findings": [{"id": "F1", "verdict": "right"}, {"id": "F2", "verdict": "wrong", "why": "...", "proof": {"path": "src/a.java", "line": 12}}, {"id": "F3", "verdict": "unsure", "question": "..."}]}\nverdict is one of: right – the code shows the problem; wrong – a line of the code shows there is none: proof names that line, without it a finding is not wrong; unsure – the code does not say (whether it is meant that way, what comes from outside): question asks the author what would settle it, in one sentence. The same problem as another finding of this list: "verdict": "wrong", "same": "F1". ${inLanguage}`,
+          `Before you call a finding wrong, take the very case it speaks of and follow it through the code, value by value: only when that case ends well is the finding wrong. That the code looks meant, or usual, does not make a finding wrong.`,
+          `Answer for every finding (${b.list.map((f) => f.id).join(', ')}) in one \`\`\`json block at the end of your last message:\n{"findings": [{"id": "F1", "verdict": "right"}, {"id": "F2", "verdict": "wrong", "why": "...", "proof": {"path": "src/a.java", "line": 12, "code": "if (rows == null) return;"}}, {"id": "F3", "verdict": "unsure", "question": "..."}]}\nverdict is one of: right – the code shows the problem; wrong – another line of the code than the one the finding is about shows there is none: proof names that line and quotes it as it stands (code), why says in one sentence what this line does to the finding's case, with the names in it; without both a finding is not wrong; unsure – the code does not say (whether it is meant that way, what comes from outside): question asks the author what would settle it, in one sentence. The same problem as another finding of this list: "verdict": "wrong", "same": "F1". ${inLanguage}`,
         ].filter(Boolean).join('\n\n'), 'findings', b.list.map((f) => f.id)));
         done += b.list.length;
         progress();
         for (const f of b.list) {
           f.checked = true;
           const a = r.ok ? r.value.get(f.id) : undefined;
-          input.onVerdict(f.ref, await verdict(a, f, b.list, r.ok ? r.value : new Map()));
+          const v = await verdict(a, f, b.list, r.ok ? r.value : new Map());
+          if (v.kind === 'wrong') gone.push({ f, why: v.why });
+          else if (v.kind === 'unsure') unsure.add(f);
+          input.onVerdict(f.ref, v);
         }
       });
     }
@@ -658,12 +764,45 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
       if (!a || !said.startsWith('wrong')) return { kind: 'right' };
       // the same as one that stays: this one goes (of two that name each other, the first stays)
       const twin = list.find((x) => x.id === str(a.same) && x !== f);
-      if (twin && (str(all.get(twin.id)?.same) !== f.id || list.indexOf(twin) < list.indexOf(f))) return { kind: 'wrong' };
-      const proof = a.proof as { path?: unknown; line?: unknown } | undefined;
+      if (twin && (str(all.get(twin.id)?.same) !== f.id || list.indexOf(twin) < list.indexOf(f))) return { kind: 'wrong', why: w.same(`${twin.rc.path}:${twin.rc.line}`) };
+      const proof = a.proof as { path?: unknown; line?: unknown; code?: unknown } | undefined;
+      const why = str(a.why);
       const path = str(proof?.path).replace(/\\/g, '/').replace(/^\.\//, '');
       const line = Number(proof?.line);
       if (!path || path.startsWith('/') || /^[a-z]:/i.test(path) || path.split('/').includes('..') || !Number.isInteger(line)) return unsure;
-      return (await map.read(path))?.[line - 1]?.trim() ? { kind: 'wrong' } : unsure;
+      const lines = await map.read(path);
+      return lines && proves(lines, { line, code: str(proof?.code), ...(path === f.rc.path ? { of: f.rc } : {}) }, why) ? { kind: 'wrong', why } : unsure;
+    }
+    /** The closing word was written before the second look: when that took findings out, it is written again for those that stay. */
+    async function wordAgain(): Promise<void> {
+      const fresh = gone.filter((g) => !g.told);
+      if (!fresh.length) return;
+      made = undefined;
+      const stay = found.filter((f) => !gone.some((g) => g.f === f));
+      if (closer && failed < GIVE_UP) {
+        phase('writing the closing word again');
+        closed = true;
+        try {
+          const word = wordIn(await ask(closer.t, [
+            '[Kurultay] The findings were checked once more by somebody else, and your closing word no longer fits them.',
+            `Taken out, the author does not see them:\n${fresh.slice(0, 40).map(({ f, why }) => `- ${f.rc.path}:${f.rc.line} ${short(f.rc.comment)} – ${short(why)}`).join('\n')}${fresh.length > 40 ? `\n- and ${fresh.length - 40} more` : ''}`,
+            stay.length ? `These stay, the author reads them beside your word:\n${stay.slice(0, 60).map((f) => `- [${f.rc.severity}${unsure.has(f) ? ', asked as a question' : ''}] ${f.rc.path}:${f.rc.line} ${short(f.rc.comment)}`).join('\n')}${stay.length > 60 ? `\n- and ${stay.length - 60} more` : ''}` : 'No finding stays.',
+            `Write the closing word again, for the change and for what stays: what the change does in a sentence or two, and what you could not check. Say nothing of what was taken out, and no number of problems. Give only the closing word: no JSON, no new finding, no word about this message. ${writeIn(language)}`,
+          ].join('\n\n')));
+          if (word) {
+            closer.word = word;
+            for (const g of fresh) g.told = true;
+            return;
+          }
+        } catch (e) {
+          if (e instanceof Stopped || signal.aborted) throw new Stopped();
+          // the review is done all the same: the word is made here
+        } finally {
+          closed = false;
+        }
+      }
+      // (nothing of the findings: they stand beside it, and the person may still take one out)
+      made = [partWords[0], stay.length ? '' : NO_FINDINGS[language]].filter(Boolean).join('\n');
     }
   } catch (e) {
     if (e instanceof Stopped || signal.aborted) return { status: 'stopped', summary: '', gaps };

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { _electron } from 'playwright-core';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +78,10 @@ const reviewScript = (task, step) =>
   /Title: Slow one/.test(task)
     ? slowReview === 'fail'
       ? { content: '' }
+      : slowReview === 'silent'
+      ? { content: '', after: reviewHeld }
+      : slowReview === 'left out'
+      ? [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 1, severity: 'major', comment: 'Bu başlığın altında **hiç not yok**.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not eklendi, 2 sorun var.' } } }][step]
       : [{ content: '', toolCall: { name: 'review_comment', args: { path: 'NOTES.md', line: 2, severity: 'minor', comment: 'Bu not eksik.' } } }, { content: '', toolCall: { name: 'finish', args: { summary: 'Bir not.' } }, after: reviewHeld }][step]
     : [
     /One more test/.test(task)
@@ -87,11 +92,14 @@ const reviewScript = (task, step) =>
 /** the reviewer of a local review: a finding with a fix, one without, then its closing word */
 const localScript = (step) => [
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/mathutil.js', line: 3, severity: 'major', comment: 'Üst sınır yerine `min` kullanılmış.', suggestion: '  return Math.min(Math.max(value, min), max);' } } },
-  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.' } } },
+  { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'minor', comment: 'Bu dosyanın testi yok.', suggestion: 'import assert from "node:assert";\nassert.ok(true);' } } },
   { content: '', toolCall: { name: 'review_comment', args: { path: 'src/extra.js', line: 1, severity: 'major', comment: 'Bu sabit başka yerde de tanımlı olabilir.' } } },
   { content: '', toolCall: { name: 'finish', args: { summary: 'clamp yanlış; extra.js test edilmemiş.' } }, after: localHeld },
 ][step];
 const TODO = '// math utilities\nexport function clamp(value, min, max) {\n  throw new Error("TODO");\n}\n';
+const STATS_PATH = 'src/reporting/quarterly/aggregated-user-statistics-of-every-department/stats.py';
+const STATS = 'def mean(values):\n    total = sum(values)\n    return total / len(values)\n\n\ndef read_config(path):\n    f = open(path)\n    data = f.read()\n    return eval(data)\n\n\ndef find_user(conn, name):\n    cur = conn.execute("SELECT id FROM users WHERE name = \'" + name + "\'")\n    return cur.fetchone()[0]\n';
+const STATS_FIXED = STATS.replace('def read_config', 'import ast\n\n\ndef read_config').replace('eval(data)', 'ast.literal_eval(data)').replace(/ {4}cur = conn[^]*$/, '    cur = conn.execute("SELECT id FROM users WHERE name = ?", [name])\n    row = cur.fetchone()\n    return row[0] if row else None\n');
 const DONE_CLAMP = '// math utilities\nexport function clamp(value, min, max) {\n  return Math.min(Math.max(value, min), max);\n}\n';
 /** … as the local reviewer finds it: its upper bound is wrong */
 const WRONG_CLAMP = DONE_CLAMP.replace('min), max)', 'min), min)');
@@ -107,9 +115,12 @@ function agentScript(r) {
   const second = /Answer for every (finding|place) \(([^)]*)\)/.exec(user);
   if (second) {
     const unsure = (id) => new RegExp(`^${id}, .*(?:başka yerde de tanımlı|Bu not eksik)`, 'm').test(user);
-    const answers = (second[2].match(/[UF]\d+/g) ?? []).map((id) => (second[1] === 'place' ? { id, answer: 'fine' } : unsure(id) ? { id, verdict: 'unsure', question: 'Bilerek mi böyle?' } : { id, verdict: 'right' }));
+    const wrong = (id) => new RegExp(`^${id}, .*hiç not yok`, 'm').test(user);
+    const answers = (second[2].match(/[UF]\d+/g) ?? []).map((id) => (second[1] === 'place' ? { id, answer: 'fine' } : wrong(id) ? { id, verdict: 'wrong', why: '`One note.` satırı başlığın altında duruyor', proof: { path: 'NOTES.md', line: 3, code: 'One note.' } } : unsure(id) ? { id, verdict: 'unsure', question: 'Bilerek mi böyle?' } : { id, verdict: 'right' }));
     return say(`\`\`\`json\n${JSON.stringify({ [`${second[1]}s`]: answers })}\n\`\`\``);
   }
+  // the closing word once more, as the second look took a finding out
+  if (/^\[Kurultay\] The findings were checked once more/.test(user)) return say('Bir not eklendi.');
   if (/ABC-15: Mid-step note/.test(user)) {
     midAsked = true;
     return [{ ...call('write_file', { path: 'mid.txt', content: 'one\n' }), after: noteHeld }][step] ?? say('mid.txt is written.');
@@ -117,6 +128,9 @@ function agentScript(r) {
   if (/Also write mid2\.txt/.test(user)) return [call('write_file', { path: 'mid2.txt', content: 'two\n' })][step] ?? say('mid2.txt is written too.');
   if (/Tell me slowly about clamp|ABC-13: Slow issue/.test(user)) return { content: SLOW_UI, chunkMs: 40 };
   if (stopHeld && /Implement clamp, then stop/.test(user)) return { content: '', after: stopHeld };
+  // a small model at the comments of a merge request: it answers in its own form and leaves one out, then does the one it was to leave, too
+  if (/# Review comments on the merge request[^]*User statistics/.test(user)) return say('**Comment 1 (satır 9):** `eval()` güvenli değil, `ast.literal_eval()` kullanılmalı.\n\nComment 2 (satır 13): SQL injection riski var, parametreli sorgu kullanılmalı.\n\nİkisi de doğru.');
+  if (/# What I chose[^]*stats\.py/.test(user)) return [call('write_file', { path: STATS_PATH, content: STATS_FIXED })][step] ?? say('Comment 1: done\nComment 2: done\nComment 3: not done – İstenmedi.');
   // the comments of a merge request handed to the work (Fix with AI): weighed first, then what the developer decided
   if (/# Review comments on the merge request/.test(user)) return say('Comment 1: do – a named constant reads better; I would add LIMIT.\nComment 2: skip – this project has no test framework.');
   // a finding of a local review handed to the agent: weighed first, then what the person says
@@ -1005,7 +1019,9 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   assert.match(await launch.textContent(), /opencode\.json[\s\S]*"compaction": \{\s*"auto": false\s*\}[\s\S]*OPENCODE_CONFIG=<agent folder>/);
   await launch.getByRole('button', { name: 'Close' }).first().click();
   await coreCard.getByRole('button', { name: 'Reset to defaults' }).click();
-  await w.getByRole('alertdialog', { name: 'Reset OpenCode?' }).getByRole('button', { name: 'Reset' }).click();
+  const reset = w.getByRole('alertdialog', { name: 'Reset OpenCode?' });
+  assert.match(await reset.textContent(), /Its 1 setting you changed goes back to OpenCode's defaults\./);
+  await reset.getByRole('button', { name: 'Reset' }).click();
   await toast(/OpenCode: back to its defaults/);
   assert.equal(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).agentCore, undefined);
   // another agent: its own settings and its own search
@@ -1137,12 +1153,13 @@ test('a project: open the folder, do a task, look at the diff, apply', async () 
   assert.equal(await w.getByLabel('Message').isDisabled(), false);
   await w.getByLabel('Message').fill('Implement clamp in src/mathutil.js');
   await w.getByLabel('Message').press('Control+Enter');
-  // the agent asks before it runs a command: Always allow – for the rest of this session
+  // the agent asks before it runs a command: the button says what it allows, and for how long
   const asks = w.getByRole('group', { name: 'The agent asks' });
   await asks.waitFor({ timeout: 60_000 });
   assert.match(await asks.textContent(), /The agent wants to run: node test\.js/);
-  assert.equal(await asks.getByRole('button', { name: /^Always allow/ }).getAttribute('title'), 'every command for the rest of this session');
-  await asks.getByRole('button', { name: /^Always allow/ }).click();
+  assert.deepEqual((await asks.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Allow all commands for this session', 'Reject']);
+  await shot('09i-permission');
+  await asks.getByRole('button', { name: 'Allow all commands for this session' }).click();
   // nothing waits to be applied: the work ends with the change in the folder, and Discard under it
   await w.getByText(/^Changed in your folder: 1 file, \+1 \/ −1 lines\.$/).waitFor({ timeout: 120_000 });
   assert.match(readFileSync(join(project, 'src/mathutil.js'), 'utf8'), /Math\.min/);
@@ -2020,7 +2037,7 @@ test('one flow: an edit is shown where it happened, a question of the agent is a
   assert.equal(await dv.locator('button.lc').count(), 0);
   await dv.getByRole('button', { name: 'Close' }).click();
   await shot('09d-one-flow');
-  await box.getByRole('button', { name: /^Allow/ }).click();
+  await box.getByRole('button', { name: 'Allow', exact: true }).click();
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   await discardLast(turn);
   await turn.locator('.result').getByText(/^Discarded – /).waitFor({ timeout: 30_000 });
@@ -2037,7 +2054,7 @@ test('the agent asks before it acts; the question is a message of the session an
   assert.equal(await w.locator('.turn').last().locator('.flow + .qmsg').count(), 1);
   const q = box.getByRole('group', { name: /^The agent wants to do this: Should clamp also accept min > max \(swap them\)\?$/ });
   await q.waitFor();
-  assert.deepEqual((await q.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Always allow', 'Reject']);
+  assert.deepEqual((await q.locator('.opt').allTextContents()).map((t) => t.trim()), ['Allow', 'Allow all steps like this for this session', 'Reject']);
   // the box under the conversation answers it; Esc writes to the agent instead, Answer the agent brings it back
   const composer = w.locator('.composer');
   await w.locator('.composer.answering').waitFor();
@@ -2048,7 +2065,7 @@ test('the agent asks before it acts; the question is a message of the session an
   await composer.getByRole('button', { name: 'Answer the agent' }).click();
   await w.locator('.composer.answering').waitFor();
   await shot('09e-agent-asks');
-  await q.getByRole('button', { name: /^Allow/ }).click();
+  await q.getByRole('button', { name: 'Allow', exact: true }).click();
   await w.locator('.turns').getByRole('button', { name: 'Discard', exact: true }).waitFor({ timeout: 120_000 });
   assert.equal(await box.count(), 0);
   assert.equal(await w.locator('.composer.answering').count(), 0);
@@ -2706,6 +2723,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   await repoSel.locator('option', { hasText: 'team/app' }).waitFor({ state: 'attached' });
   await repoSel.selectOption(pathToFileURL(bare).href);
   await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  assert.match(await dlg.locator('[data-pane="git"]').textContent(), /a branch of its own from the branch chosen above, and the merge request to it\.$/, 'the line is under the branch');
   await dlg.locator('[data-mode="manual"]').click();
   assert.match(await dlg.locator('.askbody').textContent(), /Manual: you work on the issue with the agent/);
   // + under the note: a skill of the place chosen above (its project's, every project's), put in the note as $name; Esc
@@ -2762,7 +2780,7 @@ test('Run\'s window: Local or Git, Auto or Manual (each with its tooltip); Manua
   assert.deepEqual(await acts(), { 'git.push': 'Push (off)', 'git.request': 'Create merge request (off)', finish: 'Finish (off)' });
   assert.match(await w.locator('[data-finish]').getAttribute('title'), /The agent is working/);
   await shot('14-jira-manual-asks');
-  await box.getByRole('button', { name: /^Allow/ }).click();
+  await box.getByRole('button', { name: 'Allow', exact: true }).click();
   await w.waitForFunction(async () => { const d = (await window.kurultay.call('jira.issue', { key: 'ABC-11' })).value; const s = (await window.kurultay.call('sessions.get', { id: d.session })).value; return !s.running && s.turns.length === 1; }, undefined, { polling: 100, timeout: 60_000 });
   // the person writes more
   await w.getByLabel('Message').fill('Add a line about it to README.md');
@@ -3460,6 +3478,16 @@ test('review: the open merge requests in their groups, what was said on one, a r
   const groups = () => side.locator('.day').evaluateAll((els) => els.map((e) => e.textContent.trim()));
   assert.deepEqual(await groups(), ['Unreviewed 2', 'Reviewed 1']);
   assert.match(await side.locator('a.item', { hasText: 'Add a readme' }).textContent(), /app!2 · 3 comments\s*Add a readme/);
+  // in a row too narrow for all of it the number of comments stays with its word, and nothing is cut off
+  for (const width of [145, 165, 185]) {
+    assert.deepEqual(await side.locator('a.item', { hasText: 'Add a readme' }).evaluate((e, px) => {
+      e.style.width = `${px}px`;
+      const at = e.querySelector('.txt').getBoundingClientRect();
+      const out = [...e.querySelectorAll('.key small')].map((s) => [s.textContent, s.getClientRects().length, s.getBoundingClientRect().right <= at.right + 1 && s.getBoundingClientRect().bottom <= at.bottom + 1]);
+      e.style.width = '';
+      return out;
+    }, width), [[' · 3 comments', 1, true]], `${width}px`);
+  }
   await shot('47-review-list');
   // the filter: by words, and "mine"
   await side.getByLabel('Filter merge requests').fill('clamp');
@@ -3479,7 +3507,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   const kind = side.getByLabel('Which merge requests');
   assert.deepEqual(await side.locator('.rvfilter > *').evaluateAll((els) => els.map((e) => `${e.tagName}.${e.className}`)), ['SELECT.rvproject', 'SELECT.rvscope', 'INPUT.rvfind']);
   const options = () => project.locator('option').allTextContents();
-  assert.deepEqual(await options(), ['All projects (3)', 'team/app (3)']);
+  assert.deepEqual(await options(), ['All projects', 'team/app (3)']);
   await project.selectOption('team/app');
   assert.equal(await project.inputValue(), 'team/app');
   assert.equal(await side.locator('a.item').count(), 3);
@@ -3488,7 +3516,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await side.getByLabel('Filter merge requests').fill('');
   // a kind with fewer merge requests: the counts follow it, the project stays chosen
   await kind.selectOption('mine');
-  assert.deepEqual(await options(), ['All projects (1)', 'team/app (1)']);
+  assert.deepEqual(await options(), ['All projects', 'team/app (1)']);
   assert.equal(await project.inputValue(), 'team/app');
   assert.equal(await side.locator('a.item').count(), 1);
   await kind.selectOption('all');
@@ -3518,7 +3546,7 @@ test('review: the open merge requests in their groups, what was said on one, a r
   await w.reload();
   await w.locator('.side .rvproject').waitFor();
   await side.getByText('0 of 3').waitFor();
-  assert.deepEqual(await options(), ['All projects (3)', 'old/gone (0)', 'team/app (3)']);
+  assert.deepEqual(await options(), ['All projects', 'old/gone (0)', 'team/app (3)']);
   assert.equal(await project.inputValue(), 'old/gone');
   await project.selectOption('');
   await side.getByText('3 merge requests').waitFor();
@@ -3804,17 +3832,80 @@ test('review: while it runs – its progress and Stop; the draft of a stopped on
   await w.locator('.issuehead .pill', { hasText: 'Draft – not published' }).waitFor();
   assert.equal(await run.count(), 0);
   const posts = mrPosts.length;
-  // a finding is taken out; the draft is thrown away after a question
-  await f.getByRole('button', { name: 'Remove the comment on NOTES.md:2' }).click();
-  await f.waitFor({ state: 'detached' });
-  await draft.getByText('No line comments: the reviewer found nothing to put on a line.').waitFor();
+  // the draft is thrown away after a question
   await draft.getByRole('button', { name: 'Discard', exact: true }).click();
   const dialog = w.getByRole('alertdialog');
   await dialog.getByText('Throw this draft away?').waitFor();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await draft.waitFor();
+  // its only finding taken out: nothing is left of the stopped review – no draft, nothing to publish, and gone without a question
+  await f.getByRole('button', { name: 'Remove the comment on NOTES.md:2' }).click();
+  await f.waitFor({ state: 'detached' });
+  const stoppedEmpty = async () => {
+    await draft.getByRole('heading', { name: 'The review was stopped', exact: true }).waitFor({ timeout: 60_000 });
+    await draft.getByText('It was stopped before it found anything: there is nothing to publish. Review again starts it from the beginning.').waitFor();
+    assert.equal(await draft.getByRole('button', { name: /^Publish/ }).count(), 0);
+    assert.equal(await draft.getByLabel('Summary').count(), 0);
+    await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
+    await w.getByRole('button', { name: 'Review again' }).waitFor();
+    await side.locator('.day[data-group="draft"]').waitFor({ state: 'detached' });
+  };
+  await stoppedEmpty();
   await draft.getByRole('button', { name: 'Discard', exact: true }).click();
-  await w.getByRole('alertdialog').getByRole('button', { name: 'Discard', exact: true }).click();
+  await w.getByText('Nobody has commented on this merge request yet.').waitFor();
+  assert.equal(await dialog.count(), 0);
+  // … and one that is stopped before it found anything is that from the start
+  const heldReview = async (how, button) => {
+    slowReview = how;
+    reviewHeld = new Promise((r) => (letGo = r));
+    await w.getByRole('button', { name: button, exact: true }).click();
+    if (how === 'silent') await run.locator('.rvphase b', { hasText: 'Reviewing' }).waitFor({ timeout: 120_000 });
+    else await run.getByText('1 finding so far').waitFor({ timeout: 120_000 });
+    await w.getByRole('button', { name: 'Stop', exact: true }).click();
+    letGo();
+    await run.waitFor({ state: 'detached', timeout: 60_000 });
+  };
+  await heldReview('silent', 'Review');
+  await stoppedEmpty();
+  await shot('53-review-stopped');
+
+  // a draft: what the second look took out is under a closed line, with the reason; the closing word does not count it
+  slowReview = 'left out';
+  await w.getByRole('button', { name: 'Review again' }).click();
+  await draft.getByRole('heading', { name: 'Draft – not on the merge request yet' }).waitFor({ timeout: 120_000 });
+  assert.equal(await draft.getByLabel('Summary').inputValue(), 'Bir not eklendi.');
+  assert.deepEqual(await draft.locator('.rvf .rvloc').allTextContents(), ['NOTES.md:2']);
+  const out = draft.locator('[data-left-out]');
+  assert.deepEqual([await out.locator('summary').textContent(), await out.evaluate((e) => e.open)], ['1 finding left out by the second look', false]);
+  await out.locator('summary').click();
+  assert.equal(await out.locator('li').innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'NOTES.md:1 · Major Bu başlığın altında hiç not yok. Left out because: One note. satırı başlığın altında duruyor');
+  await shot('53-review-left-out');
+  // the person writes in the draft; Review again, stopped before it found anything: the draft is there as they left it, and it is said
+  const edit = async (text) => {
+    await draft.locator('.rvf').getByRole('button', { name: 'Edit' }).click();
+    await draft.locator('.rvf').getByLabel('Comment', { exact: true }).fill(text);
+    await draft.locator('.rvf').getByRole('button', { name: 'Save' }).click();
+    await draft.locator('.rvf .rvbody', { hasText: text }).waitFor();
+  };
+  await edit('Benim notum.');
+  await heldReview('silent', 'Review again');
+  await draft.locator('[data-newer]', { hasText: 'The new review was stopped before it found anything – this is the draft from before it, as you left it.' }).waitFor({ timeout: 60_000 });
+  await draft.getByRole('heading', { name: 'Draft – not on the merge request yet' }).waitFor();
+  assert.equal(await draft.locator('.rvf .rvbody').innerText(), 'Benim notum.');
+  await draft.getByRole('button', { name: 'Publish 1 comment' }).waitFor();
+  await shot('53-review-draft-back');
+  // stopped after it found something: that is shown, and Discard brings the draft back
+  await heldReview('hold', 'Review again');
+  await draft.locator('[data-older]').waitFor({ timeout: 60_000 });
+  assert.match(await draft.locator('.rvf .rvbody').innerText(), /Bu not eksik\./);
+  await shot('53-review-new-stopped');
+  await draft.getByRole('button', { name: 'Discard', exact: true }).click();
+  await dialog.getByText(/The draft from before it comes back\./).waitFor();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
+  await draft.locator('.rvf .rvbody', { hasText: 'Benim notum.' }).waitFor();
+  assert.equal(await draft.locator('[data-newer], [data-older]').count(), 0);
+  await draft.getByRole('button', { name: 'Discard', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Discard', exact: true }).click();
   await w.getByText('Nobody has commented on this merge request yet.').waitFor();
   await w.locator('.issuehead .pill', { hasText: 'Unreviewed' }).waitFor();
   assert.equal(mrPosts.length, posts);
@@ -3958,6 +4049,10 @@ test('review, Local: a project open here – what is not committed, its findings
   assert.deepEqual(await w.evaluate(() => [...document.querySelectorAll('.rvsug pre, .rvsug code, .lrdiff .dl')].slice(0, 6).map((e) => window.getComputedStyle(e).fontVariantLigatures).filter((x, i, a) => a.indexOf(x) === i)), ['none']);
   await w.locator('details.lrfilebox[data-file="src/extra.js"] .lrf[data-finding="f2"]').getByRole('button', { name: 'Fix with AI' }).waitFor();
   assert.equal(await f1.getByRole('button', { name: 'Fix with AI' }).count(), 0, 'a finding with a fix is applied, not sent');
+  // … one whose fix would take its line away: the code is read in the comment, there is nothing to apply
+  const adds = w.locator('.lrf[data-finding="f2"]');
+  assert.equal((await adds.locator('.rvbody pre').innerText()).trim(), 'import assert from "node:assert";\nassert.ok(true);');
+  assert.deepEqual([await adds.locator('.rvsug').count(), await adds.getByRole('button', { name: 'Apply', exact: true }).count()], [0, 0]);
   await w.getByRole('button', { name: 'Apply all (1)' }).waitFor();
   // one the second look could not settle: apart under the files, with its question and its lines, not under the change
   const f3 = w.locator('.lrf[data-finding="f3"]');
@@ -4007,7 +4102,9 @@ test('review, Local: a project open here – what is not committed, its findings
   await new Promise((r) => setTimeout(r, 1000));
   assert.equal(await w.locator('.rvsection button[data-same="1"]').count(), 1, 'not drawn again');
   await discardBtn.click();
-  await w.getByRole('alertdialog', { name: 'Put the applied fixes back?' }).getByRole('button', { name: 'Discard' }).click();
+  const putBack = w.getByRole('alertdialog', { name: 'Put the applied fixes back?' });
+  assert.match(await putBack.textContent(), /1 file goes back to how it was before the first fix\./);
+  await putBack.getByRole('button', { name: 'Discard' }).click();
   await toast(/^Put back: 1 file\.$/);
   await f1.getByRole('button', { name: 'Apply', exact: true }).waitFor();
   assert.equal(readFileSync(join(lp, 'src/mathutil.js'), 'utf8'), WRONG_CLAMP);
@@ -4363,8 +4460,8 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await w.locator('[data-fix-ended]').waitFor({ timeout: 60_000 });
   const sha = git(bare, 'rev-parse', '--short=8', MRS[20].branch).trim();
   assert.deepEqual(mrReplies.filter((r) => r.iid === 20).map((r) => [r.discussion, r.body]), [
-    ['r1', `Done in ${sha}: \`src/mathutil.js\`.\n\n— Kurultay`],
-    ['r2', 'Not changed: no test framework in this project yet – it is planned\n\n— Kurultay'],
+    ['r1', `Yapıldı (${sha}): \`src/mathutil.js\`.\n\n— Kurultay`],
+    ['r2', 'Değiştirilmedi: no test framework in this project yet – it is planned\n\n— Kurultay'],
   ]);
   assert.match(git(bare, 'show', `${MRS[20].branch}:src/mathutil.js`), /export const LIMIT = 10;/, 'the same branch – its merge request updated');
   await talk.locator('[data-jira-of="ABC-20"]', { hasText: 'every comment is answered' }).waitFor({ timeout: 30_000 });
@@ -4383,7 +4480,7 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await w.locator('a.item', { hasText: '!20' }).waitFor({ timeout: 30_000 });
   await noBadge('a.item', '!20');
   await w.locator('a.item', { hasText: '!20' }).click();
-  await talk.locator('[data-discussion="r1"]', { hasText: `Done in ${sha}` }).waitFor({ timeout: 30_000 });
+  await talk.locator('[data-discussion="r1"]', { hasText: `Yapıldı (${sha})` }).waitFor({ timeout: 30_000 });
   assert.equal(await w.locator('.side .wkind[data-work="fix"]').count(), 0);
   assert.deepEqual(errors, []);
 });
@@ -5390,6 +5487,290 @@ test('a long conversation keeps its place: read further up while the agent works
   }
 });
 
+/** One session whose core's answers are made in the test (`s`: what sessions.get gives), in an app of its own: `change(s)` and the screen is told. */
+async function madeSession(second, s) {
+  await second.evaluate(({ ipcMain, BrowserWindow }, made) => {
+    const core = ipcMain._invokeHandlers.get('call');
+    const mine = { 'sessions.get': () => made.s, 'sessions.live': () => ({}), 'sessions.stream': () => (made.s.streaming ? { turn: made.s.turns.at(-1).id, text: made.s.streaming } : {}), 'sessions.reply': (p) => { made.replies.push(p.answers); return { ok: true }; }, 'sessions.send': (p) => { made.sent.push(p.text); return { ok: true }; }, 'ask.get': () => made.s.asked };
+    Object.assign(made, { replies: [], sent: [] });
+    ipcMain.removeHandler('call');
+    ipcMain.handle('call', (e, method, params) => (params?.id === made.s.id && mine[method] ? { ok: true, value: mine[method](params) } : core(e, method, params)));
+    globalThis.__made = made;
+    made.tell = (topic = 'session') => BrowserWindow.getAllWindows()[0].webContents.send('change', { topic, id: made.s.id });
+  }, { s });
+}
+const madeTurn = (id, more) => ({ id, text: id, at: '2026-01-01T00:00:00.000Z', mode: 'task', todos: [], log: { kind: 'session', startedAt: 1, endedAt: 2, stages: [] }, result: { status: 'answered', applied: false, files: [] }, ...more });
+
+test('a numbered list in an answer is a plan only when one was asked for, or the answer says so – the headings of a README are a list, beside the conversation too', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-lists-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const heads = 'README.md dosyasında toplam **3 başlık** bulunmaktadır:\n\n1. Gateway\n2. Introduction\n3. Hardware';
+    await madeSession(second, { id: 'lists', title: 'Lists', name: 'p', project: '/p', turns: [
+      madeTurn('asked', { text: 'tools/stats.py için yalnızca plan yap, dosyayı değiştirme', answer: '1. find_user None döndürsün\n2. mean boş listede 0 döndürsün' }),
+      madeTurn('said', { text: 'clamp nasıl düzelir?', answer: '## Plan\n\n1. Write a test\n2. Return the value' }),
+      madeTurn('heads', { text: '$deneme-imza README.md dosyasında kaç başlık var?', answer: heads }),
+    ] });
+    await w.evaluate(() => (location.hash = '#/s/lists'));
+    const turn = (id) => w.locator(`.turn[data-turn="${id}"]`);
+    await turn('heads').locator('.answer ol li').nth(2).waitFor();
+    assert.deepEqual(await w.locator('.turn .plancard').evaluateAll((els) => els.map((e) => e.dataset.plan)), ['asked', 'said']);
+    assert.equal(await turn('said').locator('li.pstep').count(), 2);
+    const aside = w.locator('aside.details');
+    await aside.waitFor();
+    assert.equal(await aside.locator('[data-plan-steps]').count(), 0, 'no Plan in the Session card');
+    if (shots) await w.screenshot({ path: join(shots, '09j-lists.png') });
+    // the last turn is a plan: the card beside it says it too
+    await second.evaluate(() => { globalThis.__made.s.turns.splice(2); globalThis.__made.tell(); });
+    await aside.locator('[data-plan-steps="said"] .todo').nth(1).waitFor();
+  } finally {
+    await second.close();
+  }
+});
+
+test('$ in the box: the skills this message can use as a list – filtered while one types, by the keys and the pointer; Esc leaves the text, and "$" alone is not sent while it is open', async () => {
+  const root = tmp('k-ui-dollar-');
+  const second = await _electron.launch(launchOptions(tmp('k-ui-dollar-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await madeSession(second, { id: 'dollar', title: 'Dollar', name: 'p', project: root, turns: [madeTurn('one', { answer: 'Hello.' })] });
+    await w.evaluate(() => (location.hash = '#/s/dollar'));
+    const box = w.getByLabel('Message');
+    const list = w.getByRole('listbox', { name: 'Skills' });
+    const names = () => list.getByRole('option').locator('.sv').allTextContents();
+    const marked = () => list.locator('.selopt.act .sv').textContent();
+    const sent = () => second.evaluate(() => globalThis.__made.sent);
+    const gone = () => list.waitFor({ state: 'detached' });
+    await box.click();
+    // no skill: where to add one – and Enter sends no message "$"
+    await w.keyboard.type('$');
+    await list.getByText('No skill here yet – add one on the Skills screen.').waitFor();
+    await w.keyboard.press('Enter');
+    await w.keyboard.press('Control+Enter');
+    assert.equal(await box.inputValue(), '$');
+    await w.keyboard.press('Escape');
+    await gone();
+    assert.equal(await box.inputValue(), '$', 'Esc leaves the text');
+    for (const [name, description, enabled] of [['review-notes', 'How to look at a change', true], ['sum-table', 'A table of the sums', true], ['unit-tests', 'When a unit test is written', true], ['zz-off', 'Switched off', false]]) {
+      const r = await w.evaluate((p) => window.kurultay.call('skills.save', p), { target: 'global', name, body: `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n`, enabled, always: false, keywords: [], tag: 'general' });
+      assert.ok(r.ok, r.error);
+    }
+    await box.fill('');
+    assert.deepEqual(await sent(), []);
+    // Enter faster than the skills are read
+    await box.evaluate((el) => {
+      el.setRangeText('$', 0, 0, 'end');
+      el.dispatchEvent(new window.Event('input', { bubbles: true }));
+      el.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    await list.waitFor();
+    assert.deepEqual(await sent(), [], 'Enter while they are read sends nothing');
+    // the ones that are on, with what they are for, over the box, which keeps the focus; none is marked yet
+    await box.fill('Look at this ');
+    await gone();
+    await w.keyboard.type('$');
+    await list.waitFor();
+    assert.deepEqual(await names(), ['$review-notes', '$sum-table', '$unit-tests']);
+    assert.deepEqual(await list.locator('.sd').allTextContents(), ['How to look at a change', 'A table of the sums', 'When a unit test is written']);
+    assert.equal(await list.locator('.selopt.act').count(), 0);
+    assert.ok(await box.evaluate((el) => document.activeElement === el));
+    const at = await w.evaluate(() => { const l = document.querySelector('#skill-list').getBoundingClientRect(); const b = document.querySelector('.composer textarea').getBoundingClientRect(); return { over: l.bottom <= b.top, inside: l.top >= 0 && l.left >= 0 && l.right <= window.innerWidth }; });
+    assert.deepEqual(at, { over: true, inside: true });
+    if (shots) await w.screenshot({ path: join(shots, '09k-skill-list.png') });
+    // the keys: ↓ marks, Enter puts it in
+    await w.keyboard.press('ArrowDown');
+    assert.equal(await marked(), '$review-notes');
+    await w.keyboard.press('ArrowDown');
+    assert.equal(await marked(), '$sum-table');
+    await w.keyboard.press('Enter');
+    await gone();
+    assert.equal(await box.inputValue(), 'Look at this $sum-table ');
+    // filtered while one types: the ones that begin with it, then those that have it; Tab puts it in, too
+    await w.keyboard.type('$n');
+    await list.waitFor();
+    assert.deepEqual(await names(), ['$review-notes', '$unit-tests']);
+    await w.keyboard.type('ot');
+    await w.waitForFunction(() => document.querySelectorAll('#skill-list .selopt').length === 1);
+    await w.keyboard.press('Tab');
+    await gone();
+    assert.equal(await box.inputValue(), 'Look at this $sum-table $review-notes ');
+    // the pointer; in the middle of the text the words after it stay
+    await box.fill('With  please');
+    await box.evaluate((el) => el.setSelectionRange(5, 5));
+    await w.keyboard.type('$u');
+    await list.getByRole('option', { name: /^\$unit-tests/ }).click();
+    await gone();
+    assert.equal(await box.inputValue(), 'With $unit-tests please');
+    await w.keyboard.type('now ');
+    assert.equal(await box.inputValue(), 'With $unit-tests now please');
+    // Esc: closed for this word, the text stays – and Enter is the box's again
+    await box.fill('');
+    await w.keyboard.type('$un');
+    await list.waitFor();
+    await w.keyboard.press('Escape');
+    await gone();
+    await w.keyboard.type('i');
+    assert.equal(await box.inputValue(), '$uni');
+    assert.equal(await list.count(), 0);
+    assert.deepEqual(await sent(), [], 'nothing was sent so far');
+    const send = async (text, open) => {
+      await box.fill('');
+      await w.keyboard.type(text);
+      if (open) await list.waitFor();
+      else {
+        await gone();
+        await w.waitForTimeout(150);
+        assert.equal(await list.count(), 0, text);
+      }
+      const n = (await sent()).length;
+      await w.keyboard.press('Enter');
+      await w.waitForFunction(() => document.querySelector('.composer textarea').value === '');
+      assert.deepEqual((await sent()).slice(n), [text]);
+    };
+    // money and a $ within a word are text; a skill's whole name needs no second Enter
+    await send('It costs $5');
+    await send('a$u');
+    await send('$unit-tests', true);
+    await gone();
+    // the list is open, but nothing was chosen in it: an amount and a variable are sent as they are
+    await send('fiyat 100 $', true);
+    await send('echo $R', true);
+    // a name begun is chosen – one that is there in full is that skill, whatever longer one stands before it
+    for (const [method, p] of [['projects.add', { path: root }], ['skills.save', { target: root, name: 'unit', body: '---\nname: unit\ndescription: Of this project\n---\n# unit\n', enabled: true, always: false, keywords: [], tag: 'general' }]]) {
+      const r = await w.evaluate(([m, x]) => window.kurultay.call(m, x), [method, p]);
+      assert.ok(r.ok, r.error);
+    }
+    await box.fill('With ');
+    await w.keyboard.type('$uni');
+    await list.waitFor();
+    assert.deepEqual((await names()).map((x) => x.split(' ')[0]), ['$unit-tests', '$unit']);
+    assert.equal(await marked(), '$unit-tests');
+    await w.keyboard.press('Enter');
+    assert.equal(await box.inputValue(), 'With $unit-tests ');
+    await send('With $unit', true);
+  } finally {
+    await second.close();
+  }
+});
+
+test('what the agent asks stays in its place while steps come in above it: in a short conversation and in a long one – and a press on its button counts whatever is drawn meanwhile', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-card-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const ask = { questions: [{ question: 'Run this command: npm test?', header: 'Permission', options: [{ label: 'Allow', description: 'this time' }, { label: 'Reject', description: 'the agent hears that you said no' }] }] };
+    const live = (n) => madeTurn('live', { result: undefined, log: { kind: 'session', startedAt: 1, stages: [{ id: 'work', name: 'Work', st: 'running', summary: `${n} steps`, time: '3s', lines: Array.from({ length: n }, (_, i) => ({ t: '10:00:00', k: 'read', what: `read src/f${i}.js`, logs: [] })) }] } });
+    await madeSession(second, { id: 'card', title: 'Card', name: 'p', project: '/p', running: true, ask, turns: [live(1)] });
+    const change = (more, topic) => second.evaluate((_, [m, t]) => { Object.assign(globalThis.__made.s, m); globalThis.__made.tell(t); }, [more, topic]);
+    const settled = () => w.evaluate(() => new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(() => r()))));
+    await w.evaluate(() => (location.hash = '#/s/card'));
+    const allow = w.getByRole('button', { name: 'Allow', exact: true });
+    await allow.waitFor();
+    let before = [];
+    let steps = 1;
+    /** one step more, on the screen */
+    const step = async () => {
+      await change({ turns: [...before, live(++steps)] });
+      await w.waitForFunction((n) => document.querySelector('.turn[data-turn="live"] .sth .sum')?.textContent === `${n} steps`, steps);
+    };
+    let said = '';
+    const word = async () => {
+      said += `${said && '\n\n'}One paragraph more.`;
+      await change({ streaming: said }, 'stream');
+      await w.waitForFunction((n) => document.querySelectorAll('.turn[data-turn="live"] [data-streaming] p').length === n, said.split('\n\n').length);
+    };
+    const top = () => allow.evaluate((b) => b.getBoundingClientRect().top);
+    const scrolled = () => w.evaluate(() => { const t = document.querySelector('.turns'); return { top: Math.round(t.scrollTop), end: Math.round(t.scrollHeight - t.scrollTop - t.clientHeight) }; });
+    const stays = async (what, draw) => {
+      await settled();
+      const was = await top();
+      for (let i = 1; i <= 5; i++) {
+        await draw();
+        await settled();
+        const now = await top();
+        assert.ok(Math.abs(now - was) <= 1, `${what}, ${i}: it is at ${now}, it was at ${was}`);
+      }
+    };
+    await stays('a step in a short conversation', step);
+    // the window gets lower, and higher again: the room that held it goes and comes with it
+    const held = await top();
+    for (const height of [660, 420, 900]) {
+      await w.setViewportSize({ width: 1280, height });
+      await settled();
+      const seen = await w.evaluate(() => { const [c, t] = ['.turns .qmsg', '.turns'].map((x) => document.querySelector(x).getBoundingClientRect()); return { above: Math.round(c.top - t.top), under: Math.round(t.bottom - c.bottom) }; });
+      assert.ok(seen.under >= 0 && (height < 500 || seen.above >= 0), `the question is in sight at ${height}: ${JSON.stringify(seen)}`);
+      if (height === 660) assert.ok(Math.abs((await top()) - held) <= 1, `it is at ${await top()}, it was at ${held}`);
+    }
+    await stays('the words of the agent', word);
+    // answered: the room that held it goes
+    await change({ ask: undefined });
+    await allow.waitFor({ state: 'detached' });
+    assert.equal(await w.evaluate(() => document.querySelector('.turns').style.paddingBottom), '');
+    // at the end of a long one, and scrolled up a little with the question still in sight
+    before = Array.from({ length: 20 }, (_, i) => madeTurn(`t${i}`, { answer: 'An answer.\n\nWith two paragraphs.' }));
+    await change({ turns: [...before, live(steps)], ask });
+    await allow.waitFor();
+    await settled();
+    assert.ok((await scrolled()).end < 2, 'the question is shown when it comes');
+    await stays('a step in a long conversation', step);
+    await w.evaluate(() => { document.querySelector('.turns').scrollTop -= 60; });
+    await stays('a step while one looked a little further up', step);
+    // a message written meanwhile comes under it, and is seen
+    await w.evaluate(() => { const t = document.querySelector('.turns'); t.scrollTop = t.scrollHeight; });
+    await settled();
+    await change({ pending: ['Look at the tests, too'] });
+    await w.locator('.pending').waitFor();
+    await settled();
+    assert.ok((await scrolled()).end < 2, 'the message that waits is on the screen');
+    // read further up, the question out of sight: what is read stays
+    await w.evaluate(() => { document.querySelector('.turns').scrollTop = 100; });
+    await settled();
+    await step();
+    await settled();
+    assert.equal((await scrolled()).top, 100);
+    // pressed, and a step comes in before the button is let go
+    await allow.scrollIntoViewIfNeeded();
+    const box = await allow.boundingBox();
+    await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await w.mouse.down();
+    await step();
+    await w.mouse.up();
+    await w.getByText('Sending your answers …').waitFor();
+    assert.deepEqual(await second.evaluate(() => globalThis.__made.replies), [['Allow']]);
+  } finally {
+    await second.close();
+  }
+});
+
+test('a simple formula a model writes is text one can read, in a session and in Ask; one that is not known is shown as it was written, and money stays', async () => {
+  const second = await _electron.launch(launchOptions(tmp('k-ui-formula-home-')));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 900 });
+    const text = 'What is $x^2$ in $A_1/${B_1}?';
+    const answer = 'The mean of the squares, with $n > 0$:\n\n$$\n\\sigma^2 = \\frac{1}{n} \\sum_{i=1}^{n} (x_i - \\mu)^2\n$$\n\n- the root: \\(\\sqrt{x^2 + y^2}\\)\n- in **all $\\alpha$ cases** it costs $5 and $10\n\n\\[\\begin{matrix} a & b \\end{matrix}\\]';
+    await madeSession(second, { id: 'formula', title: 'Formulas', name: 'p', project: '/p', turns: [madeTurn('one', { text, answer })],
+      asked: { id: 'formula', title: 'Formulas', turns: [{ at: '2026-01-01T00:00:00.000Z', q: text, a: answer }] } });
+    for (const [at, shot] of [['#/s/formula', '09l-formula-session'], ['#/ask/formula', '09m-formula-ask']]) {
+      await w.evaluate((hash) => (location.hash = hash), at);
+      const said = w.locator('.answer');
+      await said.locator('li').nth(1).waitFor();
+      assert.deepEqual(await said.locator('p, li').allTextContents(), [
+        'The mean of the squares, with n > 0:', 'σ² = 1/n ∑ᵢ₌₁ⁿ (xᵢ - μ)²', 'the root: √(x² + y²)', 'in all α cases it costs $5 and $10', '\\[\\begin{matrix} a & b \\end{matrix}\\]',
+      ], at);
+      assert.deepEqual(await said.locator('code').allTextContents(), ['\\[\\begin{matrix} a & b \\end{matrix}\\]']);
+      assert.equal(await w.locator('.bubble').textContent(), text, 'the message stands there as it was written');
+      if (shots) await w.screenshot({ path: join(shots, shot + '.png') });
+      await w.evaluate(() => (location.hash = '#/home'));
+      await said.waitFor({ state: 'detached' });
+    }
+  } finally {
+    await second.close();
+  }
+});
+
 test('a model that does not answer: the question in the conversation and in a review – its countdown, tried again in its place, another model picked and kept', async () => {
   const own = tmp('k-ui-stuck-home-');
   const root = write(tmp('k-ui-stuck-'), { 'a.js': 'export const a = 1;\n' });
@@ -5401,10 +5782,11 @@ test('a model that does not answer: the question in the conversation and in a re
   let first = { status: 500, error: 'the server is down' };
   const does = (id, r) => {
     if (r.messages[0]?.content !== 'You are the test agent.') return undefined;
-    return id === 'one' ? first : { content: `Answered by ${id}.` };
+    return id === 'one' ? (typeof first === 'function' ? first(r) : first) : { content: `Answered by ${id}.` };
   };
   const server = await startMockServer(['one', 'two', 'three'].map((id) => ({ id, quality: 'good', tools: true, ctx: 65_536, handler: (r) => does(id, r) })));
   writeFileSync(join(own, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ['one', 'two', 'three'] }] }));
+  write(join(own, 'sessions'), { 'closed.json': JSON.stringify({ id: 'closed', project: root, title: 'Look', createdAt: '2026-12-01', updatedAt: '2026-12-01', status: 'done', turns: [{ id: 't1', text: 'Look', mode: 'task', at: '2026-12-01', answer: 'It is right as it is.', todos: [], result: { status: 'done', files: [] } }] }) });
   const second = await _electron.launch(launchOptions(own));
   try {
     const w = await second.firstWindow();
@@ -5450,6 +5832,21 @@ test('a model that does not answer: the question in the conversation and in a re
     await w.locator('.answer', { hasText: 'Answered by three.' }).waitFor({ timeout: 30_000 });
     await bar.waitFor({ state: 'detached' });
     await w.getByRole('button', { name: 'Model', exact: true }).filter({ hasText: /^three$/ }).waitFor();
+    // a model that answers with nothing: that is said, and no turn that is done – also after a step it had no word for
+    const silent = async (text) => {
+      const s = await core('sessions.start', { project: root, text, model: 'one' });
+      await w.evaluate((x) => (location.hash = `#/s/${x}`), s.id);
+      await w.locator('.turn', { hasText: text }).locator('.result').waitFor({ timeout: 60_000 });
+      return w.locator('.turn', { hasText: text }).locator('.result .txt').textContent();
+    };
+    first = { content: '' };
+    assert.equal(await silent('What is in a.js?'), 'Failed: no answer came – one sent an empty answer. Send the message again, or choose another model.');
+    first = (r) => (r.messages.at(-1).role === 'tool' ? { content: '' } : { content: '', toolCall: { name: 'read_file', args: { path: 'a.js' } } });
+    assert.equal(await silent('Look at a.js'), 'The agent ended without an answer.');
+    // (one that has its answer, and the app closed before it was known what it changed)
+    await w.evaluate(() => (location.hash = '#/s/closed'));
+    await w.locator('.answer', { hasText: 'It is right as it is.' }).waitFor();
+    assert.equal(await w.locator('.turn .result').count(), 0);
     // a review of the project's change: the same question on its screen
     first = { status: 500, error: 'the server is down' };
     await core('local.start', { root, scope: 'uncommitted', model: 'one' });
@@ -5463,6 +5860,83 @@ test('a model that does not answer: the question in the conversation and in a re
     await w.getByRole('button', { name: 'Review again' }).waitFor({ timeout: 60_000 });
     // … and the next review starts with the model picked
     await w.waitForFunction(() => document.querySelector('select[aria-label="Model for this review"]')?.value === 'two');
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    await server.close();
+  }
+});
+
+test('a model whose context window is too small for the agent: one line where the two are chosen – a session, a review of a project, one of a merge request –, and what cannot go is not started', async () => {
+  const own = tmp('k-ui-window-home-');
+  const root = write(tmp('k-ui-window-'), { 'a.js': 'export const a = 1;\n' });
+  git(root, 'init', '-q');
+  git(root, 'add', '.');
+  git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  write(root, { 'a.js': 'export const a = 2;\n' });
+  const sizes = { tiny: 8192, roomy: 65_536 };
+  const server = await startMockServer(Object.entries(sizes).map(([id, ctx]) => ({ id, quality: 'good', tools: true, ctx, handler: (r) => (r.messages[0]?.content === 'You are the test agent.' ? { content: 'Done.' } : undefined) })));
+  const models = (...ids) => writeFileSync(join(own, 'config.json'), JSON.stringify({ endpoints: [{ name: 'e', baseUrl: server.url, apiKey: '', models: ids.map((id) => ({ id, contextWindow: sizes[id] })) }], gitlab: { url: fake.url, token: 'glpat-ui' } }));
+  models('tiny');
+  write(own, { 'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: new Date().toISOString() }], history: [] }), 'settings.json': JSON.stringify({ update: { url: `${fake.url}/download/attachments/1/Kurultay.json` } }) });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    const wrong = [];
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1280, height: 900 });
+    await w.locator('.side').waitFor();
+    const go = (hash) => w.evaluate((h) => (location.hash = h), hash);
+    const line = w.locator('main [data-window]');
+    const says = (text) => w.waitForFunction((t) => document.querySelector('main [data-window]')?.textContent === t, text, { timeout: 30_000 }).catch(async () => assert.fail(`the line says ${JSON.stringify(await line.textContent())}, not ${JSON.stringify(text)}`));
+    /** the line is whole, inside the box it stands in */
+    const inside = async (box) => assert.deepEqual(await line.evaluate((e, sel) => { const [r, b] = [e.getBoundingClientRect(), e.closest(sel).getBoundingClientRect()]; return [r.height > 0, r.left >= b.left, r.right <= b.right, r.bottom <= b.bottom, e.scrollWidth <= e.clientWidth]; }, box), [true, true, true, true, true]);
+    const toast = (text) => w.locator('.toast', { hasText: text }).last().waitFor({ timeout: 30_000 });
+    // a session: what the agent of the settings needs; another agent, its own words
+    await go(`#/new/${encodeURIComponent(root)}`);
+    const cannot = 'tiny\'s context window is 8K tokens, OpenCode needs about 12K for a session: choose a model with a larger window.';
+    await says(cannot);
+    await inside('.composer');
+    if (shots) await w.screenshot({ path: join(shots, 'window-1-session.png') });
+    await w.getByLabel('Agent', { exact: true }).selectOption('qwen');
+    await says('tiny\'s context window is 8K tokens, Qwen Code needs about 15K for a session: choose a model with a larger window.');
+    await w.getByLabel('Agent', { exact: true }).selectOption('opencode');
+    await says(cannot);
+    // sent all the same: it does not start, for the same reason, and what was written stays
+    await w.getByLabel('Message').fill('Look at a.js');
+    await w.getByRole('button', { name: 'Send' }).click();
+    await toast(cannot);
+    assert.equal(await w.getByLabel('Message').inputValue(), 'Look at a.js');
+    assert.ok(!(await w.evaluate(() => location.hash)).startsWith('#/s/'));
+    // a review of the project: it needs less – this agent only just works, the other one cannot
+    await go(`#/review/local/${encodeURIComponent(root)}`);
+    await says('tiny\'s context window is 8K tokens: just enough for OpenCode, which has to shorten its conversation often there and forgets a part of it each time. From 16K on it seldom does.');
+    await inside('.lrscope');
+    await w.getByLabel('Agent for this review').selectOption('qwen');
+    const less = 'tiny\'s context window is 8K tokens, Qwen Code needs about 10K for a review: choose OpenCode, which needs less, or a model with a larger window.';
+    await says(less);
+    if (shots) await w.screenshot({ path: join(shots, 'window-2-local-review.png') });
+    await w.getByRole('button', { name: 'Review', exact: true }).click();
+    await toast(less);
+    await w.getByText('Not reviewed yet.').waitFor();
+    // … of a merge request, in the right bar
+    await go(`#/review/${encodeURIComponent('7!1')}`);
+    await w.getByLabel('Agent for this review').locator('option').nth(1).waitFor({ state: 'attached', timeout: 30_000 });
+    await w.getByLabel('Agent for this review').selectOption('qwen');
+    await says(less);
+    await inside('aside.details');
+    if (shots) await w.screenshot({ path: join(shots, 'window-3-merge-request.png') });
+    // a larger model beside it: Auto takes that one and nothing is said; the small one chosen by name is
+    models('tiny', 'roomy');
+    await go(`#/review/local/${encodeURIComponent(root)}`);
+    await w.getByLabel('Model for this review').locator('option[value="tiny"]').waitFor({ state: 'attached', timeout: 30_000 });
+    await w.getByLabel('Agent for this review').selectOption('qwen');
+    await says('');
+    assert.equal(await line.isVisible(), false);
+    await w.getByLabel('Model for this review').selectOption('tiny');
+    await says(`${less} Until then roomy works on it.`);
+    await w.getByLabel('Model for this review').selectOption('roomy');
+    await says('');
     assert.deepEqual(wrong, []);
   } finally {
     await second.close().catch(() => undefined);
@@ -5592,8 +6066,8 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
     await snap('mrfix-6-closed');
     const sha = git(bare, 'rev-parse', '--short=8', 'feat/limit').trim();
     assert.deepEqual(mrReplies.filter((x) => x.iid === 30).map((x) => [x.discussion, x.body]), [
-      ['x1', `Done in ${sha}: \`src/mathutil.js\`.\n\n— Kurultay`],
-      ['x2', 'Not changed: no test framework here\n\n— Kurultay'],
+      ['x1', `Yapıldı (${sha}): \`src/mathutil.js\`.\n\n— Kurultay`],
+      ['x2', 'Değiştirilmedi: no test framework here\n\n— Kurultay'],
     ]);
     assert.match(git(bare, 'show', 'feat/limit:src/mathutil.js'), /export const LIMIT = 10;/);
     // the person's folder was never touched; the work tree is gone, and its row on the left
@@ -5627,6 +6101,102 @@ test('Fix with AI on a merge request: the work stays in Review – the comments 
   } finally {
     await second.close().catch(() => undefined);
     delete MRS[30];
+  }
+});
+
+test('Fix with AI with a small model: its words are read in its own form, a comment it left out says so; Skip with no reason stays the person\'s when the agent reports on it, and says that its line was changed all the same; Push shows the comments as they read, with the end of a long path', async () => {
+  const own = tmp('k-ui-mrsmall-home-');
+  openMr(34, 'feat/stats', { [STATS_PATH]: STATS }, 'User statistics');
+  const on = (line) => ({ new_path: STATS_PATH, old_path: STATS_PATH, new_line: line });
+  mrTalk[34] = [
+    { id: 's1', notes: [{ id: 741, body: '**Blocker:** `eval(data)` kullanımı kritik güvenlik açığıdır. `ast.literal_eval()` kullanın.\n\n```suggestion:-0+0\n    return ast.literal_eval(data)\n```\n\n<sub>— Kurultay</sub>', author: 'ayse', position: on(9) }] },
+    { id: 's2', notes: [{ id: 742, body: '**Blocker:** SQL injection yuvası: `name` doğrudan SQL sorgusuna ekleniyor. Parametreli sorgu kullanın.', author: 'ayse', position: on(13) }] },
+    { id: 's3', notes: [{ id: 743, body: '**Blocker:** Kullanıcı bulunamazsa `fetchone()` `None` döner ve `[0]` IndexError verir.', author: 'ayse', position: on(14) }] },
+  ];
+  write(own, { 'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], gitlab: { url: fake.url, token: 'glpat-ui', repo: pathToFileURL(bare).href } }) });
+  const second = await _electron.launch(launchOptions(own));
+  const wrong = [];
+  try {
+    const w = await second.firstWindow();
+    w.on('pageerror', (e) => wrong.push(e.message));
+    await w.setViewportSize({ width: 1440, height: 900 });
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+    await w.evaluate((h) => (location.hash = h), `#/review/${encodeURIComponent('7!34')}`);
+    await w.locator('[data-fix-ai]').click({ timeout: 30_000 });
+    const row = (n) => w.locator('.fixlist [data-fix]').nth(n - 1);
+    const button = (n, name) => row(n).getByRole('button', { name, exact: true });
+    // the way is gone to its end whatever is wrong on it: what the person saw at each place is held against what is due there
+    const seen = {};
+    const due = {};
+    const see = async (what, want, read) => {
+      due[what] = want;
+      for (const end = Date.now() + 30_000; ;) {
+        seen[what] = await read();
+        if (isDeepStrictEqual(seen[what], want) || Date.now() > end) return;
+        await w.waitForTimeout(100);
+      }
+    };
+    const says = (at) => at.locator('[data-agent-says]').allTextContents();
+    // weighed: its words on two of them, nothing chosen for the person, and nothing on the third
+    await w.getByText('İkisi de doğru.').waitFor({ timeout: 60_000 });
+    await see('weighed', [['Agent: eval() güvenli değil, ast.literal_eval() kullanılmalı.'], ['Agent: SQL injection riski var, parametreli sorgu kullanılmalı.'], ['No answer for this comment could be read – see the conversation.'], 1, 0], async () =>
+      [await says(row(1)), await says(row(2)), await row(3).locator('[data-silent]').allTextContents(), await w.locator('.fixlist [data-silent]').count(), await w.locator('.fixlist .seg [aria-pressed="true"]').count()]);
+    await snap('mrsmall-1-weighed');
+    await button(1, 'Do it').click();
+    await w.getByRole('button', { name: 'Do what I chose (1)' }).waitFor();
+    await button(2, 'Do it').click();
+    await w.getByRole('button', { name: 'Do what I chose (2)' }).waitFor();
+    await button(3, 'Skip').click();
+    const why = row(3).getByLabel('Why comment 3 is skipped');
+    await why.waitFor();
+    await w.getByRole('button', { name: 'Do what I chose (2)' }).click();
+    await row(2).getByText('Done', { exact: true }).waitFor({ timeout: 60_000 });
+    // what the agent says of the comment it was to leave is its word: the reason stays empty
+    await see('done', ['', 'true', ['Agent: İstenmedi.'], ['It is on Skip, but the agent changed the line it is on – View diff shows what it changed.'], 1], async () =>
+      [await why.inputValue(), await button(3, 'Skip').getAttribute('aria-pressed'), await says(row(3)), await row(3).locator('[data-anyway]').allTextContents(), await w.locator('.fixlist [data-anyway]').count()]);
+    // (beside "Done" and a long path the choice keeps its one line)
+    await see('choice', true, () => button(1, 'Do it').evaluate((e) => e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().height === document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().height && e.getBoundingClientRect().width >= document.querySelector('.fixlist [data-fix="s3"] .seg button').getBoundingClientRect().width - 1));
+    await row(3).scrollIntoViewIfNeeded();
+    await snap('mrsmall-2-done');
+    const { dir } = (await w.evaluate(async () => (await window.kurultay.call('reviews.get', { id: '7!34' })).value.fix.work));
+    git(dir, 'config', 'user.name', 't');
+    git(dir, 'config', 'user.email', 't@t');
+    const panel = w.locator('aside.details .gitp');
+    await panel.getByRole('button', { name: 'Stage all' }).click({ timeout: 20_000 });
+    await panel.getByRole('button', { name: 'Commit 1 file' }).click();
+    const push = panel.locator('[data-git-act="git.push"]:not([disabled])', { hasText: /Push and answer \(\d\)/ });
+    await push.waitFor({ timeout: 30_000 });
+    await see('push', 'Push and answer (2)', async () => (await push.textContent()).trim());
+    await push.click();
+    const box = w.getByRole('alertdialog', { name: 'Push and answer – !34' });
+    await box.waitFor();
+    // the comments read as on the merge request: no marks, no suggested block; the file and its line can be read
+    const first = box.locator('[data-comment="s1"]');
+    const asked = first.locator('.finrow .muted');
+    await see('comment', ['Blocker: eval(data) kullanımı kritik güvenlik açığıdır. ast.literal_eval() kullanın.', ['Blocker:'], ['eval(data)', 'ast.literal_eval()']], async () => [await asked.textContent(), await asked.locator('b').allTextContents(), await asked.locator('code').allTextContents()]);
+    await see('file', { long: true, end: true, start: false, title: `${STATS_PATH}:9` }, () => first.locator('.finrow .mono').evaluate((e) => {
+      const text = (e.querySelector('bdi') ?? e).firstChild;
+      const at = (from, to) => {
+        const range = document.createRange();
+        range.setStart(text, from);
+        range.setEnd(text, to);
+        return range.getBoundingClientRect();
+      };
+      const [all, end] = [e.getBoundingClientRect(), at(text.length - 'stats.py:9'.length, text.length)];
+      return { long: e.scrollWidth > e.clientWidth, end: end.left >= all.left - 1 && end.right <= all.right + 1, start: at(0, 3).right > all.left, title: e.title };
+    }));
+    await see('answers', [true, false, ''], async () => [await box.getByLabel('Comment 2 done').isChecked(), await box.getByLabel('Comment 3 done').isChecked(), await box.getByLabel('Why comment 3 was not done').inputValue()]);
+    await snap('mrsmall-3-answers');
+    await box.getByRole('button', { name: 'Push and answer' }).click();
+    await w.locator('[data-fix-ended]').waitFor({ timeout: 60_000 });
+    // written in the language of the reviews; nothing on the one that was skipped
+    const sha = git(bare, 'rev-parse', '--short=8', 'feat/stats').trim();
+    await see('written', ['s1', 's2'].map((d) => [d, `Yapıldı (${sha}): \`${STATS_PATH}\`.\n\n— Kurultay`]), () => mrReplies.filter((x) => x.iid === 34).map((x) => [x.discussion, x.body]));
+    assert.deepEqual(seen, due);
+    assert.deepEqual(wrong, []);
+  } finally {
+    await second.close().catch(() => undefined);
+    delete MRS[34];
   }
 });
 
@@ -5975,7 +6545,7 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await mine.getByRole('button', { name: 'Done' }).click();
     await mine.waitFor({ state: 'detached', timeout: 10_000 });
 
-    // one is on its way and taken out, and the review anew fails: nothing is offered that could only fail
+    // one is on its way and taken out, and the review anew fails: the draft comes back, without the one taken out
     round = 'third';
     await review(32);
     let way;
@@ -5988,9 +6558,9 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await until(async () => (await core('reviews.get', { id: '7!32' })).review.takenOut?.length === 1, 'taken out');
     round = 'nothing';
     await w.locator('main').getByRole('button', { name: 'Review again' }).click();
-    await draft.getByRole('heading', { name: 'The review failed' }).waitFor({ timeout: 60_000 });
+    await draft.locator('[data-newer]', { hasText: /^The new review failed: .* – this is the draft from before it, as you left it\.$/ }).waitFor({ timeout: 60_000 });
     assert.equal((await core('reviews.get', { id: '7!32' })).review.takenOut?.length, 1);
-    assert.equal(await draft.getByRole('button', { name: /^(Publish|Look on|Discard)/ }).count(), 0);
+    await draft.getByRole('button', { name: `Publish ${N - 1} comments` }).waitFor();
     way();
 
     // the Queue: its list is made anew at every step of a work – a press on Stop is heard all the same
@@ -6088,6 +6658,150 @@ test('Stop pressed, and texts typed, while the screen is drawn anew: the press i
     await second.close().catch(() => undefined);
     await server.close();
     for (const n of [32, 33]) delete MRS[n];
+  }
+});
+
+test('what the screens say of a work that is done: its merge request and where that goes, the branches, how long ago', async () => {
+  // a start of its own: an issue done in the project's folder, on a branch with a long name that was made from another one,
+  // its merge request open into main
+  const own = tmp('k-ui-says-home-');
+  const branch = 'docs/add-a-test-note-from-an-issue-with-many-words';
+  openMr(40, branch, { 'tools/stats.py': 'def mean(xs):\n    try:\n        return sum(xs) / len(xs)\n    except:\n        return 0\n' }, 'Add the mean');
+  const root = join(tmp('k-ui-says-'), 'stats');
+  git(tmpdir(), 'clone', '-q', pathToFileURL(bare).href, root);
+  git(root, 'config', 'user.name', 'Dev');
+  git(root, 'config', 'user.email', 'dev@example.com');
+  git(root, 'switch', '-q', '-c', 'feat/other', 'origin/main');
+  git(root, 'switch', '-q', branch);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'docs: said now');
+  // (the list names the repository by its path on the server)
+  git(root, 'config', `url.${pathToFileURL(bare).href}.pushInsteadOf`, `${fake.url}/team/app.git`);
+  git(root, 'remote', 'set-url', 'origin', `${fake.url}/team/app.git`);
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  // (a suggestion as Kurultay publishes it: the block says "suggestion", not what language its code is in)
+  mrTalk[40] = [{ id: 'k1', notes: [{ id: 801, body: '**Major:** Catch what is meant only.\n\n```suggestion:-0+0\n    except ZeroDivisionError:\n```\n\n<sub>— Kurultay</sub>', author: 'oz', position: { new_path: 'tools/stats.py', old_path: 'tools/stats.py', new_line: 4 } }] }];
+  const said = { summary: 'Say the mean', description: 'Write tools/stats.py.' };
+  // (ABC-71 was done by itself, and something was added to it since)
+  for (const key of ['ABC-70', 'ABC-71']) fake.issues.push({ key, fields: { ...said, status: { name: 'To Do' }, updated: '2026-12-20', project: { key: 'ABC' }, comment: { comments: [] } } });
+  const { issueHash } = await import(pathToFileURL(join(repo, 'dist', 'src', 'integrations', 'jira-worker.js')).href);
+  write(own, {
+    'config.json': JSON.stringify({ endpoints: [{ name: 'e', baseUrl: mock.url, apiKey: 'x', models: [DEFAULT_MOCK_MODELS[0].id] }], jira: { url: fake.url, token: 'pat' }, gitlab: { url: fake.url, token: 'glpat-ui', workDir: join(own, 'work') } }),
+    'console.json': JSON.stringify({ recent: [{ path: root, lastUsed: at }], history: [] }),
+    'branches.json': JSON.stringify({ [root]: { [branch]: { into: 'feat/other' } } }),
+    'sessions/says-1.json': JSON.stringify({ id: 'says-1', project: root, title: 'A question', createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+    'sessions/says-2.json': JSON.stringify({ id: 'says-2', project: root, title: `ABC-70: ${said.summary}`, jira: { key: 'ABC-70' }, createdAt: at, updatedAt: at, status: 'done', turns: [] }),
+    'jira-state.json': JSON.stringify({
+      issues: Object.fromEntries([['ABC-70', issueHash(said)], ['ABC-71', 'before']].map(([key, hash]) => [key, { hash, status: 'merge-request', mr: 'https://gitlab.local/team/app/-/merge_requests/40', mrNotes: { repo: `${fake.url}/team/app.git`, iid: 40, seen: {}, mine: [] }, branch, at }])),
+      choices: { 'ABC-70': { mode: 'manual', source: { kind: 'local', dir: root, inPlace: true } }, 'ABC-71': { mode: 'auto', source: { kind: 'local', dir: root }, at } },
+    }),
+  });
+  const second = await _electron.launch(launchOptions(own));
+  try {
+    const w = await second.firstWindow();
+    await w.setViewportSize({ width: 1280, height: 860 });
+    await w.locator('.side').waitFor();
+    const snap = async (name) => shots && w.screenshot({ path: join(shots, `${name}.png`) });
+
+    // Home: an issue worked on in the project's folder is one work – its conversation is not a second one
+    const done = w.locator('.side .wgroup[data-group="done"] .wk .wt');
+    await done.filter({ hasText: 'ABC-70' }).first().waitFor({ timeout: 20_000 });
+    assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
+    await snap('60-one-work');
+    // …which is its row only while it goes on (a fix of a local review, the issue is done): in work, not under Done as well
+    const goesOn = (more) => second.evaluate(({ ipcMain, BrowserWindow }, more) => {
+      const core = (globalThis.__core ??= ipcMain._invokeHandlers.get('call'));
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', async (e, method, params) => {
+        const r = await core(e, method, params);
+        if (method === 'projects.list') Object.assign(r.value.flatMap((p) => p.sessions).find((x) => x.id === 'says-2'), more);
+        return r;
+      });
+      BrowserWindow.getAllWindows()[0].webContents.send('change', { topic: 'projects' });
+    }, more);
+    await goesOn({ status: 'running' });
+    const working = w.locator('.side .wgroup[data-group="work"] .wk .wt');
+    await working.waitFor();
+    assert.deepEqual([await working.allTextContents(), await done.allTextContents()], [['ABC-70: Say the mean'], ['A question']]);
+    // …and when that failed, the one row says so, and when it was
+    await goesOn({ status: 'failed', updatedAt: new Date().toISOString() });
+    await working.waitFor({ state: 'detached' });
+    assert.deepEqual(await done.allTextContents(), ['ABC-70 Say the mean', 'A question']);
+    const row = w.locator('.side .wk', { hasText: 'ABC-70' });
+    assert.deepEqual([await row.locator('.wr').textContent(), await row.getByRole('img').getAttribute('aria-label')], ['now', 'failed']);
+    await goesOn({});
+    await row.getByRole('img', { name: 'done' }).waitFor();
+    assert.deepEqual((await done.allTextContents()).sort(), ['A question', 'ABC-70 Say the mean']);
+
+    // the Git panel: the branch its merge request goes into – not the one the branch was made from
+    await w.evaluate(() => { location.hash = '#/s/says-1'; });
+    await w.locator('aside.details').getByRole('tab', { name: 'Git' }).click();
+    const panel = w.locator('aside.details .gitp');
+    await panel.locator('[data-goes]', { hasText: '!40' }).waitFor({ timeout: 20_000 });
+    assert.equal((await panel.locator('[data-goes]').textContent()).trim(), '!40 into main');
+    await snap('60-request-into');
+
+    // its branch menu is in the window as a whole, however long the names are
+    await panel.locator('.gbranchbtn').click();
+    const menu = w.getByRole('menu', { name: 'Branch' });
+    await menu.getByRole('menuitemradio', { name: branch }).waitFor();
+    const past = await menu.evaluate((e) => { const r = e.getBoundingClientRect(); return [r.left >= 0, r.right <= window.innerWidth, r.bottom <= window.innerHeight]; });
+    assert.deepEqual(past, [true, true, true], 'the menu is inside the window');
+    await snap('61-branch-menu');
+    await w.keyboard.press('Escape');
+
+    // how long ago something was moves on while the window stays open
+    const when = panel.locator('.gcommit', { hasText: 'docs: said now' }).locator('.when');
+    assert.match(await when.textContent(), /^just now/);
+    await w.evaluate(() => { const now = Date.now; Date.now = () => now() + 360_000; });
+    await when.filter({ hasText: /^6 min ago/ }).waitFor();
+
+    // Run's window: the merge request that is open is updated, wherever it goes – no branch of its own is made, and none is
+    // opened into the branch chosen (Git: the address of this repository is not the server's, the answer is given here)
+    await w.evaluate(() => { location.hash = '#/jira/ABC-71'; });
+    await w.locator('aside.details').getByRole('button', { name: 'Run', exact: true }).click();
+    const dlg = w.getByRole('dialog', { name: 'Run ABC-71' });
+    const updated = '!40 into main is open: the work goes on on its branch and updates it.';
+    await dlg.locator('[data-pane="local"]', { hasText: updated }).waitFor({ timeout: 20_000 });
+    const says = async (pane) => (await dlg.locator(`[data-pane="${pane}"]`).textContent()).replace(/^.*(?=The work is|Kurultay works)/s, '');
+    assert.equal(await says('local'), `The work is done in a work tree of this repository (git worktree) – stats and its branch stay as they are, so you can go on working there. ${updated}`);
+    await dlg.locator('[data-place="project"]').click();
+    await dlg.locator('[data-mode="manual"]').click();
+    assert.equal(await says('local'), `The work is done in stats itself – your IDE sees it as it is done. ${updated}`);
+    await snap('62-run-updates');
+    await dlg.locator('[data-where="git"]').click();
+    await dlg.locator('[data-pane="git"]', { hasText: 'own copy of team/app: a branch of its own from the branch chosen above' }).waitFor({ timeout: 20_000 });
+    await second.evaluate(({ ipcMain }) => {
+      const core = ipcMain._invokeHandlers.get('call');
+      ipcMain.removeHandler('call');
+      ipcMain.handle('call', (e, method, params) => (method === 'jira.request' ? { ok: true, value: { mr: { label: '!40', into: 'main', known: false } } } : core(e, method, params)));
+    });
+    await dlg.locator('[data-mode="auto"]').click();
+    await dlg.getByLabel('Branch', { exact: true }).selectOption(branch);
+    await dlg.locator('[data-pane="git"]', { hasText: updated }).waitFor();
+    assert.equal(await says('git'), `Kurultay works in its own copy of team/app: ${updated}`);
+    // (not the one of the issue's work, as last known: Manual starts on its branch, too, and asks)
+    await dlg.locator('[data-mode="manual"]').click();
+    assert.equal(await says('git'), 'Kurultay works in its own copy of team/app: !40 into main is open: the work starts on its branch, and the first commit asks whether it stays there.');
+    await w.keyboard.press('Escape');
+    await dlg.waitFor({ state: 'detached' });
+
+    // no skills yet: what Kurultay brings of its own is said here as Review says it
+    await w.getByRole('link', { name: 'Skills', exact: true }).click();
+    await w.locator('.empty', { hasText: 'No skills yet.' }).waitFor();
+    assert.match(await w.locator('.empty', { hasText: 'No skills yet.' }).textContent(), /Kurultay brings only the rules of its reviews \(general, C, C\+\+ and Java\)/);
+    await snap('62-no-skills');
+
+    // a suggestion on the merge request: its code is in the language of the file it is on
+    await w.evaluate(() => { location.hash = `#/review/${encodeURIComponent('7!40')}`; });
+    const block = w.locator('.rvd[data-discussion="k1"] .md .cb');
+    await block.waitFor({ timeout: 20_000 });
+    assert.equal(await block.locator('.cbh span').first().textContent(), 'Python');
+    await snap('63-suggestion');
+  } finally {
+    await second.close();
+    delete MRS[40];
+    delete mrTalk[40];
+    fake.issues.splice(fake.issues.findIndex((i) => i.key === 'ABC-70'), 2);
   }
 });
 
@@ -6209,7 +6923,8 @@ test('Stop while something does not come back: a Jira that is silent when the ap
     // a comment open in its editor: Publish waits for it; sent all the same (from the queue, say), the progress and its
     // Stop are there – and after it the editor is open again, with what was typed
     closing = undefined;
-    findings = [[2, 'The name is short.'], [3, 'The limits are swapped.']];
+    // (what the review published before the stopped one said is on the merge request: it is not taken a second time)
+    findings = [[2, 'The name is short.'], [2, 'The name says nothing.'], [3, 'The two limits are swapped.']];
     await go('#/home');
     await core('reviews.start', { id });
     await until(async () => { const d = await core('reviews.get', { id }); return !d.running && d.review?.status === 'draft' && d.review.findings.length === 2; }, 'the draft');

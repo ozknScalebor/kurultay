@@ -1,3 +1,5 @@
+import { withoutSecrets } from '../util/text.js';
+
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
 export interface ToolCall {
@@ -84,6 +86,7 @@ export interface ChatResult {
 
 export type LlmErrorKind = 'network' | 'timeout' | 'rate_limit' | 'server' | 'auth' | 'not_found' | 'context_length' | 'bad_request' | 'aborted' | 'circuit_open';
 
+/** (its message is shown and logged: a server may give back what it was sent, with the keys) */
 export class LlmError extends Error {
   constructor(
     message: string,
@@ -93,7 +96,7 @@ export class LlmError extends Error {
     /** server-requested wait (Retry-After header), ms */
     readonly retryAfterMs?: number,
   ) {
-    super(message);
+    super(withoutSecrets(message));
     this.name = 'LlmError';
   }
 

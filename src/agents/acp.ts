@@ -6,6 +6,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { endTree } from '../util/process-tree.js';
+import { withoutSecrets } from '../util/text.js';
 
 export const ACP_PROTOCOL_VERSION = 1;
 
@@ -54,11 +55,25 @@ export interface AcpInitResult {
 export interface AcpMcpServerStdio { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
 export type AcpStopReason = 'end_turn' | 'max_tokens' | 'max_turn_requests' | 'refusal' | 'cancelled' | string;
 
+/** (its message is shown and logged: without the keys that may stand in it) */
 export class AcpError extends Error {
   constructor(message: string, readonly code?: number, readonly data?: unknown) {
-    super(message);
+    super(withoutSecrets(message));
     this.name = 'AcpError';
   }
+}
+
+/**
+ * What an agent says went wrong: the message of its error with the reason it sends beside it (`data`). The ACP library
+ * makes "Internal error" of every error of an agent's own and puts what happened there – with the message alone neither
+ * the person nor Kurultay (a part of a review that is too long is cut in two) knew what to do.
+ */
+export function acpErrorText(message: string | undefined, data: unknown): string {
+  const d = data as { details?: unknown; message?: unknown } | null | undefined;
+  const why = [data, d?.details, d?.message].find((x): x is string => typeof x === 'string' && !!x.trim())?.trim().slice(0, 2000);
+  const said = message?.trim() ?? '';
+  if (!why || said.includes(why)) return said || 'ACP error';
+  return !said || /^internal error\.?$/i.test(said) ? why : `${said}: ${why}`;
 }
 
 export interface AcpLaunch { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }
@@ -153,7 +168,7 @@ export class AcpClient extends EventEmitter<AcpClientEvents> {
       if (!p) return;
       this.pending.delete(Number(m.id));
       if (p.timer) clearTimeout(p.timer);
-      if (m.error) p.reject(new AcpError(m.error.message || 'ACP error', m.error.code, m.error.data));
+      if (m.error) p.reject(new AcpError(acpErrorText(m.error.message, m.error.data), m.error.code, m.error.data));
       else p.resolve(m.result);
       return;
     }

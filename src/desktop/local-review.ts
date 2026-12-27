@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, ut
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
+import { mainRemote } from '../util/git-remote.js';
 import { covers, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
@@ -14,7 +15,7 @@ import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/asyn
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, rulesBudget, textBefore } from './review-shared.js';
+import { judge, refit, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -105,6 +106,8 @@ export interface LocalReviewState {
   summary?: string;
   /** what was not looked at, and why */
   gaps?: string[];
+  /** what the second look took out, and why: for the person, never published */
+  leftOut?: LeftOut[];
   /** pictures of the person's notes that the model did not get, and why (stays on this computer) */
   unseen?: string;
   error?: string;
@@ -134,7 +137,8 @@ export interface LocalProject {
   error?: string;
 }
 
-type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target' | 'reading' | 'error'>;
+/** (`from`: the remote its works go to, by name and address – not for the window) */
+type GitSide = Pick<LocalProject, 'git' | 'branch' | 'changed' | 'branches' | 'target' | 'reading' | 'error'> & { from?: { remote: string; url: string } };
 
 export interface LocalReviewsDeps {
   config(): KurultayConfig;
@@ -155,6 +159,8 @@ export interface LocalReviewsDeps {
   tell(root: string, o: { title: string; text: string; answer: string; note: string }, session?: string): { id: string };
   /** the agent of a session changed files after that time */
   fixedSince(session: string, at: string): boolean;
+  /** the branch the open merge request of this branch goes into (none: there is none, or the server has not said it yet); `usual`: where works go here */
+  requestInto?(root: string, branch: string, url: string, usual?: string): string | undefined;
   /** how long a look of git at a project may take (default LOOK_MS) */
   lookMs?: number;
   /** … and its count of what changed there (default COUNT_MS) */
@@ -315,6 +321,7 @@ export class LocalReviews {
         st.error = 'Kurultay was closed while the review ran';
         st.phase = undefined;
       }
+      for (const f of st.findings) if (f.state !== 'applied') refit(f, f.text);
       return st;
     } catch {
       return undefined;
@@ -349,8 +356,11 @@ export class LocalReviews {
     else look = this.look(key, !!live);
     const known = this.sides.get(key)?.side;
     const nothing: GitSide = { git: true, ...(live?.branch ? { branch: live.branch } : {}), changed: 0, branches: [], reading: true };
-    const side = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
-    return { ...side, ...this.own(key) };
+    const { from, ...side } = await orKnown(look!.git, known ?? nothing, known || live ? SCREEN_MS : FIRST_MS, () => this.deps.changed('local-review', key));
+    // (its merge request says what the branch is compared with – not the branch works go into here usually)
+    const into = from && side.branch ? this.deps.requestInto?.(key, side.branch, from.url, side.target?.replace(`${from.remote}/`, '')) : undefined;
+    const target = into && [`${from!.remote}/${into}`, into].find((b) => side.branches.includes(b));
+    return { ...side, ...(target ? { target } : {}), ...this.own(key) };
   }
 
   /** what git said of a project last (and when it was asked): shown while it is asked again */
@@ -407,14 +417,18 @@ export class LocalReviews {
     };
     const top = await ask(['rev-parse', '--show-toplevel']);
     if (top.code !== 0) return { git: false, changed: 0, branches: [] };
-    const [branch, refs, originHead] = await Promise.all([
+    const [branch, refs, originHead, remotes] = await Promise.all([
       ask(['symbolic-ref', '--quiet', '--short', 'HEAD']),
       ask(['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes']),
       ask(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
+      ask(['remote', '-v']),
     ]);
     const name = branch.code === 0 ? branch.stdout.trim() : '';
+    const urls = new Map([...remotes.stdout.matchAll(/^(\S+)\t(.+) \(fetch\)/gm)].map((m) => [m[1]!, m[2]!]));
+    const remote = mainRemote([...urls.keys()]);
+    const url = urls.get(remote);
     const branches = refs.stdout.split('\n').map((l) => l.trim()).filter((b) => b && b !== name && !/\/HEAD$/.test(b) && b !== 'origin');
-    return { git: true, ...(name ? { branch: name } : {}), changed: 0, branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}), count: async (until) => countStatus((await ask(['status', '--porcelain=v1', '-z', '--untracked-files=all'], until)).stdout) };
+    return { git: true, ...(name ? { branch: name } : {}), ...(url ? { from: { remote, url } } : {}), changed: 0, branches, ...(defaultTarget(branches, originHead.stdout.trim()) ? { target: defaultTarget(branches, originHead.stdout.trim()) } : {}), count: async (until) => countStatus((await ask(['status', '--porcelain=v1', '-z', '--untracked-files=all'], until)).stdout) };
   }
 
   /**
@@ -568,16 +582,19 @@ export class LocalReviews {
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this change'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines of the change in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem, or say it in the summary.` };
-      const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase() === b.replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
       const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
-      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && same(x.body, rc.comment));
+      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment));
+      // (one that is left out stays in the comment, as code to read)
+      const body = without && rc.suggestion ? withCode(rc.comment, rc.suggestion) : rc.comment;
+      const left = without ? ` Its suggestion was left out: ${without}.` : '';
       // (the same comment once more, with a suggestion that can be taken after one that was left out)
-      if (had && suggestion && had.suggestion === undefined && had.state === 'open') {
-        had.suggestion = suggestion;
+      if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'open') {
+        had.body = body;
+        if (suggestion) had.suggestion = suggestion;
         this.save(st);
-        return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
+        if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
       }
-      if (had) return { ok: false, message: 'You already gave this comment on this line.' };
+      if (had) return { ok: false, message: `You already gave this comment on this line.${left}` };
       const id = `f${++ids}`;
       st.findings.push({
         id,
@@ -586,13 +603,13 @@ export class LocalReviews {
         reviewedLine: at.line,
         text: at.text,
         severity: rc.severity,
-        body: rc.comment,
+        body,
         ...(suggestion ? { suggestion } : {}),
         code: excerpt(f, at.line),
         state: 'open',
       });
       this.save(st);
-      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${without ? ` Its suggestion was left out: ${without}.` : ''}` };
+      return { ok: true, id, message: `Taken: ${f.path}:${at.line}${at.line !== rc.line ? ` (line ${rc.line} is not in the change; the comment stands on the nearest line of it)` : ''}.${left}` };
     };
     show('reviewing');
     const r = await this.deps.review({
@@ -746,8 +763,8 @@ export class LocalReviews {
     } catch {
       throw new Error(`${f.path} is not there any more`);
     }
-    // (a review kept by an earlier Kurultay has the fix as the model wrote it)
-    const fix = indented(f.suggestion, f.text, f.path);
+    // (a review kept by an earlier Kurultay has the fix as the model wrote it; one that cannot be put in is none: see state)
+    const fix = indented(f.suggestion, f.text, f.path) ?? f.suggestion;
     const next = replaceLine(content, f.line, f.text, fix);
     if (next === undefined) throw new Error(`line ${f.line} of ${f.path} changed since the review – review again`);
     writeFileSync(file, encodeText(next, encoding));

@@ -13,7 +13,7 @@ import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from 
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, goalText, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -41,15 +41,17 @@ import { FolderSnapshot } from '../agents/snapshot.js';
 import { removeSoon, sweepTrash } from '../util/remove.js';
 import { keepEncoding } from '../agents/encoding-guard.js';
 import { agentGuidance, tellSkills, turnSkills, usableSkills, WORK_STEPS, type Guidance, type GuidanceOptions } from '../agents/guidance.js';
-import { MIN_AGENT_WINDOW, type StuckAnswer } from '../agents/gateway.js';
+import type { StuckAnswer } from '../agents/gateway.js';
+import { textCallError } from '../agents/text-call.js';
 import { AGENT_IDS, AGENTS, isAgentId, type AgentId, type PermissionPolicy } from '../agents/specs.js';
 import { changedWithStatus, jiraAgentRun, jiraModel, leastUsed, seeingModel } from '../agents/jira-run.js';
 import { reviewKey, ReviewNotes } from './review-notes.js';
 import { AgentHost, agentAvailable, agentFor, forgetConversation, PKG_ROOT, runnableAgent, specFor, userMcpServers, type McpStdio, type RunHandle, type RunOptions } from '../agents/host.js';
 import { agentsUnpacking, ensureAgents } from '../agents/pack.js';
 import { applyCore, coreFields, coreLaunch, coreSchema } from '../agents/core.js';
-import { ClosingWord, reviewTool, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
+import { ClosingWord, reviewTool, stepLine, type ReviewRunRequest, type ReviewRunResult } from './review-agent.js';
 import { reviewFlow, type Talk } from './review-flow.js';
+import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
 import { mainRemote, onServer, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
@@ -270,6 +272,7 @@ type NetAnswer = { ok: boolean; text?: string; error?: string; auth?: 'https' | 
 interface IssueRecord {
   status: string;
   mr?: string;
+  mrInto?: string;
   pushed?: unknown;
   branch?: string;
   words?: string;
@@ -305,7 +308,8 @@ interface Work {
   homeMade?: boolean;
   into?: string;
   start?: string;
-  mr?: { label: string; url: string; id?: string };
+  /** its merge request that is open; `into`: the branch that goes into, when it is known (`into` of the work: what its commits count against) */
+  mr?: { label: string; url: string; id?: string; into?: string };
   commits: number;
   unsent: number;
   pushed: boolean;
@@ -319,7 +323,7 @@ interface AnswersQuestion {
   commits: number;
   /** files that are not committed: they stay */
   files: number;
-  /** "Done in …" can be said: there is a commit to name */
+  /** "done" can be said: there is a commit to name */
   canSayDone: boolean;
   rows: FixRow[];
 }
@@ -405,7 +409,7 @@ export interface SessionData {
   agent?: { id: AgentId; sessionId?: string; guide?: string; skills?: string[] };
   /** comments on lines of the last changes (View diff), not sent yet */
   diffComments?: DiffComment[];
-  /** kinds of steps allowed for the rest of the session ("Always allow"): not asked again, whatever the agent remembers */
+  /** kinds of steps allowed for the rest of the session ("Allow all commands for this session"): not asked again, whatever the agent remembers */
   allowed?: string[];
   /** the conversation of a Jira issue's work in manual mode */
   jira?: { key: string };
@@ -451,7 +455,7 @@ const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${k
 const BESIDE_RUN = ' – choose another model beside Run';
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; kept?: string; note?: string } }>;
+  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
   choices?: Record<string, IssueChoice>;
 }
 
@@ -543,6 +547,11 @@ function movedStep(e: KEvent, said: Set<string>, step: (what: string) => void): 
   if (said.has(k)) return;
   said.add(k);
   step(`works on ${short(e.source)} – not on ${short(of)}: ${why}`);
+}
+
+/** A model wrote its tool call as text (agents/text-call.ts) and is asked once more: said in the turn, as nothing was run. */
+function textCallStep(e: KEvent, warn: (what: string) => void): void {
+  if (e.type === 'llm.textcall' && e.source) warn(`the model wrote its tool call as text (${String(e.data?.tool)}, ${short(e.source)}): nothing was run – it is asked once more`);
 }
 
 /**
@@ -898,6 +907,7 @@ export class DesktopService extends EventEmitter {
       notTesting: (what) => this.notTesting(what),
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
       busy: (root) => this.worksIn(root) || this.folderBusy.has(resolve(root)),
+      requestInto: (root, branch, url, usual) => (this.foreign(url, false) ? undefined : this.openRequestOf(root, url, branch, branchNote(root, branch).into ?? usual, branchNote(root, branch), () => this.changed('local-review', root))?.into),
       lookMs: opts.localLookMs,
       countMs: opts.localCountMs,
       toAgent: (root, text, session) => ({ id: this.weigh(this.sessionIn(root, session) ?? this.newSession(root, text.split('\n').find((l) => l.includes(' – ')) ?? text), text) }),
@@ -909,7 +919,7 @@ export class DesktopService extends EventEmitter {
       config: () => this.userConfig(),
       fetch: this.opts.fetch,
       projects: () => loadState().recent.map((r) => r.path).filter((p) => existsSync(p)),
-      sessions: () => [...this.sessions.values()].filter((s) => s.mr).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((s): FixSession => ({ id: s.id, project: s.project, mr: s.mr, turns: s.turns.map((t) => ({ answer: t.answer ?? '', ok: !!t.result && !['failed', 'stopped'].includes(t.result.status) })), running: this.running.has(s.id) })),
+      sessions: () => [...this.sessions.values()].filter((s) => s.mr).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((s): FixSession => ({ id: s.id, project: s.project, mr: s.mr, turns: s.turns.map((t, i) => ({ text: t.text, answer: t.answer ?? '', ok: !!t.result && !['failed', 'stopped'].includes(t.result.status), running: this.running.has(s.id) && i === s.turns.length - 1, diff: () => (t.result?.diffPath && !t.result.discarded ? readDiff(t.result.diffPath) : '') })), running: this.running.has(s.id) })),
       issueOf: (url) => this.issueForReview(url),
       tell: (o) => this.tellMrComments(o),
       update: (id, mr) => {
@@ -983,6 +993,9 @@ export class DesktopService extends EventEmitter {
         // not waited for: the first start after an install or an update unpacks the agents (seconds) – the list is
         // known from the package meanwhile
         return this.agentsList();
+      // one line where the person chooses an agent and its model: the model's context window is too small for that agent
+      case 'agents.window':
+        return this.windowSays(s('work') === 'review' ? 'review' : 'session', s('agent'), s('model')) ?? {};
       case 'agents.check':
         return this.agentCheck(s('id'));
       case 'agents.core':
@@ -1027,8 +1040,11 @@ export class DesktopService extends EventEmitter {
       case 'projects.remove':
         return this.removeProject(named(s('path'), 'project'));
       case 'sessions.start':
+        this.windowHolds('session', s('agent'), s('model'));
         return this.startSession(s('project'), fewFiles(s('text')), modeOf(s('mode')), s('model'), s('agent'));
       case 'sessions.send': {
+        // (a turn that runs: what waits for it is looked at when it begins)
+        if (!this.running.has(s('id'))) this.windowHolds('session', s('agent') || this.get(s('id')).agent?.id || '', typeof p.model === 'string' ? p.model : this.get(s('id')).model);
         const r = this.sendWritten(s('id'), fewFiles(s('text')), modeOf(s('mode')), typeof p.model === 'string' ? (p.model as string) : undefined, typeof p.agent === 'string' ? (p.agent as string) : undefined);
         this.setBox(s('id'), '');
         return r;
@@ -1133,6 +1149,8 @@ export class DesktopService extends EventEmitter {
         return this.setIssueModel(named(s('key'), 'issue'), s('model').trim());
       case 'jira.place':
         return this.jiraPlace(s('key'));
+      case 'jira.request':
+        return this.jiraRequest(s('key'), p.source as IssueSource | undefined);
       case 'jira.repos':
         return this.jiraRepos(s('search'));
       case 'jira.branches':
@@ -1219,12 +1237,14 @@ export class DesktopService extends EventEmitter {
       }
       case 'reviews.fix':
         this.notTesting('press Fix with AI');
+        this.fixHolds(s('id'));
         return this.mrFixes.start(named(s('id'), 'merge request'));
       // the person's choice for a comment (Do it, Skip and its reason), then "Do what I chose"
       case 'reviews.fixChoose':
         return this.mrFixes.choose(named(s('id'), 'merge request'), named(s('comment'), 'comment'), { ...(typeof p.do === 'boolean' ? { do: p.do } : {}), ...(typeof p.why === 'string' ? { why: p.why.slice(0, 2000) } : {}) });
       case 'reviews.fixDo': {
         this.notTesting('press Do what I chose');
+        this.fixHolds(s('id'));
         const c = this.mrFixes.chosen(named(s('id'), 'merge request'));
         return { ...this.send(c.session, c.text, 'task'), comments: c.comments };
       }
@@ -1235,6 +1255,7 @@ export class DesktopService extends EventEmitter {
         return this.stopFix(named(s('id'), 'merge request'), p.force === true);
       case 'reviews.start':
         if (this.queue().items.some((i) => i.review === s('id'))) throw new Error('this merge request is in the queue – it is reviewed when its turn comes (take it off the queue to review it now)');
+        this.windowHolds('review', s('agent'), s('model'));
         return this.reviews.start(s('id'), 'manual', this.agentArg(s('agent')), s('model') || undefined);
       case 'reviews.stop':
         return this.reviewStop(named(s('id'), 'merge request'));
@@ -1277,6 +1298,7 @@ export class DesktopService extends EventEmitter {
         return { project: await this.local.project(root), review: this.local.state(root) ?? null, ...this.stuckOf(`local-review:${root}`) };
       }
       case 'local.start':
+        this.windowHolds('review', s('agent'), s('model'));
         return this.local.start(this.gitRoot(s('root')), localScope(p), this.agentArg(s('agent')), s('model') || undefined);
       case 'local.stop':
         return this.local.stop(named(s('root'), 'project'));
@@ -2700,14 +2722,19 @@ export class DesktopService extends EventEmitter {
       const c = w.fix ? await this.mrFixes.counts(root, w.fix) : await workCounts(root, st, { branch: w.branch ?? at, into: either ?? w.stay ?? w.into, stay: !!w.stay, start: w.start, home: w.home === at ? undefined : w.home }, refs);
       const facts: WorkFacts = {
         word, remote: st.remotes.length > 0, pushed: c.pushed, commits: c.commits, unsent: c.unsent,
-        ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.into && (!either || w.mr) ? { into: either ?? w.into } : {}), ...(w.mr ? { mr: w.mr } : {}),
+        // (a merge request that is open says itself where it goes: nothing is guessed)
+        ...(w.branch ? { branch: w.branch } : {}), ...(w.stay ? { stay: w.stay } : {}), ...(w.mr ? { ...(w.mr.into ? { into: w.mr.into } : {}), mr: { label: w.mr.label, url: w.mr.url, ...(w.mr.id ? { id: w.mr.id } : {}) } } : w.into && !either ? { into: w.into } : {}),
         ...(this.handing.has(root) ? { opening: true } : {}), ...(noServer ? { noServer } : {}), ...more,
       };
       return { st, work: { root, st, remote, ...w, commits: c.commits, unsent: c.unsent, pushed: c.pushed, flow: flowOf(facts) } };
     };
+    // the branch the open merge request goes into: the commits count against it, not against the one a work here would go
+    // into – once it is fetched
+    const here = async (mr?: Work['mr']) => (mr?.into && (await refs.has(`refs/remotes/${remote}/${mr.into}`)) ? mr.into : undefined);
     if (s?.mr && !key) {
       const { answers, ...left } = this.mrFixes.decided(s.id);
-      return make({ session: s, fix: s.mr, tree: true, branch: s.mr.branch, into: s.mr.target, mr: { label: `!${s.mr.iid}`, url: s.mr.webUrl, id: s.mr.id } }, { review: { answers: answers.length, ...left } });
+      const into = this.reviews.openAt(s.mr.webUrl)?.targetBranch ?? s.mr.target;
+      return make({ session: s, fix: s.mr, tree: true, branch: s.mr.branch, into, mr: { label: `!${s.mr.iid}`, url: s.mr.webUrl, id: s.mr.id, into } }, { review: { answers: answers.length, ...left } });
     }
     if (key) {
       const is = this.issueRecord(key);
@@ -2746,10 +2773,12 @@ export class DesktopService extends EventEmitter {
       const live = this.manualRuns.get(key);
       const begun = manual && (!!live?.manual || (!live && !!is && ['working', 'waiting', 'failed'].includes(is.status)));
       const start = this.workStart(key);
+      const wanted = stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began);
       // (also one somebody opened on the server, from the Review list: Finish writes its link on the issue)
-      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr! } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at) : undefined;
-      const into = stay ?? (stayed ? choice?.into ?? beyond(at) : await goes(base ? at : began));
-      return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, ...home, into, ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
+      const mr = open ? { label: mrLabel(is!.mr!, word), url: is!.mr!, into: this.reviews.openAt(is!.mr!)?.targetBranch ?? is!.mrInto } : at && !noServer && (branch || home.homeOwn) ? this.openRequestOf(root, from, at, wanted) : undefined;
+      const real = await here(mr);
+      const into = stay ?? real ?? wanted;
+      return make({ key, ...(s ? { session: s } : {}), tree, branch, stay, ...home, ...(real && home.homeInto && home.home === at ? { homeInto: real } : {}), into, ...(start ? { start } : {}), ...(mr ? { mr } : {}) }, {
         ...(!on && !tree ? { nowhere: true } : {}),
         ...(choice?.mode !== 'manual' ? { auto: true } : {}),
         ...(begun ? { finish: true } : {}),
@@ -2763,8 +2792,9 @@ export class DesktopService extends EventEmitter {
     const given = s?.branch ?? (s?.stay ? { name: s.stay } : undefined);
     const chosen = !!on && given?.name === on;
     const note = on && !shared ? branchNote(root, on) : {};
-    const goes = shared ? on : note.into ?? (usual === on ? undefined : usual);
-    const mr = on && !shared && !noServer ? this.openRequestOf(root, from, on, note) : undefined;
+    const wanted = note.into ?? (usual === on ? undefined : usual);
+    const mr = on && !shared && !noServer ? this.openRequestOf(root, from, on, wanted, note) : undefined;
+    const goes = shared ? on : (await here(mr)) ?? wanted;
     // (the branch it was made from in the window: the commits can go back to it)
     const home = (chosen && !shared && given?.from) || on;
     const homeInto = !home || sharedBranch(home, usual) ? undefined : home === on ? goes : branchNote(root, home).into ?? usual;
@@ -2832,8 +2862,8 @@ export class DesktopService extends EventEmitter {
   /** whether a merge request opened from a project session is still open, as last read (by its address) */
   private readonly requestLooks = new Map<string, number>();
 
-  /** The open merge request of a branch of a project: the one Kurultay opened, else one of the Review list from it. */
-  private openRequestOf(root: string, from: string | undefined, branch: string, note: BranchNote = {}): { label: string; url: string; id?: string } | undefined {
+  /** The open merge request of a branch of a project: the one Kurultay opened, else one of the Review list from it (`into`: where its work goes). */
+  private openRequestOf(root: string, from: string | undefined, branch: string, into: string | undefined, note: BranchNote = {}, tell?: () => void): Work['mr'] {
     const { kind, cfg } = this.gitServer();
     if (note.mr) {
       const { url, iid, path } = note.mr;
@@ -2841,8 +2871,11 @@ export class DesktopService extends EventEmitter {
       if (cfg.token && Date.now() - (this.requestLooks.get(url) ?? 0) > (this.opts.requestLookMs ?? 60_000)) {
         this.requestLooks.set(url, Date.now());
         void mrApi(kind, cfg, this.opts.fetch).detail(path, iid).then((m) => {
-          if (!m.state || m.state === 'opened') return;
           const now = branchNote(root, branch);
+          if (!m.state || m.state === 'opened') {
+            if (now.mr?.url === url && m.targetBranch && m.targetBranch !== now.mr.into) noteBranch(root, branch, { ...now, mr: { ...now.mr, into: m.targetBranch } });
+            return;
+          }
           if (now.mr?.url === url) noteBranch(root, branch, { ...now, mr: undefined });
           // what comes next is a new work: its branch is asked (nothing was done in the conversation: it keeps its place in the list)
           for (const s of [...this.sessions.values()].filter((x) => x.branch?.name === branch && resolve(x.project) === resolve(root))) {
@@ -2853,7 +2886,7 @@ export class DesktopService extends EventEmitter {
           return this.reviews.list(true).catch(() => undefined).then(() => this.changed('projects'));
         }).catch(() => undefined);
       }
-      return { label: `!${iid}`, url };
+      return { label: `!${iid}`, url, into: this.reviews.openAt(url, tell)?.targetBranch ?? note.mr.into };
     }
     if (!from) return undefined;
     let path: string;
@@ -2862,8 +2895,8 @@ export class DesktopService extends EventEmitter {
     } catch {
       return undefined;
     }
-    const m = this.reviews.openFrom(path, branch);
-    return m ? { label: `!${m.iid}`, url: m.webUrl, id: m.id } : undefined;
+    const m = this.reviews.openFrom(path, branch, into, tell);
+    return m ? { label: `!${m.iid}`, url: m.webUrl, id: m.id, into: m.targetBranch } : undefined;
   }
 
   /** a branch name that is free here and on the server, as last fetched */
@@ -2979,7 +3012,7 @@ export class DesktopService extends EventEmitter {
     const w = await this.need(project, who);
     if (w.fix) throw new Error(`the work goes to ${w.fix.branch}, the branch of !${w.fix.iid}`);
     if (!pick) return this.askBranch(w, 'change');
-    if (w.mr) throw new Error(`${w.mr.label} is open already: ${w.branch ?? w.home} goes into ${w.into}`);
+    if (w.mr) throw new Error(`${w.mr.label} is open already${w.mr.into ? `: ${w.branch ?? w.home} goes into ${w.mr.into}` : ''}`);
     const now = await this.settle(w, pick, who);
     return { ok: true, text: '', status: { ...now.st, flow: now.flow } };
   }
@@ -3016,7 +3049,9 @@ export class DesktopService extends EventEmitter {
       return this.askBranch(w, 'push');
     }
     if (o.pick) w = await this.settle(w, o.pick, who);
-    return this.sendWork(w, who, o.typed, o.force);
+    const r = await this.sendWork(w, who, o.typed, o.force);
+    if (r.ok && w.mr) this.reviews.pushed(w.mr.url, (await new GitRepo(w.root).git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim());
+    return r;
   }
 
   /** After a push: a local review of the folder whose every finding is handled and on the server now is done – it goes. */
@@ -3044,7 +3079,7 @@ export class DesktopService extends EventEmitter {
     if (w.unsent) {
       const r = (await this.gitNet('push', w.root, o.typed, { onto: to.branch, at: to.at, who })) as NetAnswer;
       if (!r.ok) return r;
-      await this.mrFixes.pushed(id);
+      this.reviews.pushed(mr.webUrl, await this.mrFixes.pushed(id));
     }
     const a = await this.mrFixes.answer(id, to.changed, given);
     // the badge of its issue: what was answered does not wait until the server is read again
@@ -3197,7 +3232,9 @@ export class DesktopService extends EventEmitter {
     const mr = await openRequest(kind, new GitRepo(w.root, cfg), url, cfg, { branch: w.branch!, target: w.into, ...(await this.requestWords(w)), pushed: true, ...(said ? { url: said } : {}) }, this.opts.fetch);
     const n = mr?.iid ?? Number(mrLabel(mr?.url ?? '').slice(1));
     if (!mr?.url || !n) return { text: `Pushed ${w.branch} – open its ${word} on the server.`, ...(mr?.url ? { open: mr.url } : {}) };
-    noteBranch(w.root, w.branch!, { into: w.into, mr: { iid: n, url: mr.url, path: repoPathOf(kind, url, cfg.url).path } });
+    // (one that was open already may go into another branch)
+    const into = mr.target ?? w.into;
+    noteBranch(w.root, w.branch!, { into, mr: { iid: n, url: mr.url, path: repoPathOf(kind, url, cfg.url).path, into } });
     this.requestLooks.set(mr.url, Date.now());
     void this.reviews.list(true).then(() => this.changed('reviews')).catch(() => undefined);
     return { text: mr.existed ? `!${n} was open already: it has your commits now.` : `!${n} opened into ${w.into}.`, mr: { label: `!${n}`, url: mr.url } };
@@ -3217,7 +3254,9 @@ export class DesktopService extends EventEmitter {
     // (no token here: at most the page that opens it is known)
     if (!url) return { text: `Pushed ${w.branch} – open its ${word} on the server.` };
     if (/^https?:/i.test(url) && !label.startsWith('!')) return { text: `Pushed ${w.branch} – open its ${word} on the server; the link is on ${key}.`, open: url };
-    return { text: `${label} opened${w.into ? ` into ${w.into}` : ''}; its link is on ${key}.`, ...(url ? { mr: { label, url } } : {}) };
+    // (one of the branch that was open already, into another branch: the push updated it)
+    const into = this.issueRecord(key)?.target;
+    return { text: `${label} ${into && w.into && into !== w.into ? `was open already, into ${into}: it has your commits now` : `opened${w.into ? ` into ${w.into}` : ''}`}; its link is on ${key}.`, ...(url ? { mr: { label, url } } : {}) };
   }
 
   /**
@@ -3560,6 +3599,7 @@ export class DesktopService extends EventEmitter {
       usage(e);
       pictures(e);
       movedStep(e, moved, (what) => log.step('model', what, [], { stage: 'agent' }));
+      textCallStep(e, (what) => log.step('warn', what, [], { stage: 'agent' }));
       spend(t, e);
       if (e.type === 'llm.request' && e.source) t.model = short(e.source);
       // (it asks the model: it has the message)
@@ -3669,9 +3709,9 @@ export class DesktopService extends EventEmitter {
       const warming = unrecorded ? undefined : warm.take().catch(() => undefined);
       const router = this.agentRouter();
       if (!router.size) throw new Error('no model answers – check the model server in Settings › Models and press Quick test');
-      await this.waitForModel(router, s, log);
       // the session's agent: the one chosen when it started (Settings › Agent › Sessions for a new one)
       const chosen = agentFor(s.agent?.id ?? this.agentChoice('session'));
+      await this.waitForModel(router, s, log, chosen);
       // the chosen agent's program gone from this computer (an antivirus): the work goes on with another one
       await abortable(this.agentsReady(), ctl.signal);
       const { agent, missing } = this.runnable(chosen);
@@ -3679,6 +3719,7 @@ export class DesktopService extends EventEmitter {
         if (agent === chosen) throw new Error(missing);
         log.step('warn', `${AGENTS[chosen].title} is missing on this computer – this session goes on with ${AGENTS[agent].title}`, [missing]);
       }
+      this.windowHolds('session', agent, s.model);
       if (s.agent?.id !== agent) {
         this.forgetTalks(this.talkOf(s));
         s.agent = { id: agent };
@@ -3844,7 +3885,7 @@ export class DesktopService extends EventEmitter {
       let stop: string;
       try {
         carried = s.notes?.length ?? 0;
-        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true));
+        stop = await h.rt.prompt(sid, message, ctl.signal, () => (sent = true), t.text);
       } finally {
         h.rt.readOnly.delete(sid);
       }
@@ -3854,9 +3895,11 @@ export class DesktopService extends EventEmitter {
       const silent = () => !!r && !said.text.slice(r.at).trim();
       if (silent() && stop !== 'cancelled' && !ctl.signal.aborted) {
         live.refused = undefined;
-        stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal);
+        stop = await h.rt.prompt(sid, refusedTell(r!.what), ctl.signal, undefined, undefined, true);
       }
       if (said.text.trim()) t.answer = said.text.trim();
+      // the model's last word was a tool call written as text: no work that ended (it stays to be read: the person may have asked for just that)
+      const written = stop === 'end_turn' && !ctl.signal.aborted ? host.textCall(h) : undefined;
       if (h.rt.forced) log.step('warn', h.rt.forced, [], { stage: 'agent' });
       if (r && stop !== 'cancelled' && !ctl.signal.aborted && silent()) {
         const note = `You rejected \`${r.what}\`: the agent ${r.done} and stopped there. Say what to do instead, or allow it when it asks again.`;
@@ -3874,7 +3917,6 @@ export class DesktopService extends EventEmitter {
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(t.spent?.tokens ? { tokens: t.spent.tokens, requests: t.spent.requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
         log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
-        if (!stopped) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
       }
       if (stopped) {
         log.step('warn', errorMessage(ctl.signal.reason ?? new Error('stopped by you')));
@@ -3887,9 +3929,22 @@ export class DesktopService extends EventEmitter {
         log.step('fail', t.result.error);
         log.finish('failed');
         s.status = 'failed';
+      } else if (written) {
+        t.result.status = 'failed';
+        t.result.error = textCallError(written);
+        log.step('fail', t.result.error);
+        log.finish('failed');
+        s.status = 'failed';
+      } else if (t.model && !t.answer && said.nothing()) {
+        t.result.status = 'failed';
+        t.result.error = said.nothing(t.model);
+        log.step('fail', t.result.error!);
+        log.finish('failed');
+        s.status = 'failed';
       } else {
         log.finish('done');
         s.status = 'done';
+        if (files.length) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
       }
     } catch (e) {
       const stopped = ctl.signal.aborted;
@@ -3971,7 +4026,7 @@ export class DesktopService extends EventEmitter {
 
   /**
    * The agent asks before an action (a command, an edit outside the folder…): asked in the
-   * session like the agent's questions – Allow, Always allow (for the rest of the session), Reject.
+   * session like the agent's questions – Allow, Allow all … for this session, Reject.
    */
   private async permissionAsk(s: SessionData, live: LiveTurn, a: PermissionAsk): Promise<PermissionAnswer> {
     // the step it asks for comes after its edits: they are first put back in their encoding (a command must not see the file as the edit tool wrote it)
@@ -3992,17 +4047,19 @@ export class DesktopService extends EventEmitter {
       return pick === 'Start the changes' ? 'allow' : 'reject';
     }
     const verb = a.step.kind === 'execute' ? 'run' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'change files' : a.step.kind === 'fetch' ? 'reach the network' : 'do this';
-    // "Always allow" holds for every step of that kind in this session: an agent remembers it only
+    // the second answer holds for every step of that kind in this session: an agent remembers it only
     // for the same command (OpenCode, Qwen Code), so the next command would be asked again
     if (s.allowed?.includes(a.step.kind)) return 'always';
-    const every = a.step.kind === 'execute' ? 'every command' : a.step.kind === 'edit' || a.step.kind === 'delete' || a.step.kind === 'move' ? 'every file change' : a.step.kind === 'fetch' ? 'every network request' : 'every step like this';
+    // it opens far more than the step asked about: the button itself says what, and for how long – not only its tooltip
+    const [one, all] = ({ execute: ['command', 'commands'], edit: ['edit', 'edits'], delete: ['deletion', 'deletions'], move: ['move', 'moves'], fetch: ['network request', 'network requests'] } as Record<string, [string, string]>)[a.step.kind] ?? ['step like this', 'steps like this'];
+    const every = `Allow all ${all} for this session`;
     const options = [
       { label: 'Allow', description: 'this time' },
-      { label: 'Always allow', description: `${every} for the rest of this session` },
+      { label: every, description: `any ${one}, not only this one – none is asked again in this session` },
       { label: 'Reject', description: 'the agent does not do it' },
     ];
     const [pick] = await this.agentAsks(s, live, { questions: [{ question: `The agent wants to ${verb}: ${a.step.title}${a.step.paths.length ? ` (${a.step.paths.join(', ')})` : ''}`, header: 'Permission', options }] });
-    const answer = pick === 'Allow' ? 'allow' : pick === 'Always allow' ? 'always' : 'reject';
+    const answer = pick === 'Allow' ? 'allow' : pick === every ? 'always' : 'reject';
     if (answer === 'always') {
       s.allowed = [...new Set([...(s.allowed ?? []), a.step.kind])];
       this.save(s);
@@ -4365,9 +4422,10 @@ export class DesktopService extends EventEmitter {
    * Say which model the work runs on. Auto takes a model no other work uses; a model chosen by name is used even when
    * the Jira work, another session or a review runs on it – so a session never waits for another work.
    */
-  private async waitForModel(router: Router, s: SessionData, log: WorkLog): Promise<void> {
-    const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW && h.caps.reachable !== false;
-    const ready = router.rankForAgents().filter((h) => h.caps.nativeTools && h.caps.contextWindow >= MIN_AGENT_WINDOW);
+  private async waitForModel(router: Router, s: SessionData, log: WorkLog, agent: AgentId): Promise<void> {
+    const least = leastWindow(agent, 'session');
+    const fits = (h: ModelHandle) => h.caps.nativeTools && h.caps.contextWindow >= least && h.caps.reachable !== false;
+    const ready = router.rankForAgents().filter((h) => h.caps.nativeTools && h.caps.contextWindow >= least);
     // every model that fits is paused (one stopped answering a moment ago): the first back, and when
     const next = router.list().filter((h) => fits(h) && h.health.circuitOpenUntil > Date.now()).sort((a, b) => a.health.circuitOpenUntil - b.health.circuitOpenUntil)[0];
     // the other works on a model: Auto takes a free one first; a model chosen by name is shared with them
@@ -4381,7 +4439,7 @@ export class DesktopService extends EventEmitter {
     };
     // a model an agent cannot use: no native tool calls, or a window too small for an agent's prompt
     const chosen = s.model ? router.list().find((h) => h.caps.model === s.model) : undefined;
-    const unfit = s.model && !chosen ? 'it is not among the models of Settings › Models' : chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < MIN_AGENT_WINDOW ? `its context window (${chosen.caps.contextWindow} tokens) is too small for an agent` : '');
+    const unfit = s.model && !chosen ? 'it is not among the models of Settings › Models' : chosen && (!chosen.caps.nativeTools ? 'it does not call tools natively' : chosen.caps.contextWindow < least ? `its context window (${chosen.caps.contextWindow} tokens) is too small for ${AGENTS[agent].title}` : '');
     // the model, as each turn's foot names it too: said when it is not the one of the turn before – a model that cannot
     // work, none free or one shared with another work is said every time
     const plain = (what: string) => {
@@ -4398,6 +4456,43 @@ export class DesktopService extends EventEmitter {
     else if (!ready.length) always(`no model can take it now – works on ${best}`, []);
     else if (free) plain(`works on ${best} (Auto: the best free model)`);
     else always(`works on ${best} (Auto: every model works for another work now – it shares the one with the fewest works)`, also(best));
+  }
+
+  /**
+   * What the person is told where they choose an agent and its model, before it starts: the context window of the model
+   * the work goes to is too small for this agent, or only just large enough. `stops`: no other model can take the work
+   * either – it is not started.
+   */
+  private windowSays(work: AgentWork, wanted: string, model = ''): SmallWindow | undefined {
+    const agent = agentFor(wanted || this.agentChoice(work));
+    let router: Router;
+    try {
+      router = this.agentRouter();
+    } catch {
+      return undefined; // (what is wrong with the settings is said by the work itself)
+    }
+    const able = router.list().filter((h) => h.caps.nativeTools && h.caps.reachable !== false).sort((a, b) => b.caps.contextWindow - a.caps.contextWindow);
+    const chosen = able.find((h) => h.caps.key === this.modelKey(router, model));
+    const hold = able.filter((h) => h.caps.contextWindow >= leastWindow(agent, work));
+    // (Auto takes the free one of those that can)
+    const auto = leastUsed(router.rankForAgents().filter((h) => hold.includes(h)), (h) => h.caps.key, this.host?.held() ?? new Map<string, string[]>()) ?? hold[0];
+    const h = chosen ?? auto ?? able[0];
+    const says = h && smallWindow(agent, work, h.caps.contextWindow, `${h.caps.model}'s`);
+    if (!says?.stops || !auto) return says;
+    return { text: `${says.text} Until then ${auto.caps.model} works on it.`, stops: false };
+  }
+
+  /** an agent that cannot do its work in the window of any model is not started: said in the words of windowSays */
+  private windowHolds(work: AgentWork, agent: string, model?: string): void {
+    const says = this.windowSays(work, agent, model);
+    if (says?.stops) throw new Error(says.text);
+  }
+
+  /** … and neither is Fix with AI, before anything is made for it: the work there is keeps its agent and model, a new one has those of a session */
+  private fixHolds(id: string): void {
+    const work = this.mrFixes.now().find((x) => x.id === id);
+    const s = work && this.get(work.session);
+    this.windowHolds('session', s?.agent?.id ?? '', s?.model);
   }
 
   /** a work by the label of its run: a session's title, a review, a Jira issue */
@@ -4739,7 +4834,7 @@ export class DesktopService extends EventEmitter {
         }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
-        this.jiraListedAt = Date.now();
+        if (n > this.jiraNotAfter) this.jiraListedAt = Date.now();
         // read again (Refresh): an issue's screen takes the fresh fields too
         this.issueReads.clear();
         this.issueFails.clear();
@@ -4780,7 +4875,7 @@ export class DesktopService extends EventEmitter {
       if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : man.ready ? 'handing it on' : 'getting its work tree ready', last: 'now' };
       const last = sess.turns.at(-1)?.result;
       const why = last?.error && (last.status === 'failed' || last.status === 'stopped') ? `the agent ${last.status === 'stopped' ? 'was stopped' : 'stopped'}: ${last.error.split('\n')[0].slice(0, 200)} – write to it to go on` : 'your turn in its conversation – write to the agent; Commit, Push and Finish are in its Git tab';
-      return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt) };
+      return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt), at: sess.updatedAt };
     }
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
@@ -4876,6 +4971,20 @@ export class DesktopService extends EventEmitter {
       projects,
       server: { kind, name: hostName(kind), ready: !!(git.token && serverOf(kind, git)) },
     };
+  }
+
+  /**
+   * The merge request that is open for an issue's branch at a place (Run's window): Run goes on on that branch and updates
+   * it, wherever it goes. `known`: it is the one of the issue's work – with another one Manual asks at the first commit.
+   */
+  private async jiraRequest(key: string, src: IssueSource | undefined): Promise<{ mr?: { label: string; into?: string; known: boolean } }> {
+    if (!key) throw new Error('which issue?');
+    const repo = src?.kind === 'git' ? src.repo : src?.dir ? this.remoteAt(src.dir) : undefined;
+    if (!repo || this.foreign(repo, true)) return {};
+    await this.reviews.list();
+    const into = src?.kind === 'git' ? src.target : readChoice(key)?.into ?? this.issueRecord(key)?.localTarget ?? branchOf(src!.dir);
+    const mr = this.openRequestOf('', repo, this.workBranch(key, this.userConfig()), into);
+    return mr ? { mr: { label: mr.label, into: mr.into, known: this.openMr(key) } } : {};
   }
 
   /** The repositories of the git server (Run's window): a word of the name to look for. */
@@ -5016,7 +5125,7 @@ export class DesktopService extends EventEmitter {
       if (!stay) delete prev.files;
       const { mrNotes: _n, ci: _c, ciFixRound: _f, requests: _q, stopped: _s, unfinished: _u, ...rest } = prev;
       if (all.choices?.[key]) all.choices[key] = withoutBranch(all.choices[key]);
-      all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
+      all.issues[key] = { ...rest, status: 'merged', at: new Date().toISOString(), merged: { at: new Date().toISOString(), sha: m.sha, ...(kept ? { kept } : {}), ...(note ? { note } : {}) } };
       writeJson(file, all);
       if (!kept) this.notesOver(key, prev, stay ? undefined : files);
       this.mrWaiting.delete(key);
@@ -5147,7 +5256,7 @@ export class DesktopService extends EventEmitter {
       goals: {
         pending: (k) => this.goals().filter((g) => g.key === k && g.state === 'waiting').map((g) => g.text),
         take: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'waiting' && Object.assign(g, { state: 'in-use', at: new Date().toISOString() }))),
-        done: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'in-use' && Object.assign(g, { state: 'done', at: new Date().toISOString() }))),
+        done: (k, not) => this.goalsOver(k, (g) => not.includes(goalText(g.text))),
       },
       // the repository and target branch come from the issue; Settings › Git › GitLab is only for the connection test
       fromIssueOnly: true,
@@ -5160,6 +5269,7 @@ export class DesktopService extends EventEmitter {
       // an issue worked on with the person is left alone by the watch and Run all waiting: only its own Run goes on with it
       skip: (k) => readChoice(k)?.mode === 'manual' || this.manualRuns.has(k),
       see: this.eyes.see,
+      pushed: (mr, sha) => this.reviews.pushed(mr, sha),
       signal: ctl.signal,
       fetch: this.opts.fetch,
       onProgress: (line, kind) => {
@@ -5215,7 +5325,11 @@ export class DesktopService extends EventEmitter {
         this.jiraNotAfter = this.jiraReads;
         this.jiraLater = ctl.signal.aborted;
         if (run.key && ctl.signal.aborted) this.knownIssue(run.key);
-        else if (run.key) this.issueReads.delete(run.key);
+        else if (run.key) {
+          this.issueReads.delete(run.key);
+          // (the list is from before it, also one that was read a moment ago: what was handed over just then stood there as new)
+          this.jiraListedAt = 0;
+        }
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
         const talk = manual ? this.issueSessionOf(key!) : undefined;
@@ -5278,6 +5392,7 @@ export class DesktopService extends EventEmitter {
         run.log?.step('model', what, [], { stage: 'agent' });
         cur.log.step('model', what, [], { stage: 'agent' });
       });
+      textCallStep(e, warn);
       if (e.type === 'llm.request' && e.source) {
         const m = short(e.source);
         cur.turn.model = m;
@@ -5343,7 +5458,7 @@ export class DesktopService extends EventEmitter {
         onFiles: (id) => this.forgetting.begin({ agent, root: resolve(root), id }),
         onOver: (id) => this.forgetting.ended({ agent, root: resolve(root), id }),
       });
-      await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : `${AGENTS[agent].title} did not end its work`);
+      await cur.end(r.status === 'completed' ? 'done' : 'failed', r.status === 'completed' ? undefined : r.error ?? `${AGENTS[agent].title} did not end its work`);
       return r;
     } catch (e) {
       const stopped = ctx.signal.aborted;
@@ -5612,6 +5727,8 @@ export class DesktopService extends EventEmitter {
   private async reviewAgentRun(r: ReviewRunRequest): Promise<ReviewRunResult> {
     await abortable(this.agentsReady(), r.signal);
     const agent = this.runnable(agentFor(r.agent ?? this.agentChoice('review'))).agent;
+    const small = this.windowSays('review', agent, r.model);
+    if (small?.stops) return { summary: '', status: 'failed', steps: 0, error: small.text };
     const host = await abortable(this.agentHost(), r.signal);
     let model: string | undefined;
     const unseen = new Set<string>();
@@ -5667,11 +5784,17 @@ export class DesktopService extends EventEmitter {
       r.signal.throwIfAborted();
       // the closing word: what the agent wrote after the last step it started
       let word = new ClosingWord();
+      /** the steps told already, and the calls of Kurultay's own tools */
+      const told = new Set<string>();
       const onEvent = (id: string, e: AgentEvent) => {
         if (id !== sid) return;
-        if (!word.on(e) || e.type !== 'tool' || isKurultayTool(e.step.title) || /review_comment/.test(e.step.title)) return;
-        steps++;
-        r.onStep?.(e.step.title.slice(0, 160));
+        const first = word.on(e);
+        if (e.type !== 'tool' || told.has(e.step.id)) return;
+        const own = isKurultayTool(e.step.title) || /review_comment/.test(e.step.title);
+        if (first && !own) steps++;
+        const line = own ? undefined : stepLine(e.step, r.root);
+        if (own || line) told.add(e.step.id);
+        if (line) r.onStep?.(line.slice(0, 160));
       };
       run.rt.on('event', onEvent);
       talking.add({ rt: run.rt, sid, onEvent });
@@ -5679,7 +5802,9 @@ export class DesktopService extends EventEmitter {
         say: async (text) => {
           word = new ClosingWord();
           const stop = await run.rt.prompt(sid, text, r.signal);
-          return { text: word.text.trim(), stop };
+          const said = word.text.trim();
+          // (a tool call written as text is no word of a review)
+          return { text: host.textCall(run)?.text === said ? '' : said, stop };
         },
       };
     };
@@ -5972,11 +6097,20 @@ export class DesktopService extends EventEmitter {
     this.changed('jira', '', 300);
   }
 
+  /** The notes the agent of an issue had are done with its work – or wait again. */
+  private goalsOver(key: string, waits: (g: JiraGoal) => boolean): void {
+    this.editGoals((gs) => gs.forEach((g) => g.key === key && g.state === 'in-use' && Object.assign(g, { state: waits(g) ? 'waiting' : 'done', at: new Date().toISOString() })));
+  }
+
   private goalsView(key?: string) {
     const title = (k: string) => this.jiraIssues.find((i) => i.key === k)?.summary;
     const goals = this.goals()
       .filter((g) => !key || g.key === key)
-      .map((g) => ({ ...g, title: title(g.key), running: this.jira?.key === g.key || this.manualRuns.has(g.key) }))
+      .map((g) => {
+        const running = this.jira?.key === g.key || this.manualRuns.has(g.key);
+        // (its work was stopped, failed or was cut off: nobody has it now – it waits for the issue's next run)
+        return { ...g, title: title(g.key), running, ...(g.state === 'in-use' && !running ? { state: 'waiting' as const } : {}) };
+      })
       .sort((a, b) => b.added.localeCompare(a.added));
     return { goals };
   }
@@ -5995,8 +6129,20 @@ export class DesktopService extends EventEmitter {
     if (!g) throw new Error('no such note');
     if (g.state === 'in-use' && this.jira?.key === g.key) throw new Error('the agent is working on this note – it can be deleted when the work ends');
     this.editGoals((gs) => gs.splice(gs.findIndex((x) => x.id === id), 1));
+    if (g.state === 'in-use') this.notAskedAgain(g);
     this.forgetFiles([g.text]);
     return this.goalsView();
+  }
+
+  /** A note of a work that was stopped is deleted: what the issue's next run goes on with does not have it any more either. */
+  private notAskedAgain(g: JiraGoal): void {
+    if (this.manualRuns.has(g.key)) return;
+    const all = this.issueState();
+    const st = all.issues[g.key] as { requests?: string[] } | undefined;
+    const left = st?.requests?.filter((r) => r !== goalText(g.text));
+    if (!st || left?.length === st.requests?.length) return;
+    st.requests = left;
+    writeJson(join(kurultayHome(), 'jira-state.json'), all);
   }
 
   // ---------- the queue: issues done one after another ----------
@@ -6290,9 +6436,11 @@ export class DesktopService extends EventEmitter {
     const all = this.issueState();
     const prev = all.issues[key];
     if (prev) {
-      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target']) } as IssueStateFile['issues'][string];
+      all.issues[key] = { hash: '', at: new Date().toISOString(), status: 'cleaned', ...pickDefined(prev, ['own', 'lastComment', 'branch', 'words', 'type', 'mr', 'target', 'merged']) } as IssueStateFile['issues'][string];
       writeJson(file, all);
     }
+    // (a note Auto had not done yet: the start from the start has it – Manual's had their answer in the conversation)
+    this.goalsOver(key, () => readChoice(key)?.mode !== 'manual');
     this.notesOver(key, prev, prev?.files);
     rmSync(join(jiraLogDir(), `${safe(key)}.json`), { force: true });
     const choice = readChoice(key);
@@ -6444,6 +6592,19 @@ export class DesktopService extends EventEmitter {
   /** files of issues that are being read for the window: one that is asked for again meanwhile is the same reading */
   private readonly fileReads = new Map<string, Promise<Uint8Array>>();
 
+  /** the branch of an issue's work, as its screen names it (also before there is one) */
+  private workBranch(key: string, cfg: KurultayConfig): string {
+    const st = this.issueRecord(key);
+    const choice = readChoice(key);
+    try {
+      // (worked on with the person: the branch they chose, before the merge request says it)
+      const own = choice?.mode === 'manual' && !/^https?:/i.test(st?.mr ?? '') ? (choice.stay ?? choice.named ?? (choice.on !== st?.localTarget && !sharedBranch(choice.on) ? choice.on : undefined)) : undefined;
+      return own ?? st?.branch ?? `${branchName(key, activeGit(cfg).cfg.branchPrefix)}${cfg.jira?.describeBranch === true ? '-<words of the work>' : ''}`;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  }
+
   /** An issue's screen. `own`: of its log only Kurultay's own steps – the agent's are in the conversation beside them. */
   private async jiraIssue(key: string, own = false) {
     const cfg = this.userConfig();
@@ -6463,15 +6624,13 @@ export class DesktopService extends EventEmitter {
     const target = src?.kind === 'git' ? src.target : src?.kind === 'local' ? ((st as { localTarget?: string } | undefined)?.localTarget ?? branchOf(src.dir)) : targetBranchFor(issue, mention);
     // (closed without a merge request: what is kept in its place says where the work is)
     const opened = /^https?:/i.test(st?.mr ?? '');
-    const goes = (opened ? (st as IssueRecord).target : undefined) ?? choice?.into ?? target;
-    let branch = '';
-    try {
-      // (worked on with the person: the branch they chose, before the merge request says it)
-      const own = choice?.mode === 'manual' && !opened ? (choice.stay ?? choice.named ?? (choice.on !== (st as IssueRecord | undefined)?.localTarget && !sharedBranch(choice.on) ? choice.on : undefined)) : undefined;
-      branch = own ?? st?.branch ?? `${branchName(key, activeGit(cfg).cfg.branchPrefix)}${cfg.jira.describeBranch === true ? '-<words of the work>' : ''}`;
-    } catch (e) {
-      branch = errorMessage(e);
-    }
+    // (one that is open goes where the server has it: `target` is of the last run, which may have started from another branch)
+    const open = this.openMr(key);
+    const goes = open ? this.reviews.openAt(st!.mr!, () => this.changed('jira'))?.targetBranch ?? (st as IssueRecord).mrInto : (opened ? (st as IssueRecord).target : undefined) ?? choice?.into ?? target;
+    const branch = this.workBranch(key, cfg);
+    // (no merge request is known for it, but its branch has one that is open – opened by somebody, or before Clean: the
+    // work updates it, whatever branch it goes into)
+    const theirs = !st?.mr && goes !== branch && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, goes, {}, () => this.changed('jira')) : undefined;
     const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
     const lacks = missingSettings(issue, mention);
     return {
@@ -6503,7 +6662,7 @@ export class DesktopService extends EventEmitter {
       session: this.issueSessionOf(key)?.id,
       manual: !!this.manualRuns.get(key)?.manual,
       // its merge request is open already
-      hasMr: this.openMr(key),
+      hasMr: open,
       // the agent works in the conversation now
       busy: (() => {
         const m = this.manualRuns.get(key)?.manual;
@@ -6538,12 +6697,12 @@ export class DesktopService extends EventEmitter {
         ? `The description does not give ${lacks.join(' and ')}. Write ${mention}{repo:<url>,target_branch:<branch>} in it${lacks.includes('repo') && !repo ? ' – without a repository the work cannot start' : lacks.includes('repo') ? ` – the repository is taken from the configuration (jira.repos): ${repo}` : ''}${lacks.includes('target_branch') ? `${lacks.includes('repo') ? '; ' : ' – '}without target_branch the default branch of the repository is used` : ''}.`
         : undefined,
       details: [
-        { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : `${branch} → ${goes ?? 'default branch'}` },
+        { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${theirs?.into ?? goes ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
         { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
         // the merge request by its number (its address opens from Open merge request)
-        { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : 'after build & tests' },
+        { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : theirs ? `${theirs.label} is open – updated after build & tests` : 'after build & tests' },
       ],
     };
   }

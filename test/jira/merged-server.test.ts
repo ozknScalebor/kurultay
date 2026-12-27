@@ -78,13 +78,15 @@ describe('Jira: the merge request merged – the work tree goes by itself (a rep
     await list(true);
     await new Promise((r) => setTimeout(r, 300));
     assert.equal((await view('ABC-90')).row.state, 'merged');
-    // Run works on it again: a new work tree and a new merge request; merged no more
+    // Run works on it again: a new work tree and a new merge request, named by what was asked now; merged no more
+    await svc.call('goals.add', { key: 'ABC-90', text: 'Ring it twice' });
     ctl.script = (user, step) => (user.includes('ABC-90: Add a bell') ? (step === 0 ? write('src/bell.js', 'export const x = 2;\n') : say('Written again.')) : undefined);
     await svc.call('jira.run', { key: 'ABC-90', source: fromServer(repoUrl(), 'main'), mode: 'auto' });
     await settled('ABC-90');
     assert.equal((await view('ABC-90')).row.state, 'mr');
     assert.ok(existsSync(tree), 'a work tree again');
     assert.equal(stateOf('ABC-90').merged, undefined);
+    assert.equal(fake.posts.at(-1)!.title, 'feat: Ring it twice');
   });
 
   it('kept and said why: a change not committed in it; a commit not in what was merged – its conversation and branch stay; Clean removes it', async () => {

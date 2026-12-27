@@ -14,10 +14,11 @@ const M = (await import(pathToFileURL(join(dir, 'desktop', 'renderer', 'markup.j
   guessLang: (code: string) => string;
   langOfPath: (p: string) => string;
   normLang: (n: string) => string;
-  inline: (t: string) => Array<{ k: string; v: string; href?: string }>;
+  inline: (t: string, own?: boolean) => Array<{ k: string; v: string; href?: string }>;
   parseMarkdown: (t: string) => Block[];
   parseJira: (t: string) => Block[];
-  planSteps: (t: string) => Array<{ n: number; text: string; block: number; item: number }>;
+  asksPlan: (t: string) => boolean;
+  planSteps: (t: string, asked?: boolean) => Array<{ n: number; text: string; block: number; item: number }>;
   parseDiff: (t: string) => Array<{ path: string; oldPath: string; lines: Array<{ kind: string; text: string; old?: number; new?: number }> }>;
 };
 const kinds = (toks: Tok[], c: string) => toks.filter((t) => t.c === c).map((t) => t.v.trim());
@@ -52,6 +53,55 @@ describe('desktop: formatted text and coloured code', () => {
     const x = M.highlight('<!-- c --><dependency scope="test"><artifactId>junit</artifactId></dependency>', 'xml');
     assert.deepEqual(kinds(x, 'c'), ['<!-- c -->']);
     assert.ok(kinds(x, 'k').includes('dependency') && kinds(x, 't').includes('scope') && kinds(x, 's').includes('"test"'));
+  });
+
+  it('a simple formula of LaTeX is text one can read; one that is not known stays as it was written, as code', () => {
+    const shown = (t: string) => M.inline(t).map((p) => (p.k === 'text' ? p.v : { [p.k]: p.v }));
+    const text = (t: string) => { const r = M.inline(t); assert.ok(r.every((p) => p.k === 'text'), JSON.stringify(r)); return r.map((p) => p.v).join(''); };
+    for (const [tex, want] of [
+      ['$$\\frac{a}{b}$$', 'a/b'],
+      ['$$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$$', 'x = (-b ± √(b² - 4ac))/(2a)'],
+      ['\\[ E = mc^2 \\]', 'E = mc²'],
+      ['\\(\\alpha + \\beta_1\\) ile', 'α + β₁ ile'],
+      ['$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$', '∑ᵢ₌₁ⁿ i = n(n+1)/2'],
+      ['$\\sigma^2 = \\frac{1}{N}\\sum_{i=1}^{N}(x_i-\\mu)^2$', 'σ² = 1/N ∑ᵢ₌₁ᴺ(xᵢ-μ)²'],
+      ['$\\frac{\\partial L}{\\partial w}$, $\\frac{a}{b}^2$, $\\sqrt[3]{8} = 2$', '∂L/∂w, (a/b)², ∛8 = 2'],
+      ['$\\text{precision} = \\frac{\\text{TP}}{\\text{TP} + \\text{FP}}$', 'precision = TP/(TP + FP)'],
+      ['$e^{-x/2}$, $d_{model}$, $a_{ij}$, $10^{-3}$, $90^\\circ$', 'e^(-x/2), d_model, aᵢⱼ, 10⁻³, 90°'],
+      ['$2\\pi r$, $2\\sin x$, $a \\cdot b$, $x \\leq 5\\%$', '2πr, 2 sin x, a · b, x ≤ 5%'],
+      ['$O(n \\log n)$ with $n > 0$ and \\(x\\)', 'O(n log n) with n > 0 and x'],
+      ['$\\left(\\frac{1}{2}\\right)$ and $\\hat{y} = \\bar{x}$', '(1/2) and y\u0302 = x\u0304'],
+      ['$1/\\frac{a}{b}$ – $w_1x_1 + b$ ($|x - y|^2$)', '1/(a/b) – w₁x₁ + b (|x - y|²)'],
+      ['$n$\'in karesi: $a^2 + 2ab$, $2x + 3$, \\( k \\) “$x$”.', 'n\'in karesi: a² + 2ab, 2x + 3, k “x”.'],
+    ]) assert.equal(text(tex), want, tex);
+    assert.deepEqual(shown('see $$\\foo{x} + 1$$ and $\\begin{matrix}a\\end{matrix}$'), ['see ', { code: '$$\\foo{x} + 1$$' }, ' and ', { code: '$\\begin{matrix}a\\end{matrix}$' }]);
+    assert.deepEqual(shown('**area $x^2$** of *$\\alpha$*, __$\\foo$__'), [{ b: 'area x²' }, ' of ', { i: 'α' }, ', ', { b: '$\\foo$' }]);
+  });
+
+  it('what only looks like a formula stays: money, variables of a shell, patterns, brackets, code', () => {
+    for (const t of ['It costs $5 and $10.', '$5-$10, US$5/US$6, 10$ - 20$', '\\$5 and \\$6^2', 'echo $$ and $$', 'set $HOME and $PATH, "$a_b/$c"', '$skill_a and ($b_c)', 'the pattern \\(\\d+\\)', '\\[1\\] and \\[x\\] and \\[ \\]', 'from $total_price$ on', '$(".row").on("#a_b")', 'a $ b $ c',
+      'the name is ${ID_A}-${ID_B}, the path $A_1/${B_1} or "$A_1"-"$B_1"', '^\\s*$|^#.*$ and ^$|^a_b$', '$$ ya da $$', '$5 ya da 5$, $5 - 10$ or $5 (US$)', '$1/$@', '$_ =~ /x$/', 's/\\(a\\)/\\1/ and \\([a-z]\\)',
+      'C:\\(x86\\)\\a and C:\\Program Files \\(x86\\)', 'Linux \\(x86_64\\), \\(my_fn\\), \\[a_b\\]', '$2^10$'])
+      assert.deepEqual(M.inline(t), [{ k: 'text', v: t }]);
+    assert.deepEqual(M.inline('`$x^2$` is x'), [{ k: 'code', v: '$x^2$' }, { k: 'text', v: ' is x' }]);
+    // a person's own words are shown as they were written
+    assert.deepEqual(M.inline('$x^2$ in **the $x$ row**', true), [{ k: 'text', v: '$x^2$ in ' }, { k: 'b', v: 'the $x$ row' }]);
+    // what is around it is formatted as ever
+    assert.deepEqual(M.inline('$5 for **two** and $9'), [{ k: 'text', v: '$5 for ' }, { k: 'b', v: 'two' }, { k: 'text', v: ' and $9' }]);
+  });
+
+  it('a formula over several lines is one: a line of it that starts with + or - is no list', () => {
+    const b = M.parseMarkdown('So:\n\n$$\ny = a_1\n+ b_2 \\\\\n- c\n$$\n\n- one\n- two');
+    assert.deepEqual(b.map((x) => x.k), ['p', 'p', 'ul']);
+    assert.deepEqual(M.inline(String(b[1].text)), [{ k: 'text', v: 'y = a₁ + b₂\n- c' }]);
+    assert.deepEqual(M.parseMarkdown('$$ is the shell\n- a\n- b\nand $$ again').map((x) => x.k), ['p', 'ul', 'p']);
+  });
+
+  it('a long pasted text without a blank, and many lines that only begin like a formula, are read at once', () => {
+    const quick = (what: string, read: () => unknown) => { const at = Date.now(); read(); assert.ok(Date.now() - at < 1500, `${what}: ${Date.now() - at} ms`); };
+    for (const x of ['4f3a9b', 'aGVsbG8_', '12,abc;', '$a', '\\(']) quick(x, () => [M.asksPlan(x.repeat(60_000 / x.length)), M.planSteps(x.repeat(60_000 / x.length), false)]);
+    quick('\\[', () => M.parseMarkdown('\\[\n'.repeat(30_000)));
+    quick('a long formula', () => M.inline(`$$${'\\alpha '.repeat(15_000)}$$`));
   });
 
   it('an apostrophe in text is not a string to the end of the code; unknown languages stay plain', () => {
@@ -123,6 +173,37 @@ describe('desktop: the steps of a plan in an answer', () => {
     assert.deepEqual(texts('```\n1. not\n2. a plan\n```'), []);
     assert.deepEqual(texts('- a\n  1. x\n  2. y'), [], 'numbered items under a bullet are not top-level steps');
     assert.deepEqual(texts(''), []);
+  });
+
+  it('a list is a plan when the message asks for one or the words over it say so – any other list is a list', () => {
+    const not = (t: string) => assert.deepEqual(M.planSteps(t, false), [], t);
+    const is = (t: string, n = 2) => assert.equal(M.planSteps(t, false).length, n, t);
+    // the headings of a README, numbered in an answer
+    not('README.md dosyasında toplam **6 başlık** bulunmaktadır:\n\n1. Gateway\n2. 1. Introduction\n3. 2. Hardware\n4. 3. Software\n5. 4. Tutorial\n6. 5. References\n\nIMZA-42');
+    not('1. a\n2. b');
+    not('The files:\n\n1. a.ts\n2. b.ts\n\nShall I make a plan?');
+    not('PLAN.md has two headings:\n1. a\n2. b');
+    not('`plan` is used in:\n1. a\n2. b');
+    not('## Planned features\n1. a\n2. b');
+    not('Planlanan özellikler:\n1. a\n2. b');
+    not('The plant needs:\n1. water\n2. light');
+    not('The test has 3 steps in all:\n1. a\n2. b');
+    is('## Plan\n\nFirst the test, then the code.\n\n1. a\n2. b');
+    is('## Steps\n1. a\n2. b');
+    is('**Plan:**\n1. a\n2. b');
+    is('İşte planım:\n1. a\n2. b');
+    is('## UYGULAMA ADIMLARI\n\nPLANLAMA\n\n1. a\n2. b');
+    is('## Önerilen adımlar\n1. a\n2. b');
+    is('Here is how to do it step by step:\n1. a\n2. b');
+    // the plan, not the longer list beside it – also when a plan was asked for
+    const two = 'The files:\n1. a.ts\n2. b.ts\n3. c.ts\n\n## Plan\n1. x\n2. y';
+    assert.deepEqual(M.planSteps(two, false).map((x) => x.text), ['x', 'y']);
+    assert.deepEqual(texts(two), ['1:x', '2:y']);
+  });
+
+  it('a message that asks for a plan (Turkish and English), and one that does not', () => {
+    for (const t of ['Make a plan to fix clamp', 'tools/stats.py için yalnızca plan yap, dosyayı değiştirme', 'bunu planla', 'PLANLA', 'Planı değiştir: önce testi yaz', 'Nasıl yapacağını planlar mısın?', 'Bunu adım adım nasıl yaparım?', 'ADIM ADIM anlat', 'What are the steps to add a column?', 'Explain step-by-step', 'planning only, no edits']) assert.equal(M.asksPlan(t), true, t);
+    for (const t of ['README.md dosyasında kaç başlık var?', '$deneme-imza README.md dosyasında kaç başlık var?', '$plan-check list the files', 'PLAN.md dosyasında kaç başlık var?', 'What is in docs/plan?', 'List the planets', 'benim adım ne?', 'Which tests are planned?', 'plansız yapılan işleri say', 'What does `plan` do?', '']) assert.equal(M.asksPlan(t), false, t);
   });
 });
 

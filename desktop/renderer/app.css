@@ -291,9 +291,11 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; 
 .modal .askbody ul { margin: 6px 0; padding-left: 20px; }
 .modal.ask.finish { width: min(720px, 94vw); }
 .modal .finlist { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; }
-.modal .finrow { display: flex; align-items: center; gap: 8px; padding: 2px 10px; font-size: 12.5px; cursor: pointer; min-width: 0; }
+.modal .finrow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 10px 2px; font-size: 12.5px; cursor: pointer; min-width: 0; }
 .modal .finrow:hover { background: var(--hover, rgba(127,127,127,.08)); }
-.modal .finrow .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* where a comment is has the line for itself; one that is longer still loses its beginning: the file and the line stay readable */
+.modal .finrow .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.modal .finrow .muted { flex: 0 0 100%; padding-left: 24px; overflow-wrap: anywhere; }
 .modal .finrow input, .modal label.pick input { flex: none; margin: 0; }
 .modal .mrans { margin: 0; }
 .modal .mrans .inp { display: block; width: calc(100% - 44px); margin: 2px 10px 6px 34px; }
@@ -850,6 +852,9 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .side .rvfilter select:focus, .side .rvfilter input:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px var(--glow); }
 .side .day .badge { margin-left: 4px; text-transform: none; letter-spacing: 0; }
 .side .item .key small { color: var(--dim); font-family: inherit; }
+/* (what stands beside the name goes to the next line as it is: "4" on one and "comments" on the next read as nothing) */
+.side .item .key .whole { white-space: nowrap; }
+.side .item .key:has(.whole) { overflow-wrap: anywhere; }
 .rvsub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rvsub .mono { color: var(--cyan); }
 .rvacts { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -873,6 +878,7 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .rvunsure small { color: var(--muted); font-size: 12px; }
 .rvgaps { color: var(--muted); font-size: 12px; }
 .rvgaps summary { cursor: pointer; font-weight: 600; }
+.rvgaps .md { margin: 2px 0; }
 .rvgaps ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; overflow-wrap: anywhere; }
 .rvf, .rvd { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--rc); border: 1px solid var(--line); border-left: 3px solid var(--line); background: var(--panel); }
 .rvf.sev-blocker { border-left-color: var(--red); } .rvf.sev-major { border-left-color: var(--orange); } .rvf.sev-minor { border-left-color: var(--yellow); } .rvf.sev-nit { border-left-color: var(--input-line); }
@@ -883,6 +889,7 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .fixlist h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .fixrow { border-left-width: 1px; gap: 6px; }
 .fixrow .rvloc { font-size: 12.5px; }
+.fixrow .seg { flex: none; }
 .fixsaid { display: flex; gap: 6px; font-size: 13.5px; line-height: 1.55; }
 .fixsaid > b { flex: none; font-weight: 500; }
 .fixsaid .rvbody { min-width: 0; font-size: inherit; line-height: inherit; }
@@ -1010,8 +1017,8 @@ select.lrtarget:disabled { opacity: 0.55; }
 .fchip .foff { all: unset; cursor: pointer; position: absolute; top: -6px; right: -6px; width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--panel); color: var(--text2); box-shadow: 0 0 0 1px var(--line); }
 .fchip .foff:hover { color: var(--text); background: var(--chip); }
 .fchip .foff svg { width: 11px; height: 11px; }
-.fwarn { min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--yellow); overflow-wrap: anywhere; }
-.fwarn:empty { display: none; }
+.fwarn, .wwarn { min-width: 0; font-size: 12.5px; line-height: 1.45; color: var(--yellow); overflow-wrap: anywhere; }
+.fwarn:empty, .wwarn:empty { display: none; }
 .fwarn.unseen { align-self: flex-end; max-width: 640px; text-align: right; }
 .bubble.withfiles { display: flex; flex-direction: column; gap: 8px; }
 .bubble.withfiles > * { margin: 0; }
@@ -1318,6 +1325,8 @@ select[aria-expanded='true'] { box-shadow: inset 0 0 0 1px color-mix(in srgb, va
 .selpop .selopt[hidden], .selpop .selgrp[hidden] { display: none; }
 .selpop .selopt .ck { width: 16px; flex: none; display: inline-flex; color: var(--accent-text); }
 .selpop .selopt .sv { overflow: hidden; text-overflow: ellipsis; }
+.selpop .selopt .sv:has(+ .sd) { flex: none; }
+.selpop .selopt .sd { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 .selpop .selopt.act { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 .selpop .selopt[aria-selected='true'] { color: var(--text); font-weight: 500; }
 .selpop .selopt[aria-disabled='true'] { opacity: 0.45; cursor: default; }

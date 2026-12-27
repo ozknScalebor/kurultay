@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { withoutProxies } from '../../src/agents/fence.js';
-import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, isAgentId, merge, type LaunchContext } from '../../src/agents/specs.js';
+import { AGENTS, AGENT_IDS, DEFAULT_AGENT, agentLock, isAgentId, merge, qwenWindow, type LaunchContext } from '../../src/agents/specs.js';
 
 /** How each bundled agent is pointed at the gateway and kept offline – the files and environment Kurultay gives it. */
 
@@ -122,6 +122,16 @@ describe('bundled agents', () => {
     assert.deepEqual(json(join(jira.QWEN_HOME, 'settings.json')).permissions, rules, 'nobody watches: edits and commands asked, no question tool, no plan to approve');
     assert.deepEqual(json(jira.QWEN_CODE_SYSTEM_SETTINGS_PATH), { tools: { approvalMode: 'default' }, permissions: rules, disableAllHooks: false }, 'the project\'s own settings do not change that');
     assert.equal(l.env.QWEN_CODE_SYSTEM_SETTINGS_PATH, undefined, 'watched: the project\'s settings count');
+    // a review is given only the tools it can use: with all of them its first request did not fit a window of 16K
+    for (const unattended of [false, true]) {
+      const review = AGENTS.qwen.prepare(ctx({ permissions: 'read-only', unattended })).env;
+      const { deny } = json(join(review.QWEN_HOME, 'settings.json')).permissions as { deny: string[] };
+      for (const name of ['edit', 'write_file', 'run_shell_command', 'agent', 'skill', 'web_fetch']) assert.ok(deny.includes(name), name);
+      for (const name of ['read_file', 'grep_search', 'glob', 'zoom_image', 'read_mcp_resource']) assert.ok(!deny.includes(name), name);
+      assert.ok(!deny.some((d) => /mcp__|kurultay|\*/.test(d)), 'no tool of an MCP server: review_comment is one');
+      assert.equal(deny.includes('enter_plan_mode'), unattended);
+      if (unattended) assert.deepEqual(json(review.QWEN_CODE_SYSTEM_SETTINGS_PATH).permissions.deny, deny);
+    }
     assert.equal(s.privacy.usageStatisticsEnabled, false);
     assert.equal(s.general.enableAutoUpdate, false);
     // no requests to the model beside the work: its follow-up suggestions, its auto memory and its "dream" – also
@@ -129,6 +139,21 @@ describe('bundled agents', () => {
     assert.deepEqual([s.ui.enableFollowupSuggestions, s.memory.enableManagedAutoMemory, s.memory.enableManagedAutoDream], [false, false, false]);
     const on = json(join(AGENTS.qwen.prepare(ctx({ settings: { 'ui.enableFollowupSuggestions': true, 'ui.theme': 'x', 'memory.enableManagedAutoMemory': true, 'memory.enableManagedAutoDream': true, 'memory.enableAutoSkill': true } })).env.QWEN_HOME, 'settings.json'));
     assert.deepEqual([on.ui.enableFollowupSuggestions, on.ui.theme, on.memory.enableManagedAutoMemory, on.memory.enableManagedAutoDream, on.memory.enableAutoSkill], [false, 'x', false, false, true], 'the other settings of the same groups stay');
+  });
+
+  it('Qwen Code is told a window in which its rule for shortening leaves it room, where it left none; OpenCode the one there is', () => {
+    // how much of a window it uses before it shortens the conversation (its computeThresholds: 85%, or all but 33,000)
+    const uses = (window: number): number => Math.min(0.85 * window, window > 33_000 ? window - 33_000 : Infinity);
+    for (const w of [8192, 16_384, 24_576, 32_768, 33_000, 66_001, 131_072, 262_144]) assert.equal(qwenWindow(w), w);
+    for (const w of [33_001, 36_000, 40_960, 41_000, 49_152, 57_344, 65_536, 66_000]) {
+      assert.ok(uses(qwenWindow(w)) >= 0.68 * w, `${w}: ${uses(qwenWindow(w))} (told the window itself: ${uses(w)})`);
+      // (and what is left holds the summary it writes then)
+      assert.ok(w - uses(qwenWindow(w)) >= 4900, `${w}: ${w - uses(qwenWindow(w))} left`);
+    }
+    const models = [{ id: 'auto', context: 40_960, output: 4096, tools: true }, { id: 'auto-49152', context: 49_152, output: 4096, tools: true }];
+    const told = json(join(AGENTS.qwen.prepare(ctx({ models })).env.QWEN_HOME, 'settings.json')).modelProviders.openai as Array<{ generationConfig: { contextWindowSize: number } }>;
+    assert.deepEqual(told.map((m) => m.generationConfig.contextWindowSize), [33_000, 69_152]);
+    assert.deepEqual(Object.values(json(AGENTS.opencode.prepare(ctx({ models })).env.OPENCODE_CONFIG).provider.kurultay.models as Record<string, { limit: { context: number } }>).map((m) => m.limit.context), [40_960, 49_152]);
   });
 
   it('no agent gets the machine\'s proxy settings, and nothing is written outside the agent folder', () => {

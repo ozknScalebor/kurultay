@@ -16,6 +16,8 @@ import { agentsUnpacking, packHas, packInfo, unpackedDir } from './pack.js';
 import type { AcpMcpServerStdio } from './acp.js';
 import { LlmGateway, windowOf, type GatewayKey, type GatewayPurpose, type KurultayTool } from './gateway.js';
 import { AGENT_IDS, AGENTS, DEFAULT_AGENT, isAgentId, removeNamed, type AgentId, type AgentSpec, type PermissionPolicy } from './specs.js';
+import type { TextCall } from './text-call.js';
+import { leastWindow } from './window.js';
 import { kurultayHome, projectSlug, projectStateDir } from '../config.js';
 import type { Router } from '../llm/router.js';
 import type { EventBus } from '../util/events.js';
@@ -310,7 +312,7 @@ export class AgentHost {
       agent, spec, cwd: o.cwd, clientVersion: this.opts.clientVersion,
       installDir: join(agentsInstallRoot(PKG_ROOT), agent),
       home: o.home ?? agentHomeFor(o.cwd, agent),
-      baseUrl: g.baseUrl, apiKey: key, models: g.models(), fenceEnv: this.fence.env(),
+      baseUrl: g.baseUrl, apiKey: key, models: g.models(leastWindow(agent, o.permissions === 'read-only' ? 'review' : 'session')), fenceEnv: this.fence.env(),
       permissions: o.unattendedRoot ? 'auto' : (o.permissions ?? this.opts.permissions?.() ?? 'ask-commands'),
       unattendedRoot: o.unattendedRoot,
       unattended: !!o.unattendedRoot || o.permissions === 'read-only',
@@ -327,6 +329,7 @@ export class AgentHost {
       ...(process.versions.electron ? { node: { command: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } } } : {}),
     });
     slot.rt = rt;
+    g.setAsked(key, (session) => rt.askedIn(session));
     if (asks) g.setTools(key, [...(o.tools ?? []), rt.askPersonTool()]);
     rt.on('exit', () => g.revokeKey(key));
     try {
@@ -376,6 +379,11 @@ export class AgentHost {
   holdNext(h: RunHandle, onHeld: () => void): void {
     if (this.gateway) this.gateway.holdNext(h.key, onHeld);
     else onHeld();
+  }
+
+  /** the run's last answer was nothing but a tool call written as text (text-call.ts): its turn did not end with it */
+  textCall(h: RunHandle): TextCall | undefined {
+    return this.gateway?.textCall(h.key);
   }
 
   /** the run's requests go on again (one that waited is answered that its turn was stopped) */

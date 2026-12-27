@@ -181,8 +181,10 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     assert.match(sent[1]!.comments[0]!.content, /^`src\/calc\.js:5` – \*\*[^*]+:\*\* JSDoc yok\./);
     assert.match(sent[2]!.comments[0]!.content, /sub yanlış hesaplıyor\./);
     // in the conversation now, marked as Kurultay's
-    const after = await get(svc, id(4));
-    assert.equal(after.discussions.filter((x) => x.kurultay).length, 3);
+    // (a server slow to answer: the screen shows what is known first)
+    const own = async () => (await get(svc, id(4))).discussions.filter((x) => x.kurultay).length;
+    await until(own, 20_000, 'what was published');
+    assert.equal(await own(), 3);
   });
 
   it('the server names its repository by another address (Azure DevOps Server\'s public URL – one this computer does not reach): cloned from the address set up here', async () => {

@@ -14,6 +14,7 @@ import { MIN_AGENT_WINDOW } from './gateway.js';
 import { tellSkills, type Guidance, type TurnSkill } from './guidance.js';
 import type { AgentHost, McpStdio, RunHandle } from './host.js';
 import type { AgentId } from './specs.js';
+import { textCallError } from './text-call.js';
 import { sight, type Blindness } from '../llm/images.js';
 import type { Router } from '../llm/router.js';
 import type { Inbox } from '../integrations/inbox.js';
@@ -43,19 +44,13 @@ const NOTE_WAIT_MS = 60_000;
 /** the turn was stopped for a note: the agent's request that waited is let go after this at the latest (an agent that waits for it to end its turn) */
 const NOTE_LET_GO_MS = 2_000;
 
-/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, R, ?), Kurultay's own folder left out. `signal`: ends the look, by its reason */
+/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, ?) – one that was moved by both its names –, Kurultay's own folder left out. `signal`: ends the look, by its reason */
 export async function changedWithStatus(root: string, signal?: AbortSignal): Promise<Array<{ path: string; status: string }>> {
   signal?.throwIfAborted();
-  const r = await gitProcess(['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, signal });
+  const r = await gitProcess(['-c', 'core.quotepath=off', 'status', '--porcelain', '--no-renames', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, signal });
   signal?.throwIfAborted();
   if (r.err) return [];
-  const parts = String(r.stdout).split('\0').filter(Boolean);
-  const files: Array<{ path: string; status: string }> = [];
-  for (let i = 0; i < parts.length; i++) {
-    const xy = parts[i].slice(0, 2);
-    files.push({ path: parts[i].slice(3), status: xy === '??' ? '?' : (xy.trim()[0] ?? 'M') });
-    if (/^[RC]/.test(xy)) i++; // a rename's old name
-  }
+  const files = String(r.stdout).split('\0').filter(Boolean).map((l) => ({ path: l.slice(3), status: l.trim()[0]! }));
   return files.filter((f) => f.path !== '.kurultay' && !f.path.startsWith('.kurultay/'));
 }
 
@@ -141,6 +136,8 @@ export interface JiraAgentRunOptions {
 
 export interface JiraAgentResult {
   status: 'completed' | 'failed';
+  /** why it failed */
+  error?: string;
   changedFiles: string[];
   finalVerify: { skipped: true; ok: true; score: 1; steps: []; note: string };
   reportPath: string;
@@ -163,6 +160,8 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     sid = (await abortable(h.rt.newSession(o.root, h.mcp), o.signal)).sessionId;
     h.rt.opts.readRoots = o.guidance.readRoots;
     const said = new AnswerText();
+    // what came since the agent got the last note (or the issue): the work before a note is no answer to it
+    let last = new AnswerText();
     const mine = sid;
     // a step Kurultay refused: some agents (OpenCode, Qwen Code) end their turn there without a word
     let refused: { what: string; why: string; at: number } | undefined;
@@ -170,6 +169,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       if (id !== mine) return;
       o.onEvent?.(e, title);
       said.add(e);
+      last.add(e);
       if (e.type === 'refused') refused = { what: e.step.title.split('\n')[0].slice(0, 200), why: e.why, at: said.text.length };
     };
     h.rt.on('event', onEvent);
@@ -191,8 +191,10 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     const look = setInterval(() => {
       if (!turning || !h || !sid) return;
       if (forNote) {
-        // a long step (a command) is not waited for without end; a model that answers now is (its answer is the point)
-        if (Date.now() - forNote >= (o.noteWaitMs ?? NOTE_WAIT_MS) && !(h.rt.opts.activity?.().open ?? 0)) stopNow();
+        // a long step (a command) is not waited for without end; a model that answers now is (its answer is the point), and
+        // the step it asks for has that time, too
+        const model = h.rt.opts.activity?.();
+        if (!model?.open && Date.now() - Math.max(forNote, model?.at ?? 0) >= (o.noteWaitMs ?? NOTE_WAIT_MS)) stopNow();
         return;
       }
       if (!o.inbox?.unread().length) return;
@@ -200,13 +202,14 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
       o.host.holdNext(h, stopNow);
     }, NOTE_LOOK_MS);
     look.unref?.();
-    const turn = async (text: string) => {
+    /** `words`: the issue, or what came to it since – all of it holds to the end */
+    const turn = async (text: string, words?: string) => {
       if (o.signal.aborted) return 'cancelled';
       turning = true;
       forNote = 0;
       cut = false;
       try {
-        return await h!.rt.prompt(sid!, text, o.signal, o.onSent);
+        return await h!.rt.prompt(sid!, text, o.signal, o.onSent, words, true);
       } finally {
         turning = false;
         o.host.releaseHeld(h!);
@@ -222,7 +225,7 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
     };
     let stop: string;
     try {
-      stop = await turn([o.guidance.text, skillsOf(o.task), o.task, UNATTENDED].filter(Boolean).join('\n\n'));
+      stop = await turn([o.guidance.text, skillsOf(o.task), o.task, UNATTENDED].filter(Boolean).join('\n\n'), o.task);
       for (;;) {
         // nobody can allow it: the agent is told so and goes on without it – twice at most for the same thing (it keeps
         // trying it), and not without end
@@ -243,16 +246,19 @@ export async function jiraAgentRun(o: JiraAgentRunOptions): Promise<JiraAgentRes
         await o.onNote?.(notes, stop === 'cancelled');
         const other = o.modelFor?.(notes.join('\n\n'));
         if (other) o.host.pin(h, other.key);
-        stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'));
+        last = new AnswerText();
+        stop = await turn([skillsOf(notes.join('\n\n')), noteMessage(notes)].filter(Boolean).join('\n\n'), noteMessage(notes));
       }
     } finally {
       clearInterval(look);
     }
     if (stop === 'cancelled' || o.signal.aborted) throw o.signal.reason ?? new Error('stopped');
     const changed = await changedIn(o.root, o.signal);
+    const written = o.host.textCall(h);
+    const error = written ? textCallError(written) : stop !== 'end_turn' ? unfinished(stop, title) : last.nothing(o.model.model);
     return {
-      status: stop === 'end_turn' ? 'completed' : 'failed',
-      ...(stop === 'end_turn' ? {} : { error: unfinished(stop, title) }),
+      status: error ? 'failed' : 'completed',
+      ...(error ? { error } : {}),
       changedFiles: changed,
       finalVerify: { skipped: true, ok: true, score: 1, steps: [], note: `left to ${title}` },
       reportPath: '',

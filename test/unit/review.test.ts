@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { commentBody, REVIEW_MARK, summaryBody } from '../../src/desktop/reviews.js';
 import { gitlabBase, GitLabMrs, type GitLabError } from '../../src/integrations/gitlab-mr.js';
 import { BUILTIN_REVIEW_SKILLS } from '../../src/review/builtin.js';
-import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, parseDiff } from '../../src/review/diff.js';
+import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, ownHunks, parseDiff } from '../../src/review/diff.js';
 import { cppStandard, detectLanguages, javaVersion, languageOf, satisfies, versionOf } from '../../src/review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection, type ReviewSkill } from '../../src/review/skills.js';
 import { SkillRegistry } from '../../src/skills/skills.js';
@@ -141,6 +142,65 @@ describe('review: the diff of a merge request', () => {
     assert.match(numbered(by('new/name.h')), /^### new\/name\.h \(renamed from old\/name\.h\)\n@@ line 1\n {5}1 {2}#pragma once\n- {7}int f\(\);\n\+ {4}2 {2}long f\(\);/);
     assert.equal(numbered(by('img.png')), '### img.png (new file)\n(binary file)');
     assert.match(numbered(by('gone.txt')), /^### gone\.txt \(deleted\)\n@@ line 0\n- {7}one\n- {7}two$/);
+  });
+});
+
+describe('review: what the commits since the last review change of the merge request itself', () => {
+  const lines = (n: number, change: Record<number, string | null> = {}) => Array.from({ length: n }, (_, i) => (i + 1 in change ? change[i + 1] : `line ${i + 1}`)).filter((l) => l !== null).join('\n') + '\n';
+  /** base and head at the last review, base and head now: the hunks that are left of the diff between the two heads */
+  const left = (v: { base: string; head: string; base2: string; head2: string }) => {
+    const dir = tmpProject({}, { git: true, prefix: 'k-own-' });
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+    const at = Object.fromEntries(Object.entries(v).map(([name, text]) => {
+      writeFileSync(join(dir, 'a.txt'), text);
+      git('add', '-A');
+      git('commit', '-qm', name, '--allow-empty');
+      return [name, git('rev-parse', 'HEAD').trim()];
+    }));
+    const diff = (from: string, to: string) => parseDiff(git('diff', '-M', '--unified=3', at[from]!, at[to]!))[0];
+    return ownHunks(diff('head', 'head2')!, diff('base2', 'head2'), diff('base', 'head'));
+  };
+  const own = (v: Parameters<typeof left>[0]): string[] | undefined => {
+    const f = left(v);
+    if (!f) return undefined;
+    assert.equal(f.added, [...f.text.matchAll(/^\+(?!\+\+)/gm)].length);
+    return f.text.split('\n').filter((l) => /^[+-](?![+-]{2} )/.test(l));
+  };
+
+  it('a hunk that only the target branch brought in is left out, one of the merge request stays', () => {
+    const v = { base: lines(60), head: lines(60, { 10: 'mine' }), base2: lines(60, { 40: 'theirs', 5: null }), head2: '' };
+    assert.deepEqual(own({ ...v, head2: lines(60, { 10: 'mine, again', 40: 'theirs', 5: null }) }), ['-mine', '+mine, again']);
+    assert.deepEqual(own({ ...v, base2: lines(60, { 40: 'theirs' }), head2: lines(60, { 10: 'mine, again', 40: 'theirs' }) }), ['-mine', '+mine, again']);
+    assert.equal(own({ ...v, base2: lines(60, { 40: 'theirs' }), head2: lines(60, { 10: 'mine', 40: 'theirs' }) }), undefined);
+  });
+
+  it('within a hunk that stays, what others wrote is shown as it is now, unchanged; every line keeps its number, before and after', () => {
+    const base = lines(20);
+    const text = left({ base, head: lines(20, { 8: 'mine' }), base2: lines(20, { 8: 'theirs', 11: 'theirs, near' }), head2: lines(20, { 8: 'both', 11: 'theirs, near' }) })!;
+    assert.deepEqual([text.added, text.removed], [1, 1]);
+    assert.match(numbered(text), /\n- {7}mine\n\+ {4}8 {2}both\n {5}9 {2}line 9\n {4}10 {2}line 10\n {4}11 {2}theirs, near\n {4}12 {2}line 12\n/);
+    // two lines of theirs in front of one that it removes: its place in the old file is told again
+    const more = left({ base, head: lines(20, { 8: 'mine' }), base2: lines(20, { 6: 'line 6\nnew\nnew 2' }), head2: lines(20, { 6: 'line 6\nnew\nnew 2', 8: null }) })!;
+    assert.deepEqual(more.text.split('\n').filter((l) => /^(@@|-m| new)/.test(l)), ['@@ -4,8 +4,9 @@ line 3', ' new', ' new 2', '@@ -7 +9 @@', '-mine']);
+  });
+
+  it('what the merge request took back since is its own too: a line it had added, one it had removed, one it removes now', () => {
+    const theirs = { 40: 'theirs' };
+    const base = lines(60);
+    const base2 = lines(60, theirs);
+    assert.deepEqual(own({ base, head: lines(60, { 10: 'line 10\nadded' }), base2, head2: base2 }), ['-added']);
+    assert.deepEqual(own({ base, head: lines(60, { 10: null, 20: 'x' }), base2, head2: lines(60, { ...theirs, 20: 'x' }) }), ['+line 10']);
+    assert.deepEqual(own({ base, head: lines(60, { 20: 'x' }), base2, head2: lines(60, { ...theirs, 10: null, 20: 'x' }) }), ['-line 10']);
+    // the same text removed by them somewhere else is not taken for it
+    assert.deepEqual(own({ base: lines(60, { 50: 'line 10' }), head: lines(60, { 50: 'line 10', 20: 'x' }), base2: lines(60, { 50: null }), head2: lines(60, { 50: null, 10: null, 20: 'x' }) }), ['-line 10']);
+  });
+
+  it('a binary file, and one only renamed, are kept: there is nothing to tell apart', () => {
+    const f = (t: string) => parseDiff(t)[0]!;
+    const png = f('diff --git a/i.png b/i.png\nindex 1..2 100644\nBinary files a/i.png and b/i.png differ\n');
+    assert.equal(ownHunks(png, png, undefined), png);
+    const moved = f('diff --git a/a.txt b/b.txt\nsimilarity index 100%\nrename from a.txt\nrename to b.txt\n');
+    assert.equal(ownHunks(moved, undefined, undefined), moved);
   });
 });
 

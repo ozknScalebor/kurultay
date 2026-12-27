@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
 import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/integrations/inbox.js';
-import { installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
+import { goalText, installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
 import { tmpProject } from '../helpers.js';
 import { closers, configFile, fakeServers, git, ok, remote, until, type FakeIssue } from './jira-fixtures.js';
 
@@ -141,7 +141,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.match(git(bare, 'log', '-1', '--format=%b', 'feature/ABC-1'), /^Refs: ABC-1$/m, 'the issue key is in the body, not in the header');
     assert.equal(git(bare, 'log', '-1', '--format=%s', 'feature/ABC-1').trim(), 'feat: add() subtracts', 'Conventional Commits without a scope; no model to name the work: the summary');
     // merge request through the API, with the token
-    const mr = fake.calls.find((c) => c.url.includes('/merge_requests'))!;
+    const mr = fake.calls.find((c) => c.method === 'POST' && c.url.includes('/merge_requests'))!;
     assert.equal(mr.auth, 'gl-token');
     assert.deepEqual({ ...(mr.body as Record<string, unknown>), description: undefined }, { source_branch: 'feature/ABC-1', target_branch: 'main', title: 'feat: add() subtracts', description: undefined, remove_source_branch: true });
     // the merge request link goes under the issue as a comment
@@ -435,14 +435,46 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.deepEqual(taken, [['Use UTF-8 without BOM'], ['Also write b.txt']], 'each note is handed over once');
     assert.equal(done, 1, 'handed over notes are done with the work');
     assert.match(git(bare, 'ls-tree', '--name-only', 'kurultay/NT-1'), /1\.txt\n2\.txt/);
+    // the commit and the merge request say what was asked, in the person's words – not the sentence the agent gets with it
+    const said = () => git(bare, 'log', '-1', '--format=%B', 'kurultay/NT-1').trim();
+    const mr = () => fake.calls.filter((c) => c.method === 'POST' && c.url.includes('/merge_requests')).at(-1)!.body as { title: string; description: string };
+    assert.match(said(), /^feat: notes\n\n[\s\S]*\nFollow-up: Use UTF-8 without BOM\nFollow-up: Also write b\.txt\nDone by Kurultay[\s\S]*\nRefs: NT-1$/);
+    assert.equal(mr().title, 'feat: notes');
+    assert.match(mr().description, /\nAlso asked:\n- `Use UTF-8 without BOM`\n- `Also write b\.txt`\n/);
+    assert.match(fake.comments('NT-1').at(-1)!, /^Done on request: Use UTF-8 without BOM · Also write b\.txt$/m);
     // nothing new: nothing to do
     assert.equal((await worker.pass()).done.length, 0);
     // a note on the finished issue: the work goes on with it
-    pending = ['Rename a.txt to c.txt'];
+    pending = ['## Rename a.txt to c.txt, and nothing else in the whole project – please look twice\nIt is read by its name.'];
     const again = await worker.pass();
     assert.equal(again.done.length, 1);
-    assert.match(tasks[2], /# Follow-up[\s\S]*Note added by the user in Kurultay[\s\S]*\nRename a\.txt to c\.txt/);
+    assert.match(tasks[2], /# Follow-up[\s\S]*Note added by the user in Kurultay[\s\S]*\n## Rename a\.txt to c\.txt/);
     assert.ok(!tasks[2].includes('Use UTF-8 without BOM'), 'an earlier note is not given again');
+    // named by the note: not the same subject as the commit before it; the merge request holds both and keeps the issue's
+    assert.match(said(), /^feat: Rename a\.txt to c\.txt, and nothing else in the whole project\n\nnotes\n\n[\s\S]*\nFollow-up: Rename a\.txt to c\.txt, and [^\n]* twice\nDone by Kurultay/);
+    assert.equal(mr().title, 'feat: notes');
+    assert.ok(![git(bare, 'log', '--format=%B', 'main..kurultay/NT-1'), mr().description, ...fake.comments('NT-1')].join('\n').includes('Note added by'), 'the sentence for the agent stays with the agent');
+  });
+
+  it('a note the agent never had waits again, another request it never had stays with the issue; an "@all" of a note is code in the merge request', async () => {
+    const bare = remote();
+    const issue: FakeIssue = { key: 'NT-2', summary: 'notes', description: '@kurultay make a.txt' };
+    const fake = await fakeServers([issue]);
+    const home = tmpProject({});
+    let waiting = ['@all: `x` closes #5', 'Then b.txt'];
+    let had: string[] = [];
+    const tasks: string[] = [];
+    const goals = { pending: () => [...waiting], take: () => void ([had, waiting] = [waiting, []]), done: (_key: string, not: string[]) => void (waiting = had.filter((g) => not.includes(goalText(g)))) };
+    const worker = new JiraWorker({ handedOver: () => true, config: configFile(home, fake.url, bare), home, goals, run: async (root, task) => {
+      tasks.push(task);
+      writeFileSync(join(root, `${tasks.length}.txt`), 'x\n');
+      return { ...ok([`${tasks.length}.txt`]), ...(tasks.length === 1 ? { left: [goalText('Then b.txt'), 'A comment asks:\nand c.txt'] } : {}) };
+    } });
+    await worker.pass();
+    assert.match((fake.calls.find((c) => c.method === 'POST' && c.url.includes('/merge_requests'))!.body as { description: string }).description, /\nAlso asked:\n- `` @all: `x` closes #5 ``\n\n/);
+    assert.deepEqual([waiting, JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8')).issues['NT-2'].requests], [['Then b.txt'], ['A comment asks:\nand c.txt']]);
+    await worker.pass();
+    assert.deepEqual([tasks[1].split('Then b.txt').length - 1, tasks[1].split('and c.txt').length - 1, waiting], [1, 1, []]);
   });
 
   it('no model answers: keeps trying, comments after maxWaitMinutes, goes on with the next issue and later continues from where it stopped', async () => {
@@ -720,7 +752,7 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       if (/note: also b/.test(user)) return step === 0 ? { content: '', toolCall: { name: 'write_file', args: { path: 'b.txt', content: 'b\n' } } } : { content: 'b is written.' };
       if (step > 0) return { content: 'more steps would come' };
       return first === 'answer'
-        ? { content: '', toolCall: { name: 'write_file', args: { path: 'a.txt', content: 'a\n' } }, after: held }
+        ? { content: '', toolCall: { name: 'run_command', args: { command: 'node -e "setTimeout(() => fs.writeFileSync(\'a.txt\', \'a\'), 500)"' } }, after: held }
         : { content: '', toolCall: { name: 'run_command', args: { command: 'node -e "setTimeout(() => {}, 8000)"' } } };
     } }]);
     closers.push(() => void mock.close());
@@ -738,14 +770,16 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       const notes: Array<{ texts: string[]; cut: boolean }> = [];
       seen.length = 0;
       const lost = mock.aborted();
+      const wait = first === 'answer' ? 3000 : 800;
       try {
-        const p = jiraAgentRun({ host, agent: agentFor('opencode'), root, task: 'fix it', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never, inbox, noteWaitMs: 800, onNote: (texts, cut) => { notes.push({ texts, cut }); } });
+        const p = jiraAgentRun({ host, agent: agentFor('opencode'), root, task: 'fix it', label: 'jira', model: jiraModel(app.router, undefined)!, signal: new AbortController().signal, guidance: { text: '', readRoots: [] } as never, inbox, noteWaitMs: wait, onNote: (texts, cut) => { notes.push({ texts, cut }); } });
         await until(() => seen.length > 0, 30_000);
         await new Promise((r) => setTimeout(r, first === 'command' ? 400 : 0));
         const at = Date.now();
         inbox.post('note: also b');
         if (first === 'answer') {
-          await new Promise((r) => setTimeout(r, 1500));
+          // (longer than a step is waited for: the step this answer asks for is still done to its end)
+          await new Promise((r) => setTimeout(r, wait + 300));
           release();
         }
         const r = await p;
@@ -787,6 +821,21 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     const { openMergeRequest } = await import('../../src/integrations/gitlab.js');
     const gl = (async (u: string) => (u.includes('source_branch=') ? res(200, [{ web_url: 'https://g/mr/3', iid: 3 }]) : res(409, { message: 'exists' }))) as unknown as typeof fetch;
     assert.deepEqual(await openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, gl), { url: 'https://g/mr/3', iid: 3, existed: true });
+    // one that is open into another branch goes on – a fork's, whose branch has the same name, is not this one's
+    const asked: string[] = [];
+    const open = (list: unknown[]) => (async (u: string, o?: { method?: string }) => (asked.push(o?.method ?? 'GET'), o?.method === 'POST' ? res(201, { web_url: 'https://g/mr/9', iid: 9 }) : res(200, list))) as unknown as typeof fetch;
+    const fork = { web_url: 'https://g/mr/4', iid: 4, target_branch: 'main', source_project_id: 2, target_project_id: 1 };
+    const own = { ...fork, web_url: 'https://g/mr/5', iid: 5, source_project_id: 1 };
+    const into = (target: string, list: unknown[]) => openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target, title: 't', description: 'd' }, open(list));
+    assert.deepEqual([await into('dev', [fork, own]), asked.splice(0)], [{ url: 'https://g/mr/5', iid: 5, existed: true, target: 'main' }, ['GET']]);
+    assert.deepEqual([await into('dev', [fork]), asked.splice(0)], [{ url: 'https://g/mr/9', iid: 9 }, ['GET', 'POST']]);
+    // … a server in trouble (a proxy's page) is not one that has none: a second one would be opened beside it
+    const busy = (async (u: string, o?: { method?: string }) => (asked.push(o?.method ?? 'GET'), o?.method === 'POST' ? res(201, { web_url: 'https://g/mr/9', iid: 9 }) : new Response('<html><h1>502 Bad Gateway</h1></html>', { status: 502 }))) as unknown as typeof fetch;
+    await assert.rejects(openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'dev', title: 't', description: 'd' }, busy), /could not open the merge request: HTTP 502/);
+    assert.deepEqual(asked.splice(0), ['GET']);
+    // … of two open ones of the branch, the one into the same target (the newest stands first)
+    const two = (async (u: string) => (u.includes('source_branch=') ? res(200, [{ web_url: 'https://g/mr/6', iid: 6, target_branch: 'dev' }, { web_url: 'https://g/mr/3', iid: 3, target_branch: 'main' }]) : res(409, { message: 'exists' }))) as unknown as typeof fetch;
+    assert.deepEqual(await openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, two), { url: 'https://g/mr/3', iid: 3, existed: true });
     await assert.rejects(openMergeRequest(repo, 'https://g/team/app.git', { token: 't' }, { branch: 'kurultay/E-1', target: 'main', title: 't', description: 'd' }, (async () => res(500, {})) as unknown as typeof fetch), /could not open the merge request: HTTP 500/);
   });
 

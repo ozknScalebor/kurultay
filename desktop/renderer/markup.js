@@ -2,6 +2,8 @@
 // Jira's wiki markup (issue descriptions) as blocks, and code coloured by its language. Pure
 // functions with no DOM: app.js turns the blocks and tokens into elements (as text, never as HTML).
 
+import { isMath, mathText } from './formula.js';
+
 // ---------- code colouring ----------
 
 const words = (s) => new Set(s.split(/\s+/).filter(Boolean));
@@ -267,20 +269,42 @@ export function highlight(code, lang) {
 // ---------- Markdown ----------
 
 /**
- * Inline Markdown as parts: {k:'text'|'code'|'b'|'i'|'a', v, href?}. Code spans first (nothing inside
- * them is formatted), then links, bold, italic, bare URLs.
+ * A formula in LaTeX: $$…$$, \[…\], \(…\), $…$ – as a word of the text, with a blank or a mark of the sentence beside it
+ * or a suffix ($n$'in). In the middle of something – a path, a pattern, ${A}-${B} – it is none (nor is money: isMath).
  */
-export function inline(text) {
+const FORMULA = new RegExp(`(?<![^\\s(\\[“«–—-])(?:${/\$\$((?:[^$\\]|\\[\s\S])+?)\$\$|\\\[([\s\S]{1,2000}?)\\\]|\\\(([\s\S]{1,2000}?)\\\)|\$(?![\s${])((?:[^$\\\n]|\\[^\n])+?)(?<!\s)\$/.source})(?=$|[\\s.,;:!?…)\\]”»–—-]|['’]\\S)`);
+/** the formulas within bold or italic words, or a link's: as text, one that is not known as it was written */
+const readable = (v) => v.replace(new RegExp(FORMULA, 'g'), (all, ...of) => {
+  const tex = of.slice(0, 4).find((x) => x !== undefined);
+  return (isMath(tex, all.slice(0, 2)) ? mathText(tex) : undefined) ?? all;
+});
+
+/**
+ * Inline Markdown as parts: {k:'text'|'code'|'b'|'i'|'a', v, href?}. Code spans first (nothing inside
+ * them is formatted), then formulas as text (code, as written, when one is not known), links, bold, italic, bare URLs.
+ * `own`: a person's own words – they stand there as written, a formula too.
+ */
+export function inline(text, own = false) {
   const out = [];
   const s = String(text ?? '');
-  const re = /(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<![\w_])_([^_\s][^_\n]*?)_(?![\w_])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  const re = new RegExp(`${/(`+)([\s\S]*?[^`])\1(?!`)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])|(?<![\w_])_([^_\s][^_\n]*?)_(?![\w_])|(https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"])/.source}${own ? '' : `|${FORMULA.source}`}`, 'g');
+  const inner = own ? (v) => v : readable;
   let last = 0;
-  for (const m of s.matchAll(re)) {
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    const tex = m[10] ?? m[11] ?? m[12] ?? m[13];
+    if (tex !== undefined && !isMath(tex, m[0].slice(0, 2))) {
+      // (no formula: what stands between the two marks is read as ever)
+      re.lastIndex = m.index + 1;
+      continue;
+    }
     if (m.index > last) out.push({ k: 'text', v: s.slice(last, m.index) });
-    if (m[1]) out.push({ k: 'code', v: m[2].replace(/^ (.*) $/, '$1') });
-    else if (m[3]) out.push({ k: 'a', v: m[3], href: m[4] });
-    else if (m[5] ?? m[6]) out.push({ k: 'b', v: m[5] ?? m[6] });
-    else if (m[7] ?? m[8]) out.push({ k: 'i', v: m[7] ?? m[8] });
+    if (tex !== undefined) {
+      const v = mathText(tex);
+      out.push(v === undefined ? { k: 'code', v: m[0] } : { k: 'text', v });
+    } else if (m[1]) out.push({ k: 'code', v: m[2].replace(/^ (.*) $/, '$1') });
+    else if (m[3]) out.push({ k: 'a', v: inner(m[3]), href: m[4] });
+    else if (m[5] ?? m[6]) out.push({ k: 'b', v: inner(m[5] ?? m[6]) });
+    else if (m[7] ?? m[8]) out.push({ k: 'i', v: inner(m[7] ?? m[8]) });
     else if (m[9]) out.push({ k: 'a', v: m[9], href: m[9] });
     last = m.index + m[0].length;
   }
@@ -346,6 +370,19 @@ export function parseMarkdown(text) {
       blocks.push({ k: 'code', lang: normLang(fence[3]) || guessLang(code), code });
       continue;
     }
+    // a formula over several lines: its lines are its own (one that starts with + or - is no list)
+    const tex = /^\s*(\$\$|\\\[)(?!.*(?:\$\$|\\\]))/.exec(l);
+    if (tex) {
+      const close = tex[1] === '$$' ? '$$' : '\\]';
+      // (no longer than this: the lines are not read to the end for each one that only begins so)
+      const more = lines.slice(i + 1, i + 40);
+      const end = more.findIndex((x) => x.includes(close));
+      if (end >= 0 && isMath([l.replace(tex[0], ''), ...more.slice(0, end), more[end].split(close)[0]].join('\n'), tex[1])) {
+        para.push(l, ...more.slice(0, end + 1));
+        i += end + 2;
+        continue;
+      }
+    }
     const hd = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l);
     if (hd) {
       flush();
@@ -402,27 +439,49 @@ export function parseMarkdown(text) {
   return blocks;
 }
 
+/** what no word of a text is about: code, a $skill – and an address, a file or a path ("PLAN.md dosyasında kaç başlık var?") */
+const NOT_WORDS = /```[\s\S]*?```|`[^`\n]*`|(?<![\p{L}\d])[$@][\w-]+/gu;
+const PLACE = /[\\/]|\w\.\w/;
 /**
- * The steps of a plan in an answer: its numbered list – the longest run of top-level items numbered
- * 1, 2, 3 … (a blank line or the details under a step do not break it; a list that starts again at 1
- * is another one). Each step names its block and item, so the window can put its comment beside it.
- * Fewer than two steps: no plan.
+ * The words without Turkish and English differing in their i ("ADIM ADIM", "Planı"). (Each word is looked at once: a
+ * pattern that is tried from every character of one takes a minute for a pasted dump of 60,000.)
  */
-export function planSteps(text) {
+const plainWords = (text) => String(text ?? '').replace(NOT_WORDS, ' ').replace(/\S+/g, (w) => (PLACE.test(w) ? ' ' : w)).replace(/[İIı]/g, 'i').toLowerCase().replace(/[*_]/g, '');
+// "plan" with what Turkish puts at its end (planı, planla, planlar mısın) – not planned, planlanan, plansız, planet, plant
+const PLAN = /(?<!\p{L})(?:planning|plan(?![sntekcö]|lan|ör)\p{L}*)|(?<!\p{L})(?:adim adim|step[ -]by[ -]step|steps to)(?!\p{L})/u;
+/** a line that names the list under it: "Steps", "Önerilen adımlar:" */
+const STEPS_HEAD = /^(?:(?:the|next|proposed|suggested|implementation|sonraki|önerilen|uygulama) )*(?:steps|adimlari?)\s*:?$/u;
+
+/** Does a message ask for a plan, or how something is done step by step (Turkish and English)? */
+export const asksPlan = (text) => PLAN.test(plainWords(text));
+
+/**
+ * The steps of a plan in an answer: a numbered list – top-level items numbered 1, 2, 3 … (a blank line or
+ * the details under a step do not break it; a list that starts again at 1 is another one). A list is not a
+ * plan by itself (the headings of a file, numbered): the message asked for one (`asked`), or the words over
+ * the list – its heading, the lines right above it – speak of one. Of several, one that is spoken of so,
+ * then the longest. Each step names its block and item, so the window can mark that list item. Fewer than
+ * two steps: no plan.
+ */
+export function planSteps(text, asked = true) {
   const blocks = parseMarkdown(text);
-  let best = [];
-  let cur = [];
+  const runs = [];
+  let cur;
+  /** the heading the blocks read now stand under */
+  let head = '';
   blocks.forEach((b, bi) => {
+    if (b.k === 'h') head = b.text;
     if (b.k !== 'ol') return;
+    const over = [head, blocks[bi - 1]?.k === 'p' ? blocks[bi - 1].text : ''].map(plainWords);
     b.items.forEach((it, ii) => {
       if (it.depth) return;
-      if (it.n === 1 || !cur.length) cur = [];
-      if (!cur.length ? it.n === 1 : it.n === cur[cur.length - 1].n + 1) cur.push({ n: it.n, text: it.text.split('\n')[0].trim(), block: bi, item: ii });
-      else cur = [];
-      if (cur.length > best.length) best = cur;
+      if (it.n === 1) runs.push((cur = { steps: [], told: over.some((x) => PLAN.test(x) || STEPS_HEAD.test(x.trim())) }));
+      else if (cur && it.n !== cur.steps.length + 1) cur = undefined;
+      cur?.steps.push({ n: it.n, text: it.text.split('\n')[0].trim(), block: bi, item: ii });
     });
   });
-  return best.length >= 2 ? best : [];
+  const plans = runs.filter((r) => r.steps.length >= 2 && (asked || r.told));
+  return plans.sort((a, b) => Number(b.told) - Number(a.told) || b.steps.length - a.steps.length)[0]?.steps ?? [];
 }
 
 // ---------- diffs ----------

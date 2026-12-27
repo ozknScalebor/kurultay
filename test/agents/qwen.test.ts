@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { agentContract } from './contract.js';
 import { agentFiles } from './files.js';
 import { agentIdleResume } from './idle-resume.js';
+import { agentSmallWindow } from './small-window.js';
 import { agentWindow } from './window.js';
 import { agentJiraGuard } from './jira-guard.js';
 
@@ -15,6 +16,8 @@ agentContract('qwen', {
   modelSwitch: true,
   // in a session and the Jira work; a review has every tool at hand
   searchedTools: true,
+  // (its first request has to fit a window of 16K)
+  reviewTools: ['read_file', 'grep_search', 'glob', 'zoom_image', 'read_mcp_resource', 'mcp__kurultay__review_comment'],
   // its ask_user_question: a request to allow it, the questions beside it
   questions: true,
   // its follow-up suggestions after each turn, its managed auto-memory (notes and their "dream")
@@ -25,6 +28,7 @@ agentContract('qwen', {
 agentIdleResume('qwen');
 agentJiraGuard('qwen');
 agentWindow('qwen');
+agentSmallWindow('qwen');
 agentFiles('qwen');
 
 // Windows only (specs.ts): the switch is not a documented one, so a new version of the agent must not lose it unseen

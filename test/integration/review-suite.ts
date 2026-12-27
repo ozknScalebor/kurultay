@@ -242,6 +242,8 @@ export function reviewSuite(kind: HostKind): void {
       // an unknown severity is "minor"
       ['f3', 'src/total.cpp', 41, undefined, undefined, 'minor', 'draft', undefined],
     ]);
+    // the fix for the line the comment does not stand on is read in it
+    assert.equal(st.findings[1].body, 'Dönüş tipi `int`; `size_t` ile bölme işaretsiz yapılır.\n\n```\nint count = 0;\n```');
     assert.deepEqual(st.findings[0].code.map((c) => [c.line, c.kind, c.text]), [[9, 'context', '}'], [10, 'context', ''], [11, 'context', 'int average(const std::vector<int>& v) {'], [12, 'add', '  return total(v) / v.size();'], [13, 'context', '}']]);
     // what the reviewer was told about each call
     assert.match(answers[0], /^Taken: src\/total\.cpp:12\.$/);
@@ -348,7 +350,9 @@ export function reviewSuite(kind: HostKind): void {
     assert.equal(entry(await list(svc), 1).group, 'draft');
     await svc.call('reviews.discard', { id: id(1) });
     assert.equal(posts().length, 3);
-    assert.equal(((await get(svc, id(1))).review), undefined);
+    // (the published review is the last one again)
+    const back = await get(svc, id(1));
+    assert.deepEqual([back.review?.status, back.review?.sha, back.group], ['published', reviewed, 'changed']);
   });
 
   it('a line the server does not take: the comment goes on the merge request with its place in front; a server that fails keeps the draft for another try', async () => {
@@ -383,7 +387,7 @@ export function reviewSuite(kind: HostKind): void {
     await setup(svc);
     await list(svc);
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
-    script = (step) => [call('review_comment', { path: 'src/total.h', line: 5, severity: 'minor', comment: '`count` `size_t` dönmeli.' }), call('finish', { summary: 'Küçük bir not.' })][step];
+    script = (step) => [call('review_comment', { path: 'src/total.h', line: 5, severity: 'minor', comment: '`count` `size_t` dönmeli.', suggestion: '#include <cstddef>' }), call('finish', { summary: 'Küçük bir not.' })][step];
     const before = posts().length;
     const q0 = (await svc.call('reviews.queue', { id: id(3), label: 'team/app!3', title: 'Declare count' })) as Queue;
     assert.deepEqual(q0.items.map((i) => [i.key, i.title, i.review, i.state]), [['team/app!3', 'Declare count', id(3), 'paused']]);
@@ -403,6 +407,8 @@ export function reviewSuite(kind: HostKind): void {
     assert.deepEqual(done.history.map((h) => [h.key, h.status, h.review, h.mr, h.error]), [['team/app!3', 'reviewed – 1 comment', id(3), gl.webUrl(3), undefined]]);
     const sent = posts().slice(before);
     assert.deepEqual(sent.map((p) => [p.iid, p.kind]), [[3, 'line'], [3, 'note']]);
+    // (one click on its suggestion would take the declaration away: it is code to read, not the server's own block)
+    assert.equal(sent[0].body, `**Minor:** \`count\` \`size_t\` dönmeli.\n\n\`\`\`\n#include <cstddef>\n\`\`\`\n\n<sub>${REVIEW_MARK}</sub>`);
     assert.match(sent[1].body, /^## Kurultay review\n\nKüçük bir not\.\n\n(?:Projede kullanıldığı yer bulunamayan yeni metotlar: `count` \(src\/total\.h:5\)\n\n)?\*\*1 satır yorumu:\*\* 1 minor\nDiller: C\+\+ 17/);
     const st = (await get(svc, id(3))).review!;
     assert.deepEqual([st.status, st.mode, st.findings.map((f) => f.state)], ['published', 'queue', ['published']]);

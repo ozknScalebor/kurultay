@@ -2,7 +2,7 @@
 // (window.kurultay.call) and reads it again when the main process says that it changed.
 
 import { DAMAGED, filesIn, filesOf, pictureType, previewOf, seePicture, smallPicture, titleOf, wholePicture, wordsOf } from './files.js';
-import { highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
+import { asksPlan, highlight, inline, langLabel, langOfPath, parseDiff, parseJira, parseMarkdown, planSteps } from './markup.js';
 
 const api = window.kurultay;
 
@@ -491,6 +491,11 @@ const relTime = (iso) => {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   return `${Math.floor(s / 86400)} d ago`;
 };
+/** … as it is shown: it moves on while the window stays open, whatever it stands on is drawn again or not (`say`: in which words) */
+const since = (iso, say = relTime) => (iso ? h('span', { 'data-since': iso, 'data-short': say === ago }, say(iso)) : '');
+window.setInterval(() => {
+  for (const el of document.querySelectorAll('[data-since]')) setText(el, (el.dataset.short === undefined ? relTime : ago)(el.dataset.since));
+}, 10_000);
 
 const STATE = {
   assigned: ['Assigned', 's-nochange'],
@@ -525,6 +530,15 @@ const S = { info: null, status: null, projects: [], jira: null, queue: null, ask
 function route() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   return { name: parts[0] || 'new', arg: parts.slice(1).join('/') };
+}
+
+/**
+ * Whether the person is still on the screen made for the address of now – asked after a call it waited for, before it goes
+ * on to another one. (An address that was just chosen has no screen yet: this one is still on the page, for a moment.)
+ */
+function stillHere(el) {
+  const at = location.hash;
+  return () => el.isConnected && location.hash === at;
 }
 
 /** The size of the work area's text: percent of the default (Settings › Editor). */
@@ -647,7 +661,7 @@ function jiraSection(r, refreshBtn, all) {
     jira.configured
       ? [
           // not reached: when it was tried, why (in plain words), and the issues of the last look – not "no issue"
-          h('div', { class: 'sub' }, `${jira.fetchedAt ? `${jira.error ? 'tried' : 'refreshed'} ${relTime(jira.fetchedAt)}` : 'reading …'}`),
+          h('div', { class: 'sub' }, jira.fetchedAt ? [jira.error ? 'tried ' : 'refreshed ', since(jira.fetchedAt)] : 'reading …'),
           jira.error ? h('div', { class: 'note', style: 'color:var(--red)', title: jira.error }, jira.error.slice(0, 140)) : null,
           JIRA_GROUPS.map(([g, label]) => {
             const its = (all ? jira.issues : jira.issues.slice(0, 8)).filter((i) => jiraGroup(i) === g);
@@ -795,20 +809,32 @@ const sendHint = () => (S.info?.sendKey !== 'ctrl-enter' ? 'Enter sends · Shift
 function workRows(r) {
   const rows = [];
   const queue = S.queue?.items ?? [];
+  // issues that are done while their conversation goes on: that is their row then
+  const goOn = new Set();
+  // the conversations of the issues that are done
+  const talks = new Map();
   for (const p of S.projects ?? []) {
     for (const x of p.sessions) {
       const st = x.status === 'running' ? 'running' : x.status === 'done' ? 'done' : x.status === 'failed' ? 'failed' : 'waiting';
       // the conversation of a Jira issue is that issue's work: its row says it, not a second one beside it
-      if (x.issue && (st === 'running' || x.status === 'waiting') && (S.jira?.issues ?? []).some((i) => i.key === x.issue && jiraGroup(i) === 'work')) continue;
-      rows.push({ kind: 'session', work: x.issue ? 'jira' : 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' || x.status === 'waiting' ? 'work' : 'done', right: st === 'running' ? 'working' : x.status === 'waiting' ? 'your turn' : ago(x.updatedAt), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
+      const of = x.issue && (S.jira?.issues ?? []).find((i) => i.key === x.issue);
+      const group = of && jiraGroup(of);
+      if (group === 'done') talks.set(x.issue, x);
+      if (group === 'work' || (group === 'done' && st !== 'running' && x.status !== 'waiting')) continue;
+      if (group === 'done') goOn.add(x.issue);
+      rows.push({ kind: 'session', work: x.issue ? 'jira' : 'session', key: x.id, x, p, title: x.title, href: `#/s/${encodeURIComponent(x.id)}`, where: `${p.name}${p.branch ? ` · ${p.branch}` : ''}`, tag: x.tag, tagKind: x.tag?.startsWith('+') ? 'diff' : 'dim', mark: st, group: st === 'running' || x.status === 'waiting' ? 'work' : 'done', right: st === 'running' ? 'working' : x.status === 'waiting' ? 'your turn' : since(x.updatedAt, ago), at: x.updatedAt, on: r.name === 's' && r.arg === x.id });
     }
   }
   for (const i of S.jira?.issues ?? []) {
     const q = queue.find((y) => !y.review && y.key === i.key);
     const group = jiraGroup(i);
-    if (group === 'waiting') continue;
+    if (group === 'waiting' || (group === 'done' && goOn.has(i.key))) continue;
     const mr = mrNumber(i.mr);
-    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'merged' ? 'merged' : ago(i.at), at: i.at ?? '', on: r.name === 'jira' && r.arg === i.key });
+    // (its conversation went on after the work was done: when, and whether that failed)
+    const talk = talks.get(i.key)?.updatedAt > (i.at ?? '') ? talks.get(i.key) : undefined;
+    const failed = talk?.status === 'failed';
+    const at = talk?.updatedAt ?? i.at;
+    rows.push({ kind: 'jira', key: i.key, title: `${i.key} ${i.title}`, href: `#/jira/${encodeURIComponent(i.key)}`, where: `${i.project}${i.branch ? ` · ${i.branch}` : ''}`, tag: group === 'done' && mr ? mr : i.key, tagKind: group === 'done' && mr ? 'mr' : 'jira', mark: q && i.state !== 'running' ? 'waiting' : failed ? 'failed' : jiraMark(i.state), group, right: i.state === 'running' ? 'running' : i.state === 'yours' ? 'your turn' : q ? `queued #${q.position}` : i.state === 'paused' ? 'paused' : i.state === 'failed' ? 'failed' : i.state === 'merged' && !failed ? 'merged' : since(at, ago), at: at ?? '', on: r.name === 'jira' && r.arg === i.key });
   }
   // merge requests: being reviewed now, or in the queue; then the local reviews that run
   const { merge = [], local = [], fixes = [] } = S.reviewing ?? {};
@@ -1563,6 +1589,141 @@ function skillItems(input, all) {
   return byTag.length > 1 ? byTag.map(([t, ks]) => ({ text: TAG_NAMES[t], items: ks.map(put) })) : all.map(put);
 }
 
+/**
+ * `$` at the start of a word opens the skills of a box as a list, over it or under it: what is typed after the `$` filters
+ * them, ↑ ↓ and Enter or Tab (or a click) put one in the text as $name, Esc closes the list and leaves the text. The box
+ * keeps the focus; a word no skill has in its name (`$5`) shows no list and keeps its keys. Enter takes the marked one:
+ * after other words none is until a name is begun or ↑ ↓ mark it – "100 $" and "echo $R" are sent as they are.
+ */
+function skillList(input, skills) {
+  /** the list: { from: where its $ is, all: the skills (none yet: they are being read), pop, up, q, items: [{ el, k }], at: the marked one } */
+  let cur;
+  /** where the $ is whose list was closed with Esc: it stays closed while its word is written on */
+  let closed = -1;
+  const word = () => {
+    const at = input.selectionStart;
+    const m = at === input.selectionEnd && /(?:^|[\s(`])\$([\w-]*)$/.exec(input.value.slice(0, at));
+    return m ? { from: at - m[1].length - 1, q: m[1] } : undefined;
+  };
+  const hide = () => {
+    cur.pop?.remove();
+    cur.pop = cur.at = undefined;
+    cur.items = [];
+    input.removeAttribute('aria-controls');
+    input.removeAttribute('aria-activedescendant');
+  };
+  const close = () => {
+    if (!cur) return;
+    hide();
+    cur = undefined;
+    window.removeEventListener('keydown', key, true);
+    window.removeEventListener('scroll', place, true);
+    for (const ev of ['resize', 'hashchange']) window.removeEventListener(ev, close);
+  };
+  function place() {
+    if (!cur?.pop) return;
+    const r = input.getBoundingClientRect();
+    const [tall, wide] = [cur.pop.offsetHeight, cur.pop.offsetWidth];
+    cur.up ??= r.top - 8 >= tall + 6;
+    cur.pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - wide - 8))}px`;
+    cur.pop.style.top = `${Math.max(8, cur.up ? r.top - tall - 6 : Math.min(r.bottom + 6, window.innerHeight - tall - 8))}px`;
+  }
+  const mark = (x) => {
+    for (const y of cur.items) {
+      y.el.classList.toggle('act', y === x);
+      y.el.setAttribute('aria-selected', String(y === x));
+    }
+    cur.at = x;
+    input.setAttribute('aria-activedescendant', x.el.id);
+    x.el.scrollIntoView({ block: 'nearest' });
+  };
+  const put = ({ k }) => {
+    const { from } = cur;
+    close();
+    const end = from + 1 + /^[\w-]*/.exec(input.value.slice(from + 1))[0].length;
+    input.setRangeText(`$${k.name}${/^[ \t]/.test(input.value.slice(end)) ? '' : ' '}`, from, end);
+    input.focus();
+    input.selectionStart = input.selectionEnd = from + k.name.length + 2;
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  };
+  const whole = (k) => k.name.toLowerCase() === cur.q.toLowerCase();
+  /** the message is only the word begun here */
+  const alone = () => /^\$[\w-]*$/.test(input.value.trim());
+  function paint(q) {
+    hide();
+    cur.q = q;
+    const at = (k) => k.name.toLowerCase().indexOf(q.toLowerCase());
+    // the one whose whole name is there, those that begin with it, those that have it
+    const rank = (k) => (whole(k) ? 0 : at(k) ? 2 : 1);
+    const hits = cur.all.filter((k) => at(k) >= 0).sort((a, b) => rank(a) - rank(b));
+    if (!hits.length && (cur.all.length || q)) return;
+    cur.items = hits.map((k, i) => {
+      const el = h('div', { class: 'selopt', role: 'option', id: `skill-option-${i}`, 'aria-selected': 'false', title: k.description || undefined },
+        h('span', { class: 'sv' }, `$${k.name}${k.target === 'global' ? '' : ` · ${k.targetName}`}`), h('span', { class: 'sd' }, k.description));
+      const x = { el, k };
+      el.addEventListener('mousemove', () => cur?.at !== x && mark(x));
+      el.addEventListener('click', () => put(x));
+      return x;
+    });
+    cur.pop = h('div', { class: 'selpop', id: 'skill-list', role: 'listbox', 'aria-label': 'Skills' },
+      hits.length ? h('div', { class: 'selitems' }, cur.items.map((x) => x.el)) : h('div', { class: 'selnone' }, 'No skill here yet – add one on the Skills screen.'));
+    // (a click in it leaves the focus in the box)
+    cur.pop.addEventListener('mousedown', (e) => e.preventDefault());
+    document.body.append(cur.pop);
+    input.setAttribute('aria-controls', 'skill-list');
+    if (hits.length && (alone() || (q && hits[0].name.startsWith(q)))) mark(cur.items[0]);
+    place();
+  }
+  function key(e) {
+    if (document.activeElement !== input) return close();
+    // (a key that finishes a word of an input method is its own)
+    if (e.isComposing) return;
+    const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    // nothing to pick yet, or at all: Enter does not send a message that is only the word begun here
+    const wait = () => { if (e.key === 'Enter' && alone()) stop(); };
+    if (!cur.all) return wait();
+    if (!cur.pop) return;
+    if (e.key === 'Escape') {
+      stop();
+      closed = cur.from;
+      close();
+    } else if (!cur.items.length) wait();
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      stop();
+      const i = cur.items.indexOf(cur.at) + (e.key === 'ArrowDown' ? 1 : -1);
+      mark(cur.items[Math.max(0, Math.min(cur.items.length - 1, i))]);
+    } else if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+      // (none is chosen, or its name is there already: Enter is the box's)
+      if (e.key === 'Enter' && (!cur.at || whole(cur.at.k))) return close();
+      stop();
+      put(cur.at ?? cur.items[0]);
+    }
+  }
+  /** `typed`: only what is typed opens it – a caret that goes to a `$` does not */
+  function look(typed) {
+    const w = word();
+    if (w?.from !== closed) closed = -1;
+    if (cur && cur.from !== w?.from) close();
+    if (!w || w.from === closed) return;
+    if (cur) return void (cur.all && cur.q !== w.q && paint(w.q));
+    if (!typed) return;
+    const mine = cur = { from: w.from, items: [] };
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('scroll', place, true);
+    for (const ev of ['resize', 'hashchange']) window.addEventListener(ev, close);
+    skills().catch(() => []).then((all) => {
+      if (cur !== mine) return;
+      mine.all = all;
+      const now = word();
+      if (now?.from === mine.from) paint(now.q);
+      else close();
+    });
+  }
+  input.addEventListener('input', () => look(true));
+  for (const ev of ['keyup', 'click']) input.addEventListener(ev, () => cur && look());
+  input.addEventListener('blur', close);
+}
+
 /** The skills of an issue's work: its project's and every project's (`source`: the place Run's window shows now). */
 const issueSkills = async (key, source) => (await call('skills.issue', { key, ...(source ? { source } : {}) })).skills;
 
@@ -1718,7 +1879,7 @@ function issueFiles(key, list, still) {
 /** The person's own words in a message with its files under them. */
 const saidEl = (text, cls) => {
   const files = filesRow(text);
-  return files ? h('div', { class: `${cls} withfiles` }, blocksEl(parseMarkdown(wordsOf(text))), files) : markdownEl(text, cls);
+  return h('div', { class: `${cls}${files ? ' withfiles' : ''}` }, blocksEl(parseMarkdown(files ? wordsOf(text) : text), true), files);
 };
 
 /** What it means for these pictures that the model picked (none or auto: Auto) sees none, and why it does not ('': it does, or nobody knows yet); `issue`: they are attached to the issue in Jira. */
@@ -1853,6 +2014,7 @@ function attachments(input, { skills, model, changed, tell, pictures } = {}) {
     const all = await skills().catch(() => []);
     popMenu(btn, 'Add', [{ text: 'Skills', icon: 'skills', items: skillItems(input, all) }, ['File', choose, '', { icon: 'file', hint: 'Ctrl+V' }]]);
   } }, icon('attach'));
+  if (skills) skillList(input, skills);
   input.addEventListener('paste', (e) => {
     const files = filesOf(e.clipboardData, api.pathOf);
     if (!files.length || input.disabled) return;
@@ -2254,16 +2416,19 @@ function codeBlock(code, lang) {
   return h('div', { class: 'cb', 'data-lang': lang || 'text' }, h('div', { class: 'cbh' }, h('span', {}, langLabel(lang) || 'Text'), copy), h('pre', {}, tokensEl(highlight(code, lang))));
 }
 
-/** Inline parts (bold, code, links …); a mention (@kurultay{…}) is marked as a whole, its link included. */
+/**
+ * Inline parts (bold, code, links …). `mention`: a person's own text, a formula in it stays as it was written – true, or
+ * the mention it has (@kurultay{…}), which is marked as a whole, its link included.
+ */
 function inlineEl(text, mention) {
-  const parts = (t) => inline(t).map((p) => {
+  const parts = (t) => inline(t, !!mention).map((p) => {
     if (p.k === 'code') return h('code', {}, p.v);
     if (p.k === 'b') return h('b', {}, p.v);
     if (p.k === 'i') return h('i', {}, p.v);
     if (p.k === 'a') return h('a', { href: p.href, title: p.href }, p.v);
     return document.createTextNode(p.v);
   });
-  if (!mention) return parts(text);
+  if (!mention || mention === true) return parts(text);
   const out = [];
   let last = 0;
   for (const m of text.matchAll(mentionRe(mention))) {
@@ -2360,9 +2525,46 @@ function sessionScreen(id, projectArg, opts = {}) {
   // (a step opened at the end makes the conversation longer with no scroll: read there, it is not at its end)
   turns.addEventListener('click', () => window.requestAnimationFrame(look));
   new window.ResizeObserver(() => {
+    const was = Number(room.split(' ')[1]);
     room = roomNow();
-    if (following) turns.scrollTop = turns.scrollHeight;
+    if (!following) return;
+    // (the room made under a question gets lower and higher with it: the question stays where it is, in sight)
+    const under = parseFloat(turns.style.paddingBottom) + turns.clientHeight - was;
+    turns.style.paddingBottom = under > 24 ? `${under}px` : '';
+    turns.scrollTop = turns.scrollHeight;
   }).observe(turns);
+  // (a scroll is in whole pixels, a step is not: the part of one that is missing is made up for at the next step)
+  let off = 0;
+  /**
+   * Before the conversation is drawn: how to put its place right after. What waits for an answer stays where it is on the
+   * screen – a step that came in above it moved its buttons away from under the pointer –; else, at its end, the
+   * conversation follows what comes. (One too short to scroll gets room at its end for it, until the answer.)
+   */
+  function holdPlace() {
+    const atEnd = nearEnd();
+    const box = turns.getBoundingClientRect();
+    const card = turns.querySelector('.qmsg, .result.wait');
+    const was = card?.getBoundingClientRect();
+    const seen = !!was && was.top < box.bottom && was.bottom > box.top;
+    const endOf = () => turns.lastElementChild.getBoundingClientRect().bottom;
+    const under = seen ? endOf() - was.bottom : 0;
+    return () => {
+      const now = seen && turns.contains(card) ? card.getBoundingClientRect() : undefined;
+      // (something new under it, like a message that waits: that is what one wants to see)
+      if (!now || (atEnd && endOf() - now.bottom > under + 1)) {
+        off = 0;
+        turns.style.paddingBottom = '';
+        if (atEnd) turns.scrollTop = turns.scrollHeight;
+        return;
+      }
+      const moved = now.top - was.top + off;
+      // (no more than it needs: the end is where it stands then, and what follows the end leaves it there)
+      const room = Math.floor(moved + box.bottom - endOf());
+      turns.style.paddingBottom = room > 24 ? `${room}px` : '';
+      turns.scrollTop += moved;
+      off = card.getBoundingClientRect().top - was.top + off;
+    };
+  }
   // one box (Qwen Code): a question, a plan or a task – the agent reads from the message what to do
   const placeholder = () => opts.fix ? `Write to the agent about these comments … · ${sendHint()}` : `Ask, plan or describe a task · $ for skills · ${sendHint()}`;
   const input = h('textarea', { rows: '2', placeholder: placeholder(), 'aria-label': 'Message' });
@@ -2391,6 +2593,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     set(agentSel, ...ok.map((a) => h('option', { value: a.id }, `Agent: ${a.title}`)));
     agentChosen ||= (ok.find((a) => a.uses.includes('session')) ?? ok[0])?.id ?? '';
     showAgent();
+    void fit.look();
   }).catch(() => undefined);
   agentSel.addEventListener('change', () => act(null, async () => {
     const next = agentSel.value;
@@ -2404,7 +2607,10 @@ function sessionScreen(id, projectArg, opts = {}) {
       toast(`From the next task on: ${agentSel.selectedOptions[0]?.textContent.replace(/^Agent: /, '') ?? next}.`);
     }
     agentChosen = next;
+    void fit.look();
   }));
+  // whether the agent has room to work in the model's window
+  const fit = windowLine('session', () => ({ agent: agentChosen, model: chosen }));
   // + : a skill of the project or every project, put in the message as $name, or a file
   // (an issue's conversation: the skills of its project – its work tree is no project of the Skills screen)
   const files = attachments(input, {
@@ -2422,7 +2628,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const projChip = h('span', { class: 'projchip mono' });
   // while the agent asks: what the box answers (Esc writes to the agent instead, Answer brings it back)
   const answering = h('div', { class: 'answering', style: 'display:none' });
-  const composer = h('div', { class: 'composer' }, answering, files.el, input);
+  const composer = h('div', { class: 'composer' }, answering, files.el, fit.el, input);
   const rootOf = () => (id ? data?.project : fixedProject?.path ?? projSelect.value);
   // a model test closes the box – unless an agent works here: what is written goes to it
   const lockForTest = () => {
@@ -2470,6 +2676,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       chosen = name;
       showChoice();
       files.look();
+      void fit.look();
       close();
       if (id) toast(`From the next task on: ${name || 'Auto'}.`);
     };
@@ -2537,6 +2744,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const el = opts.embed ? conv : h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   let wasTesting = testingNow();
+  const here = stillHere(el);
   async function send() {
     if (asking && !asking.aside) return asking.answer();
     const sent = await files.send(sendBtn, async (text) => {
@@ -2559,7 +2767,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (!sent) return;
     if (!id) {
       // (the person may have gone to another screen while a file was read: the session is in its list)
-      if (el.isConnected) location.hash = `#/s/${encodeURIComponent(sent.done.id)}`;
+      if (here()) location.hash = `#/s/${encodeURIComponent(sent.done.id)}`;
       return;
     }
     // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
@@ -2598,10 +2806,8 @@ function sessionScreen(id, projectArg, opts = {}) {
   function askBar() {
     const qs = data.ask.questions;
     const key = JSON.stringify(qs);
-    if (asking?.key === key) {
-      asking.paint();
-      return asking.el;
-    }
+    // (as it is: a button drawn anew between press and release loses the click)
+    if (asking?.key === key) return asking.el;
     const picked = qs.map(() => new Set());
     const answers = qs.map(() => undefined);
     const cur = () => answers.findIndex((a) => a === undefined);
@@ -2766,6 +2972,8 @@ function sessionScreen(id, projectArg, opts = {}) {
     }
     if (r.applied) return h('div', { class: 'result ok' }, icon('check', 'c-ok'), h('span', { class: 'txt' }, `Changed ${place}: ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`, lost), viewDiff, discard);
     if (files.length) return h('div', { class: 'result warn' }, h('span', { class: 'txt' }, `Not ${place} (${r.status}): ${stat}.${r.verify ? ` Build/tests: ${r.verify}.` : ''}`), viewDiff);
+    // (it took steps, and had no word for them – what they changed is not known where the folder cannot be recorded)
+    if (r.status === 'done') return t.answer ? null : h('div', { class: 'result warn' }, h('span', { class: 'txt' }, 'The agent ended without an answer.'));
     return h('div', { class: `result ${r.status === 'failed' ? 'fail' : 'warn'}` }, h('span', { class: 'txt' }, `No change (${r.status}).`));
   }
 
@@ -2926,7 +3134,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     const list = h('div', { class: 'selitems', role: 'group', 'aria-label': 'Branches' }, h('div', { class: 'selnone' }, 'Reading the branches …'));
     const item = (label, sub, on, { disabled = false, current = false, role = 'menuitem' } = {}) => h('div', { class: 'selopt', role, tabindex: '-1', 'aria-disabled': disabled ? 'true' : undefined, 'aria-checked': role === 'menuitemradio' ? String(current) : undefined, title: sub || undefined, onclick: () => { if (disabled) return; close(); on(); } },
       h('span', { class: 'ck' }, current ? icon('check') : null), h('span', { class: 'sv' }, label));
-    const pop = h('div', { class: 'selpop gmenu', role: 'menu', 'aria-label': 'Branch', style: `left:${Math.max(8, r.left)}px;top:${r.bottom + 4}px;min-width:${Math.max(240, r.width)}px` },
+    const pop = h('div', { class: 'selpop gmenu', role: 'menu', 'aria-label': 'Branch', style: `top:${r.bottom + 4}px;min-width:${Math.max(240, r.width)}px` },
       item('Update project', st.upstream ? `Fetch ${st.upstream} and bring ${st.branch} up to it (fast-forward only)` : 'the branch has no upstream', () => gitAct(null, 'git.pull'), { disabled: busy || !st.upstream }),
       item(`New branch from ${st.branch ?? 'here'} …`, 'A new branch from this one, switched to – the changes not committed go with it', () => { G.newBranch = ''; renderAside(); document.querySelector('.gitp input[aria-label="New branch name"]')?.focus(); }, { disabled: busy || G.newBranch !== null }),
       item('Force push …', 'Replace the server\'s branch with this one (git push --force-with-lease) – only when it is as last fetched', () => forcePush(st), { disabled: busy || !st.remotes.length || !!st.flow?.asks || !pushedTo(st) || (!!st.flow?.stay && !st.branch) }),
@@ -2942,9 +3150,12 @@ function sessionScreen(id, projectArg, opts = {}) {
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', esc, true);
     document.body.append(pop);
+    // (as wide as its longest name, which is there once the branches are read: moved in from the window's right edge)
+    const fit = () => { pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`; };
+    fit();
     void call('git.branches', { project: data.project }).then((b) => {
       set(list, b.branches.length ? b.branches.map((name) => item(name, name === st.branch ? 'checked out now' : `Switch to ${name}`, () => (name === st.branch ? undefined : gitAct(null, 'git.checkout', { branch: name })), { disabled: busy && name !== st.branch, current: name === st.branch, role: 'menuitemradio' })) : h('div', { class: 'selnone' }, 'no branch'));
-    }).catch((e) => set(list, h('div', { class: 'selnone' }, e.message)));
+    }).catch((e) => set(list, h('div', { class: 'selnone' }, e.message))).then(fit);
   }
 
   /** the checked files – staged, nothing of them left unstaged – put back as in the last commit, asked first */
@@ -3286,7 +3497,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     return h('section', { class: 'gcommits' },
       h('div', { class: 'gbranch' }, h('h2', { class: 'cap' }, 'RECENT COMMITS'), h('span', { class: 'grow' }), h('button', { class: 'linkbtn', type: 'button', onclick: () => loadGit() }, 'Refresh')),
       // its name only (the id in its tooltip): a click shows what it changed, as a changed file does
-      st.commits.length ? h('div', { class: 'gclist', role: 'list', 'aria-label': 'Recent commits' }, st.commits.map((c) => h('button', { class: 'gcommit', type: 'button', role: 'listitem', 'data-sha': c.sha, title: `${c.sha} · ${c.author} · ${c.at}\nShow what this commit changed`, onclick: () => act(null, () => gitCommitDiff(c)) }, h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim when' }, relTime(c.at))))) : h('span', { class: 'dim' }, 'none yet'));
+      st.commits.length ? h('div', { class: 'gclist', role: 'list', 'aria-label': 'Recent commits' }, st.commits.map((c) => h('button', { class: 'gcommit', type: 'button', role: 'listitem', 'data-sha': c.sha, title: `${c.sha} · ${c.author} · ${c.at}\nShow what this commit changed`, onclick: () => act(null, () => gitCommitDiff(c)) }, h('span', { class: 'subj' }, c.subject), h('span', { class: 'dim when' }, since(c.at))))) : h('span', { class: 'dim' }, 'none yet'));
   }
 
   /**
@@ -3357,8 +3568,8 @@ function sessionScreen(id, projectArg, opts = {}) {
 
   const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
 
-  /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list */
-  const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer) : []);
+  /** the steps of a plan in a turn's answer – a turn that changed nothing, with a numbered list that is a plan (the message asked for one, or the answer says so) */
+  const stepsOf = (t) => (t.answer && t.mode !== 'question' && !(t.result?.applied && t.result.files?.length) ? planSteps(t.answer, t.mode === 'plan' || asksPlan(wordsOf(t.text))) : []);
   /**
    * A plan in a turn's answer as a card: its steps. It has no buttons: what should change in it, and when to do it,
    * is written in the message box – the conversation goes on.
@@ -3380,7 +3591,7 @@ function sessionScreen(id, projectArg, opts = {}) {
       set(turns, h('div', { class: 'welcome' }, h('h2', {}, 'Welcome to ', h('span', { class: 'brandtext' }, 'Kurultay')), h('div', { class: 'ask' }, 'What should Kurultay do?'), h('div', { class: 'more' }, 'Pick the project in the box and write: a question, a plan you want, or what to change. The conversation goes on from message to message – say \u201cdo it\u201d after a plan. Changes go into your folder; Discard puts them back.'), S.projects?.length ? null : h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { const p = await openFolder(); if (p) { projectArg = p; fillProjects(); } }) }, 'Open a project folder')));
       return;
     }
-    const atEnd = nearEnd();
+    const place = holdPlace();
     const nodes = data.turns.map((t, i) => {
       const live = data.running && i === data.turns.length - 1;
       let v = views.get(t.id);
@@ -3421,7 +3632,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
     for (const t of data.turns) views.get(t.id)?.wl.stick();
-    if (atEnd) turns.scrollTop = turns.scrollHeight;
+    place();
   }
   /** the place of the running turn's answer as it comes */
   const streamSlot = (v, t) => v.part('slot', '', () => h('div', { 'data-stream-slot': t.id }));
@@ -3449,9 +3660,9 @@ function sessionScreen(id, projectArg, opts = {}) {
     const slot = streamSlot(v, t);
     // the first piece: in the reply's place – after the steps (instead of "Reading the project …" of a question)
     if (slot.parentElement !== v.el) return renderTurns();
-    const atEnd = nearEnd();
+    const place = holdPlace();
     streamInto(slot, text);
-    if (atEnd) turns.scrollTop = turns.scrollHeight;
+    place();
   });
 
   /** what the running turn's log said last: which log, up to where it was read, its steps by their numbers */
@@ -3528,6 +3739,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     files.look();
     if (data.agent?.id) agentChosen = data.agent.id;
     showAgent();
+    void fit.look();
     renderTurns();
     syncComposer();
     renderAside();
@@ -3696,11 +3908,26 @@ function agentsList() {
   return agentsCache;
 }
 
+/**
+ * One line where an agent and its model are chosen for a session or a review (`chosen`: which): the model's context
+ * window is too small for that agent, or only just large enough. `look`: another one was chosen.
+ */
+function windowLine(work, chosen) {
+  const el = h('div', { class: 'wwarn', role: 'status', 'data-window': '' });
+  let asked = 0;
+  const look = async () => {
+    const mine = ++asked;
+    const says = await call('agents.window', { work, ...chosen() }).catch(() => ({}));
+    if (mine === asked && el.textContent !== (says.text ?? '')) el.textContent = says.text ?? '';
+  };
+  return { el, look };
+}
+
 /** the agent of one Jira run or review: the one of the settings, unless another is picked here (kept in `state.value`) */
-function agentPicker(kind, state) {
+function agentPicker(kind, state, changed) {
   const sel = h('select', { class: 'inp agentpick', 'aria-label': kind === 'jira' ? 'Agent for this issue' : 'Agent for this review', title: 'The agent of this one run – Settings › Agents sets the usual one' });
   void agentsList().then((list) => set(sel, ...list.filter((a) => a.installed).map((a) => h('option', { value: a.id, selected: state.value ? state.value === a.id : a.uses.includes(kind) }, a.title))));
-  sel.addEventListener('change', () => (state.value = sel.value));
+  sel.addEventListener('change', () => { state.value = sel.value; changed?.(); });
   return sel;
 }
 
@@ -3834,6 +4061,7 @@ async function runDialog(row, agent, opts = {}) {
       else projects.unshift(p);
       fillProj(p.path);
       paintProj();
+      void lookOpen();
       void loadSide();
     } catch (e) {
       set(err, e.message);
@@ -3848,15 +4076,31 @@ async function runDialog(row, agent, opts = {}) {
     tree: 'Work tree: Kurultay works in a copy of this repository of its own (git worktree), beside your folder. Your folder, its branch and your changes stay as they are – you go on working there meanwhile. To build and try the work, open the work tree in your IDE (the Work tree button on the issue).',
     project: 'In project: Kurultay works in this folder itself – the project your IDE has open sees the work as it is done, to build and try at once. The folder is the work\'s while it runs: no other issue in it, nor a session; your changes not committed stay yours (only the work\'s files are committed). Manual asks at the first commit: a new branch, or the one the folder is on; Auto makes a new one at once.',
   };
+  // the merge request that is open for the issue's branch at the place chosen, once the server said it: Run updates that one
+  // (Manual, when it is not the one of the issue's work: it starts on that branch, and the first commit asks)
+  let open;
+  let looks = 0;
+  const placeAt = () => (where === 'local' ? projSel.value : repoSel.value);
+  const goesOn = () => (open?.at === placeAt() ? `${open.label}${open.into ? ` into ${open.into}` : ''} is open: ${mode === 'auto' || open.known ? 'the work goes on on its branch and updates it' : 'the work starts on its branch, and the first commit asks whether it stays there'}.` : '');
+  const lookOpen = async () => {
+    const n = ++looks;
+    const at = placeAt();
+    const { mr } = await call('jira.request', { key: row.key, source: sourceNow() }).catch(() => ({}));
+    if (n !== looks) return;
+    open = mr && { ...mr, at };
+    paintProj();
+    paintGit();
+  };
   const paintProj = () => {
     const p = projects.find((x) => x.path === projSel.value);
+    const from = p?.branch ?? 'its branch';
     set(placeSeg, ...[['tree', 'Work tree'], ['project', 'In project']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(inPlace === (k === 'project')), title: PLACE_TIP[k], 'data-place': k, onclick: () => { inPlace = k === 'project'; paintProj(); } }, label)));
     const remote = p?.remote ? `The merge request goes to ${p.remote}.` : 'It has no remote (origin): the work is committed, not pushed.';
     set(projInfo, !p ? 'Open the folder of a git repository (Open project…).' : inPlace
-      ? `The work is done in ${p.name} itself, ${mode === 'manual' ? `from ${p.branch ?? 'its branch'}: the first commit asks for its branch` : `on a branch of its own made from ${p.branch ?? 'its branch'}`} – your IDE sees it as it is done. ${remote}`
-      : `The work is done in a work tree of this repository (git worktree), from ${p.branch ?? 'its branch'}${mode === 'manual' ? ': the first commit asks for its branch' : ', on a branch of its own'} – ${p.name} and its branch stay as they are, so you can go on working there. ${remote}`);
+      ? `The work is done in ${p.name} itself${goesOn() ? '' : mode === 'manual' ? `, from ${from}: the first commit asks for its branch` : `, on a branch of its own made from ${from}`} – your IDE sees it as it is done. ${goesOn() || remote}`
+      : `The work is done in a work tree of this repository (git worktree)${goesOn() ? '' : `, from ${from}${mode === 'manual' ? ': the first commit asks for its branch' : ', on a branch of its own'}`} – ${p.name} and its branch stay as they are, so you can go on working there. ${goesOn() || remote}`);
   };
-  projSel.addEventListener('change', paintProj);
+  projSel.addEventListener('change', () => { paintProj(); void lookOpen(); });
   const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), h('div', { class: 'runrow' }, projSel, openProj), placeSeg, projInfo);
   // Git: a repository of the server, and the branch the work goes to
   const search = h('input', { class: 'inp', type: 'search', placeholder: `Look for a repository of ${place.server.name} …`, 'aria-label': 'Look for a repository' });
@@ -3864,6 +4108,9 @@ async function runDialog(row, agent, opts = {}) {
   const branchSel = h('select', { class: 'inp', 'aria-label': 'Branch', style: 'width:100%' });
   const gitInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   let repos = [];
+  /** the repository whose branches are shown */
+  let copy = '';
+  const paintGit = () => copy && set(gitInfo, `Kurultay works in its own copy of ${copy}: ${goesOn() || 'a branch of its own from the branch chosen above, and the merge request to it.'}`);
   const startRepo = start?.source.kind === 'git' ? start.source.repo : undefined;
   const startTarget = start?.source.kind === 'git' ? start.source.target : undefined;
   async function loadRepos() {
@@ -3886,13 +4133,16 @@ async function runDialog(row, agent, opts = {}) {
   }
   async function loadBranches() {
     const repo = repoSel.value;
+    copy = '';
     if (!repo) return set(branchSel, h('option', { value: '' }, '–'));
     set(branchSel, h('option', { value: '' }, 'Reading the branches …'));
     try {
       const b = await call('jira.branches', { repo });
       const want = branchSel.dataset.want || (repo === startRepo ? startTarget : undefined) || b.default;
       set(branchSel, b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
-      set(gitInfo, `Kurultay works in its own copy of ${repos.find((r) => r.url === repo)?.path ?? repo}: a branch of its own from the branch below, and the merge request to it.`);
+      copy = repos.find((r) => r.url === repo)?.path ?? repo;
+      paintGit();
+      void lookOpen();
     } catch (e) {
       set(branchSel, h('option', { value: '' }, 'The branches could not be read'));
       set(gitInfo, e.message);
@@ -3900,8 +4150,8 @@ async function runDialog(row, agent, opts = {}) {
   }
   search.addEventListener('input', debounce(() => void loadRepos(), 300));
   repoSel.addEventListener('change', () => { delete branchSel.dataset.want; void loadBranches(); });
-  branchSel.addEventListener('change', () => (branchSel.dataset.want = branchSel.value));
-  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch – the work goes to it'), branchSel, gitInfo);
+  branchSel.addEventListener('change', () => { branchSel.dataset.want = branchSel.value; void lookOpen(); });
+  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch'), branchSel, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
   const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model, () => place.pictures);
   noted.files.look();
@@ -3910,8 +4160,8 @@ async function runDialog(row, agent, opts = {}) {
   const modeInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
   const paneHost = h('div');
   function paint() {
-    set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); } }, label)));
-    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); paintProj(); } }, label)));
+    set(whereSeg, ...[['local', 'Local', 'An open project on this computer: the work is done in that folder'], ['git', 'Git', `A repository of ${place.server.name}: Kurultay works in its own copy`]].map(([k, label, tip]) => h('button', { type: 'button', 'aria-pressed': String(where === k), title: tip, 'data-where': k, onclick: () => { where = k; paint(); void lookOpen(); } }, label)));
+    set(modeSeg, ...[['auto', 'Auto'], ['manual', 'Manual']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': String(mode === k), title: opts.queue && k === 'manual' ? 'The queue does issues by themselves, one after another – Run an issue to work on it with the agent (Manual)' : MODE_TIP[k], disabled: opts.queue && k === 'manual' ? true : undefined, 'data-mode': k, onclick: () => { mode = k; paint(); paintProj(); paintGit(); } }, label)));
     set(modeInfo, MODE_TIP[mode]);
     set(paneHost, where === 'local' ? localPane : gitPane);
     err.style.display = 'none';
@@ -3919,6 +4169,7 @@ async function runDialog(row, agent, opts = {}) {
   paint();
   paintProj();
   void loadRepos();
+  void lookOpen();
   const body = h('div', { class: 'runbody', style: 'display:flex;flex-direction:column;gap:10px' },
     h('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, h('b', { class: 'mono', style: 'font-size:13px' }, row.key), h('span', { class: 'muted ell', style: 'font-size:13px;flex:1;min-width:0' }, row.title ?? '')),
     h('div', { class: 'runrow' }, h('span', { class: 'muted', style: 'font-size:12px;width:56px' }, 'Where'), whereSeg),
@@ -4027,7 +4278,7 @@ function queueScreen() {
     set(list, data.items.length
       ? data.items.map((i, n) => h('div', { class: `qrow${i.state === 'running' ? ' live' : ''}`, role: 'listitem' },
           h('span', { class: 'qpos' }, String(i.position)),
-          h('a', { class: 'qmain', href: i.review ? `#/review/${encodeURIComponent(i.review)}` : `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.review ? `Review: ${i.title ?? ''}` : (i.title ?? '')), i.detail ? h('small', {}, i.detail) : h('small', {}, `added ${relTime(i.added)}`)),
+          h('a', { class: 'qmain', href: i.review ? `#/review/${encodeURIComponent(i.review)}` : `#/jira/${encodeURIComponent(i.key)}` }, h('span', { class: 'mono qkey' }, i.key), h('span', { class: 'qt' }, i.review ? `Review: ${i.title ?? ''}` : (i.title ?? '')), i.detail ? h('small', {}, i.detail) : h('small', {}, 'added ', since(i.added))),
           h('span', { class: `pill ${QSTATE[i.state][1]}` }, h('i'), QSTATE[i.state][0]),
           h('span', { class: 'qact' },
             i.state === 'running' ? stopBtn(i.stopping, async () => { await (i.review ? call('reviews.stop', { id: i.review }) : call('jira.stop', { key: i.key })); await refresh(); }) : [
@@ -4042,7 +4293,7 @@ function queueScreen() {
           const st = DONE_STATE[x.status] ?? [capital(x.status), x.review && x.status.startsWith('reviewed') ? 's-done' : 's-waiting'];
           return h('div', { class: 'qrow', role: 'listitem' },
             h('span', { class: 'qpos done' }, '✓'),
-            h('a', { class: 'qmain', href: x.review ? `#/review/${encodeURIComponent(x.review)}` : `#/jira/${encodeURIComponent(x.key)}` }, h('span', { class: 'mono qkey' }, x.key), h('span', { class: 'qt' }, x.title ?? ''), h('small', {}, `${relTime(x.at)}${x.error ? ` · ${x.error}` : ''}`)),
+            h('a', { class: 'qmain', href: x.review ? `#/review/${encodeURIComponent(x.review)}` : `#/jira/${encodeURIComponent(x.key)}` }, h('span', { class: 'mono qkey' }, x.key), h('span', { class: 'qt' }, x.title ?? ''), h('small', {}, since(x.at), x.error ? ` · ${x.error}` : '')),
             h('span', { class: `pill ${st[1]}` }, h('i'), st[0]),
             h('span', { class: 'qact' }, x.mr ? h('button', { class: 'btn small', onclick: () => api.openExternal(x.mr) }, 'Open merge request') : null));
         })
@@ -4091,6 +4342,11 @@ const unsureHead = (n, note) => h('div', { class: 'rvunsure', 'data-unsure': Str
 
 /** What a review did not look at, and why. */
 const gapsEl = (gaps) => (gaps?.length ? h('details', { class: 'rvgaps', open: gaps.length <= 5 }, h('summary', {}, `Not reviewed (${gaps.length})`), h('ul', {}, gaps.map((g) => h('li', {}, g)))) : null);
+
+/** What the second look took out, and why: one closed line – none of it is published, and a wrong "wrong" can be seen. */
+const leftOutEl = (list) => h('details', { class: 'rvgaps', 'data-left-out': String(list.length) },
+  h('summary', {}, `${plural(list.length, 'finding')} left out by the second look`),
+  h('ul', {}, list.map((f) => h('li', {}, h('span', { class: 'mono' }, `${f.path}:${f.line}`), ` · ${SEVERITIES.find(([v]) => v === f.severity)?.[1] ?? f.severity}`, markdownEl(f.body, 'md'), markdownEl(`Left out because: ${f.why}`, 'md')))));
 
 const reviewMark = (m) => (m.running ? 'running' : m.group === 'reviewed' ? 'done' : 'waiting');
 
@@ -4250,8 +4506,8 @@ function gitlabPanel(r) {
     for (const m of reviewsInScope(cur.scope)) counts.set(m.project, (counts.get(m.project) ?? 0) + 1);
     // a chosen project with no merge request (of this kind, or any more) stays in the list: it is still the filter
     const names = [...new Set([...counts.keys(), ...(cur.project ? [cur.project] : [])])].sort((a, b) => a.localeCompare(b));
-    const all = [...counts.values()].reduce((a, b) => a + b, 0);
-    set(project, h('option', { value: '', selected: !cur.project }, `All projects (${all})`), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
+    // (no number at "All projects": it reads as that many projects; how many merge requests there are is under the filter)
+    set(project, h('option', { value: '', selected: !cur.project }, 'All projects'), names.map((n) => h('option', { value: n, selected: cur.project === n, title: n }, `${n} (${counts.get(n) ?? 0})`)));
     project.value = cur.project;
   };
   project.addEventListener('change', () => {
@@ -4269,7 +4525,7 @@ function gitlabPanel(r) {
   const fill = () => {
     const shown = reviewsShown();
     set(list,
-      h('div', { class: 'sub' }, `${data.fetchedAt ? `${data.error ? 'tried' : 'read'} ${relTime(data.fetchedAt)}` : 'not read yet'} · ${shown.length === data.items.length ? plural(data.items.length, 'merge request') : `${shown.length} of ${data.items.length}`}${data.more ? ' (the server has more)' : ''}`),
+      h('div', { class: 'sub' }, data.fetchedAt ? [data.error ? 'tried ' : 'read ', since(data.fetchedAt)] : 'not read yet', ` · ${shown.length === data.items.length ? plural(data.items.length, 'merge request') : `${shown.length} of ${data.items.length}`}${data.more ? ' (the server has more)' : ''}`),
       data.error ? h('div', { class: 'note', style: 'color:var(--red)', title: data.error }, data.error.slice(0, 200)) : null,
       data.missing && !data.error ? h('div', { class: 'note', title: data.missing }, data.missing.slice(0, 200)) : null,
       REVIEW_GROUPS.map(([g, label]) => {
@@ -4280,7 +4536,7 @@ function gitlabPanel(r) {
         return [foldHead(key, { cls: 'day', name: label, open, data: { 'data-group': g } }, `${label} `, h('span', { class: 'badge' }, String(items.length))),
           !open && SHUT.has(key) ? null : items.map((m) => h('a', { class: `item${r.name === 'review' && r.arg === m.id ? ' on' : ''}`, href: `#/review/${encodeURIComponent(m.id)}`, title: `${m.project}!${m.iid} · ${m.author.name} · ${m.sourceBranch} → ${m.targetBranch}` },
             mark(reviewMark(m), m.running ? 'being reviewed' : label),
-            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', {}, ' · draft') : null, m.userNotes ? h('small', {}, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', {}, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
+            h('span', { class: 'txt' }, h('span', { class: 'key' }, `${m.project.split('/').pop()}!${m.iid}`, m.draft ? h('small', { class: 'whole' }, ' · draft') : null, m.userNotes ? h('small', { class: 'whole' }, ` · ${plural(m.userNotes, 'comment')}`) : null, m.jira ? h('small', { class: 'whole' }, ` · ${m.jira.key}`) : null), h('span', { class: 't' }, m.title)),
             m.jira?.comments ? h('span', { class: 'badge', 'data-comments': String(m.jira.comments), title: `${plural(m.jira.comments, 'comment')} not answered – Kurultay's work for ${m.jira.key}` }, String(m.jira.comments)) : null))];
       }),
       shown.length || data.error || (data.missing && !data.items.length) ? null : h('div', { class: 'note' }, data.items.length ? 'No merge request matches the filter.' : 'No merge request is open.'));
@@ -4331,9 +4587,9 @@ function wideDiff(cls, rows) {
   return [box, bar];
 }
 
-/** A comment's text as it is shown: GitLab's suggestion block as a code block, Kurultay's mark as a badge (not as text). */
-function commentText(body) {
-  return body.replace(/<sub>— Kurultay[^<]*<\/sub>\s*$/, '').replace(/(```|~~~)suggestion(?::[-+\d]+)?\n/g, '$1\n').trim();
+/** A comment's text as it is shown: GitLab's suggestion block as a code block in the language of the file it is on (`path`), Kurultay's mark as a badge (not as text). */
+function commentText(body, path) {
+  return body.replace(/<sub>— Kurultay[^<]*<\/sub>\s*$/, '').replace(/(```|~~~)suggestion(?::[-+\d]+)?\n/g, `$1${langOfPath(path)}\n`).trim();
 }
 
 /** Review: the open merge requests; one of them with what was said on it and Kurultay's review. */
@@ -4377,6 +4633,8 @@ function reviewScreen(id) {
   const actions = h('div', { class: 'iacts', role: 'group', 'aria-label': 'The review' });
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ id }, () => pick.model);
+  // whether the agent has room for a review in the model's window
+  const fit = windowLine('review', () => ({ agent: pick.value, model: pick.model }));
   const card = h('div', { class: 'scard' }, h('section', {}, barTop(h('h2', { class: 'cap' }, 'REVIEW')), actions));
   const aside = h('aside', { class: 'details', 'aria-label': 'Review', style: 'width:320px' }, card);
   const middle = h('div', { class: 'issuemid rvmid' }, body, notes.el);
@@ -4419,7 +4677,7 @@ function reviewScreen(id) {
   function header() {
     const { mr, review, running, publishing } = data;
     title.textContent = mr.title;
-    set(sub, mr.webUrl ? h('button', { class: 'linkbtn mono', type: 'button', title: `Open in ${gitName()}`, onclick: () => api.openExternal(mr.webUrl) }, `${mr.project}!${mr.iid}`) : h('span', { class: 'mono' }, `${mr.project}!${mr.iid}`), ` · ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch}${mr.draft ? ' · draft' : ''}${mr.updatedAt ? ` · changed ${relTime(mr.updatedAt)}` : ''}`);
+    set(sub, mr.webUrl ? h('button', { class: 'linkbtn mono', type: 'button', title: `Open in ${gitName()}`, onclick: () => api.openExternal(mr.webUrl) }, `${mr.project}!${mr.iid}`) : h('span', { class: 'mono' }, `${mr.project}!${mr.iid}`), ` · ${mr.author.name || mr.author.username} · ${mr.sourceBranch} → ${mr.targetBranch}${mr.draft ? ' · draft' : ''}`, mr.updatedAt ? [' · changed ', since(mr.updatedAt)] : null);
     const at = data.fix?.work;
     const g = publishing ? ['Publishing', 's-running'] : running ? ['Reviewing', 's-running'] : at ? (at.running ? ['Working', 's-running'] : ['Your turn', 's-paused']) : { draft: ['Draft – not published', 's-paused'], unreviewed: ['Unreviewed', 's-waiting'], changed: ['Changed since review', 's-paused'], reviewed: ['Reviewed', 's-done'] }[data.group];
     pill.className = `pill ${g[1]}`;
@@ -4430,11 +4688,13 @@ function reviewScreen(id) {
     const sig = JSON.stringify([mr.webUrl, running, publishing, queued?.position, testing, review?.status, data.group]);
     if (actions.dataset.sig === sig) return;
     actions.dataset.sig = sig;
+    void fit.look();
     set(actions,
       running || publishing ? h('span', { class: 'muted', style: 'font-size:12px' }, `${publishing ? 'Publishing' : 'Reviewing'} – Stop is in its progress.`) : [
-        queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick)),
-        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => notes.look())),
-        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, review?.status === 'published' && data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
+        queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick, () => void fit.look())),
+        queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => { notes.look(); void fit.look(); })),
+        queued ? null : fit.el,
+        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
         h('div', { class: 'iarow' }, queued
           ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
           : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue')),
@@ -4460,6 +4720,7 @@ function reviewScreen(id) {
       review.model ? h('span', { class: 'chip' }, review.model.split('@')[0]) : null,
       review.files ? h('span', { class: 'chip' }, `${plural(review.files, 'file')} · +${review.added} −${review.removed}`) : null,
       review.since ? h('span', { class: 'chip', title: `what changed since commit ${review.since.slice(0, 10)}` }, 'the changes since the last review') : null,
+      review.sinceGone ? h('span', { class: 'chip', title: `commit ${review.sinceGone.slice(0, 10)}, which was reviewed last, is neither on the server nor on this computer any more: what changed since cannot be told` }, 'the whole merge request – the commit reviewed last is gone') : null,
     ].filter(Boolean);
     return chips.length ? h('div', { class: 'rvfacts' }, chips) : null;
   }
@@ -4516,31 +4777,37 @@ function reviewScreen(id) {
     const unsure = open.filter((f) => f.unsure);
     const findingPart = (f) => part(`finding ${f.id}`, JSON.stringify([f, canEdit, editing.has(f.id)]), () => finding(f, review, canEdit));
     const canEdit = !busyHere();
-    // (a review that failed with nothing to say has nothing to publish: a comment taken out of the one before it waits for the next)
-    const waiting = open.length > 0 || (!!review.takenOut?.length && (review.status !== 'failed' || review.findings.length > 0)) || (!review.summaryPublished && review.status !== 'failed');
+    // (a review that failed, or was stopped, before it found anything has nothing to publish: a comment taken out of the one before it waits for the next)
+    const nothing = !data.running && (review.status === 'failed' || (review.status === 'stopped' && !review.summary?.trim())) && !review.findings.length;
+    const waiting = !nothing && (open.length > 0 || !!review.takenOut?.length || !review.summaryPublished);
+    // the draft this one was to take the place of: it is kept while this one has not come to its end
+    const older = !data.running && review.before && review.before.status !== 'published';
     const summary = autosize(h('textarea', { class: 'inp area', 'aria-label': 'Summary', rows: '4', disabled: !canEdit || !!review.summaryPublished }));
     summary.value = review.summary ?? '';
     summary.addEventListener('change', () => run(null, () => call('reviews.summary', { id, summary: summary.value })));
-    const head = data.publishing ? 'Being published' : data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : review.status === 'failed' && !review.findings.length ? 'The review failed' : 'Draft – not on the merge request yet';
+    const head = data.publishing ? 'Being published' : data.running ? 'Findings so far' : review.status === 'published' ? 'Kurultay\'s last review' : nothing ? (review.status === 'stopped' ? 'The review was stopped' : 'The review failed') : 'Draft – not on the merge request yet';
     // (one place that stays, as the findings in it do: a button of theirs that is moved while it is pressed loses the click)
     return setInPlace(part('draft', '', () => h('section', { class: 'rvsection', 'aria-label': 'Kurultay review' })),
-      h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, relTime(review.endedAt)) : null, h('span', { class: 'grow' }),
+      h('div', { class: 'toolbar' }, h('h2', {}, head), review.endedAt ? h('small', { style: 'color:var(--muted)' }, since(review.endedAt)) : null, h('span', { class: 'grow' }),
         // the summary as it stands in its box: what was just typed there is not saved yet
         copyReviewBtn(review, () => mrReviewText(review, summary.value)),
-        canEdit && waiting ? h('button', { class: 'btn small', onclick: async (e) => { if (await ask('Throw this draft away?', 'The findings that are not published are deleted. What is already on the merge request stays there.', { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
+        canEdit && (waiting || nothing) ? h('button', { class: 'btn small', onclick: async (e) => { if (nothing || await ask('Throw this draft away?', `The findings that are not published are deleted. What is already on the merge request stays there.${older ? ' The draft from before it comes back.' : ''}`, { ok: 'Discard', danger: true })) await run(e.currentTarget, () => call('reviews.discard', { id })); } }, 'Discard') : null,
         // (a comment open in its editor: what was typed there would not be sent)
         canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
-      review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      review.newer ? h('div', { class: 'fwarn', 'data-newer': '' }, `${review.newer} – this is the draft from before it, as you left it.`) : null,
+      nothing && review.error === 'stopped' ? h('div', { class: 'note', style: 'padding:0' }, `It was stopped before it found anything: there is nothing to publish. ${data.group === 'changed' ? 'Review the changes' : 'Review again'} starts it from the beginning.`) : review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      older ? h('div', { class: 'fwarn', 'data-older': '' }, 'This is what the new review found before it ended. The draft from before it comes back when you discard this one, and goes when you publish this one.') : null,
       review.unseen ? h('div', { class: 'fwarn' }, review.unseen) : null,
       facts(review),
-      review.status === 'failed' && !review.findings.length ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
+      nothing ? null : h('div', { class: 'rvsummary' }, h('small', {}, review.summaryPublished ? 'Summary (published)' : 'Summary – the closing comment'), review.summaryPublished || !canEdit ? markdownEl(review.summary || '—', 'md') : summary),
       open.filter((f) => !f.unsure).map(findingPart),
       unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems. They are published as questions; take out the ones you can answer.') : null,
       unsure.map(findingPart),
+      review.leftOut?.length ? part('left out', JSON.stringify(review.leftOut), () => leftOutEl(review.leftOut)) : null,
       gapsEl(review.gaps),
       // what this review already put on the merge request is in the conversation below
       done.length && open.length ? h('small', { style: 'color:var(--muted)' }, `${plural(done.length, 'comment')} of this review ${done.length === 1 ? 'is' : 'are'} already published.`) : null,
-      !review.findings.length && review.status !== 'failed' && !data.running ? h('div', { class: 'note', style: 'padding:0' }, 'No line comments: the reviewer found nothing to put on a line.') : null);
+      !review.findings.length && !nothing && !data.running ? h('div', { class: 'note', style: 'padding:0' }, review.leftOut?.length ? 'No line comments: the second look left out what was found.' : 'No line comments: the reviewer found nothing to put on a line.') : null);
   }
 
   /**
@@ -4581,9 +4848,10 @@ function reviewScreen(id) {
         c.done ? h('span', { class: 'pill s-done' }, h('i'), 'Done') : null,
         h('span', { class: 'seg', role: 'group', 'aria-label': `Comment ${c.n}` }, seg(c.do === true, 'Do it', true), seg(c.do === false, 'Skip', false))),
       lines,
-      h('div', { class: 'fixsaid' }, h('b', {}, `${c.by}: `), markdownEl(commentText(d?.notes[0]?.body ?? c.text), 'md rvbody')),
-      (d?.notes ?? []).slice(1).map((n) => h('div', { class: 'fixsaid' }, h('b', {}, `${n.author.name || n.author.username}: `), markdownEl(commentText(n.body), 'md rvbody'))),
-      c.agent ? h('div', { class: 'fixsaid muted', 'data-agent-says': '' }, h('b', {}, 'Agent: '), markdownEl(c.agent, 'md rvbody')) : busy ? h('div', { class: 'muted' }, 'The agent is weighing it …') : null,
+      h('div', { class: 'fixsaid' }, h('b', {}, `${c.by}: `), markdownEl(commentText(d?.notes[0]?.body ?? c.text, d?.path), 'md rvbody')),
+      (d?.notes ?? []).slice(1).map((n) => h('div', { class: 'fixsaid' }, h('b', {}, `${n.author.name || n.author.username}: `), markdownEl(commentText(n.body, d?.path), 'md rvbody'))),
+      c.agent ? h('div', { class: 'fixsaid muted', 'data-agent-says': '' }, h('b', {}, 'Agent: '), markdownEl(c.agent, 'md rvbody')) : c.silent ? h('div', { class: 'muted', 'data-silent': '' }, 'No answer for this comment could be read – see the conversation.') : busy ? h('div', { class: 'muted' }, 'The agent is weighing it …') : null,
+      c.anyway ? h('div', { class: 'fwarn', 'data-anyway': c.anyway }, `It is on Skip, but the agent ${c.anyway === 'said' ? 'says that it did it' : 'changed the line it is on'} – View diff shows what it changed.`) : null,
       why);
   }
   function drawFixes() {
@@ -4675,13 +4943,13 @@ function reviewScreen(id) {
           d.outdated ? h('span', { class: 'chip', title: 'made on an earlier commit of the merge request' }, 'earlier commit') : null,
           d.resolved ? h('span', { class: 'pill s-done' }, h('i'), 'Resolved') : null,
           waiting.has(d.id) ? h('span', { class: 'chip', 'data-waiting': '', title: 'not answered by Kurultay yet' }, 'Not answered') : null,
-          d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body).trim()}`) : null,
+          d.kurultay && d.notes.length ? copyFindingBtn(d.path ? `${d.path}:${d.line ?? d.oldLine ?? ''}` : 'the merge request', () => `${d.path ? `## ${d.path}${d.line ?? d.oldLine ? `:${d.line ?? d.oldLine}` : ''}\n\n` : ''}${commentText(d.notes[0].body, d.path).trim()}`) : null,
           waiting.has(d.id) && d.url ? h('button', { class: 'btn small', title: `Open this comment in ${gitName()}`, onclick: () => api.openExternal(d.url) }, `Open in ${gitName()}`) : null),
         // the lines of the change the comment stands on, as on the merge request's page: the commented line last
         d.code?.length ? hunkLines(d.code, d.path) : null,
         d.notes.map((n, i) => h('div', { class: `rvnote${i ? ' reply' : ''}` },
-          h('div', { class: 'rvwho' }, h('b', {}, n.author.name || n.author.username), h('small', {}, n.at ? ` · ${relTime(n.at)}` : '')),
-          markdownEl(commentText(n.body), 'md rvbody'))))));
+          h('div', { class: 'rvwho' }, h('b', {}, n.author.name || n.author.username), h('small', {}, n.at ? [' · ', since(n.at)] : '')),
+          markdownEl(commentText(n.body, d.path), 'md rvbody'))))));
   }
 
   // (as in the local review: a finding, a discussion is made anew only when it changed)
@@ -4703,7 +4971,7 @@ function reviewScreen(id) {
       byHand(),
       data.reading ? h('div', { class: 'note', style: 'padding:0', role: 'status' }, 'The comments on it are being read …') : null,
       showDraft ? draft(r) : null,
-      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, `Reviewed by Kurultay ${relTime(r.endedAt ?? r.startedAt)} at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
+      r && !showDraft ? h('div', { class: 'rvlast' }, h('small', {}, 'Reviewed by Kurultay ', since(r.endedAt ?? r.startedAt), ` at commit ${r.sha.slice(0, 10)}${data.group === 'changed' ? ' – the merge request has new commits since' : ''}.`), facts(r), h('div', {}, copyReviewBtn(r, () => mrReviewText(r)))) : null,
       part('conversation', JSON.stringify([data.discussions, data.jira, data.fix]), conversation),
       !data.discussions.length && !r ? h('div', { class: 'empty' }, 'Nobody has commented on this merge request yet. Review lets the models read the change and write their findings.') : null);
   }
@@ -4785,7 +5053,7 @@ function reviewNotesBox(where, model) {
     if (sig === shown) return;
     shown = sig;
     set(list, notes.map((n) => h('div', { class: 'rvpnote', role: 'listitem', 'data-note': n.id },
-      h('span', { class: 'txt' }, wordsOf(n.text), filesRow(n.text)), h('small', { class: 'muted' }, relTime(n.at)),
+      h('span', { class: 'txt' }, wordsOf(n.text), filesRow(n.text)), h('small', { class: 'muted' }, since(n.at)),
       h('button', { class: 'iconbtn', title: 'Delete the note', 'aria-label': `Delete note ${titleOf(n.text).slice(0, 40)}`, onclick: (e) => act(e.currentTarget, async () => paint(await call('reviews.removeNote', { ...where, note: n.id }))) }, icon('x')))));
   }
   async function add() {
@@ -4808,6 +5076,8 @@ function localReviewScreen(root) {
   const pill = h('span', { class: 'pill s-waiting' }, h('i'), h('span'));
   const body = h('div', { class: 'page rvpage' });
   const notes = reviewNotesBox({ root }, () => pick.model);
+  // whether the agent has room for a review in the model's window
+  const fit = windowLine('review', () => ({ agent: pick.value, model: pick.model }));
   // nothing above the middle but what is reviewed: Review (with its agent and model) is in the scope card, Stop in the
   // progress
   const el = h('main', { class: 'screen' },
@@ -4838,9 +5108,11 @@ function localReviewScreen(root) {
     const { project: p, review: rv } = data;
     if (!chosen && rv) {
       scope = rv.scope.kind;
-      target = rv.scope.kind === 'branch' ? rv.scope.target : p.target ?? '';
+      // (the review of another branch says nothing of what this one is compared with)
+      target = rv.scope.kind === 'branch' && (!rv.branch || rv.branch === p.branch) ? rv.scope.target : '';
     }
-    if (!target) target = p.target ?? '';
+    // (not kept until the person chose: the merge request of the branch is known a little after the screen is drawn)
+    const against = target || p.target;
     const name = 'lrscope';
     const radio = (v, label) => {
       const i = h('input', { type: 'radio', name, value: v, checked: scope === v, disabled: !p.git || p.running });
@@ -4851,28 +5123,31 @@ function localReviewScreen(root) {
       });
       return h('label', { class: 'lrradio' }, i, label);
     };
-    const sel = h('select', { class: 'lrtarget', 'aria-label': 'Compare with', disabled: !p.git || p.running || scope !== 'branch' || !p.branches.length }, p.branches.map((b) => h('option', { value: b, selected: b === target }, b)));
+    const sel = h('select', { class: 'lrtarget', 'aria-label': 'Compare with', disabled: !p.git || p.running || scope !== 'branch' || !p.branches.length }, p.branches.map((b) => h('option', { value: b, selected: b === against }, b)));
     sel.addEventListener('change', () => {
       target = sel.value;
       chosen = true;
     });
     const testing = testingNow();
-    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || target, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, rv ? 'Review again' : 'Review');
+    void fit.look();
+    const start = h('button', { class: 'btn small primary', disabled: !p.git || p.running || testing || (scope === 'branch' && !p.branches.length), title: testing ? 'The models are being tested – start it when the test is done' : 'The agent reads the change and writes its findings here', onclick: (e) => run(e.currentTarget, () => call('local.start', { root, scope, target: sel.value || against, ...(pick.value ? { agent: pick.value } : {}), ...(pick.model ? { model: pick.model } : {}) })) }, rv ? 'Review again' : 'Review');
     return h('section', { class: 'card lrscope', 'aria-label': 'What to review' },
       h('div', { class: 'lrrow', role: 'radiogroup', 'aria-label': 'What to review' },
         radio('uncommitted', 'What is not committed'),
         h('span', { class: 'lrbranch' }, radio('branch', 'This branch, against'), sel)),
-      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick) : null, p.git && !p.running ? modelPicker(pick, () => notes.look()) : null, start,
+      h('span', { class: 'grow' }), p.git && !p.running ? agentPicker('review', pick, () => void fit.look()) : null, p.git && !p.running ? modelPicker(pick, () => { notes.look(); void fit.look(); }) : null, start,
+      p.git && !p.running ? h('div', { style: 'width:100%' }, fit.el) : null,
       p.git ? null : h('div', { class: 'note', style: 'padding:6px 0 0;width:100%' }, 'A local review compares with git: this folder is not a git repository.'));
   }
 
   const drawProgress = runProgress(() => run(null, () => call('local.stop', { root })));
   const progress = (rv) => drawProgress({ what: 'reviewing', title: capital(rv.phase ?? 'working'), notes: reviewNotes(rv), activity: rv.activity, stopping: data.project.stopping });
 
+  const here = stillHere(el);
   /** the work goes on in the project: the review's conversation there, with its Git panel (its way back leads here) */
   function toProject(session, tab) {
     if (tab) try { window.localStorage.setItem('kurultay.sideTab', tab); } catch { /* per viewer only */ }
-    if (el.isConnected) location.hash = `#/s/${encodeURIComponent(session)}`;
+    if (here()) location.hash = `#/s/${encodeURIComponent(session)}`;
   }
 
   function findingEl(f, rv, busy) {
@@ -4927,9 +5202,9 @@ function localReviewScreen(root) {
     const applied = rv.findings.filter((f) => f.state === 'applied');
     const what = rv.scope.kind === 'uncommitted' ? 'what is not committed' : `${rv.branch || 'this branch'} against ${rv.scope.target}`;
     return setInPlace(part('results', '', () => h('section', { class: 'rvsection', 'aria-label': 'Local review' })),
-      h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, `${what}${rv.endedAt ? ` · ${relTime(rv.endedAt)}` : ''}`), h('span', { class: 'grow' }),
+      h('div', { class: 'toolbar' }, h('h2', {}, busy ? 'Findings so far' : 'Findings'), h('small', { style: 'color:var(--muted)' }, what, rv.endedAt ? [' · ', since(rv.endedAt)] : ''), h('span', { class: 'grow' }),
         copyReviewBtn(rv, () => reviewText(`${root.split(/[\\/]/).pop()} – ${what}`, rv.summary, rv.findings, rv.gaps)),
-        !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} go back to how ${Object.keys(rv.applied).length === 1 ? 'it was' : 'they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
+        !busy && applied.length && rv.applied ? h('button', { class: 'btn small', title: 'Put the files the fixes changed back as they were', onclick: async (e) => { if (await ask('Put the applied fixes back?', `${plural(Object.keys(rv.applied).length, 'file')} ${Object.keys(rv.applied).length === 1 ? 'goes back to how it was' : 'go back to how they were'} before the first fix. A file you changed since is left as it is.`, { ok: 'Discard', danger: true })) await run(e.currentTarget, async () => { const r = await call('local.discard', { root }); toast(r.kept.length ? `Put back: ${plural(r.restored.length, 'file')}; left as you changed ${r.kept.length === 1 ? 'it' : 'them'}: ${r.kept.join(', ')}.` : `Put back: ${plural(r.restored.length, 'file')}.`); }); } }, 'Discard') : null,
         !busy && open.length ? h('button', { class: 'btn small green', title: 'Every open fix, in its file', onclick: (e) => run(e.currentTarget, async () => { const r = await call('local.applyAll', { root }); toast(r.skipped.length ? `Applied ${r.done}; not applied: ${r.skipped.map((x) => x.why).join('; ')}` : `Applied ${plural(r.done, 'fix', 'fixes')}.`, !!r.skipped.length); if (r.done) toProject(r.session, 'git'); }) }, `Apply all (${open.length})`) : null),
       rv.error ? h('div', { class: 'rverr' }, rv.error) : null,
       rv.unseen ? h('div', { class: 'fwarn' }, rv.unseen) : null,
@@ -4940,10 +5215,11 @@ function localReviewScreen(root) {
         rv.model ? h('span', { class: 'chip' }, rv.model.split('@')[0]) : null,
         rv.files.length ? h('span', { class: 'chip' }, `${plural(rv.files.length, 'file')} · +${rv.added} −${rv.removed}`) : null),
       rv.summary ? h('div', { class: 'rvsummary' }, h('small', {}, 'Summary'), markdownEl(rv.summary, 'md')) : null,
-      !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, 'No findings: the reviewer found nothing to put on a line.') : null,
+      !rv.findings.length && rv.status === 'done' && rv.files.length ? h('div', { class: 'note', style: 'padding:0' }, rv.leftOut?.length ? 'No findings: the second look left out what was found.' : 'No findings: the reviewer found nothing to put on a line.') : null,
       rv.files.map((f) => part(`file ${f.path}`, JSON.stringify([f, rv.findings.filter((x) => x.path === f.path && !x.unsure), rv.files.length <= 3, busy]), () => fileEl(f, rv, busy))),
       unsure.length ? unsureHead(unsure.length, 'The code does not say whether these are problems: you may know.') : null,
       unsure.map((f) => part(`unsure ${f.id}`, JSON.stringify([f, busy]), () => findingEl(f, rv, busy))),
+      rv.leftOut?.length ? part('left out', JSON.stringify(rv.leftOut), () => leftOutEl(rv.leftOut)) : null,
       gapsEl(rv.gaps));
   }
 
@@ -5012,7 +5288,7 @@ function jiraScreen() {
     set(chips, 
       j.configured ? h('span', { class: 'chip' }, h('i', { style: `--c:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
       status.git ? h('span', { class: 'chip' }, h('i', { style: `--c:${status.gitOk === false ? 'var(--red)' : 'var(--green)'}` }), status.git) : null,
-      j.fetchedAt ? h('span', { class: 'chip' }, `${j.error ? 'tried' : 'read'} ${relTime(j.fetchedAt)}`) : j.reading ? h('span', { class: 'chip' }, 'reading …') : null,
+      j.fetchedAt ? h('span', { class: 'chip' }, h('span', {}, j.error ? 'tried ' : 'read ', since(j.fetchedAt))) : j.reading ? h('span', { class: 'chip' }, 'reading …') : null,
     );
     set(tabs, ...groups.map(([label, sts]) => h('button', { role: 'tab', 'aria-selected': String(filter === label), onclick: () => { filter = label; void refresh(); } }, label, ' ', h('span', { style: 'opacity:.75' }, String(sts ? j.issues.filter((i) => sts.includes(i.state)).length : j.issues.length)))));
     if (!j.configured) {
@@ -5030,7 +5306,7 @@ function jiraScreen() {
           h('span', { class: 'sum' }, h('span', {}, r.title), h('small', {}, r.detail)),
           h('span', { class: 'ell', title: r.repo ?? r.project }, r.project),
           h('span', {}, h('span', { class: `pill ${STATE[r.state][1]}` }, h('i'), STATE[r.state][0]), r.comments ? h('span', { class: 'badge', 'data-comments': String(r.comments), style: 'margin-left:6px', title: `${plural(r.comments, 'comment')} on its ${requestWord()} not answered – Fix with AI in Review` }, String(r.comments)) : null),
-          h('span', { class: 'muted', style: 'font-size:12px' }, r.last),
+          h('span', { class: 'muted', style: 'font-size:12px' }, r.state === 'running' || !r.at ? r.last : since(r.at)),
           h('span', { class: 'acts' }, h('button', { class: 'btn small', 'aria-label': `Add a note to ${r.key}`, onclick: (e) => { e.stopPropagation(); void act(e.currentTarget, async () => { if (await addGoalDialog(r.key)) await refresh(); }); } }, '+ Add note'), r.state === 'running' ? null : queueToggle(r, refresh), r.mr && r.state !== 'mr' && r.state !== 'merged' ? h('button', { class: 'btn small', onclick: (e) => { e.stopPropagation(); void api.openExternal(r.mr); } }, 'Open MR') : null, jiraAction(r, refresh)),
         )) : h('div', { class: 'tr', style: 'cursor:default' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, j.reading ? 'Jira is being asked for your issues …' : filter === 'All' ? 'No open issue is assigned to you.' : filter === 'Assigned' ? 'Every issue assigned to you is handed to Kurultay.' : `No issue is ${filter.toLowerCase()}.`)),
       ),
@@ -5111,7 +5387,9 @@ async function answersWindow(q) {
     const sync = () => (why.style.display = done.checked ? 'none' : '');
     done.onchange = sync;
     sync();
-    return { c, done, why, el: h('div', { class: 'field mrans', 'data-comment': c.id }, h('label', { class: 'finrow' }, done, h('b', {}, `${c.n}.`), h('span', { class: 'mono' }, c.where), h('span', { class: 'muted' }, c.text)), why) };
+    // (its beginning, in one line: a suggested block and Kurultay's mark are not of what is asked)
+    const text = c.text.replace(/\s*(?:```|~~~|<sub>— Kurultay)[^]*$/, '') || c.text;
+    return { c, done, why, el: h('div', { class: 'field mrans', 'data-comment': c.id }, h('label', { class: 'finrow' }, done, h('b', {}, `${c.n}.`), h('span', { class: 'mono', title: c.where }, h('bdi', {}, c.where)), h('span', { class: 'muted md' }, inlineEl(text))), why) };
   });
   const sends = q.commits ? `${plural(q.commits, 'commit')} ${q.commits === 1 ? 'goes' : 'go'} to ${q.branch}, the branch of ${q.label}. ` : `Nothing is pushed: only the answers go on ${q.label}. `;
   const ok = await ask(q.commits ? `Push and answer – ${q.label}` : `Answer – ${q.label}`, [
@@ -5420,12 +5698,13 @@ function askScreen(id) {
     stopAsk.style.display = askRunning ? '' : 'none';
     files.look();
   }
+  const here = stillHere(el);
   async function send() {
     const sent = await files.send(sendBtn, (text) => call('ask.send', { id, text, model: chosen }));
     if (!sent) return;
     if (id) await refresh();
     // (not when the person went to another screen while a file was read)
-    else if (el.isConnected) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
+    else if (here()) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
   }
   async function refresh() {
     if (!id) {
@@ -5490,7 +5769,7 @@ function testPanel(title, run) {
   function show(r) {
     if (!r) return;
     const n = (st) => r.rows.filter((x) => x.st === st).length;
-    summary.textContent = `tested ${relTime(r.at)} · ${n('ok')} passed${n('warn') ? ` · ${n('warn')} warning` : ''}${n('fail') ? ` · ${n('fail')} failed` : ''}`;
+    set(summary, 'tested ', since(r.at), ` · ${n('ok')} passed${n('warn') ? ` · ${n('warn')} warning` : ''}${n('fail') ? ` · ${n('fail')} failed` : ''}`);
     set(rows, ...r.rows.map((x) => h('div', { class: 'r', 'data-st': x.st }, h('span', { class: `sym ${x.st}`, 'aria-hidden': 'true' }, { ok: '✓', warn: '!', fail: '✕' }[x.st]), h('span', { class: 'lbl' }, x.label, h('span', { class: 'sr' }, ` – ${{ ok: 'passed', warn: 'warning', fail: 'failed' }[x.st]}`)), h('span', { class: 'det' }, x.detail))));
   }
   return { el: h('div', { class: 'testpanel' }, h('div', { class: 'hd' }, h('b', {}, title), summary, btn), rows), show };
@@ -5688,7 +5967,7 @@ function agentCore() {
       h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:10px' }, status,
         h('button', { class: 'btn small', onclick: () => showLaunch(id) }, 'What it starts with'),
         core.changed ? h('button', { class: 'btn small', onclick: (e) => act(e.currentTarget, async () => {
-          if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed go back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
+          if (!(await ask(`Reset ${core.title}?`, `Its ${plural(core.changed, 'setting')} you changed ${core.changed === 1 ? 'goes' : 'go'} back to ${core.title}'s defaults.`, { ok: 'Reset', danger: true }))) return;
           await call('agents.core.reset', { id });
           toast(`${core.title}: back to its defaults.`);
           await show(id);
@@ -5814,7 +6093,7 @@ function settingsScreen(tabArg) {
         m.unseeing && !m.testing ? h('span', { class: 'why', 'data-unseeing': m.name }, `Pictures: ${m.unseeing.why}.${m.unseeing.tried ? ' If the model can see, its server runs without its vision part (llama.cpp: start it with the model\'s mmproj file, and without --no-mmproj).' : ''}`) : null,
       )) : h('div', { class: 'tr' }, h('span', { class: 'muted', style: 'grid-column:1/-1' }, 'Not measured yet – Quick test checks every model in about 30 seconds.')),
     );
-    if (at && !testRuns) progress.textContent = `measured ${relTime(at)}`;
+    if (at && !testRuns) set(progress, 'measured ', since(at));
   }
   /** the table as the app knows the models now: one added is in it, a removed one is gone */
   let tableAsked = 0;
@@ -6199,7 +6478,7 @@ function skillsScreen(arg) {
     const k = isNew ? null : data.skills.find((x) => `${x.target}::${x.name}` === arg) ?? (arg ? null : data.skills[0]);
     if (!isNew && !k) {
       titleEl.textContent = 'Skills';
-      set(editor, h('div', { class: 'empty', style: 'text-align:left' }, h('b', { style: 'color:var(--text)' }, data.skills.length ? 'Pick a skill in the panel.' : 'No skills yet.'), h('br'), 'Kurultay comes with no skills: + New skill writes one, Import a folder copies SKILL.md folders. A repository can carry its own (.agents/skills, .claude/skills …) – they show up here, read-only.'));
+      set(editor, h('div', { class: 'empty', style: 'text-align:left' }, h('b', { style: 'color:var(--text)' }, data.skills.length ? 'Pick a skill in the panel.' : 'No skills yet.'), h('br'), 'Kurultay brings only the rules of its reviews (general, C, C++ and Java), which are not in this list: + New skill writes one of your own, Import a folder copies SKILL.md folders. A repository can carry its own (.agents/skills, .claude/skills …) – they show up here, read-only.'));
       return;
     }
     const ro = k ? !k.editable : false;

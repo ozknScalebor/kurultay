@@ -54,30 +54,49 @@ describe('desktop service: GitLab by its address alone', () => {
     }
   });
 
-  it('gitlab.com, one of whose projects does not answer: Review shows the others and says what is missing', async () => {
-    config({ url: 'https://gitlab.com', token: 'tok' });
+  /**
+   * A server too big for "every merge request the token can see", as gitlab.com is (seen there with a real token): it
+   * gives that list up after a quarter of a minute (HTTP 408) – and answers at once when one row of it is asked for.
+   * `down`: a project of the user's that answers with an error.
+   */
+  async function onBig(host: string, fn: (svc: DesktopService, big: { down?: number }) => Promise<void>): Promise<void> {
+    config({ url: `https://${host}`, token: 'tok' });
     const real = globalThis.fetch;
-    let down = true;
+    const big: { down?: number } = {};
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const u = new URL(String(input instanceof Request ? input.url : input));
-      if (u.hostname !== 'gitlab.com') return real(input, init);
+      if (u.hostname !== host) return real(input, init);
       const p = u.pathname.replace('/api/v4', '');
+      const row = { iid: 4, project_id: 1, title: 'one', references: { full: 'a/b!4' } };
+      if (p === '/version') return Response.json({ version: '19.2.7-ee' });
+      if (p === '/personal_access_tokens/self') return Response.json({ scopes: ['api'], expires_at: null });
       if (p === '/user') return Response.json({ username: 'oz' });
       if (p === '/projects') return Response.json([{ id: 1 }, { id: 2 }]);
-      if (p === '/projects/2/merge_requests' && down) return Response.json({ message: 'busy' }, { status: 500 });
-      if (p === '/projects/1/merge_requests') return Response.json([{ iid: 4, project_id: 1, title: 'one', references: { full: 'a/b!4' } }]);
+      if (p === `/projects/${big.down}/merge_requests`) return Response.json({ message: 'busy' }, { status: 500 });
+      if (p === '/projects/1/merge_requests') return Response.json([row]);
+      if (p === '/merge_requests' && u.searchParams.get('scope') === 'all' && !u.searchParams.get('reviewer_username')) return u.searchParams.get('per_page') === '1' ? Response.json([row]) : Response.json({ message: { error: 'Request timed out' } }, { status: 408 });
       return Response.json([]);
     }) as typeof fetch;
     const svc = new DesktopService({ startupRetryMs: 1, updateExe: null });
     try {
-      const list = async () => { const r = (await svc.call('reviews.list', { refresh: true })) as { items: Array<{ iid: number }>; more: boolean; missing?: string; error?: string }; return [r.items.map((m) => m.iid), r.more, r.missing, r.error]; };
-      assert.deepEqual(await list(), [[4], true, '1 project could not be read – GitLab: HTTP 500 for /projects/2/merge_requests – busy', undefined]);
-      down = false;
-      assert.deepEqual(await list(), [[4], false, undefined, undefined]);
+      await fn(svc, big);
     } finally {
       globalThis.fetch = real;
       await svc.dispose();
     }
+  }
+  const listOf = async (svc: DesktopService) => { const r = (await svc.call('reviews.list', { refresh: true })) as { items: Array<{ iid: number }>; more: boolean; missing?: string; error?: string }; return [r.items.map((m) => m.iid), r.more, r.missing, r.error]; };
+
+  it('gitlab.com: Review shows the merge requests of the user\'s projects; one that does not answer is said to be missing', () => onBig('gitlab.com', async (svc, big) => {
+    assert.deepEqual(await listOf(svc), [[4], false, undefined, undefined]);
+    big.down = 2;
+    assert.deepEqual(await listOf(svc), [[4], true, '1 project could not be read – GitLab: HTTP 500 for /projects/2/merge_requests – busy', undefined]);
+  }));
+
+  it('"Test GitLab" is green only where Review has its list: not on a server that gives the list up, though it answers for one row of it', async () => {
+    const said = async (svc: DesktopService) => [((await svc.call('test.gitlab')) as { rows: Row[] }).rows.find((x) => x.label === 'Merge requests')!.st, (await listOf(svc))[3]];
+    await onBig('gitlab.com', async (svc) => assert.deepEqual(await said(svc), ['ok', undefined]));
+    await onBig('gitlab.big.example', async (svc) => assert.deepEqual(await said(svc), ['fail', 'GitLab: HTTP 408 for /merge_requests – Request timed out']));
   });
 
   it('a test repository of an earlier version is not tested: its server is the address, and no project is asked about', async () => {

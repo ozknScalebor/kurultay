@@ -24,12 +24,15 @@ const TWICE = `${MATH}export var twice = (a) => a * 2;\n`;
 const FIXED = `${MATH}export const twice = (a) => a * 2;\n`;
 const FILES = { 'src/math.js': MATH, 'README.md': '# app\n', 'notes.md': 'one\n' };
 const SIGN = '\n\n— Kurultay';
+/** what Push writes under a comment, in the language of the reviews (Turkish when nothing is set) */
+const doneIn = (sha: string, ...files: string[]) => `Yapıldı (${sha.slice(0, 8)}): ${files.map((f) => `\`${f}\``).join(', ')}.${SIGN}`;
+const notDone = (why: string) => `Değiştirilmedi: ${why}${SIGN}`;
 
-type Row = { id: string; n: number; where: string; text: string; by: string; agent?: string; do?: boolean; why?: string; done?: boolean };
+type Row = { id: string; n: number; where: string; text: string; by: string; agent?: string; do?: boolean; why?: string; done?: boolean; silent?: true; anyway?: string };
 type Fix = { waiting: string[]; phase?: string; work?: { session: string; dir: string; rows: Row[]; running: boolean; todo: number } };
 type Detail = { fix?: Fix; jira?: unknown; mr: { state?: string }; discussions: Array<{ id: string; notes: Array<{ body: string }> }> };
 type Started = { session: string; comments: number };
-type Flow = { branch?: string; asks: boolean; change: boolean; push: { on: boolean; text: string; title: string }; create?: unknown; finish?: unknown; note: string; mr?: { label: string } };
+type Flow = { branch?: string; asks: boolean; change: boolean; push: { on: boolean; text: string; title: string }; create?: unknown; finish?: unknown; note: string; mr?: { label: string }; into?: string };
 type Panel = { flow: Flow; files: Array<{ path: string }>; ahead: number };
 type Ask = { label: string; branch: string; commits: number; files: number; canSayDone: boolean; rows: Row[] };
 type Pushed = { ok: boolean; closed?: boolean; text?: string; error?: string; answers?: Ask; ask?: unknown; status?: Panel };
@@ -66,6 +69,12 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
     const onServer = (file: string, b = branch, bare = host.bare) => host.git(['show', `refs/heads/${b}:${file}`], bare);
     const tip = (b = branch, bare = host.bare) => host.git(['rev-parse', `refs/heads/${b}`], bare);
     const threads = async () => (await detail()).discussions.map((d) => d.id);
+    /** the comment that was written beside the two (a server slow to answer: the screen shows what is known first) */
+    const third = async () => {
+      let all: string[] = [];
+      await until(async () => (all = await threads()).length > 2, 20_000, 'the third comment');
+      return all.at(-1)!;
+    };
     const session = async (sid: string) => (await kit.ended(svc, sid)) as MrSession;
     /** the person's own clone of the repository, open in Kurultay */
     const mine = async (on?: string) => {
@@ -207,7 +216,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const sha = tip();
       assert.equal(`${onServer('src/math.js')}\n`, FIXED);
       assert.equal(host.git(['rev-parse', `refs/heads/${branch}~1`], host.bare), was, 'one commit on top');
-      assert.deepEqual(host.replies(iid), new Map([[d1, `Done in ${sha.slice(0, 8)}: \`src/math.js\`.${SIGN}`], [d2, `Not changed: nobody needs it${SIGN}`]]));
+      assert.deepEqual(host.replies(iid), new Map([[d1, doneIn(sha, 'src/math.js')], [d2, notDone('nobody needs it')]]));
       // closed: the work tree, the conversation and the row in the left panel are gone; the merge request is not
       assert.equal(existsSync(s.project), false);
       assert.deepEqual(await nowWorks(), []);
@@ -221,6 +230,29 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.deepEqual([text(join(dir, 'notes.md')), text(join(dir, 'src/math.js')), git(dir, 'rev-parse', 'HEAD').trim()], ['mine\n', TWICE, was], 'the folder is as it was');
     });
 
+    it('pushed to a merge request Kurultay has reviewed: it is changed since the review at once, not only when the server names the new commit', async () => {
+      const state = join(kit.home, 'reviews', 'state');
+      mkdirSync(state, { recursive: true });
+      const [project, n] = id().split('!') as [string, string];
+      writeFileSync(join(state, `${id().replace(/[^A-Za-z0-9._-]/g, '_')}.json`), JSON.stringify({ id: id(), projectId: project, iid: Number(n), project: 'team/app', title: 'Add twice', webUrl: '', status: 'published', mode: 'manual', startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), sha: tip(), languages: [], skills: [], files: 1, added: 1, removed: 1, findings: [], summaryPublished: true }));
+      const groups = async () => [(await call<{ group: string }>('reviews.get', { id: id(), refresh: true })).group, (await call<{ items: Array<{ id: string; group: string }> }>('reviews.list', { refresh: true })).items.find((m) => m.id === id())!.group];
+      await mine();
+      assert.deepEqual(await groups(), ['reviewed', 'reviewed']);
+      await fixed();
+      assert.deepEqual(await groups(), ['reviewed', 'reviewed']);
+      assert.equal((await send()).ok, true);
+      // (GitLab's server of the test names the new commit only when it is told to)
+      assert.deepEqual(await groups(), ['changed', 'changed']);
+      const old = tip(`${branch}~1`);
+      await call('reviews.start', { id: id() });
+      await new Promise((r) => setTimeout(r, 300));
+      host.git(['fetch', '-q', 'origin']);
+      host.git(['branch', '-f', branch, `origin/${branch}`]);
+      host.sync(iid);
+      const review = await until(async () => { const d = await detail() as Detail & { running: boolean; review?: { sha: string; since?: string; error?: string } }; return d.running ? undefined : d.review; }, 60_000, 'the end of the review');
+      assert.deepEqual([review.sha, review.since, review.error], [tip(), old, undefined], 'what was pushed is reviewed, not the commit before it once more');
+    });
+
     it('a reviewer writes again after the answers: that comment waits, and Fix with AI begins a new work on it alone', async () => {
       await mine(branch);
       const r = await fixed();
@@ -230,7 +262,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       host.resolve(iid, d1);
       assert.deepEqual((await detail()).fix!.waiting, []);
       host.say(iid, 'ayse', 'A test as well, please');
-      const d3 = (await threads()).at(-1)!;
+      const d3 = await third();
       assert.deepEqual((await detail()).fix!.waiting, [d3]);
       host.sync(iid);
       const again = await fix();
@@ -291,8 +323,8 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.deepEqual(await rows(), [[1, true, undefined, true], [2, false, 'the file is generated', undefined]]);
       await commit();
       await send();
-      assert.equal(host.replies(iid).get(d2), `Not changed: the file is generated${SIGN}`);
-      assert.match(host.replies(iid).get(d1)!, /^Done in /);
+      assert.equal(host.replies(iid).get(d2), notDone('the file is generated'));
+      assert.match(host.replies(iid).get(d1)!, /^Yapıldı \(/);
     });
 
     it('only reasons: nothing to commit, the answers are sent alone and the work closes', async () => {
@@ -309,7 +341,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const u = await send();
       assert.deepEqual([u.closed, u.text], [true, '2 comments answered. The work is closed.']);
       assert.equal(tip(), was);
-      assert.deepEqual(host.replies(iid), new Map([[d1, `Not changed: taste${SIGN}`], [d2, `Not changed: nobody needs it${SIGN}`]]));
+      assert.deepEqual(host.replies(iid), new Map([[d1, notDone('taste')], [d2, notDone('nobody needs it')]]));
       await assert.rejects(call('sessions.get', { id: r.session }));
     });
 
@@ -431,7 +463,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const r = await fix();
       await go();
       host.say(iid, 'ayse', 'A test as well, please');
-      const d3 = (await threads()).at(-1)!;
+      const d3 = await third();
       const f = (await detail()).fix!;
       assert.deepEqual([f.waiting, f.work!.rows.length], [[d3], 2]);
       kit.script = () => say('Comment 3: do – add a test');
@@ -458,7 +490,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.match(u.text!, /^2 commits pushed/);
       assert.equal(onServer('src/other.js'), 'theirs');
       assert.equal(`${onServer('src/math.js')}\n`, FIXED);
-      assert.equal(host.replies(iid).get(d1), `Done in ${tip().slice(0, 8)}: \`src/math.js\`, \`src/ölçü.js\`.${SIGN}`, 'only what we changed is named');
+      assert.equal(host.replies(iid).get(d1), doneIn(tip(), 'src/math.js', 'src/ölçü.js'), 'only what we changed is named');
       // again, now in the same file
       host.git(['fetch', '-q', 'origin']);
       host.git(['branch', '-f', branch, `origin/${branch}`]);
@@ -507,7 +539,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       const v = await send();
       assert.deepEqual([v.closed, v.text], [true, '2 comments answered. The work is closed.']);
       assert.equal(tip(), sent);
-      assert.match(host.replies(iid).get(d1)!, new RegExp(`^Done in ${sent.slice(0, 8)}`));
+      assert.match(host.replies(iid).get(d1)!, new RegExp(`^Yapıldı \\(${sent.slice(0, 8)}\\)\\.`));
     });
 
     it(`the ${word} is merged meanwhile: nothing is sent; Fix with AI is not there any more, and the work can be stopped`, async () => {
@@ -573,7 +605,7 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
         assert.deepEqual(await rows(), [[1, true, undefined, true], [2, false, 'my own reason', undefined]]);
         assert.equal((await nowWorks()).length, 1);
         assert.equal((await send()).closed, true);
-        assert.equal(host.replies(iid).get(d2), `Not changed: my own reason${SIGN}`);
+        assert.equal(host.replies(iid).get(d2), notDone('my own reason'));
       } finally {
         await svc.dispose();
         svc = old;
@@ -652,6 +684,108 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       await session(ok.value.session);
       await until(async () => ((await work())?.rows.length === 2 ? true : undefined), 10_000, 'the comments with the agent');
       assert.equal((await nowWorks()).length, 1);
+    });
+
+    it('a small model\'s own form of answering: its words stand on the card and nothing is chosen for the person; a comment it says nothing of is named. Skip with no reason stays that – the agent reports on it and changes its line all the same: the card says so, and nothing is written on it', async () => {
+      await mine();
+      kit.script = ({ user, step }) => (/# Review comments/.test(user) ? say('**Comment 1 (satır 2):** `twice` hiç yeniden atanmıyor, `const` olmalı.\n\nHepsi bu.')
+        : /What I chose/.test(user) ? [write('src/math.js', FIXED), write('src/thrice.js', 'export {};\n')][step] ?? say('Comment 1: not done – İstenmedi.\nComment 2: done') : say('OK'));
+      await fix();
+      const first = (await work())!;
+      assert.deepEqual(first.rows.map((x) => [x.n, x.agent, x.do, x.silent]), [[1, '`twice` hiç yeniden atanmıyor, `const` olmalı.', undefined, undefined], [2, undefined, undefined, true]]);
+      assert.equal(first.todo, 0);
+      await choose(d1, { do: false });
+      await choose(d2, { do: true });
+      assert.match((await go()).s.turns.at(-1)!.text, /only these:\n- Comment 2 [\s\S]*Leave these as they are:\n- Comment 1 \(src\/math\.js:2\): var → const: twice is never reassigned\n/);
+      assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.why, x.done, x.anyway]), [[1, false, '', undefined, 'line'], [2, true, undefined, true, undefined]]);
+      await commit();
+      assert.equal((await panel()).flow.push.text, 'Push and answer (1)');
+      const u = await send();
+      assert.deepEqual([u.closed, u.text], [true, `1 commit pushed to ${branch}, 1 comment answered. The work is closed.`], u.error);
+      assert.deepEqual([[...host.replies(iid).keys()], (await detail()).fix], [[d2], { waiting: [d1] }]);
+    });
+
+    it('the reviews are written in English: so are the answers, and the person\'s own words stay as they are', async () => {
+      await mine();
+      await call('settings.save', { values: { 'review.language': 'English' } });
+      try {
+        await fixed();
+        await choose(d2, { why: 'Gerek yok' });
+        assert.equal((await send()).closed, true);
+        assert.deepEqual(host.replies(iid), new Map([[d1, `Done in ${tip().slice(0, 8)}: \`src/math.js\`.${SIGN}`], [d2, `Not changed: Gerek yok${SIGN}`]]));
+      } finally {
+        await call('settings.save', { values: { 'review.language': 'Turkish' } });
+      }
+    });
+
+    it('closing words are said of no comment; one written after another was answered has a number of its own, and nothing said before is said of it', async () => {
+      await mine();
+      kit.script = ({ user, step }) => (/# Review comments/.test(user) ? say('Comment 1: I am not sure about it.\nComment 2: do – add thrice\nComment 1: a constant would do.\nDone.')
+        : /What I chose/.test(user) ? [write('src/thrice.js', 'export {};\n')][step] ?? say('Comment 2: done\n\nNot done: I could not run the tests.') : say('OK'));
+      await fix();
+      assert.deepEqual(await rows(), [[1, undefined, undefined, undefined], [2, true, undefined, undefined]]);
+      await go();
+      await commit('feat: thrice');
+      const u = await send();
+      assert.equal(u.text, `1 commit pushed to ${branch}, 1 comment answered. The work stays open: 1 comment to go.`, u.error);
+      assert.deepEqual([...host.replies(iid)], [[d2, doneIn(tip(), 'src/thrice.js')]]);
+      host.say(iid, 'ayse', 'Document the function twice');
+      kit.script = () => say('Comment 3: the name twice should be documented.');
+      await fix();
+      assert.match((await session((await work())!.session)).turns.at(-1)!.text, /^## Comment 3 on the merge request$/m);
+      assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.done, x.agent]), [[1, undefined, undefined, 'a constant would do.'], [3, undefined, undefined, 'the name twice should be documented.']]);
+      await call('reviews.fixStop', { id: id() });
+    });
+
+    it('the model\'s window is too small for the agent: said at once in the words of the other screens – nothing is made for it, and nothing is taken for asked', async () => {
+      await mine();
+      const file = join(kit.home, 'config.json');
+      const was = readFileSync(file, 'utf8');
+      const window = (contextWindow: number) => writeFileSync(file, JSON.stringify({ ...JSON.parse(was), endpoints: [{ name: 'e', baseUrl: kit.mock.url, apiKey: 'x', models: [{ id: 'm1', contextWindow }] }] }));
+      const small = async () => ({ message: (await call<{ text: string }>('agents.window', { work: 'session' })).text });
+      const trees = () => (existsSync(join(kit.home, 'mr-work')) ? readdirSync(join(kit.home, 'mr-work')).sort() : []);
+      const before = trees();
+      try {
+        window(8192);
+        assert.match((await small()).message, /^m1's context window is 8K tokens, OpenCode needs about 12K for a session/);
+        await assert.rejects(call('reviews.fix', { id: id() }), await small());
+        assert.deepEqual([await nowWorks(), trees()], [[], before]);
+        window(65_536);
+        await fix();
+        window(8192);
+        await assert.rejects(call('reviews.fixDo', { id: id() }), await small());
+        assert.deepEqual([await rows(), (await session((await work())!.session)).mr.round.map((c) => c.asked)], [[[1, true, undefined, undefined], [2, false, 'nobody needs it', undefined]], [undefined, undefined]]);
+      } finally {
+        writeFileSync(file, was);
+      }
+      await call('reviews.fixStop', { id: id() });
+    });
+
+    it('a comment on Skip from an older commit, whose line has another number now: the agent changed the line of that number, and the card says nothing of it', async () => {
+      await mine();
+      const older = host.commit(branch, { 'src/f.js': 'const b = 1;\nreturn null;\n' }, 'Add f');
+      await detail();
+      host.say(iid, 'ayse', 'Why null here?', { path: 'src/f.js', line: 2, head: older });
+      host.commit(branch, { 'src/f.js': 'const a = 1;\nreturn null;\nconst b = 1;\nreturn null;\n' }, 'Add a');
+      const d3 = await third();
+      kit.script = ({ user, step }) => (/What I chose/.test(user) ? [write('src/f.js', 'const a = 1;\nreturn a;\nconst b = 1;\nreturn null;\n')][step] ?? say('Comment 1: done') : say('Comment 1: do'));
+      await fix();
+      await choose(d3, { do: false });
+      await go();
+      assert.deepEqual((await work())!.rows.map((x) => [x.n, x.do, x.anyway]), [[1, true, undefined], [2, undefined, undefined], [3, false, undefined]]);
+      await call('reviews.fixStop', { id: id(), force: true });
+    });
+
+    it('its target is changed on the server while the work goes on: the panel names the one it has now', async () => {
+      await mine();
+      await fix();
+      const goes = async () => { const { flow } = await panel(); return [flow.mr?.label, flow.into]; };
+      assert.deepEqual(await goes(), [`!${iid}`, 'main']);
+      host.commit('release', { 'notes.md': 'release\n' }, 'Release', 'main');
+      host.retarget(iid, 'release');
+      await call('reviews.list', { refresh: true });
+      assert.deepEqual(await goes(), [`!${iid}`, 'release']);
+      await call('reviews.fixStop', { id: id() });
     });
   });
 }

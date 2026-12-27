@@ -244,6 +244,13 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     pr.iterations.push({ id: pr.iterations.length + 1, head: sha, base: pr.base });
   }
 
+  /** The pull requests a list is asked for: the active ones unless a status is said, `$top` of them after `$skip` (learn.microsoft.com, "Pull Requests - Get Pull Requests"). */
+  const listed = (all: FakePr[], q: URLSearchParams) => {
+    const is = (name: string, v: string) => !q.get(`searchCriteria.${name}`) || q.get(`searchCriteria.${name}`) === v;
+    const status = q.get('searchCriteria.status') ?? 'active';
+    const from = Number(q.get('$skip')) || 0;
+    return all.filter((x) => (status === 'all' || x.status === status) && is('sourceRefName', `refs/heads/${x.branch}`) && is('targetRefName', `refs/heads/${x.target}`)).slice(from, from + (Number(q.get('$top')) || 101)).map(view);
+  };
   const identity = (u: string) => ({ displayName: u.split('\\').pop()!.replace(/^./, (c) => c.toUpperCase()), uniqueName: u, id: `id-${u}` });
   const repository = () => ({ id: az.repoId, name: repo, project: { name: project }, remoteUrl: az.repoUrl, sshUrl: `ssh://127.0.0.1:22/Coll/${project}/_git/${repo}`, defaultBranch: 'refs/heads/main' });
   const view = (pr: FakePr) => {
@@ -326,7 +333,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     if (failed) return send(failed, { message: `TF: ${failed} failed` });
     if (p === '/_apis/connectionData') return send(200, { deploymentType: 'onPremises', authenticatedUser: { providerDisplayName: identity(me).displayName, properties: { Account: { $value: me } } } });
     if (p === '/_apis/projects') return send(200, { count: 1, value: [{ name: project }] });
-    if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: az.prs.filter((x) => x.status === 'active' && !az.unlisted.has(x.id)).map(view) });
+    if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: listed(az.prs.filter((x) => !az.unlisted.has(x.id)), q) });
     if (p === '/_apis/git/repositories') return send(200, { count: 1, value: [repository()] });
     if (p === `/_apis/git/repositories/${az.repoId}` || p.toLowerCase() === `/${project}/_apis/git/repositories/${repo}`.toLowerCase()) return send(200, repository());
     if (az.fork && p === `/_apis/git/repositories/${az.fork.id}`) return send(200, { ...repository(), id: az.fork.id, name: `${repo}-ali`, remoteUrl: `${az.repoUrl}-ali`, sshUrl: `ssh://127.0.0.1:22/Coll/${project}/_git/${repo}-ali` });
@@ -347,17 +354,16 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       const text = contents.get(key);
       return text === null || text === undefined ? send(404, { message: 'TF401174: The item could not be found' }) : send(200, { content: text });
     }
-    // opening a pull request (the Jira work): one active per source branch
+    // opening a pull request (the Jira work): one active per source and target branch
     if (p === `/${project}/_apis/git/repositories/${az.repoId}/pullRequests`) {
-      if (req.method === 'GET') {
-        const src = q.get('searchCriteria.sourceRefName');
-        return send(200, { value: az.prs.filter((x) => x.status === 'active' && `refs/heads/${x.branch}` === src).map(view) });
-      }
+      if (req.method === 'GET') return send(200, { value: listed(az.prs, q) });
       const data = JSON.parse((await body(req)) || '{}') as { sourceRefName: string; targetRefName: string; title: string; description: string };
       az.posts.push({ pr: 0, kind: 'create', body: data });
-      const branch = data.sourceRefName.replace(/^refs\/heads\//, '');
-      if (az.prs.some((x) => x.status === 'active' && x.branch === branch)) return send(409, { message: 'TF401179: An active pull request for the source and target branch already exists.' });
-      const pr = az.open({ id: (az.prs.at(-1)?.id ?? 0) + 1, title: data.title, description: data.description, author: me, branch, target: data.targetRefName.replace(/^refs\/heads\//, '') });
+      // (what is longer is not cut by the server, the pull request is not opened)
+      if (data.title.length > 400 || data.description.length > 4000) return send(400, { message: 'The title (400 characters) or the description (4000 characters) of the pull request is too long.' });
+      const [branch, target] = [data.sourceRefName, data.targetRefName].map((x) => x.replace(/^refs\/heads\//, '')) as [string, string];
+      if (az.prs.some((x) => x.status === 'active' && x.branch === branch && x.target === target)) return send(409, { message: 'TF401179: An active pull request for the source and target branch already exists.' });
+      const pr = az.open({ id: (az.prs.at(-1)?.id ?? 0) + 1, title: data.title, description: data.description, author: me, branch, target });
       return send(201, view(pr));
     }
     const m = new RegExp(`^/_apis/git/repositories/${az.repoId}/pullRequests/(\\d+)(/.*)?$`).exec(p);

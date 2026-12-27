@@ -3,7 +3,8 @@ import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
-import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
+import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type Asked, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
+import { isTooLong } from '../../src/llm/client.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
 import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
@@ -55,6 +56,42 @@ describe('LLM gateway', () => {
     assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).status, 200);
     g.revokeKey(k);
     assert.equal((await chat(g, k, { model: 'auto', messages: msg() })).status, 401);
+  });
+
+  it('a conversation the agent shortened has what the person asked again: once, in its first message – not a sub-agent\'s, and not while the message is there', async () => {
+    const { g, sa } = await setup({ a: [good('m1')] });
+    const k = g.issueKey({ purpose: 'session' });
+    const sent = 'the rules\n\nOnly a plan.';
+    let words = 'Only a plan.';
+    let holds: Asked[] | undefined;
+    g.setAsked(k, (session) => (session === 's1' ? holds ?? [{ sent, words }] : undefined));
+    const tools = [{ type: 'function', function: { name: 'write', parameters: { type: 'object', properties: {} } } }];
+    const ask = async (messages: unknown[], over: { session?: string; tools?: unknown[]; model?: string } = {}) => {
+      const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': over.session ?? 's1' }, body: JSON.stringify({ model: over.model ?? 'auto', messages, tools: over.tools ?? tools }) });
+      await res.text();
+      assert.equal(res.status, 200);
+      return sa.log[sa.log.length - 1].body.messages as Array<{ role: string; content: unknown }>;
+    };
+    const short = [{ role: 'system', content: 'You are an agent' }, { role: 'user', content: 'What did we do so far?' }, { role: 'assistant', content: 'A summary' }, { role: 'user', content: 'Continue' }];
+    const got = await ask(short);
+    assert.deepEqual([got[0], ...got.slice(2)], [short[0], ...short.slice(2)], 'the rest is as it was');
+    assert.match(String(got[1].content), /^What did we do so far\?\n\n\[Kurultay\] .*in their own words.*\n\nOnly a plan\.$/s);
+    // (its parts are one text for a model that takes no pictures)
+    assert.equal((await ask([{ role: 'user', content: [{ type: 'text', text: 'What did we do so far?' }] }]))[0].content, got[1].content);
+    const there = [...short, { role: 'user', content: `${sent}\nmore` }];
+    assert.deepEqual(await ask(there), there);
+    assert.deepEqual(await ask(short, { session: 'its sub-agent' }), short);
+    assert.deepEqual(await ask(short, { tools: [] }), short, 'the request for the summary itself');
+    assert.deepEqual(await ask([short[0]]), [short[0]]);
+    // of several messages that hold (an issue, a note on it) those that are gone
+    holds = [{ sent: 'the rules\n\nThe issue.', words: 'The issue.' }, { sent, words }, { sent: 'A note.', words: 'A note.' }];
+    assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /sets:\n\nThe issue\.\n\nA note\.$/);
+    // a long one: its beginning and its end, in a small part of the window
+    holds = undefined;
+    words = `START ${'x'.repeat(50_000)} END`;
+    const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
+    assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
+    assert.ok(long.length < 2500, `${long.length} characters`);
   });
 
   it('passes the request through with the real model name and the endpoint\'s own key; the agent never sees it', async () => {
@@ -574,6 +611,128 @@ describe('LLM gateway', () => {
     assert.equal(sb3!.log.length, 1, 'the other model was asked');
   });
 
+  describe('a tool call the model wrote as text', () => {
+    const tools = [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: { filePath: { type: 'string' } } } } }];
+    const TEXT = '[read{filePath: "tools/stats.py"}]';
+    const best = { roleScores: { planner: 1, coder: 1, summarizer: 1, reviewer: 1, judge: 1, fast: 1 } };
+    const callOf = (text: string): boolean => text.includes('"tool_calls":[{') && text.includes('"name":"read"');
+    /** the text of a streamed answer */
+    const saidIn = (text: string): string => text.split('\n').filter((l) => l.startsWith('data: {')).map((l) => (JSON.parse(l.slice(6)) as { choices?: Array<{ delta?: { content?: string } }> }).choices?.[0]?.delta?.content ?? '').join('');
+
+    it('as the whole answer: nothing of it reaches the agent, the same model is asked once more – and told what was wrong', async () => {
+      const { g, sa, bus } = await setup({ a: [good('gemma', { handler: (r) => (r.n === 1 ? { content: TEXT } : { content: '', toolCall: { name: 'read', args: { filePath: 'tools/stats.py' } } }) }), good('other')] }, { 'gemma@a': best });
+      const k = g.issueKey({ purpose: 'session', label: 's1', onStuck: () => new Promise(() => undefined) });
+      const r = await chat(g, k, { model: 'auto', messages: msg('Plan it'), tools, stream: true });
+      assert.deepEqual([r.status, r.model, callOf(r.text)], [200, 'gemma@a', true]);
+      assert.ok(!r.text.includes('stats.py\\"}]'), 'the text is not in the answer');
+      assert.deepEqual(sa.log.map((x) => x.model), ['gemma', 'gemma']);
+      const again = sa.log[1].body.messages as Array<{ role: string; content: string }>;
+      assert.deepEqual(again.map((m) => m.role), ['user', 'assistant', 'user']);
+      assert.equal(again[1].content, TEXT);
+      assert.match(again[2].content, /the tool read written as text: nothing was run\. If you meant to use the tool, call it\. If the text is your answer .* call no tool/, 'no order: the person may have asked to see it only');
+      assert.equal(g.textCall(k), undefined, 'the answer is a call');
+      assert.deepEqual(bus.ofType('llm.textcall').map((e) => [e.source, e.data?.tool, e.data?.label]), [['gemma@a', 'read', 's1']]);
+      assert.equal(bus.ofType('llm.request').length, bus.ofType('llm.response').length, 'both answers count');
+    });
+
+    it('again: a run nobody watches gets the next model; when none is left the agent gets the text, and the run is known to have ended with it', async () => {
+      const { g, sa, sb } = await setup({ a: [good('gemma', { handler: () => ({ content: TEXT }) })], b: [good('ok', { handler: () => ({ content: '', toolCall: { name: 'read', args: {} } }) })] }, { 'gemma@a': best });
+      const fallbacks: string[] = [];
+      g.on('fallback', (f) => fallbacks.push(f.reason));
+      const jira = g.issueKey({ purpose: 'jira' });
+      const r = await chat(g, jira, { model: 'auto', messages: msg(), tools, stream: true });
+      assert.deepEqual([r.model, callOf(r.text), sa.log.length, sb!.log.length], ['ok@b', true, 2, 1]);
+      assert.equal((sb!.log[0].body.messages as unknown[]).length, 1, 'the next model is asked as the agent did');
+      assert.deepEqual(fallbacks, ['gemma@a wrote its tool call as text (read)']);
+      assert.equal(g.textCall(jira), undefined);
+      // somebody watches: no other model takes over by itself
+      const s = g.issueKey({ purpose: 'session', onStuck: () => new Promise(() => undefined) });
+      const r2 = await chat(g, s, { model: 'auto', messages: msg(), tools, stream: true });
+      assert.deepEqual([r2.status, r2.model, sa.log.length, sb!.log.length], [200, 'gemma@a', 4, 1]);
+      assert.equal(saidIn(r2.text), TEXT);
+      assert.deepEqual(g.textCall(s), { model: 'gemma@a', tool: 'read', text: TEXT });
+      // (the next turn may ask for a summary alone, without tools: that one did not end with it)
+      g.setActive(s, false);
+      assert.equal(g.textCall(s), undefined);
+      // the only model there is: asked once more, too – and the next request of the run begins anew
+      const one = await setup({ a: [good('only', { handler: (q) => ({ content: q.n < 3 ? TEXT : 'Done.' }) })] });
+      const o = one.g.issueKey({ purpose: 'session' });
+      await chat(one.g, o, { model: 'auto', messages: msg(), tools, stream: true });
+      assert.deepEqual([one.sa.log.length, one.g.textCall(o)?.tool], [2, 'read']);
+      await chat(one.g, o, { model: 'auto', messages: msg(), tools, stream: true });
+      assert.equal(one.g.textCall(o), undefined);
+    });
+
+    for (const refused of [false, true]) it(`after some thinking: that is with the agent at once, the call as text is not – ${refused ? 'it is, when the second request is refused: the answer there is' : 'the answer of the second request goes on from there'}`, async () => {
+      const piece = (delta: Record<string, unknown>, finish: string | null = null): string => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+      const [thinks, reads] = [piece({ role: 'assistant', reasoning_content: 'I read it.' }), piece({ role: 'assistant', tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'read', arguments: '{}' } }] }, 'tool_calls')];
+      const call = [piece({ content: '[read{file' }), piece({ content: 'Path: "a.py"}]' }, 'stop')];
+      let asked = 0;
+      let letGo: () => void = () => undefined;
+      const seen = new Promise<void>((r) => (letGo = r));
+      const srv = createServer((req, res) => {
+        req.resume();
+        void (async () => {
+          if (++asked > 1 && refused) return void res.writeHead(400, { 'content-type': 'application/json' }).end('{"error":{"message":"roles must alternate"}}');
+          res.writeHead(200, { 'content-type': 'text/event-stream' });
+          if (asked > 1) return void res.end(`${reads}data: [DONE]\n\n`);
+          res.write(thinks);
+          // (written only once the agent has the thinking)
+          await seen;
+          res.write(call[0]);
+          res.end(`${call[1]}data: [DONE]\n\n`);
+        })();
+      });
+      await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+      try {
+        const cfg = config({ endpoints: [{ name: 'a', baseUrl: `http://127.0.0.1:${(srv.address() as { port: number }).port}/v1`, apiKey: '' }] });
+        const g = new LlmGateway(routerFor(cfg, [caps('thinker', 'a', { contextWindow: 64_000, nativeTools: true })], recordingBus()));
+        gateways.push(g);
+        await g.start();
+        const k = g.issueKey({ purpose: 'session' });
+        const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ model: 'auto', messages: msg(), tools, stream: true }) });
+        const reader = res.body!.getReader();
+        let text = Buffer.from((await reader.read()).value!).toString('utf8');
+        assert.equal(text, thinks);
+        letGo();
+        for (let r = await reader.read(); !r.done; r = await reader.read()) text += Buffer.from(r.value).toString('utf8');
+        assert.equal(text, `${thinks}${refused ? call.join('') : reads}data: [DONE]\n\n`);
+        assert.equal(asked, 2);
+        assert.equal(g.textCall(k)?.tool, refused ? 'read' : undefined);
+      } finally {
+        srv.closeAllConnections();
+        srv.close();
+      }
+    });
+
+    it('an answer that says it with words, one with no such tool, a request with no tools: as they come', async () => {
+      for (const [content, more] of [[`I would read it: ${TEXT}`, { tools }], [`${TEXT} opens the file.`, { tools }], ['[delete{filePath: "a"}]', { tools }], ['read("a.py")', { tools }], ['[read{path: "a"}]', { tools }], [TEXT, {}]] as Array<[string, Record<string, unknown>]>) {
+        const { g, sa } = await setup({ a: [good('m', { handler: () => ({ content }) })] });
+        const k = g.issueKey({ purpose: 'session' });
+        const r = await chat(g, k, { model: 'auto', messages: msg(), stream: true, ...more });
+        assert.deepEqual([saidIn(r.text), sa.log.length, g.textCall(k)], [content, 1, undefined]);
+      }
+    });
+
+    it('an answer that does not stream is looked at, too', async () => {
+      const { g, sa } = await setup({ a: [good('m', { handler: (r) => ({ content: r.n === 1 ? `\`\`\`json\n${JSON.stringify({ name: 'read', arguments: { filePath: 'a' } }, null, 2)}\n\`\`\`` : 'It has one function.' }) })] });
+      const r = await chat(g, g.issueKey({ purpose: 'session' }), { model: 'auto', messages: msg(), tools });
+      assert.deepEqual([(JSON.parse(r.text) as { choices: Array<{ message: { content: string } }> }).choices[0].message.content, sa.log.length], ['It has one function.', 2]);
+    });
+
+    it('a normal answer does not start later: its first words are with the agent while the model still writes', async () => {
+      const { g } = await setup({ a: [good('m', { handler: () => ({ stallAfter: ['Rea', 'ding ', 'the file'], stallMs: 20_000 }) })] });
+      const k = g.issueKey({ purpose: 'session' });
+      const ctrl = new AbortController();
+      const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}` }, body: JSON.stringify({ model: 'auto', messages: msg(), tools, stream: true }), signal: ctrl.signal });
+      const reader = res.body!.getReader();
+      let text = '';
+      while (!text.includes('the file')) text += Buffer.from((await reader.read()).value!).toString('utf8');
+      assert.ok(!text.includes('[DONE]'));
+      ctrl.abort();
+    });
+  });
+
   it('a stream that stops halfway is cut for the agent and counted against the model', async () => {
     const { g, router } = await setup({ a: [good('stall', { handler: () => ({ stallAfter: ['Hel', 'lo'], stallMs: 5000 }) })] }, {}, { idleMs: 300 });
     const k = g.issueKey({ purpose: 'jira' });
@@ -644,6 +803,39 @@ describe('LLM gateway', () => {
       assert.equal((await chat(g, k2, { model: 'auto-131072', messages: msg('word '.repeat(40_000)), tools })).status, 503);
     });
 
+    it('a conversation that is too long again and again: after three times the turn ends, in words OpenCode does not shorten for – what it sends twice is given once', async () => {
+      const long = 'word '.repeat(8000);
+      const refused: string[] = [];
+      for (const [name, handler] of [['by its length', undefined], ['by its server', () => ({ status: 400, error: "This model's maximum context length is 16384 tokens. However, you requested 17000 tokens." })]] as const) {
+        const { g, sa } = await setup({ a: [good('small', { ctx: 16_384, handler: (r) => (r.tools?.length ? handler?.() : { content: 'A summary' }) })] });
+        const k = g.issueKey({ purpose: 'session' });
+        const ask = async (of: string, messages: unknown[], more: Record<string, unknown> = { tools }) => {
+          const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, 'x-opencode-session-id': of }, body: JSON.stringify({ model: 'auto-16384', messages, ...more }) });
+          return { status: res.status, text: await res.text() };
+        };
+        const work = handler ? talk(10) : [...talk(4000), { role: 'user', content: long }];
+        for (let turn = 0; turn < 2; turn++) {
+          for (let i = 0; i < 3; i++) {
+            assert.match((await ask('s1', work)).text, /context_length_exceeded/, name);
+            assert.equal((await ask('s1', msg('summarize it'), {})).status, 200);
+          }
+          assert.match((await ask('s2', work)).text, /context_length_exceeded/, 'another conversation of the run counts for itself');
+          const last = await ask('s1', work);
+          assert.equal(last.status, 400);
+          refused.push(last.text);
+        }
+        if (handler) continue;
+        assert.equal((await ask('s1', [...talk(10), { role: 'user', content: long }, { role: 'user', content: long }])).status, 200);
+        assert.equal((sa.log.at(-1)!.body.messages as unknown[]).length, 4);
+      }
+      for (const text of refused) {
+        assert.match(text, /The conversation does not get short enough for the context window of the model \(asked for it 3 times\): about \d+ tokens, and the (?:largest )?window of the models? is 16384/);
+        assert.ok(isTooLong(text), 'a review makes its parts smaller for it');
+        // (of the words OpenCode 1.19 shortens a conversation for)
+        assert.doesNotMatch(text, /prompt is too long|exceeds the context window|maximum context length|context[_ ]length[_ ]exceeded|too many tokens|token limit exceeded|reduce the length/i);
+      }
+    });
+
     it('an answer longer than the model has room for is asked shorter: a server refuses the whole request otherwise', async () => {
       const { g, router, sa } = await three();
       const k = g.issueKey({ purpose: 'session' });
@@ -653,6 +845,25 @@ describe('LLM gateway', () => {
       assert.equal((await chat(g, k, { model: 'auto-131072', messages: talk(16_000), tools, max_tokens: 16_384 })).model, 'mid@a');
       const asked = sa.log.at(-1)!.body.max_tokens as number;
       assert.ok(asked >= 1024 && asked < 16_384, String(asked));
+    });
+
+    it('an answer of a few tokens is no answer of an agent at work (Qwen Code asks for 1 in a small window until it was counted once): the room there is counts', async () => {
+      const { g, router, sa } = await setup({ a: [good('small', { ctx: 16_384 })] }, { 'small@a': { maxOutputTokens: 4000 } });
+      const k = g.issueKey({ purpose: 'review' });
+      const asked = async (body: Record<string, unknown>) => {
+        assert.equal((await chat(g, k, { model: 'auto-16384', ...body })).status, 200);
+        return sa.log.at(-1)!.body;
+      };
+      assert.equal((await asked({ messages: msg(), tools, max_tokens: 1 })).max_tokens, 4000, 'as much as the model answers');
+      const beside = (await asked({ messages: talk(9000), tools, max_completion_tokens: 1023 })).max_completion_tokens as number;
+      assert.ok(beside >= 1024 && beside < 4000, `… and as there is room for: ${beside}`);
+      // one that is long enough stays as it was asked; so does a short one without tools (a title), and none is made up
+      assert.equal((await asked({ messages: msg(), tools, max_tokens: 1024 })).max_tokens, 1024);
+      assert.equal((await asked({ messages: msg(), max_tokens: 30 })).max_tokens, 30);
+      assert.deepEqual(Object.keys(await asked({ messages: msg(), tools })).filter((x) => x.startsWith('max_')), []);
+      // the person's own for this model
+      router.get('small@a')!.override.extraBody = { max_tokens: 700 };
+      assert.equal((await asked({ messages: msg(), tools, max_tokens: 1 })).max_tokens, 700);
     });
   });
 
