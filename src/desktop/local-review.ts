@@ -313,7 +313,7 @@ export class LocalReviews {
         st.error = 'Kurultay was closed while the review ran';
         st.phase = undefined;
       }
-      for (const f of st.findings) if (f.state !== 'applied') refit(f, f.text);
+      for (const f of st.findings) if (f.state !== 'applied') refit(f, f.text, f.suggestion ? fileText(join(st.root, f.path)) : undefined);
       return st;
     } catch {
       return undefined;

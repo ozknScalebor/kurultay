@@ -249,9 +249,9 @@ export function sameLine(fix: string, text: string): boolean {
 
 /**
  * A suggestion as it goes into the file in place of its line, or why it cannot, for the reviewer: it would break the file,
- * or take away what the line does.
+ * or take away what the line does, or what a line below it needs. `file`: the text of the file with that line in it.
  */
-export function fitted(fix: string, at: { line: number; text: string }, path: string): { fix: string } | { without: string } {
+export function fitted(fix: string, at: { line: number; text: string }, path: string, file?: string): { fix: string } | { without: string } {
   const far = step(at.text);
   const begins = `begins with ${far ? `${far} ${at.text.startsWith('\t') ? 'tab' : 'space'}${far === 1 ? '' : 's'}` : 'no space'}`;
   const text = at.text.trim().slice(0, 200);
@@ -271,7 +271,9 @@ export function fitted(fix: string, at: { line: number; text: string }, path: st
   if (!lines.length || !keeps(lines, line)) return gone;
   // (a line within brackets, of a list or of a text stands as far in as it likes)
   if (PYTHON.test(path) && !left && !/^["']|,$/.test(line) && !stands(lines, line)) return { without: `it is no Python in place of line ${at.line}, which ${begins}: a line stands further in only under one that ends with a colon, and that one holds something – ${again} the suggestion as it is to stand in the file` };
-  return { fix: put };
+  // (a file that was changed since says nothing of it)
+  const need = file?.split('\n')[at.line - 1]?.trim() === at.text.trim() ? stillNeeded(put, at.line, file!, path) : undefined;
+  return need ? { without: `with it ${need.name} ${need.empty ? 'may be empty' : 'is gone'}, and line ${need.line}, which stays in the file, needs it: ${need.text.slice(0, 200)} – ${again} a suggestion that line ${need.line} still works with (it may have several lines), or with none` } : { fix: put };
 }
 
 interface Line { line: number; text: string }
@@ -360,10 +362,6 @@ export function fixFor(c: ReviewComment, at: { line: number; text: string }, bel
   if (i >= 0) return inIt(at.line + 1 + i);
   const up = twice(indented(fix, at.text, c.path) ?? fix, text, over);
   if (up) return inIt(up);
-  const put = fitted(fix, at, c.path);
-  if (!('fix' in put)) return put;
-  // (a file that was changed since says nothing of it)
-  const its = PROSE.test(c.path) || file?.split('\n')[at.line - 1]?.trim() !== text ? undefined : stillNeeded(put.fix, at.line, file!, c.path);
-  if (its) return { without: `with it ${its.name} ${its.empty ? 'may be empty' : 'is gone'}, and line ${its.line}, which stays in the file, needs it: ${its.text.slice(0, 200)} – give the same comment once more, with a suggestion that line ${its.line} still works with (it may have several lines), or with none` };
-  return { suggestion: put.fix };
+  const put = fitted(fix, at, c.path, file);
+  return 'fix' in put ? { suggestion: put.fix } : put;
 }

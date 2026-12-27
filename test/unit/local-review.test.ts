@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { countStatus, defaultTarget, replaceLine, rowsOf } from '../../src/desktop/local-review.js';
-import { sameComment, withCode } from '../../src/desktop/review-shared.js';
+import { refit, sameComment, withCode } from '../../src/desktop/review-shared.js';
 import { covers, fixFor, indented, reach, redoes } from '../../src/review/comment.js';
 import { parseDiff } from '../../src/review/diff.js';
 
@@ -603,6 +603,14 @@ describe('a suggestion takes the place of one line', () => {
     for (const code of ['con.close()', 'a\n\nb', '```\na\n```']) assert.equal(sameComment(withCode('Never closed.', code), 'never  closed.'), true, code);
     assert.equal(sameComment('Use this:\n\n```\na\n```', 'Use this:\n\n```\na\n```'), true);
     assert.equal(sameComment(withCode('Never closed.', 'con.close()'), 'Never opened.'), false);
+  });
+  it('one kept by an earlier Kurultay is looked at again with the file as it is now, where that is known', () => {
+    const file = 'def best(rows, found=[]):\n    found.append(1)\n';
+    for (const [text, suggestion] of [[file, undefined], [undefined, 'def best(rows):'], [`import a\n${file}`, 'def best(rows):']]) {
+      const f: Parameters<typeof refit>[0] = { path: 'a.py', line: 1, body: 'One list for all.', suggestion: 'def best(rows):' };
+      refit(f, 'def best(rows, found=[]):', text);
+      assert.deepEqual([f.body, f.suggestion], [suggestion ? 'One list for all.' : 'One list for all.\n\n```\ndef best(rows):\n```', suggestion]);
+    }
   });
   it('one that ends with its own line adds lines before it; one for another line, and none at all', () => {
     assert.deepEqual(fix(3, 'cur = con.execute(q)\nreturn cur.fetchone()[0]\ncur = con.execute(q)'), { suggestion: '    cur = con.execute(q)\n    return cur.fetchone()[0]\n    cur = con.execute(q)' });

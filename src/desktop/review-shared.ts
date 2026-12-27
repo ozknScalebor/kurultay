@@ -62,9 +62,9 @@ export function withCode(comment: string, code: string): string {
   return `${comment}\n\n${fence}\n${code}\n${fence}`;
 }
 
-/** A finding kept by an earlier Kurultay may offer a fix that would break the file, or take away what its line (`text`) does: its code goes into the comment. */
-export function refit(f: { path: string; line: number; body: string; suggestion?: string }, text: string | undefined): void {
-  if (!f.suggestion || text === undefined || 'fix' in fitted(f.suggestion, { line: f.line, text }, f.path)) return;
+/** A finding kept by an earlier Kurultay may offer a fix that would break the file (`file`: its text), or take away what its line (`text`) does: its code goes into the comment. */
+export function refit(f: { path: string; line: number; body: string; suggestion?: string }, text: string | undefined, file?: string): void {
+  if (!f.suggestion || text === undefined || 'fix' in fitted(f.suggestion, { line: f.line, text }, f.path, file)) return;
   if (!sameLine(f.suggestion, text)) f.body = withCode(f.body, f.suggestion);
   delete f.suggestion;
 }

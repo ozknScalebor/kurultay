@@ -428,16 +428,31 @@ describe('desktop service: a local review', () => {
     g(root, 'commit', '-qm', 'base');
     writeFileSync(join(root, 'stats.py'), stats('def best(rows, found=[]):'));
     await svc.call('projects.add', { path: root });
-    let told = '';
+    let steps: MockReply[] = [];
+    let said: string[] = [];
     script = (step, req) => {
-      if (step === 1) told = String(req.messages.at(-1)?.content ?? '');
-      return [comment('stats.py', 1, 'blocker', 'One list for all calls.', { suggestion: 'def best(rows, found=None):' }), call('finish', { summary: 'one' })][step];
+      said[step] = String(req.messages.at(-1)?.content ?? '');
+      return steps[step];
     };
-    await svc.call('local.start', { root });
-    const r = await until(async () => { const x = ((await svc.call('local.get', { root })) as Get).review; return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
-    assert.match(told, /^Taken: stats\.py:1\. Its suggestion was left out: with it found may be empty, and line 11, which stays in the file, needs it: found\.append\(r\) – /);
-    assert.deepEqual(r.findings.map((f) => [f.body, f.suggestion]), [['One list for all calls.\n\n```\ndef best(rows, found=None):\n```', undefined]]);
+    const refused = comment('stats.py', 1, 'blocker', 'One list for all calls.', { suggestion: 'def best(rows, found=None):' });
+    const get = async () => ((await svc.call('local.get', { root })) as Get).review;
+    const review = async (...all: typeof steps) => {
+      steps = [...all, call('finish', { summary: 'one' })];
+      said = [];
+      await svc.call('local.start', { root });
+      return until(async () => { const x = await get(); return x && x.status !== 'running' ? x : undefined; }, 60_000, 'the review');
+    };
+    const r = await review(refused);
+    assert.match(said[1]!, /^Taken: stats\.py:1\. Its suggestion was left out: with it found may be empty, and line 11, which stays in the file, needs it: found\.append\(r\) – /);
+    const asCode = 'One list for all calls.\n\n```\ndef best(rows, found=None):\n```';
+    assert.deepEqual(r.findings.map((f) => [f.body, f.suggestion]), [[asCode, undefined]]);
     await assert.rejects(svc.call('local.applyAll', { root }));
+    // (a review of an earlier Kurultay still has it as a fix to apply)
+    const kept = join(stateDirFor(root), 'local-review.json');
+    const st = JSON.parse(readFileSync(kept, 'utf8')) as LocalReviewState;
+    Object.assign(st.findings[0]!, { body: 'One list for all calls.', suggestion: 'def best(rows, found=None):' });
+    writeFileSync(kept, JSON.stringify(st));
+    assert.deepEqual((await get())!.findings.map((f) => [f.body, f.suggestion]), [[asCode, undefined]]);
     await svc.call('projects.remove', { path: root });
   });
 

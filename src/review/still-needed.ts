@@ -209,6 +209,16 @@ const calls = (l: string, name: string, bound: boolean): boolean =>
 const value = (text: string, name: string): string | undefined =>
   /^\??\s*(?::(?:[^=\n]|=>)*)?=(?![=>])\s*(\S[^]*)/.exec(split(text.slice(word(name).exec(text)?.index ?? text.length).slice(name.length))[0]!)?.[1];
 
+/** the file that was read last: a kept review asks for the same one with each of its fixes, whenever it is looked at */
+let read: { text: string; path: string; lines: string[]; code: string[] } | undefined;
+function linesOf(text: string, path: string): { lines: string[]; code: string[] } {
+  if (read?.text !== text || read.path !== path) {
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    read = { text, path, lines, code: maskCode(lines.join('\n'), HASH.test(path)).split('\n').map((l) => (l.length > LONG ? '' : l)) };
+  }
+  return read;
+}
+
 export interface Needed { name: string; /** the line that stays and uses it */ line: number; text: string; /** it is still there, and nothing is in it */ empty?: boolean }
 
 /**
@@ -217,10 +227,9 @@ export interface Needed { name: string; /** the line that stays and uses it */ l
  */
 export function stillNeeded(fix: string, line: number, text: string, path: string): Needed | undefined {
   if (!fix.trim() || text.length > MOST || !CODE.test(path)) return undefined;
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const { lines, code } = linesOf(text, path);
   const i = line - 1;
   if (!lines[i]?.trim()) return undefined;
-  const code = maskCode(lines.join('\n'), HASH.test(path)).split('\n').map((l) => (l.length > LONG ? '' : l));
   const now = maskCode(fix.replace(/\r\n?/g, '\n').replace(/\n$/, ''), HASH.test(path));
   const was = gives(code, i, path);
   const found = (name: string, n: number, empty = false): Needed => ({ name, line: n + 1, text: lines[n]!.trim(), ...(empty ? { empty } : {}) });
