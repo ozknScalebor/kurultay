@@ -88,6 +88,15 @@ describe('LLM gateway', () => {
     assert.deepEqual(await ask(short, { session: 'its sub-agent' }), short);
     assert.deepEqual(await ask(short, { tools: [] }), short, 'the request for the summary itself');
     assert.deepEqual(await ask([short[0]]), [short[0]]);
+    // what OpenCode writes itself to go on is no message of the person's, though it has their words
+    for (const own of ['Continue', 'try again', '?', 'What did we do so far?']) {
+      holds = [{ sent, words, over: true }, { sent: own, words: own }];
+      const goes = 'explain that the attachments were too large to process and suggest they try again with smaller or fewer files.\n\nContinue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.';
+      assert.match(String((await ask([...short.slice(0, 3), { role: 'user', content: goes }]))[1].content), new RegExp(`This was asked before, [^\\n]*:\\n\\nOnly a plan\\.\\n\\n\\[Kurultay\\] This is what was asked, [^\\n]*:\\n\\n${own.replaceAll('?', '\\?')}$`));
+    }
+    // the same words once more, after a stop: they are not over, also where the message itself is still there
+    holds = [{ sent, words, over: true }, { sent: words, words }];
+    assert.deepEqual(await ask([...short, { role: 'user', content: words }]), [...short, { role: 'user', content: words }]);
     // of several messages that hold (an issue, a note on it) those that are gone
     holds = [{ sent: 'the rules\n\nThe issue.', words: 'The issue.' }, { sent, words }, { sent: 'A note.', words: 'A note.' }];
     assert.match(String((await ask([...short, { role: 'user', content: sent }]))[1].content), /otherwise:\n\nThe issue\.\n\nA note\.$/);

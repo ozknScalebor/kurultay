@@ -50,7 +50,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
     case 'initialize': return reply({ protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake', version: '1.0' }, authMethods: [] });
     case 'session/new': return reply({ sessionId: `s-${String(p.cwd).length}`, configOptions: [{ id: 'model', category: 'model', currentValue: 'kurultay/auto', options: [{ value: 'kurultay/auto' }, { value: 'kurultay/fast' }] }] });
     case 'session/load': {
-      update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'earlier question' } });
+      update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: `${process.env.FAKE_RULES ?? ''}earlier question` } });
       text(String(p.sessionId), 'earlier answer');
       // (a message OpenCode wrote itself, when it shortened the conversation)
       update(String(p.sessionId), { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Continue if you have next steps', annotations: { audience: ['assistant'] } } });

@@ -252,8 +252,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** the conversations the agent shortened, and what was asked in each: the messages, with the person's own words in them */
   private readonly shortened = new Set<string>();
   private readonly holds = new Map<string, Asked[]>();
-  /** what each running turn was sent */
-  private readonly sent = new Map<string, string>();
+  /** the turn each conversation is in, or was in last */
+  private readonly now = new Map<string, RunningTurn>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -390,7 +390,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
 
   /** the turns that run now: the agent's requests to the model may not say which conversation they are of */
   running(): RunningTurn[] {
-    return [...this.turnsRunning].map((session) => ({ session, sent: this.sent.get(session) ?? '', asked: this.holds.get(session) ?? [] }));
+    return [...this.turnsRunning].map((session) => Object.assign(this.now.get(session)!, { asked: this.holds.get(session) ?? [] }));
   }
 
   private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
@@ -435,10 +435,14 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return !!this.init?.agentCapabilities?.loadSession;
   }
 
-  /** resume an earlier agent session (its history is replayed as `user`/`text`/`tool` events) */
-  async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = []): Promise<void> {
+  /** the person's own messages in the conversation that is being resumed, the longest first */
+  private readonly said = new Map<string, string[]>();
+
+  /** resume an earlier agent session (its history is replayed as `user`/`text`/`tool` events). `said`: what the person wrote in it: the agent gives each message back with what Kurultay told beside it, the rules of the project */
+  async loadSession(sessionId: string, cwd: string, mcpServers: AcpMcpServerStdio[] = [], said: string[] = []): Promise<void> {
     if (!this.canLoad) throw new Error(`${this.spec.title} cannot resume sessions`);
     this.cwds.set(sessionId, cwd);
+    this.said.set(sessionId, said.filter((x) => x.trim()).toSorted((a, b) => b.length - a.length));
     // (whether it was shortened before nobody says: its requests show what is gone)
     this.shortened.add(sessionId);
     try {
@@ -447,6 +451,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       // not resumed: the next message must not take it for a session of this process
       this.cwds.delete(sessionId);
       throw e;
+    } finally {
+      this.said.delete(sessionId);
     }
   }
 
@@ -472,7 +478,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    * One turn; events arrive on 'event' while it runs. `signal`: the person's Stop – the turn ends as `cancelled` within
    * `stopMs`, whatever the agent does (see `stop`). The files the text names (attachments/store.ts) go with it. `onSent`: the message went out to the agent (a stop before that: never).
    * `words`: what the person asked with it, without what Kurultay tells beside it – not lost when the conversation is
-   * shortened, nor what they asked before; `more`: the agent goes on with the same task.
+   * shortened, nor what they asked before; `more`: the agent goes on with the same task (else that one is over).
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
     // (OpenCode takes a first word such as "/api/users" for a command, and ends the turn without a word when it knows none of
@@ -488,13 +494,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.withFiles.add(sessionId);
       this.emit('files', sessionId);
     }
-    this.sent.set(sessionId, text);
+    this.now.set(sessionId, { session: sessionId, sent: text, asked: [] });
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {
       return await this.turn(sessionId, text, images, () => {
         // (to shorten the conversation by hand asks for nothing)
-        if (words && command !== 'compact') this.hold(sessionId, { sent: text, words: tellAgain(words) });
+        if (words && command !== 'compact') this.hold(sessionId, { sent: text, words: tellAgain(words) }, !more);
         onSent?.();
       });
     } finally {
@@ -504,8 +510,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
-  private hold(sessionId: string, asked: Asked): void {
-    this.holds.set(sessionId, [...(this.holds.get(sessionId) ?? []), asked]);
+  /** `anew`: a message of its own – what was asked before it is over (nobody says it of those of a conversation that is resumed, before the next one) */
+  private hold(sessionId: string, asked: Asked, anew = false): void {
+    this.holds.set(sessionId, [...(this.holds.get(sessionId) ?? []).map((a) => (anew ? { ...a, over: true } : a)), asked]);
   }
 
   private async turn(sessionId: string, text: string, images: Parameters<AcpClient['prompt']>[2], onSent?: () => void): Promise<AcpStopReason> {
@@ -668,7 +675,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'user_message_chunk': {
         const t = contentText(u.content);
         // (a conversation that is resumed: what was asked before this process started – not what the agent told itself)
-        if (t && !this.turnsRunning.has(sid) && !(u.content as { annotations?: object }).annotations) this.hold(sid, { sent: t, words: t });
+        if (t && !this.turnsRunning.has(sid) && !(u.content as { annotations?: object }).annotations) this.hold(sid, { sent: t, words: this.said.get(sid)?.find((x) => t === x || t.endsWith(`\n${x}`)) ?? t });
         if (t) emit({ type: 'user', text: t });
         return;
       }

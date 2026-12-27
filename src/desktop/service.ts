@@ -3783,7 +3783,7 @@ export class DesktopService extends EventEmitter {
       const again = !!sid && !h.rt.has(sid);
       if (sid && again) {
         const over = this.talkOf(s);
-        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp)).catch((e: unknown) => {
+        if (h.rt.canLoad) await opened(h.rt.loadSession(sid, root, h.mcp, s.turns.flatMap((x) => [x.text, ...(x.answered ?? [])]).map(withWords))).catch((e: unknown) => {
           if (ctl.signal.aborted) throw e;
           log.step('warn', `${title} could not resume the conversation – it starts a new one with what was said before`, [errorMessage(e)]); sid = undefined; });
         else sid = undefined;

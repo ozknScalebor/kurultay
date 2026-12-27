@@ -163,7 +163,9 @@ describe('Qwen Code: a conversation it shortens', { skip: installed ? false : 'Q
         model = (all) => (!all.includes(order) ? { content: lost } : existsSync(out) ? { content: 'Done.' } : summaries ? write('MARKER-4444') : reads(all.slice(all.lastIndexOf(words))));
         assert.equal(await say(words), 'Done.');
         assert.equal(readFileSync(out, 'utf8'), 'MARKER-4444');
-        assert.match(seen.at(-1)!, new RegExp(`word for word, [^\\n]*\\n\\n(?:[^\\n]*\\n\\n)?${order}\\n\\ndevam et\\n\\n${i ? 'ok\\n\\n' : ''}Resume the prior`));
+        // (what is worked on holds; what was asked before is there for "go on")
+        const rules = '(?:\\[Kurultay\\] Some rules\\.\\n\\n)?';
+        assert.match(seen.at(-1)!, new RegExp(`This was asked before, word for word, [^\\n]*\\n\\n${rules}${order}\\n\\n${i ? `${rules}devam et\\n\\n` : ''}\\[Kurultay\\] This is what was asked, word for word, [^\\n]*\\n\\n${words}\\n\\nResume the prior`));
       }
     });
   });

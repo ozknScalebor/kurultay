@@ -434,7 +434,7 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     await rt.prompt(sid, 'messages [ ]', undefined, undefined, 'A note.', true);
     assert.deepEqual(rt.askedIn(sid), [first, { sent: 'messages [ ]', words: 'A note.' }]);
     await rt.prompt(sid, 'messages []', undefined, undefined, 'Go on.');
-    assert.deepEqual(rt.askedIn(sid), [first, { sent: 'messages [ ]', words: 'A note.' }, { sent: 'messages []', words: 'Go on.' }]);
+    assert.deepEqual(rt.askedIn(sid), [{ ...first, over: true }, { sent: 'messages [ ]', words: 'A note.', over: true }, { sent: 'messages []', words: 'Go on.' }], 'a new message: what was asked before is over');
     (rt as unknown as { commands: Set<string> }).commands.add('compact');
     await rt.prompt(sid, '/compact', undefined, undefined, '/compact');
     assert.equal(rt.askedIn(sid)!.length, 3, 'to shorten it by hand asks for nothing');

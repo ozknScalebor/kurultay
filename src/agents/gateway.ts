@@ -86,6 +86,9 @@ export type StuckAnswer = { model: string } | 'retry';
 /** a run whose conversation does not get shorter is told so this often – then its request waits for a larger model that is paused, and without one its turn ends */
 const TELL_LONG = 3;
 
+/** what OpenCode writes itself once it has shortened a conversation: its question before the summary, and the end of its message to go on. Words a person may send are in them, too: "Continue", "?" */
+const ITS_OWN = /^What did we do so far\?$|Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed\.\s*$/;
+
 /**
  * A conversation the agent shortened, with what the person asked: the words of each message the summary stands for, too,
  * are put beside the first message left – there they stay for the whole turn, and a server's prompt cache with them.
@@ -95,9 +98,11 @@ export function withAsked(messages: unknown[], asked: Asked[], tokens: number, /
   type M = { role?: string; content?: unknown };
   const parts = (m: M): Array<{ text?: string }> => (Array.isArray(m.content) ? m.content as Array<{ text?: string }> : [{ text: String(m.content ?? '') }]);
   const users = (messages as M[]).filter((m) => m.role === 'user');
-  const gone = asked.filter((a) => !users.some((m) => parts(m).some((p) => p.text?.includes(a.sent))));
+  // (one that is over, and was sent once more, is not over)
+  const gone = asked.filter((a, i) => !(a.over && asked.slice(i + 1).some((b) => b.words === a.words))
+    && !users.some((m) => parts(m).some((p) => p.text?.includes(a.sent) && !ITS_OWN.test(p.text))));
   if (!users.length || (!gone.length && !more)) return messages;
-  const text = `${gone.length ? `\n\n${orderAgain(gone.map((a) => a.words), tokens)}` : ''}${more}`;
+  const text = `${gone.length ? `\n\n${orderAgain(gone, tokens)}` : ''}${more}`;
   return (messages as M[]).map((m) => (m !== users[0] ? m : { ...m, content: typeof m.content === 'string' ? m.content + text : [...parts(m), { type: 'text', text }] }));
 }
 
@@ -277,6 +282,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     this.roles.set(key, known);
     if (c.turn && !known.has(c.turn.session)) known.set(c.turn.session, is);
     const own = c.turn && known.get(c.turn.session) === is;
+    if (own) c.turn!.begun = true;
     const [id, parent] = own ? [c.id, undefined] : [sub, (c.turn ?? turns[0])?.session];
     // (the same task given once more is another conversation, which has read nothing yet)
     if (!c.shortened && !this.readings.get(key)?.get(id)?.goesOn(messages)) this.readings.get(key)?.delete(id);
