@@ -150,10 +150,11 @@ export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comm
     await h.worker.pass();
     const d1 = mr.add('Bu fonksiyonun adı sum olmalı, add değil.', { path: 'calc.c', line: 1 });
     const d2 = mr.add('round sabiti gereksiz', { resolvable: false });
-    // the notes Review wrote, by the merge request: kept beside the issue's state
+    // the notes Review wrote, by the merge request: kept beside the issue's state (this one's mark was edited away)
     const [p] = await h.worker.mrPending([h.key]);
-    const note = mr.add('Done in 1a2b3c4d.\n\n— Kurultay', { to: d1 });
+    const note = mr.add('Done in 1a2b3c4d.', { to: d1 });
     assert.equal(note, d1);
+    assert.deepEqual((await waiting(h)).sort(), [d1, d2].sort(), 'nobody knows the note: counted');
     const written = (await h.worker.mrPending([h.key]))[0]!.discussions.find((d) => d.id === d1)!.notes.at(-1)!.id;
     const asked: string[] = [];
     const w = new JiraWorker({ config: h.cfgFile, home: h.home, run: h.run, answered: (id) => {
@@ -165,6 +166,11 @@ export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comm
     assert.match(asked[0]!, new RegExp(`.!${mr.iid()}$`), 'asked by the merge request\'s id');
     mr.add('Teşekkürler, testini de ekler misin?', { to: d1 });
     assert.deepEqual((await waiting(h, w)).sort(), [d1, d2].sort(), 'a reply after it: waiting again');
+    // written on another computer, so in no list here: its mark says whose it is
+    mr.add('Done in 5e6f7a8b.\n\n— Kurultay', { to: d1 });
+    assert.deepEqual(await waiting(h), [d2], 'the mark alone is enough');
+    mr.add('Bir de belge?', { to: d1 });
+    assert.deepEqual((await waiting(h)).sort(), [d1, d2].sort(), 'and a reply after that one waits too');
     assert.equal(h.tasks.length, 1, 'and nothing runs by itself for it');
   });
 

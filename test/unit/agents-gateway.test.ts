@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, describe, it } from 'node:test';
 import { LlmGateway, MIN_AGENT_WINDOW, streamedPieces, UsageScanner, type Asked, type GatewayKey, type StuckAnswer, type StuckModel } from '../../src/agents/gateway.js';
 import { isTooLong } from '../../src/llm/client.js';
 import { resetThroughput, tokensPerSecond } from '../../src/llm/throughput.js';
 import { KURULTAY_MCP } from '../../src/agents/host.js';
-import { startMockServer, type MockModel, type MockServerHandle } from '../../src/mock/server.js';
+import { startMockServer, type MockModel, type MockReply, type MockServerHandle } from '../../src/mock/server.js';
+import { tokensAtMost } from '../../src/util/text.js';
 import { caps, config, recordingBus, routerFor } from '../helpers.js';
 
 /** The LLM gateway agents talk to: pass-through, model choice, fallback before the first byte, keys, usage. */
@@ -92,6 +96,365 @@ describe('LLM gateway', () => {
     const long = String((await ask(short, { model: 'auto-16384' }))[1].content);
     assert.match(long, /START x+\n…\[\d+ characters cut\]…\nx+ END$/);
     assert.ok(long.length < 2500, `${long.length} characters`);
+  });
+
+  describe('a file larger than the window, which OpenCode reads in parts of 50 KB', () => {
+    const LINES = 3000;
+    /** a part as OpenCode's read tool gives it */
+    const read = (from: number, to: number, file = '/p/radio.cpp', of = LINES) => `<path>${file}</path>\n<type>file</type>\n<content>\n${Array.from({ length: to - from + 1 }, (_, i) => `${from + i}: ${'x'.repeat(55)}`).join('\n')}\n\n${to < of ? `(Output capped at 50 KB. Showing lines ${from}-${to}. Use offset=${to + 1} to continue.)` : `(End of file - total ${of} lines)`}\n</content>\n\n<system-reminder>\nThe rules of the folder\n</system-reminder>`;
+    const call = (id: string, name: string, args: unknown) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+    const part = (id: string, offset: number, text: string) => [call(id, 'read', { filePath: '/p/radio.cpp', offset }), { role: 'tool', tool_call_id: id, content: text }];
+    const talk = async (models: MockModel[] = [good('m1')], gw: ConstructorParameters<typeof LlmGateway>[2] = {}) => {
+      const { g, sa } = await setup({ a: models }, {}, gw);
+      const k = g.issueKey({ purpose: 'session' });
+      const ask = async (messages: unknown[], { session = 's1', parent, model = 'auto-32768', stream = false, signal }: { session?: string; parent?: string; model?: string; stream?: boolean; signal?: AbortSignal } = {}) => {
+        const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: `Bearer ${k}`, ...(session ? { 'x-opencode-session-id': session } : {}), ...(parent ? { 'x-opencode-parent-session-id': parent } : {}) }, body: JSON.stringify({ model, stream, messages, tools: [{ type: 'function', function: { name: 'read', parameters: { type: 'object', properties: {} } } }] }) });
+        const text = await res.text();
+        return { status: res.status, text, sent: sa.log[sa.log.length - 1].body.messages as Array<{ role: string; content: string }> };
+      };
+      return { g, k, ask };
+    };
+    const user = (text: string) => ({ role: 'user', content: text });
+    /** what a request says of the parts that are gone (its last line but the files written) */
+    const told = (r: { sent: Array<{ content: string }> }) => /- .*: lines .*/.exec(r.sent[0].content)?.[0];
+    const step = (over: Partial<Parameters<LlmGateway['stepDone']>[2]> = {}) => ({ title: 'radio.py', kind: 'edit' as const, paths: ['/p/radio.py'], input: { filePath: '/p/radio.py' }, output: 'Edit applied successfully.', ...over });
+
+    it('a part is cut to a fifth of the window, by whole lines, with where to go on; what fits is as it was, and so is everything in a large window', async () => {
+      const { ask } = await talk();
+      const messages = [user('Read it'), ...part('c1', 1, read(1, 782)), ...part('c2', 783, read(783, 800))];
+      const { sent } = await ask(messages);
+      const got = sent[2].content;
+      assert.ok(got.length < 25_500 && got.length > 23_000, `${got.length} characters`);
+      const last = [...got.matchAll(/^(\d+): x{55}$/gm)].map((m) => Number(m[1]));
+      assert.deepEqual(last, Array.from({ length: last.length }, (_, i) => i + 1), 'whole lines, none left out');
+      assert.match(got, new RegExp(`\\n\\n\\(Output capped at 24 KB[^\\n]*Showing lines 1-${last.length}\\. Use offset=${last.length + 1} to continue\\.[^\\n]*\\)\\n</content>\\n\\n<system-reminder>\\nThe rules of the folder\\n</system-reminder>$`));
+      assert.doesNotMatch(got, /783/);
+      assert.deepEqual(sent[4], messages[4]);
+      assert.deepEqual((await ask(messages, { session: 'in a large window', model: 'auto-131072' })).sent, messages);
+      assert.deepEqual((await ask(messages, { session: '' })).sent, messages, 'an agent that does not name its conversation');
+      // the answer of another tool keeps its beginning and its end
+      const log = `START ${'y'.repeat(50_000)} END`;
+      const other = (await ask([user('Test it'), call('t1', 'bash', { command: 'npm test' }), { role: 'tool', tool_call_id: 't1', content: log }])).sent[2].content;
+      assert.match(other, /^START y+\n…\[\d+ characters cut\]…\ny+ END$/);
+      assert.ok(other.length < 25_000);
+    });
+
+    it('what it read before the conversation was shortened is told, with where to go on and the files it wrote; not while it is there, not to a sub-agent and not after the next message of the person', async () => {
+      const { g, k, ask } = await talk();
+      const first = [user('Convert it'), ...part('c1', 1, read(1, 300)), ...part('c2', 301, read(301, 600))];
+      assert.deepEqual((await ask(first)).sent, first);
+      const wrote = [...first, call('w1', 'write', { filePath: '/p/radio.py', content: 'x = 1' }), { role: 'tool', tool_call_id: 'w1', content: 'Wrote file successfully.' }];
+      assert.deepEqual((await ask(wrote)).sent, wrote);
+      const short = [user('What did we do so far?'), { role: 'assistant', content: 'A summary' }];
+      const { sent } = await ask(short);
+      assert.deepEqual(sent.slice(1), short.slice(1));
+      assert.match(sent[0].content, /^What did we do so far\?\n\n\[Kurultay\] You read these parts .*\n- \/p\/radio\.cpp: lines 1-600 – go on with offset=601\nFiles you wrote or changed since the message: \/p\/radio\.py$/s);
+      const on = [...short, ...part('c3', 601, read(601, 900)), ...part('c4', 2990, read(2990, LINES))];
+      assert.match((await ask(on)).sent[0].content, /lines 1-600 – go on with offset=601\n/, 'what is there is not told');
+      assert.match((await ask(short)).sent[0].content, /lines 1-900, 2990-3000 – go on with offset=901\n/);
+      assert.deepEqual((await ask(short, { session: 'its sub-agent' })).sent, short);
+      g.messageGoes(k, 's1');
+      assert.deepEqual((await ask(short)).sent, short);
+    });
+
+    it('one that begins again each time ends the turn after three rounds – one that reads on, or does anything else, does not', async () => {
+      const { ask, g, k } = await talk();
+      const start = [user('Convert it')];
+      let n = 0;
+      /** the part from `offset` on, then the shortened conversation */
+      const round = async (offset: number, more: unknown[] = []) => {
+        const a = await ask([...start, ...part(`c${n++}`, offset, read(offset, offset + 299)), ...more]);
+        const b = await ask(start);
+        return [a.status, b.status, b.text] as const;
+      };
+      for (const offset of [1, 301, 601, 901, 1201, 1501]) assert.deepEqual((await round(offset)).slice(0, 2), [200, 200]);
+      for (let i = 0; i < 6; i++) assert.deepEqual((await round(1, [call(`b${i}`, 'edit', { filePath: '/p/radio.py', newString: `x = ${i}` }), { role: 'tool', tool_call_id: `b${i}`, content: 'Edited.' }])).slice(0, 2), [200, 200]);
+      // (the shortening after the last edit was the first with nothing new)
+      assert.deepEqual((await round(1)).slice(0, 2), [200, 200]);
+      const [read1, end, why] = await round(1);
+      assert.deepEqual([read1, end], [200, 400]);
+      assert.match(why, /goes round in circles \(radio\.cpp\)/);
+      // … and the next message of the person begins anew
+      g.messageGoes(k, 's1');
+      assert.deepEqual((await round(1)).slice(0, 2), [200, 200]);
+    });
+
+    it('a part counts as read once a model has answered the request with it: not when that was too long, was refused, failed, broke off or was stopped', async () => {
+      const first = [user('Convert it'), ...part('c1', 1, read(1, 300))];
+      const second = [...first, ...part('c2', 301, read(301, 600))];
+      const ways: Array<[string, MockReply | undefined, number | 'broken']> = [
+        ['too long for every model', undefined, 400],
+        ['too long, says the server', { status: 400, error: 'This model\'s maximum context length is 20000 tokens. However, you requested 30000 tokens.' }, 400],
+        ['refused', { status: 400, error: 'Unknown field' }, 400],
+        ['failed', { status: 500, error: 'out of memory' }, 503],
+        ['broke off', { stallAfter: ['I go on'], stallMs: 5000 }, 'broken'],
+        ['stopped', { hangMs: 5000 }, 'broken'],
+      ];
+      for (const [what, says, status] of ways) {
+        let reply: MockReply | undefined;
+        // (the second one goes on where the first one is paused)
+        const { ask } = await talk(['m1', 'm2'].map((m) => good(m, { handler: () => reply ?? { content: 'ok' } })), { idleMs: 200 });
+        await ask(first);
+        reply = says;
+        const messages = says ? second : [...second, user('z'.repeat(260_000))];
+        const got = await ask(messages, { stream: status === 'broken', ...(what === 'stopped' ? { signal: AbortSignal.timeout(200) } : {}) }).then((r) => r.status, () => 'broken');
+        assert.equal(got, status, what);
+        reply = undefined;
+        assert.equal(told(await ask([user('What did we do so far?')])), '- /p/radio.cpp: lines 1-300 – go on with offset=301', what);
+        // (it is read now)
+        await ask([user('What did we do so far?'), ...part('c3', 301, read(301, 600))]);
+        assert.equal(told(await ask([user('What did we do so far?')])), '- /p/radio.cpp: lines 1-600 – go on with offset=601', what);
+      }
+    });
+
+    it('a request that is refused and comes again shorter is one round, however often it is refused; one whose part never fits is a circle, too', async () => {
+      const { ask } = await talk();
+      const start = [user('Convert it')];
+      const long = user('z'.repeat(260_000));
+      const [one, two] = [part('c1', 1, read(1, 300)), part('c2', 301, read(301, 600))];
+      const ends = async (...requests: unknown[][]) => {
+        const out: string[] = [];
+        for (const r of requests) out.push(/maximum context length|goes round in circles/.exec((await ask(r)).text)?.[0] ?? 'answered');
+        return out;
+      };
+      const [refused, circle] = ['maximum context length', 'goes round in circles'];
+      assert.deepEqual(await ends([...start, ...one, ...two], start), ['answered', 'answered'], 'read once: the first round');
+      assert.deepEqual(await ends([...start, ...one, ...two, long], [...start, ...one, long], start), [refused, refused, 'answered'], 'the second');
+      assert.deepEqual(await ends([...start, ...one, ...two, long], [...start, ...one, long]), [refused, circle], 'the third');
+      for (const end of ['answered', 'answered', circle]) assert.deepEqual(await ends([...start, ...part('c3', 601, read(601, 900)), long], start), [refused, end]);
+    });
+
+    it('what the agent did counts, also when no request shows it: the turn is not ended, and the file is named – not one whose edit failed, and the same step once more is nothing new', async () => {
+      const { ask, g, k } = await talk();
+      const start = [user('Convert it')];
+      let n = 0;
+      const round = async (done?: Parameters<LlmGateway['stepDone']>[2]) => {
+        const failed = [call(`e${n}`, 'edit', { filePath: '/p/never.cpp', newString: 'x' }), { role: 'tool', tool_call_id: `e${n}`, content: 'Could not find oldString in the file.' }];
+        await ask([...start, ...part(`c${n++}`, 1, read(1, 300)), ...failed]);
+        if (done) g.stepDone(k, 's1', done);
+        return ask(start);
+      };
+      for (let i = 0; i < 6; i++) {
+        const r = await round(step({ input: { filePath: '/p/radio.py', newString: `x = ${i}` } }));
+        assert.equal(r.status, 200);
+        assert.match(r.sent[0].content, /\nFiles you wrote or changed since the message: \/p\/radio\.py$/);
+      }
+      const same = step({ kind: 'execute', title: 'cat radio.cpp', paths: [], input: { command: 'cat radio.cpp' }, output: 'void f();' });
+      assert.deepEqual([(await round(same)).status, (await round(same)).status, (await round(same)).status], [200, 200, 400]);
+      // (a sub-agent's step is no work of this conversation, one of a run that is over is nothing)
+      g.stepDone(k, 'its sub-agent', step());
+      g.stepDone('over', 's1', step());
+    });
+
+    it('a message, and the end of a circle, only forget what was read in their own conversation – and nothing when the message goes on with the task', async () => {
+      const { ask, g, k } = await talk();
+      const start = [user('Convert it')];
+      const parts = [...start, ...part('c1', 1, read(1, 300))];
+      const lines = '- /p/radio.cpp: lines 1-300 – go on with offset=301';
+      for (const session of ['s1', 's2']) {
+        await ask(parts, { session });
+        assert.equal(told(await ask(start, { session })), lines);
+      }
+      g.messageGoes(k, 's2');
+      g.messageGoes(k, 's1', true);
+      assert.deepEqual([told(await ask(start)), told(await ask(start, { session: 's2' }))], [lines, undefined]);
+      await ask(parts, { session: 's2' });
+      const statuses: number[] = [];
+      for (let i = 0; i < 3; i++) statuses.push((await ask(start, { session: 's2' })).status, (await ask([...start, ...part(`d${i}`, 1, read(1, 300))], { session: 's2' })).status);
+      assert.deepEqual(statuses, [200, 200, 200, 200, 400, 200]);
+      assert.equal(told(await ask(start)), lines);
+    });
+
+    it('a message is forgotten with what stands in the conversation of the time before it, and with what the sub-agents read – not those of another conversation', async () => {
+      const { ask, g, k } = await talk();
+      const start = [user('Convert it')];
+      const parts = [...start, ...part('c1', 1, read(1, 300))];
+      const lines = '- /p/radio.cpp: lines 1-300 – go on with offset=301';
+      const subs = [{ session: 'sub', parent: 's1' }, { session: 'its own', parent: 'sub' }, { session: 'other', parent: 's2' }];
+      for (const of of [{}, ...subs]) await ask(parts, of);
+      g.messageGoes(k, 's1');
+      // (the part is still there with the first request)
+      await ask([...parts, user('And now?')]);
+      assert.equal(told(await ask([...start, ...part('c2', 301, read(301, 600))])), undefined);
+      assert.equal(told(await ask(start)), '- /p/radio.cpp: lines 301-600 – go on with offset=601');
+      assert.deepEqual([told(await ask(start, subs[0])), told(await ask(start, subs[1])), told(await ask(start, subs[2]))], [undefined, undefined, lines]);
+    });
+
+    it('a file that was changed since: no line is left out because the numbers are others now, and what is read of it again is no circle', async (t) => {
+      const { ask } = await talk();
+      const dir = mkdtempSync(join(tmpdir(), 'k-long-read-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const file = join(dir, 'radio.cpp');
+      let of = LINES;
+      const change = (by: number) => writeFileSync(file, 'x\n'.repeat((of += by)));
+      change(0);
+      const start = [user('Convert it')];
+      let n = 0;
+      const lines = async (from: number, to: number, by = 0) => {
+        await ask([...start, call(`c${n}`, 'read', { filePath: file, offset: from }), { role: 'tool', tool_call_id: `c${n++}`, content: read(from, to, file, of) }]);
+        if (by) change(by);
+        const r = await ask(start);
+        return r.status === 200 ? told(r)?.replace(`- ${file}: `, '') : r.status;
+      };
+      assert.equal(await lines(1, 300, -60), 'lines 1-240 – go on with offset=241');
+      assert.equal(await lines(241, 540, -60), 'lines 1-480 – go on with offset=481');
+      // (it may have grown behind them as well: some are read twice)
+      assert.equal(await lines(481, 780, 100), 'lines 1-780 – go on with offset=781');
+      assert.equal(await lines(2000, 2100, 50), 'lines 1-780, 2050-2100 – go on with offset=781');
+      for (let from = 781; from < of; from += 300) await lines(from, Math.min(of, from + 299));
+      assert.equal(await lines(1, 300, 10), `lines 1-${of} (to its end)`);
+      // the check of what it changed: each part is new once, and once more after the next change
+      for (let round = 0; round < 2; round++) {
+        for (let from = 1; from < 1500; from += 300) assert.equal(await lines(from, from + 299), `lines 1-${of} (to its end)`);
+        if (!round) await lines(1, 300, 1);
+      }
+      assert.deepEqual([await lines(1, 300), await lines(301, 600)], [`lines 1-${of} (to its end)`, 400]);
+    });
+
+    it('a very large file, a log that grows, is not read to count its lines: the numbers stay', async (t) => {
+      const { ask } = await talk();
+      const dir = mkdtempSync(join(tmpdir(), 'k-long-read-'));
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const file = join(dir, 'server.log');
+      writeFileSync(file, `${'x'.repeat(99)}\n`.repeat(101_000));
+      const start = [user('Look at it')];
+      await ask([...start, call('c1', 'read', { filePath: file, offset: 2000 }), { role: 'tool', tool_call_id: 'c1', content: read(2000, 2100, file) }]);
+      appendFileSync(file, 'one more\n'.repeat(50));
+      assert.equal(told(await ask(start)), `- ${file}: lines 2000-2100 – go on with offset=2101`);
+    });
+
+    it('several files read at once share what the window has left, and what each was given stays as it was; what fits is whole', async () => {
+      const { ask, g, k } = await talk([good('m1', { ctx: 32_768 })]);
+      const files = ['a', 'b', 'c', 'd'].map((x) => `/p/${x}.ts`);
+      const small = read(1, 20, '/p/small.ts', 20);
+      const tools = (id: string, from: number, to: number) => [{ role: 'assistant', content: '', tool_calls: [...files, '/p/small.ts'].map((filePath) => ({ id: `${id}${filePath}`, type: 'function', function: { name: 'read', arguments: JSON.stringify({ filePath, offset: from }) } })) }, ...files.map((f) => ({ role: 'tool', tool_call_id: `${id}${f}`, content: read(from, to, f, 800) })), { role: 'tool', tool_call_id: `${id}/p/small.ts`, content: small }];
+      const rules = { role: 'system', content: 'r'.repeat(20_000) };
+      const first = [rules, user('Read them'), ...tools('t', 1, 800)];
+      const { status, sent } = await ask(first);
+      assert.equal(status, 200);
+      const last = sent.slice(3, 7).map((m) => Number(/Use offset=(\d+) to continue/.exec(m.content)?.[1]) - 1);
+      assert.ok(Math.min(...last) > 180 && Math.max(...last) - Math.min(...last) <= 1, `${last}`);
+      assert.equal(sent[7].content, small);
+      // … with the next parts, and with the next message of the person
+      const next = await ask([...first, call('t2', 'read', { filePath: '/p/e.ts' }), { role: 'tool', tool_call_id: 't2', content: read(1, 30, '/p/e.ts', 30) }]);
+      g.messageGoes(k, 's1');
+      for (const r of [next, await ask([...first, user('And now?')])]) assert.deepEqual([r.status, r.sent.slice(0, 8)], [200, sent]);
+      // (one long one and a few short ones: they fit)
+      const some = [user('Read them'), ...part('l', 1, read(1, 350)), ...tools('s', 1, 20)];
+      assert.deepEqual((await ask(some, { session: 's2' })).sent, some);
+      // next to no room: it is shortened first, they do not come line by line
+      assert.equal((await ask([{ role: 'system', content: 'r'.repeat(90_000) }, user('Read them'), ...tools('u', 1, 800)])).status, 400);
+      const { sent: again } = await ask([rules, user('What did we do so far?'), ...tools('u', 1, 800)]);
+      assert.deepEqual(again.slice(3, 7).map((m) => Number(/Use offset=(\d+) to continue/.exec(m.content)?.[1]) - 1), last);
+    });
+
+    it('only parts of files that come together share the room: what commands said is whole, it cannot be read on, and so is what was read before the app was started again', async () => {
+      const { ask } = await talk([good('m1', { ctx: 32_768 })]);
+      const system = (n: number) => ({ role: 'system', content: 'r'.repeat(n) });
+      const together = (...all: Array<[name: string, args: object, text: string]>) => [
+        { role: 'assistant', content: '', tool_calls: all.map(([name, args], i) => ({ id: `t${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) },
+        ...all.map(([, , content], i) => ({ role: 'tool', tool_call_id: `t${i}`, content })),
+      ];
+      const run = (command: string): [string, object, string] => ['bash', { command }, `${'ok '.repeat(3300)}FAILED ${command} ${'ok '.repeat(3300)}`];
+      const file = (filePath: string): [string, object, string] => ['read', { filePath }, read(1, 400, filePath, 400)];
+      const tests = [system(36_000), user('Run them'), ...together(run('unit'), run('jira'), run('lint'))];
+      assert.deepEqual((await ask(tests)).sent, tests);
+      const { status, sent } = await ask([user('Look'), ...together(run('unit'), file('/p/a.ts'), run('jira'), file('/p/b.ts'), file('/p/c.ts'))], { session: 's2' });
+      assert.deepEqual([status, sent[2].content, sent[4].content], [200, run('unit')[2], run('jira')[2]]);
+      for (const i of [3, 5, 6]) assert.match(sent[i].content, /Use offset=\d+ to continue/);
+      const before = [system(28_000), user('Look'), ...['a', 'b', 'c'].flatMap((x) => part(x, 1, read(1, 390, `/p/${x}.ts`, 390)))];
+      assert.deepEqual((await ask([...before, { role: 'assistant', content: 'Done.' }, user('And now?')], { session: 's3' })).sent.slice(0, before.length), before);
+    });
+
+    it('logs and tables read at once: their shares fit also where each digit is a token', async () => {
+      for (const [n, ctx] of [[2, 32_768], [3, 32_768], [6, 131_072]] as const) {
+        const { ask } = await talk([good('m1', { ctx })]);
+        const files = Array.from({ length: n }, (_, i) => `/p/${i}.log`);
+        const { status, sent } = await ask([user('Compare them'), { role: 'assistant', content: '', tool_calls: files.map((filePath) => ({ id: filePath, type: 'function', function: { name: 'read', arguments: JSON.stringify({ filePath }) } })) }, ...files.map((f) => ({ role: 'tool', tool_call_id: f, content: read(1, 800, f, 800).replaceAll('x'.repeat(55), '2026-12-27 13:51:02.123 868.100 MHz seq=100457 rssi=-61') }))], { model: `auto-${ctx}` });
+        const { tokens } = tokensAtMost(sent.map((m) => m.content).join('\n'));
+        assert.equal(status, 200);
+        assert.ok(tokens > ctx / 2 && tokens < ctx - 1024, `${n} files: ${tokens} tokens in a window of ${ctx}`);
+      }
+    });
+
+    it('only a file that was read in parts is named: one that was read whole may be read again, and one part alone matters in a small window only', async () => {
+      for (const [model, alone] of [['auto-32768', '- /p/radio.cpp: lines 1-300 – go on with offset=301'], ['auto-131072', undefined]] as const) {
+        const { ask } = await talk([good('m1', { ctx: 131_072 })]);
+        const start = [user('Change a.ts')];
+        const whole = (id: string) => [call(id, 'read', { filePath: '/p/a.ts' }), { role: 'tool', tool_call_id: id, content: read(1, 40, '/p/a.ts', 40) }];
+        await ask([...start, ...whole('a1'), ...whole('a2')], { model });
+        assert.deepEqual((await ask(start, { model })).sent, start);
+        await ask([...start, ...part('c1', 1, read(1, 300))], { model });
+        assert.equal(told(await ask(start, { model })), alone);
+        await ask([...start, ...part('c2', 301, read(301, 600))], { model });
+        const { sent } = await ask(start, { model });
+        assert.match(sent[0].content, /^Change a\.ts\n\n\[Kurultay\] You read these parts [^\n]*exact text you need for an edit you may read again[^\n]*\n- \/p\/radio\.cpp: lines 1-600 – go on with offset=601$/);
+      }
+    });
+
+    it('it goes on at the first lines that are missing, wherever it began; "to its end" is a file that was read from its first line to its last', async () => {
+      const { ask } = await talk();
+      const start = [user('Convert it')];
+      const lines = async (from: number, to: number) => {
+        await ask([...start, ...part(`p${from}`, from, read(from, to))]);
+        return told(await ask(start))?.replace('- /p/radio.cpp: ', '');
+      };
+      assert.equal(await lines(2000, 2100), 'lines 2000-2100 – go on with offset=2101');
+      assert.equal(await lines(1, 300), 'lines 1-300, 2000-2100 – go on with offset=301');
+      for (const from of [2101, 2401]) await lines(from, from + 299);
+      assert.equal(await lines(2701, LINES), 'lines 1-300, 2000-3000 – go on with offset=301');
+      for (const from of [301, 601, 901, 1201, 1501]) await lines(from, from + 299);
+      assert.equal(await lines(1801, 1999), 'lines 1-3000 (to its end)');
+      const other = await talk();
+      await other.ask([...start, ...part('e1', 2500, read(2500, 2800)), ...part('e2', 2801, read(2801, LINES))]);
+      assert.equal(told(await other.ask(start)), '- /p/radio.cpp: lines 2500-3000 – go on with offset=1');
+    });
+
+    it('a file whose lines just fit is given whole, with the line that ends it', async () => {
+      const { ask } = await talk();
+      const file = read(1, 203, '/p/a.ts', 203);
+      const [from, to, end] = ['1: ', '\n\n(End of file', '\n</content>'].map((x) => file.indexOf(x));
+      assert.ok(to - from <= 12_288 && end - from > 12_288, `${to - from} and ${end - from} characters in a window of 16K`);
+      const messages = [user('Read it'), call('a1', 'read', { filePath: '/p/a.ts' }), { role: 'tool', tool_call_id: 'a1', content: file }];
+      assert.deepEqual((await ask(messages, { model: 'auto-16384' })).sent, messages);
+    });
+
+    it('a part is cut for the model the request goes to, when its window is smaller than the one the agent was told', async () => {
+      const messages = [user('Read it'), ...part('c1', 1, read(1, 782))];
+      const last = (r: { sent: Array<{ content: string }> }) => Number([...r.sent[2].content.matchAll(/^(\d+): x/gm)].at(-1)![1]);
+      const small = await talk([good('small', { ctx: 16_384 })]);
+      const cut = last(await small.ask(messages, { model: 'auto-131072' }));
+      assert.ok(cut > 150 && cut < 210, `${cut} lines`);
+      assert.equal(told(await small.ask([messages[0]], { model: 'auto-131072' })), `- /p/radio.cpp: lines 1-${cut} – go on with offset=${cut + 1}`);
+      // a request only the larger one has room for is left as it is – until the person goes on with the small one
+      const both = await talk([good('small', { ctx: 16_384 }), good('large', { ctx: 131_072 })]);
+      const long = [...messages, user('z'.repeat(40_000))];
+      assert.deepEqual((await both.ask(long, { model: 'auto-131072' })).sent, long);
+      keyOf(both.g, both.k).switched = 'small@a';
+      assert.equal(last(await both.ask(messages, { model: 'auto-131072' })), cut);
+      // … and its lines are there again when the large one goes on
+      keyOf(both.g, both.k).switched = 'large@a';
+      await both.ask(messages, { model: 'auto-131072' });
+      await both.ask([messages[0], ...part('c2', 783, read(783, 900))], { model: 'auto-131072' });
+      assert.equal(told(await both.ask([messages[0]], { model: 'auto-131072' })), '- /p/radio.cpp: lines 1-900 – go on with offset=901');
+    });
+
+    it('the first message only changes when the conversation is shortened again: a file written since is named then', async () => {
+      const { ask, g, k } = await talk();
+      const start = [user('Convert it')];
+      const write = (n: number) => [call(`w${n}`, 'write', { filePath: `/p/new${n}.py`, content: 'x' }), { role: 'tool', tool_call_id: `w${n}`, content: 'Wrote file successfully.' }];
+      await ask([...start, ...part('c1', 1, read(1, 300)), ...write(0)]);
+      const [{ content }] = (await ask(start)).sent;
+      assert.match(content, /\nFiles you wrote or changed since the message: \/p\/new0\.py$/);
+      const on: unknown[] = [...start];
+      for (const n of [1, 2, 0]) {
+        on.push(...write(n));
+        g.stepDone(k, 's1', step({ title: `new${n}.py`, paths: [`/p/new${n}.py`], input: n }));
+        assert.equal((await ask(on)).sent[0].content, content);
+      }
+      // (the last one is still there)
+      assert.match((await ask([...start, ...write(2)])).sent[0].content, /\nFiles you wrote or changed since the message: \/p\/new0\.py, \/p\/new1\.py$/);
+    });
   });
 
   it('passes the request through with the real model name and the endpoint\'s own key; the agent never sees it', async () => {

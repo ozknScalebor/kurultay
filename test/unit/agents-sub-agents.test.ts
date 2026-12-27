@@ -270,6 +270,25 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.deepEqual([api.replies[2].body, asked.length], [{ reply: 'reject' }, 2]);
   });
 
+  it('a step that is done is told with the conversation it was done in, a sub-agent\'s with its own; a read is not, nor one that failed or still runs', async () => {
+    const api = new FakeInterface();
+    const rt = runtime((ctx) => { void api.start(ctx.side!.port); return [FAKE]; });
+    const done: string[] = [];
+    rt.opts.onDone = (conversation, step) => done.push(`${conversation} ${step.kind} ${step.paths}`);
+    const steps: string[] = [];
+    rt.on('event', (_s, e) => { if (e.type === 'tool') steps.push(e.step.id); });
+    await rt.start();
+    open.push(api);
+    const { sessionId } = await rt.newSession(tmpdir());
+    await rt.prompt(sessionId, 'tool');
+    api.send('session.created', { info: { id: 'c1', parentID: sessionId } });
+    for (const [tool, status] of [['write', 'running'], ['read', 'completed'], ['edit', 'error'], ['write', 'completed']]) {
+      api.send('message.part.updated', { part: { type: 'tool', tool, callID: `${tool}-${status}`, sessionID: 'c1', state: { status, input: { filePath: '/w/b.txt' } } } });
+    }
+    await until('its last step', () => steps.at(-1) === 'c1:write-completed');
+    assert.deepEqual(done, [`${sessionId} edit /w/a.txt`, 'c1 edit /w/b.txt']);
+  });
+
   it('a command that only looks at the project is not asked about; one that writes, or looks from a folder outside, is', async () => {
     const api = new FakeInterface();
     const asked: string[] = [];

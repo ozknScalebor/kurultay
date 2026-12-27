@@ -587,6 +587,8 @@ async function loadSide(refreshJira = false, drawn) {
         .then((r) => {
           S.reviews = r;
           renderSide();
+          // (Review with none chosen counts them; the panel's list came after it was drawn)
+          S.screen?.counts?.();
         })
     : undefined;
   // (each is kept as it comes: a look that waited long for one of them does not put back what the others were then)
@@ -4614,13 +4616,14 @@ function reviewScreen(id) {
         counts,
         h('p', { class: 'lead' }, 'The rules of a review are skills with the tag review (Skills): give them languages: [cpp] and standard: ">=17" to use them for that language and standard only. Kurultay brings general, C, C++ and Java rules of its own; a skill of yours with the same name takes the place of one of them.')));
     const fill = () => {
-      const items = S.reviews?.items ?? [];
+      // (not read yet: not "0")
+      const items = S.reviews?.items;
       set(counts, S.reviews?.configured === false
         ? h('span', { class: 'chip' }, 'Git is not set up – ', h('a', { href: '#/settings/git' }, 'Settings › Git'))
-        : REVIEW_GROUPS.map(([g, label]) => h('span', { class: 'chip', 'data-count': g }, `${label}: ${items.filter((m) => m.group === g).length}`)));
+        : REVIEW_GROUPS.map(([g, label]) => h('span', { class: 'chip', 'data-count': g }, `${label}: ${items ? items.filter((m) => m.group === g).length : '…'}`)));
     };
     fill();
-    return { el, refresh: (topic) => (topic === 'reviews' ? fill() : topic === 'review-source' && reviewFilter.get().source === 'local' ? show() : undefined), status: fill };
+    return { el, refresh: (topic) => (topic === 'reviews' ? fill() : topic === 'review-source' && reviewFilter.get().source === 'local' ? show() : undefined), status: fill, counts: fill };
   }
 
   // the agent picked for the next review of this merge request (none: the one of the settings)
@@ -4694,7 +4697,7 @@ function reviewScreen(id) {
         queued ? null : h('div', { class: 'iarow' }, agentPicker('review', pick, () => void fit.look())),
         queued ? null : h('div', { class: 'iarow' }, modelPicker(pick, () => { notes.look(); void fit.look(); })),
         queued ? null : fit.el,
-        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, data.group === 'changed' ? 'Review the changes' : review ? 'Review again' : 'Review')),
+        h('div', { class: 'iarow' }, h('button', { class: 'btn primary', disabled: testing || !!queued, title: testing ? 'The models are being tested – start it when the test is done' : queued ? 'It is in the queue' : 'The agent reads the change and writes its findings; you publish them', onclick: (e) => run(e.currentTarget, startReview) }, data.group === 'changed' && data.since ? 'Review the changes' : review ? 'Review again' : 'Review')),
         h('div', { class: 'iarow' }, queued
           ? h('button', { class: 'btn small', title: `#${queued.position} in the queue – click to take it off`, onclick: (e) => run(e.currentTarget, async () => { await call('jira.queue.remove', { key: queued.key }); toast('The review is off the queue.'); }) }, icon('x'), `Queued #${queued.position}`)
           : h('button', { class: 'btn small', title: 'Review it when its turn comes, and publish the comments at once', onclick: (e) => run(e.currentTarget, async () => { await call('reviews.queue', { id, label: `${mr.project}!${mr.iid}`, title: mr.title }); toast('In the queue: its comments are published when the review is done.'); }) }, icon('queue'), 'Add to queue')),
@@ -4795,7 +4798,7 @@ function reviewScreen(id) {
         // (a comment open in its editor: what was typed there would not be sent)
         canEdit && waiting ? h('button', { class: 'btn small green', disabled: !!editing.size || undefined, title: editing.size ? 'A comment is being edited – save it or cancel first' : 'Each finding goes on its line of the merge request, then the summary as a comment', onclick: (e) => run(e.currentTarget, async () => { const r = await call('reviews.publish', { id }); toast(r.error ? r.error : 'The review is on the merge request.', !!r.error && !/^stopped by you/.test(r.error)); }) }, icon('send'), open.length ? `Publish ${plural(open.length, 'comment')}` : review.summaryPublished ? `Look on the ${requestWord()}` : 'Publish the summary') : null),
       review.newer ? h('div', { class: 'fwarn', 'data-newer': '' }, `${review.newer} – this is the draft from before it, as you left it.`) : null,
-      nothing && review.error === 'stopped' ? h('div', { class: 'note', style: 'padding:0' }, `It was stopped before it found anything: there is nothing to publish. ${data.group === 'changed' ? 'Review the changes' : 'Review again'} starts it from the beginning.`) : review.error ? h('div', { class: 'rverr' }, review.error) : null,
+      nothing && review.error === 'stopped' ? h('div', { class: 'note', style: 'padding:0' }, `It was stopped before it found anything: there is nothing to publish. ${data.group === 'changed' && data.since ? 'Review the changes' : 'Review again'} starts it from the beginning.`) : review.error ? h('div', { class: 'rverr' }, review.error) : null,
       older ? h('div', { class: 'fwarn', 'data-older': '' }, 'This is what the new review found before it ended. The draft from before it comes back when you discard this one, and goes when you publish this one.') : null,
       review.unseen ? h('div', { class: 'fwarn' }, review.unseen) : null,
       facts(review),

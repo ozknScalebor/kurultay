@@ -147,7 +147,12 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     writeFileSync(file, JSON.stringify({ ...settings, review: {}, ...more }));
   };
   const list = (svc: DesktopService) => svc.call('reviews.list', { refresh: true }) as Promise<List>;
-  const get = (svc: DesktopService, mr: string) => svc.call('reviews.get', { id: mr, refresh: true }) as Promise<Detail>;
+  // (what is known is shown when the server takes longer than a second: a test reads what it says now)
+  const get = (svc: DesktopService, mr: string) =>
+    until(async () => {
+      const d = (await svc.call('reviews.get', { id: mr, refresh: true })) as Detail & { reading?: true };
+      return d.reading ? undefined : d;
+    }, 60_000, 'the merge request as the server has it');
   const item = async (svc: DesktopService, iid: number) => (await list(svc)).items.find((m) => m.iid === iid)!;
   const ended = (svc: DesktopService, mr: string) =>
     until(async () => {
@@ -354,8 +359,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
     assert.equal(existsSync(join(tree(5), 'hacked.txt')), false);
     assert.equal(st.status, 'draft');
     assert.equal(st.error, undefined);
-    assert.match(st.summary ?? '', /^İşaretsiz bölme var\.(?:\n\nProjede kullanıldığı yer|$)/, 'the closing word without the JSON');
-    assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.severity, f.body]), [['src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.']], 'a finding on a line outside the change is left out, as with the tool');
+    assert.match(st.summary ?? '', /^İşaretsiz bölme var\.\n\nSatıra konamayan bulgular:\n- src\/a\.cpp:999: Değişiklikte olmayan satır\.(?:\n\nProjede kullanıldığı yer|$)/, 'the closing word without the JSON, and what has no line to stand on');
+    assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.severity, f.body]), [['src/a.cpp', 5, 'major', 'İşaretli/işaretsiz karışıyor.']], 'a finding on a line outside the change is no comment, as with the tool');
     await svc.call('reviews.discard', { id: id(5) });
   });
 

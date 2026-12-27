@@ -1,7 +1,7 @@
 import type { App } from '../app.js';
-import { fitted, type ReviewComment } from '../review/comment.js';
+import { fitted, sameLine, type ReviewComment } from '../review/comment.js';
 import { git } from './local-review.js';
-import type { Verdict } from './review-flow.js';
+import { sameText, type Verdict } from './review-flow.js';
 
 /** What the merge request review and the local review share. */
 
@@ -54,7 +54,7 @@ export function withCode(comment: string, code: string): string {
 /** A finding kept by an earlier Kurultay may offer a fix that would break the file, or take away what its line (`text`) does: its code goes into the comment. */
 export function refit(f: { path: string; line: number; body: string; suggestion?: string }, text: string | undefined): void {
   if (!f.suggestion || text === undefined || 'fix' in fitted(f.suggestion, { line: f.line, text }, f.path)) return;
-  f.body = withCode(f.body, f.suggestion);
+  if (!sameLine(f.suggestion, text)) f.body = withCode(f.body, f.suggestion);
   delete f.suggestion;
 }
 
@@ -63,3 +63,10 @@ export function sameComment(a: string, b: string): boolean {
   const start = (t: string) => t.replace(/\n\n(`{3,})\n(?:(?!\n\n```)[^])*\n\1$/, '').replace(/\s+/g, ' ').trim().slice(0, 80).toLowerCase();
   return start(a) === start(b);
 }
+
+interface Placed { path: string; line: number; body: string }
+/**
+ * The same comment on the same line once more (some lines away it may be the same mistake at another place: the second
+ * look says so). `own`: one Kurultay wrote – they all begin alike, what they say comes after that.
+ */
+export const repeated = <T extends Placed>(all: readonly T[], x: Placed, own = false): T | undefined => all.find((y) => y.path === x.path && y.line === x.line && (own ? sameText : sameComment)(y.body, x.body));

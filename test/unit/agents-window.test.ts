@@ -35,6 +35,12 @@ describe('a context window too small for an agent, in words', () => {
     assert.match(tooLongText('qwen', 'review', SAID.gateway.replace('23022', '15000')), /window is 16K tokens, Qwen Code needs about 17K for this/);
   });
 
+  it('an agent that went round in circles in its window: what it read again and again, and what to do', () => {
+    const said = 'Internal error: The agent goes round in circles (radio.cpp): the context window is shortened again and again, and nothing new is done';
+    assert.equal(tooLongText('opencode', 'session', said, 32_768), 'OpenCode went round in circles, so Kurultay ended the turn: it read radio.cpp again and again, and each time its conversation became too long for the model\'s context window (32K tokens) and was shortened before anything came of it. Ask for the work in smaller parts – some lines or some functions at a time –, or choose a model with a larger window.');
+    assert.match(tooLongText('opencode', 'session', said.replace('radio.cpp', '')), /ended the turn: each time its conversation .* context window and was shortened/);
+  });
+
   it('it is known as too long, also in the words for the person (a part of a review is cut in two then); another error is not', () => {
     for (const said of Object.values(SAID)) {
       assert.ok(isTooLong(said), said);

@@ -58,6 +58,8 @@ const COUNTS = [
  * Kurultay knows.
  */
 export function tooLongText(agent: AgentId, work: AgentWork, said: string, window?: number): string {
+  const circle = /goes round in circles \(([^)]*)\)/.exec(said);
+  if (circle) return `${AGENTS[agent].title} went round in circles, so Kurultay ended the turn: ${circle[1] ? `it read ${circle[1]} again and again, and ` : ''}each time its conversation became too long for the model's context window${window ? ` (${k(window)}K tokens)` : ''} and was shortened before anything came of it. Ask for the work in smaller parts – some lines or some functions at a time –, or ${instead(agent, work, window ?? 0)}.`;
   const n = COUNTS.map((re) => re.exec(said)?.groups).find(Boolean) as { need?: string; window?: string } | undefined;
   const [has, need] = [Number(n?.window) || window, Number(n?.need) || 0];
   // (without what the gateway wrote around it for the agent)

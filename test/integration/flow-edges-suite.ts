@@ -107,6 +107,22 @@ export function flowEdgesSuite(part: number): void {
       assert.equal(mrOf(name)?.title, 'feat: one', 'named by the work, not by the merge');
     });
 
+    it('a branch begun on the pushed branch of another work: its merge request is called by its own commit, not by the first one of the other', async () => {
+      const w = await begin('project session');
+      const other = branch(w, `first-${w.n}`);
+      await w.commit('src/one.js', 'feat: the other work', { name: other });
+      assert.equal((await w.call('git.push')).ok, true);
+      const name = `feature/second-${w.n}`;
+      assert.equal((await w.call('git.branch', { name })).ok, true);
+      const c = await w.commit('two.js', 'feat: this work', { stay: true, on: name });
+      assert.equal(c.ok, true, c.error);
+      // (into the branch the project is on, where neither of the two is yet)
+      const m = await w.call('git.request', { into: w.home });
+      assert.equal(m.ok, true, m.error);
+      assert.deepEqual([mrOf(name)?.target_branch, subjects(`${w.home}..${name}`)], [w.home, ['feat: this work', 'feat: the other work']]);
+      assert.equal(mrOf(name)?.title, 'feat: this work');
+    });
+
     for (const place of JIRA) {
       it(`${place}: a message of plain words goes out with its type and the issue; one pushed in a terminal already stays as it is`, async () => {
         const w = await begin(place);

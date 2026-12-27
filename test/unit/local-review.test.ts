@@ -196,9 +196,98 @@ describe('a suggestion takes the place of one line', () => {
     assert.deepEqual(fix(2, 'with connect(path) as con:\r\n    row = con.one(q2)\r\n    return cur.fetchone()[0]\r\n'), without(4));
     // … also when it gives the same thing another value
     assert.deepEqual(fix(2, 'con = connect(path)\ncur = con.execute(q2)'), without(3));
-    // the lines below as they are, however short
-    assert.deepEqual(fix(4, 'return cur.fetchone()\nreturn'), without(5));
+    // nothing but the lines below, as they are: they only show where it belongs
+    assert.deepEqual(fix(4, 'return cur.fetchone()\nreturn'), { suggestion: '    return cur.fetchone()' });
+    assert.deepEqual(fix(3, 'cur = con.execute(q, args)\n\nreturn cur.fetchone()[0]\nreturn'), without(4));
+    // (with the line ends of Windows, one of them stayed at its end)
+    assert.deepEqual(fix(4, 'return cur.fetchone()\r\nreturn'), { suggestion: '    return cur.fetchone()' });
     assert.deepEqual(fixFor({ path: 'a.yaml', line: 1, severity: 'major', comment: 'x', suggestion: 'cat <<A\nb\nA' }, { line: 1, text: '  cat b' }, () => undefined), { suggestion: '  cat <<A\n  b\n  A' });
+  });
+  it('… nor one that moves its line and the ones below: only the first would move', () => {
+    const on = (path: string, lines: string[], line: number, suggestion: string) => fixFor({ path, line, severity: 'major', comment: 'x', suggestion }, { line, text: lines[line - 1]! }, (n) => lines[line - 1 + n]);
+    // out of a loop, into a block, under another key
+    const mean = ['    for x in xs:', '        total += x', '        avg = total / len(xs)', '        return avg'];
+    for (const by of ['', '    ', '        ', '            ']) assert.deepEqual(on('a.py', mean, 3, `${by}avg = total / len(xs)\n${by}return avg`), without(4), JSON.stringify(by));
+    assert.deepEqual(on('a.py', ['    with open(p) as f:', '        r = csv.reader(f)', '    head = next(r)', '    return'], 3, '        head = next(r)\n        return'), without(4));
+    assert.deepEqual(on('a.yml', ['  test:', '    steps:', '      - run: npm ci', '        timeout-minutes: 10', '        continue-on-error: true'], 4, '    timeout-minutes: 10\n    continue-on-error: true'), without(5));
+    // its line is made the head they go under, or is it no longer
+    assert.deepEqual(on('a.yml', ['job:', '  resources: {}', '  cpu: 2'], 2, '  resources:\n    cpu: 2'), without(3));
+    assert.deepEqual(on('a.yml', ['job:', '  resources:', '    cpu: 2'], 2, '  resources: {}\n  cpu: 2'), without(3));
+  });
+  it('… nor one that has the lines above its own in it: written for the whole block, the block would be there twice', () => {
+    // (as a model gave it on 2026-12-27; Apply all left the loop in the file twice)
+    const mean = ['def ortalama(degerler):', '    toplam = 0', '    for i in range(len(degerler)):', '        toplam += degerler[i]', '    return toplam / len(degerler)'];
+    const on = (lines: string[], line: number, suggestion: string, path = 'a.py') => fixFor({ path, line, severity: 'major', comment: 'x', suggestion }, { line, text: lines[line - 1]! }, (n) => lines[line - 1 + n]);
+    assert.deepEqual(on(mean, 5, 'if not degerler:\n    raise ValueError("bos")\n\ntoplam = 0\nfor i in range(len(degerler)):\n    toplam += degerler[i]\nreturn toplam / len(degerler)'), without(4));
+    // it begins with all of them as they are, up to its line: they only show where it belongs, and are taken off it
+    assert.deepEqual(on(['if a:', '    b()', 'else:', '    c()'], 4, 'else:\n    c(1)'), { suggestion: '    c(1)' });
+    assert.deepEqual(on(['with open(p) as f:', '', '    data = f.read()'], 3, 'with open(p, "rb") as f:\n    data = f.read()'), without(1));
+    assert.deepEqual(on(['with open(p) as f:', '', '    data = f.read()'], 3, 'with open(p) as f:\n    data = f.read(100)'), { suggestion: '    data = f.read(100)' });
+    assert.deepEqual(on(['if (a) {', '  save(b);', '}', 'use(b);'], 4, 'if (a) {\n  save(b);\n}\nif (b) use(b);', 'a.js'), { suggestion: 'if (b) use(b);' });
+    // … also under a head that goes on with what is above it: with the block in it twice, the file was no Python any more
+    const load = ['def load(p):', '    try:', '        data = json.load(f)', '', '    except Exception:', '        return None'];
+    for (const suggestion of ['    try:\n        data = json.load(f)\n    except ValueError:', 'try:\n    data = json.load(f)\nexcept ValueError:', '        data = json.load(f)\n    except ValueError:\n        return None']) assert.deepEqual(on(load, 5, suggestion), { suggestion: '    except ValueError:' }, suggestion);
+    assert.deepEqual(on(['begin', '  JSON.parse(s)', 'rescue StandardError'], 3, 'begin\n  JSON.parse(s)\nrescue JSON::ParserError', 'a.rb'), { suggestion: 'rescue JSON::ParserError' });
+    assert.deepEqual(on(['if x:', '    if a:', '        b()', '    c()'], 3, 'if a:\n    b(1)\nelse:\n    d(b)'), { suggestion: '        b(1)\n    else:\n        d(b)' });
+    // … also when its line only goes further in under them – but a bracket in front of it is one that the file lacks
+    assert.deepEqual(on(['for x in xs:', 'total += x'], 2, 'for x in xs:\n    total += x'), { suggestion: '    total += x' });
+    assert.match(on(['  if (x) {', '    for (const y of x) {', '      go(y);', '    }', '  return 1;'], 5, '  }\n  return 1;', 'a.js').without ?? '', /^it does not open and close the same brackets as line 5/);
+    // … not when one of them is changed: the block is weighed as a whole
+    assert.deepEqual(on(load, 5, 'try:\n    data = json.loads(f.read())\nexcept ValueError:'), without(2));
+    assert.deepEqual(on(load, 5, 'log(p)\ntry:\n    data = json.load(f)\nexcept ValueError:'), without(3));
+    assert.match(on(load, 5, 'try:\n    data = {}\n    read(data)\nexcept Exception as e:').without ?? '', /^it has line 2 in it/);
+    assert.match(on(load, 5, 'log(p)\nexcept Exception as e:').without ?? '', /^it is no Python in place of line 5/);
+    // no fix is left out for what may well stand there twice: a way out, the line itself, a bracket – nor for lines that are not known
+    const twice = ['if (!a) {', '  return null;', '}', 'b = f(a);'];
+    assert.deepEqual(on(twice, 4, 'b = f(a);\nif (!b) {\n  return null;\n}', 'a.js'), { suggestion: 'b = f(a);\nif (!b) {\n  return null;\n}' });
+    assert.deepEqual(on(['step(a)', 'step(a)'], 2, 'step(a)\nstep(b)'), { suggestion: 'step(a)\nstep(b)' });
+    assert.deepEqual(fixFor({ path: 'a.py', line: 5, severity: 'major', comment: 'x', suggestion: 'toplam += 1\nreturn toplam / n' }, { line: 5, text: '    return toplam / n' }, () => undefined), { suggestion: '    toplam += 1\n    return toplam / n' });
+  });
+  it('… also when it has them changed in part; what only looks like them is no block written twice', () => {
+    const on = (path: string, lines: string[], line: number, suggestion: string) => fixFor({ path, line, severity: 'major', comment: 'x', suggestion }, { line, text: lines[line - 1]! }, (n) => lines[line - 1 + n]);
+    const taken = (path: string, lines: string[], line: number, suggestion: string) => assert.deepEqual(on(path, lines, line, suggestion), { suggestion }, suggestion);
+    const mean = ['def mean(v):', '    total = 0', '    for x in v:', '        total += x', '    return total / len(v)'];
+    assert.deepEqual(on('a.py', mean, 5, '    total = 0\n    for x in v:\n        total += float(x)\n    return total / len(v)'), without(3));
+    // (what it makes of its own line cannot be told: the block begins the fix)
+    assert.deepEqual(on('a.py', [...mean.slice(0, 4), '    return None'], 5, '    total = 0\n    for x in v:\n        total += float(x)\n    return total / len(v)').suggestion, undefined);
+    assert.deepEqual(on('a.js', ['x = f(1);', 'x = g(x);'], 2, 'x = f(1);\nx = h(x);'), { suggestion: 'x = h(x);' });
+    assert.deepEqual(on('a.js', ['if (!a) {', '  return null;', '}', 'b = f(a);'], 4, 'if (!a) {\n  return null;\n}\nb = f(a, 1);'), { suggestion: 'b = f(a, 1);' });
+    // a line of it changed, the head of the block or what it asks with; two things of one name; the head is not known
+    assert.deepEqual(on('a.py', ['        a = f(row)', '        use(a, row)', '    return out'], 3, '    for row in rows or []:\n        a = f(row)\n        use(a, row)\n    return out'), without(2));
+    assert.deepEqual(on('a.py', mean, 5, '    for x in v or []:\n        total += x\n    return total / len(v)'), without(4));
+    assert.deepEqual(on('a.py', ['def f(rows):', '    out = []', '    n = len(rows)', '    for i in range(n):'], 4, '    out: list = []\n    n = len(rows)\n    for row in rows:'), without(3));
+    assert.deepEqual(on('a.js', ['const q = "select * from t where id = " + id;', 'const rows = await db.query(q);'], 2, 'const q = "select * from t where id = ?";\nconst rows = await db.query(q, [id]);'), without(1));
+    // the head of its own line, also with a note between them; a key
+    assert.deepEqual(on('a.py', ['for u in users:', '    # one mail each', '    send(u)'], 3, 'for u in users:\n    send(u.mail)'), without(1));
+    assert.deepEqual(on('a.yml', ['job:', '  timeout: 10', '  retries: 3'], 3, '  timeout: 20\n  retries: 5'), without(2));
+    // one more like the line above is no line that was changed: a route, an argument, a value for the query, a filter, an item
+    taken('a.js', ["router.get('/users', listUsers);", "router.get('/users/:id', getUser);"], 2, "router.get('/users/me', getMe);\nrouter.get('/users/:id', getUser);");
+    taken('a.py', ['p.add_argument("--host", type=str, default="localhost", help="host to bind")', 'p.add_argument("--debug", action="store_true")'], 2, 'p.add_argument("--port", type=int, default=8080, help="port to bind")\np.add_argument("--debug", action="store_true")');
+    taken('A.java', ['    ps.setString(1, user.getName());', '    ps.executeUpdate();'], 2, '    ps.setString(2, user.getMail());\n    ps.executeUpdate();');
+    taken('a.py', ['    query = query.filter(User.active == True)', '    return query.all()'], 2, '    query = query.filter(User.deleted == False)\n    return query.all()');
+    taken('a.yml', ['  - uses: actions/checkout@v4', '  - run: npm ci'], 2, '  - uses: actions/setup-node@v4\n  - run: npm ci');
+    // … a check, in the block or after it, also when no more is known of the file; a loop over something else
+    taken('a.js', ['  if (order.items) {', '    total += order.items.length;'], 2, '    if (order.items.length > 0) {\n      total += order.items.length;\n    }');
+    taken('a.js', ['  if (!req.body.user.name) {', '    errors.push("x");', '  }', '  save(req.body);'], 4, '  if (!req.body.user.mail) {\n    errors.push("x");\n  }\n  save(req.body);');
+    taken('a.js', ['for (const x of a.items) {', '  n++;', '}', 'return n;'], 4, 'for (const x of b.items) {\n  n++;\n}\nreturn n;');
+    // after its own line: the check of what the line gives, as it stands above for another one; one more of the same kind
+    taken('a.go', ['\ta, err := open()', '\tif err != nil {', '\t\treturn nil, err', '\t}', '\tb, _ := parse(a)'], 5, '\tb, err := parse(a)\n\tif err != nil {\n\t\treturn nil, err\n\t}');
+    taken('a.c', ['    if (!buf)', '        return -1;', '    n = read(fd, buf, len);'], 3, '    n = read(fd, buf, len);\n    if (n < 0)\n        return -1;');
+    taken('a.c', ['    if (!buf)', '        goto out;', '    n = read(fd, buf, len);'], 3, '    n = read(fd, buf, len);\n    if (n < 0)\n        goto out;');
+    taken('a.js', ['  if (!a) {', '    return res.status(404).end();', '  }', '  const b = await B.find(a.b);'], 4, '  const b = await B.find(a.b);\n  if (!b) {\n    return res.status(404).end();\n  }');
+    taken('A.java', ['    if (a == null) {', '      return Optional.empty();', '    }', '    B b = repo.find(a);'], 4, '    B b = repo.find(a);\n    if (b == null) {\n      return Optional.empty();\n    }');
+    taken('A.java', ['    @Column(nullable = false)', '    private String name;'], 2, '    private String name;\n    @Column(nullable = false)\n    private String phone;');
+    // before it: the value of another key, the way out of another check, the check of another call, a line that is needed once more
+    taken('a.yaml', ['props:', '  name:', '    type: string', '  age:'], 4, '  mail:\n    type: string\n  age:');
+    taken('a.go', ['\tif a == nil {', '\t\treturn nil, err', '\t}', '\tuse(b)'], 4, '\tif b == nil {\n\t\treturn nil, err\n\t}\n\tuse(b)');
+    taken('a.go', ['\ta, err := open()', '\tif err != nil {', '\t\treturn nil, err', '\t}', '\tuse(a)'], 5, '\terr = a.check()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tuse(a)');
+    taken('A.java', ['    @Column(nullable = false)', '    private String name;', '    private String mail;'], 3, '    @Column(nullable = false)\n    private String mail;');
+    taken('A.java', ['    @NotNull(message = "required")', '    @Size(max = 255)', '    private String name;', '    private String mail;'], 4, '    @NotNull(message = "required")\n    @Size(max = 255)\n    private String mail;');
+    taken('a.go', ['\ts.mu.Lock()', '\ts.a = 1', '\ts.mu.Unlock()', '\ts.b = s.c + 2'], 4, '\ts.mu.Lock()\n\tc := s.c\n\ts.b = c + 2\n\ts.mu.Unlock()');
+    taken('a.html', ['<div class="row">', '  <input type="text" name="a">', '</div>', '<input type="text" name="b">'], 4, '<div class="row">\n  <input type="text" name="b">\n</div>');
+    taken('a.js', ['if (user) {', '  send(user);'], 2, '  if (user.mail) {\n    send(user);\n  }');
+    // (all of what is above it, as it is, is only context: the rest is weighed as any other)
+    assert.deepEqual(on('A.java', ['    @Column(nullable = false)', '    private String mail;'], 2, '    @Column(nullable = false)\n    private String mail = "";'), { suggestion: '    private String mail = "";' });
   });
   it('… and no other: a line that may well stand there twice, one that is not below it, the lines that are not known', () => {
     assert.deepEqual(fix(2, 'con = connect(1)\nreturn cur.fetchone()[0]'), { suggestion: '    con = connect(1)\n    return cur.fetchone()[0]' });
@@ -248,6 +337,13 @@ describe('a suggestion takes the place of one line', () => {
     assert.ok(performance.now() - t < 30_000);
   });
   const put = (path: string, text: string, suggestion: string) => fixFor({ path, line: 7, severity: 'major', comment: 'x', suggestion }, { line: 7, text }, () => undefined);
+  it('one that is its line as it is, or that without its indentation, is left out: it changes nothing, or breaks the file', () => {
+    // (as a model gave them on 2026-12-27, three times)
+    assert.deepEqual(put('a.py', '    return json.loads(veri)', 'return json.loads(veri)'), { without: 'it is line 7 as it is already: return json.loads(veri) – give the same comment once more, with that line as it should be in the suggestion, or with none' });
+    for (const [text, fix] of [['    return a', '    return a'], ['return a', 'return a\n'], ['\treturn a\r', 'return a'], ['    a = 1', 'a = 1\r\n']]) assert.match(put('a.py', text!, fix!).without ?? 'taken', /^it is line 7 as it is already: /, JSON.stringify(fix));
+    // moving it is a fix, and so is what is only taken away at its end; an empty line goes away
+    for (const [text, fix] of [['        return a', '    return a'], ['    a();', '        a();'], ['    a();   ', '    a();'], ['\ta();', '    a();'], ['   ', '']]) assert.deepEqual(put('a.js', text!, fix!), fix ? { suggestion: fix } : {}, JSON.stringify(fix));
+  });
   it('one that only adds lines is left out: its line would be gone – and the reviewer is told to repeat it', () => {
     // (as a model gave them on 2026-12-26: the return and the load were gone)
     assert.deepEqual(put('a.py', '    return cur.fetchone()[0]', 'con.close()'), { without: 'it takes the place of line 7, and too little of that line is in it: return cur.fetchone()[0] – if that line is to stay, give the same comment once more, with it in the suggestion, too, changed or as it is' });

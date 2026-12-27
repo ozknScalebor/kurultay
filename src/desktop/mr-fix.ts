@@ -5,7 +5,7 @@ import { activeGit, kurultayHome, projectSlug, stateDirFor, type GitKind, type G
 import { hostName, mrApi, repoPathOf, requestName, type MrApi } from '../integrations/git-host.js';
 import type { MergeRequestInfo, MrDiscussion } from '../integrations/gitlab-mr.js';
 import { GitRepo } from '../integrations/gitlab.js';
-import { codeAt, copySharedState, mrCommentText, mrRequests, mrSays, mrWhere, MR_REVIEW_NOTE, type MrAnswer } from '../integrations/jira-worker.js';
+import { ANSWER_MARK, codeAt, copySharedState, mrCommentText, mrRequests, mrSays, mrWhere, MR_REVIEW_NOTE, type MrAnswer } from '../integrations/jira-worker.js';
 import { abortable, errorMessage, fetchUntil } from '../util/async.js';
 import { removeSoon } from '../util/remove.js';
 import { writeFileAtomic } from '../util/replace-file.js';
@@ -656,7 +656,7 @@ export class MrFixes {
     const keep = new Set(rows.filter((r) => !says.some((a) => a.id === r.id) && (r.do === undefined || r.do)).map((r) => r.id));
     for (const a of says) {
       try {
-        const n = await c.reply(projectId, iid, a.id, `${a.done ? done : `${words.not}: ${a.why!.trim()}`}\n\n— Kurultay`);
+        const n = await c.reply(projectId, iid, a.id, `${a.done ? done : `${words.not}: ${a.why!.trim()}`}\n\n${ANSWER_MARK}`);
         if (n.id) this.keepAnswer(mr.id, n.id);
         answered.push(a.id);
       } catch (e) {

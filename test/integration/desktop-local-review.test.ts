@@ -284,7 +284,7 @@ describe('desktop service: a local review', () => {
     assert.equal(r.findings.find((f) => f.line === 11)!.suggestion, undefined);
     assert.equal(said[6], 'Taken: average.py:11. Its suggestion was left out: it has line 12 in it, which stays in the file.');
     assert.equal(said[3], 'Taken: average.py:12. Its suggestion was left out: it has line 13 in it, which stays in the file.');
-    assert.deepEqual(said.slice(7, 9), ['Taken: the suggestion for average.py:12.', 'You already gave this comment on this line.']);
+    assert.deepEqual(said.slice(7, 9), ['Taken: the suggestion for average.py:12.', 'You already gave this comment on this line. Its suggestion was left out: it is line 12 as it is already: con = sqlite3.connect(path) – give the same comment once more, with that line as it should be in the suggestion, or with none.']);
     assert.equal(r.findings.length, 6);
     assert.equal(all.done, 4);
     // (line 13 now: two lines came in above it)

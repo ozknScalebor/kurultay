@@ -21,7 +21,7 @@ import { CONTROL, maskCode, skeleton } from '../review/outline.js';
 import { cardLine, classText, fits, halves, lineCount, methodText, nameOf, PART_CHARS, PART_LINES, partsOf, piecesOf, piecesText, placesList, windows, type Part } from '../review/parts.js';
 import { errorMessage } from '../util/async.js';
 import { tryExtractJson } from '../util/text.js';
-import { findingsInText, NO_FINDINGS, reviewNudge, toComment, wordsBeside, writeIn, type ReviewLanguage } from './review-agent.js';
+import { findingsInText, NO_FINDINGS, reviewNudge, textOf, toComment, wordsBeside, writeIn, type ReviewLanguage, type ReviewRunRequest } from './review-agent.js';
 import { laterNotes, notesSection, type ReviewNote } from './review-notes.js';
 
 /** one conversation with the agent */
@@ -51,9 +51,11 @@ export interface FlowInput {
   intro: string;
   files: FileDiff[];
   before(path: string): Promise<string | undefined>;
+  /** comments that stand on lines already */
+  said?: Array<{ path: string; line: number; body: string }>;
   language: ReviewLanguage;
   signal: AbortSignal;
-  onComment(rc: ReviewComment): { ok: boolean; message: string; id?: string };
+  onComment: ReviewRunRequest['onComment'];
   onVerdict(id: string, v: Verdict): void;
   onPhase?(text: string): void;
   onStep?(text: string): void;
@@ -67,6 +69,8 @@ export interface FlowResult {
   gaps: string[];
 }
 
+/** how far apart two comments may stand and still be about one problem: the line that opens a file, and the one it should be closed at */
+const CLOSE_BY = 10;
 /** conversations at the same time */
 const AT_ONCE = 2;
 /** findings one conversation checks */
@@ -74,7 +78,7 @@ const CHECK_AT_ONCE = 8;
 /** conversations that fail one after the other before the review gives up */
 const GIVE_UP = 3;
 
-const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string }> = {
+const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: string; unplaced: string; generated: string; places: (n: number, names: string) => string; noSearch: string; notReviewed: string; notAnswered: string; onlyGenerated: string; nothingNew: string; sum: (n: number) => string; same: (at: string) => string; there: (at: string) => string; open: (at: string) => string }> = {
   Turkish: {
     breaks: 'Bu değişiklik kullanıldığı yerleri bozuyor:',
     maybe: 'Bu değişikliğin şu kullanım yerlerini bozup bozmadığı belli değil:',
@@ -89,6 +93,8 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     nothingNew: 'Son review\'dan bu yana gelen commit\'ler bu merge request\'in kendi değişikliklerine dokunmuyor, review edilecek yeni kod yok.',
     sum: (n) => `Değişiklik ${n} parçada review edildi.`,
     same: (at) => `${at} ile aynı sorun`,
+    there: (at) => `${at} için aynı sorun önceden yazılmış`,
+    open: (at) => `Yeni bir sorun bulunmadı; daha önce yazılan şu yorumlar hâlâ geçerli: ${at}.`,
   },
   English: {
     breaks: 'This change breaks places that use it:',
@@ -104,8 +110,13 @@ const WORDS: Record<ReviewLanguage, { breaks: string; maybe: string; unused: str
     nothingNew: 'The commits since the last review touch nothing of what this merge request changes, there is no new code to review.',
     sum: (n) => `The change was reviewed in ${n} parts.`,
     same: (at) => `the same problem as ${at}`,
+    there: (at) => `the same problem was written before, at ${at}`,
+    open: (at) => `No new problem was found; what was written before still stands: ${at}.`,
   },
 };
+
+/** why a finding is left out that stands on the change already, at `at` */
+export const saidThere = (language: ReviewLanguage, at: string): string => WORDS[language].there(at);
 
 const GIVE = `How to give the findings:
 - Record each finding with the review_comment tool of the "kurultay" MCP server (its name may read kurultay_review_comment or similar): path, line, severity (blocker, major, minor, nit), comment, and a suggestion only when the fix is short and certain.
@@ -122,7 +133,7 @@ interface Candidate {
   /** the finding's id where it is shown */
   ref: string;
   rc: ReviewComment;
-  /** places it speaks of, for the second look */
+  /** places it speaks of, for the second look (only one Kurultay wrote has them) */
   places: Use[];
   checked?: boolean;
 }
@@ -180,6 +191,8 @@ const wordIn = (text: string): string => {
   return got.listed ? got.rest : answerIn(text).rest;
 };
 const short = (text: string, n = 160) => text.replace(/\s+/g, ' ').slice(0, n);
+/** word for word the same */
+export const sameText = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
 /** a line number of a proof may be this far off: models count badly, what they quote is exact */
 const NEAR = 3;
@@ -226,13 +239,19 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
   // ---- what the reviewer finds
   const found: Candidate[] = [];
   const unplaced: string[] = [];
-  const take = (rc: ReviewComment, places: Use[] = []): { ok: boolean; message: string } => {
-    const r = input.onComment(rc);
+  /** where a problem that was found again stands on the change already */
+  const open = new Set<string>();
+  /** what is said when nothing was: that all is well only when nothing is open, and nothing given could not be read */
+  let unread = false;
+  const nothing = () => (unread || unplaced.length ? '' : open.size ? w.open([...open].join(', ')) : NO_FINDINGS[language]);
+  const take = (rc: ReviewComment, places: Use[] = []): ReturnType<ReviewRunRequest['onComment']> => {
+    const r = input.onComment(rc, places.length > 0);
     // (one that is there already got the suggestion it had not)
     const had = found.find((c) => c.ref === r.id);
     if (r.ok && had) had.rc = { ...had.rc, suggestion: rc.suggestion };
     else if (r.ok && r.id) found.push({ id: `F${found.length + 1}`, ref: r.id, rc, places });
-    return { ok: r.ok, message: r.message };
+    if (typeof r.there === 'string') open.add(r.there);
+    return r;
   };
   /** only the closing word is asked: what is found now nobody would check */
   let closed = false;
@@ -241,7 +260,14 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     const got = findingsInText(text);
     for (const f of got.findings) {
       const c = toComment(f);
-      if (typeof c !== 'string') take(c);
+      const r = typeof c === 'string' ? undefined : take(c);
+      if (r?.ok || r?.there) continue;
+      // (nobody tells the agent that it has no line to stand on, or no text: the author reads it under the closing word)
+      const at = [str(f.path ?? f.file), f.line].filter(Boolean).join(':');
+      const comment = textOf(f).replace(/\s+/g, ' ');
+      const line = comment ? `${at}: ${comment}` : JSON.stringify(f);
+      if (!comment && !at) unread = true;
+      else if (!unplaced.includes(line)) unplaced.push(line);
     }
     return got;
   };
@@ -596,7 +622,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     const unused = map.error ? [] : map.cards.filter((c) => c.kind === 'new' && !c.uses.length && !c.maybe.length && c.name !== c.owner && !/^(?:main|constructor|__\w+__)$/.test(c.name) && !c.signature.includes('@') && !/\boverride\b|\bvirtual\b/.test(c.signature) && !/(?:^|[/._-])(?:tests?|specs?)(?:[/._-]|$)|Tests?\.\w+$/i.test(c.path) && /^[A-Za-z_$]/.test(c.name));
     const said = made ?? (closer?.word || partWords.join('\n'));
     const summary = [
-      said || (error || found.length ? '' : NO_FINDINGS[language]),
+      said || (error || found.some((f) => !gone.some((g) => g.f === f)) ? '' : nothing()),
       unplaced.length ? `${w.unplaced}:\n${unplaced.map((u) => `- ${u}`).join('\n')}` : '',
       unused.length ? `${w.unused}: ${unused.slice(0, 20).map((c) => `\`${nameOf(c)}\` (${c.path}:${c.start})`).join(', ')}${unused.length > 20 ? ' …' : ''}` : '',
     ].filter(Boolean).join('\n\n');
@@ -698,7 +724,8 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         // on the method's own changed line; a method of a deleted file: on the place itself, when the change shows it
         const at = card.at !== undefined ? { path: card.path, line: card.at } : list1.map(({ p }) => p).find((p) => byPath.get(p.path)?.lines.has(p.line));
         const rc = at && toComment({ path: at.path, line: at.line, severity, comment });
-        if (!rc || typeof rc === 'string' || !take(rc, list1.map(({ p }) => p)).ok) unplaced.push(`${nameOf(card)} (${card.path}): ${comment.replace(/\n- /g, ' ')}`);
+        const r = rc && typeof rc !== 'string' ? take(rc, list1.map(({ p }) => p)) : undefined;
+        if (!r?.ok && !r?.there) unplaced.push(`${nameOf(card)} (${card.path}): ${comment.replace(/\n- /g, ' ')}`);
       };
       const grave = ['blocker', 'major', 'minor', 'nit'];
       for (const [card, l] of broken) give(card, w.breaks, l, grave.find((g) => l.some((x) => x.severity === g)) ?? 'major');
@@ -706,6 +733,13 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
     }
 
     // ==== 7
+    /** what is said close to a finding already: by one found before it, or on the change itself (two of Kurultay's own are about two methods) */
+    function near(f: Candidate): Array<{ id: string; path: string; line: number; body: string; there?: true }> {
+      return [
+        ...found.slice(0, found.indexOf(f)).filter((x) => !gone.some((g) => g.f === x) && !(f.places.length && x.places.length)).map((x) => ({ id: x.id, path: x.rc.path, line: x.rc.line, body: x.rc.comment })),
+        ...(input.said ?? []).map((x, i) => ({ ...x, id: `S${i + 1}`, there: true as const })),
+      ].filter((x) => x.path === f.rc.path && Math.abs(x.line - f.rc.line) <= CLOSE_BY).sort((a, b) => Math.abs(a.line - f.rc.line) - Math.abs(b.line - f.rc.line));
+    }
     async function check(): Promise<void> {
       const due = found.filter((f) => !f.checked);
       if (!due.length) return;
@@ -718,7 +752,10 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
           const lines = await map.read(path);
           if (lines) code.push(`${path}\n${windows(lines, list, path === f.rc.path ? 12 : 5)}`);
         }
-        return `${f.id}, ${f.rc.path}:${f.rc.line}: ${f.rc.comment}${f.rc.suggestion ? `\nSuggested in place of that line:\n${f.rc.suggestion}` : ''}\n${code.join('\n')}`;
+        // (one problem in other words, close by: nobody says so unasked)
+        const beside = near(f).slice(0, 3);
+        const asks = beside.length ? `\nClose to it: ${beside.map((x) => `${x.id} (line ${x.line}${x.there ? ', written there before' : ''}): "${short(x.body)}"`).join('; ')}. Is ${f.id} the same problem as one of them, in other words – not the same mistake at another place? Then answer "same" with its id for ${f.id}: "same": "${beside[0]!.id}".` : '';
+        return `${f.id}, ${f.rc.path}:${f.rc.line}: ${f.rc.comment}${f.rc.suggestion ? `\nSuggested in place of that line:\n${f.rc.suggestion}` : ''}${asks}\n${code.join('\n')}`;
       };
       const batches: Array<{ list: Candidate[]; text: string }> = [];
       for (const f of due) {
@@ -746,25 +783,36 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         for (const f of b.list) {
           f.checked = true;
           const a = r.ok ? r.value.get(f.id) : undefined;
-          const v = await verdict(a, f, b.list, r.ok ? r.value : new Map());
-          if (v.kind === 'wrong') gone.push({ f, why: v.why });
+          const { there, ...v } = await verdict(a, f, b.list, r.ok ? r.value : new Map());
+          // (one that stands on the change already is not refuted: the closing word may speak of it)
+          if (there) open.add(there);
+          if (v.kind === 'wrong') gone.push({ f, why: v.why, ...(there ? { told: true } : {}) });
           else if (v.kind === 'unsure') unsure.add(f);
           input.onVerdict(f.ref, v);
         }
       });
     }
-    async function verdict(a: Record<string, unknown> | undefined, f: Candidate, list: Candidate[], all: Map<string, Record<string, unknown>>): Promise<Verdict> {
+    /** (`there`: it stands on the change already, at that place) */
+    async function verdict(a: Record<string, unknown> | undefined, f: Candidate, list: Candidate[], all: Map<string, Record<string, unknown>>): Promise<Verdict & { there?: string }> {
       const said = str(a?.verdict).toLowerCase();
+      // the same as one that stays: this one goes (of several that name each other, the first stays)
+      const same = str(a?.same);
+      // (no answer: word for word what stands there is the same – what Kurultay wrote may be about another method)
+      const before = near(f).find((x) => (a ? x.id === same : x.there && !f.places.length && sameText(x.body, f.rc.comment)));
+      if (before) {
+        const at = `${before.path}:${before.line}`;
+        return { kind: 'wrong', ...(before.there ? { why: w.there(at), there: at } : { why: w.same(at) }) };
+      }
+      const twin = same !== f.id && list.find((x) => x.id === same);
+      if (twin && said.startsWith('wrong') && (!str(all.get(twin.id)?.same) || found.indexOf(twin) < found.indexOf(f))) return { kind: 'wrong', why: w.same(`${twin.rc.path}:${twin.rc.line}`) };
       if (said.startsWith('right')) return { kind: 'right' };
       const question = str(a?.question);
-      const unsure: Verdict = { kind: 'unsure', ...(question ? { question } : {}) };
+      // (the first of several that name each other is wrong only with a proof)
+      const unsure: Verdict = twin && said.startsWith('wrong') ? { kind: 'right' } : { kind: 'unsure', ...(question ? { question } : {}) };
       // no answer that can be read (asked twice – a weak model gives no JSON): the finding stays as the review wrote it;
       // only a second look that says it is not sure makes it a question
       if (said.startsWith('unsure')) return unsure;
       if (!a || !said.startsWith('wrong')) return { kind: 'right' };
-      // the same as one that stays: this one goes (of two that name each other, the first stays)
-      const twin = list.find((x) => x.id === str(a.same) && x !== f);
-      if (twin && (str(all.get(twin.id)?.same) !== f.id || list.indexOf(twin) < list.indexOf(f))) return { kind: 'wrong', why: w.same(`${twin.rc.path}:${twin.rc.line}`) };
       const proof = a.proof as { path?: unknown; line?: unknown; code?: unknown } | undefined;
       const why = str(a.why);
       const path = str(proof?.path).replace(/\\/g, '/').replace(/^\.\//, '');
@@ -786,9 +834,10 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
           const word = wordIn(await ask(closer.t, [
             '[Kurultay] The findings were checked once more by somebody else, and your closing word no longer fits them.',
             `Taken out, the author does not see them:\n${fresh.slice(0, 40).map(({ f, why }) => `- ${f.rc.path}:${f.rc.line} ${short(f.rc.comment)} – ${short(why)}`).join('\n')}${fresh.length > 40 ? `\n- and ${fresh.length - 40} more` : ''}`,
-            stay.length ? `These stay, the author reads them beside your word:\n${stay.slice(0, 60).map((f) => `- [${f.rc.severity}${unsure.has(f) ? ', asked as a question' : ''}] ${f.rc.path}:${f.rc.line} ${short(f.rc.comment)}`).join('\n')}${stay.length > 60 ? `\n- and ${stay.length - 60} more` : ''}` : 'No finding stays.',
+            stay.length ? `These stay, the author reads them beside your word:\n${stay.slice(0, 60).map((f) => `- [${f.rc.severity}${unsure.has(f) ? ', asked as a question' : ''}] ${f.rc.path}:${f.rc.line} ${short(f.rc.comment)}`).join('\n')}${stay.length > 60 ? `\n- and ${stay.length - 60} more` : ''}` : 'No new finding stays.',
+            open.size ? `Found again, and written on the change before – these problems are still open, your word may say so: ${[...open].join(', ')}` : '',
             `Write the closing word again, for the change and for what stays: what the change does in a sentence or two, and what you could not check. Say nothing of what was taken out, and no number of problems. Give only the closing word: no JSON, no new finding, no word about this message. ${writeIn(language)}`,
-          ].join('\n\n')));
+          ].filter(Boolean).join('\n\n')));
           if (word) {
             closer.word = word;
             for (const g of fresh) g.told = true;
@@ -802,7 +851,7 @@ export async function reviewFlow(input: FlowInput, host: FlowHost): Promise<Flow
         }
       }
       // (nothing of the findings: they stand beside it, and the person may still take one out)
-      made = [partWords[0], stay.length ? '' : NO_FINDINGS[language]].filter(Boolean).join('\n');
+      made = [partWords[0], stay.length ? '' : nothing()].filter(Boolean).join('\n');
     }
   } catch (e) {
     if (e instanceof Stopped || signal.aborted) return { status: 'stopped', summary: '', gaps };

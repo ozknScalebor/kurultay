@@ -326,6 +326,20 @@ const composer = () => ({ area: w.locator('.composer'), input: w.locator('.compo
 let sid = '';
 /** what is said where `reader` was picked for pictures, with what its test found */
 const saysBlind = (there) => new RegExp(`^reader.* does not see pictures: it is told that ${there}\\. Pick another model, or Auto\\. Why: it did not read the number in the test's picture – it answered “mock\\(reader\\) reply”\\.$`);
+test('Review with nothing chosen: its counts say "…" until the list is read, then what the list has – without Refresh', async () => {
+  // (the first look at Review in this window: later the list is there already)
+  const chips = w.locator('main .chip[data-count]');
+  const release = await hold('reviews.list');
+  await go('#/review');
+  await until(() => app.evaluate(() => globalThis.kHeld.count), 'the list asked for');
+  await until(async () => (await chips.count()) > 1, 'the counts');
+  assert.ok((await chips.allTextContents()).every((t) => /: …$/.test(t)), 'not read yet is not "0"');
+  await release();
+  await w.locator('.side a.item', { hasText: 'Add twice' }).waitFor();
+  await until(async () => (await chips.allTextContents()).some((t) => /: 1$/.test(t)), `the counts of the list: ${await chips.allTextContents()}`);
+  assert.ok((await chips.allTextContents()).every((t) => /: \d+$/.test(t)));
+});
+
 test('a session: the first message and the next; the model gets the picture, the texts and no mark; the title is the words; the session deleted, the files are gone', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const first = await screen('new-session', {

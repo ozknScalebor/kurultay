@@ -157,11 +157,15 @@ const ASKS = /^\W*(if|elif|else if|elsif|unless|while|until)\b(.*[:{]$|\s*\((?:[
 /** … or, with this beside it, one of the two is */
 const OTHERWISE = /^\W*(else(?!\s+if)|default|finally|ensure)\b/;
 /** a head whose words may all change: it holds the same lines as before */
-const HOLDS = /^\W*(for|foreach|while|switch|match|else|try|do|with|catch|except|finally)\b/;
+const HOLDS = /^\W*(for|foreach|while|switch|match|else|try|do|with|catch|except|rescue|finally)\b/;
 /** the name of a method where it is declared: what it takes and gives back may change */
 const METHOD = /^(?:async\s+)?def\s+([\w.?!]+)|^(?!\W*(?:if|elif|else|for|foreach|while|until|unless|switch|match|catch|except|with|return)\b)[^=("'`]*?([\w$]+)\s*\([^"'`]*\)[^"'`(]*\{/;
+/** what a head is, or the method it declares */
+const head = (t: string): string | undefined => HOLDS.exec(t)?.[1] ?? METHOD.exec(t.trim().slice(0, 300))?.slice(1).join('');
 /** a head of Python */
 const HEAD = /^(async\s+)?(if|elif|else|for|while|with|try|except|finally|def|class|match|case)\b/;
+/** … that goes on with the block above it */
+const GOES_WITH = /^(elif|else|except|finally)\b/;
 /** "key: value", with or without a value */
 const KEY = /^(?:- )?(["']?[\w.$@/-]+["']?)\s*(?::|=>)(?:\s+(.*))?$/;
 /** a line that brings something of another file in */
@@ -181,6 +185,8 @@ const share = (t: string, has: Set<string>): number => {
 function stands(lines: string[], line: string): boolean {
   // (tabs beside spaces: Python takes no such block)
   if (lines.some((l) => l.startsWith('\t')) && lines.some((l) => l.startsWith(' '))) return false;
+  // (what goes on with the block above its line does so in the fix, too)
+  if (GOES_WITH.test(line) && !GOES_WITH.test(lines[0]!.trim())) return false;
   const levels = [step(lines[0]!)];
   for (const [i, l] of lines.slice(1).entries()) {
     const at = step(l);
@@ -229,9 +235,14 @@ function keeps(fix: string[], line: string): boolean {
   if (key && !MAYBE.test(l)) return (!l.startsWith('- ') && fix.some((x) => KEY.exec(x.trim())?.[1] === key[1])) || share((key[2] ?? '').replace(/@\S+/, ''), has) > 0.5;
   const brings = BRINGS.test(l) ? [...words(brought(l))] : [];
   if (brings.length) return brings.some((x) => has.has(x));
-  // (what a head is, or the method it declares)
-  const head = (t: string) => HOLDS.exec(t)?.[1] ?? METHOD.exec(t.trim().slice(0, 300))?.slice(1).join('');
   return (!!head(l) && fix.some((x) => head(x) === head(l))) || share(l, has) > 0.5;
+}
+
+/** the fix is its line as it is – at the very left its indentation is lost, not taken away: applied, it changes nothing, or breaks the file */
+export function sameLine(fix: string, text: string): boolean {
+  const own = /^[ \t]*/.exec(fix)![0];
+  const plain = (t: string) => t.replace(/^[ \t]+/, '').replace(/[\r\n]+$/, '');
+  return !!fix.trim() && (!own || own === /^[ \t]*/.exec(text)![0]) && plain(fix) === plain(text);
 }
 
 /**
@@ -244,6 +255,7 @@ export function fitted(fix: string, at: { line: number; text: string }, path: st
   const text = at.text.trim().slice(0, 200);
   const again = 'give the same comment once more, with';
   const gone = { without: `it takes the place of line ${at.line}, and too little of that line is in it: ${text} – if that line is to stay, ${again} it in the suggestion, too, changed or as it is` };
+  if (sameLine(fix, at.text)) return { without: `it is line ${at.line} as it is already: ${text} – ${again} that line as it should be in the suggestion, or with none` };
   const put = indented(fix, at.text, path);
   if (put === undefined) return { without: `line ${at.line} ${begins}, and it is not clear how far in its lines belong there – ${again} the suggestion as it is to stand in the file` };
   // (a sentence written anew: half of its words are enough)
@@ -260,6 +272,65 @@ export function fitted(fix: string, at: { line: number; text: string }, path: st
   return { fix: put };
 }
 
+interface Line { line: number; text: string }
+
+/**
+ * A fix without the lines directly above its place, when it begins with them as they are (`over`: the nearest first): they
+ * only show where it belongs, and applied with them the file would have them twice.
+ */
+function placed(fix: string, own: string, over: Line[]): string {
+  const lines = fix.split('\n');
+  const at = lines.flatMap((l, i) => (l.trim() ? [i] : []));
+  // (its own line comes first: what is above may well be the same)
+  let n = lines[at[0]!]?.trim() === own ? 0 : Math.min(at.length - 1, over.length);
+  while (n > 0 && !over.slice(0, n).every((o, i) => o.text.trim() === lines[at[n - 1 - i]!]!.trim())) n--;
+  if (!n) return fix;
+  // (they say how far in the rest stands)
+  const rest = (indented(fix, over[n - 1]!.text) ?? fix).split('\n').slice(at[n]).join('\n');
+  // (only a bracket in front of its own line as it is: the file lacks one there)
+  return rest.trim() === own && !/\p{L}/u.test(lines[at[0]!]!) ? fix : rest;
+}
+
+/** a line that says nothing of the block it stands in: a bracket, or its end */
+const END = /^[^\p{L}]*$|^(end|fi|done|esac)\b|^<\//u;
+/** how much of a line another one has, of 1, that is not mostly something else (one word says too little, but as it is) */
+const kept = (l: string, x: string): number => (l === x ? 1 : words(l).size > 1 && share(x, words(l)) > 0.5 ? share(l, words(x)) : 0);
+/** what a line gives a value to, or its key */
+const name = (l: string): string | undefined => target(l) ?? /^["']?[\w.-]+["']?:(?=\s)/.exec(l)?.[0];
+/** … that is new with it, and cannot be there twice: `const q = …`, `String q = …`, `q := …`, `key: …` */
+const DECLARES = /^[\w$<>[\],.*&]+\s+[\w$*]|:=|^["']?[\w.-]+["']?:\s/;
+
+/**
+ * The line above its place that a fix has once more in front of its own line: it was written for the whole block, and the
+ * block would be there twice. The line is there as it is, or it declares the same name, or it is a changed head (of a loop,
+ * a method) with what it holds; any other line much like it is one more of its kind (a route, an argument, a check). When
+ * the file has a line between them that the fix has not, it is another block; one that ends with a way out is over.
+ */
+function twice(fix: string, own: string, over: Line[]): number | undefined {
+  const lines = fix.split('\n').filter((l) => l.trim());
+  const like = lines.map((l) => (l.trim() === own ? 2 : target(l) && target(l) === target(own) ? 1 : share(own, words(l))));
+  const most = Math.max(...like);
+  const at = most > 0.5 ? like.indexOf(most) : -1;
+  const front = lines.slice(0, at).map((l) => ({ in: step(l), is: l.trim() }));
+  const level = Math.min(...front.map((x) => x.in));
+  let near: number | undefined;
+  for (const { line, text } of over) {
+    const l = text.trim();
+    if (END.test(l) || NOTE.test(l)) continue;
+    const named = (x: string) => !!name(l) && name(l) === name(x);
+    const its = front.filter((x) => kept(l, x.is) > 0.5 || named(x.is));
+    if (!its.length || /\b(return|throw|raise|goto|break|continue)\b/.test(l)) return undefined;
+    if (its.some((x) => x.is === l)) near ??= line;
+    const top = its.filter((x) => x.in === level);
+    const holds = !!head(l) && (near !== undefined || step(lines.at(at)!) > level);
+    if (top.some((x) => x.is === l || (DECLARES.test(l) && named(x.is)) || (holds && head(l) === head(x.is) && kept(l, x.is) > 0.67))) return near ?? line;
+    // (what is like it under another head is no block written twice)
+    if (top.length) near = undefined;
+  }
+  // (all that is known of what is above it: a merge request shows three lines)
+  return near;
+}
+
 /**
  * The fix a comment can be applied with, for the line it stands on – or why it has none: a suggestion takes the place
  * of one line. `at`: the line; `below`: the text of the line so many further down (none: not known).
@@ -267,18 +338,25 @@ export function fitted(fix: string, at: { line: number; text: string }, path: st
 export function fixFor(c: ReviewComment, at: { line: number; text: string }, below: (n: number) => string | undefined): { suggestion?: string; without?: string } {
   if (!c.suggestion) return {};
   if (at.line !== c.line) return { without: 'it is for another line' };
-  const own = c.suggestion.trimStart().split('\n')[0]!;
-  const all = further(c.suggestion);
+  const over: Line[] = [];
+  for (let n = 1, text = below(-1); text !== undefined && n <= 60; text = below(-++n)) if (text.trim()) over.push({ line: at.line - n, text });
+  const text = at.text.trim();
+  const fix = placed(c.suggestion.replace(/\r\n/g, '\n'), text, over);
+  const own = fix.trimStart().split('\n')[0]!;
+  const all = further(fix);
   // one that ends with its own line, changed, only adds lines before it, too: what follows in the file follows it as before
   const mine = target(at.text);
   const before = !!mine && mine === target(all.at(-1) ?? '') && mine !== target(own) && mine !== target(below(1) ?? '');
-  const rest = !before && reach(c.suggestion, at.text) > 1 ? all : [];
+  const rest = !before && reach(fix, at.text) > 1 ? all : [];
   const file = rest.map((_, i) => below(i + 1)?.trim());
-  // the lines below, one after the other as they are: also those that may well stand in a file many times ("return;", "}")
-  if (rest.some(Boolean) && rest.every((l, i) => l === file[i])) return { without: `it has line ${at.line + 1} in it, which stays in the file` };
+  const inIt = (line: number) => ({ without: `it has line ${line} in it, which stays in the file` });
+  // nothing but the lines below, as they are: they only show where it belongs, too – unless the fix moves them: all with its line, or under it
+  if (rest.some(Boolean) && rest.every((l, i) => l === file[i])) return own.trim() === text || opens(own.trim()) !== opens(text) ? inIt(at.line + 1) : fixFor({ ...c, suggestion: fix.split('\n').find((l) => l.trim())! }, at, below);
   // (the next line anywhere in it, one further down only in its place: the same check may well follow there)
   const i = rest.findIndex((l, n) => !!file[n] && ((wordy(file[n]) && ((l === file[n] && !LEAVES.test(l)) || (n === 0 && rest.includes(file[n])))) || sameTarget(l, file[n], own)));
-  if (i >= 0) return { without: `it has line ${at.line + 1 + i} in it, which stays in the file` };
-  const put = fitted(c.suggestion, at, c.path);
+  if (i >= 0) return inIt(at.line + 1 + i);
+  const up = twice(indented(fix, at.text, c.path) ?? fix, text, over);
+  if (up) return inIt(up);
+  const put = fitted(fix, at, c.path);
   return 'fix' in put ? { suggestion: put.fix } : put;
 }

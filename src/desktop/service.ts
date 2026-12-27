@@ -3228,21 +3228,25 @@ export class DesktopService extends EventEmitter {
     }
   }
 
-  /** the commits of the work, the oldest first: what its merge request is named by */
-  private async commitsOf(w: Work): Promise<Array<{ subject: string; body: string }>> {
+  /** the commits of the work, the oldest first: what its merge request is named by (`own`: without those that are on another branch of the server) */
+  private async commitsOf(w: Work, own = false): Promise<Array<{ subject: string; body: string }>> {
     const repo = new GitRepo(w.root);
     const into = w.into && (await hasRemoteBranch(w.root, w.into, w.remote)) ? `refs/remotes/${w.remote}/${w.into}` : undefined;
     const not = [into, w.start].filter((x): x is string => !!x);
-    const out = (await repo.git(['log', '--reverse', '--no-merges', '-n', '50', '--format=%s%x1f%b%x1e', 'HEAD', ...(not.length ? ['--not', ...not] : [])], { allowFail: true })).stdout;
+    const out = (await repo.git(['log', '--reverse', '--no-merges', '-n', '50', '--format=%s%x1f%b%x1e', 'HEAD', '--not', ...not, ...(own && w.branch ? [`--exclude=${w.remote}/${w.branch}`, `--remotes=${w.remote}`] : [])], { allowFail: true })).stdout;
     return out.split('\x1e').map((r) => r.trim().split('\x1f')).filter((r) => r[0]).map(([subject = '', body = '']) => ({ subject, body: body.trim() }));
   }
 
-  /** what a merge request is called: its (first) commit, and all of them in its description – with the issue it is for */
+  /**
+   * What a merge request is called: its (first) commit, and all of them in its description – with the issue it is for.
+   * A branch that began on the branch of another work has that one's commits before its own: they do not name it.
+   */
   private async requestWords(w: Work): Promise<{ title: string; description: string }> {
     const commits = await this.commitsOf(w);
     const said = commits.length > 1 ? commits.map((c) => `- ${c.subject}`).join('\n') : commits[0]?.body ?? '';
     const issue = w.key ? this.jiraIssues.find((i) => i.key === w.key)?.url ?? w.key : '';
-    return { title: commits[0]?.subject ?? w.branch!, description: [issue, said].filter(Boolean).join('\n\n') };
+    const [first = commits[0]] = commits.length > 1 ? await this.commitsOf(w, true) : [];
+    return { title: first?.subject ?? w.branch!, description: [issue, said].filter(Boolean).join('\n\n') };
   }
 
   /** a project session's merge request, its branch on the server (`said`: the address the server gave to the push); kept with its branch, so Push says that it updates it */
@@ -4041,6 +4045,8 @@ export class DesktopService extends EventEmitter {
     const d = await snap.since(before, { checkpoint: join(t.work!, 'checkpoint.json'), diff: join(t.work!, 'changes.diff'), label: `${basename(t.work!)}: ${titleOf(t.text).split('\n')[0].slice(0, 120)}` });
     // a Turkish (Windows-1254) file the agent wrote back as UTF-8: put back in its encoding
     for (const r of d.reencoded ?? []) log?.step(r.lost ? 'warn' : 'info', `${r.path}: the agent wrote it as UTF-8 – put back in its encoding (${r.encoding})${r.lost ? `; ${plural(r.lost, 'character')} on the lines it changed could not be known again and are "?" – look at them` : ''}`);
+    // another branch, a pull: its files are not the agent's changes, and Discard does not write the old ones over them
+    if (d.brought) log?.step('git', `git brought ${plural(d.brought.files, 'file')} of other commits into the folder (${d.brought.how}) – not counted as changes of this turn, and Discard leaves ${d.brought.files === 1 ? 'it' : 'them'} as ${d.brought.files === 1 ? 'it is' : 'they are'}`, [], { stage: 'apply' });
     if (!d.files.length) return [];
     const counted = new Map(diffFiles(d.diff).map((f) => [f.path, f]));
     const unkept = d.files.filter((f) => f.unkept).map((f) => f.path);
@@ -5837,7 +5843,7 @@ export class DesktopService extends EventEmitter {
       let opening: Promise<unknown> = Promise.resolve();
       const result = await reviewFlow(
         {
-          root: r.root, role: r.role, intro: r.intro, files: r.files, before: r.before, language: r.language ?? 'Turkish', signal: r.signal,
+          root: r.root, role: r.role, intro: r.intro, files: r.files, before: r.before, said: r.said, language: r.language ?? 'Turkish', signal: r.signal,
           onComment: r.onComment, onVerdict: r.onVerdict, onPhase: r.onPhase, onStep: r.onStep,
         },
         {

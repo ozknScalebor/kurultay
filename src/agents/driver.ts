@@ -23,6 +23,9 @@ import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
 import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
 
+/** what Qwen Code says of its conversation when it shortens it, in a message of its own beside the answer (a line of warning may follow) */
+const SHORTENS = /^\s*IMPORTANT: This conversation [^\n]*\. A compressed context will be sent for future messages \(compressed from: [^\n]*(?:\n[^\n]*)?\s*$/;
+
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'other';
 
 export interface ToolStep {
@@ -84,8 +87,10 @@ export interface RuntimeOptions extends LaunchContext {
   unattendedRoot?: string;
   /** the window of the model the next request goes to: the agent is told when it is another one than before (see fitWindow) */
   window?: () => number | undefined;
-  /** a message goes to the agent */
-  onMessage?: () => void;
+  /** a message goes to the agent (`more`: Kurultay's own, it goes on with the task of the one before) */
+  onMessage?: (sessionId: string, more: boolean) => void;
+  /** a step that is no read was done in a conversation (a sub-agent's is its own, not the session it works for) */
+  onDone?: (conversation: string, step: ToolStep) => void;
   /** what the agent does at the gateway: model requests open now, and when it last asked for or got something */
   activity?: () => { open: number; at: number };
   /** a turn in which nothing happens this long – no update, no model request, no step running, no question open – is stopped (default 10 min, 0: never) */
@@ -282,7 +287,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     if (side) {
       const sub = new SubAgents(side, {
         isOwn: (id) => this.cwds.has(id),
-        onUpdate: (own, u) => this.onUpdate(own, u),
+        onUpdate: (own, u, session) => this.onUpdate(own, u, session),
         onPermission: (own, call) => this.subAgentAsks(own, call),
         onQuestion: async (own, call, questions) => {
           const r = await this.asked({ sessionId: own, toolCall: { ...call, _meta: { qwenInteractionKind: 'user_question', qwenQuestions: questions } }, options: SUB_AGENT_OPTIONS });
@@ -435,7 +440,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     const command = this.spec.id === 'opencode' ? /^\s*\/(\S+)/.exec(message)?.[1] : undefined;
     for (let i = 0; command && !this.commands.size && i < 40; i++) await sleep(50);
     if (signal?.aborted) return 'cancelled';
-    this.opts.onMessage?.();
+    this.opts.onMessage?.(sessionId, more && !words);
     if (command && command !== 'compact' && !this.commands.has(command)) message = `[Kurultay] A message, not a command:\n${message}`;
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
     for (const r of roots) this.given.add(r);
@@ -604,13 +609,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     this.spec.stopHelpers?.(this.opts.home);
   }
 
-  private onUpdate(sid: string, u: AcpUpdate): void {
+  private onUpdate(sid: string, u: AcpUpdate, /** a sub-agent's, when it is one */ conversation = sid): void {
     const emit = (ev: AgentEvent): boolean => this.emit('event', sid, ev);
     this.lastAt.set(sid, Date.now());
     switch (u.sessionUpdate) {
       // what a sub-agent says is for the agent that started it (its result), not a part of the answer
       // (nor is the summary of a conversation it shortens)
-      case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
+      case 'agent_message_chunk': { if (bySubAgent(u) || this.summaries.has(String(u.messageId))) return; const t = contentText(u.content); if (SHORTENS.test(t)) { this.shortened.add(sid); emit({ type: 'shortened' }); return; } const said = this.turns.get(sid)?.said; const m = String(u.messageId); said?.set(m, (said.get(m) ?? '') + t); if (t) emit({ type: 'text', text: t }); return; }
       case 'agent_thought_chunk': { if (bySubAgent(u)) return; const t = contentText(u.content); if (t) emit({ type: 'thought', text: t }); return; }
       case 'user_message_chunk': { const t = contentText(u.content); if (t) emit({ type: 'user', text: t }); return; }
       case 'tool_call':
@@ -633,6 +638,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
         if (step.status === 'completed' || step.status === 'failed') {
           open.delete(id);
           this.stepClock.delete(id);
+          if (step.status === 'completed' && step.kind !== 'read') this.opts.onDone?.(conversation, step);
         } else {
           open.add(id);
           this.stepClock.set(id, { at: Date.now(), ran: step.status === 'in_progress' || !!this.stepClock.get(id)?.ran, title: step.title, kind: step.kind });
