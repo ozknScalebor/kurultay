@@ -249,7 +249,7 @@ const isWorld = (base: string): boolean => {
 };
 
 /** what a server says of an error, without the JSON around it ({"message":{"error":"Request timed out"}}) */
-const said = (text: string): string => {
+export const said = (text: string): string => {
   try {
     const j = JSON.parse(text) as { message?: unknown; error?: unknown };
     const m = (typeof j.message === 'object' && j.message ? (j.message as { error?: unknown }).error : j.message) ?? j.error;

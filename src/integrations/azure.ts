@@ -4,7 +4,7 @@ import { abortAfter, parallel } from '../util/async.js';
 import { azureWeb, remoteHost } from '../util/git-remote.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { addressOf, GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
-import { GitLabError, ofEach, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
+import { GitLabError, ofEach, readAgain, said, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -191,10 +191,10 @@ export class AzureDevOps {
       signal,
     }));
     const what = path.split('?')[0];
-    // a sign-in page instead of the answer (203 with HTML): the token was not taken
-    if (r.status === 401 || (r.status === 203 && /text\/html/i.test(r.headers.get('content-type') ?? ''))) throw new AzureError('Azure DevOps did not accept the token (HTTP 401) – Settings › Git › Azure DevOps', 401);
+    // a sign-in page instead of the answer (203, or 200 at the end of a redirect): the token was not taken
+    if (r.status === 401 || (r.ok && /text\/html/i.test(r.headers.get('content-type') ?? ''))) throw new AzureError('Azure DevOps did not accept the token (HTTP 401) – Settings › Git › Azure DevOps', 401);
     if (!r.ok) {
-      const text = (await r.text().catch(() => '')).slice(0, 300);
+      const text = said(await r.text().catch(() => '')).slice(0, 300);
       if (r.status === 403) throw new AzureError(`Azure DevOps: the token may not do this (HTTP 403 for ${what}) – it needs Code (read & write)${text ? ` – ${text}` : ''}`, 403);
       throw new AzureError(`Azure DevOps: HTTP ${r.status} for ${what}${text ? ` – ${text}` : ''}`, r.status);
     }

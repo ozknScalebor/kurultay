@@ -90,10 +90,12 @@ describe('Azure DevOps: how the server answers', () => {
     assert.deepEqual(seen.map((s) => s.url), [`${COLL}/_apis/projects?$top=1&api-version=7.0`, `${COLL}/_apis/x?api-version=6.0`, 'https://other.local/_apis/y?api-version=7.0']);
   });
 
-  it('a token it does not take (401, or a sign-in page with 203); one that may not do this (403, with the server\'s words); any other failure with its status', async () => {
+  it('a token it does not take (401, or a sign-in page with 203 or 200); one that may not do this (403, with the server\'s words); any other failure with its status', async () => {
     for (const [r, re, status] of [
       [json({}, 401), /did not accept the token \(HTTP 401\)/, 401],
       [text('<html>sign in</html>', 203, 'text/html; charset=utf-8'), /did not accept the token/, 401],
+      [text('<html>sign in</html>', 200, 'text/html; charset=utf-8'), /did not accept the token/, 401],
+      [json({ $id: '1', innerException: null, message: 'TF401027: You need the Git \'PullRequestContribute\' permission.', typeName: 'x' }, 403), /it needs Code \(read & write\) – TF401027: You need the Git 'PullRequestContribute' permission\.$/, 403],
       [text('TF400813: not authorized', 403), /the token may not do this \(HTTP 403 for \/_apis\/thing\) – it needs Code \(read & write\) – TF400813: not authorized/, 403],
       [text('', 403), /HTTP 403 for \/_apis\/thing\) – it needs Code \(read & write\)$/, 403],
       [text('boom', 500), /^Azure DevOps: HTTP 500 for \/_apis\/thing – boom$/, 500],
