@@ -170,6 +170,15 @@ export function agentContract(id: AgentId, expect: ContractExpect): void {
       assert.deepEqual(leaked, [], 'the real key is in none of the agent\'s files');
     });
 
+    it('a message that begins with "/" and is none of its commands reaches the model; its own is one', async () => {
+      assert.match((await turn('/api/ping fails, look at it')).said, /PONG/);
+      // (the other agents give a command they do not know to the model themselves, and one's /init writes a file)
+      if (id !== 'opencode') return;
+      await turn('/init');
+      const said = mock.log.flatMap((l) => (l.body.messages as Array<{ role: string; content: unknown }>).filter((m) => m.role === 'user').map((m) => JSON.stringify(m.content)));
+      assert.ok(said.some((x) => /AGENTS\.md/.test(x)) && !said.some((x) => /"\/init/.test(x)), 'the command, not its name');
+    });
+
     it('writes a file with its own tool and reports the step with the file', async () => {
       const target = join(work, 'hello.txt');
       const r = await turn(`WRITE_FILE ${target}`);

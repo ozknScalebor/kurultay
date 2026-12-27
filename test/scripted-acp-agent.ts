@@ -118,6 +118,9 @@ if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) =>
 /** nothing runs in this process any more: no message is heard, not even the end of its input */
 const goDeaf = (): void => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 
+/** (as OpenCode: a moment after the conversation is open) */
+const sayCommands = (id: string): void => void setTimeout(() => update(id, { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'init' }] }), 20);
+
 async function handle(m: { id?: number; method?: string; params?: Record<string, unknown> }): Promise<void> {
   const p = m.params ?? {};
   const reply = (result: unknown): void => out({ jsonrpc: '2.0', id: m.id, result });
@@ -138,6 +141,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       // (and the tools it read reach its list a moment after – their answer was still on its way when Kurultay saw them read)
       if (late > 0) setTimeout(() => void connectMcp(s.id, p.mcpServers, 120), late);
       else await connectMcp(s.id, p.mcpServers);
+      sayCommands(s.id);
       return reply({ sessionId: s.id, configOptions: [{ id: 'model', category: 'model', currentValue: s.model, options: [{ value: s.model }] }] });
     }
     case 'session/load': {
@@ -150,6 +154,7 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
         if (x.role === 'user') update(s.id, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: textOf(x) } });
         else if (x.role === 'assistant' && x.content) update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: textOf(x) } });
       }
+      sayCommands(s.id);
       return reply(null);
     }
     case 'session/set_config_option': {
@@ -163,7 +168,9 @@ async function handle(m: { id?: number; method?: string; params?: Record<string,
       if (!s) return out({ jsonrpc: '2.0', id: m.id, error: { code: -32002, message: 'no such session' } });
       sessions.set(s.id, s);
       const parts = (p.prompt as Array<{ type?: string; text?: string; mimeType?: string; data?: string }>) ?? [];
-      const text = parts.map((x) => x.text ?? '').join('');
+      const text = parts.map((x) => x.text ?? '').join('').replace(/^\s*\/init\b/, 'Create AGENTS.md.');
+      // (as OpenCode: a first word with a slash is a command, and one it does not know ends the turn without a word)
+      if (/^\s*\/\S/.test(text)) return reply({ stopReason: 'end_turn' });
       const pictures = parts.filter((x) => x.type === 'image');
       s.messages.push({ role: 'user', content: pictures.length ? [{ type: 'text', text }, ...pictures.map((x) => picture(x.mimeType!, x.data!))] : text });
       // (kept as it comes, as the real ones do: a process that is ended in the middle has it when it is started again)

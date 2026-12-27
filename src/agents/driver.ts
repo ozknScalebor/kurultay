@@ -12,6 +12,7 @@ import { kurultayHome } from '../config.js';
 import { packInfo, unpackedDir } from './pack.js';
 import { AcpClient, AcpError, contentText, type AcpInitResult, type AcpMcpServerStdio, type AcpPermissionOutcome, type AcpPermissionReply, type AcpPermissionRequest, type AcpSessionInfo, type AcpStopReason, type AcpUpdate } from './acp.js';
 import { withoutProxies } from './fence.js';
+import { sleep } from '../util/async.js';
 import { readySoon } from '../util/process-tree.js';
 import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './specs.js';
 import { unattendedCommandRisk } from './command-guard.js';
@@ -404,6 +405,9 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     }
   }
 
+  /** the commands the agent says it has: a message may begin with one ("/init") */
+  private readonly commands = new Set<string>();
+
   /** the folders of the files the person attached to what this agent was told: it reads them without asking */
   private readonly given = new Set<string>();
   /** the conversations that were told a file */
@@ -426,8 +430,13 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
    * shortened; `more`: what they asked with the messages before it holds as well.
    */
   async prompt(sessionId: string, message: string, signal?: AbortSignal, onSent?: () => void, words?: string, more = false): Promise<AcpStopReason> {
+    // (OpenCode takes a first word such as "/api/users" for a command, and ends the turn without a word when it knows none of
+    // that name; which it has, it says a moment after the conversation is open)
+    const command = this.spec.id === 'opencode' ? /^\s*\/(\S+)/.exec(message)?.[1] : undefined;
+    for (let i = 0; command && !this.commands.size && i < 40; i++) await sleep(50);
     if (signal?.aborted) return 'cancelled';
     this.opts.onMessage?.();
+    if (command && command !== 'compact' && !this.commands.has(command)) message = `[Kurultay] A message, not a command:\n${message}`;
     const { text, images, roots } = tellAgent(message, { images: !!this.init?.agentCapabilities?.promptCapabilities?.image, window: this.opts.window?.() });
     for (const r of roots) this.given.add(r);
     if (roots.length && !this.withFiles.has(sessionId)) {
@@ -635,6 +644,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       case 'plan': emit({ type: 'plan', entries: (u.entries ?? []).map((e) => ({ content: e.content, status: e.status })) }); return;
       // (the window is the model's: an agent may have been told another one – qwenWindow)
       case 'usage_update': emit({ type: 'usage', used: Number(u.used ?? NaN) || undefined, size: Number(u.size ?? NaN) ? windowOf(this.toldWindow.get(sid) ?? '') ?? Number(u.size) : undefined }); return;
+      case 'available_commands_update': { for (const c of (u.availableCommands as Array<{ name: string }> | undefined) ?? []) this.commands.add(c.name); emit({ type: 'other', update: u }); return; }
       default: emit({ type: 'other', update: u });
     }
   }

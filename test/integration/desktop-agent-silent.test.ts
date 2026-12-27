@@ -41,6 +41,21 @@ describe('a model that answers with nothing', () => {
     kit.models[0].thinks = false;
   });
 
+  it('a message that begins with "/" is a message: it reaches the model', async () => {
+    kit.script = ({ user }) => say(user.includes('/api/users returns 500') ? 'It is fixed.' : 'Hello.');
+    const { id } = (await svc.call('sessions.start', { project: kit.project({ 'a.txt': 'a\n' }), text: 'Hello' })) as { id: string };
+    await kit.ended(svc, id);
+    await svc.call('sessions.send', { id, text: '/api/users returns 500 when the name is empty' });
+    const { status, turns: [, t] } = await kit.ended(svc, id);
+    assert.deepEqual([status, t.text, t.answer], ['done', '/api/users returns 500 when the name is empty', 'It is fixed.']);
+    // (a command it has is one – also as the first message to a process, that has not said yet which it has)
+    kit.script = ({ user }) => say(user.startsWith('Create AGENTS.md') ? 'It is there.' : 'Hello.');
+    const app = await createApp({ root: kit.project({ 'a.txt': 'a\n' }), config: join(kit.home, 'config.json'), requireModels: true });
+    const o = { agent: 'opencode', permissions: 'auto', write: () => undefined, note: () => undefined } as const;
+    await cliRun(app, 'Hello', o);
+    assert.equal((await cliRun(app, '/init', { ...o, resume: true })).answer, 'It is there.');
+  });
+
   it('a Jira issue and the command line: no work that is done, and nothing "found to change"', async () => {
     kit.script = () => say('');
     const root = kit.project({ 'a.txt': 'a\n' });
