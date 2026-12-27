@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fixFor, sameLine, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
-import { GitRepo, repoSlug } from '../integrations/gitlab.js';
+import { cloneFolder, GitRepo } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
 import { saysDone } from '../integrations/jira-worker.js';
@@ -695,7 +695,7 @@ export class Reviews {
 
   /** Review's own clone of a repository, brought up to the server's (made when there is none). Fix with AI works from it when the project is not open here. */
   async clone(project: { path: string; url: string }, signal?: AbortSignal): Promise<string> {
-    const dir = this.cloneDir(project.path);
+    const dir = this.cloneDir(project.path, project.url);
     return this.gitQueue.turn(dir, async () => {
       const had = existsSync(dir);
       try {
@@ -714,8 +714,14 @@ export class Reviews {
     return this.gitQueue.turn(dir, fn, signal);
   }
 
-  private cloneDir(path: string): string {
-    return join(reviewsDir(), 'repos', repoSlug(path));
+  private cloneDir(path: string, url: string): string {
+    return cloneFolder(join(reviewsDir(), 'repos'), path, url, (origin) => {
+      try {
+        return repoPathOf(this.kind(), origin, this.gitlab().url).path.toLowerCase() === path.toLowerCase();
+      } catch {
+        return false;
+      }
+    });
   }
 
   /** One removal at a time; a look while one runs is taken after it (with the newest list). */
@@ -1046,7 +1052,7 @@ export class Reviews {
     // the merge request's branch in a work tree of its own: the reviewer reads the project, not only the diff
     show('fetching the branch');
     const url = this.cloneUrl(project);
-    const cloneDir = this.cloneDir(project.path || mr.project);
+    const cloneDir = this.cloneDir(project.path || mr.project, url);
     const clone = new GitRepo(cloneDir, this.gitlab(), signal);
     const dir = join(reviewsDir(), 'trees', this.treeName(mr.project, st.iid));
     // a review after a published one of an older commit: what changed since is what is looked at
@@ -1088,7 +1094,8 @@ export class Reviews {
       }
       if (!from) throw new Error(`the commit the merge request starts from could not be found (target branch ${mr.targetBranch})`);
       const tree = new GitRepo(dir, this.gitlab(), signal);
-      if (await clone.hasTree(dir)) {
+      // (one that does not know the commit is of another clone: on another server the same project and number is another request)
+      if ((await clone.hasTree(dir)) && !(await tree.git(['cat-file', '-e', `${mr.sha}^{commit}`], { allowFail: true })).code) {
         await tree.git(['reset', '--quiet', '--hard']);
         await tree.git(['clean', '-fdq', '-e', '.kurultay']);
         await tree.git(['checkout', '--quiet', '--detach', mr.sha]);

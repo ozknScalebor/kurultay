@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -134,7 +135,7 @@ export function ownGitDirs(dir: string): string[] {
   // outside its home – in the Clone folder of the settings, where the person may keep projects of theirs – by the names
   // Kurultay gives (see issueWorkPaths and localWorkTree)
   const url = /^\s*url = (.+)$/m.exec(readFileSync(join(shared, 'config'), 'utf8'))?.[1];
-  const clone = atHome(shared) || (!!url && basename(dirname(shared)) === repoSlug(url));
+  const clone = atHome(shared) || (!!url && isSlugOf(basename(dirname(shared)), url));
   const tree = clone || atHome(dir) || (own !== shared && /[\\/]local[\\/][^\\/]+-[0-9a-f]{8}[\\/][^\\/]+$/.test(resolve(dir)));
   return [...new Set([...(tree ? [own] : []), ...(clone ? [shared] : [])])];
 }
@@ -242,11 +243,8 @@ export class GitRepo {
     // (see issueWorkPaths and localWorkTree)
     if (at.length > 1 && at[0]!.endsWith('.issues')) return true;
     if (at.length > 2 && at[0] === 'local' && /-[0-9a-f]{8}$/.test(at[1]!)) return true;
-    try {
-      return repoSlug(url ?? /^\s*url = (.+)$/m.exec(readFileSync(join(this.cfg.workDir!, at[0]!, '.git', 'config'), 'utf8'))?.[1]?.trim() ?? '') === at[0];
-    } catch {
-      return false;
-    }
+    const of = url ?? originIn(join(this.cfg.workDir!, at[0]!));
+    return !!of && isSlugOf(at[0]!, of);
   }
 
   /** what git says of its settings (none: nothing) */
@@ -971,14 +969,48 @@ export function branchProblem(name: string): string | undefined {
   return undefined;
 }
 
+/** An address without how the repository is reached, as whom, and its ".git". */
+const bareAddress = (url: string): string => url.replace(/^[a-z]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/\.git\/?$/, '');
+/** … as two of them are compared */
+const addressKey = (url: string): string => bareAddress(url).replace(/[:/\\]+/g, '/').toLowerCase();
+
+/**
+ * The folder names of a repository, by its address: what the address says, and that with a mark of the whole of it. The first
+ * is `clear` when it says everything – a long one is cut, and letters beyond ASCII are all one "_": two repositories have it.
+ */
+function slugsOf(url: string): { plain: string; marked: string; clear: boolean } {
+  const name = bareAddress(url).replace(/[^A-Za-z0-9._-]+/g, '_');
+  // (cut shorter with the mark: Windows takes 260 characters for a whole path, and the files need some of them)
+  const marked = `${name.slice(0, 80)}-${createHash('sha256').update(addressKey(url)).digest('hex').slice(0, 10)}`;
+  return { plain: name.slice(0, 120), marked, clear: name.length <= 120 && !/[^\x00-\x7f]/.test(url) };
+}
+
 /** A folder name for a repository URL. */
 export function repoSlug(url: string): string {
-  return url
-    .replace(/^[a-z]+:\/\//i, '')
-    .replace(/^[^@/]+@/, '')
-    .replace(/\.git\/?$/, '')
-    .replace(/[^A-Za-z0-9._-]+/g, '_')
-    .slice(0, 120);
+  const { plain, marked, clear } = slugsOf(url);
+  return clear ? plain : marked;
+}
+
+const isSlugOf = (name: string, url: string): boolean => [slugsOf(url).plain, slugsOf(url).marked].includes(name);
+
+/** The address a clone is of (none: there is no clone in this folder). */
+function originIn(dir: string): string | undefined {
+  try {
+    return /^\s*url = (.+)$/m.exec(readFileSync(join(dir, '.git', 'config'), 'utf8'))?.[1]?.trim();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The folder of a repository's clone in `base`: where it is already, else a new one that no other repository's clone has. (Earlier
+ * versions knew the plain names only.) `is`: an address that is another one of the same repository.
+ */
+export function cloneFolder(base: string, name: string, url = name, is: (origin: string) => boolean = () => false): string {
+  const { plain, marked, clear } = slugsOf(name);
+  const [first, second] = [plain, marked].map((n) => originIn(join(base, n)));
+  const own = (origin?: string) => origin !== undefined && (addressKey(origin) === addressKey(url) || is(origin));
+  return join(base, own(first) || (first === undefined && second === undefined && clear) ? plain : marked);
 }
 
 export const COMMIT_TYPES = ['feat', 'fix', 'refactor', 'perf', 'docs', 'test', 'build', 'ci', 'style', 'chore'] as const;

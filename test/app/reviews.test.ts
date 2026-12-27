@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { DesktopService } from '../../src/desktop/service.js';
-import type { ReviewState } from '../../src/desktop/reviews.js';
+import { Reviews, type ReviewsDeps, type ReviewState } from '../../src/desktop/reviews.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { fakeHost, type FakeHost } from '../fake-git-host.js';
-import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
+import { git, reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
 import { tmpProject } from '../helpers.js';
 
 /**
@@ -132,6 +135,43 @@ describe('a merge request review around its draft', () => {
     assert.equal(d.review?.status ?? 'failed', 'failed');
     assert.ok(d.review?.error || d.error, JSON.stringify(d.review));
     assert.equal(gl.posts().length, before);
+  });
+
+  it('a work tree of another clone in its place (the same project and number on another server): made anew, not checked out there', async () => {
+    gl.commit('fix/moved', { 'src/total.c': CODE.replace('a - b', 'a / b') }, 'Divide');
+    gl.open({ iid: 7, title: 'Divide', author: 'ali', branch: 'fix/moved' });
+    const { reviews } = svc as unknown as { reviews: { treeName(project: string, iid: number): string } };
+    const place = join(home, 'reviews', 'trees', reviews.treeName(gl.path, 7));
+    const other = tmpProject({ 'other.txt': 'other' }, { git: true });
+    git(other, 'add', '-A');
+    git(other, 'commit', '-qm', 'other');
+    git(other, 'worktree', 'add', '-q', '--detach', place);
+    script = () => call('finish', { summary: 'Fine.' });
+    await svc.call('reviews.start', { id: gl.id(7) });
+    const d = await ended(gl.id(7));
+    assert.equal(d.review?.status, 'draft', d.review?.error ?? d.error);
+    assert.match(readFileSync(join(place, 'src', 'total.c'), 'utf8'), /a \/ b/);
+    assert.ok(!existsSync(join(place, 'other.txt')));
+  });
+
+  it('the clones of two projects whose names differ in one letter beyond ASCII are two; a clone made under the plain name goes on for the project it is of', async () => {
+    const reviews = new Reviews({ config: () => ({ azure: { url: 'https://ado.local/tfs/Def', token: 't' } }) } as unknown as ReviewsDeps);
+    const project = (name: string) => {
+      const at = tmpProject({ [`${name}.txt`]: name }, { git: true });
+      git(at, 'add', '-A');
+      git(at, 'commit', '-qm', name);
+      return { path: `${name}/api`, url: pathToFileURL(at).href };
+    };
+    const [a, b] = [project('Satış'), project('Satıç')];
+    const old = join(home, 'reviews', 'repos', 'Sat_api');
+    git(home, 'init', '-q', old);
+    // (it has the address by SSH; the server gives another one of the same project)
+    git(old, 'remote', 'add', 'origin', 'ssh://ado.local:22/tfs/Def/Satış/_git/api');
+    const [atA, atB] = [await reviews.clone(a), await reviews.clone(b)];
+    assert.equal(atA, old);
+    assert.notEqual(atB, old);
+    assert.deepEqual([atA, atB].map((x) => git(x, 'remote', 'get-url', 'origin').trim()), [a.url, b.url]);
+    assert.deepEqual([await reviews.clone(a), await reviews.clone(b)], [atA, atB], 'found again');
   });
 
   it('a look at the list while Refresh reads it waits for it: it does not answer with the list from before (the screen put the old list back)', async () => {

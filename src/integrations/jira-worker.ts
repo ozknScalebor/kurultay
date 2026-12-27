@@ -19,7 +19,7 @@ import { cutAt, plural } from '../util/text.js';
 import { gitNow } from '../util/git-again.js';
 import { gitDirOf, nothingOpen, openWork } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
-import { branchName, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
+import { branchName, cloneFolder, commitHeader, COMMIT_TYPES, conventionalMessage, describeWork, GitRepo, headerOf, projectOf, repoSlug, sharedBranch, type MergeRequest } from './gitlab.js';
 import { CI_FAILED, CiUnavailable, ciFixRequest, classifyJob, RUNNING } from './gitlab-ci.js';
 import { type MrDiscussion } from './gitlab-mr.js';
 import { ciApi, mrApi, openRequest, repoPathOf, requestName, type CiApi, type MrApi } from './git-host.js';
@@ -861,14 +861,13 @@ ${mine[0].excerpt.slice(-1500)}
       await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it in the description, each on a line of its own – for example:\nrepo: https://gitlab.company.local/group/project.git\ntarget_branch: dev`);
       return finish({ status: 'no-repo' });
     }
-    const slug = repoSlug(url ?? local!);
-    const work = resolve(this.gitlab.workDir ?? join(this.home, 'jira-work'));
-    const shared = new GitRepo(local ?? join(work, slug), wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
+    const copy = local ? undefined : issueWorkPaths(url!, issue.key, this.gitlab, this.home);
+    const shared = new GitRepo(local ?? copy!.clone, wanted ? { ...this.gitlab, targetBranch: wanted } : this.gitlab, this.opts.signal);
     shared.merged = cur.merged?.sha;
     // a local folder is its own work tree, and its project folder is the one Kurultay keeps for it
-    const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home);
+    const project = local ? loadConfig(local, this.opts.config).config.stateDir : projectFolder(url!, this.home, this.gitlab);
     // a local folder: the work is done in a work tree of its own repository (git worktree) – the person's folder and its branch stay as they are
-    const treeDir = local ? (inPlace ? resolve(local) : localWorkTree(local, issue.key, this.gitlab, this.home)) : join(work, `${slug}.issues`, issue.key.replace(/[^A-Za-z0-9._-]/g, '_'));
+    const treeDir = local ? (inPlace ? resolve(local) : localWorkTree(local, issue.key, this.gitlab, this.home)) : copy!.tree;
     // more than one issue in the same repository at once (Manual ones beside the one running by itself): each has
     // its own work tree and branch; what touches the repository itself (fetch, a new work tree, a push) waits its turn
     const repoKey = resolve(local ?? shared.dir).toLowerCase();
@@ -1078,7 +1077,7 @@ ${mine[0].excerpt.slice(-1500)}
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
       const all = await tree.changed();
       const subChanged = submodules.paths.filter((p) => all.some((f) => f === p || f.startsWith(`${p}/`)));
-      if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${slug} only`, 'warn');
+      if (subChanged.length) this.log(`changes inside the submodule(s) ${subChanged.join(', ')} are not committed – Kurultay commits to ${repoSlug(url ?? local!)} only`, 'warn');
       // only the work's own files are committed: what build/test commands left in the work tree
       // (build output, test folders) and the agent's throwaway checks (repro scripts, self-checks) are not
       const now = before.size ? await changedContents(tree.dir, this.opts.signal) : new Map<string, string>();
@@ -1674,10 +1673,9 @@ ${mine[0].excerpt.slice(-1500)}
 
 /** Where an issue's local copy lives: the repository's shared clone and the issue's work tree. */
 export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): { clone: string; tree: string; trees: string; progress: string } {
-  const work = resolve(gitlab.workDir ?? join(home, 'jira-work'));
-  const slug = repoSlug(url);
+  const clone = cloneFolder(resolve(gitlab.workDir ?? join(home, 'jira-work')), url);
   const safeKey = key.replace(/[^A-Za-z0-9._-]/g, '_');
-  return { clone: join(work, slug), trees: join(work, `${slug}.issues`), tree: join(work, `${slug}.issues`, safeKey), progress: join(home, 'jira-progress', `${safeKey}.json`) };
+  return { clone, trees: `${clone}.issues`, tree: join(`${clone}.issues`, safeKey), progress: join(home, 'jira-progress', `${safeKey}.json`) };
 }
 
 /**
@@ -1688,6 +1686,7 @@ export function issueWorkPaths(url: string, key: string, gitlab: Pick<GitLabConf
  */
 export async function cleanIssueWork(url: string, key: string, gitlab: GitLabConfig = {}, home = kurultayHome(), opts: { keepShared?: boolean } = {}): Promise<{ removed: string[]; failed: string[] }> {
   const p = issueWorkPaths(url, key, gitlab, home);
+  const project = projectFolder(url, home, gitlab);
   const removed: string[] = [];
   const failed: string[] = [];
   // Windows: git's read-only pack files and a handle closing late (EBUSY/EPERM) – tried again a few
@@ -1715,7 +1714,7 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
   if (!others) {
     await rm(p.clone);
     if (existsSync(p.trees)) await removeSoon(p.trees, home);
-    await rm(projectFolder(url, home));
+    await rm(project);
   } else if (existsSync(join(p.clone, '.git'))) await new GitRepo(p.clone, gitlab).git(['worktree', 'prune'], { allowFail: true });
   // the folders that held them go when nothing else is left in them (jira-work, jira-progress)
   for (const dir of [dirname(p.clone), dirname(p.progress)]) {
@@ -1733,16 +1732,20 @@ export async function cleanIssueWork(url: string, key: string, gitlab: GitLabCon
 
 /**
  * The folder of a repository's shared state – index, architecture analysis, skills, rules – that
- * every issue of the repository uses: ~/.kurultay/projects/<group_project>.
+ * every issue of the repository uses: ~/.kurultay/projects/<group_project>. A name that is too long
+ * is cut, and has the mark of the clone's folder at its end when that has one (see cloneFolder).
  */
-export function projectFolder(url: string, home = kurultayHome()): string {
+export function projectFolder(url: string, home = kurultayHome(), gitlab: Pick<GitLabConfig, 'workDir'> = {}): string {
   let name: string;
   try {
     name = projectOf(url).path.replace(/[\\/]+/g, '_');
   } catch {
     name = repoSlug(url);
   }
-  return join(home, 'projects', name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120) || repoSlug(url));
+  name = name.replace(/[^A-Za-z0-9._-]+/g, '_');
+  const slug = repoSlug(url);
+  const marked = name.length > 120 && basename(issueWorkPaths(url, '', gitlab, home).clone) === slug;
+  return join(home, 'projects', marked ? `${name.slice(0, 80)}${slug.slice(-11)}` : name.slice(0, 120) || slug);
 }
 
 const fmtWait = (ms: number) => (ms >= 60_000 ? plural(Math.round(ms / 60_000), 'minute') : plural(Math.round(ms / 1000), 'second'));

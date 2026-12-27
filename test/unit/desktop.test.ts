@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { beginsAt } from '../../src/agents/driver.js';
@@ -588,6 +588,8 @@ describe('desktop: skills', () => {
     assert.equal(repo[0].editable, false);
     assert.match(repo[0].src, /from the repository · \.agents\/skills/);
     assert.equal(listSkills('project', projects[1], home)[0].name, 'cloned');
+    renameSync(join(home, 'jira-work', 'gitlab.local_team_app'), join(home, 'jira-work', 'gitlab.local_team_app-0a1b2c3d4e'));
+    assert.equal(listSkills('project', projects[1], home)[0]?.name, 'cloned', 'a clone folder with a mark');
     // write a project skill with its flags in the frontmatter
     const body = '---\nname: x\ndescription: Steps for drivers\nkeywords:\n  - old\n---\n# Driver\n1. do\n';
     const file = saveSkill({ dir: local.skillsDir, name: 'add-driver', body, enabled: false, always: true, keywords: ['Driver', ' uart '] });

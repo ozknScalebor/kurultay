@@ -115,9 +115,10 @@ export function listSkills(scope: 'global' | 'project', project?: SkillProject, 
 function jiraCloneSkills(project: SkillProject, home: string): SkillItem[] {
   const work = join(home, 'jira-work');
   if (!existsSync(work)) return [];
-  // the clone folder is the repository slug; the project folder name is its group_project path
+  // the clone folder is the repository slug (some have a mark at the end, see cloneFolder); the project folder name is its group_project path
   const tail = project.name.split('_').pop() ?? project.name;
-  const clone = readdirSync(work).find((n) => !n.endsWith('.issues') && (n === project.name || n.endsWith(`_${project.name}`) || n.endsWith(`_${tail}`)));
+  const is = (n: string) => n === project.name || n.endsWith(`_${project.name}`) || n.endsWith(`_${tail}`);
+  const clone = readdirSync(work).find((n) => !n.endsWith('.issues') && (is(n) || is(n.replace(/-[0-9a-f]{10}$/, ''))));
   if (!clone) return [];
   return PROJECT_SKILL_ROOTS.filter((r) => r !== 'skills').flatMap((r) => readSkillDir(join(work, clone, ...r.split('/')), `from the repository · ${r}`, false));
 }

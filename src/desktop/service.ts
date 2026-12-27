@@ -4865,7 +4865,7 @@ export class DesktopService extends EventEmitter {
           const repo = repoFor(i, cfg.jira!.repos, undefined, cfg.jira!.mention ?? '@kurultay');
           if (repo) {
             try {
-              mkdirSync(join(projectFolder(repo), 'skills'), { recursive: true });
+              mkdirSync(join(projectFolder(repo, undefined, activeGit(cfg).cfg), 'skills'), { recursive: true });
             } catch {
               /* best effort */
             }
@@ -6723,7 +6723,7 @@ export class DesktopService extends EventEmitter {
         }
         const p = repo ? issueWorkPaths(repo, key, activeGit(cfg).cfg) : undefined;
         if (!p) return undefined;
-        const project = projectFolder(repo!);
+        const project = projectFolder(repo!, undefined, activeGit(cfg).cfg);
         const has = (f: string) => (existsSync(f) ? f : undefined);
         // the clone and the project folder go only when no other issue has a work tree in the clone
         const others = existsSync(p.trees) ? readdirSync(p.trees).filter((f) => f !== safe(key)).length : 0;
@@ -6738,7 +6738,7 @@ export class DesktopService extends EventEmitter {
       details: [
         { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${theirs?.into ?? goes ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
-        { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo) : '–' },
+        { k: 'Project folder', v: src?.kind === 'local' ? src.dir : repo ? projectFolder(repo, undefined, activeGit(cfg).cfg) : '–' },
         { k: 'Models', v: modelsList.length ? `${modelsList[0]}${modelsList.length > 1 ? ` (backup ${modelsList.slice(1).join(', ')})` : ''}` : 'every model of the server' },
         // the merge request by its number (its address opens from Open merge request)
         { k: 'Merge req.', v: st?.mr ? (/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)?.slice(1).find(Boolean) ? `!${/\/merge_requests\/(\d+)|\/pullrequest\/(\d+)/.exec(st.mr)!.slice(1).find(Boolean)}` : st.mr) : theirs ? `${theirs.label} is open – updated after build & tests` : 'after build & tests' },
@@ -6783,7 +6783,7 @@ export class DesktopService extends EventEmitter {
     const issue = this.jiraIssues.find((i) => i.key === key);
     const repo = src?.kind === 'git' ? (typeof src.repo === 'string' ? src.repo.trim() : '') : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
     if (!repo) return undefined;
-    const state = projectFolder(repo);
+    const state = projectFolder(repo, undefined, activeGit(cfg).cfg);
     return { root: issueWorkPaths(repo, key, activeGit(cfg).cfg).clone, state, name: basename(state) };
   }
 

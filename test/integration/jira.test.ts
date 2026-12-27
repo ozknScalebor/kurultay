@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
 import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/integrations/inbox.js';
-import { goalText, installStartup, JiraWorker, ModelsDownError } from '../../src/integrations/jira-worker.js';
+import { cleanIssueWork, goalText, installStartup, issueWorkPaths, JiraWorker, ModelsDownError, projectFolder } from '../../src/integrations/jira-worker.js';
 import { tmpProject } from '../helpers.js';
 import { closers, configFile, fakeServers, git, ok, remote, until, type FakeIssue } from './jira-fixtures.js';
 
@@ -103,6 +103,37 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.deepEqual(inbox.unread(), ['two']);
     inbox.clear();
     assert.deepEqual([inbox.unread(), inbox.size], [[], 2]);
+  });
+
+  it('the folders of a repository: named by its address; a name that does not say all of it – cut, or with letters beyond ASCII – is marked, and no two repositories share one', async () => {
+    const home = tmpProject({});
+    const paths = (url: string) => issueWorkPaths(url, 'X-1', {}, home);
+    const names = (url: string) => [basename(paths(url).clone), basename(projectFolder(url, home))];
+    assert.deepEqual(names('https://me@gitlab.local/team/app.git'), ['gitlab.local_team_app', 'team_app']);
+    assert.deepEqual(names('git@gitlab.local:team/app.git'), ['gitlab.local_team_app', 'team_app']);
+    assert.deepEqual(names('https://ado.local/tfs/Def/Web%20Shop/_git/api'), ['ado.local_tfs_Def_Web_20Shop__git_api', 'tfs_Def_Web_20Shop__git_api']);
+    const long = (repo: string) => `https://ado.local/tfs/DefaultCollection/${'M%C3%BC%C5%9Fteri%20'.repeat(6)}/_git/Company.Crm.Reports.${repo}`;
+    const [api, web] = [long('Api'), long('Web')];
+    const [a, b] = [names(api), names(web)];
+    for (const i of [0, 1]) {
+      assert.notEqual(a[i], b[i]);
+      assert.ok(a[i]!.length < 100, `${a[i]}: a path in it is not too long for Windows`);
+    }
+    assert.deepEqual(names(api.replace('https://', 'https://me@')), a);
+    assert.notDeepEqual(names('/srv/Satış/api.git'), names('/srv/Satıç/api.git'));
+
+    // an earlier version cut both names to the same: its clone goes on for the repository it is of, and stays as it is for the other
+    const cut = [api.slice(8), api.slice(18)].map((x) => x.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120));
+    const old = join(home, 'jira-work', cut[0]!);
+    mkdirSync(old, { recursive: true });
+    git(old, 'init', '-q');
+    git(old, 'remote', 'add', 'origin', api);
+    mkdirSync(join(home, 'projects', cut[1]!), { recursive: true });
+    assert.deepEqual(names(api), cut);
+    assert.equal(paths(api).tree, join(`${old}.issues`, 'X-1'));
+    assert.deepEqual(names(web), b);
+    assert.deepEqual(await cleanIssueWork(web, 'X-1', {}, home), { removed: [], failed: [] });
+    assert.ok(existsSync(join(old, '.git')) && existsSync(join(home, 'projects', cut[1]!)));
   });
 
   it('clones, works on a branch, pushes, opens the merge request and comments the link on the issue – once', async () => {
