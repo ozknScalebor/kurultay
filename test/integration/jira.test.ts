@@ -69,6 +69,9 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     // a URL with a port and https: is not a key
     assert.equal(repoFor(withRepo('@kurultay{repo: https://gitlab.local:8443/a/b.git, target_branch: main}'), {}), 'https://gitlab.local:8443/a/b.git');
     assert.equal(targetBranchFor(withRepo('@kurultay{repo: https://gitlab.local:8443/a/b.git, target_branch: main}')), 'main');
+    // (a project of Azure DevOps with a space in its name, as it is read – not the words after an address)
+    for (const d of ['@kurultay\nrepo: https://ado.local/tfs/Def/Web Shop/_git/api', '@kurultay{repo: https://ado.local/tfs/Def/Web Shop/_git/api, target_branch: dev}', '@kurultay\nrepo: https://ado.local/tfs/Def/Web%20Shop/_git/api (the new one)']) assert.equal(repoFor(withRepo(d), {}), 'https://ado.local/tfs/Def/Web%20Shop/_git/api', d);
+    assert.equal(repoFor(withRepo('@kurultay\nrepo: https://gitlab.local/a/f.git (was https://ado.local/tfs/Def/Web/_git/api)'), {}), 'https://gitlab.local/a/f.git');
     assert.equal(repoFor(withRepo('@kurultay{repo:"https://gitlab.local/a/e.git"}'), { ABC: 'https://g/abc.git' }), 'https://gitlab.local/a/e.git');
     assert.equal(repoFor(withRepo('@kurultay{} only'), { ABC: 'https://g/abc.git' }), 'https://g/abc.git', 'empty settings: the configured repository');
     assert.equal(repoFor(withRepo('@kurultay{repo:<x@other>}'), {}, undefined, '@bot'), undefined, 'another mention word');

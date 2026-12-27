@@ -311,7 +311,7 @@ export function mentionSettings(text: string, mention = '@kurultay'): Record<str
   return {};
 }
 
-/** A value as written in Jira: plain, in quotes, <…>, {{…}} or a wiki link [url] / [text|url]. */
+/** A value as written in Jira: plain, in quotes, <…>, {{…}} or a wiki link [url] / [text|url]. A web address with a space in it is given as git takes it (%20). */
 export function cleanUrl(v: string): string {
   let u = v.trim();
   for (let i = 0; i < 3; i++) {
@@ -322,7 +322,7 @@ export function cleanUrl(v: string): string {
     u = u.replace(/^<(.*)>$/, '$1').replace(/^\{\{(.*)\}\}$/, '$1').trim();
     if (u === before) break;
   }
-  return u;
+  return /^https?:\/\/.*\s/i.test(u) ? u.replace(/[^\x21-\x7e]+/g, encodeURIComponent) : u;
 }
 
 /** A setting written on a line of its own ("repo: <url>", "Target branch = dev"), outside the mention. */
@@ -330,7 +330,8 @@ function lineSetting(description: string, key: 'repo' | 'targetbranch'): string 
   for (const line of description.split('\n')) {
     const m = /^\s*[*#-]*\s*["'\u201c\u201d]?([A-Za-z][A-Za-z ]*?(?:[_-][A-Za-z]+)?)["'\u201c\u201d]?\s*[:=](?!\/\/)\s*(\S.*)$/.exec(line);
     if (!m || keyOf(m[1]) !== key || !['repo', 'repository', 'targetbranch', 'target'].includes(m[1].toLowerCase().replace(/[\s_-]+/g, ''))) continue;
-    const v = cleanUrl(m[2].trim().split(/\s+/)[0]);
+    // (words may follow an address; one with a space before its /_git/ – a project of Azure DevOps named so – is the whole line)
+    const v = cleanUrl(/\s(?:(?!:\/\/).)*\/_git\//.test(m[2]) ? m[2] : m[2].trim().split(/\s+/)[0]);
     if (v) return v;
   }
   return undefined;
