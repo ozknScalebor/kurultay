@@ -1,6 +1,7 @@
 import type { GitKind, GitLabConfig } from '../config.js';
+import { azureWeb, remoteHost } from '../util/git-remote.js';
 import { AzureCi, AzureDevOps, azureBase, azureRepoOf, openPullRequest } from './azure.js';
-import { GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
+import { CiUnavailable, GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { openMergeRequest, projectOf, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 
@@ -64,12 +65,44 @@ export function repoPathOf(kind: GitKind, url: string, base?: string): { base: s
   return projectOf(url, base);
 }
 
+/** An address of the server in the one form they are compared in (see azureWeb). */
+export const webOf = (kind: GitKind, url: string): string => (kind === 'azure' ? azureWeb(url) : url);
+
+/**
+ * Is a repository on the server of the settings? `host`: how the two hosts are compared – the same one, or onServer. On
+ * Azure DevOps each collection (an organization) is a server of its own: another one has other projects of the same names.
+ */
+export function sameServer(kind: GitKind, url: string, server: string, host = (a: string, b: string): boolean => remoteHost(a) === remoteHost(b)): boolean {
+  try {
+    if (kind === 'azure') azureRepoOf(url, server);
+  } catch {
+    return false;
+  }
+  return host(webOf(kind, url), webOf(kind, server));
+}
+
+/** The server of a repository as it is named to a person: its host – on Azure DevOps with the collection. */
+export function serverName(kind: GitKind, url: string): string {
+  try {
+    if (kind === 'azure') return azureRepoOf(url).collection.replace(/^https?:\/\//i, '');
+  } catch {
+    /* no address of Azure DevOps */
+  }
+  return remoteHost(url);
+}
+
 export function mrApi(kind: GitKind, cfg: GitLabConfig, doFetch: typeof fetch = fetch): MrApi {
   return kind === 'azure' ? new AzureDevOps(cfg, doFetch) : new GitLabMrs(cfg, doFetch);
 }
 
 export function ciApi(kind: GitKind, repoUrl: string, cfg: GitLabConfig, doFetch: typeof fetch = fetch): CiApi {
-  return kind === 'azure' ? new AzureCi(repoUrl, cfg, doFetch) : new GitLabCi(repoUrl, cfg, doFetch);
+  if (kind !== 'azure') return new GitLabCi(repoUrl, cfg, doFetch);
+  try {
+    return new AzureCi(repoUrl, cfg, doFetch);
+  } catch (e) {
+    // (another collection is in the settings now: it stays so)
+    throw new CiUnavailable((e as Error).message);
+  }
 }
 
 /** Push the branch and open (or find) its merge request – a pull request on Azure DevOps. */

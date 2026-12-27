@@ -1,8 +1,9 @@
 import type { GitLabConfig } from '../config.js';
 import { unifiedDiff } from '../util/diff.js';
 import { abortAfter, parallel } from '../util/async.js';
+import { azureWeb, remoteHost } from '../util/git-remote.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
-import { GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
+import { addressOf, GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
 import { GitLabError, ofEach, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
@@ -43,15 +44,13 @@ const dec = (s: string) => {
 };
 
 /**
- * Where a repository address points: …/{collection}/{project}/_git/{repo}. `collection` (the
- * address set in the settings) settles where the collection ends; a repository named as its project
- * may leave the project out (…/{collection}/_git/{repo}). SSH: ssh://host:22/{collection}/{project}/_git/{repo},
- * and git@ssh.dev.azure.com:v3/{org}/{project}/{repo}.
+ * Where a repository address points: …/{collection}/{project}/_git/{repo}, by HTTPS or as ssh://host:22/…, and the ways the
+ * services have besides (azureWeb). `collection` (the address set in the settings) settles where the collection ends; a
+ * repository named as its project may leave the project out (…/{collection}/_git/{repo}). An address in another collection
+ * is refused: its projects may have the same names.
  */
 export function azureRepoOf(repoUrl: string, collection?: string): AzureRepoRef {
-  const url = repoUrl.trim();
-  const v3 = /^(?:ssh:\/\/)?[^@/]+@ssh\.dev\.azure\.com(?::22)?[:/]v3\/([^/]+)\/([^/]+)\/([^/]+?)\/?$/i.exec(url);
-  if (v3) return { collection: collection ? strip(collection) : `https://dev.azure.com/${v3[1]}`, project: dec(v3[2]), repo: dec(v3[3]) };
+  const url = azureWeb(repoUrl);
   let origin: string;
   let path: string;
   if (/^https?:\/\//i.test(url)) {
@@ -69,14 +68,18 @@ export function azureRepoOf(repoUrl: string, collection?: string): AzureRepoRef 
   if (at < 0 || at + 1 >= segs.length) throw new AzureError(`not an Azure DevOps repository address (no /_git/ in it): ${url}`);
   const repo = dec(segs[at + 1].replace(/\.git$/i, ''));
   const before = segs.slice(0, at);
-  if (collection) {
-    const c = strip(collection);
-    const cSegs = new URL(c).pathname.split('/').filter(Boolean);
-    const rest = before.slice(cSegs.length);
-    return { collection: c, project: rest.length ? dec(rest[rest.length - 1]) : repo, repo };
+  if (!collection) {
+    if (!before.length) throw new AzureError(`the collection of ${url} is not known – enter the collection address (e.g. https://server/tfs/DefaultCollection)`);
+    const n = remoteHost(url) === 'dev.azure.com' ? 1 : before.length - 1;
+    return { collection: strip(`${origin}/${before.slice(0, n).join('/')}`), project: before[n] ? dec(before[n]) : repo, repo };
   }
-  if (!before.length) throw new AzureError(`the collection of ${url} is not known – enter the collection address (e.g. https://server/tfs/DefaultCollection)`);
-  return { collection: strip(`${origin}/${before.slice(0, -1).join('/')}`), project: dec(before[before.length - 1]), repo };
+  const c = azureWeb(collection);
+  const own = new URL(c).pathname.split('/').filter(Boolean);
+  const is = (a?: string, b?: string) => dec(a ?? '').toLowerCase() === dec(b ?? '').toLowerCase();
+  // (another host is the server's public address: what stands before the collection's name may be another there, too)
+  const end = remoteHost(url) === remoteHost(c) ? (own.every((s, i) => is(s, before[i])) ? own.length : 0) : before.findIndex((s) => is(s, own.at(-1))) + 1;
+  if (!end) throw new AzureError(`${addressOf(url)} is not in ${strip(collection)}, the collection of Settings › Git › Azure DevOps`);
+  return { collection: strip(collection), project: before[end] ? dec(before[end]) : repo, repo };
 }
 
 /** The collection address of a configuration: azure.url, else the one of azure.repo. */

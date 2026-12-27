@@ -25,4 +25,15 @@ describe('the remote of a folder and the repository of a merge request', () => {
     assert.equal(same('https://git.corp/team/app2.git', url), false);
     assert.equal(same('https://mirror.corp/team/app.git', url), false);
   });
+
+  it('Azure DevOps: every address of the repository; the same names in another organization or collection are another repository', () => {
+    const at = (server: string, path: string, remote: string) => sameRepo('azure', remote, { path, urls: [`${server}/${path.replace('/', '/_git/')}`] }, server);
+    const cloud = 'https://dev.azure.com/acme';
+    for (const own of ['https://acme@dev.azure.com/acme/Shop/_git/api', 'https://acme.visualstudio.com/Shop/_git/api', 'https://acme.visualstudio.com/DefaultCollection/shop/_git/API', 'git@ssh.dev.azure.com:v3/acme/Shop/api', 'acme@vs-ssh.visualstudio.com:v3/acme/Shop/api', 'work:v3/acme/Shop/api']) assert.equal(at(cloud, 'Shop/api', own), true, own);
+    for (const other of ['https://dev.azure.com/other/Shop/_git/api', 'https://other.visualstudio.com/Shop/_git/api', 'git@ssh.dev.azure.com:v3/other/Shop/api', 'https://dev.azure.com/acme/Shop2/_git/api']) assert.equal(at(cloud, 'Shop/api', other), false, other);
+    const own = 'https://tfs.corp/tfs/DefaultCollection';
+    assert.equal(at(own, 'Shop/api', 'ssh://tfs.corp:22/tfs/DefaultCollection/Shop/_git/api'), true);
+    assert.equal(at(own, 'Shop/api', 'https://tfs.corp/tfs/Archive/Shop/_git/api'), false);
+    assert.equal(at(own, 'Shop/Shop', `${own}/_git/Shop`), true, 'a repository named as its project');
+  });
 });

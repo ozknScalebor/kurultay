@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { activeGit, kurultayHome, projectSlug, stateDirFor, type GitKind, type GitLabConfig, type KurultayConfig } from '../config.js';
-import { hostName, mrApi, repoPathOf, requestName, type MrApi } from '../integrations/git-host.js';
+import { hostName, mrApi, repoPathOf, requestName, serverOf, webOf, type MrApi } from '../integrations/git-host.js';
 import type { MergeRequestInfo, MrDiscussion } from '../integrations/gitlab-mr.js';
 import { GitRepo } from '../integrations/gitlab.js';
 import { ANSWER_MARK, codeAt, copySharedState, mrCommentText, mrRequests, mrSays, mrWhere, MR_REVIEW_NOTE, type MrAnswer } from '../integrations/jira-worker.js';
@@ -159,16 +159,23 @@ const plain = (url: string): string => {
 };
 const hostOf = (url: string): string | undefined => /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?([^:/]+)[:/]/i.exec(url.trim())?.[1]?.toLowerCase();
 
-/** is this remote the repository (by its HTTPS or SSH address, or any other address of it on the same server) */
-export function sameRepo(kind: GitKind, remote: string, repo: { path: string; urls: string[] }): boolean {
-  const urls = repo.urls.filter(Boolean);
+/** is this remote the repository (by its HTTPS or SSH address, or any other address of it on the same server) – `server`: the one of the settings */
+export function sameRepo(kind: GitKind, address: string, repo: { path: string; urls: string[] }, server?: string): boolean {
+  const remote = webOf(kind, address);
+  const urls = repo.urls.filter(Boolean).map((u) => webOf(kind, u));
   if (urls.some((u) => plain(u) === plain(remote))) return true;
-  // the same path on another server is another repository (a mirror)
-  if (!urls.some((u) => hostOf(u) && hostOf(u) === hostOf(remote))) return false;
+  // the same path on another server is another repository (a mirror) – on Azure DevOps in another collection, too
+  const near = urls.filter((u) => hostOf(u) && hostOf(u) === hostOf(remote));
+  if (!near.length) return false;
   const web = urls.find((u) => /^https?:/i.test(u));
   try {
+    const place = (u: string) => {
+      const r = repoPathOf(kind, u, server);
+      return `${r.base}/${r.path}`.toLowerCase();
+    };
+    if (kind === 'azure') return near.some((u) => place(u) === place(remote));
     const root = web ? plain(web).slice(0, -repo.path.length - 1) : undefined;
-    const at = /^https?:/i.test(remote) && kind === 'gitlab' && root ? plain(remote).slice(root.length + 1) : repoPathOf(kind, remote).path;
+    const at = /^https?:/i.test(remote) && root ? plain(remote).slice(root.length + 1) : repoPathOf(kind, remote).path;
     return at.toLowerCase() === repo.path.toLowerCase();
   } catch {
     return false;
@@ -375,7 +382,7 @@ export class MrFixes {
     });
     // the configured repository's address when it is this one (its protocol and address are the person's choice)
     const urlOf = (p: { path: string; httpUrl: string }) => {
-      if (cfg.repo && sameRepo(kind, cfg.repo, { path: p.path, urls: [p.httpUrl] })) return cfg.repo;
+      if (cfg.repo && sameRepo(kind, cfg.repo, { path: p.path, urls: [p.httpUrl] }, serverOf(kind, cfg))) return cfg.repo;
       if (!p.httpUrl) throw new Error(`${hostName(kind)} gave no address to clone ${p.path} from`);
       return p.httpUrl;
     };
@@ -387,7 +394,7 @@ export class MrFixes {
     let other: Place | undefined;
     const all = this.deps.projects().filter((path) => existsSync(join(path, '.git')));
     for (const [path, remotes] of await Promise.all(all.map(async (p) => [p, await remotesOf(p)] as const))) {
-      const at = (p: { path: string; httpUrl: string; sshUrl: string; url: string }) => remotes.find((x) => sameRepo(r.kind, x.url, { path: p.path, urls: [p.url, p.httpUrl, p.sshUrl] }))?.name;
+      const at = (p: { path: string; httpUrl: string; sshUrl: string; url: string }) => remotes.find((x) => sameRepo(r.kind, x.url, { path: p.path, urls: [p.url, p.httpUrl, p.sshUrl] }, serverOf(r.kind, r.cfg)))?.name;
       const remote = at(r.source);
       if (remote) return { path, remote };
       if (at(r.target)) other ??= { path };
@@ -691,7 +698,7 @@ export class MrFixes {
     } catch {
       /* not a server's address: compared as it is */
     }
-    const remote = (await remotesOf(dir)).find((x) => sameRepo(kind, x.url, { path, urls: [url] }))?.name;
+    const remote = (await remotesOf(dir)).find((x) => sameRepo(kind, x.url, { path, urls: [url] }, serverOf(kind, cfg)))?.name;
     return remote ? { remote } : {};
   }
 

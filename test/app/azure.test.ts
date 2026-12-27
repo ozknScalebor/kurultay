@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AzureCi, AzureDevOps, AzureError, azureBase, azureRepoOf, buildStatus, openPullRequest } from '../../src/integrations/azure.js';
+import { ciApi } from '../../src/integrations/git-host.js';
 import { CiUnavailable } from '../../src/integrations/gitlab-ci.js';
 import { GitError, type GitRepo } from '../../src/integrations/gitlab.js';
 
@@ -42,8 +43,25 @@ describe('Azure DevOps: repository addresses and the settings', () => {
     assert.deepEqual(azureRepoOf('ssh://tfs.local:22/tfs/DefaultCollection/Team/_git/App'), { collection: 'https://tfs.local/tfs/DefaultCollection', project: 'Team', repo: 'App' });
     assert.deepEqual(azureRepoOf('git@ssh.dev.azure.com:v3/org/Proj/Repo'), { collection: 'https://dev.azure.com/org', project: 'Proj', repo: 'Repo' });
     assert.deepEqual(azureRepoOf('git@ssh.dev.azure.com:v3/org/Proj/Repo', 'https://dev.azure.com/org/'), { collection: 'https://dev.azure.com/org', project: 'Proj', repo: 'Repo' });
+    // the older addresses of the services, and a name of the person's SSH settings
+    for (const url of ['https://org.visualstudio.com/Proj/_git/Repo', 'https://org.visualstudio.com/DefaultCollection/Proj/_git/Repo', 'org@vs-ssh.visualstudio.com:v3/org/Proj/Repo', 'work:v3/org/Proj/Repo']) {
+      for (const set of [undefined, 'https://dev.azure.com/org', 'https://org.visualstudio.com']) assert.deepEqual(azureRepoOf(url, set), { collection: set ?? 'https://dev.azure.com/org', project: 'Proj', repo: 'Repo' }, `${url} ${set}`);
+    }
+    assert.deepEqual(azureRepoOf('https://dev.azure.com/org/_git/Solo'), { collection: 'https://dev.azure.com/org', project: 'Solo', repo: 'Solo' });
     // a name that is not valid percent-encoding is kept as it is
     assert.equal(azureRepoOf('https://tfs.local/tfs/C/P/_git/100%-done').repo, '100%-done');
+  });
+
+  it('a repository of another organization or collection is refused: a project of the same name is there, too; the public address of the server is the same one', () => {
+    for (const [url, set] of [
+      ['https://dev.azure.com/other/Proj/_git/Repo', 'https://dev.azure.com/org'],
+      ['https://other.visualstudio.com/Proj/_git/Repo', 'https://dev.azure.com/org'],
+      ['git@ssh.dev.azure.com:v3/other/Proj/Repo', 'https://org.visualstudio.com'],
+      ['https://tfs.local/tfs/Archive/Team/_git/App', COLL],
+      ['https://github.com/team/_git/app', COLL],
+    ] as const) assert.throws(() => azureRepoOf(url, set), (e: unknown) => e instanceof AzureError && e.message.endsWith(`/${url.split('/').at(-1)} is not in ${set}, the collection of Settings › Git › Azure DevOps`), url);
+    assert.throws(() => azureRepoOf('https://me:s3cret@tfs.local/tfs/Archive/Team/_git/App', COLL), (e: Error) => !e.message.includes('s3cret'));
+    assert.deepEqual(azureRepoOf('https://ado.corp/DefaultCollection/Team/_git/App', COLL), { collection: COLL, project: 'Team', repo: 'App' });
   });
 
   it('addresses that are not a repository of Azure DevOps say why; the collection of the settings: its address, else the one of its repository, else none', () => {
@@ -390,6 +408,7 @@ describe('Azure Pipelines: builds, failed jobs, logs', () => {
 
   it('no token: CI is not there to follow (said so, not an error); a server that answers 401, 403 or 404 for the builds: the same; another failure is an error', async () => {
     assert.throws(() => new AzureCi(`${COLL}/Team/_git/App`, { url: COLL }), CiUnavailable);
+    assert.throws(() => ciApi('azure', 'https://tfs.local/tfs/Archive/Team/_git/App', { url: COLL, token: 'pat' }), (e: unknown) => e instanceof CiUnavailable && /is not in /.test((e as Error).message), 'a repository of a collection that is not in the settings any more');
     for (const status of [401, 403, 404]) {
       const { c } = ci([[/_apis\/build\/builds\?/, () => json({}, status)]]);
       await assert.rejects(c.pipelineFor('abc'), (e: unknown) => e instanceof CiUnavailable && (e as Error).message === `Azure DevOps answered HTTP ${status} for /_apis/build/builds`);

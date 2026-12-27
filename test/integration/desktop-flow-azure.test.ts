@@ -134,6 +134,16 @@ describe('one flow: Azure DevOps Server', () => {
     assert.deepEqual(host.az!.prs.filter((x) => x.branch === w.name).map((x) => x.status), ['completed', 'active']);
   });
 
+  it('a repository in another collection of the server: the token does not go there, and its pull request is not opened in the one of the settings', async () => {
+    const w = await begin('project session');
+    git(w.root, 'remote', 'set-url', 'origin', host.repoUrl.replace('/Coll/', '/Other/'));
+    await w.commit('src/one.js', 'feat: one', { name: w.name });
+    const { create } = (await w.status()).flow;
+    assert.deepEqual([create?.on, create?.title], [false, `This repository is on ${host.url.replace('http://', '').replace('/Coll', '/Other')}, not on the server of Settings › Git (${host.url.replace('http://', '')}): open its pull request there.`]);
+    const p = await w.act('git.push');
+    assert.deepEqual([p.ok, p.auth], [false, 'https'], p.error);
+  });
+
   it('no token in Settings › Git: the panel asks for the sign-in, and the page that opens the pull request comes up – each time, until it is known', async () => {
     // (its session compared the branch with the server's, signed in to with the token: taken out of the settings, it is not used any more)
     const w = await begin('project session');
