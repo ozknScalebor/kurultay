@@ -86,27 +86,32 @@ export async function fetchUpstream(root: string, up: Upstream, opts: { secret?:
 
 /**
  * A git command that reaches a server: nothing is asked on a terminal or in a window; the secret, if any, goes to it through a
- * credential helper (HTTPS) or SSH_ASKPASS. Over HTTPS it goes with the first request, too (signInFirst). Refused, the server
+ * credential helper (HTTPS) or SSH_ASKPASS. To Azure DevOps it goes with the first request (signInFirst). Refused, the server
  * is asked once more as git itself signs in: a password for Windows sign-in is no Basic one, and curl would send both. So it
- * is after a 400: a header of the person's own git settings (http.extraHeader) goes with it, and a server takes only one.
+ * is after a 400, and when git-lfs failed: a header of the person's own git settings (http.extraHeader), or the sign-in the
+ * server gave for a large file, goes with it, and a server may take only one.
  */
 export async function netGit(root: string, url: string, args: string[], opts: { secret?: GitSecret; askpassDir: string; signal?: AbortSignal; timeoutMs: number }): Promise<Run> {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASK_YESNO: 'false' };
   const pre: string[] = [...(await windowsTls())];
   const kind = remoteKind(url);
-  const go = async (all: NodeJS.ProcessEnv): Promise<Run> => {
-    const r = await git(root, [...pre, ...args], all, opts.timeoutMs, opts.signal);
+  const go = async (all: NodeJS.ProcessEnv, more: string[] = []): Promise<Run> => {
+    const r = await git(root, [...pre, ...more, ...args], all, opts.timeoutMs, opts.signal);
     return { ...r, stdout: redact(r.stdout, all), stderr: redact(r.stderr, all) };
   };
   if (opts.secret && kind === 'https') {
     env.KURULTAY_GIT_USER = opts.secret.user ?? remoteUser(url) ?? '';
     env.KURULTAY_GIT_PASS = opts.secret.pass;
-    // an empty helper first drops the configured ones, then one that answers from the environment
-    pre.push('-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f');
-    const first = { ...env };
-    signInFirst(first, { url }, env.KURULTAY_GIT_USER, env.KURULTAY_GIT_PASS);
-    const r = await go(first);
-    return r.code && (failure(r.stderr, url).auth || /returned error: 400\b/.test(r.stderr)) ? go(env) : r;
+    // an empty helper drops the configured ones, then comes one that answers from the environment
+    pre.push('-c', 'credential.helper=');
+    if (/\/_git\//i.test(url)) {
+      // (without a helper git would ask by the person's askpass program: not when it is named, but empty)
+      const first = { ...env, GIT_ASKPASS: '' };
+      signInFirst(first, { url }, env.KURULTAY_GIT_USER, env.KURULTAY_GIT_PASS);
+      const r = await go(first);
+      if (!r.code || !(failure(r.stderr, url).auth || /returned error: 400\b|\blfs\b/i.test(r.stderr))) return r;
+    }
+    return go(env, ['-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f']);
   }
   if (kind === 'ssh') {
     // the ssh command the user set up (GIT_SSH_COMMAND, core.sshCommand) with: no question on a

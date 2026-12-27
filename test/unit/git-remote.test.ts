@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { sameServer, signsInTo } from '../../src/integrations/git-host.js';
 import { azureWeb, mainRemote, onServer, overHttps, remoteKind, sshRefused, webRefused } from '../../src/util/git-remote.js';
 
 describe('the same repository over HTTPS in place of SSH', () => {
@@ -86,5 +87,24 @@ describe('the remote of a repository and the server of Settings › Git', () => 
     ['git@10.0.0.5:team/app.git', 'https://git.dev.corp', false],
   ] as const) {
     it(`${url} is ${same ? '' : 'not '}on ${server}`, () => assert.equal(onServer(url, server), same));
+  }
+});
+
+describe('the credentials of Settings › Git go to their server, and to no other', () => {
+  const cases: Array<['gitlab' | 'azure', string, string, boolean, boolean]> = [
+    // kind, repository, server of the settings, signs in, is its merge request opened from here
+    ['gitlab', 'https://git.corp/team/app.git', 'https://git.corp', true, true],
+    ['gitlab', 'https://git.other/team/app.git', 'https://git.corp', false, false],
+    ['azure', 'https://tfs.corp/tfs/One/Shop/_git/api', 'https://tfs.corp/tfs/One', true, true],
+    ['azure', 'https://tfs.corp/tfs/Two/Shop/_git/api', 'https://tfs.corp/tfs/One', true, false],
+    ['azure', 'https://tfs.corp/tfs/One/Shop/_git/api', 'https://tfs.corp', true, false], // (its API needs the collection)
+    ['azure', 'https://evil.example/tfs/One/Shop/_git/api', 'https://tfs.corp/tfs/One', false, false],
+    ['azure', 'https://me@dev.azure.com/org/Shop/_git/api', 'https://dev.azure.com/org', true, true],
+    ['azure', 'https://org.visualstudio.com/Shop/_git/api', 'https://dev.azure.com/Org', true, true],
+    ['azure', 'https://dev.azure.com/theirs/Shop/_git/api', 'https://dev.azure.com/org', false, false],
+    ['azure', 'https://theirs.visualstudio.com/Shop/_git/api', 'https://org.visualstudio.com', false, false],
+  ];
+  for (const [kind, url, server, signs, same] of cases) {
+    it(`${kind}: ${url}, set up ${server}`, () => assert.deepEqual([signsInTo(kind, url, server), sameServer(kind, url, server)], [signs, same]));
   }
 });

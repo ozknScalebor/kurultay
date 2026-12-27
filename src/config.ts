@@ -331,6 +331,8 @@ export interface JiraConfig {
 }
 
 export interface GitLabConfig {
+  /** the server is Azure DevOps (activeGit says so): git is given the sign-in with its first request there (see signInFirst) */
+  azure?: boolean;
   /** the repository the Jira work is done in, e.g. https://gitlab.company.local/team/app.git */
   repo?: string;
   /** GitLab base URL, e.g. https://gitlab.company.local (default: taken from the repository URL) */
@@ -902,7 +904,7 @@ export function activeGit(config: Pick<KurultayConfig, 'gitlab' | 'azure'>): { k
   // tab, for whichever server is used: Azure takes those of the gitlab section it does not set itself
   const shared: GitLabConfig = {};
   for (const k of GIT_WORK_KEYS) if (config.gitlab?.[k] !== undefined) (shared as Record<string, unknown>)[k] = config.gitlab[k];
-  return { kind: 'azure', cfg: { ...shared, ...(config.azure ?? {}) } };
+  return { kind: 'azure', cfg: { ...shared, ...(config.azure ?? {}), azure: true } };
 }
 
 /** the settings of the git work itself – not of a server – shared by GitLab and Azure DevOps */

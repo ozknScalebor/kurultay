@@ -9,7 +9,7 @@ import { modifiedSince, readCheckpoint, rewindCheckpoint } from '../agents/check
 import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, branchProblem, commitHeader, CONVENTIONAL, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
-import { hostName, mrApi, openRequest, repoPathOf, requestName, sameServer, serverName, serverOf, webOf } from '../integrations/git-host.js';
+import { hostName, mrApi, openRequest, repoPathOf, requestName, sameServer, serverName, serverOf, signsInTo, webOf } from '../integrations/git-host.js';
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
@@ -53,7 +53,7 @@ import { ClosingWord, reviewTool, stepLine, type ReviewRunRequest, type ReviewRu
 import { reviewFlow, type Talk } from './review-flow.js';
 import { leastWindow, smallWindow, type AgentWork, type SmallWindow } from '../agents/window.js';
 import { aheadBehind, fastForward, fetchUpstream, remoteHost, remoteKind, remoteUser, upstreamOf, type GitSecret } from './git-fresh.js';
-import { mainRemote, onServer, overHttps, webRefused } from '../util/git-remote.js';
+import { mainRemote, overHttps, webRefused } from '../util/git-remote.js';
 import { diffCommentsMessage, refusedTell, SAME_LANGUAGE, type DiffComment } from './comments.js';
 import { afterCommit, commitMessageOf, commitsOn, defaultInto, gitBranches, gitCheckout, gitCommit, gitCommitDiff, gitCreateBranch, gitFetch, gitFileDiff, gitPull, gitPush, gitDiscard, gitRenameBranch, gitStage, gitStatus, gitStatusOf, gitStayOn, hasRemoteBranch, inTheWay, Refs, refsOf, remoteBranches, remoteUrl, stagedDiff, takeBranch, stoodOn, takeIn, workCounts, type GitStatus } from './git-panel.js';
 import { branchFor, branchNote, flowOf, mrLabel, noteBranch, type BranchNote, type BranchPick, type BranchQuestion, type WorkFacts, type WorkFlow } from './work-flow.js';
@@ -750,7 +750,7 @@ function isInside(p: string, dir: string): boolean {
 function gitlabSecret(cfg: KurultayConfig, url: string): GitSecret | undefined {
   const { kind, cfg: g } = activeGit(cfg);
   const server = serverOf(kind, g);
-  if (!server || remoteKind(url) !== 'https' || !sameServer(kind, url, server)) return undefined;
+  if (!server || remoteKind(url) !== 'https' || !signsInTo(kind, url, server)) return undefined;
   const pass = g.password ?? g.token;
   return pass ? { user: g.username ?? (g.token ? 'oauth2' : undefined), pass } : undefined;
 }
@@ -2875,7 +2875,7 @@ export class DesktopService extends EventEmitter {
     const server = serverOf(kind, cfg);
     // (an issue's repository was named for it: GitLab opens the merge request from the push there)
     if (!server) return issue ? undefined : `Set the git server in Settings › Git to open a ${requestName(kind)} from here.`;
-    if (sameServer(kind, url, server, onServer)) return undefined;
+    if (sameServer(kind, url, server)) return undefined;
     const ours = kind === 'azure' ? webOf(kind, server).replace(/^https?:\/\//i, '') : remoteHost(server);
     return `This repository is on ${serverName(kind, url)}, not on the server of Settings › Git (${ours}): open its ${requestName(kind)} there.`;
   }

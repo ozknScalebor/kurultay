@@ -1,5 +1,5 @@
 import type { GitKind, GitLabConfig } from '../config.js';
-import { azureWeb, remoteHost } from '../util/git-remote.js';
+import { azureWeb, onServer, remoteHost } from '../util/git-remote.js';
 import { AzureCi, AzureDevOps, azureBase, azureRepoOf, openPullRequest } from './azure.js';
 import { CiUnavailable, GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { openMergeRequest, projectOf, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
@@ -69,16 +69,25 @@ export function repoPathOf(kind: GitKind, url: string, base?: string): { base: s
 export const webOf = (kind: GitKind, url: string): string => (kind === 'azure' ? azureWeb(url) : url);
 
 /**
- * Is a repository on the server of the settings? `host`: how the two hosts are compared – the same one, or onServer. On
- * Azure DevOps each collection (an organization) is a server of its own: another one has other projects of the same names.
+ * Is a repository on the server of the settings? On Azure DevOps each collection (an organization) is a server of its own:
+ * another one has other projects of the same names.
  */
-export function sameServer(kind: GitKind, url: string, server: string, host = (a: string, b: string): boolean => remoteHost(a) === remoteHost(b)): boolean {
+export function sameServer(kind: GitKind, url: string, server: string): boolean {
   try {
     if (kind === 'azure') azureRepoOf(url, server);
   } catch {
     return false;
   }
-  return host(webOf(kind, url), webOf(kind, server));
+  return onServer(webOf(kind, url), webOf(kind, server));
+}
+
+/**
+ * Do the credentials of the settings go to a repository's server? They do to their host, whatever collection of it the
+ * repository is in: an account is one of the whole server. (dev.azure.com is no server: an organization there is one.)
+ */
+export function signsInTo(kind: GitKind, url: string, server: string): boolean {
+  const [a, b] = [url, server].map((u) => /^https?:\/\/(?:[^@/]*@)?(dev\.azure\.com\/[^/]+)/i.exec(webOf(kind, u))?.[1]!.toLowerCase() ?? remoteHost(u));
+  return a === b;
 }
 
 /** The server of a repository as it is named to a person: its host – on Azure DevOps with the collection. */

@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
 import { aheadBehind, failure, fastForward, fetchUpstream, netGit, remoteHost, remoteKind, remoteUser, sshAskpass, upstreamOf, type Upstream } from '../../src/desktop/git-fresh.js';
+import { gitHttpServer } from '../git-http-server.js';
 import { tmpProject } from '../helpers.js';
 
 // git on Windows checks text out with CRLF
@@ -104,7 +105,7 @@ describe('git: is the branch behind its server', () => {
     }
   });
 
-  it('HTTPS: the secret goes with the first request; refused, git signs in its own way; it is in no command line and in no answer', async () => {
+  it('HTTPS, Azure DevOps: the secret goes with the first request; refused, git signs in its own way; it is in no command line and in no answer', async () => {
     const seen: Array<string | undefined> = [];
     let takes = true;
     const server = createServer((req, res) => {
@@ -120,11 +121,14 @@ describe('git: is the branch behind its server', () => {
       const trace = join(tmpProject({}), 'trace.txt');
       const ask = async () => {
         seen.length = 0;
+        const own = process.env.GIT_ASKPASS;
+        delete process.env.GIT_ASKPASS;
         process.env.GIT_TRACE = trace;
         try {
           return await netGit(project, url, ['ls-remote', url], { secret: { pass: 's3cret!$x' }, askpassDir: tmpProject({}), timeoutMs: 60_000 });
         } finally {
           delete process.env.GIT_TRACE;
+          if (own !== undefined) process.env.GIT_ASKPASS = own;
         }
       };
       const basic = `Basic ${Buffer.from(':s3cret!$x').toString('base64')}`;
@@ -132,11 +136,59 @@ describe('git: is the branch behind its server', () => {
       assert.ok(seen.length && seen.every((x) => x === basic), seen.join(' | '));
       assert.match(taken.stderr, /not found/);
       takes = false;
+      // (a program of the person's that asks in a window: git would start it where it has no helper)
+      const window = join(tmpProject({}), 'asked.txt');
+      const asks = join(tmpProject({}), 'ask.sh');
+      writeFileSync(asks, `#!/bin/sh\necho "$1" >> '${window.replaceAll('\\', '/')}'\necho x\n`);
+      chmodSync(asks, 0o755);
+      git(project, 'config', 'core.askPass', asks.replaceAll('\\', '/'));
       const refused = await ask();
+      assert.equal(existsSync(window), false, 'nothing is asked in a window');
+      assert.deepEqual(seen.filter((x) => x === basic).length, 1, 'refused once');
       assert.equal(seen[0], basic);
       assert.ok(seen.includes(undefined), `once more without it: ${seen.join(' | ')}`);
       assert.equal(failure(refused.stderr, url).auth, 'https', refused.stderr);
       for (const text of [taken.stderr, refused.stderr, readFileSync(trace, 'utf8'), readFileSync(join(project, '.git', 'config'), 'utf8')]) assert.ok(!text.includes('s3cret') && !text.includes(basic.slice(6)), text);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('HTTPS, Azure DevOps: a push whose large files git-lfs could not send with two sign-ins goes once more in git\'s own way', async () => {
+    const root = tmpProject({}, { prefix: 'k-fresh-lfs-' });
+    const bare = join(root, 'Coll', 'Shop', '_git', 'api');
+    mkdirSync(bare, { recursive: true });
+    git(bare, 'init', '-q', '--bare', '-b', 'dev');
+    const server = await gitHttpServer(root, 'oauth2', 's3cret!$x');
+    try {
+      const url = `${server.url}/Coll/Shop/_git/api`;
+      const { project } = repos();
+      git(project, 'remote', 'set-url', 'origin', url);
+      // what `git lfs pre-push` does: it sends the header of git's settings beside the sign-in the server gave it for the file
+      const hook = join(project, '.git', 'hooks', 'pre-push');
+      mkdirSync(join(project, '.git', 'hooks'), { recursive: true });
+      writeFileSync(hook, `#!/bin/sh\nif git config --get-urlmatch http.extraHeader "$2" >/dev/null; then echo "LFS: Client error: $2/gitlab-lfs/objects/f302/5000" >&2; exit 1; fi\n`);
+      chmodSync(hook, 0o755);
+      const r = await netGit(project, url, ['push', 'origin', 'dev'], { secret: { user: 'oauth2', pass: 's3cret!$x' }, askpassDir: tmpProject({}), timeoutMs: 60_000 });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(git(bare, 'log', '-1', '--format=%s', 'dev').trim(), 'one');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('HTTPS, GitLab: the secret goes once the server asks, and a wrong one once (some servers lock an account after a few)', async () => {
+    const seen: Array<string | undefined> = [];
+    const server = createServer((req, res) => {
+      seen.push(req.headers.authorization);
+      res.writeHead(401, { 'www-authenticate': 'Basic realm="GitLab"' }).end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/team/app.git`;
+      const r = await netGit(tmpProject({ 'a.txt': '' }, { git: true }), url, ['ls-remote', url], { secret: { user: 'dev', pass: 'wrong' }, askpassDir: tmpProject({}), timeoutMs: 60_000 });
+      assert.equal(failure(r.stderr, url).auth, 'https', r.stderr);
+      assert.deepEqual(seen, [undefined, `Basic ${Buffer.from('dev:wrong').toString('base64')}`]);
     } finally {
       server.close();
     }
