@@ -30,7 +30,11 @@ const NUMBER = /^(\d+): /;
 
 /** lines that were read one after the other (`more`: the file goes on after them) */
 interface Run { from: number; to: number; more: boolean }
-interface Part extends Run { path: string }
+interface Part extends Run {
+  path: string;
+  /** so many lines may come through at once, where the rest of a part was left out */
+  fits?: number;
+}
 
 /** a part of a file that is no longer than this: with its last lines cut off, and where to go on */
 function part(text: string, max: number): { text: string; part: Part } | undefined {
@@ -51,21 +55,42 @@ function part(text: string, max: number): { text: string; part: Part } | undefin
   return { text: `${head[0]}${lines.slice(0, kept).join('\n')}\n\n${why}${text.slice(end)}`, part: { path: head[1]!, from, to, more: true } };
 }
 
+/** a part of a file as Qwen Code's read_file gives it (its path stands in the call): as much as fits, sometimes without its middle */
+const QWEN_PART = /^(Tool output truncated\. Persisted [^\n]*\n\n)?Showing lines (\d+)-(\d+) of (?:at least )?(\d+) total lines\.\n\n---\n\n/;
+
+function qwenPart(text: string, call: Call['function']): Part | undefined {
+  const head = call?.name === 'read_file' ? QWEN_PART.exec(text) : undefined;
+  const path = head ? pathIn(call) : undefined;
+  if (!head || !path) return undefined;
+  const [from, to, of] = head.slice(2).map(Number) as [number, number, number];
+  const lines = text.slice(head[0].length).split('\n');
+  // (only what stands before a cut was read, and of the line it is in nobody knows how much)
+  const left = lines.findIndex((l) => (head[1] && l === '...') || l === '[...truncated for compaction]');
+  const cut = left < 0 ? lines.findIndex((l) => l.endsWith('... [truncated]')) : left - 1;
+  const read = cut < 0 ? to : Math.min(to, from + Math.max(1, cut) - 1);
+  // (what is left of this one had room: the next part may be nearly as long)
+  return { path, from, to: read, more: read < of, ...(left < 0 ? {} : { fits: Math.max(1, Math.floor(lines.length * 0.8)) }) };
+}
+
 /** a tool's answer that is no longer than this: a part of a file by whole lines, another one without its middle */
 const cutTo = (text: string, max: number): { text: string; part?: Part } => part(text, max) ?? { text: truncateMiddle(text, max) };
 
 const said = (m: Msg): string | undefined => (typeof m.content === 'string' ? m.content : Array.isArray(m.content) && m.content.length === 1 && typeof (m.content[0] as { text?: unknown }).text === 'string' ? (m.content[0] as { text: string }).text : undefined);
 
-/** the file a call wrote (its answer says so: one that failed changed nothing) */
-function written(call: Call['function'], answer: string): string | undefined {
-  if (!/^(write|edit|multiedit)$/i.test(call?.name ?? '') || !/^(Wrote file|Edit applied) successfully/.test(answer)) return undefined;
+/** the file a call names */
+function pathIn(call: Call['function']): string | undefined {
   try {
-    const { filePath } = JSON.parse(call?.arguments ?? '') as { filePath?: unknown };
-    return typeof filePath === 'string' ? filePath : undefined;
+    const { filePath, file_path } = JSON.parse(call?.arguments ?? '') as { filePath?: unknown; file_path?: unknown };
+    const path = filePath ?? file_path;
+    return typeof path === 'string' ? path : undefined;
   } catch {
     return undefined;
   }
 }
+
+/** the file a call wrote (its answer says so: one that failed changed nothing) */
+const written = (call: Call['function'], answer: string): string | undefined =>
+  /^(write|edit|multiedit|write_file)$/i.test(call?.name ?? '') && /^(?:(?:Wrote file|Edit applied) successfully|Successfully (?:created and wrote|overwrote)|Created new file: |The file: [^\n]* has been updated\.)/.test(answer) ? pathIn(call) : undefined;
 
 const digest = (words: string): string => createHash('sha1').update(words).digest('hex');
 
@@ -114,6 +139,7 @@ interface FileRead {
   whole: boolean;
   stamp: string;
   lines: number;
+  fits?: number;
 }
 
 /** What is new in a request: it counts once a model has answered – one that was refused (too long) no model has seen. */
@@ -140,8 +166,9 @@ export class Reading {
   /**
    * `parent`: the conversation it is a sub-agent of; `given`: the answers of tools in the conversation that a model got
    * already, and how much of each (in characters) – it stays the same, and what a message before was about is nothing new.
+   * `qwen`: the agent is Qwen Code, which cuts the answers of its tools itself; OpenCode's are cut here.
    */
-  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map()) {}
+  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map(), readonly qwen = false) {}
 
   /**
    * The messages of a request as they go to the model. `max`: the longest answer of a tool, in characters; `left`: what
@@ -169,7 +196,8 @@ export class Reading {
       // (a server may give every call the same id)
       const key = `${m.tool_call_id}\n${words}`;
       const had = this.given.get(key);
-      const cut = cutTo(text, Math.min(had ?? max, max));
+      const read = this.qwen ? qwenPart(text, call) : undefined;
+      const cut = this.qwen ? { text, ...(read ? { part: read } : {}) } : cutTo(text, Math.min(had ?? max, max));
       put(i, cut.text);
       // (a part that was here and is a few words now was taken out: it is gone)
       if (cut.part || !this.parts.has(key)) last.all.add(key);
@@ -185,7 +213,7 @@ export class Reading {
       }
       last.parts.set(key, cut.part);
       this.fileOf(cut.part.path);
-      if (i > answer) reads.push({ i, key, text, cost: tokensAtMost(text.slice(0, max)).tokens });
+      if (i > answer && !this.qwen) reads.push({ i, key, text, cost: tokensAtMost(text.slice(0, max)).tokens });
     });
     // several files read at once share the room there is, the short ones first: together they came to more than the window,
     // each time anew. (With next to no room they do not fit: the conversation is shortened first, and they come again. Other
@@ -210,6 +238,11 @@ export class Reading {
     return out;
   }
 
+  /** one of the answers of tools in a conversation is known here */
+  knows(messages: unknown[]): boolean {
+    return (messages as Msg[]).some((m) => m.tool_calls?.some((c) => [...this.there].some((k) => k.startsWith(`${c.id}\n`))));
+  }
+
   /** a model has answered the last request: what is new in it was read, and done */
   answered(): void {
     this.circles = this.round;
@@ -220,6 +253,7 @@ export class Reading {
       f.same = join(f.same, p);
       f.parts++;
       f.whole ||= isWhole(p);
+      if (p.fits) f.fits = Math.max(p.fits, f.fits ?? 0);
     }
     for (const c of this.last.calls) this.calls.add(c);
     this.there = this.last.all;
@@ -274,7 +308,8 @@ export class Reading {
       if (!first || f.whole || here.some(isWhole) || (f.parts + here.length < 2 && !(first.more && max < AT_ONCE))) return [];
       // (the end of a file may be read first: it goes on at the first lines that are missing)
       const next = runs.length > 1 || first.more ? first.to + 1 : first.from > 1 ? 1 : 0;
-      return [`- ${path}: lines ${runs.map((r) => `${r.from}-${r.to}`).join(', ')}${next ? ` – go on with offset=${next}` : ' (to its end)'}`];
+      // (Qwen Code's offset is the number of lines it leaves out)
+      return [`- ${path}: lines ${runs.map((r) => `${r.from}-${r.to}`).join(', ')}${next ? ` – go on with offset=${next - Number(this.qwen)}${f.fits ? `, limit=${f.fits}` : ''}` : ' (to its end)'}`];
     }).slice(-20);
     if (!list.length) return '';
     const wrote = [...this.wrote].filter((f) => !writes.has(f)).slice(-20);

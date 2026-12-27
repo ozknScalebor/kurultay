@@ -18,7 +18,8 @@ import { AGENTS, type AgentId, type AgentSpec, type LaunchContext } from './spec
 import { unattendedCommandRisk } from './command-guard.js';
 import { onlyReads } from './read-command.js';
 import type { AskQuestion } from './ask.js';
-import { windowOf, type Asked, type KurultayTool } from './gateway.js';
+import { windowOf, type KurultayTool } from './gateway.js';
+import type { Asked, RunningTurn } from './summary.js';
 import { isTooLong } from '../llm/client.js';
 import { tooLongText } from './window.js';
 import { LOST_MS, newSideChannel, stepUpdate, SubAgents, type SideChannel, type SubAgentReply } from './sub-agents.js';
@@ -221,6 +222,8 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
   /** the conversations the agent shortened, and what holds in each: the messages, with the person's own words in them */
   private readonly shortened = new Set<string>();
   private readonly holds = new Map<string, Asked[]>();
+  /** what each running turn was sent */
+  private readonly sent = new Map<string, string>();
   init?: AcpInitResult;
 
   constructor(readonly opts: RuntimeOptions) {
@@ -355,6 +358,11 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
     return this.shortened.has(sessionId) ? this.holds.get(sessionId) : undefined;
   }
 
+  /** the turns that run now: the agent's requests to the model may not say which conversation they are of */
+  running(): RunningTurn[] {
+    return [...this.turnsRunning].map((session) => ({ session, sent: this.sent.get(session) ?? '', asked: this.holds.get(session) ?? [] }));
+  }
+
   private async endLost(sessionId: string, turn: { end(r: AcpStopReason | Error): void; said: Map<string, string> }): Promise<void> {
     const last = await this.subAgents?.lastTurn(sessionId, this.cwds.get(sessionId)).catch(() => undefined);
     if (this.turns.get(sessionId) !== turn) return;
@@ -449,6 +457,7 @@ export class AgentRuntime extends EventEmitter<{ event: [sessionId: string, ev: 
       this.emit('files', sessionId);
     }
     this.holds.set(sessionId, [...(more ? this.holds.get(sessionId) ?? [] : []), ...(words ? [{ sent: text, words: spelled(words) }] : [])]);
+    this.sent.set(sessionId, text);
     const onAbort = () => this.stop(sessionId);
     signal?.addEventListener('abort', onAbort, { once: true });
     try {

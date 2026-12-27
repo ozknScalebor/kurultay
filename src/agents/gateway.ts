@@ -26,6 +26,7 @@ import type { EventBus } from '../util/events.js';
 import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
 import { partOf, Reading } from './long-read.js';
+import { conversationOf, summaryEnding, WithEnding, withoutPlace, type Asked, type RunningTurn } from './summary.js';
 import { TextCallWatch, type TextCall } from './text-call.js';
 
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
@@ -85,9 +86,6 @@ export type StuckAnswer = { model: string } | 'retry';
 /** a run whose conversation does not get shorter is told so this often – then its request waits for a larger model that is paused, and without one its turn ends */
 const TELL_LONG = 3;
 
-/** a message the agent was sent, and what the person asked with it */
-export interface Asked { sent: string; words: string }
-
 /**
  * A conversation the agent shortened, with what the person asked: the words of each message the summary stands for, too,
  * are put beside the first message left – there they stay for the whole turn, and a server's prompt cache with them.
@@ -124,6 +122,8 @@ export interface GatewayKey {
   onAnswer?: () => void;
   /** what the person asked in a conversation of the agent that was shortened (its id, as the agent names it in its requests) */
   asked?: (session: string) => Asked[] | undefined;
+  /** the turns of its agent that run now (Qwen Code's requests do not name their conversation) */
+  turns?: () => RunningTurn[];
   /** the tools Kurultay's MCP server gives this run (served at /kurultay/tools) */
   tools?: KurultayTool[];
   /** the agent's MCP server has read them (the agent has them from then on) */
@@ -191,6 +191,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly wrote = new WeakMap<GatewayKey, TextCall>();
   /** how often in a row a run was told that a conversation of its is too long (by its id, as the agent names it) */
   private readonly toldLong = new WeakMap<GatewayKey, Map<string, number>>();
+  /** how what the agent of a run is told to be begins, by its conversations (see `qwenReading`) */
+  private readonly roles = new WeakMap<GatewayKey, Map<string, string>>();
   /** what the agent of a run read since the person's last message (by the conversation's id) */
   private readonly readings = new WeakMap<GatewayKey, Map<string, Reading>>();
   /** models that were too slow for a run: it does not use them for a while – the other runs do */
@@ -230,7 +232,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private forget(key: GatewayKey, talk: string): void {
     const all = this.readings.get(key);
     for (const [id, r] of all ?? []) {
-      if (id === talk) all!.set(id, new Reading(r.parent, r.given));
+      if (id === talk) all!.set(id, new Reading(r.parent, r.given, r.qwen));
       else if (r.parent === talk) this.forget(key, id);
     }
   }
@@ -251,12 +253,31 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** what the run's agent read in a conversation since the person's last message */
-  private readingOf(key: GatewayKey, talk: string, parent?: string): Reading {
+  private readingOf(key: GatewayKey, talk: string, parent?: string, qwen = false): Reading {
     const all = this.readings.get(key) ?? new Map<string, Reading>();
     this.readings.set(key, all);
-    const r = all.get(talk) ?? new Reading(parent);
+    const r = all.get(talk) ?? new Reading(parent, undefined, qwen);
     all.set(talk, r);
     return r;
+  }
+
+  /**
+   * … of Qwen Code, whose requests do not name their conversation. A sub-agent that was given the person's own words is
+   * known by what it is told to be: the first request of a conversation is not a sub-agent's.
+   */
+  private qwenReading(key: GatewayKey, messages: unknown[], turns: RunningTurn[], summary: boolean): Reading | undefined {
+    const c = conversationOf(messages, turns);
+    if (!c) return undefined;
+    const sub = `sub-${c.name}`;
+    // (who writes the summary is told to be another one)
+    if (summary) return this.readingOf(key, c.turn && !this.readings.get(key)?.get(sub)?.knows(messages) ? c.id : sub, undefined, true);
+    const [first] = messages as Array<{ role?: string; content?: unknown }>;
+    const is = first?.role === 'system' ? JSON.stringify(first.content).slice(0, 200) : '';
+    const known = this.roles.get(key) ?? new Map<string, string>();
+    this.roles.set(key, known);
+    if (c.turn && !known.has(c.turn.session)) known.set(c.turn.session, is);
+    const own = c.turn && known.get(c.turn.session) === is;
+    return this.readingOf(key, own ? c.id : sub, own ? undefined : (c.turn ?? turns[0])?.session, true);
   }
 
   private giveAgain(k: GatewayKey): void {
@@ -386,6 +407,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   setAsked(key: string, asked: GatewayKey['asked']): void {
     const k = this.keys.get(key);
     if (k) k.asked = asked;
+  }
+
+  /** where a run's agent works on conversations its requests do not name: the turns that run now */
+  setTurns(key: string, turns: GatewayKey['turns']): void {
+    const k = this.keys.get(key);
+    if (k) k.turns = turns;
   }
 
   /** who is asked about a model that does not answer (a run's process serves many turns) */
@@ -707,13 +734,18 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // (OpenCode sends the message it works on twice, one behind the other, once it has shortened a conversation that was
     // too long with it: a long one never fits twice)
     if (tools) body.messages = body.messages?.filter((m, i, all) => !i || (m as { role?: string }).role !== 'user' || JSON.stringify(m) !== JSON.stringify(all[i - 1]));
-    // (OpenCode names the conversation of each request; the one that asks for the summary has no tools)
+    // (OpenCode names the conversation of each request; the one that asks for the summary has no tools. Qwen Code names none: summary.ts)
     const talk = String(req.headers['x-opencode-session-id'] ?? '');
-    const lost = tools ? key.asked?.(talk) : undefined;
+    const lost = tools && talk ? key.asked?.(talk) : undefined;
+    const turns = talk ? [] : key.turns?.() ?? [];
+    if (!talk) body.messages = withoutPlace(body.messages ?? []);
+    const orderRoom = Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 32);
+    const ending = talk ? undefined : summaryEnding(body.messages ?? [], turns, orderRoom);
     const pictures = imagesOf(body.messages).map(pictureId);
     const toolTokens = tools ? estimateTokens(JSON.stringify(body.tools)) : 0;
-    // (only OpenCode names its conversation, and gives a model more of a file at once than a small window holds)
-    const reading = tools && talk ? this.readingOf(key, talk, req.headers['x-opencode-parent-session-id'] as string | undefined) : undefined;
+    const reading = talk ? (tools ? this.readingOf(key, talk, req.headers['x-opencode-parent-session-id'] as string | undefined) : undefined)
+      : tools || ending ? this.qwenReading(key, body.messages ?? [], turns, !!ending) : undefined;
+    const readBy = talk || ([...this.readings.get(key) ?? []].find(([, r]) => r === reading)?.[0] ?? '');
     if (reading) {
       const known = windowOf(named) ?? this.models().find((m) => m.id === named)?.context ?? MIN_AGENT_WINDOW;
       // (a model with a smaller window may take over in the middle of a turn: the agent hears of it before its next message only)
@@ -722,10 +754,11 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const window = Math.min(known, goes?.caps.contextWindow ?? known);
       body.messages = reading.take(body.messages ?? [], partOf(window), (besides) => window - answerRoom(window) - toolTokens - messageTokens(besides));
     }
-    const gone = reading?.gone();
-    if (lost || gone) body.messages = withAsked(body.messages ?? [], lost ?? [], Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 32), gone);
-    if (reading?.circle !== undefined) {
-      this.forget(key, talk);
+    const gone = ending ? undefined : reading?.gone();
+    if (lost || gone) body.messages = withAsked(body.messages ?? [], lost ?? [], orderRoom, gone);
+    if (!ending && reading?.circle !== undefined) {
+      // (a sub-agent that is given the same task again begins anew)
+      this.forget(key, readBy);
       // (words an agent does not take for a conversation that is too long: it would only shorten it once more)
       return json(400, { error: { message: `The agent goes round in circles (${reading.circle}): the context window is shortened again and again, and nothing new is done`, type: 'invalid_request_error' } });
     }
@@ -734,7 +767,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     if (key.ownScreen && tools && (body.messages?.at(-1) as { role?: string } | undefined)?.role === 'user') {
       this.giveAgain(key);
       // (the agent's own "go on" once it has shortened the conversation is no message of the person)
-      if (!reading?.shortened) this.forget(key, talk);
+      if (!reading?.shortened) this.forget(key, readBy);
     }
     if (tools) this.lastPrompt.set(key, { tokens: promptTokens, pictures });
     const ctrl = new AbortController();
@@ -829,7 +862,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (ctrl.signal.aborted) return;
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
-        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead);
+        const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead, ending);
         if (r === 'done' || r === 'broken') {
           if (tools) told.delete(talk);
           if (r === 'done') reading?.answered();
@@ -904,7 +937,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   }
 
   /** one model: 'done' when the answer reached the agent, 'broken' when it broke off there or the agent left, else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }, /** what the answer ends with */ ending?: string): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     const promptTokens = this.costs(h, key, allTokens, pictures);
     if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
@@ -1026,11 +1059,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const dec = new TextDecoder();
       /** what the agent does not have yet: an answer that may turn out to be nothing but a tool call written as text */
       const kept: Uint8Array[] = [];
+      const ends = ending ? new WithEnding(ending, stream) : undefined;
       const give = (): void => {
         // (the thinking before a call that was written as text is with the agent already: this answer goes on from there)
         if (!res.headersSent) res.writeHead(200, { 'content-type': ctype, 'cache-control': 'no-cache', 'x-kurultay-model': h.caps.key });
         sent = true;
-        for (const c of kept.splice(0)) res.write(c);
+        for (const c of kept.splice(0)) res.write(ends?.feed(c) ?? c);
       };
       const pump = (chunk: Uint8Array): void => {
         usage.feed(chunk);
@@ -1055,7 +1089,7 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
       const back = !!call && kept.length > 0;
       if (!back) {
         give();
-        res.end();
+        res.end(ends?.end());
         if (call) this.wrote.set(key, call);
       }
       const u = usage.result(stream);

@@ -1,0 +1,265 @@
+/**
+ * A conversation Qwen Code shortens (src/agents/summary.ts): which one a request is of, the order at the end of its
+ * summary, and how far the agent came with a large file. The messages are those Qwen Code 0.29.10 sends; the real agent
+ * itself goes through it in test/agents/qwen-summary.test.ts.
+ */
+import assert from 'node:assert/strict';
+import { after, describe, it } from 'node:test';
+import { LlmGateway } from '../../src/agents/gateway.js';
+import { conversationOf, summaryEnding, WithEnding, withoutPlace, type RunningTurn } from '../../src/agents/summary.js';
+import { startMockServer, type MockServerHandle } from '../../src/mock/server.js';
+import { caps, config, recordingBus, routerFor } from '../helpers.js';
+
+const WANTED = 'First, reason in your <analysis> block. Then, produce the <state_snapshot> XML.';
+const HINT = '\n\n<compaction-transcript-hint>The full conversation is saved at /home/u/.qwen/tmp/chats/1.jsonl. Read it when a detail is missing.</compaction-transcript-hint>';
+const user = (content: unknown) => ({ role: 'user', content });
+const assistant = (content: string) => ({ role: 'assistant', content });
+const system = { role: 'system', content: 'You are Qwen Code' };
+const turn = (words: string, over: Partial<RunningTurn> = {}): RunningTurn => ({ session: 's1', sent: `[Kurultay] The rules.\n\n${words}`, asked: [{ sent: `[Kurultay] The rules.\n\n${words}`, words }], ...over });
+const rules = '<system-reminder>\nThe folder is /p.\n</system-reminder>';
+/** the request for the summary of a conversation: another system message, no tools, and these last words */
+const wanted = (messages: unknown[]) => [{ role: 'system', content: 'You are the component that summarizes a conversation' }, ...messages, user(WANTED)];
+/** the conversation as it goes on behind a summary (`hint`: not in a sub-agent's) */
+const shortened = (summary: string, hint = true) => [
+  user(`<state_snapshot>x</state_snapshot>${summary}${hint ? HINT : ''}\n\nResume the prior task using the summary above. Continue from the last in-flight step; do not greet.`),
+  assistant('Got it. Thanks for the additional context!'),
+  user([{ type: 'text', text: 'The summary above covers only earlier history. Recent files:\n\n/p/a.ts' }]),
+];
+
+describe('a conversation Qwen Code shortens', () => {
+  it('the summary ends with what the person asked, word for word; so does the summary of that, and the next turn has its own', () => {
+    const order = 'Read it all.\nWrite MARKER into notes.md. Do NOT touch anything else!';
+    const first = [user(`${rules}\n${turn(order).sent}`), assistant('I read it.')];
+    const ending = summaryEnding(wanted(first), [turn(order)], 1000)!;
+    assert.match(ending, /^\n\n\[Kurultay\] The conversation was shortened \([0-9a-f]{10}\)\. [^\n]*still holds, with every limit it sets[^\n]*\n\n/);
+    assert.ok(ending.endsWith(`\n\n${order}`), ending);
+    assert.equal(summaryEnding([system, ...first], [turn(order)], 1000), undefined, 'a request of the work');
+    // the message itself is gone now: the turn is known by its name in the summary
+    const again = [...shortened(ending), assistant('I go on.')];
+    assert.deepEqual(conversationOf([system, ...again], [turn('of another conversation', { session: 's0' }), turn(order)]), { id: 's1', name: conversationOf(first, [turn(order)])!.name, turn: turn(order), words: order });
+    assert.equal(summaryEnding(wanted(again), [turn(order)], 1000), ending);
+    // the next message in the same conversation: its order, not the one before
+    const next = turn('Now delete notes.md.');
+    assert.ok(summaryEnding(wanted([...again, user(next.sent)]), [next], 1000)!.endsWith('\n\nNow delete notes.md.'));
+    // … and when it is shortened before that message goes, what was asked before – not what is still to come
+    assert.ok(summaryEnding(wanted(again), [next], 1000)!.endsWith(`\n\n${order}`));
+  });
+
+  it('of several messages that hold (an issue, a note on it) each one that is in the conversation', () => {
+    const asked = [{ sent: 'Rules.\n\nThe issue.', words: 'The issue.' }, { sent: 'A note.', words: 'A note.' }];
+    const t: RunningTurn = { session: 's1', sent: 'A note.', asked };
+    assert.ok(summaryEnding(wanted([user('Rules.\n\nThe issue.'), assistant('Yes'), user('A note.')]), [t], 1000)!.endsWith(':\n\nThe issue.\n\nA note.'));
+    assert.ok(summaryEnding(wanted([user('Rules.\n\nThe issue.'), assistant('Yes')]), [t], 1000)!.endsWith(':\n\nThe issue.'), 'the note is still to come');
+  });
+
+  it('a turn without words of a person (a part of a review): the whole message it was sent', () => {
+    const t: RunningTurn = { session: 'r1', sent: 'You review a merge request.\r\nReport what is wrong.', asked: [] };
+    assert.ok(summaryEnding(wanted([user('You review a merge request.\nReport what is wrong.')]), [t], 1000)!.endsWith(':\n\nYou review a merge request.\r\nReport what is wrong.'));
+  });
+
+  it('a long message, cut for the summary, is known by its beginning; its order is cut in the middle to the room there is', () => {
+    const words = `START ${'word '.repeat(4000)}END`;
+    const cut = `${turn(words).sent.slice(0, 3000)}\n[...truncated for compaction]`;
+    const ending = summaryEnding(wanted([user(cut)]), [turn(words)], 500)!;
+    assert.match(ending, /\n\nSTART (?:word )+[\s\S]*cut[\s\S]*END$/);
+    assert.ok(ending.length < 4000, `${ending.length} characters`);
+  });
+
+  it('two works on one process, each with its own order', () => {
+    const [a, b] = [turn('Do A.', { session: 'a' }), turn('Do B.', { session: 'b' })];
+    for (const t of [a, b]) {
+      const ending = summaryEnding(wanted([user(t.sent)]), [a, b], 1000)!;
+      assert.ok(ending.endsWith(`\n\n${t.asked[0]!.words}`));
+      assert.equal(conversationOf(shortened(ending), [a, b])?.id, t.session);
+    }
+  });
+
+  it('a sub-agent has its own task again, also when its conversation is shortened twice; what Qwen Code puts beside it is no task', () => {
+    const t = turn('Ask two helpers.');
+    const first = [user(`${rules}\nCount the lines of a.ts.`), assistant('I count.')];
+    const c = conversationOf([system, ...first], [t])!;
+    assert.deepEqual([c.id, c.turn, c.words], [`sub-${c.name}`, undefined, 'Count the lines of a.ts.']);
+    const ending = summaryEnding(wanted(first), [t], 1000)!;
+    assert.ok(ending.endsWith('\n\nCount the lines of a.ts.'));
+    const again = [...shortened(ending, false), user(rules), assistant('I go on.')];
+    assert.deepEqual(conversationOf([system, ...again], [t]), c, 'the same one, and the files Qwen Code gives again are not its task');
+    assert.equal(summaryEnding(wanted(again), [t], 1000), ending);
+  });
+
+  it('a summary the person quotes, or a conversation of nothing: no order is made up', () => {
+    assert.equal(conversationOf([system], [turn('x')]), undefined);
+    assert.equal(summaryEnding(wanted([]), [turn('x')], 1000), undefined);
+    assert.equal(summaryEnding([], [turn('x')], 1000), undefined);
+    assert.equal(summaryEnding([user(`What does "${WANTED}" mean?`)], [turn('x')], 1000), undefined);
+  });
+
+  it('the place of the conversation\'s file is taken out – only where Qwen Code put it', () => {
+    const messages = shortened('\n\nThe order.');
+    const [first, ...rest] = withoutPlace(messages) as Array<{ content: string }>;
+    assert.equal(first!.content, messages[0]!.content && (messages[0]!.content as string).replace(/<compaction-transcript-hint>.*<\/compaction-transcript-hint>\n*/, ''));
+    assert.doesNotMatch(first!.content, /jsonl/);
+    assert.match(first!.content, /The order\.\n\nResume the prior task/);
+    assert.deepEqual(rest, messages.slice(1));
+    const quoted = [user(`What is ${HINT}?`), assistant(HINT)];
+    assert.deepEqual(withoutPlace(quoted), quoted);
+  });
+
+  describe('the ending of an answer', () => {
+    const data = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+    const delta = (content: string, finish_reason: string | null = null) => ({ id: '1', choices: [{ index: 0, delta: { content }, finish_reason }] });
+    const said = (text: string) => text.split('\n').filter((l) => l.startsWith('data: {')).map((l) => (JSON.parse(l.slice(6)) as ReturnType<typeof delta>).choices[0]?.delta?.content ?? '').join('');
+    const through = (text: string, size: number, stream = true) => {
+      const w = new WithEnding('\n\nTHE ORDER ığ', stream);
+      const bytes = Buffer.from(text);
+      const out: Uint8Array[] = [];
+      for (let i = 0; i < bytes.length; i += size) out.push(w.feed(bytes.subarray(i, i + size)));
+      out.push(w.end());
+      return Buffer.concat(out).toString('utf8');
+    };
+
+    it('a streamed one, whatever its pieces are: once, in its last part; the rest is as it was', () => {
+      const text = `: ping\n\n${data(delta('<state_snap'))}${data(delta('shot>ığü</state_snapshot>'))}${data({ id: '1', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}${data({ id: '1', choices: [], usage: { total_tokens: 5 } })}data: [DONE]\n\n`;
+      for (const size of [1, 7, 64, 100_000]) {
+        const got = through(text, size);
+        assert.equal(said(got), '<state_snapshot>ığü</state_snapshot>\n\nTHE ORDER ığ', `pieces of ${size}`);
+        assert.equal(got.split('\n').filter((l) => !l.includes('"stop"')).join('\n'), text.split('\n').filter((l) => !l.includes('"stop"')).join('\n'));
+      }
+      assert.equal(said(through(data(delta('all at once', 'stop')).trimEnd(), 9)), 'all at once\n\nTHE ORDER ığ', 'no line end behind the last one');
+    });
+
+    it('one in a piece; one that was cut off, broke off or is an error stays as it is', () => {
+      const whole = (finish_reason: string, content: string | null = 'It.') => JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason }] });
+      assert.equal((JSON.parse(through(whole('stop'), 10, false)) as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content, 'It.\n\nTHE ORDER ığ');
+      for (const text of [whole('length'), '{"error":{"message":"no"}}', '{"finish_reason":"stop"', '']) assert.equal(through(text, 10, false), text);
+      for (const text of [data(delta('It', 'length')), data(delta('It')), 'data: {"finish_reason":"stop"\n\n']) assert.equal(through(text, 10), text);
+    });
+  });
+});
+
+describe('a large file Qwen Code reads in a small window', () => {
+  const servers: MockServerHandle[] = [];
+  const gateways: LlmGateway[] = [];
+  after(async () => {
+    await Promise.all(gateways.map((g) => g.close()));
+    await Promise.all(servers.map((s) => s.close()));
+  });
+
+  const LINES = 900;
+  const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i} ${'x'.repeat(40)}`).join('\n');
+  /** a part as its read_file gives it; `keeps`: so many lines at its beginning and at its end came through */
+  const read = (from: number, to: number, keeps?: number) => (keeps ? 'Tool output truncated. Persisted tool-output artifact: /home/u/.qwen/tmp/out-1.txt\n\n' : '') + `Showing lines ${from}-${to} of ${LINES} total lines.\n\n---\n\n${keeps ? `${lines(from, from + keeps - 1)}\nline ${from + keeps} xx\n...\n${lines(to - keeps + 1, to)}` : lines(from, to)}`;
+  const call = (id: string, name: string, args: unknown) => ({ role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] });
+  const part = (id: string, from: number, to: number, keeps?: number, file = '/p/radio.cpp') => [call(id, 'read_file', { file_path: file, offset: from - 1 }), { role: 'tool', tool_call_id: id, content: read(from, to, keeps) }];
+  const tools = [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object', properties: {} } } }];
+  const order = turn('Read radio.cpp to its end.');
+
+  async function talk(turns: RunningTurn[] = [order]) {
+    const mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 32_768, handler: (r) => ({ content: r.tools?.length ? 'I go on.' : 'A summary.' }) }]);
+    servers.push(mock);
+    const g = new LlmGateway(routerFor(config({ endpoints: [{ name: 'a', baseUrl: mock.url, apiKey: 'A' }] }), [caps('m1', 'a', { contextWindow: 32_768 })]), recordingBus());
+    gateways.push(g);
+    await g.start();
+    const k = g.issueKey({ purpose: 'session' });
+    g.setTurns(k, () => turns);
+    const ask = async (messages: unknown[], more: Record<string, unknown> = { tools }, key = k) => {
+      const res = await fetch(`${g.baseUrl}/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model: 'auto-32768', messages, ...more }) });
+      const text = await res.text();
+      const sent = mock.log.at(-1)!.body.messages as Array<{ role: string; content: string }>;
+      return { status: res.status, text, sent, told: sent.map((m) => /^- .*: lines .*$/m.exec(String(m.content))?.[0]).find(Boolean) };
+    };
+    /** asks for the summary as Qwen Code does, and gives the conversation as it goes on */
+    const shorten = async (messages: unknown[], hint = true, key = k) => {
+      const { text } = await ask(wanted(messages), {}, key);
+      return [system, ...shortened((JSON.parse(text) as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content, hint)];
+    };
+    return { g, k, ask, shorten };
+  }
+
+  it('how far it came is told once the conversation is shortened, by the offset it takes; of a part whose middle is missing only what stood before', async () => {
+    const { ask, shorten } = await talk();
+    const messages = [user(order.sent), ...part('c1', 1, 400), ...part('c2', 401, 900, 100)];
+    const got = await ask([system, ...messages]);
+    assert.deepEqual([got.status, got.told], [200, undefined]);
+    assert.deepEqual(got.sent, [system, ...messages], 'its answers are not cut here: it did that itself');
+    const on = await shorten(messages);
+    assert.match(String(on[1]!.content), /A summary\.\n\n\[Kurultay\] The conversation was shortened \([0-9a-f]{10}\)[^\n]*\n\nRead radio\.cpp to its end\.\n\n<compaction/);
+    const next = await ask(on);
+    // (so many lines had room, nearly)
+    assert.equal(next.told, '- /p/radio.cpp: lines 1-500 – go on with offset=500, limit=161');
+    assert.doesNotMatch(JSON.stringify(next.sent), /jsonl/, 'not the file of its conversation, which is outside the project');
+    // it stays the same while it works: a server's prompt cache holds
+    const more = await ask([...on, ...part('c3', 501, 661)]);
+    assert.deepEqual(more.sent.slice(0, on.length), next.sent);
+  });
+
+  it('a part that was only in the request for the summary was read, too', async () => {
+    const { ask, shorten } = await talk();
+    const messages = [user(order.sent), ...part('c1', 1, 400)];
+    assert.match((await ask(await shorten(messages))).told ?? '', /radio\.cpp: lines 1-400 – go on with offset=400$/);
+  });
+
+  it('a line that was cut itself was not read to its end; the whole file is told as read to its end', async () => {
+    const { ask, shorten } = await talk();
+    const cut = [user(order.sent), call('c1', 'read_file', { file_path: '/p/radio.cpp' }), { role: 'tool', tool_call_id: 'c1', content: `Showing lines 1-300 of ${LINES} total lines.\n\n---\n\n${lines(1, 299)}\nline 300 xxx... [truncated]` }];
+    assert.match((await ask(await shorten(cut))).told ?? '', /lines 1-299 – go on with offset=299$/);
+    const rest = [user(order.sent), ...part('c2', 300, LINES)];
+    assert.match((await ask(await shorten(rest))).told ?? '', /lines 1-900 \(to its end\)$/);
+  });
+
+  it('one that begins the file anew each time ends with the reason the third time; then the same conversation goes on', async () => {
+    const { ask, shorten } = await talk();
+    let on: unknown[] = [user(order.sent)];
+    const states: number[] = [];
+    for (let n = 0; n < 5 && states.at(-1) !== 400; n++) {
+      on = (await shorten([...on.filter((m) => (m as { role: string }).role !== 'system'), ...part(`c${n}`, 1, 400)]));
+      const r = await ask(on);
+      states.push(r.status);
+      if (r.status === 400) assert.match(r.text, /goes round in circles \(radio\.cpp\)/);
+    }
+    assert.deepEqual(states, [200, 200, 400]);
+    assert.equal((await ask(on)).status, 200);
+  });
+
+  it('a sub-agent that goes round in circles ends, and one that is given the same task again begins anew', async () => {
+    const { ask, shorten } = await talk();
+    await ask([system, user(order.sent)]);
+    const helper = { role: 'system', content: 'You are a general-purpose subagent' };
+    const task = user('Read radio.cpp and count its lines.');
+    const run = async () => {
+      let on: unknown[] = [task];
+      for (let n = 0; n < 6; n++) {
+        const r = await ask([helper, ...on, ...part(`h${n}`, 1, 400)]);
+        if (r.status === 400) return n;
+        on = (await shorten([...on, ...part(`h${n}`, 1, 400)], false)).slice(1);
+        const s = await ask([helper, ...on]);
+        if (s.status === 400) return n;
+      }
+      return -1;
+    };
+    assert.equal(await run(), 2);
+    assert.equal((await ask([helper, task])).status, 200, 'the same task again');
+    assert.equal((await ask([system, user(order.sent)])).told, undefined, 'nothing of it is told to the agent that started it');
+  });
+
+  it('a new message of the person: what was read for the one before is not told', async () => {
+    const { g, k, ask, shorten } = await talk();
+    const on = await shorten([user(order.sent), ...part('c1', 1, 400)]);
+    assert.ok((await ask(on)).told);
+    g.messageGoes(k, 's1');
+    assert.equal((await ask(on)).told, undefined);
+  });
+
+  it('its own screen (kurultay tui), where nobody says what was asked: the last message, and what was read since', async () => {
+    const { g, ask, shorten } = await talk([]);
+    const k = g.issueKey({ purpose: 'session', ownScreen: true });
+    const first = [user('Hello'), assistant('Hello!'), user(`${rules}\nRead radio.cpp to its end.`), ...part('c1', 1, 400)];
+    const on = await shorten(first, true, k);
+    assert.match(String(on[1]!.content), /otherwise:\n\nRead radio\.cpp to its end\.\n\n<compaction/);
+    assert.match((await ask([...on, user(rules)], { tools }, k)).told ?? '', /lines 1-400 – go on with offset=400$/);
+    const then = [...on, user(rules), ...part('c2', 401, 700)];
+    assert.ok((await ask(then, { tools }, k)).told);
+    const next = [...then, assistant('Read.'), user('Now something else.')];
+    await ask(next, { tools }, k);
+    assert.equal((await ask([...next, ...part('c3', 1, 100, 0, '/p/other.cpp')], { tools }, k)).told, undefined, 'a new message');
+  });
+});
