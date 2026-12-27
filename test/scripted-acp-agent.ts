@@ -111,7 +111,8 @@ if (INTERACTIVE) {
 if (!INTERACTIVE) createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line) as { id?: number; method?: string; params?: Record<string, unknown>; result?: unknown; error?: unknown };
   if (m.method === undefined && m.id !== undefined) { waiting.get(m.id)?.(m); waiting.delete(m.id); return; }
-  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: String((e as Error)?.message ?? e) } }); });
+  // (an error of the agent's own is "Internal error" with the reason beside it: the ACP library of OpenCode and Qwen Code makes that of it)
+  void handle(m).catch((e: unknown) => { if (m.id !== undefined) out({ jsonrpc: '2.0', id: m.id, error: { code: -32603, message: 'Internal error', data: { details: String((e as Error)?.message ?? e) } } }); });
 });
 
 /** nothing runs in this process any more: no message is heard, not even the end of its input */
@@ -218,9 +219,10 @@ async function loop(s: Session, signal: AbortSignal): Promise<string> {
       };
       for await (const line of lines()) {
         if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
-        const j = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { content?: string; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> } }>; usage?: { prompt_tokens?: number } };
+        const j = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { content?: string; reasoning_content?: string; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> } }>; usage?: { prompt_tokens?: number } };
         if (j.usage) usage = j.usage;
         const d = j.choices?.[0]?.delta;
+        if (d?.reasoning_content) update(s.id, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: d.reasoning_content } });
         if (d?.content) { content += d.content; update(s.id, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: d.content } }); }
         for (const tc of d?.tool_calls ?? []) {
           const c = (calls[tc.index] ??= { id: tc.id ?? `c${Date.now()}${tc.index}`, name: '', args: '' });

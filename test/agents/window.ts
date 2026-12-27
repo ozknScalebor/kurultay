@@ -149,7 +149,8 @@ export function agentWindow(id: AgentId): void {
       assert.ok(seen.some((x) => x.summary), tell());
       assert.ok(seen.every((x) => x.model === 'small'), tell());
       pause(false);
-      await s.turn(20);
+      // (more than the smaller window, less than the three quarters of the larger one at which Qwen Code shortens)
+      await s.turn(13);
       assert.ok(longest() > SMALL + 5000, tell());
       assert.deepEqual(seen.filter((x) => x.summary || x.model !== 'big'), [], tell());
       await s.end();
