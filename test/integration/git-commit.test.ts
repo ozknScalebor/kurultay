@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { GitRepo } from '../../src/integrations/gitlab.js';
@@ -32,6 +32,16 @@ describe('the commit of a work', () => {
     assert.equal(await new GitRepo(dir).commit('feat: x', [], ['a.js']), true);
     assert.deepEqual([inIt(dir), git(dir, 'show', 'HEAD:a.js'), git(dir, 'status', '--porcelain')], [['M\ta.js', 'M\tversion.txt'], 'let x = 1;\n', 'A  mine.txt\n']);
     assert.deepEqual(readdirSync(join(dir, '.git')).filter((f) => f.startsWith('index')).sort(), ['index', 'index.kurultay.lock']);
+  });
+
+  it('what is changed is looked at without a write: git holds no lock in the person\'s folder for it', async () => {
+    const dir = repo({ 'a.js': 'let x = 0\n' });
+    const index = () => readFileSync(join(dir, '.git', 'index')).toString('hex');
+    // (written again as it was: git status would put its new time into the index)
+    utimesSync(join(dir, 'a.js'), 1e9, 1e9);
+    const was = index();
+    assert.deepEqual(await new GitRepo(dir).changed(), []);
+    assert.equal(index(), was);
   });
 
   it('a file taken out of git: deleted and made anew, or kept in the folder and ignored from now on', async () => {

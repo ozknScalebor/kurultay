@@ -6,6 +6,7 @@ import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../
 import { kurultayHome, type GitLabConfig } from '../config.js';
 import { abortable, abortLater } from '../util/async.js';
 import { gitContents } from '../util/git-contents.js';
+import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, nothingOpen, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
@@ -648,7 +649,7 @@ export class GitRepo {
   /** Files changed in the work tree (Kurultay's state excluded), one that was moved by both its names. */
   async changed(): Promise<string[]> {
     // (-z: the names as they are – letters beyond ASCII come as escapes otherwise, and such a file was left out of the commit)
-    const r = await this.git(['status', '--porcelain', '--no-renames', '--untracked-files=all', '-z']);
+    const r = await this.git(['status', '--porcelain', '--no-renames', '--untracked-files=all', '-z'], { env: NO_INDEX_WRITES });
     return r.stdout.split('\0').filter(Boolean).map((l) => l.slice(3)).filter((p) => !p.startsWith('.kurultay/'));
   }
 
