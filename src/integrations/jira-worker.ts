@@ -2,7 +2,6 @@ import { prepareSubmodules, writeSubmoduleState } from '../analyze/submodules.js
 import { removeSoon, TRASH } from '../util/remove.js';
 import { createHash } from 'node:crypto';
 import { keepEncoding } from '../agents/encoding-guard.js';
-import { changedIn } from '../agents/jira-run.js';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFileAtomic } from '../util/replace-file.js';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -265,6 +264,8 @@ const repoTurns = new KeyedQueue();
 
 /** Handing the work on (merge request, comment, status) may still take this long after a stop that comes in the middle of it. */
 const HAND_ON_MS = 5000;
+/** In project: how long the look at what a stopped or failed run left in the folder may take (a large one, a slow disk). */
+const LEFT_MS = 30_000;
 
 /** where an issue's work tree of a local repository is: beside Kurultay's other work trees, by the folder's name */
 export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfig, 'workDir'> = {}, home = kurultayHome()): string {
@@ -319,10 +320,10 @@ interface IssueState {
   /** the commit the work in the work tree began at; none once it is handed on */
   workStart?: string;
   /**
-   * In project, kept as long: whose the changes in the person's folder are. `theirs`: from before the work, or made between
-   * its runs; `wrote`: what its last run left beside them, by its content (none: that run was cut off).
+   * In project, kept as long: what a run of the work left in the person's folder, by its content. All else that is changed
+   * there is taken for the person's (also what a run wrote that was cut off: nobody saw it).
    */
-  folder?: { dir: string; theirs: string[]; wrote?: Record<string, string> };
+  folder?: { dir: string; wrote: Record<string, string> };
   /** the work was pushed straight to the target branch, with no merge request (Manual: the person's choice) */
   pushed?: { target: string; sha: string };
   /** the "no model answers" comment was written for this pause */
@@ -1006,10 +1007,8 @@ ${mine[0].excerpt.slice(-1500)}
 
       // In project: the person's own changes, there before the work began – theirs, not committed with it (unless this run
       // changes such a file further). What an earlier run of the work wrote is the work's, as that left it
-      const had = resuming && cur.folder?.dir === tree.dir ? cur.folder : undefined;
-      const works = (f: string, content: string) => !!had && !had.theirs.includes(f) && (!had.wrote || had.wrote[f] === content);
-      const was = await changedContents(tree.dir, this.opts.signal);
-      const before = new Map(inPlace ? [...was].filter(([f, c]) => !works(f, c)) : []);
+      const wrote = resuming && cur.folder?.dir === tree.dir ? cur.folder.wrote : undefined;
+      const before = new Map(inPlace ? [...(await changedContents(tree.dir, this.opts.signal))].filter(([f, c]) => wrote?.[f] !== c) : []);
       // where the work began: kept until it is handed on – commits made before it was stopped are part of it when it is
       // taken up again (Auto in the person's own folder: the target may have been pulled meanwhile, what came with it is not)
       const headNow = (await tree.git(['rev-parse', 'HEAD'], { allowFail: true })).stdout.trim();
@@ -1023,11 +1022,9 @@ ${mine[0].excerpt.slice(-1500)}
       }
       write({ workStart: startHead, unfinished: true });
       if (inPlace && !manual) {
-        const folder = { dir: tree.dir, theirs: [...before.keys()] };
-        write({ folder });
         leaves = async () => {
-          const now = await changedContents(tree.dir, AbortSignal.timeout(HAND_ON_MS)).catch(() => undefined);
-          if (now) write({ folder: { ...folder, wrote: Object.fromEntries([...now].filter(([f]) => !before.has(f))) } });
+          const now = await changedContents(tree.dir, AbortSignal.timeout(LEFT_MS)).catch(() => undefined);
+          if (now) write({ folder: { dir: tree.dir, wrote: Object.fromEntries([...now].filter(([f]) => !before.has(f))) } });
         };
       }
       const report = await this.runWatched(issue, cur, tree.dir, task, write, (t) => (task = t), given, { clone: shared.dir, dir: project, target, ...(local ? { local: true } : {}) }, opened.switchedFrom);
@@ -1121,9 +1118,10 @@ ${mine[0].excerpt.slice(-1500)}
         // comments or spacing only: not a fix – no merge request, Jira hears that no problem was found
         this.log(`no problem found – the change touched only comments (${listed(files)}); no merge request`, 'warn');
         await this.comment(issue, cur, `Kurultay checked this ${asked ? 'request' : 'issue'} and found no problem to fix: the code needed no change${report.noChange ? `:\n${report.noChange.slice(0, 1500)}` : '.'}\n\nIf something is still missing, say what in the description or in a comment with ${this.client.mention}.`);
-        // (taken back – but not in a file that was changed already when the run began: git would take that back, too)
-        const back = files.filter((f) => !was.has(f));
-        if (back.length) await tree.git(['--literal-pathspecs', 'checkout', '--', ...back], { allowFail: true });
+        // (taken back, or a later run would hand it on – but not in a file with changes of the person's: git would take them
+        // back, too)
+        const back = files.filter((f) => !before.has(f));
+        if (back.length) await tree.git(['--literal-pathspecs', 'checkout', 'HEAD', '--', ...back], { allowFail: true });
         rmSync(this.progressPath(issue.key), { force: true });
         return finish({ status: 'no-change' });
       }
@@ -2099,7 +2097,7 @@ export function mrSays(answers: string[], from = 0, told: (n: number, turn: numb
 async function changedContents(dir: string, signal?: AbortSignal): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   let slice = performance.now();
-  for (const f of await changedIn(dir, signal)) {
+  for (const f of await new GitRepo(dir, {}, signal).changed()) {
     // (many files: the rest of the app – and a stop – has its turn in between)
     if (performance.now() - slice > 12) {
       await new Promise<void>((r) => setImmediate(r));

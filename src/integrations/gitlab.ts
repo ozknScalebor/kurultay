@@ -435,9 +435,10 @@ export class GitRepo {
   /**
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
-   * on), otherwise it is put where the branch is on the server – unless something in it would be lost by that: what is not
-   * committed, or was committed on the branch after `sent` (the commit that was last handed on). `detached`: no branch yet
-   * (Manual work – the person is asked for it at the first commit), unless it is there already.
+   * on), otherwise it is put where the branch is on the server – unless something was committed on the branch after `sent`
+   * (the commit that was last handed on). What is not committed goes along; when git refuses that, the tree is gone on from
+   * as it is. `detached`: no branch yet (Manual work – the person is asked for it at the first commit), unless it is there
+   * already.
    */
   async issueTree(dir: string, branch: string, keep: boolean, detached = false, sent?: string): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
@@ -445,12 +446,15 @@ export class GitRepo {
     const noBranch = detached && !continued;
     let [kept, made] = [false, false];
     if (await this.hasTree(dir)) {
-      if (keep || (await tree.changed()).length || (await tree.onTop(branch, sent))) {
-        kept = true;
-        if (detached) await tree.upTo(branch);
-      } else {
-        await tree.git(noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start]);
+      kept = keep || (await tree.onTop(branch, sent));
+      if (!kept) {
+        const args = noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start];
+        await tree.git(args).catch(async (e: unknown) => {
+          kept = (await tree.changed()).length > 0;
+          if (!kept) throw e;
+        });
       }
+      if (kept && detached) await tree.upTo(branch);
     } else {
       // the shared clone stays detached so every branch can live in a work tree of its own
       await this.git(['checkout', '--quiet', '--detach'], { allowFail: true });

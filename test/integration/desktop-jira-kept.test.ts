@@ -12,7 +12,7 @@ import { agent, changes, next, ok, onServer, PLACES, push, run, sourceOf, treeOf
 useJiraKit();
 
 describe('what a Run finds', () => {
-  for (const end of ['stopped', 'its agent died', 'cut off'] as const) it(`In project, ${end}: Run again hands on what it had written, too; what the person changed – before, between, staged, in a file the agent wrote into – stays theirs`, async () => {
+  for (const end of ['stopped', 'its agent died', 'cut off'] as const) it(`In project, ${end}: Run again ${end === 'cut off' ? 'does not know what it had written, and leaves it out, named' : 'hands on what it had written, too'}; what the person changed – before, between, staged, in a file the agent wrote into – stays theirs`, async () => {
     const w = next();
     const local = localProject(bare);
     git(local, 'add', 'mine.txt');
@@ -28,13 +28,15 @@ describe('what a Run finds', () => {
       const st = JSON.parse(readFileSync(at, 'utf8')) as { issues: Record<string, { folder: { wrote?: unknown } }> };
       delete st.issues[w.key]!.folder.wrote;
       writeFileSync(at, JSON.stringify(st));
-    } else writeFileSync(join(local, 'between.txt'), 'mine too\n');
+    }
+    writeFileSync(join(local, 'between.txt'), 'mine too\n');
     agent(w.key, ['src/b.js', 'export const b = 1;\n']);
     const r = await run(w.key, sourceOf('In project', local));
     ok(r);
-    assert.deepEqual(git(bare, 'diff', '--name-only', `dev...${w.branch}`).split('\n'), ['src/b.js', 'src/half.js']);
-    assert.equal(r.log.find((l) => /^not committed/.test(l))?.trim(), `not committed – changed before this run began, they stay in your folder: DEV.md, mine.txt${end === 'cut off' ? '' : ', between.txt'}`);
-    assert.deepEqual(changes(local), [...(end === 'cut off' ? [] : ['?? between.txt']), 'A  mine.txt', 'M DEV.md']);
+    const half = end === 'cut off' ? ['src/half.js'] : [];
+    assert.deepEqual(git(bare, 'diff', '--name-only', `dev...${w.branch}`).split('\n'), ['src/b.js', 'src/half.js'].filter((f) => !half.includes(f)));
+    assert.equal(r.log.find((l) => /^not committed/.test(l))?.trim(), `not committed – changed before this run began, they stay in your folder: ${['DEV.md', 'mine.txt', 'between.txt', ...half].join(', ')}`);
+    assert.deepEqual(changes(local), ['?? between.txt', ...half.map((f) => `?? ${f}`), 'A  mine.txt', 'M DEV.md']);
   });
 
   it('In project: the agent only wrote a comment into a file the person had changed – what they had there is not taken back with it', async () => {
@@ -73,8 +75,24 @@ describe('what a Run finds', () => {
     const r = await run(w.key, sourceOf('Git', ''));
     ok(r);
     assert.deepEqual([own, 'src/b.js', 'mine.txt'].map((f) => onServer(w.branch, f)), ['export const a = 2;', 'export const b = 1;', 'an hour of work']);
-    assert.ok(r.log.some((l) => /^branch: \S+ \(goes on from its work tree: it has changes that are only there\)/.test(l)), r.log.join('\n'));
+    // (what is not committed goes along to what the server has; commits it does not have keep the tree where it is)
+    const from = how !== 'not committed' ? '(goes on from its work tree: it has changes that are only there)' : merged ? '→ dev (new)' : '(goes on from the server)';
+    assert.ok(r.log.some((l) => l.trim() === `branch: ${w.branch} ${from}`), r.log.join('\n'));
     if (!merged) assert.equal(onServer(w.branch, `${w.key}-mate.txt`), 'mate');
+  });
+
+  it('Git, a follow-up: what is not committed is in a file that others changed on the server – it stays, and the run says which file and where', async () => {
+    const w = next();
+    const own = `src/${w.key}.js`;
+    agent(w.key, [own, 'export const a = 1;\n']);
+    ok(await run(w.key, sourceOf('Git', '')));
+    const tree = treeOf(w.key);
+    writeFileSync(join(tree, own), 'export const a = 2;\n');
+    push(w.branch, 'fix: of the mate', { [own]: 'export const a = 3;\n' });
+    fake.issues.find((i) => i.key === w.key)!.fields.description += '\nCount them, too.';
+    const r = await run(w.key, sourceOf('Git', ''));
+    assert.match(`${r.state} ${r.detail}`, new RegExp(`^failed ${w.branch} has new commits on the server that change files with changes of yours in \\S+${w.key} \\(${own}\\) – commit or put aside your changes there first`));
+    assert.equal(readFileSync(join(tree, own), 'utf8'), 'export const a = 2;\n');
   });
 
   for (const place of PLACES) it(`${place}: a file the agent moved or deleted with git is moved, or gone, in the merge request, too – and the next Run works`, async () => {
@@ -100,6 +118,46 @@ describe('what a Run finds', () => {
     agent(w.key, ['src/c.js', 'export const c = 1;\n']);
     ok(await run(w.key, sourceOf(place, local)));
     assert.deepEqual(there(), [...all, 'A\tsrc/c.js'].sort());
+  });
+
+  for (const how of ['written again on the server', 'merged by squash'] as const) it(`Git: a throwaway check the agent left in the work tree does not keep it on the old commits when they were ${how}`, async () => {
+    const w = next();
+    const own = `src/${w.key}.js`;
+    agent(w.key, [own, 'export const a = 1;\n'], () => writeFileSync(join(treeOf(w.key), 'repro.js'), 'a check\n'));
+    ok(await run(w.key, sourceOf('Git', '')));
+    assert.deepEqual(changes(treeOf(w.key)), ['?? repro.js']);
+    if (how === 'merged by squash') {
+      const iid = fake.mrs.findIndex((m) => m.source_branch === w.branch) + 1;
+      fake.review.shas.set(iid, git(bare, 'rev-parse', w.branch));
+      fake.review.merged.add(iid);
+      push('dev', `feat: squash of ${w.key}`, { [own]: 'export const a = 2;\n' });
+      await list(true);
+      await until(async () => (await view(w.key)).row.state === 'merged' || undefined, 20_000, 'the merge');
+    } else {
+      git(bare, 'update-ref', `refs/heads/${w.branch}`, 'dev');
+      push(w.branch, 'feat: of the mate', { [own]: 'export const a = 2;\n' });
+    }
+    fake.issues.find((i) => i.key === w.key)!.fields.description += '\nCount them, too.';
+    agent(w.key, ['src/b.js', 'export const b = 1;\n']);
+    ok(await run(w.key, sourceOf('Git', '')));
+    const merged = how === 'merged by squash';
+    assert.deepEqual([git(bare, 'rev-list', '--count', `dev..${w.branch}`), git(bare, 'diff', '--name-only', `dev...${w.branch}`).split('\n'), onServer(w.branch, own)], [merged ? '1' : '2', [...(merged ? [] : [own]), 'src/b.js'].sort(), 'export const a = 2;']);
+  });
+
+  for (const staged of [false, true]) it(`Git: stopped, and after Resume there is only a comment${staged ? ' (with git add)' : ''}: it is said not to be handed on, and no later Run does`, async () => {
+    const w = next();
+    const file = 'src/mathutil.js';
+    ctl.script = (_user, step) => {
+      if (step === 1) void svc.call('jira.stop', { key: w.key });
+      return [write(file, `// a word\n${onServer('dev', file)}\n`), { content: '', toolCall: { name: 'crash', args: {} } }][step];
+    };
+    assert.equal((await run(w.key, sourceOf('Git', ''))).state, 'paused');
+    if (staged) git(treeOf(w.key), 'add', '-A');
+    agent(w.key);
+    const r = await run(w.key, sourceOf('Git', ''));
+    assert.equal(r.state, 'nochange', r.log.join('\n'));
+    assert.ok(r.log.some((l) => /the change touched only comments \(src\/mathutil\.js\)/.test(l)), r.log.join('\n'));
+    assert.deepEqual(changes(treeOf(w.key)), []);
   });
 
   for (const cleaned of [false, true]) it(`Git: a note of a run whose agent died ${cleaned ? 'and was cleaned ' : ''}waits, and the next Run gives it to the agent`, async () => {
