@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.6.3
+
+- **Settings has no Save button any more.** What you change is saved when you leave its field, a switch or a choice at once – also an address and a token. Under each address stands whether it is connected, or why not, so a typing mistake is seen where it was made. A value that cannot be stored says why under its field.
+- **Settings can no longer wipe your addresses and tokens.** *Save* pressed before the screen had read the settings wrote its empty fields over them. Only what you change is written now. A `config.json` that is not valid (a missing bracket) is kept beside the new one when you change something; it was replaced.
+- **Discard takes back only what the agent wrote.** A turn in which the agent switched the branch, or pulled, counted the files of the other branch as its changes, and *Discard* wrote the old branch's files into the new one. What your project ignores (`.env`, `node_modules`) stays too, also when the other branch does not ignore it; *Discard* deleted it.
+- **A suggested fix that would harm the file is not offered.** One that is its own line without the indentation changed nothing and broke Python files: the reviewer is asked to give it again, and its code stays in the comment, to be read. One that begins with the lines above its place wrote them twice: they are taken off it.
+- **A file larger than the model's window is read to its end.** The agent read a part, shortened its conversation, and began to read the file from its start again, for minutes and without a word. It is told now where it was, reads smaller parts – several files at once share the room there is –, and a turn that still goes round in circles ends and says so.
+- **A second review does not repeat the first.** A problem that is on the merge request already – in other words, or a few lines away – is not written again; when it is not certain that both mean the same, the reviewer is asked. One that was answered as done and is still there is written again, and a review that found only what stands there already says that it is still open, not that the change looks sound.
+- **The merge request is asked what was done on it**, not only Kurultay's own record on this PC. On a second PC, or after `.kurultay` was deleted, a merge request with new commits stood under *Reviewed*, *Review the changes* read all of it, and comments that Kurultay had answered counted as open.
+- A merge request whose branch began on the branch of another work was called by that one's first commit; it is called by its own.
+- When the second agent shortened its conversation, its notice about that stood in the middle of the answer. It is a line of the work log now.
+- *Review* counted 0 merge requests in every group until *Refresh* when it was opened first after the start.
+- On Windows, the copy of a file whose reading was stopped, or took too long, could stay in `.kurultay/attachments` until a later start.
+
 ## v0.6.2
 
 - **An issue's commits on the server are never lost.** An issue run in the project's folder or in a work tree did not look whether its branch was on the server already – pushed from another PC, by a colleague, or by an earlier run in Git mode. The branch was made anew, and the push put it in the place of theirs. The work goes on from the server's branch now, in every mode, unless it was merged.

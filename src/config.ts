@@ -842,10 +842,12 @@ export function normalizeRawConfig(raw: unknown): unknown {
     endpoints = [main, ...endpoints];
     for (const k of ['baseUrl', 'apiKey', 'endpointName', 'maxConcurrency', 'timeoutMs', 'firstTokenTimeoutMs', 'idleTimeoutMs', 'headers']) delete r[k];
   } else if (list) {
-    if (endpoints.length !== 1) throw new ConfigError('A "models" list needs a top-level "baseUrl" (or exactly one entry in "endpoints").');
+    if (endpoints.length !== 1 || r.baseUrl !== undefined) throw new ConfigError('A "models" list needs a top-level "baseUrl" (or exactly one entry in "endpoints").');
     endpoints[0].models = list;
   }
   // helper: a small extra model (e.g. on this PC) for the light work only – summaries, compaction
+  // (an address left empty in the settings: no helper, its models are kept for the next address)
+  if ((r.helper as { baseUrl?: unknown } | null | undefined)?.baseUrl === '') delete r.helper;
   if (r.helper !== undefined) {
     const h = r.helper as Record<string, unknown>;
     if (!h || typeof h !== 'object' || typeof h.baseUrl !== 'string' || !h.baseUrl.trim()) throw new ConfigError('"helper" needs a "baseUrl" (and usually "models")');

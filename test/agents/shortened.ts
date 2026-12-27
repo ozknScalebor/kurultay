@@ -4,9 +4,12 @@
  * answer, at a 16K window in almost every turn, and more than once. Kurultay knows it by its mark and leaves it out.
  * And the summary stood for the person's message, too: Kurultay gives the model their words again.
  * One that does not get short enough was shortened without end: Kurultay ends the turn.
+ * A file larger than the window was begun anew after each summary, without end (seen with a real model: 11 minutes, 6568
+ * lines): the model is told where it was – no line is left out –, and one that begins anew all the same is stopped, but
+ * not one that changes the file meanwhile.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -39,6 +42,8 @@ export function agentShortened(id: AgentId): void {
     const seen: MockRequest[] = [];
     let summaries = 0;
     let left = 0;
+    /** the model of the test with a large file */
+    let big: ((req: MockRequest) => MockReply) | undefined;
 
     const answer = (req: MockRequest): MockReply => {
       const names = ((req.tools ?? []) as Array<{ function: { name: string } }>).map((t) => t.function.name);
@@ -48,6 +53,7 @@ export function agentShortened(id: AgentId): void {
         return { content: summary ? 'SUMMARY of what was done' : 'Title' };
       }
       seen.push(req);
+      if (big) return big(req);
       if (!left) return { content: 'All of them are read.' };
       left--;
       return { content: `Reading part ${left}.`, toolCall: { name: 'read', args: { filePath: join(work, `part${left}.txt`) } } };
@@ -137,6 +143,125 @@ export function agentShortened(id: AgentId): void {
         assert.equal(await say('And a short one.'), 'end_turn');
       }
       await host.end(id, 'long');
+    });
+
+    it('a file larger than the window: a model that goes on where it is told reads it to its end; one that begins anew each time ends the turn, with the reason', async () => {
+      const file = join(work, 'radio.cpp');
+      const LINES = 2600;
+      writeFileSync(file, Array.from({ length: LINES }, (_, i) => `void line_${i + 1}(); // ${'x'.repeat(30)}`).join('\n'));
+      const h = await host.run(id, 'big', { cwd: work, purpose: 'session', label: 'big' });
+      const words = 'Read the whole of radio.cpp and tell me how many functions it has.';
+      const offsets: number[] = [];
+      /** a model that only knows what stands in the conversation: the last part it was given, or what it is told of those that are gone */
+      const reader = (listens: boolean) => (req: MockRequest): MockReply => {
+        const all = JSON.stringify(req.messages);
+        const at = [...all.matchAll(/Use offset=(\d+) to continue/g)].at(-1)?.[1];
+        if (all.includes(`line_${LINES}(`)) return { content: `It has ${LINES} functions.` };
+        const told = listens ? /go on with offset=(\d+)/.exec(all)?.[1] : undefined;
+        const offset = Number(at ?? told ?? 1);
+        offsets.push(offset);
+        // (the test ends, whatever the agent does)
+        if (offsets.length > 60) return { content: 'It never ended.' };
+        return { content: '', toolCall: { name: 'read', args: { filePath: file, offset } } };
+      };
+      try {
+        for (const listens of [true, false]) {
+          big = reader(listens);
+          offsets.length = summaries = seen.length = 0;
+          const said: string[] = [];
+          const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+          h.rt.on('event', (s, e) => { if (s === sid && e.type === 'text') said.push(e.text); });
+          const end = await h.rt.prompt(sid, words, undefined, undefined, words).catch((e: Error) => e.message);
+          assert.ok(summaries > 1, `the file is larger than the window: ${offsets}`);
+          if (listens) {
+            assert.equal(end, 'end_turn');
+            assert.equal(said.join(''), `It has ${LINES} functions.`);
+            // (a part the conversation was shortened with before the model saw it is read once more)
+            assert.deepEqual(offsets, [...offsets].sort((a, b) => a - b), 'one after the other');
+            assert.ok(offsets.length <= new Set(offsets).size + summaries, `${offsets}`);
+            const lines = new Set(seen.flatMap((r) => r.messages.filter((m) => m.role === 'tool').flatMap((m) => [...JSON.stringify(m.content).matchAll(/void line_(\d+)\(/g)].map((x) => x[1]))));
+            assert.equal(lines.size, LINES, 'the model got every line');
+          } else {
+            assert.match(end, /^OpenCode went round in circles, so Kurultay ended the turn: it read radio\.cpp again and again, .*window \(16K tokens\)/);
+            assert.ok(summaries <= 5, `${summaries} summaries`);
+          }
+        }
+      } finally {
+        big = undefined;
+        await host.end(id, 'big');
+      }
+    });
+
+    it('a large file that is changed place by place, then read once more to check it: each change comes with the reading of the next place, no request shows it once the conversation is shortened – and the turn goes on to the end', async () => {
+      const file = join(work, 'places.cpp');
+      const [LINES, PLACES] = [1000, 5];
+      writeFileSync(file, Array.from({ length: LINES }, (_, i) => `void line_${i + 1}(); // ${'x'.repeat(30)}`).join('\n'));
+      const at = (place: number) => (place * LINES) / PLACES + 1;
+      const h = await host.run(id, 'places', { cwd: work, purpose: 'session', label: 'places' });
+      let calls = 0;
+      /** an answer with several calls, as a model gives them */
+      const call = (req: MockRequest, ...all: Array<[string, Record<string, unknown>]>): MockReply => {
+        const prompt_tokens = Math.ceil(JSON.stringify([req.messages, req.tools]).length / 3.6);
+        const tool_calls = all.map(([name, args], index) => ({ index, id: `p${++calls}`, type: 'function', function: { name, arguments: JSON.stringify({ filePath: file, ...args }) } }));
+        return { raw: [{ choices: [{ index: 0, delta: { tool_calls } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }, { choices: [], usage: { prompt_tokens, completion_tokens: 60, total_tokens: prompt_tokens + 60 } }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') };
+      };
+      let whole = false;
+      let place = 0;
+      let checked = 1;
+      big = (req) => {
+        const all = JSON.stringify(req.messages);
+        whole ||= all.includes(`line_${LINES}(`);
+        if (calls > 60) return { content: 'It never ended.' };
+        if (place === PLACES) {
+          const last = req.messages.at(-1);
+          const part = last?.role === 'tool' ? JSON.stringify(last.content) : '';
+          checked = part.includes(`line_${LINES}(`) ? LINES : Number(/Use offset=(\d+)/.exec(part)?.[1] ?? checked);
+          if (checked === LINES) return { content: 'Done.' };
+          return call(req, ['read', { offset: checked }]);
+        }
+        if (!whole) return call(req, ['read', { offset: Number([...all.matchAll(/(?:Use|go on with) offset=(\d+)/g)].at(-1)?.[1] ?? 1) }]);
+        if (!all.includes(`${at(place)}: void line_${at(place)}();`)) return call(req, ['read', { offset: at(place) }]);
+        const change: [string, Record<string, unknown>] = ['edit', { oldString: `void line_${at(place)}();`, newString: `int line_${at(place)}();` }];
+        place++;
+        return call(req, change, ...(place < PLACES ? [['read', { offset: at(place) }] as [string, Record<string, unknown>]] : []));
+      };
+      summaries = 0;
+      try {
+        const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+        const words = 'Read places.cpp, change it place by place, then check it.';
+        assert.equal(await h.rt.prompt(sid, words, undefined, undefined, words).catch((e: Error) => e.message), 'end_turn');
+        assert.equal(checked, LINES);
+        assert.equal(readFileSync(file, 'utf8').match(/^int line_/gm)?.length, PLACES);
+        assert.ok(summaries >= PLACES, `shortened with nearly every place: ${summaries} summaries`);
+      } finally {
+        big = undefined;
+        await host.end(id, 'places');
+      }
+    });
+
+    it('several files read at once, which the window has no room for together: each comes in part, and all to their end', async () => {
+      const files = ['a', 'b', 'c'].map((x) => join(work, `${x}.cpp`));
+      const LINES = 400;
+      files.forEach((f, n) => writeFileSync(f, Array.from({ length: LINES }, (_, i) => `void f${n}_line_${i + 1}(); // ${'x'.repeat(30)}`).join('\n')));
+      const h = await host.run(id, 'several', { cwd: work, purpose: 'session', label: 'several' });
+      const read = files.map(() => 0);
+      let calls = 0;
+      big = (req) => {
+        const all = JSON.stringify(req.messages);
+        for (const [, n, line] of all.matchAll(/f(\d)_line_(\d+)\(/g)) if (Number(line) === read[Number(n)]! + 1) read[Number(n)]!++;
+        const left = files.map((filePath, n) => ({ filePath, offset: read[n]! + 1 })).filter((x) => x.offset <= LINES);
+        if (!left.length || calls > 60) return { content: 'Read.' };
+        const tool_calls = left.map((args, index) => ({ index, id: `s${++calls}`, type: 'function', function: { name: 'read', arguments: JSON.stringify(args) } }));
+        return { raw: [{ choices: [{ index: 0, delta: { tool_calls } }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') };
+      };
+      try {
+        const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+        assert.equal(await h.rt.prompt(sid, 'Read them.', undefined, undefined, 'Read them.').catch((e: Error) => e.message), 'end_turn');
+        assert.deepEqual(read, files.map(() => LINES));
+      } finally {
+        big = undefined;
+        await host.end(id, 'several');
+      }
     });
   });
 }

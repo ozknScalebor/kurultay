@@ -79,6 +79,50 @@ describe('desktop sessions: the agent works in the folder, Discard puts it back'
     assert.ok(kit.turns.at(-1)!.messages.some((m) => m.role === 'user' && m.content === `${toldFirst(root)}Implement the change in a.txt`));
   });
 
+  it('a task in which the agent goes to another branch: its own file is the change, not the branch\'s; Discard leaves the branch as git has it', async () => {
+    const root = kit.project({ 'a.txt': 'old\n', 'b.txt': 'old\n', 'gone.txt': 'old\n' });
+    // (the agent's own git writes the files as this one reads them)
+    git(root, 'config', 'core.autocrlf', 'false');
+    git(root, 'checkout', '-qb', 'kurultay/ABC-2');
+    for (const f of ['a.txt', 'b.txt', 'new.txt']) writeFileSync(join(root, f), 'work of ABC-2\n');
+    git(root, 'rm', '-q', 'gone.txt');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'the work of ABC-2');
+    git(root, 'checkout', '-q', '-');
+    kit.script = ({ step }) => [runCmd('git checkout -q kurultay/ABC-2'), write('note.md', 'one line\n')][step];
+    const id = await start(root, 'Go to the branch of ABC-2 and write a note');
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the permission question');
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    const done = await ended(id);
+    assert.deepEqual(done.turns[0].result!.files, [{ path: 'note.md', added: 1, removed: 0 }]);
+    const said = steps(done.turns[0].log).map((l) => l.what);
+    assert.ok(said.includes('1 file changed in your folder – Discard puts it back'), said.join('\n'));
+    assert.ok(said.some((l) => /^git brought 4 files of other commits into the folder \(checkout: moving from \w+ to kurultay\/ABC-2\) – not counted as changes of this turn, and Discard leaves them as they are$/.test(l)), said.join('\n'));
+    assert.deepEqual((await discard(id)).restored, ['note.md']);
+    assert.equal(git(root, 'status', '--porcelain', '--branch').trim(), '## kurultay/ABC-2', 'the branch is as it was');
+  });
+
+  it('… to one with other rules of what is ignored, where it commits and pulls: what is shown is its work, and Discard leaves the person\'s ignored files', async () => {
+    const root = kit.project({ '.gitignore': '.env\n', 'a.txt': 'old\n' });
+    // (its own commands commit there)
+    for (const [k, v] of [['user.name', 't'], ['user.email', 't@t'], ['core.autocrlf', 'false']]) git(root, 'config', k!, v!);
+    git(root, 'checkout', '-qb', 'server');
+    writeFileSync(join(root, 'b.txt'), 'theirs\n');
+    git(root, 'rm', '-q', '.gitignore');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'theirs');
+    git(root, 'checkout', '-q', '-');
+    writeFileSync(join(root, '.env'), 'secret\n');
+    kit.script = ({ step }) => [write('a.txt', 'new\n'), runCmd('git commit -qam mine && git pull -q --rebase . server')][step];
+    const id = await start(root, 'Change a.txt and bring it up to date');
+    await until(async () => (await kit.session(svc, id)).ask, 60_000, 'the permission question');
+    await svc.call('sessions.reply', { id, answers: ['Allow'] });
+    const done = await ended(id);
+    assert.deepEqual(done.turns[0].result!.files, [{ path: 'a.txt', added: 1, removed: 1 }]);
+    assert.deepEqual((await discard(id)).restored, ['a.txt']);
+    assert.deepEqual(['.env', 'a.txt', 'b.txt'].map((f) => read(root, f)), ['secret\n', 'old\n', 'theirs\n']);
+  });
+
   it('a task that is stopped: what it had changed by then is in the folder, shown with the turn, and Discard puts it back', async () => {
     const root = kit.project({ 'a.txt': 'one\n' });
     let release = () => {};

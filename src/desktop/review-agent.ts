@@ -24,7 +24,10 @@ export interface ReviewRunRequest {
   before: (path: string) => Promise<string | undefined>;
   /** names the run in the gateway's events and the agent pool, e.g. review:<id> */
   label: string;
-  onComment: (rc: ReviewComment) => { ok: boolean; message: string; id?: string };
+  /** `own`: one Kurultay wrote (they all begin alike); `there`: not taken, as it is said already – on the change, from before: at that place */
+  onComment: (rc: ReviewComment, own?: boolean) => { ok: boolean; message: string; id?: string; there?: string | true };
+  /** the comments that stand on lines already: a finding close to one of them is asked whether it says the same */
+  said?: Array<{ path: string; line: number; body: string }>;
   /** what the second look says of a finding, by the id onComment gave it */
   onVerdict: (id: string, v: Verdict) => void;
   signal: AbortSignal;
@@ -82,11 +85,15 @@ export type ReviewRunner = (r: ReviewRunRequest) => Promise<ReviewRunResult>;
 
 const SEVERITIES: ReviewComment['severity'][] = ['blocker', 'major', 'minor', 'nit'];
 
+/** what a finding says: not every model names it as it was told to */
+export const textOf = (a: Record<string, unknown>): string =>
+  [a.comment, a.body, a.message, a.description, a.issue, a.text].map((t) => (typeof t === 'string' ? t.trim() : '')).find(Boolean) ?? '';
+
 /** a finding as an agent gives it – the tool's arguments or one item of the JSON at the end – or why it is not one */
 export function toComment(a: Record<string, unknown>): ReviewComment | string {
   const path = (typeof a.path === 'string' ? a.path : typeof a.file === 'string' ? a.file : '').trim().replace(/\\/g, '/').replace(/^\.\//, '');
   const line = Number(a.line);
-  const comment = String(a.comment ?? a.body ?? '').trim();
+  const comment = textOf(a);
   const sev = String(a.severity ?? '').trim().toLowerCase() as ReviewComment['severity'];
   if (!path) return 'path: give the file of the change the comment is on';
   if (!Number.isInteger(line) || line < 1) return 'line: give the line number in the new version of the file (a whole number from 1)';

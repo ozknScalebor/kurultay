@@ -3,6 +3,7 @@ import { closeSync, existsSync, ftruncateSync, mkdirSync, mkdtempSync, openSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, describe, it } from 'node:test';
+import type { Worker } from 'node:worker_threads';
 import { deflateRawSync } from 'node:zlib';
 import { LIMITS } from '../../src/attachments/limits.js';
 import { addAttachment, attachmentsDir, getAttachment, pathIn, removeAttachment, sweepAttachments, type Attachment } from '../../src/attachments/store.js';
@@ -110,6 +111,24 @@ describe('large files', () => {
     const path = put(join(dir, 'yavas.pdf'), pdf(Array.from({ length: 300 }, (_, i) => [`page ${i}`])));
     assert.match(await refused(addAttachment({ name: 'yavas.pdf', path }, { readMs: 1 })), /^yavas\.pdf: reading it took longer than 0 seconds$/);
     assert.equal((await addAttachment({ name: 'yavas.pdf', path })).text!.size, '300 pages');
+  });
+
+  it('one that is stopped, or takes too long, has ended when that is said: Windows removes no file that is open, and its folder stayed', async () => {
+    const path = put(join(dir, 'dur.pdf'), pdf(Array.from({ length: 300 }, (_, i) => [`page ${i}`])));
+    const before = kept();
+    let reading = 0;
+    const count = (w: Worker): void => { reading++; w.once('exit', () => reading--); };
+    process.on('worker', count);
+    try {
+      const stop = new AbortController();
+      process.once('worker', () => setTimeout(() => stop.abort(new Error('stopped')), 5));
+      assert.deepEqual([await refused(addAttachment({ name: 'dur.pdf', path }, { signal: stop.signal })), reading, kept()], ['stopped', 0, before]);
+      assert.deepEqual([await refused(addAttachment({ name: 'dur.pdf', path }, { readMs: 1 })), reading, kept()], ['dur.pdf: reading it took longer than 0 seconds', 0, before]);
+      await addAttachment({ name: 'dur.pdf', path });
+      assert.equal(reading, 0);
+    } finally {
+      process.off('worker', count);
+    }
   });
 });
 

@@ -137,13 +137,13 @@ describe('desktop service: a model that does not answer', () => {
     const id = await start('m1');
     await until(() => count('m1') > 0, 20_000, 'the request');
     try {
-      await svc.call('models.save', { models: ['m1', 'm2'], aliases: { m1: 'bir' } });
+      await svc.call('settings.save', { access: { models: ['m1', 'm2'], aliases: { m1: 'bir' } } });
       const q = await question(id);
       assert.deepEqual(q.others.map((o) => o.key), ['m2@e']);
       await svc.call('models.answer', { run: id, model: q.others[0].key });
       assert.equal(((await kit.ended(svc, id)) as Asked).turns[0].answer, 'hello from m2');
     } finally {
-      await svc.call('models.save', { models: ['m1', 'm2'], aliases: {} });
+      await svc.call('settings.save', { access: { models: ['m1', 'm2'], aliases: {} } });
     }
   });
 

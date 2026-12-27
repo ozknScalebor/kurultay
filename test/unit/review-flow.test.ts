@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { proves, reviewFlow, type FlowResult, type Verdict } from '../../src/desktop/review-flow.js';
 import type { ReviewNote } from '../../src/desktop/review-notes.js';
+import { repeated } from '../../src/desktop/review-shared.js';
 import type { ReviewComment } from '../../src/review/comment.js';
 import { anchor, parseDiff } from '../../src/review/diff.js';
 import { tmpProject } from '../helpers.js';
@@ -24,6 +25,7 @@ interface Setup {
   /** the reviewer's answer; `find` is its review_comment tool */
   say(text: string, talk: { n: number; turn: number; find: (rc: Partial<ReviewComment> & { path: string; line: number }) => { ok: boolean; message: string } }): string | Promise<string>;
   language?: 'Turkish' | 'English';
+  said?: Array<{ path: string; line: number; body: string }>;
   notes?: () => ReviewNote[];
   signal?: AbortSignal;
 }
@@ -52,13 +54,16 @@ async function flow(s: Setup): Promise<Run> {
   let most = 0;
   const r = await reviewFlow(
     {
-      root, role: 'ROLE', intro: 'INTRO', files, language: s.language ?? 'English', signal: s.signal ?? new AbortController().signal,
+      root, role: 'ROLE', intro: 'INTRO', files, said: s.said, language: s.language ?? 'English', signal: s.signal ?? new AbortController().signal,
       before: async (p) => { try { return git(root, 'show', `HEAD:${p}`); } catch { return undefined; } },
-      onComment: (rc) => {
+      onComment: (rc, own) => {
         const f = files.find((x) => x.path === rc.path);
         if (!f || !anchor(f, rc.line)) return { ok: false, message: `line ${rc.line} is not of the change` };
         // (the same comment once more, now with a fix: the same finding)
         const had = rc.suggestion && [...findings].find(([, x]) => x.path === rc.path && x.line === rc.line && x.comment === rc.comment)?.[0];
+        // (as both reviews do it)
+        if (!had && repeated([...findings.values()].map((x) => ({ ...x, body: x.comment })), { ...rc, body: rc.comment }, own)) return { ok: false, there: true, message: 'You already gave this comment on this line.' };
+        if (repeated(s.said ?? [], { ...rc, body: rc.comment }, own)) return { ok: false, there: `${rc.path}:${rc.line}`, message: 'This was already said in the review before.' };
         const id = had || `id${findings.size + 1}`;
         findings.set(id, rc);
         return { ok: true, id, message: 'Taken' };
@@ -271,7 +276,107 @@ describe('a review, step by step: a small change', () => {
       find({ path: 'src/calc.ts', line: 1, comment: 'b' });
       return 'done';
     } });
-    assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['unsure', 'wrong']);
+    assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['right', 'wrong']);
+  });
+
+  it('findings close to each other, or to a comment that is on the change already, are asked about: one problem in other words is told once', async () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n';
+    const x = await flow({
+      base: { 'src/a.ts': 'x\n', 'src/b.ts': 'x\n' }, change: { 'src/a.ts': lines, 'src/b.ts': lines },
+      said: [{ path: 'src/a.ts', line: 21, body: 'An empty list divides by zero.' }, { path: 'src/b.ts', line: 30, body: 'Far from everything.' }],
+      say: (t, { find }) => {
+        if (!isCheck(t)) {
+          find({ path: 'src/a.ts', line: 3, comment: 'The connection is never closed.' });
+          find({ path: 'src/a.ts', line: 5, comment: 'Every call leaks a handle, con stays open.' });
+          find({ path: 'src/a.ts', line: 20, comment: 'Division by zero for no values.' });
+          find({ path: 'src/a.ts', line: 38, comment: 'Alone.' });
+          find({ path: 'src/b.ts', line: 3, comment: 'Alone in its file.' });
+          return 'done';
+        }
+        // (as a small model answers: it says "right", and names the other one where it is asked)
+        return json({ findings: idsOf(t, 'finding').map((id) => ({ id, verdict: 'right', same: new RegExp(`Is ${id} the same problem.*"same": "(\\w+)"`).exec(t)?.[1] })) });
+      },
+    });
+    const check = x.asked[1]!.text;
+    assert.match(check, /^Close to it: F1 \(line 3\): "The connection is never closed\."\. Is F2 the same/m);
+    assert.match(check, /^Close to it: S1 \(line 21, written there before\): "An empty list divides by zero\."\. Is F3 the same/m);
+    assert.equal(check.match(/^Close to it/gm)!.length, 2, 'the others have nothing near them');
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'right' }, { kind: 'wrong', why: 'the same problem as src/a.ts:3' }, { kind: 'wrong', why: 'the same problem was written before, at src/a.ts:21' }, { kind: 'right' }, { kind: 'right' }]);
+  });
+
+  it('the same mistake at two places close to each other is two findings, given with the tool or as text; the second look is asked, and with no answer from it both stay', async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `db.query("${i}" + x);`).join('\n') + '\n';
+    const comment = 'SQL injection: the value is put into the query as text; pass it as a parameter to the call.';
+    const run = (tool: boolean, look: () => string) => flow({ base: { 'src/a.ts': 'x\n' }, change: { 'src/a.ts': lines }, say: (t, { find }) => {
+      if (isCheck(t) || /No answer came/.test(t)) return look();
+      if (tool) for (const line of [4, 11]) assert.equal(find({ path: 'src/a.ts', line, comment }).ok, true);
+      return tool ? 'Two queries.' : `Two queries.\n${json([4, 11, 11].map((line) => ({ path: 'src/a.ts', line, severity: 'blocker', comment })))}`;
+    } });
+    for (const x of [await run(true, () => json([{ id: 'F1', verdict: 'right' }, { id: 'F2', verdict: 'right' }])), await run(false, () => 'I do not know.'), await run(false, () => { throw new Error('connection refused'); })]) {
+      assert.deepEqual([...x.findings.values()].map((f) => f.line), [4, 11]);
+      assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['right', 'right']);
+      assert.match(x.asked[1]!.text, /^Close to it: F1 \(line 4\): "SQL injection[^"]*"\. Is F2 the same problem as one of them, in other words – not the same mistake at another place\?/m);
+      assert.equal(x.r.summary, 'Two queries.');
+    }
+  });
+
+  it('no answer from the second look: word for word what stands on the change already, some lines away, is left out with the reason; anything else stays', async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `export const v${i} = ${i};`).join('\n') + '\n';
+    const body = 'An empty list divides by zero: the number of the values is the divisor, and nothing looks whether it is 0.';
+    const x = await flow({ base: { 'src/a.ts': 'x\n' }, change: { 'src/a.ts': lines }, said: [{ path: 'src/a.ts', line: 20, body }], say: (t, { find }) => {
+      if (isCheck(t)) throw new Error('connection refused');
+      find({ path: 'src/a.ts', line: 22, comment: body.replace(': ', ':  ') });
+      // (it begins with the same 80 characters; and one too far away)
+      find({ path: 'src/a.ts', line: 24, comment: `${body.slice(0, 90)} – here it is the rate.` });
+      find({ path: 'src/a.ts', line: 40, comment: body });
+      return 'It adds numbers.';
+    } });
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong', why: 'the same problem was written before, at src/a.ts:20' }, { kind: 'right' }, { kind: 'right' }]);
+  });
+
+  it('a finding given as text that has no line to stand on is read under the closing word; one that is there already is not', async () => {
+    const x = await flow({ ...small, say: (t) => calm(t) ?? `It multiplies by b.\n${json([
+      { path: 'src/calc.ts', line: 1, severity: 'major', comment: 'b is not given.' },
+      { path: 'src/calc.ts', line: 1, severity: 'major', comment: 'b is not given.' },
+      { path: 'src/other.ts', line: 7, severity: 'major', comment: 'It calls rate\nwith one value.' },
+      { path: 'src/other.ts', line: 7, severity: 'major', comment: 'It calls rate with one value.' },
+      { file: 'README.md', line: 'all', body: 'It does not say what b is.' },
+      { path: 'src/calc.ts', line: 1 },
+    ])}` });
+    assert.deepEqual([...x.findings.values()].map((f) => f.comment), ['b is not given.']);
+    assert.equal(x.r.summary, 'It multiplies by b.\n\nFindings with no line of the change to stand on:\n- src/other.ts:7: It calls rate with one value.\n- README.md:all: It does not say what b is.\n- {"path":"src/calc.ts","line":1}');
+  });
+
+  it('… its text is read under another name, too; one without a text is shown as it is – and nobody says that all is well then', async () => {
+    const run = (list: unknown) => flow({ ...small, say: (t) => calm(t) ?? json(list) });
+    for (const key of ['message', 'description', 'issue', 'text']) {
+      const x = await run([{ path: 'src/calc.ts', line: 1, severity: 'blocker', [key]: 'b is not given.' }]);
+      assert.deepEqual([...x.findings.values()].map((f) => `${f.severity} ${f.comment}`), ['blocker b is not given.'], key);
+      assert.equal(x.r.summary, '');
+    }
+    const odd = await run({ findings: [{ path: 'src/calc.ts', line: 1, severity: 'blocker', problem: 'b is not given.' }] });
+    assert.equal(odd.r.summary, 'Findings with no line of the change to stand on:\n- {"path":"src/calc.ts","line":1,"severity":"blocker","problem":"b is not given."}');
+    assert.equal((await run([{ problem: 'b is not given.' }])).r.summary, '');
+    assert.equal((await run([])).r.summary, 'No findings: the change looks sound.');
+  });
+
+  it('two wrong findings that name each other as the same: both go when the first is proved wrong, too', async () => {
+    const wrong = { verdict: 'wrong', why: 'rate is called with 3 only', proof: { path: 'src/use.ts', line: 3, code: 'export const tax = rate(3);' } };
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (isCheck(t)) return json({ findings: [{ id: 'F1', ...wrong, same: 'F2' }, { id: 'F2', ...wrong, same: 'F1' }] });
+      for (const comment of ['b is missing', 'b is not given']) if (!isAgain(t)) find({ path: 'src/calc.ts', line: 1, comment });
+      return 'done';
+    } });
+    assert.deepEqual([...x.verdicts.values()], [{ kind: 'wrong', why: 'rate is called with 3 only' }, { kind: 'wrong', why: 'the same problem as src/calc.ts:1' }]);
+  });
+
+  it('three findings that name each other in a ring: one of them stays', async () => {
+    const x = await flow({ ...small, say: (t, { find }) => {
+      if (isCheck(t)) return json({ findings: [{ id: 'F1', verdict: 'wrong', same: 'F3' }, { id: 'F2', verdict: 'wrong', same: 'F1' }, { id: 'F3', verdict: 'wrong', same: 'F2' }] });
+      for (const comment of ['a', 'b', 'c']) find({ path: 'src/calc.ts', line: 1, comment });
+      return 'done';
+    } });
+    assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['right', 'wrong', 'wrong']);
   });
 
   it('more than eight findings are checked in several conversations, two at a time', async () => {
@@ -345,6 +450,27 @@ describe('a review, step by step: the closing word when the second look took fin
   it('nothing was taken out: the word stays, and is not asked for again', async () => {
     const x = await run([], () => assert.fail('asked again'));
     assert.equal(x.r.summary, 'It multiplies by b. There are 4 serious problems.');
+  });
+
+  it('what stands on the change from before was not refuted: the word stays; with none, it is said to be open – never that all is well', async () => {
+    const said = [{ path: 'src/calc.ts', line: 1, body: 'The result may be NaN.' }, { path: 'src/use.ts', line: 1, body: 'The rate is wrong.' }];
+    const go = (word: string, again: () => string, more: string[] = [], language: 'Turkish' | 'English' = 'English') => flow({ ...small, change: { ...small.change, 'src/use.ts': 'export const tax = 1;\n' }, language, said, say: (t, { find }) => {
+      if (isAgain(t)) return again();
+      if (isCheck(t)) return json({ findings: idsOf(t, 'finding').map((id) => (id === 'F1' ? { id, verdict: 'right', same: 'S1' } : { id, verdict: 'wrong', why: 'rate is called with 3 only', proof: { path: 'src/calc.ts', line: 1, code: small.change['src/calc.ts'] } })) });
+      find({ path: 'src/calc.ts', line: 1, comment: 'b is undefined here.' });
+      for (const comment of more) find({ path: 'src/use.ts', line: 1, comment });
+      return word;
+    } });
+    const kept = await go('The missing b is still there.', () => assert.fail('asked again'));
+    assert.equal(kept.r.summary, 'The missing b is still there.');
+    assert.equal((await go('', () => assert.fail('asked again'))).r.summary, 'No new problem was found; what was written before still stands: src/calc.ts:1.');
+    // (the second one is refused at once: the same words on the same line)
+    assert.equal((await go('', () => assert.fail('asked again'), ['The rate is wrong.'], 'Turkish')).r.summary, 'Yeni bir sorun bulunmadı; daha önce yazılan şu yorumlar hâlâ geçerli: src/use.ts:1, src/calc.ts:1.');
+    // beside one that was refuted: only that one is taken out
+    const both = await go('Two problems.', () => '', ['rate fails.']);
+    const asked = both.asked.at(-1)!.text;
+    assert.match(asked, /Taken out[^\n]*:\n- src\/use\.ts:1 rate fails\. – rate is called with 3 only\n\nNo new finding stays\.\n\nFound again[^\n]*: src\/calc\.ts:1\n\n/);
+    assert.equal(both.r.summary, 'No new problem was found; what was written before still stands: src/calc.ts:1.');
   });
 
   it('in parts, with no look over the whole: what the parts said of their findings is not repeated', async () => {
@@ -430,6 +556,27 @@ describe('a review, step by step: a change of several parts', () => {
     assert.deepEqual(x.r.gaps, ['src/third.ts:2: kullanım yeri için cevap alınamadı (rate)']);
     // the place it speaks of is before the one who checks it
     assert.match(x.asked.find((a) => isCheck(a.text))!.text, /src\/use\.ts\n[\s\S]*rate\(3\)/);
+  });
+
+  it('two methods close to each other whose callers both break: a finding each, though they begin alike – and nobody is asked whether they are the same', async () => {
+    const dir = 'src/main/java/com/acme/orders';
+    const orders = (more: string) => `package com.acme.orders;\n\npublic class Orders {\n  public int total(int a${more}) {\n    return 1;\n  }\n\n  public int refund(int a${more}) {\n    return 2;\n  }\n}\n`;
+    const user = (name: string, call: string) => `package com.acme.orders;\n\npublic class ${name} {\n  int x(Orders orders) {\n    return orders.${call}(1);\n  }\n}\n`;
+    const run = (answer: string) => flow({
+      base: { [`${dir}/Orders.java`]: orders(''), [`${dir}/OrderController.java`]: user('OrderController', 'total'), [`${dir}/OrderJob.java`]: user('OrderJob', 'refund') },
+      change: { [`${dir}/Orders.java`]: orders(', int b'), ...long(4) }, language: 'Turkish',
+      said: [{ path: `${dir}/Orders.java`, line: 9, body: 'Bu değişiklik kullanıldığı yerleri bozuyor:\n- `src/main/java/com/acme/orders/OrderJob.java:5` – ikinci değer yok' }],
+      say: (t) => (isPlaces(t) ? json({ places: idsOf(t, 'place').map((id) => ({ id, answer, severity: 'blocker', why: 'ikinci değer yok' })) }) : isCheck(t) ? 'Bilmiyorum.' : 'Tamam.'),
+    });
+    for (const answer of ['broken', 'unsure']) {
+      const x = await run(answer);
+      assert.deepEqual([...x.findings.values()].map((f) => f.line).sort(), [4, 8], answer);
+      assert.doesNotMatch(x.r.summary, /Satıra konamayan/);
+      assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['right', 'right']);
+      const check = x.asked.find((a) => isCheck(a.text))!.text;
+      assert.match(check, /^Close to it: S1 \(line 9/m);
+      assert.doesNotMatch(check, /^Close to it.*F\d \(line/m);
+    }
   });
 
   it('a part too long for the model goes on in two; nothing of it is lost', async () => {

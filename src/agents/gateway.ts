@@ -23,7 +23,9 @@ import type { ModelHandle, Router } from '../llm/router.js';
 import { LlmError } from '../llm/types.js';
 import { estimateTokens, truncateTokens } from '../util/text.js';
 import type { EventBus } from '../util/events.js';
+import type { ToolStep } from './driver.js';
 import { SUB_AGENT_HOOK, type GatewayModel } from './specs.js';
+import { partOf, Reading } from './long-read.js';
 import { TextCallWatch, type TextCall } from './text-call.js';
 
 /** what an agent run is for: the gateway names it in the events (usage bars, logs) */
@@ -91,13 +93,13 @@ export interface Asked { sent: string; words: string }
  * are put beside the first message left – there they stay for the whole turn, and a server's prompt cache with them.
  * Long ones are cut in their middle (`tokens`): the room was short already.
  */
-export function withAsked(messages: unknown[], asked: Asked[], tokens: number): unknown[] {
+export function withAsked(messages: unknown[], asked: Asked[], tokens: number, /** what else is gone with it, and is told */ more = ''): unknown[] {
   type M = { role?: string; content?: unknown };
   const parts = (m: M): Array<{ text?: string }> => (Array.isArray(m.content) ? m.content as Array<{ text?: string }> : [{ text: String(m.content ?? '') }]);
   const users = (messages as M[]).filter((m) => m.role === 'user');
   const gone = asked.filter((a) => !users.some((m) => parts(m).some((p) => p.text?.includes(a.sent))));
-  if (!users.length || !gone.length) return messages;
-  const text = `\n\n[Kurultay] The conversation was shortened. This is what the person asked, in their own words – it still holds, with every limit it sets:\n\n${truncateTokens(gone.map((a) => a.words).join('\n\n'), tokens)}`;
+  if (!users.length || (!gone.length && !more)) return messages;
+  const text = `${gone.length ? `\n\n[Kurultay] The conversation was shortened. This is what the person asked, in their own words – it still holds, with every limit it sets:\n\n${truncateTokens(gone.map((a) => a.words).join('\n\n'), tokens)}` : ''}${more}`;
   return (messages as M[]).map((m) => (m !== users[0] ? m : { ...m, content: typeof m.content === 'string' ? m.content + text : [...parts(m), { type: 'text', text }] }));
 }
 
@@ -189,6 +191,8 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
   private readonly wrote = new WeakMap<GatewayKey, TextCall>();
   /** how often in a row a run was told that a conversation of its is too long (by its id, as the agent names it) */
   private readonly toldLong = new WeakMap<GatewayKey, Map<string, number>>();
+  /** what the agent of a run read since the person's last message (by the conversation's id) */
+  private readonly readings = new WeakMap<GatewayKey, Map<string, Reading>>();
   /** models that were too slow for a run: it does not use them for a while – the other runs do */
   private readonly avoided = new WeakMap<GatewayKey, Map<string, { until: number; times: number }>>();
   /** the open questions about a model: several requests of a run that wait for it ask once */
@@ -215,13 +219,44 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     }
   }
 
+  /** A message goes to the agent of a run in a conversation (`more`: Kurultay's own, the agent goes on with the same task). */
+  messageGoes(key: string, talk: string, more = false): void {
+    this.picturesAgain(key);
+    const k = this.keys.get(key);
+    if (k && !more) this.forget(k, talk);
+  }
+
+  /** a new task: what was read in a conversation for the one before is no matter any more, nor what its sub-agents read */
+  private forget(key: GatewayKey, talk: string): void {
+    const all = this.readings.get(key);
+    for (const [id, r] of all ?? []) {
+      if (id === talk) all!.set(id, new Reading(r.parent, r.given));
+      else if (r.parent === talk) this.forget(key, id);
+    }
+  }
+
+  /** the agent of a run reports a step that is done, in a conversation (a sub-agent's is its own); no read: those the requests show */
+  stepDone(key: string, talk: string, step: Pick<ToolStep, 'title' | 'kind' | 'input' | 'output' | 'paths'>): void {
+    const k = this.keys.get(key);
+    if (k) this.readings.get(k)?.get(talk)?.did(JSON.stringify([step.title, step.input, step.output]), step.kind === 'edit' ? step.paths : []);
+  }
+
   /**
-   * A message goes to the agent of a run: the pictures its models' servers did not take are given to them once more – a
-   * server may have been started anew since.
+   * … and the pictures its models' servers did not take are given to them once more: a server may have been started
+   * anew since.
    */
   picturesAgain(key: string): void {
     const k = this.keys.get(key);
     if (k) this.giveAgain(k);
+  }
+
+  /** what the run's agent read in a conversation since the person's last message */
+  private readingOf(key: GatewayKey, talk: string, parent?: string): Reading {
+    const all = this.readings.get(key) ?? new Map<string, Reading>();
+    this.readings.set(key, all);
+    const r = all.get(talk) ?? new Reading(parent);
+    all.set(talk, r);
+    return r;
   }
 
   private giveAgain(k: GatewayKey): void {
@@ -675,11 +710,32 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     // (OpenCode names the conversation of each request; the one that asks for the summary has no tools)
     const talk = String(req.headers['x-opencode-session-id'] ?? '');
     const lost = tools ? key.asked?.(talk) : undefined;
-    if (lost) body.messages = withAsked(body.messages ?? [], lost, Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 32));
     const pictures = imagesOf(body.messages).map(pictureId);
-    const promptTokens = messageTokens(body.messages) + (tools ? estimateTokens(JSON.stringify(body.tools)) : 0);
+    const toolTokens = tools ? estimateTokens(JSON.stringify(body.tools)) : 0;
+    // (only OpenCode names its conversation, and gives a model more of a file at once than a small window holds)
+    const reading = tools && talk ? this.readingOf(key, talk, req.headers['x-opencode-parent-session-id'] as string | undefined) : undefined;
+    if (reading) {
+      const known = windowOf(named) ?? this.models().find((m) => m.id === named)?.context ?? MIN_AGENT_WINDOW;
+      // (a model with a smaller window may take over in the middle of a turn: the agent hears of it before its next message only)
+      const first = (tokens: number): ModelHandle | undefined => this.candidates(asked, key, tokens, true, pictures)[0];
+      const goes = key.switched ? this.router.get(key.switched) : first(messageTokens(body.messages) + toolTokens) ?? first(0);
+      const window = Math.min(known, goes?.caps.contextWindow ?? known);
+      body.messages = reading.take(body.messages ?? [], partOf(window), (besides) => window - answerRoom(window) - toolTokens - messageTokens(besides));
+    }
+    const gone = reading?.gone();
+    if (lost || gone) body.messages = withAsked(body.messages ?? [], lost ?? [], Math.floor((windowOf(named) ?? MIN_AGENT_WINDOW) / 32), gone);
+    if (reading?.circle !== undefined) {
+      this.forget(key, talk);
+      // (words an agent does not take for a conversation that is too long: it would only shorten it once more)
+      return json(400, { error: { message: `The agent goes round in circles (${reading.circle}): the context window is shortened again and again, and nothing new is done`, type: 'invalid_request_error' } });
+    }
+    const promptTokens = messageTokens(body.messages) + toolTokens;
     // (nobody says when a message is sent: the request after it ends with it, the later ones with what a tool gave)
-    if (key.ownScreen && tools && (body.messages?.at(-1) as { role?: string } | undefined)?.role === 'user') this.giveAgain(key);
+    if (key.ownScreen && tools && (body.messages?.at(-1) as { role?: string } | undefined)?.role === 'user') {
+      this.giveAgain(key);
+      // (the agent's own "go on" once it has shortened the conversation is no message of the person)
+      if (!reading?.shortened) this.forget(key, talk);
+    }
     if (tools) this.lastPrompt.set(key, { tokens: promptTokens, pictures });
     const ctrl = new AbortController();
     // the agent hung up (Stop, or it gave up): stop the model too
@@ -774,8 +830,9 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         if (tooLongAt && h.caps.contextWindow <= tooLongAt) continue;
         const alone = !list.slice(i + 1).some((x) => x.caps.contextWindow > tooLongAt);
         const r = await this.tryModel(h, once ?? body, key, asked, promptTokens, pictures, tools, alone, ctrl, res, instead);
-        if (r === 'done') {
+        if (r === 'done' || r === 'broken') {
           if (tools) told.delete(talk);
+          if (r === 'done') reading?.answered();
           return;
         }
         once = undefined;
@@ -846,14 +903,14 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
     }
   }
 
-  /** one model: 'done' when the answer reached the agent (or the agent left), else why to try the next one */
-  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | LlmError | EmptyAnswer> {
+  /** one model: 'done' when the answer reached the agent, 'broken' when it broke off there or the agent left, else why to try the next one */
+  private async tryModel(h: ModelHandle, body: ChatBody, key: GatewayKey, asked: string, /** with all its pictures */ allTokens: number, pictures: readonly string[], tools: boolean, /** no other one takes over when it fails */ alone: boolean, outer: AbortController, res: ServerResponse, instead?: { model: string; why: string }): Promise<'done' | 'broken' | LlmError | EmptyAnswer> {
     const slots = this.router.slotsFor(h.caps.endpoint);
     const promptTokens = this.costs(h, key, allTokens, pictures);
     if (this.pausedUntil(h, asked, key) > Date.now()) return new LlmError(`${h.caps.key} is paused`, 'circuit_open', undefined, h.caps.key);
     // not for its small requests (fast)
     if (asked !== 'fast') this.hold(key, h.caps.key);
-    try { await slots.acquire(outer.signal); } catch { return 'done'; }
+    try { await slots.acquire(outer.signal); } catch { return 'broken'; }
     const ctrl = new AbortController();
     const onOuter = (): void => ctrl.abort(outer.signal.reason);
     outer.signal.addEventListener('abort', onOuter, { once: true });
@@ -1018,12 +1075,12 @@ export class LlmGateway extends EventEmitter<{ request: [GatewayRequestInfo]; fa
         // (a run somebody watches was stopped by the person)
         if (!asks && !sent && waited >= (this.opts.gaveUpMs ?? 60_000)) this.fail(h, new LlmError(`timeout (${h.caps.key}): no first token in ${secs(waited)} – the agent stopped waiting`, 'timeout', undefined, h.caps.key), key);
         if (!res.writableEnded) res.end();
-        return 'done';
+        return 'broken';
       }
       const err = fired ? new (asks ? Decided : LlmError)(`timeout (${h.caps.key}): ${fired}`, 'timeout', undefined, h.caps.key) : toLlmError(e, h.caps.key);
       if (err instanceof Decided) this.told(h, err, key);
       else this.fail(h, err, key);
-      if (sent) { res.destroy(err); return 'done'; } // tokens already reached the agent: it sees a broken stream and retries
+      if (sent) { res.destroy(err); return 'broken'; } // tokens already reached the agent: it sees a broken stream and retries
       return err;
     } finally {
       quiet();

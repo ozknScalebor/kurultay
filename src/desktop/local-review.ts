@@ -3,7 +3,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { gitProcess } from '../util/git-process.js';
 import { mainRemote } from '../util/git-remote.js';
-import { covers, fixFor, indented, reach, type ReviewComment } from '../review/comment.js';
+import { covers, fixFor, indented, reach, sameLine, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { type KurultayConfig, stateDirFor } from '../config.js';
 import { anchor, changedRanges, excerpt, parseDiff, type FileDiff } from '../review/diff.js';
@@ -14,8 +14,8 @@ import { SkillRegistry } from '../skills/skills.js';
 import { abortable, errorMessage, orKnown, SCREEN_MS, sleep } from '../util/async.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
-import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner } from './review-agent.js';
-import { judge, refit, rulesBudget, sameComment, textBefore, withCode, type LeftOut } from './review-shared.js';
+import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
+import { judge, refit, repeated, rulesBudget, textBefore, withCode, type LeftOut } from './review-shared.js';
 import type { Severity } from './reviews.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -576,16 +576,16 @@ export class LocalReviews {
     const role = [ROLE(this.language(), what), skillsSection(choice.skills, budget)].filter(Boolean).join('\n\n');
     const byPath = new Map(files.map((f) => [f.path, f]));
     let ids = 0;
-    const onComment = (rc: ReviewComment): { ok: boolean; message: string; id?: string } => {
+    const onComment = (rc: ReviewComment, own?: boolean): ReturnType<ReviewRunRequest['onComment']> => {
       const f = byPath.get(rc.path) ?? files.find((x) => x.path.endsWith(`/${rc.path}`) || rc.path.endsWith(`/${x.path}`));
       if (!f) return { ok: false, message: `${rc.path} is not a file of this change. Its files: ${files.slice(0, 30).map((x) => x.path).join(', ')}. Put the comment on the changed line that causes the problem and name the other place in the text.` };
       if (f.status === 'deleted' || f.binary) return { ok: false, message: `${f.path} is ${f.binary ? 'a binary file' : 'deleted by this change'}: there is no line to comment on. Say it in the summary.` };
       const at = anchor(f, rc.line);
       if (!at) return { ok: false, message: `Line ${rc.line} of ${f.path} is not part of the change. The lines of the change in this file: ${changedRanges(f) || 'none'}. Put the comment on the changed line that causes the problem, or say it in the summary.` };
       const { suggestion, without } = fixFor(rc, at, (n) => f.lines.get(at.line + n)?.text);
-      const had = st.findings.find((x) => x.path === f.path && x.line === at.line && sameComment(x.body, rc.comment));
-      // (one that is left out stays in the comment, as code to read)
-      const body = without && rc.suggestion ? withCode(rc.comment, rc.suggestion) : rc.comment;
+      const had = repeated(st.findings, { path: f.path, line: at.line, body: rc.comment }, own);
+      // (one that is left out stays in the comment, as code to read – not the line as it is)
+      const body = without && rc.suggestion && !sameLine(rc.suggestion, at.text) ? withCode(rc.comment, rc.suggestion) : rc.comment;
       const left = without ? ` Its suggestion was left out: ${without}.` : '';
       // (the same comment once more, with a suggestion that can be taken after one that was left out)
       if (had && (suggestion || without) && had.suggestion === undefined && had.state === 'open') {
@@ -594,7 +594,7 @@ export class LocalReviews {
         this.save(st);
         if (suggestion) return { ok: true, id: had.id, message: `Taken: the suggestion for ${f.path}:${at.line}.` };
       }
-      if (had) return { ok: false, message: `You already gave this comment on this line.${left}` };
+      if (had) return { ok: false, there: true, message: `You already gave this comment on this line.${left}` };
       const id = `f${++ids}`;
       st.findings.push({
         id,

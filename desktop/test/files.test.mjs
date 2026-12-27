@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -326,6 +326,20 @@ const composer = () => ({ area: w.locator('.composer'), input: w.locator('.compo
 let sid = '';
 /** what is said where `reader` was picked for pictures, with what its test found */
 const saysBlind = (there) => new RegExp(`^reader.* does not see pictures: it is told that ${there}\\. Pick another model, or Auto\\. Why: it did not read the number in the test's picture – it answered “mock\\(reader\\) reply”\\.$`);
+test('Review with nothing chosen: its counts say "…" until the list is read, then what the list has – without Refresh', async () => {
+  // (the first look at Review in this window: later the list is there already)
+  const chips = w.locator('main .chip[data-count]');
+  const release = await hold('reviews.list');
+  await go('#/review');
+  await until(() => app.evaluate(() => globalThis.kHeld.count), 'the list asked for');
+  await until(async () => (await chips.count()) > 1, 'the counts');
+  assert.ok((await chips.allTextContents()).every((t) => /: …$/.test(t)), 'not read yet is not "0"');
+  await release();
+  await w.locator('.side a.item', { hasText: 'Add twice' }).waitFor();
+  await until(async () => (await chips.allTextContents()).some((t) => /: 1$/.test(t)), `the counts of the list: ${await chips.allTextContents()}`);
+  assert.ok((await chips.allTextContents()).every((t) => /: \d+$/.test(t)));
+});
+
 test('a session: the first message and the next; the model gets the picture, the texts and no mark; the title is the words; the session deleted, the files are gone', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const first = await screen('new-session', {
@@ -1085,6 +1099,232 @@ test('another screen chosen in the moment the sent session, or the question, has
   }
 });
 
+const configFile = () => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
+const connected = (kind) => w.locator(`.connstate[data-connection="${kind}"]`);
+const note = (text) => w.locator('.savenote', { hasText: new RegExp(`^${text}$`) });
+
+test('Settings: until the fields hold what is stored nothing can be typed – their emptiness is not taken for the person\'s; settings that could not be read are asked for again', async () => {
+  const stored = configFile();
+  const address = w.locator('.panes .inp').first();
+  const release = await hold('settings.get');
+  await go('#/settings/jira');
+  await until(() => app.evaluate(() => globalThis.kHeld.count), 'the settings asked for');
+  await address.click({ force: true });
+  await w.keyboard.type('typed too early');
+  await w.keyboard.press('Tab');
+  assert.equal(await address.inputValue(), '');
+  await moment();
+  assert.deepEqual(configFile(), stored, 'nothing was saved');
+  await release();
+  await until(async () => (await address.inputValue()) === jira.url, 'the stored address');
+  // it could not be read: said, and asked for again by the person
+  const good = await hold('settings.get', 'the file is locked');
+  await go('#/ask');
+  await go('#/settings/jira');
+  const banner = w.locator('.banner.fail', { hasText: 'The settings could not be read: the file is locked' });
+  await banner.waitFor();
+  await address.click({ force: true });
+  await w.keyboard.type('typed too early');
+  assert.equal(await address.inputValue(), '');
+  await good();
+  await banner.getByRole('button', { name: 'Try again' }).click();
+  await until(async () => (await address.inputValue()) === jira.url, 'the stored address after the second try');
+  assert.equal(await banner.count(), 0);
+  assert.deepEqual(configFile(), stored);
+});
+
+test('Settings: a field is saved when it is left – an address and a token like every other – and the state of its connection stands under the address', async () => {
+  const stored = configFile();
+  await go('#/ask');
+  await go('#/settings/jira');
+  // the state is there when the tab opens
+  await connected('jira').getByText(/^Connected$/).waitFor();
+  const address = w.getByPlaceholder('https://jira.company.local');
+  const user = w.getByPlaceholder('only for Jira Cloud (your e-mail) or a password login');
+  // a wrong address: saved like a right one, and why it does not connect is said where it was typed
+  await address.fill('http://127.0.0.1:9');
+  assert.equal(configFile().jira.url, jira.url, 'nothing is saved while the field is written in');
+  await w.keyboard.press('Tab');
+  await until(() => configFile().jira.url !== jira.url, 'the address in the file');
+  assert.deepEqual(configFile(), { ...stored, jira: { ...stored.jira, url: 'http://127.0.0.1:9' } }, 'only this field is written');
+  await connected('jira').getByText(/^Not connected – ./).waitFor();
+  // that it is saved is a matter of course: no word of it
+  assert.deepEqual([await w.locator('.savenote').textContent(), await w.getByText('Saved', { exact: true }).count()], ['', 0]);
+  assert.equal(await connected('jira').getAttribute('data-state'), 'fail');
+  await shot('settings-not-connected');
+  // put right: connected, with nothing pressed
+  await address.fill(jira.url);
+  await w.keyboard.press('Enter');
+  await connected('jira').getByText(/^Connected$/).waitFor();
+  assert.deepEqual(configFile(), stored);
+  await shot('settings-connected');
+  // left by a key that opens another screen, the field itself never left
+  await user.fill('ozkan');
+  await go('#/ask');
+  await until(() => configFile().jira.username === 'ozkan', 'the field of the screen that was left');
+  await go('#/settings/jira');
+  await until(async () => (await user.inputValue()) === 'ozkan', 'the stored name');
+  await user.fill('');
+  // … and by the link of another tab
+  await w.locator('.side a.q', { hasText: /^Git$/ }).click();
+  await until(() => configFile().jira.username === undefined, 'the emptied field');
+  // a switch and a choice: at once
+  const file = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8'));
+  const before = file().gitlab.followPipeline;
+  await w.locator('.setrow[data-path="gitlab.followPipeline"] input').click();
+  await until(() => file().gitlab.followPipeline === !before, 'the switch');
+  await w.locator('.setrow[data-path="gitlab.followPipeline"] input').click();
+  await until(() => file().gitlab.followPipeline === before, 'the switch back');
+  // a number that is none: why under its field, what was typed stays, the file keeps its value
+  const rounds = w.locator('.setrow[data-path="gitlab.pipelineFixRounds"]');
+  const kept = file().gitlab.pipelineFixRounds;
+  await rounds.locator('input').fill('-4');
+  await w.keyboard.press('Tab');
+  await rounds.locator('.wrong', { hasText: /at least 0$/ }).waitFor();
+  assert.deepEqual([await rounds.locator('input').inputValue(), file().gitlab.pipelineFixRounds, await w.locator('.savenote').textContent()], ['-4', kept, '']);
+  await rounds.locator('input').fill(String(kept));
+  await w.keyboard.press('Tab');
+  await until(async () => !(await rounds.locator('.wrong').count()), 'the reason gone');
+  assert.deepEqual(configFile(), stored);
+});
+
+test('Settings: what could not be saved is said and goes with the next field; a button pressed right after a field gets its click', async () => {
+  const stored = configFile();
+  await go('#/settings/jira');
+  const word = w.getByPlaceholder('@kurultay');
+  await word.waitFor();
+  const release = await hold('settings.save', 'the disk is full');
+  await word.fill('@robot');
+  await w.keyboard.press('Tab');
+  await w.locator('.toast', { hasText: 'Not saved: the disk is full' }).waitFor();
+  await note('Not saved').waitFor();
+  assert.deepEqual(configFile(), stored);
+  await release();
+  // (something else that is saved meanwhile does not say that all is)
+  await go('#/settings/editor');
+  const sizes = w.getByRole('radiogroup', { name: 'Text size' });
+  await sizes.getByRole('radio', { name: '110 %' }).click();
+  await sizes.getByRole('radio', { name: '100 % (default)' }).click();
+  await until(async () => (await call('settings.get')).textSize === 100, 'the text size');
+  await note('Not saved').waitFor();
+  await go('#/settings/jira');
+  await w.getByPlaceholder('only for Jira Cloud (your e-mail) or a password login').fill('ozkan');
+  await w.keyboard.press('Tab');
+  await until(() => configFile().jira.username === 'ozkan', 'the next field in the file');
+  assert.equal(configFile().jira.mention, '@robot');
+  await note('').waitFor({ state: 'attached' });
+  await call('settings.save', { access: { jira: { mention: '', username: '' } } });
+  assert.deepEqual(configFile(), stored);
+  // the server's address taken away: the welcome asks for it above the fields. Typed again, "+ Add model" pressed: the
+  // welcome goes and all below it moves up – not before the button has its click
+  await go('#/ask');
+  await go('#/settings/models');
+  const server = w.getByPlaceholder('http://10.0.0.5:8000/v1');
+  await connected('server').getByText(/^Connected$/).waitFor();
+  await server.fill('');
+  await w.keyboard.press('Tab');
+  const welcome = w.getByText('Welcome. Enter the address of your model server');
+  await welcome.waitFor();
+  assert.deepEqual(configFile(), { ...stored, baseUrl: '' }, 'the models stay, for the next address');
+  const rows = w.getByLabel('Model name', { exact: true });
+  const n = await rows.count();
+  await server.fill(mock.url);
+  const at = await w.getByRole('button', { name: '+ Add model' }).boundingBox();
+  await w.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await w.mouse.down();
+  await until(() => configFile().baseUrl === mock.url, 'saved with the press');
+  await moment(300);
+  await w.mouse.up();
+  await until(async () => (await rows.count()) === n + 1, 'the row the button adds');
+  await welcome.waitFor({ state: 'detached' });
+  await connected('server').getByText(/^Connected$/).waitFor();
+  assert.deepEqual(configFile(), stored);
+  // the models of the server that has an address again get their quick test
+  await until(async () => !(await call('test.status')).running, 'the test of its models');
+});
+
+test('Settings › Git: a token typed letter by letter is saved whole, once its field is left; without its address it is not "Connected"', async () => {
+  const stored = configFile();
+  await go('#/ask');
+  await go('#/settings/git');
+  const token = w.getByPlaceholder('access token with scope api');
+  await token.waitFor();
+  await until(async () => !(await w.locator('.panes').evaluate((p) => p.inert)), 'the stored values');
+  await token.click();
+  await w.keyboard.press('ControlOrMeta+a');
+  await w.keyboard.type('glpat-NEW', { delay: 20 });
+  assert.deepEqual([await token.inputValue(), await token.evaluate((x) => x === document.activeElement)], ['glpat-NEW', true], 'the field is still written in');
+  assert.deepEqual(configFile(), stored, 'nothing is saved with its first letters');
+  await w.keyboard.press('Tab');
+  await until(() => configFile().gitlab?.token !== stored.gitlab?.token, 'the token in the file');
+  assert.equal(configFile().gitlab?.token, 'glpat-NEW');
+  if (!stored.gitlab?.url) await connected('gitlab').getByText(/^Not connected – not set – enter the GitLab address/).waitFor();
+  await token.fill('');
+  await w.keyboard.press('Tab');
+  await until(() => !configFile().gitlab?.token, 'the token taken away');
+  await call('settings.save', { access: { gitlab: { url: stored.gitlab?.url ?? '', token: stored.gitlab?.token ?? '' } } });
+  assert.deepEqual(configFile(), stored);
+});
+
+test('Settings: the state of a connection is as new as its tab – asked again when what was in its way is gone; what is wrong with config.json is said as long as it is', async () => {
+  const stored = configFile();
+  await call('settings.save', { access: { baseUrl: '' } });
+  await go('#/ask');
+  await go('#/settings/jira');
+  await connected('jira').getByText(/^Not connected – not set yet – enter it first/).waitFor();
+  const tab = (name) => w.locator('.side a.q', { hasText: new RegExp(`^${name}$`) }).click();
+  await tab('Models');
+  const server = w.getByPlaceholder('http://10.0.0.5:8000/v1');
+  await server.fill(mock.url);
+  await w.keyboard.press('Tab');
+  await connected('server').getByText(/^Connected$/).waitFor();
+  await tab('Jira');
+  await connected('jira').getByText(/^Connected$/).waitFor();
+  // a helper's address that is none: no server can be asked, and nothing works – said on every tab, also after something else was saved
+  await tab('Models');
+  const helper = w.getByPlaceholder('optional – e.g. http://127.0.0.1:8080/v1');
+  await helper.fill('127.0.0.1:8080');
+  await w.keyboard.press('Tab');
+  const wrong = w.locator('.banner.warn', { hasText: 'Invalid baseUrl' });
+  await wrong.waitFor();
+  await connected('server').getByText(/^Not connected – Invalid baseUrl/).waitFor();
+  await tab('Git');
+  const follow = w.locator('.setrow[data-path="gitlab.followPipeline"] input');
+  const follows = () => JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).gitlab.followPipeline;
+  for (const times of [1, 2]) {
+    const before = follows();
+    await follow.click();
+    await until(() => follows() === !before, 'the switch');
+    await moment();
+    assert.equal(await wrong.count(), 1, `still said after a switch (${times})`);
+  }
+  await tab('Models');
+  await helper.fill('');
+  await w.keyboard.press('Tab');
+  await wrong.waitFor({ state: 'detached' });
+  await connected('server').getByText(/^Connected$/).waitFor();
+  assert.deepEqual(configFile(), stored);
+  await until(async () => !(await call('test.status')).running, 'the test of its models');
+  // a settings.json that cannot be read: whatever is changed first says where the old one is, and it stays there to be read
+  const file = join(home, 'settings.json');
+  const text = readFileSync(file, 'utf8');
+  writeFileSync(file, `${text} }`);
+  await go('#/ask');
+  await go('#/settings/editor');
+  await w.getByRole('radiogroup', { name: 'Text size' }).getByRole('radio', { name: '110 %' }).click();
+  const anew = w.locator('.banner.warn', { hasText: 'settings.json could not be read, so it starts anew: what it held is kept in' });
+  await anew.waitFor();
+  await tab('Jira');
+  assert.equal(await anew.count(), 1);
+  const [kept] = readdirSync(home).filter((f) => f.startsWith('settings.json.unreadable-'));
+  assert.equal(readFileSync(join(home, kept), 'utf8'), `${text} }`);
+  writeFileSync(file, text);
+  rmSync(join(home, kept));
+  await go('#/ask');
+  await go('#/settings/editor');
+  await w.getByRole('radiogroup', { name: 'Text size' }).getByRole('radio', { name: '100 % (default)' }).click();
+});
+
 test('a send that failed: its files stay in the box, and go from the disk when the box is left', async () => {
   await go(`#/new/${encodeURIComponent(project)}`);
   const { area, input } = composer();
@@ -1414,3 +1654,15 @@ test('the core started anew by itself: pictures attached to an issue are made re
 });
 
 test('nothing went wrong in the window', () => assert.deepEqual(errors, []));
+
+test('the window closed while a field of the settings is written in: what is in it is saved', async () => {
+  await go('#/settings/jira');
+  const word = w.getByPlaceholder('@kurultay');
+  await word.waitFor();
+  await until(() => word.isEditable(), 'the settings read');
+  await word.fill('@closing');
+  const ended = new Promise((r) => app.process().once('exit', r));
+  await app.evaluate(({ BrowserWindow }) => { setTimeout(() => BrowserWindow.getAllWindows()[0].close(), 50); });
+  await ended;
+  assert.equal(configFile().jira.mention, '@closing');
+});

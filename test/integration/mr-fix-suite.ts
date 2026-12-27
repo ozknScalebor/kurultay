@@ -272,6 +272,20 @@ export function mrFixSuite(kind: HostKind, part: 0 | 1 | 2): void {
       assert.equal(text(join(w.dir, 'src/math.js')), FIXED, 'on the branch as it is now');
     });
 
+    it('Kurultay\'s own record of its answers is gone (.kurultay was taken away): what it answered does not wait once more; a new word of the reviewer does', async () => {
+      await mine(branch);
+      await fixed();
+      assert.equal((await send()).closed, true);
+      rmSync(join(kit.home, 'mr-answers.json'));
+      assert.deepEqual((await detail()).fix!.waiting, []);
+      host.reply(iid, d2, 'ayse', 'I still need it');
+      assert.deepEqual((await detail()).fix!.waiting, [d2]);
+      host.sync(iid);
+      const again = await fix();
+      const told = (await session(again.session)).turns[0].text;
+      assert.match(told, /Add a thrice too[^]*\n\nKurultay: [^]*\n\nAyse: I still need it/, 'its answer stands under its name in the thread');
+    });
+
     it('resolved threads, and the closing note of a Kurultay review, are not handed over; with nothing waiting it says so', async () => {
       await mine(branch);
       host.say(iid, 'ozkan', '## Kurultay review\n\nAll in all fine.\n\n<sub>— Kurultay</sub>');

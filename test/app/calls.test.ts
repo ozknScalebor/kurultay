@@ -21,12 +21,13 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['status.get', OK, OK],
   ['models.list', OK, OK],
   ['models.rows', OK, OK],
-  ['models.save', /^which models\? – nothing was saved$/, /^which models\? – nothing was saved$/],
   ['settings.get', OK, OK],
   ['settings.save', OK, OK],
   ['test.jira', OK, OK],
   ['test.gitlab', OK, OK],
   ['test.azure', OK, OK],
+  ['test.server', OK, OK],
+  ['test.helper', OK, OK],
   ['agents.list', OK, OK],
   ['agents.window', OK, OK],
   ['agents.check', /^which agent\?$/, SKIP],
@@ -225,10 +226,14 @@ describe('every call of the window', () => {
     // the settings were not damaged by values that are not settings
     let after = (await svc.call('settings.get')) as typeof before;
     assert.deepEqual([after.access.models, after.access.baseUrl], [before.access.models, before.access.baseUrl]);
-    // a servers' form with parts missing (only an address): refused, nothing written – the models stay
-    await assert.rejects(() => svc.call('settings.save', { access: { baseUrl: 'http://elsewhere' } }), /^Error: the form of the servers is not complete – nothing was saved$/);
+    // a part of the servers' form that is left out keeps what is stored; one of another kind is refused, and nothing is written
+    for (const access of [{ baseUrl: 7 }, { models: 'm1' }, { jira: { url: null } }, { aliases: ['x'] }, [], 'x']) await assert.rejects(() => svc.call('settings.save', { access: { baseUrl: 'http://elsewhere', ...(typeof access === 'object' && !Array.isArray(access) ? access : { gitlab: access }) } }), /^Error: the form of the servers has a value of another kind \([a-zA-Z]+\) – nothing was saved$/);
     after = (await svc.call('settings.get')) as typeof before;
     assert.deepEqual([after.access.models, after.access.baseUrl], [before.access.models, before.access.baseUrl]);
+    await svc.call('settings.save', { access: { jira: { username: 'me' } } });
+    after = (await svc.call('settings.get')) as typeof before;
+    assert.deepEqual(after.access, { ...before.access, jira: { ...(before.access as unknown as { jira: object }).jira, username: 'me' } });
+    await svc.call('settings.save', { access: { jira: { username: '' } } });
   });
 
   it('a call the service does not know: said so, by its name', async () => {

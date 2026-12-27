@@ -138,7 +138,8 @@ export function agentSmallWindow(id: AgentId): void {
       assert.deepEqual([t.result?.status, t.result?.files.map((f) => f.path)], ['done', ['result.txt']]);
       assert.ok(summaries > 0, `the conversation filled the window: ${seen.length} requests`);
       assert.match(t.answer ?? '', /All of them are read, and result\.txt has the word\.$/);
-      assert.doesNotMatch(t.answer ?? '', /SUMMARY/, 'what the agent writes for itself is no part of its answer');
+      assert.doesNotMatch(t.answer ?? '', /SUMMARY|IMPORTANT|compressed/, 'what the agent writes for itself, or says of its conversation, is no part of its answer');
+      assert.match(JSON.stringify(t), new RegExp(`${spec.title} shortens the conversation: it became too long for the model's window`), 'told among its steps');
       assert.equal(seen.filter((r) => !JSON.stringify(r.messages).includes('MARKER-7788')).length, 0, 'every request has what the person asked');
     });
 

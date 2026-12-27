@@ -38,8 +38,8 @@ export type SubAgentReply = 'once' | 'always' | 'reject';
 export interface SubAgentHooks {
   /** a session Kurultay opened with the agent (the one a sub-agent works for) */
   isOwn(sessionId: string): boolean;
-  /** a sub-agent did a step: as the agent reports its own */
-  onUpdate(own: string, update: AcpUpdate): void;
+  /** a sub-agent did a step, in its `session`: as the agent reports its own */
+  onUpdate(own: string, update: AcpUpdate, session: string): void;
   /** a sub-agent asks for a step: answered as when the agent asks for it itself */
   onPermission(own: string, toolCall: AcpUpdate): Promise<SubAgentReply>;
   /** the agent or a sub-agent asks the person: an answer per question, or none (nobody to ask, declined) */
@@ -302,9 +302,10 @@ export class SubAgents {
       this.summary(obj(p.info), str(p.sessionID) ?? str(obj(p.info).sessionID) ?? '');
     } else if (e.type === 'message.part.updated') {
       const part = obj(p.part);
-      const own = this.own(str(part.sessionID) ?? '');
+      const session = str(part.sessionID) ?? '';
+      const own = this.own(session);
       const u = own ? stepUpdate(part, this.stepId) : undefined;
-      if (own && u) this.hooks.onUpdate(own, u);
+      if (own && u) this.hooks.onUpdate(own, u, session);
     } else if (e.type === 'permission.asked') {
       void this.asked(p, directory);
     } else if (e.type === 'permission.replied') {

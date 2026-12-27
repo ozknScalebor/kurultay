@@ -3,7 +3,7 @@ import { unifiedDiff } from '../util/diff.js';
 import { abortAfter, parallel } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
-import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
+import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -147,6 +147,8 @@ const STATES: Record<string, string> = { active: 'opened', completed: 'merged', 
 const DONE = new Set(['fixed', 'closed', 'wontfix', 'bydesign', '2', '3', '4', '5']);
 const statusOf = (s: RawThread['status']) => (s === undefined || s === null ? '' : String(s).toLowerCase());
 const isText = (c: RawComment) => !c.isDeleted && String(c.commentType ?? 'text').toLowerCase() !== 'system' && String(c.commentType) !== '3' && !!c.content?.trim();
+/** what people wrote in a thread */
+const notesOf = (t: RawThread): MrNote[] => (t.comments ?? []).filter(isText).sort((a, b) => a.id - b.id).map((n) => ({ id: noteId(t.id, n.id), author: user(n.author), body: n.content ?? '', at: n.publishedDate ?? '' }));
 
 export class AzureDevOps {
   readonly collection: string;
@@ -261,7 +263,7 @@ export class AzureDevOps {
   }
 
   /** The active pull requests of every project of the collection, the newest first; each with the number of comments people wrote on it. */
-  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
+  async open(signal?: AbortSignal, said?: (id: string, notes: MrNote[]) => void): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
     const projects = (await this.get<{ value?: Array<{ name?: string }> }>('/_apis/projects?$top=500&stateFilter=wellFormed', signal)).value ?? [];
     const prs: RawPr[] = [];
     let more = false;
@@ -276,8 +278,11 @@ export class AzureDevOps {
     const counts = new Map<RawPr, number>();
     await parallel(prs.slice(0, 80), 6, async (p) => {
       if (!p.repository?.id) return;
-      const threads = (await this.get<{ value?: RawThread[] }>(`/_apis/git/repositories/${p.repository.id}/pullRequests/${p.pullRequestId}/threads`, signal).catch(() => ({ value: [] }))).value ?? [];
-      counts.set(p, threads.filter((t) => !t.isDeleted).reduce((n, t) => n + (t.comments ?? []).filter(isText).length, 0));
+      const threads = (await this.get<{ value?: RawThread[] }>(`/_apis/git/repositories/${p.repository.id}/pullRequests/${p.pullRequestId}/threads`, signal).catch(() => undefined))?.value;
+      if (!threads) return;
+      const notes = threads.filter((t) => !t.isDeleted).flatMap(notesOf);
+      counts.set(p, notes.length);
+      said?.(`${p.repository.id}!${p.pullRequestId}`, notes);
     });
     return { items: prs.map((p) => this.info(p, counts.get(p) ?? 0)), more };
   }
@@ -393,14 +398,14 @@ export class AzureDevOps {
       : new Map<number, string | undefined>();
     const out: MrDiscussion[] = [];
     for (const t of threads) {
-      const notes = (t.comments ?? []).filter(isText).sort((a, b) => a.id - b.id);
+      const notes = notesOf(t);
       if (!notes.length) continue;
       const c = t.threadContext;
       const status = statusOf(t.status);
       const resolvable = !!status && status !== 'unknown' && status !== '0';
       out.push({
         id: String(t.id),
-        notes: notes.map((n) => ({ id: noteId(t.id, n.id), author: user(n.author), body: n.content ?? '', at: n.publishedDate ?? '' })),
+        notes,
         ...(c?.filePath ? { path: c.filePath.replace(/^\//, '') } : {}),
         ...(typeof c?.rightFileStart?.line === 'number' ? { line: c.rightFileStart.line } : {}),
         ...(typeof c?.leftFileStart?.line === 'number' ? { oldLine: c.leftFileStart.line } : {}),

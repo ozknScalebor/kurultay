@@ -1,0 +1,289 @@
+/**
+ * A file larger than the window of the model, read by an agent in parts. OpenCode reads up to 50 KB at once whatever
+ * the window is: at 32K every second part made the conversation too long, it was shortened, what was read was gone with
+ * it, and the model began the file anew – without end (seen: 11 minutes, 6568 lines, not one written). So a part is
+ * cut to what the window holds several of, the model is told what it had read before the conversation was shortened,
+ * and one that still only goes round in circles is noticed.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
+import { tokensAtMost, truncateMiddle } from '../util/text.js';
+
+/** how much of a tool's answer goes to a model, in characters: about a fifth of its window (from 68K on more than an agent gives at once) */
+export const partOf = (window: number): number => Math.floor(window * 0.75);
+
+/** what OpenCode gives of a file at once, in characters */
+const AT_ONCE = 50 * 1024;
+
+/** how often a conversation is shortened with nothing new done in between, before the turn is ended */
+const CIRCLES = 3;
+
+interface Call { id?: string; function?: { name?: string; arguments?: string } }
+interface Msg { role?: string; content?: unknown; tool_call_id?: string; tool_calls?: Call[] }
+
+/** the beginning of a part of a file, as OpenCode's read tool gives it; its lines follow, each with its number */
+const PART = /^<path>([^\n]*)<\/path>\n<type>file<\/type>\n<content>\n/;
+const END = '\n</content>';
+/** what stands between the last line of a part and its end */
+const TRAILER = /\n\n\((?:Output capped|Showing lines|End of file)[^\n]*\)$/;
+const NUMBER = /^(\d+): /;
+
+/** lines that were read one after the other (`more`: the file goes on after them) */
+interface Run { from: number; to: number; more: boolean }
+interface Part extends Run { path: string }
+
+/** a part of a file that is no longer than this: with its last lines cut off, and where to go on */
+function part(text: string, max: number): { text: string; part: Part } | undefined {
+  const head = PART.exec(text);
+  const end = head ? text.lastIndexOf(END) : -1;
+  if (!head || end < 0) return undefined;
+  const body = text.slice(head[0].length, end);
+  const trailer = TRAILER.exec(body)?.[0] ?? '';
+  const rows = body.slice(0, body.length - trailer.length);
+  const lines = rows.split('\n');
+  const from = Number(NUMBER.exec(lines[0]!)?.[1] ?? 0);
+  if (!from) return undefined;
+  if (rows.length <= max) return { text, part: { path: head[1]!, from, to: from + lines.length - 1, more: /Use offset=\d+/.test(trailer) } };
+  let size = 0;
+  const kept = Math.max(1, lines.findIndex((l) => (size += l.length + 1) > max));
+  const to = from + kept - 1;
+  const why = `(Output capped at ${Math.max(1, Math.round(max / 1024))} KB, which the context window has room for. Showing lines ${from}-${to}. Use offset=${to + 1} to continue. Write down what you need from these lines before you read on – in the file you make, or in a few words: they are gone once the conversation is shortened.)`;
+  return { text: `${head[0]}${lines.slice(0, kept).join('\n')}\n\n${why}${text.slice(end)}`, part: { path: head[1]!, from, to, more: true } };
+}
+
+/** a tool's answer that is no longer than this: a part of a file by whole lines, another one without its middle */
+const cutTo = (text: string, max: number): { text: string; part?: Part } => part(text, max) ?? { text: truncateMiddle(text, max) };
+
+const said = (m: Msg): string | undefined => (typeof m.content === 'string' ? m.content : Array.isArray(m.content) && m.content.length === 1 && typeof (m.content[0] as { text?: unknown }).text === 'string' ? (m.content[0] as { text: string }).text : undefined);
+
+/** the file a call wrote (its answer says so: one that failed changed nothing) */
+function written(call: Call['function'], answer: string): string | undefined {
+  if (!/^(write|edit|multiedit)$/i.test(call?.name ?? '') || !/^(Wrote file|Edit applied) successfully/.test(answer)) return undefined;
+  try {
+    const { filePath } = JSON.parse(call?.arguments ?? '') as { filePath?: unknown };
+    return typeof filePath === 'string' ? filePath : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const digest = (words: string): string => createHash('sha1').update(words).digest('hex');
+
+/** when a file was changed last: another one than before, and its text is another one */
+function stamp(path: string): string {
+  try {
+    const s = statSync(path);
+    return `${s.mtimeMs} ${s.size}`;
+  } catch {
+    return '';
+  }
+}
+
+/** the lines of a file; NaN for one that is too large to be read for this: most are logs, which grow at their end */
+function linesOf(path: string): number {
+  let n = 0;
+  try {
+    if (statSync(path).size > 10_000_000) return NaN;
+    const text = readFileSync(path);
+    for (let i = text.indexOf(10); i >= 0; i = text.indexOf(10, i + 1)) n++;
+  } catch { /* it is gone */ }
+  return n;
+}
+
+const isWhole = (p: Run): boolean => p.from === 1 && !p.more;
+
+/** runs of lines in their order, with one more */
+function join(runs: Run[], { from, to, more }: Run): Run[] {
+  const out: Run[] = [];
+  for (const r of [...runs, { from, to, more }].sort((a, b) => a.from - b.from)) {
+    const last = out.at(-1);
+    if (!last || r.from > last.to + 1) out.push(r);
+    else if (r.to >= last.to) out[out.length - 1] = { ...r, from: last.from };
+  }
+  return out;
+}
+
+/** What was read of a file. */
+interface FileRead {
+  /** how far the agent came, by the line numbers the file has now */
+  runs: Run[];
+  /** what it read since the file was changed last: only the same lines of the same text are nothing new */
+  same: Run[];
+  parts: number;
+  /** one of them was all of it */
+  whole: boolean;
+  stamp: string;
+  lines: number;
+}
+
+/** What is new in a request: it counts once a model has answered – one that was refused (too long) no model has seen. */
+const nothing = () => ({ parts: new Map<string, Part>(), calls: new Set<string>(), all: new Set<string>(), given: new Map<string, number>() });
+
+/** What an agent did in one conversation since the person's last message, as its requests show it and as it reports its steps. */
+export class Reading {
+  /** the parts of files a model was given: the call each one answers, and its file */
+  private readonly parts = new Map<string, string>();
+  private readonly files = new Map<string, FileRead>();
+  /** each other call it made, by its words and its answer: the same once more is nothing new */
+  private readonly calls = new Set<string>();
+  /** the files it wrote */
+  private readonly wrote = new Set<string>();
+  /** what stands in the last request a model answered, and in those that were refused or failed since */
+  private there = new Set<string>();
+  /** how often in a row it was shortened with nothing new done */
+  private circles = 0;
+  private last = nothing();
+  private told = '';
+  /** something is gone with the last request that was there before */
+  shortened = false;
+
+  /**
+   * `parent`: the conversation it is a sub-agent of; `given`: the answers of tools in the conversation that a model got
+   * already, and how much of each (in characters) – it stays the same, and what a message before was about is nothing new.
+   */
+  constructor(readonly parent?: string, public given: ReadonlyMap<string, number> = new Map()) {}
+
+  /**
+   * The messages of a request as they go to the model. `max`: the longest answer of a tool, in characters; `left`: what
+   * the window has room for beside these messages, in tokens.
+   */
+  take(messages: unknown[], max: number, left: (besides: unknown[]) => number): unknown[] {
+    const asked = new Map<string, Call>();
+    const last = nothing();
+    /** the files whose writing stands in it */
+    const writes = new Set<string>();
+    /** the parts of files that were asked for at once, by the last answer of the model */
+    const reads: Array<{ i: number; key: string; text: string; cost: number }> = [];
+    const out = [...(messages as Msg[])];
+    const answer = out.map((m) => m.role).lastIndexOf('assistant');
+    const put = (i: number, text: string): void => {
+      const m = messages[i] as Msg;
+      out[i] = text === said(m) ? m : { ...m, content: typeof m.content === 'string' ? text : [{ ...(m.content as object[])[0], text }] };
+    };
+    (messages as Msg[]).forEach((m, i) => {
+      for (const c of m.tool_calls ?? []) if (c.id) asked.set(c.id, c);
+      const text = m.role === 'tool' ? said(m) : undefined;
+      if (text === undefined) return;
+      const call = asked.get(m.tool_call_id ?? '')?.function;
+      const words = `${call?.name}\n${call?.arguments}`;
+      // (a server may give every call the same id)
+      const key = `${m.tool_call_id}\n${words}`;
+      const had = this.given.get(key);
+      const cut = cutTo(text, Math.min(had ?? max, max));
+      put(i, cut.text);
+      // (a part that was here and is a few words now was taken out: it is gone)
+      if (cut.part || !this.parts.has(key)) last.all.add(key);
+      last.given.set(key, had ?? max);
+      const file = written(call, text);
+      if (file) writes.add(file);
+      if (had !== undefined) return;
+      if (file) this.wrote.add(file);
+      if (!cut.part) {
+        const done = digest(`${words}\n${text}`);
+        if (!this.calls.has(done)) last.calls.add(done);
+        return;
+      }
+      last.parts.set(key, cut.part);
+      this.fileOf(cut.part.path);
+      if (i > answer) reads.push({ i, key, text, cost: tokensAtMost(text.slice(0, max)).tokens });
+    });
+    // several files read at once share the room there is, the short ones first: together they came to more than the window,
+    // each time anew. (With next to no room they do not fit: the conversation is shortened first, and they come again. Other
+    // answers are not cut for it: they cannot be read on)
+    if (reads.length > 1) {
+      for (const { i, text } of reads) put(i, cutTo(text, 0).text);
+      let room = Math.max(left(out), max / 4);
+      reads.sort((a, b) => a.cost - b.cost).forEach(({ i, key, text, cost }, n) => {
+        const tokens = Math.min(cost, room / (reads.length - n));
+        room -= tokens;
+        const share = Math.min(max, tokensAtMost(text, tokens).end);
+        const cut = cutTo(text, share);
+        put(i, cut.text);
+        last.given.set(key, share);
+        last.parts.set(key, cut.part!);
+      });
+    }
+    this.last = last;
+    this.shortened = [...this.there].some((k) => !last.all.has(k));
+    if (this.shortened) this.told = this.tell(writes, max);
+    for (const k of last.all) this.there.add(k);
+    return out;
+  }
+
+  /** a model has answered the last request: what is new in it was read, and done */
+  answered(): void {
+    this.circles = this.round;
+    for (const [k, p] of this.last.parts) {
+      this.parts.set(k, p.path);
+      const f = this.files.get(p.path)!;
+      f.runs = join(f.runs, p);
+      f.same = join(f.same, p);
+      f.parts++;
+      f.whole ||= isWhole(p);
+    }
+    for (const c of this.last.calls) this.calls.add(c);
+    this.there = this.last.all;
+    this.given = this.last.given;
+  }
+
+  /** The agent reports a step (no read) that is done: one no request shows when the conversation is shortened right after it. */
+  did(words: string, files: string[]): void {
+    for (const f of files) this.wrote.add(f);
+    const done = digest(words);
+    if (this.calls.has(done)) return;
+    this.calls.add(done);
+    this.circles = 0;
+  }
+
+  /** what was read of a file, looked at again when it was changed since */
+  private fileOf(path: string): FileRead {
+    const now = stamp(path);
+    let f = this.files.get(path);
+    if (!f) this.files.set(path, (f = { runs: [], same: [], parts: 0, whole: false, stamp: now, lines: linesOf(path) }));
+    if (f.stamp === now) return f;
+    const lines = linesOf(path);
+    const by = lines - f.lines || 0;
+    // (where it was changed nobody says: the lines that were read for sure, so none is left out)
+    f.runs = f.runs.map((r) => ({ ...r, from: r.from > 1 ? r.from + Math.max(0, by) : 1, to: r.to + (r.more ? Math.min(0, by) : by) })).filter((r) => r.from <= r.to);
+    return Object.assign(f, { same: [], stamp: now, lines });
+  }
+
+  /** the circles there are once the last request is answered */
+  private get round(): number {
+    const news = ({ path, from, to }: Part): boolean => !this.files.get(path)?.same.some((r) => r.from <= from && to <= r.to);
+    if (this.last.calls.size || [...this.last.parts.values()].some(news)) return 0;
+    return this.circles + Number(this.shortened);
+  }
+
+  /**
+   * What it did that is not in the conversation any more: it was shortened. The words stay until it is shortened again –
+   * they stand at its beginning, and a server's prompt cache with them.
+   */
+  gone(): string {
+    return this.told;
+  }
+
+  private tell(/** the files whose writing is still there */ writes: Set<string>, max: number): string {
+    const gone = new Set([...this.parts].filter(([k]) => !this.last.all.has(k)).map(([, path]) => path));
+    const list = [...gone].flatMap((path) => {
+      const f = this.fileOf(path);
+      const here = [...this.last.parts.values()].filter((p) => p.path === path);
+      const runs = here.reduce(join, f.runs);
+      const [first] = runs;
+      // (one it got whole at once it may just read again, and so the one part of a file in a window that holds many)
+      if (!first || f.whole || here.some(isWhole) || (f.parts + here.length < 2 && !(first.more && max < AT_ONCE))) return [];
+      // (the end of a file may be read first: it goes on at the first lines that are missing)
+      const next = runs.length > 1 || first.more ? first.to + 1 : first.from > 1 ? 1 : 0;
+      return [`- ${path}: lines ${runs.map((r) => `${r.from}-${r.to}`).join(', ')}${next ? ` – go on with offset=${next}` : ' (to its end)'}`];
+    }).slice(-20);
+    if (!list.length) return '';
+    const wrote = [...this.wrote].filter((f) => !writes.has(f)).slice(-20);
+    return `\n\n[Kurultay] You read these parts of files before the conversation was shortened. Do not begin with them again: go on where you stopped, and after each part write what you need from it into the file you make, or in a few words. Lines whose exact text you need for an edit you may read again, only those.\n${list.join('\n')}${wrote.length ? `\nFiles you wrote or changed since the message: ${wrote.join(', ')}` : ''}`;
+  }
+
+  /** the conversation was shortened so often with nothing new done in between: what it reads again and again (or '') */
+  get circle(): string | undefined {
+    if (this.round < CIRCLES) return undefined;
+    return [...this.parts.values()].at(-1)?.split(/[\\/]/).at(-1)?.replace(/[()]/g, '') ?? '';
+  }
+}

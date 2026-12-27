@@ -126,6 +126,22 @@ describe('agent host', () => {
     }
   });
 
+  it('the gateway hears of each message and of each step that is done, and in which conversation; and whether a message goes on with the task', async () => {
+    const { host, run } = await setup();
+    const g = await host.gw();
+    const heard: unknown[] = [];
+    g.messageGoes = (...a) => void heard.push(a);
+    g.stepDone = (key, talk, step) => void heard.push([key, talk, step.paths]);
+    const h = await run('s');
+    const cwd = h.rt.opts.cwd;
+    const [a, b] = [(await h.rt.newSession(cwd)).sessionId, (await h.rt.newSession(join(cwd, 'sub'))).sessionId];
+    await h.rt.prompt(a, 'tool');
+    await h.rt.prompt(b, 'hi', undefined, undefined, undefined, true);
+    // (a note in a Jira work: the words of the person are a task of their own)
+    await h.rt.prompt(b, 'hi', undefined, undefined, 'hi', true);
+    assert.deepEqual(heard, [[h.key, a, false], [h.key, a, ['/w/a.txt']], [h.key, b, true], [h.key, b, false]]);
+  });
+
   it('nothing to follow before the first run: no gateway is started for it', async () => {
     const host = new FakeHost({ router: () => { throw new Error('not asked'); }, bus: new EventBus(), clientVersion: 'test' });
     open.push(host);

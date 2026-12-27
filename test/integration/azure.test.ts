@@ -227,6 +227,6 @@ describe('Azure DevOps: a pull request for a branch, and the connection test', (
     assert.deepEqual(bad.rows.map((x) => [x.label, x.st]), [['Azure DevOps answers', 'fail']]);
     assert.match(bad.rows[0]!.detail, /did not accept the token/);
     assert.deepEqual((await testAzure({ url: az.collection })).rows.map((x) => [x.label, x.st]), [['Token', 'fail']]);
-    assert.deepEqual((await testAzure({})).rows.map((x) => [x.label, x.st]), [['Collection address', 'warn']]);
+    assert.deepEqual((await testAzure({})).rows.map((x) => [x.label, x.st]), [['Collection address', 'fail']]);
   });
 });

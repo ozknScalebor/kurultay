@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
@@ -64,7 +64,7 @@ describe('desktop service: a model added or removed in the settings', () => {
 
   it('removed: gone from config.json, the table and the sidebar at once; the next one is the primary', async () => {
     assert.deepEqual(await names(), ['a', 'b']);
-    await svc.call('models.save', { models: ['b'], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['b'], aliases: {} } });
     assert.deepEqual(file().models, ['b']);
     assert.deepEqual(await sidebar(), ['b']);
     const { rows } = await table();
@@ -73,7 +73,7 @@ describe('desktop service: a model added or removed in the settings', () => {
   });
 
   it('added: in the table without measurements, then tested alone; the others keep theirs', async () => {
-    await svc.call('models.save', { models: ['a', 'b', 'c'], aliases: { c: 'Third' } });
+    await svc.call('settings.save', { access: { models: ['a', 'b', 'c'], aliases: { c: 'Third' } } });
     assert.deepEqual(file().models, ['a', 'b', { id: 'c', alias: 'Third' }]);
     assert.equal((await table()).rows[2].reachable, undefined);
     hold();
@@ -91,9 +91,9 @@ describe('desktop service: a model added or removed in the settings', () => {
     hold();
     const running = svc.call('test.models', { kind: 'quick' });
     await until(() => !!asked.a, 'the first test');
-    await svc.call('models.save', { models: ['a', 'b', 'c'], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['a', 'b', 'c'], aliases: {} } });
     const one = svc.call('test.added', { models: ['c'] });
-    await svc.call('models.save', { models: ['a', 'b', 'c', 'd'], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['a', 'b', 'c', 'd'], aliases: {} } });
     const two = svc.call('test.added', { models: ['d'] });
     open();
     await Promise.all([running, one, two]);
@@ -102,7 +102,7 @@ describe('desktop service: a model added or removed in the settings', () => {
   });
 
   it('Quick test pressed while only the added model is tested: every model is asked after it', async () => {
-    await svc.call('models.save', { models: ['a', 'b', 'c'], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['a', 'b', 'c'], aliases: {} } });
     hold();
     const added = svc.call('test.added', { models: ['c'] });
     await until(() => !!asked.c, 'c is asked');
@@ -114,11 +114,11 @@ describe('desktop service: a model added or removed in the settings', () => {
   });
 
   it('removed while it is tested: not in the table afterwards; stopped: the others keep what was measured', async () => {
-    await svc.call('models.save', { models: ['a', 'b', 'c', 'd'], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['a', 'b', 'c', 'd'], aliases: {} } });
     hold('d');
     const test = svc.call('test.added', { models: ['c', 'd'] });
     await until(() => !!asked.d, 'c is measured, d is asked');
-    await svc.call('models.save', { models: ['a', 'b', 'd'], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['a', 'b', 'd'], aliases: {} } });
     await svc.call('test.stop');
     open();
     await test;
@@ -131,14 +131,22 @@ describe('desktop service: a model added or removed in the settings', () => {
   it('only the list is written: other keys, a model\'s own settings and the other servers stay', async () => {
     const own = { id: 'a', contextWindow: 32_000 };
     writeFileSync(join(home, 'config.json'), JSON.stringify({ endpoints: [{ name: 'one', baseUrl: mock.url, models: [own, 'b'] }, { name: 'two', baseUrl: mock.url, models: ['d'] }], note: 'mine' }));
-    await svc.call('models.save', { models: ['a', 'c', 'c', ' '], aliases: {} });
+    await svc.call('settings.save', { access: { models: ['a', 'c', 'c', ' '], aliases: {} } });
     assert.deepEqual(file(), { endpoints: [{ name: 'one', baseUrl: mock.url, models: [own, 'c'] }, { name: 'two', baseUrl: mock.url, models: ['d'] }], note: 'mine' });
-    // a config.json that cannot be read, or has no server yet, is left as it is
-    for (const text of ['{ broken', '{"models":["a"]}']) {
-      writeFileSync(join(home, 'config.json'), text);
-      await assert.rejects(svc.call('models.save', { models: ['b'], aliases: {} }));
-      assert.equal(readFileSync(join(home, 'config.json'), 'utf8'), text);
-    }
+    // no server yet: the list is kept for it
+    writeFileSync(join(home, 'config.json'), '{"models":["a"]}');
+    await svc.call('settings.save', { access: { models: ['b'], aliases: {} } });
+    assert.deepEqual(file(), { models: ['b'] });
+    await svc.call('settings.save', { access: { baseUrl: mock.url } });
+    assert.deepEqual(await names(), ['b']);
+    // a config.json that is not valid starts anew, and what it held is kept beside it
+    writeFileSync(join(home, 'config.json'), '{ broken, "token": "mine" }');
+    const r = (await svc.call('settings.save', { access: { models: ['b'], aliases: {} } })) as { said: string[] };
+    assert.deepEqual(file(), { models: ['b'] });
+    const kept = readdirSync(home).filter((f) => f.startsWith('config.json.unreadable-'));
+    assert.equal(kept.length, 1);
+    assert.equal(readFileSync(join(home, kept[0]!), 'utf8'), '{ broken, "token": "mine" }');
+    assert.ok(r.said[0]!.includes(kept[0]!), 'where it is, is said');
     assert.ok(Array.isArray((await table()).rows));
   });
 });

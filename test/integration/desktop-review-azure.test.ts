@@ -69,10 +69,12 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
   const get = (svc: DesktopService, id: string) => svc.call('reviews.get', { id, refresh: true }) as Promise<Detail>;
   const id = (n: number) => `${az.repoId}!${n}`;
 
-  it('both servers with a token cannot be saved; the one with a token is the one the status names', async () => {
+  it('the server with a token is the one the status names; with a token for both it is GitLab', async () => {
     const svc = service();
-    await assert.rejects(svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: 'https://gl', token: 'g' }, azure: { url: az.collection, token: az.token } } }), /GitLab and Azure DevOps cannot both have a token/);
     await setup(svc);
+    await svc.call('settings.save', { access: { gitlab: { url: 'https://gl', token: 'g' } } });
+    assert.equal(((await svc.call('status.get', {})) as { gitKind: string }).gitKind, 'gitlab');
+    await svc.call('settings.save', { access: { gitlab: { url: '', token: '' } } });
     assert.equal(((await svc.call('status.get', {})) as { gitKind: string }).gitKind, 'azure');
     const r = (await svc.call('test.azure', {})) as { rows: Array<{ label: string; st: string }>; version?: string };
     assert.deepEqual(r.rows.map((x) => x.st), ['ok', 'ok', 'ok']);

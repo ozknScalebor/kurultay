@@ -1906,6 +1906,13 @@ function withoutMention(body: string, mention: string): string {
   return body.replace(new RegExp(`${m}\\b`, 'gi'), '').trim();
 }
 
+/** what stands under an answer Kurultay writes to a comment of a merge request */
+export const ANSWER_MARK = '— Kurultay';
+/** Kurultay's answer, as the server has it: its own list of them may be gone, or it is from another computer */
+const isAnswer = (n: { body: string }): boolean => n.body.trimEnd().endsWith(`\n${ANSWER_MARK}`);
+/** … one that says it was done, and in which commit (Fix with AI, in either language) */
+export const saysDone = (n: { body: string } | undefined): boolean => !!n && isAnswer(n) && /^(Done in |Yapıldı \()/.test(n.body);
+
 /**
  * The discussions of a merge request Kurultay opened that wait for the person: a thread or a comment whose newest
  * note is a person's and newer than what was already handed over or answered – not a thread resolved before Kurultay
@@ -1915,8 +1922,8 @@ export function mrRequests(ds: MrDiscussion[], f: Pick<MrFollow, 'seen' | 'mine'
   const mine = new Set(f.mine);
   return ds.filter((d) => {
     const last = d.notes[d.notes.length - 1];
-    if (!last || mine.has(last.id) || last.id <= (f.seen[d.id] ?? 0)) return false;
-    return !d.resolvable || !d.resolved || d.notes.some((n) => mine.has(n.id));
+    if (!last || mine.has(last.id) || isAnswer(last) || last.id <= (f.seen[d.id] ?? 0)) return false;
+    return !d.resolvable || !d.resolved || d.notes.some((n) => mine.has(n.id) || isAnswer(n));
   });
 }
 
@@ -1938,7 +1945,7 @@ export const MR_REVIEW_NOTE = [
 /** A merge request comment as the agent gets it: its number, where it is, the code it is on and the whole thread. */
 export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: string, n = 1, code?: string): string {
   const where = d.path ? `on ${d.path}${d.line ? ` line ${d.line}` : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
-  const thread = d.notes.map((x) => `${mine.has(x.id) ? 'Kurultay' : x.author.name || x.author.username || 'Reviewer'}: ${withoutMention(x.body, mention)}`).join('\n\n');
+  const thread = d.notes.map((x) => `${mine.has(x.id) || isAnswer(x) ? 'Kurultay' : x.author.name || x.author.username || 'Reviewer'}: ${withoutMention(x.body, mention)}`).join('\n\n');
   return [
     `## Comment ${n} ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}`,
     ...(code ? [`The code it is about:\n\`\`\`\n${code}\n\`\`\``] : []),

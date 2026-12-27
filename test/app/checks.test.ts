@@ -139,7 +139,7 @@ describe('Settings › Git › Test: Azure DevOps, every row', () => {
   });
 
   it('not set up: no address, an address and no token, a repository address that names no collection', async () => {
-    assert.deepEqual((await testAzure({})).rows.map((x) => `${x.st}: ${x.label}`), ['warn: Collection address']);
+    assert.deepEqual((await testAzure({})).rows.map((x) => `${x.st}: ${x.label}`), ['fail: Collection address']);
     assert.deepEqual((await testAzure({ url: 'https://tfs.local/tfs/C' })).rows.map((x) => `${x.st}: ${x.label}`), ['fail: Token']);
     assert.deepEqual((await testAzure({ repo: 'https://tfs.local/_git/App', token: 'x' })).rows.map((x) => `${x.st}: ${x.label}`), ['fail: Repository']);
     const down = await testAzure(AZ, { fetch: stub([[/./, () => json({}, 401)]]), git: gitOk });

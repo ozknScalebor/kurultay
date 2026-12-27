@@ -179,7 +179,7 @@ export async function addAttachment(n: NewAttachment, o: { readMs?: number; text
     writeFileSync(join(dir, 'meta.json'), JSON.stringify(a, null, 1));
     return a;
   } catch (e) {
-    rmSync(dir, { recursive: true, force: true });
+    removeAttachment(id);
     throw e;
   }
 }
@@ -230,17 +230,22 @@ async function readInWorker(path: string, name: string, o: { readMs?: number; te
   await reading.acquire(o.signal);
   try {
     o.signal?.throwIfAborted();
-    return await new Promise<Read>((resolve, reject) => {
-      const w = new Worker(new URL('./worker.js', import.meta.url), { workerData: { path, name, max: o.textChars }, resourceLimits: { maxOldGenerationSizeMb: 1500 }, stdout: true, stderr: true });
-      const ms = o.readMs ?? LIMITS.readMs;
-      const end = (f: () => void): void => { clearTimeout(t); o.signal?.removeEventListener('abort', stop); f(); void w.terminate(); };
-      const stop = (): void => end(() => reject(o.signal!.reason as Error));
-      o.signal?.addEventListener('abort', stop, { once: true });
-      const t = setTimeout(() => end(() => reject(new Error(`reading it took longer than ${Math.round(ms / 1000)} seconds`))), ms);
-      w.once('message', (m: { type?: FileType; text?: Extracted; problem?: string }) => end(() => (m.problem ? reject(new Error(m.problem)) : resolve({ type: m.type!, text: m.text }))));
-      w.once('error', (e: NodeJS.ErrnoException) => end(() => reject(new Error(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'what is packed in it is far too large to read' : 'it could not be read'))));
-      w.once('exit', () => end(() => reject(new Error('it could not be read'))));
-    });
+    const w = new Worker(new URL('./worker.js', import.meta.url), { workerData: { path, name, max: o.textChars }, resourceLimits: { maxOldGenerationSizeMb: 1500 }, stdout: true, stderr: true });
+    try {
+      return await new Promise<Read>((resolve, reject) => {
+        const ms = o.readMs ?? LIMITS.readMs;
+        const end = (f: () => void): void => { clearTimeout(t); o.signal?.removeEventListener('abort', stop); f(); };
+        const stop = (): void => end(() => reject(o.signal!.reason as Error));
+        o.signal?.addEventListener('abort', stop, { once: true });
+        const t = setTimeout(() => end(() => reject(new Error(`reading it took longer than ${Math.round(ms / 1000)} seconds`))), ms);
+        w.once('message', (m: { type?: FileType; text?: Extracted; problem?: string }) => end(() => (m.problem ? reject(new Error(m.problem)) : resolve({ type: m.type!, text: m.text }))));
+        w.once('error', (e: NodeJS.ErrnoException) => end(() => reject(new Error(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? 'what is packed in it is far too large to read' : 'it could not be read'))));
+        w.once('exit', () => end(() => reject(new Error('it could not be read'))));
+      });
+    } finally {
+      // (the file is open until it has ended, and Windows removes none that is)
+      await w.terminate();
+    }
   } finally {
     reading.release();
   }
