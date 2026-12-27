@@ -3,7 +3,7 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { bare, ctl, fake, git, list, localProject, prompts, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
-import { agent, changes, next, ok, onServer, PLACES, push, run, sourceOf, treeOf, write } from './jira-branch-kit.js';
+import { agent, changes, kurultayClone, next, ok, onServer, PLACES, push, run, sourceOf, treeOf, write } from './jira-branch-kit.js';
 
 /**
  * Run on an issue whose folder has something from before that run: what an earlier run of the work wrote is the work's,
@@ -93,6 +93,29 @@ describe('what a Run finds', () => {
     const r = await run(w.key, sourceOf('Git', ''));
     assert.match(`${r.state} ${r.detail}`, new RegExp(`^failed ${w.branch} has new commits on the server that change files with changes of yours in \\S+${w.key} \\(${own}\\) – commit or put aside your changes there first`));
     assert.equal(readFileSync(join(tree, own), 'utf8'), 'export const a = 2;\n');
+  });
+
+  it('Git, a follow-up: git cannot write a file that others changed on the server – the run says so, and their change is not taken back there; Run again has it', async () => {
+    const w = next();
+    const [own, fixed] = [`src/${w.key}.js`, `export const a = 2; // ${w.key}`];
+    agent(w.key, [own, 'export const a = 1;\n']);
+    ok(await run(w.key, sourceOf('Git', '')));
+    push(w.branch, 'fix: of the mate', { [own]: `${fixed}\n` });
+    // (as when another program has the file open, on Windows – here what git is to write is not there)
+    const clone = kurultayClone();
+    git(clone, 'fetch', '-q');
+    const id = git(clone, 'rev-parse', `origin/${w.branch}:${own}`);
+    const at = join(clone, '.git', 'objects', id.slice(0, 2), id.slice(2));
+    renameSync(at, `${at}.away`);
+    fake.issues.find((i) => i.key === w.key)!.fields.description += '\nCount them, too.';
+    agent(w.key, ['src/b.js', 'export const b = 1;\n']);
+    const r = await run(w.key, sourceOf('Git', ''));
+    assert.equal(git(bare, 'log', '-1', '--format=%s', w.branch), 'fix: of the mate', r.log.join('\n'));
+    assert.match(`${r.state} ${r.detail}`, /^failed \S+ has new commits on the server, and git could not write all of them in /);
+    renameSync(`${at}.away`, at);
+    git(treeOf(w.key), 'checkout', '-q', '--', own);
+    ok(await run(w.key, sourceOf('Git', '')));
+    assert.deepEqual([own, 'src/b.js'].map((f) => onServer(w.branch, f)), [fixed, 'export const b = 1;']);
   });
 
   for (const place of PLACES) it(`${place}: a file the agent moved or deleted with git is moved, or gone, in the merge request, too – and the next Run works`, async () => {

@@ -437,9 +437,9 @@ export class GitRepo {
    * The work tree of one issue (a git worktree of the shared clone, so objects are shared):
    * created on the issue's branch; `keep` leaves an existing one as it is (interrupted work goes
    * on), otherwise it is put where the branch is on the server – unless something was committed on the branch after `sent`
-   * (the commit that was last handed on). What is not committed goes along; when git refuses that, the tree is gone on from
-   * as it is. `detached`: no branch yet (Manual work – the person is asked for it at the first commit), unless it is there
-   * already.
+   * (the commit that was last handed on), or it is only behind the server's: that is taken in afterwards, as in every other
+   * folder. What is not committed goes along; when git refuses that, the tree is gone on from as it is. `detached`: no
+   * branch yet (Manual work – the person is asked for it at the first commit), unless it is there already.
    */
   async issueTree(dir: string, branch: string, keep: boolean, detached = false, sent?: string): Promise<{ tree: GitRepo; target: string; continued: boolean; kept: boolean; submodules: { paths: string[]; error?: string } }> {
     const { target, start, continued } = await this.startOf(branch);
@@ -448,14 +448,16 @@ export class GitRepo {
     let [kept, made] = [false, false];
     if (await this.hasTree(dir)) {
       kept = keep || (await tree.onTop(branch, sent));
-      if (!kept) {
+      // (one that is only behind is not checked out: that ends well also when git could not write a file – another program has
+      // it open –, and the next commit took back what others had changed in it)
+      if (!kept && !(continued && (await tree.isOn(branch)) && (await tree.within('HEAD', start)))) {
         const args = noBranch ? ['checkout', '--quiet', '--detach', start] : ['checkout', '--quiet', '-B', branch, start];
         await tree.git(args).catch(async (e: unknown) => {
           kept = (await tree.changed()).length > 0;
           if (!kept) throw e;
         });
       }
-      if (kept && detached) await tree.upTo(branch);
+      if (detached) await tree.upTo(branch);
     } else {
       // the shared clone stays detached so every branch can live in a work tree of its own
       await this.git(['checkout', '--quiet', '--detach'], { allowFail: true });
@@ -566,8 +568,7 @@ export class GitRepo {
    * is on it: only when nothing here is lost by it (git refuses otherwise, and it stays as it is).
    */
   async upTo(branch: string): Promise<void> {
-    const on = (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim();
-    if (on === branch) await this.git(['merge', '--quiet', '--ff-only', `refs/remotes/${await this.remote()}/${branch}`], { allowFail: true });
+    if (await this.isOn(branch)) await this.git(['merge', '--quiet', '--ff-only', `refs/remotes/${await this.remote()}/${branch}`], { allowFail: true });
   }
 
   /** the commit a name stands for here ('': there is none) */
@@ -580,9 +581,13 @@ export class GitRepo {
     return (await this.git(['merge-base', '--is-ancestor', commit, ref], { allowFail: true })).code === 0;
   }
 
+  private async isOn(branch: string): Promise<boolean> {
+    return (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() === branch;
+  }
+
   /** the branch is out here, with commits made since this one */
   private async onTop(branch: string, last: string | undefined): Promise<boolean> {
-    if (!last || (await this.git(['rev-parse', '--abbrev-ref', 'HEAD'], { allowFail: true })).stdout.trim() !== branch) return false;
+    if (!last || !(await this.isOn(branch))) return false;
     return Number((await this.git(['rev-list', '--count', `${last}..HEAD`], { allowFail: true })).stdout.trim()) > 0;
   }
 
