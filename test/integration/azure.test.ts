@@ -67,17 +67,18 @@ describe('Azure DevOps: the pull requests of a collection', () => {
     assert.deepEqual(await api().repos('nothing'), []);
   });
 
-  it('the active ones in the shape of merge requests: the repository id and number, Project/Repository, branches, head, the comments people wrote', async () => {
+  it('the active ones in the shape of merge requests: the repository id and number, Project/Repository, branches, head; how many comments it has is not in the list', async () => {
     const { items } = await api().open();
     assert.equal(items.length, 1);
     const pr = items[0]!;
     assert.deepEqual(
       [pr.id, pr.projectId, pr.iid, pr.project, pr.title, pr.description, pr.author.username, pr.author.name, pr.sourceBranch, pr.targetBranch, pr.state, pr.draft, pr.userNotes],
-      [`${az.repoId}!12`, az.repoId, 12, 'Proj/app', 'Add sub', 'subtraction', 'CORP\\ayse', 'Ayse', 'feature/sub', 'main', 'opened', false, 3],
+      [`${az.repoId}!12`, az.repoId, 12, 'Proj/app', 'Add sub', 'subtraction', 'CORP\\ayse', 'Ayse', 'feature/sub', 'main', 'opened', false, undefined],
     );
     assert.equal(pr.webUrl, `${az.collection}/Proj/_git/app/pullrequest/12`);
     assert.equal(pr.sha, az.prs[0]!.sha);
-    assert.deepEqual(await api().me(), { username: 'CORP\\ozkan', name: 'Ozkan' });
+    assert.deepEqual(await api().me(), { username: 'ozkan', name: 'Ozkan', id: 'id-CORP\\ozkan' });
+    assert.equal(pr.author.id, 'id-CORP\\ayse', 'the account comes without its domain: people are compared by their id');
   });
   it('one pull request: its head; where it starts is left to git (Azure gives the target tip, not where the branches met)', async () => {
     const d = await api().detail(az.repoId, 12);
@@ -111,9 +112,9 @@ describe('Azure DevOps: the pull requests of a collection', () => {
   });
   it('a comment on a line: a thread on the right side of the file, on the newest iteration, with the file\'s change id; on the whole: closed at once; a reply and a resolve', async () => {
     const posts = az.posts.length;
-    await api().commentOnLine(az.repoId, 12, { body: 'a - b', refs: { base_sha: '', start_sha: '', head_sha: '' }, path: 'src/calc.js', oldPath: 'src/calc.js', line: 6 });
+    await api().commentOnLine(az.repoId, 12, { body: 'a - b', refs: { base_sha: '', start_sha: '', head_sha: '' }, path: 'src/calc.js', oldPath: 'src/calc.js', line: 6, text: '  return a + b;' });
     const t = az.posts[posts]!.body as { status: number; threadContext: Record<string, unknown>; pullRequestThreadContext: { iterationContext: Record<string, number>; changeTrackingId: number }; comments: Array<{ content: string }> };
-    assert.deepEqual(t.threadContext, { filePath: '/src/calc.js', rightFileStart: { line: 6, offset: 1 }, rightFileEnd: { line: 6, offset: 1 } });
+    assert.deepEqual(t.threadContext, { filePath: '/src/calc.js', rightFileStart: { line: 6, offset: 1 }, rightFileEnd: { line: 6, offset: 16 } });
     assert.deepEqual(t.pullRequestThreadContext.iterationContext, { firstComparingIteration: 1, secondComparingIteration: 1 });
     assert.equal(typeof t.pullRequestThreadContext.changeTrackingId, 'number');
     assert.deepEqual([t.status, t.comments[0]!.content], [1, 'a - b']);

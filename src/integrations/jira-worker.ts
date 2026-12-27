@@ -274,6 +274,12 @@ export function localWorkTree(dir: string, key: string, gitlab: Pick<GitLabConfi
   return join(base, 'local', name, key.replace(/[^A-Za-z0-9._-]/g, '_'));
 }
 
+/** an issue's work tree, by its name (`localWorkTree`, `issueWorkPaths`): also when the Clone folder of the settings is another one now */
+export function isIssueTree(dir: string, key: string): boolean {
+  const [name, of, local] = [dir, dirname(dir), dirname(dirname(dir))].map((d) => basename(d)) as [string, string, string];
+  return name === key.replace(/[^A-Za-z0-9._-]/g, '_') && (of.endsWith('.issues') || (local === 'local' && /-[0-9a-f]{8}$/.test(of)));
+}
+
 /** the address of a local repository's remote (origin, else the first one) – where its branch is pushed and its merge request goes */
 export function remoteOf(dir: string): string | undefined {
   const read = (...args: string[]): string => {
@@ -1066,7 +1072,7 @@ ${mine[0].excerpt.slice(-1500)}
       if (agentCommits > 0) {
         const type = commitHeader(issue.summary, work).split(':')[0];
         const renamed = await tree.reword(startHead, (msg) => conventionalMessage(msg, issue.key, type));
-        this.log(`${hand ? 'committed in the work tree' : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
+        this.log(`${hand ? `committed in ${inPlace ? 'your folder' : 'the work tree'}` : 'the agent committed'} ${plural(agentCommits, 'time')} on the branch (${listed(committed)}) – kept${renamed ? `; ${plural(renamed, 'commit message')} renamed the Conventional Commits way` : ''}`, 'info');
       }
       // changes inside a submodule belong to its own repository: they are not committed here
       const inSub = (f: string) => submodules.paths.some((p) => f === p || f.startsWith(`${p}/`));
@@ -1107,7 +1113,7 @@ ${mine[0].excerpt.slice(-1500)}
       const asked = done.length ? done : undefined;
       if (!files.length && committed.length) {
         // everything is in the agent's own commits: nothing left to commit, the branch goes to the merge request
-        this.log(hand ? 'the commits made in the work tree go to the merge request' : 'nothing left uncommitted – the agent committed its work itself', 'info');
+        this.log(hand ? `the commits made in ${inPlace ? 'your folder' : 'the work tree'} go to the merge request` : 'nothing left uncommitted – the agent committed its work itself', 'info');
       } else if (!files.length && report.noChange) {
         // the agent checked and found nothing to do: said once, with its reason – not tried again
         this.log(`nothing to change – ${firstLine(report.noChange)}`, 'warn');
@@ -1944,7 +1950,7 @@ export const MR_REVIEW_NOTE = [
 
 /** A merge request comment as the agent gets it: its number, where it is, the code it is on and the whole thread. */
 export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: string, n = 1, code?: string): string {
-  const where = d.path ? `on ${d.path}${d.line ? ` line ${d.line}` : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
+  const where = d.path ? `on ${d.path}${d.line ? (d.from ? ` lines ${d.from}-${d.line}` : ` line ${d.line}`) : d.oldLine ? ` (a removed line, ${d.oldLine} before)` : ''}` : 'on the merge request';
   const thread = d.notes.map((x) => `${mine.has(x.id) || isAnswer(x) ? 'Kurultay' : x.author.name || x.author.username || 'Reviewer'}: ${withoutMention(x.body, mention)}`).join('\n\n');
   return [
     `## Comment ${n} ${where}${d.sha ? ` (line numbers as of commit ${d.sha.slice(0, 8)})` : ''}`,
@@ -1954,7 +1960,7 @@ export function mrCommentText(d: MrDiscussion, mine: Set<number>, mention: strin
 }
 
 /** the lines around a comment's line (marked »), as they were at the comment's commit – or as they are now */
-export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'oldLine' | 'sha'>): string | undefined {
+export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'oldLine' | 'from' | 'sha'>): string | undefined {
   const line = d.line ?? d.oldLine;
   if (!d.path || !line) return undefined;
   const then = d.sha && d.line ? gitNow(dir, ['show', `${d.sha}:${d.path}`]) : undefined;
@@ -1970,11 +1976,12 @@ export function codeAt(dir: string, d: Pick<MrDiscussion, 'path' | 'line' | 'old
   if (text === undefined) return undefined;
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   if (line > lines.length) return undefined;
-  const from = Math.max(1, line - 3);
+  const first = d.line && d.from ? Math.max(d.from, line - 60) : line;
+  const from = Math.max(1, first - 3);
   const to = Math.min(lines.length, line + 3);
   const w = String(to).length;
   const out: string[] = [];
-  for (let i = from; i <= to; i++) out.push(`${i === line ? '»' : ' '} ${String(i).padStart(w)} | ${lines[i - 1]}`);
+  for (let i = from; i <= to; i++) out.push(`${i >= first && i <= line ? '»' : ' '} ${String(i).padStart(w)} | ${lines[i - 1]}`);
   return out.join('\n');
 }
 

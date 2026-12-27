@@ -74,6 +74,8 @@ describe('Jira, Local – In project: the work in the person\'s folder itself', 
     assert.equal((await panel.request()).ok, true);
     const v = await view('ABC-61');
     assert.equal(v.row.state, 'mr', lines(v.log).join('\n'));
+    assert.match(lines(v.log).join('\n'), /committed in your folder 1 time/);
+    assert.doesNotMatch(lines(v.log).join('\n'), /in the work tree/);
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'kurultay/ABC-61', 'the branch is made in the folder, which stays on it');
     assert.deepEqual(git(bare, 'diff', '--name-only', 'dev...kurultay/ABC-61').split('\n'), ['src/dial.js']);
     assert.deepEqual(theirs(local), ['?? mine.txt', 'M DEV.md'], 'what was left out stays, not committed');

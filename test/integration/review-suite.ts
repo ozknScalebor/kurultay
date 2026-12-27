@@ -61,12 +61,12 @@ const FILES = {
   'README.md': '# app\n',
 };
 
-/** the scenarios of part 1; part 2: what a second review says again, on this computer or another */
-const FIRST_PART = 15;
+/** the last scenario of part 1, and of part 2 (what a second review says again, on this computer or another); part 3: the comments the list counts */
+const LAST = [15, 17];
 /** the suite on one git server: each server's parts in a test file of their own (a file has two minutes) */
-export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
+export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
   let n = 0;
-  const it: typeof test = ((...args: Parameters<typeof test>) => ((++n <= FIRST_PART) === (part === 1) ? test(...args) : undefined)) as typeof test;
+  const it: typeof test = ((...args: Parameters<typeof test>) => (++n > (LAST[part - 2] ?? 0) && n <= (LAST[part - 1] ?? Infinity) ? test(...args) : undefined)) as typeof test;
   describe(`desktop service: merge request reviews (${kind}, part ${part})`, () => {
   let gl: FakeHost;
   let mock: MockServerHandle;
@@ -472,7 +472,7 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     await svc.call('reviews.start', { id: id(2) });
     const st = (await ended(svc, id(2))).review!;
     assert.deepEqual([st.status, st.findings.length, st.languages, st.skills.map((s) => s.name)], ['draft', 0, [], ['review-general']]);
-    assert.match(briefs.at(-1)!.task, /Already said on this merge request \(do not repeat it\):\n- README\.md:3 – Ayse: Bir cümle daha iyi olur\.\n- general – Ali: Genel olarak tamam\./);
+    assert.match(briefs.at(-1)!.task, /Already said on this merge request \(do not repeat it\):\n- README\.md:3 – Ayse: Bir cümle daha iyi olur\. \(answered: Ekledim\.\)\n- general – Ali: Genel olarak tamam\./);
     assert.equal(entry(await list(svc), 2).group, 'draft');
     const before = posts().length;
     await svc.call('reviews.publish', { id: id(2) });
@@ -750,7 +750,7 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     gl.resolve(4, await thread(3));
     gl.reply(4, await thread(40), 'ozkan', 'Yapıldı (1a2b3c4d): `README.md`.\n\n— Kurultay');
     // (as a model answers that says "right" to everything, and names the other one when it is the same)
-    look = (said) => ({ content: `\`\`\`json\n${JSON.stringify({ findings: [...said.matchAll(/^(F\d+), (.*)$(?:\n^Close to it.*"same": "(\w+)"\.$)?/gm)].map(([, fid, text, same]) => ({ id: fid, verdict: 'right', ...(same && /başka sözlerle|düzelmedi/.test(text!) ? { same } : {}) })) })}\n\`\`\`` });
+    look = (said) => ({ content: `\`\`\`json\n${JSON.stringify({ findings: [...said.matchAll(/^(F\d+), (.*)$(?:\n^Close to it.*"same": "(\w+)" – the id.*$)?/gm)].map(([, fid, text, same]) => ({ id: fid, verdict: 'right', ...(same && /başka sözlerle|düzelmedi/.test(text!) ? { same } : {}) })) })}\n\`\`\`` });
     try {
       const st = await review(svc, 4,
         on(3, 'Boş listede sıfıra bölünür.'),
@@ -837,6 +837,19 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     assert.equal(await said(), 5);
     gl.say(6, 'ayse', 'Teşekkürler.');
     assert.equal(await said(), 6, 'the server knows of one more');
+
+    // one the server says has none: its group goes by what was read, and the list is drawn anew when it is
+    sixty(12, 'fix/count-none');
+    gl.countStays(12, true);
+    const row = async () => { const m = entry(await list(svc), 12); return [m.userNotes, m.group]; };
+    assert.deepEqual(await row(), [0, 'unreviewed']);
+    gl.say(12, 'ayse', 'Merhaba.');
+    let drawn = 0;
+    svc.on('change', (e: { topic: string }) => void (e.topic === 'reviews' && drawn++));
+    await get(svc, id(12));
+    await until(() => drawn > 0, 10_000, 'the list to be drawn anew');
+    assert.deepEqual(await row(), [1, 'reviewed']);
+    gl.countStays(12, false);
   });
 
   it('… and it stays right: comments that were deleted, a closing note that failed, a comment whose answer was lost, an answer of the server that came too late, the app closed at once', async () => {
@@ -932,14 +945,15 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     }
     const kept = join(home, 'reviews', 'on-server.json');
     rmSync(kept, { force: true });
-    /** the reads of comments by a look at the list; Azure's own list reads each once for its count */
-    const reads = async (svc: DesktopService) => {
-      const hits = () => (kind === 'gitlab' ? gl.gl!.hits.filter((h) => /\/discussions$/.test(h)).length : gl.az!.hits.filter((h) => /\/(threads|iterations)$/i.test(h)).length);
+    /** the reads of comments by a look at the list (Azure DevOps gives no number with it: each is read with every list, that is `beyond` nothing) */
+    const looked = async (svc: DesktopService) => {
+      const hits = () => (kind === 'gitlab' ? gl.gl!.hits : gl.az!.hits).filter((h) => /\/(discussions|threads)$/i.test(h)).length;
       const before = hits();
       const { items } = await list(svc);
       for (let n = -1; n !== hits(); await sleep(150)) n = hits();
-      return hits() - before - (kind === 'azure' ? items.length : 0);
+      return { all: hits() - before, beyond: hits() - before - (kind === 'azure' ? items.length : 0) };
     };
+    const reads = async (svc: DesktopService) => (await looked(svc)).beyond;
     const start = async () => {
       const svc = service();
       await setup(svc);
@@ -948,7 +962,7 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     const many = kind === 'gitlab' ? 12 : 0;
     let svc = await start();
     const first = await reads(svc);
-    assert.ok(first >= many && first <= many + 5, `${first} reads`);
+    assert.ok(first >= many && first <= (await list(svc)).items.length, `${first} reads`);
     assert.equal(await reads(svc), 0);
     await svc.dispose();
     svc = await start();
@@ -961,20 +975,19 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     await reads(svc);
     assert.equal(Object.keys(JSON.parse(readFileSync(kept, 'utf8')) as object).includes(id(22)), false);
     await svc.dispose();
-    if (kind === 'azure') return;
 
     rmSync(kept, { force: true });
     svc = await start();
     gl.fail({ discussions: 429 });
     try {
-      const refused = await reads(svc);
+      const refused = (await looked(svc)).all;
       assert.ok(refused >= 1 && refused <= 4, `${refused} reads`);
-      assert.equal(await reads(svc), 0, 'not asked again');
+      assert.equal((await looked(svc)).all, 0, 'not asked again');
       gl.fail(undefined);
-      assert.equal(await reads(svc), 0, 'nor when it would answer');
+      assert.equal((await looked(svc)).all, 0, 'nor when it would answer');
       const now = Date.now.bind(Date);
       t.mock.method(Date, 'now', () => now() + 5 * 60_000 + 1);
-      assert.ok((await reads(svc)) >= 11, 'five minutes later');
+      assert.ok((await looked(svc)).all >= 11, 'five minutes later');
     } finally {
       gl.fail(undefined);
       t.mock.restoreAll();

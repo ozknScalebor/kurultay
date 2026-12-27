@@ -60,7 +60,7 @@ export interface FakeHost {
   git(args: string[], cwd?: string): string;
   commit(branch: string, files: Record<string, string | null>, message: string, from?: string): string;
   open(r: OpenRequest): void;
-  /** the server's own number of comments stays as it is now (Azure DevOps has none: its threads are counted) – `false`: it is right again */
+  /** the server's own number of comments stays as it is now (Azure DevOps has none) – `false`: it is right again */
   countStays(iid: number, stays: boolean): void;
   /** the merge request follows its branch (GitLab updates it on a push of its own, the fake does it here) */
   sync(iid: number): void;
@@ -229,7 +229,8 @@ function azureHost(az: FakeAzure): FakeHost {
     name: 'Azure DevOps',
     path: 'Proj/app',
     dir: 'Proj_app',
-    me: 'CORP\\ozkan',
+    // (the server gives the account without its domain)
+    me: 'ozkan',
     user: corp,
     get url() {
       return az.collection;

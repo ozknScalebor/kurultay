@@ -2,7 +2,7 @@ import type { GitKind, GitLabConfig } from '../config.js';
 import { AzureCi, AzureDevOps, azureBase, azureRepoOf, openPullRequest } from './azure.js';
 import { GitLabCi, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { openMergeRequest, projectOf, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
-import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
+import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrUser } from './gitlab-mr.js';
 
 /**
  * The git server of the work – GitLab or Azure DevOps – behind one face: its merge (pull) requests
@@ -12,13 +12,13 @@ import { GitLabMrs, gitlabBase, type DiffRefs, type MergeRequestInfo, type MrDis
 
 export interface MrApi {
   me(signal?: AbortSignal): Promise<MrUser>;
-  /** `said`: is given what was said on each, where the server's list is made with it (Azure DevOps) */
-  open(signal?: AbortSignal, said?: (id: string, notes: MrNote[]) => void): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }>;
+  open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }>;
   detail(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MergeRequestInfo & { diffRefs?: DiffRefs }>;
-  diffs(projectId: number | string, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]>;
+  /** the change file by file; `of`: only these files are needed (Azure DevOps gives no diff: each file is read) */
+  diffs(projectId: number | string, iid: number, headSha?: string, signal?: AbortSignal, of?: string[]): Promise<MrFileDiff[]>;
   project(projectId: number | string, signal?: AbortSignal): Promise<{ path: string; httpUrl: string; sshUrl: string }>;
   discussions(projectId: number | string, iid: number, signal?: AbortSignal): Promise<MrDiscussion[]>;
-  commentOnLine(projectId: number | string, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number }, signal?: AbortSignal): Promise<{ id: string }>;
+  commentOnLine(projectId: number | string, iid: number, c: { body: string; refs: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number; text?: string }, signal?: AbortSignal): Promise<{ id: string }>;
   comment(projectId: number | string, iid: number, body: string, signal?: AbortSignal): Promise<{ id: string }>;
   reply(projectId: number | string, iid: number, discussionId: string, body: string, signal?: AbortSignal): Promise<{ id: number }>;
   resolve(projectId: number | string, iid: number, discussionId: string, signal?: AbortSignal): Promise<void>;

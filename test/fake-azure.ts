@@ -26,6 +26,8 @@ export interface FakePr {
   /** who is asked to review it (Azure has no assignees) */
   reviewers?: string[];
   status: 'active' | 'completed' | 'abandoned';
+  /** (completed or abandoned, and its merge ref taken away) */
+  over?: boolean;
   /** its branch is in the fork (FakeAzure.fork) */
   fork?: boolean;
   iterations: Array<{ id: number; head: string; base: string }>;
@@ -47,6 +49,8 @@ export interface FakeThread {
   isDeleted?: boolean;
   threadContext?: { filePath: string; rightFileStart?: { line: number; offset: number }; rightFileEnd?: { line: number; offset: number }; leftFileStart?: { line: number; offset: number }; leftFileEnd?: { line: number; offset: number } };
   pullRequestThreadContext?: Record<string, unknown>;
+  /** who it speaks of */
+  identities?: Record<string, { id: string; displayName: string }>;
   comments: FakeComment[];
 }
 
@@ -80,6 +84,8 @@ export interface FakeAzure {
   /** what the server took: thread and comment posts, thread updates, pull requests opened */
   posts: Array<{ pr: number; kind: 'thread' | 'comment' | 'update' | 'create'; body: Record<string, unknown> }>;
   hits: string[];
+  /** more projects of the collection, with no pull request in them */
+  others: string[];
   /** active pull requests the list leaves out (the token does not see the project in it) */
   unlisted: Set<number>;
   /** right-side lines the server refuses a thread on (HTTP 400) */
@@ -102,6 +108,8 @@ export interface FakeAzure {
   /** a thread; `at`: its place – the line of the head (line), of the target (oldLine), made on an iteration (by default the newest) */
   say(pr: number, author: string, content: string, at?: { path: string; line?: number; oldLine?: number; iteration?: number }, replies?: Array<[string, string]>, status?: string): FakeThread;
   /** the server's own note (a push, a vote) */
+  /** what "Apply" makes of the suggestion of a comment: the file as the commented commit has it, the suggestion in the place the comment stands on */
+  applied(pr: number, thread: FakeThread): string;
   system(pr: number, content: string): FakeThread;
   close(): Promise<void>;
 }
@@ -125,6 +133,8 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
   mkdirSync(bare, { recursive: true });
   git(['init', '-q', '--bare', '--initial-branch=main', '.'], bare);
   git(['config', 'http.receivepack', 'true'], bare);
+  // (as the server: a commit is given by its name, also when its branch is gone)
+  git(['config', 'uploadpack.allowAnySHA1InWant', 'true'], bare);
   mkdirSync(work, { recursive: true });
   git(['init', '-q', '--initial-branch=main', '.']);
   git(['config', 'core.autocrlf', 'false']);
@@ -157,6 +167,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     token: opts.token ?? 'az-pat',
     prs: [],
     threads: new Map(),
+    others: [],
     builds: [],
     posts: [],
     hits: [],
@@ -209,6 +220,14 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       az.threads.set(pr, list);
       return t;
     },
+    applied(pr, thread) {
+      const { filePath, rightFileStart: a, rightFileEnd: b } = thread.threadContext as { filePath: string; rightFileStart: { line: number; offset: number }; rightFileEnd: { line: number; offset: number } };
+      const on = (thread.pullRequestThreadContext!.iterationContext as { secondComparingIteration: number }).secondComparingIteration;
+      const file = execFileSync('git', ['show', `${az.prs.find((x) => x.id === pr)!.iterations[on - 1]!.head}:${filePath.slice(1)}`], { cwd: bare, env, encoding: 'utf8' });
+      const at = (p: { line: number; offset: number }) => file.split('\n').slice(0, p.line - 1).join('\n').length + Number(p.line > 1) + p.offset - 1;
+      const text = /```suggestion\n([\s\S]*?)\n?```/.exec(thread.comments[0]!.content)![1]!;
+      return file.slice(0, at(a)) + text + file.slice(at(b));
+    },
     system(pr, content) {
       const t = az.say(pr, 'Microsoft.VisualStudio.Services.TFS', content, undefined, [], undefined);
       t.comments[0]!.commentType = 'system';
@@ -235,12 +254,27 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
   /** a file at a commit (it never changes) */
   const contents = new Map<string, string | null>();
 
+  /** refs/pull/N/merge: a merge commit of the target and the head, while the pull request is active and does not conflict */
+  function mergeRef(pr: FakePr): void {
+    try {
+      const tree = git(['merge-tree', '--write-tree', `refs/heads/${pr.target}`, pr.sha], bare).split('\n')[0]!;
+      const merged = git(['commit-tree', tree, '-p', `refs/heads/${pr.target}`, '-p', pr.sha, '-m', `Merge pull request ${pr.id} from ${pr.branch} into ${pr.target}`], bare);
+      git(['update-ref', `refs/pull/${pr.id}/merge`, merged], bare);
+    } catch {
+      git(['update-ref', '-d', `refs/pull/${pr.id}/merge`], bare);
+    }
+  }
+
   function follow(pr: FakePr): void {
+    if (pr.status !== 'active' && !pr.over) {
+      pr.over = true;
+      git(['update-ref', '-d', `refs/pull/${pr.id}/merge`], bare);
+    }
     const sha = tip(pr.branch);
     if (!sha || sha === pr.sha) return;
     pr.sha = sha;
     pr.base = git(['merge-base', `refs/heads/${pr.target}`, sha], bare);
-    git(['update-ref', `refs/pull/${pr.id}/merge`, sha], bare);
+    mergeRef(pr);
     pr.iterations.push({ id: pr.iterations.length + 1, head: sha, base: pr.base });
   }
 
@@ -249,7 +283,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     const is = (name: string, v: string) => !q.get(`searchCriteria.${name}`) || q.get(`searchCriteria.${name}`) === v;
     const status = q.get('searchCriteria.status') ?? 'active';
     const from = Number(q.get('$skip')) || 0;
-    return all.filter((x) => (status === 'all' || x.status === status) && is('sourceRefName', `refs/heads/${x.branch}`) && is('targetRefName', `refs/heads/${x.target}`)).slice(from, from + (Number(q.get('$top')) || 101)).map(view);
+    return all.filter((x) => (status === 'all' || x.status === status) && is('sourceRefName', `refs/heads/${x.branch}`) && is('targetRefName', `refs/heads/${x.target}`)).slice(from, from + (Number(q.get('$top')) || 101)).map(view).map((x) => ({ ...x, ...(x.description ? { description: x.description.slice(0, 400) } : {}) }));
   };
   const identity = (u: string) => ({ displayName: u.split('\\').pop()!.replace(/^./, (c) => c.toUpperCase()), uniqueName: u, id: `id-${u}` });
   const repository = () => ({ id: az.repoId, name: repo, project: { name: project }, remoteUrl: az.repoUrl, sshUrl: `ssh://127.0.0.1:22/Coll/${project}/_git/${repo}`, defaultBranch: 'refs/heads/main' });
@@ -259,7 +293,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       pullRequestId: pr.id,
       repository: repository(),
       title: pr.title,
-      description: pr.description ?? '',
+      ...(pr.description ? { description: pr.description } : {}),
       createdBy: identity(pr.author),
       creationDate: `2026-12-01T09:0${pr.id % 10}:00Z`,
       sourceRefName: `refs/heads/${pr.branch}`,
@@ -300,7 +334,7 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       .map((l, i) => {
         const [st, a, b] = l.split('\t');
         const kind = st.startsWith('A') ? 'add' : st.startsWith('D') ? 'delete' : st.startsWith('R') ? 'rename' : 'edit';
-        return { changeTrackingId: i + 1, changeType: kind, item: { path: `/${b ?? a}`, gitObjectType: 'blob' }, ...(kind === 'rename' ? { originalPath: `/${a}` } : {}) };
+        return { changeTrackingId: i + 1, changeType: kind, item: { objectId: 'x', path: `/${b ?? a}` }, ...(kind === 'rename' ? { originalPath: `/${a}` } : {}) };
       });
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
@@ -331,8 +365,15 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
     await az.hold;
     const failed = az.fail?.(req.method ?? 'GET', p);
     if (failed) return send(failed, { message: `TF: ${failed} failed` });
-    if (p === '/_apis/connectionData') return send(200, { deploymentType: 'onPremises', authenticatedUser: { providerDisplayName: identity(me).displayName, properties: { Account: { $value: me } } } });
-    if (p === '/_apis/projects') return send(200, { count: 1, value: [{ name: project }] });
+    if (p === '/_apis/connectionData') return send(200, { deploymentType: 'onPremises', authenticatedUser: { providerDisplayName: identity(me).displayName, properties: { Account: { $type: 'System.String', $value: me.split('\\').pop() } }, id: identity(me).id } });
+    if (p === '/_apis/projects') {
+      const all = [project, ...az.others];
+      const from = Number(q.get('continuationToken')) || 0;
+      const top = Number(q.get('$top')) || 100;
+      if (all.length > from + top) res.setHeader('x-ms-continuationtoken', String(from + top));
+      return send(200, { count: Math.min(top, all.length - from), value: all.slice(from, from + top).map((name) => ({ name })) });
+    }
+    if (az.others.some((x) => p === `/${x}/_apis/git/pullRequests`)) return send(200, { value: [] });
     if (p === `/${project}/_apis/git/pullRequests`) return send(200, { value: listed(az.prs.filter((x) => !az.unlisted.has(x.id)), q) });
     if (p === '/_apis/git/repositories') return send(200, { count: 1, value: [repository()] });
     if (p === `/_apis/git/repositories/${az.repoId}` || p.toLowerCase() === `/${project}/_apis/git/repositories/${repo}`.toLowerCase()) return send(200, repository());
@@ -377,11 +418,16 @@ export async function fakeAzure(opts: { project?: string; repo?: string; token?:
       const it = /^\/iterations\/(\d+)\/changes$/.exec(rest);
       if (it) {
         const i = pr.iterations.find((x) => x.id === Number(it[1]));
-        return i ? send(200, { changeEntries: changes(i.base, i.head) }) : send(404, { message: 'no iteration' });
+        if (!i) return send(404, { message: 'no iteration' });
+        const all = changes(i.base, i.head);
+        const from = Number(q.get('$skip')) || 0;
+        const top = Math.min(2000, Number(q.get('$top')) || 100);
+        const more = all.length > from + top;
+        return send(200, { changeEntries: all.slice(from, from + top), nextSkip: more ? from + top : 0, nextTop: more ? top : 0 });
       }
       const list = az.threads.get(pr.id) ?? [];
       // as Azure gives them: each comment's author an identity
-      const threadView = (t: FakeThread) => ({ ...t, comments: t.comments.map((c) => ({ ...c, author: identity(c.author) })) });
+      const threadView = (t: FakeThread) => ({ threadContext: null, pullRequestThreadContext: null, identities: null, isDeleted: false, ...t, comments: t.comments.map((c) => ({ ...c, author: identity(c.author) })) });
       if (rest === '/threads' && req.method === 'GET') return send(200, { value: list.map(threadView) });
       if (az.failPosts && /^\/threads/.test(rest) && req.method !== 'GET') return send(az.failPosts, { message: `TF: ${az.failPosts} refused` });
       if (rest === '/threads') {

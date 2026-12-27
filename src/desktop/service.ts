@@ -13,7 +13,7 @@ import { hostName, mrApi, openRequest, repoPathOf, requestName, serverOf } from 
 import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, goalText, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -1864,7 +1864,9 @@ export class DesktopService extends EventEmitter {
     let top: string | undefined = p;
     while (top && !existsSync(join(top, '.git'))) top = dirname(top) === top ? undefined : dirname(top);
     if (!top) throw new Error(`${basename(p) || p} is not in a git repository – Local works on a branch of its own (a work tree of the repository): open the repository's folder`);
-    if (this.isWorkCopy(top)) throw new Error(`${top} is Kurultay's own copy (an issue's work tree or clone) – open your repository's folder`);
+    const cfg = this.userConfig();
+    const work = resolve(activeGit(cfg).cfg.workDir ?? join(kurultayHome(), 'jira-work'));
+    if (isInside(top, work)) throw new Error(`${top} is Kurultay's own copy (an issue's work tree or clone) – open your repository's folder`);
     this.addProject(top);
     const git = existsSync(join(top, '.git'));
     return { path: top, name: basename(top), git, branch: branchOf(top), remote: git ? remoteOf(top) : undefined };
@@ -1974,14 +1976,9 @@ export class DesktopService extends EventEmitter {
     return this.running.get(id)?.log ?? this.autoTurns.get(id);
   }
 
-  /** a folder of Kurultay's own for a Jira issue: a work tree, or the clone it is of */
-  private isWorkCopy(dir: string): boolean {
-    return isInside(dir, resolve(activeGit(this.userConfig()).cfg.workDir ?? join(kurultayHome(), 'jira-work')));
-  }
-
   /** where what a session changes is: in a work tree of Kurultay's own (a Jira issue, Fix with AI), or in the person's folder */
   private inTree(s: SessionData): boolean {
-    return !!s.mr || (!!s.jira && this.isWorkCopy(s.project));
+    return !!s.mr || (!!s.jira && isIssueTree(s.project, s.jira.key));
   }
 
   /** what the window shows of a session beside its turns */
@@ -1997,7 +1994,7 @@ export class DesktopService extends EventEmitter {
     // no turn runs, and Kurultay is at the issue's work itself: what it does (Stop is there too)
     const own = live ? undefined : this.atIt(s.jira?.key);
     const stopping = own ? own.ctl.signal.aborted : this.running.get(s.id)?.ctl.signal.aborted || (this.autoTurns.has(s.id) && !!this.jira?.ctl.signal.aborted);
-    return { ...head, ...(local ? { local } : {}), running: !!live, ...(this.inTree(s) ? { tree: true } : {}), ...(own ? { doing: own.ready ? 'Handing it on' : 'Getting the work tree ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
+    return { ...head, ...(local ? { local } : {}), running: !!live, ...(this.inTree(s) ? { tree: true } : {}), ...(own ? { doing: own.ready ? 'Handing it on' : this.inTree(s) ? 'Getting the work tree ready' : 'Getting your folder ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
   }
 
   /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
@@ -4911,7 +4908,7 @@ export class DesktopService extends EventEmitter {
     if (man) {
       // Manual: the agent works now, or it is your turn in the conversation (also when its last turn failed – it says why)
       const sess = man.manual ? this.sessions.get(man.manual.session) : undefined;
-      if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : man.ready ? 'handing it on' : 'getting its work tree ready', last: 'now' };
+      if (!man.manual || !sess || this.running.has(sess.id)) return { ...base, state: 'running', detail: man.manual ? 'the agent works in its conversation' : man.ready ? 'handing it on' : src?.kind === 'local' && src.inPlace ? 'getting your folder ready' : 'getting its work tree ready', last: 'now' };
       const last = sess.turns.at(-1)?.result;
       const why = last?.error && (last.status === 'failed' || last.status === 'stopped') ? `the agent ${last.status === 'stopped' ? 'was stopped' : 'stopped'}: ${last.error.split('\n')[0].slice(0, 200)} – write to it to go on` : 'your turn in its conversation – write to the agent; Commit, Push and Finish are in its Git tab';
       return { ...base, state: 'yours', detail: why, last: relTime(sess.updatedAt), at: sess.updatedAt };
@@ -5187,8 +5184,8 @@ export class DesktopService extends EventEmitter {
     if (head === m.sha) return undefined;
     if (!m.sha) return 'the server did not say which commit was merged';
     const known = async () => (await tree.git(['cat-file', '-e', `${m.sha}^{commit}`], { allowFail: true })).code === 0;
-    // what was merged is fetched when it is not here (someone else pushed to the branch, say)
-    if (!(await known())) await tree.git(['fetch', '--quiet', await tree.remote(), headRef], { allowFail: true, timeoutMs: 120_000 });
+    // what was merged is fetched when it is not here (someone else pushed to the branch, say); the ref may be gone with the merge
+    for (const what of [headRef, m.sha]) if (!(await known())) await tree.git(['fetch', '--quiet', await tree.remote(), what], { allowFail: true, timeoutMs: 120_000 });
     if (!(await known())) return `the merged commit ${m.sha.slice(0, 8)} could not be fetched to compare`;
     return (await tree.git(['merge-base', '--is-ancestor', head, m.sha], { allowFail: true })).code === 0 ? undefined : `it has commits that are not in the merged ${requestName(activeGit(this.userConfig()).kind)} (${head.slice(0, 8)})`;
   }

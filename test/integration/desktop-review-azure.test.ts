@@ -115,7 +115,7 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     let lit = 0;
     app.on('change', (e: { topic: string }) => void (e.topic === 'status' && lit++));
     await until(async () => ((await app.call('status.get', {})) as St).gitOk === true, 10_000, 'the look in the background');
-    assert.ok(lit > 0, 'the screen hears of it');
+    await until(() => lit > 0, 10_000, 'the screen to hear of it');
     // nothing set up: no mark name
     await svc.call('settings.save', { access: { baseUrl: mock.url, apiKey: '', models: ['reviewer'], helper: { baseUrl: '', models: [] }, jira: { url: '', token: '', username: '', mention: '' }, gitlab: { url: '', token: '' }, azure: { url: az.collection, token: '' } } });
     rmSync(join(home, 'checks.json'), { force: true });
@@ -128,7 +128,7 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     await setup(svc);
     const l = await list(svc);
     assert.equal(l.error, undefined);
-    assert.equal(l.me, 'CORP\\ozkan');
+    assert.equal(l.me, 'ozkan');
     assert.deepEqual(l.items.map((m) => [m.id, m.title, m.group, m.userNotes, m.mine]).sort(), [
       [id(4), 'Add sub', 'unreviewed', 0, false],
       [id(5), 'Say what it is', 'reviewed', 3, true],
@@ -169,9 +169,9 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     assert.deepEqual([st.sha, st.files, st.added], [az.prs[0]!.sha, 1, 4]);
     assert.equal(st.refs?.base_sha, az.prs[0]!.base, 'where the branches met: from the clone');
     assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.severity]), [['src/calc.js', 6, 'major'], ['src/calc.js', 5, 'minor']]);
-    // the branch was fetched by the pull request's ref (refs/pull/4/merge) and checked out
+    // the branch was fetched by the pull request's ref (refs/pull/4/merge: its merge, the head is its second parent) and checked out
     assert.match(readFileSync(join(home, 'reviews', 'trees', 'Proj_app-4', 'src', 'calc.js'), 'utf8'), /export function sub/);
-    assert.equal(execFileSync('git', ['rev-parse', 'refs/kurultay/mr/4'], { cwd: join(home, 'reviews', 'repos', 'Proj_app'), encoding: 'utf8' }).trim(), az.prs[0]!.sha);
+    assert.equal(execFileSync('git', ['rev-parse', 'refs/kurultay/mr/4^2'], { cwd: join(home, 'reviews', 'repos', 'Proj_app'), encoding: 'utf8' }).trim(), az.prs[0]!.sha);
     // line 5 is refused by the server: that finding still reaches the author as a comment on the whole
     az.refuseLines.add(5);
     const before = az.posts.length;

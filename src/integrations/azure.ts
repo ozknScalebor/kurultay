@@ -3,7 +3,7 @@ import { unifiedDiff } from '../util/diff.js';
 import { abortAfter, parallel } from '../util/async.js';
 import { CiUnavailable, type FailedJob, type Pipeline } from './gitlab-ci.js';
 import { GitError, inTrouble, type GitRepo, type MergeRequest, type RequestToOpen } from './gitlab.js';
-import { GitLabError, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
+import { GitLabError, ofEach, readAgain, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from './gitlab-mr.js';
 import type { HostRepo } from './git-host.js';
 
 /**
@@ -137,18 +137,31 @@ interface RawThread {
   status?: string | number;
   isDeleted?: boolean;
   comments?: RawComment[];
-  threadContext?: { filePath?: string; rightFileStart?: { line?: number }; leftFileStart?: { line?: number } } | null;
+  /** (a span: from a character of a line to one of the same or another line, both counted from 1) */
+  threadContext?: { filePath?: string } & Partial<Record<'rightFileStart' | 'rightFileEnd' | 'leftFileStart' | 'leftFileEnd', { line?: number; offset?: number } | null>> | null;
   /** the iteration a comment on a line was made on (secondComparingIteration: the head it saw) */
   pullRequestThreadContext?: { iterationContext?: { firstComparingIteration?: number; secondComparingIteration?: number } } | null;
+  /** who the thread speaks of */
+  identities?: Record<string, RawIdentity> | null;
 }
 
-const user = (u?: RawIdentity): MrUser => ({ username: u?.uniqueName ?? '', name: u?.displayName ?? u?.uniqueName ?? '' });
+const user = (u?: RawIdentity): MrUser => ({ username: u?.uniqueName ?? '', name: u?.displayName ?? u?.uniqueName ?? '', ...(u?.id ? { id: u.id } : {}) });
 const STATES: Record<string, string> = { active: 'opened', completed: 'merged', abandoned: 'closed' };
 const DONE = new Set(['fixed', 'closed', 'wontfix', 'bydesign', '2', '3', '4', '5']);
+/** … those that say no to the comment, as the server's page calls them */
+const REFUSED: Record<string, string> = { wontfix: 'Won\'t fix', 3: 'Won\'t fix', bydesign: 'By design', 5: 'By design' };
 const statusOf = (s: RawThread['status']) => (s === undefined || s === null ? '' : String(s).toLowerCase());
 const isText = (c: RawComment) => !c.isDeleted && String(c.commentType ?? 'text').toLowerCase() !== 'system' && String(c.commentType) !== '3' && !!c.content?.trim();
-/** what people wrote in a thread */
-const notesOf = (t: RawThread): MrNote[] => (t.comments ?? []).filter(isText).sort((a, b) => a.id - b.id).map((n) => ({ id: noteId(t.id, n.id), author: user(n.author), body: n.content ?? '', at: n.publishedDate ?? '' }));
+/** what people wrote in a thread (`names`: of the people it may mention – the server has their ids in the text) */
+const notesOf = (t: RawThread, names: Map<string, string>): MrNote[] => (t.comments ?? []).filter(isText).sort((a, b) => a.id - b.id).map((n) => ({
+  id: noteId(t.id, n.id),
+  author: user(n.author),
+  body: (n.content ?? '').replace(/@<([0-9a-f-]{36})>/gi, (all, id: string) => (names.has(id.toLowerCase()) ? `@${names.get(id.toLowerCase())}` : all)),
+  at: n.publishedDate ?? '',
+}));
+/** the last line of a span (one that ends before the first character of a line ends on the line before) */
+const lastLine = (from?: { line?: number } | null, to?: { line?: number; offset?: number } | null): number | undefined =>
+  typeof from?.line !== 'number' ? undefined : typeof to?.line === 'number' && to.line > from.line ? to.line - Number(to.offset === 1) : from.line;
 
 export class AzureDevOps {
   readonly collection: string;
@@ -216,7 +229,7 @@ export class AzureDevOps {
     return p;
   }
 
-  private info(p: RawPr, notes = 0): MergeRequestInfo {
+  private info(p: RawPr): MergeRequestInfo {
     const repoId = p.repository?.id ?? '';
     const project = p.repository?.project?.name ?? '';
     const repo = p.repository?.name ?? '';
@@ -232,11 +245,11 @@ export class AzureDevOps {
       targetBranch: unref(p.targetRefName),
       webUrl: prWebUrl(this.collection, project, repo, p.pullRequestId),
       createdAt: p.creationDate ?? '',
-      updatedAt: p.creationDate ?? '',
+      updatedAt: '',
       sha: p.lastMergeSourceCommit?.commitId ?? '',
       draft: p.isDraft === true,
-      userNotes: notes,
       reviewers: (p.reviewers ?? []).map((u) => u.uniqueName ?? '').filter(Boolean),
+      reviewerIds: (p.reviewers ?? []).map((u) => u.id ?? '').filter(Boolean),
       assignees: [],
       labels: (p.labels ?? []).map((l) => l.name ?? '').filter(Boolean),
       ...(p.status ? { state: STATES[p.status] ?? p.status } : {}),
@@ -257,34 +270,29 @@ export class AzureDevOps {
 
   /** Who the token belongs to (for "mine" and "for me to review"). */
   async me(signal?: AbortSignal): Promise<MrUser> {
-    const c = await this.get<{ authenticatedUser?: { providerDisplayName?: string; properties?: { Account?: { $value?: string } } } }>(CONNECTION_DATA, signal);
+    const c = await this.get<{ authenticatedUser?: { id?: string; providerDisplayName?: string; properties?: { Account?: { $value?: string } } } }>(CONNECTION_DATA, signal);
     const name = c.authenticatedUser?.properties?.Account?.$value ?? '';
-    return { username: name, name: c.authenticatedUser?.providerDisplayName ?? name };
+    return { username: name, name: c.authenticatedUser?.providerDisplayName ?? name, ...(c.authenticatedUser?.id ? { id: c.authenticatedUser.id } : {}) };
   }
 
-  /** The active pull requests of every project of the collection, the newest first; each with the number of comments people wrote on it. */
-  async open(signal?: AbortSignal, said?: (id: string, notes: MrNote[]) => void): Promise<{ items: MergeRequestInfo[]; more: boolean }> {
-    const projects = (await this.get<{ value?: Array<{ name?: string }> }>('/_apis/projects?$top=500&stateFilter=wellFormed', signal)).value ?? [];
+  /** The active pull requests of every project of the collection, the newest first. */
+  async open(signal?: AbortSignal): Promise<{ items: MergeRequestInfo[]; more: boolean; missing?: string }> {
+    const projects: Array<{ name?: string }> = [];
+    for (let next: string | null | undefined = ''; next !== undefined && next !== null; ) {
+      const r = await this.request(`/_apis/projects?$top=500&stateFilter=wellFormed${next ? `&continuationToken=${encodeURIComponent(next)}` : ''}`, { signal });
+      projects.push(...(((await r.json()) as { value?: typeof projects }).value ?? []));
+      const token = r.headers.get('x-ms-continuationtoken');
+      next = token === next ? undefined : token;
+    }
     const prs: RawPr[] = [];
     let more = false;
-    await parallel(projects, 4, async (p) => {
-      if (!p.name) return;
-      const list = (await this.get<{ value?: RawPr[] }>(`/${encodeURIComponent(p.name)}/_apis/git/pullrequests?searchCriteria.status=active&$top=500`, signal)).value ?? [];
+    const missing = await ofEach(projects.filter((p) => p.name), async (p) => {
+      const list = (await this.get<{ value?: RawPr[] }>(`/${encodeURIComponent(p.name!)}/_apis/git/pullrequests?searchCriteria.status=active&$top=500`, signal)).value ?? [];
       if (list.length >= 500) more = true;
       prs.push(...list);
     });
     prs.sort((a, b) => (b.creationDate ?? '').localeCompare(a.creationDate ?? '') || b.pullRequestId - a.pullRequestId);
-    // how many comments people wrote: the newest ones first (a thread list per pull request)
-    const counts = new Map<RawPr, number>();
-    await parallel(prs.slice(0, 80), 6, async (p) => {
-      if (!p.repository?.id) return;
-      const threads = (await this.get<{ value?: RawThread[] }>(`/_apis/git/repositories/${p.repository.id}/pullRequests/${p.pullRequestId}/threads`, signal).catch(() => undefined))?.value;
-      if (!threads) return;
-      const notes = threads.filter((t) => !t.isDeleted).flatMap(notesOf);
-      counts.set(p, notes.length);
-      said?.(`${p.repository.id}!${p.pullRequestId}`, notes);
-    });
-    return { items: prs.map((p) => this.info(p, counts.get(p) ?? 0)), more };
+    return { items: prs.map((p) => this.info(p)), more: more || !!missing, ...(missing ? { missing } : {}) };
   }
 
   /**
@@ -322,16 +330,16 @@ export class AzureDevOps {
   /**
    * The change of a pull request file by file, as hunks: Azure gives no diff text, so each file is
    * read at the commit the branches met and at the head, and compared here. `headSha`: the change
-   * as it was at that commit (an earlier iteration); nothing when no iteration ends there.
+   * as it was at that commit (an earlier iteration); nothing when no iteration ends there. `of`: only these files.
    */
-  async diffs(repoId: number | string, iid: number, headSha?: string, signal?: AbortSignal): Promise<MrFileDiff[]> {
+  async diffs(repoId: number | string, iid: number, headSha?: string, signal?: AbortSignal, of?: string[]): Promise<MrFileDiff[]> {
     const id = await this.rid(repoId, signal);
     const its = await this.iterations(id, iid, signal);
     const it = headSha ? its.find((x) => x.sourceRefCommit?.commitId === headSha) : its[its.length - 1];
     const head = it?.sourceRefCommit?.commitId;
     const base = it?.commonRefCommit?.commitId ?? it?.targetRefCommit?.commitId;
     if (!it || !head || !base) return [];
-    const files = (await this.changes(id, iid, it.id, signal)).filter((c) => c.item?.path && !c.item.isFolder && (c.item.gitObjectType ?? 'blob') === 'blob').slice(0, 300);
+    const files = (await this.changes(id, iid, it.id, signal)).filter((c) => c.item?.path && !c.item.isFolder && (c.item.gitObjectType ?? 'blob') === 'blob' && (!of || [c.item.path, c.originalPath].some((p) => p && of.includes(p.replace(/^\//, ''))))).slice(0, 300);
     const out: MrFileDiff[] = [];
     await parallel(files, 6, async (c) => {
       const kind = String(c.changeType ?? '').toLowerCase();
@@ -380,7 +388,7 @@ export class AzureDevOps {
     }
   }
 
-  /** The ref the head of a pull request is fetched by (its merge commit has the head as a parent). */
+  /** The ref the head of a pull request is fetched by (its merge commit has the head as a parent). It is there while the pull request is active and does not conflict. */
   headRef(iid: number): string {
     return `refs/pull/${iid}/merge`;
   }
@@ -396,40 +404,53 @@ export class AzureDevOps {
     const made = threads.some((t) => t.threadContext?.filePath && t.pullRequestThreadContext?.iterationContext?.secondComparingIteration)
       ? new Map((await this.iterations(id, iid, signal).catch(() => [])).map((x) => [x.id, x.sourceRefCommit?.commitId] as const))
       : new Map<number, string | undefined>();
+    const names = new Map(threads.flatMap((t) => [...Object.values(t.identities ?? {}), ...(t.comments ?? []).map((n) => n.author)]).flatMap((u) => (u?.id && u.displayName ? [[u.id.toLowerCase(), u.displayName] as const] : [])));
     const out: MrDiscussion[] = [];
     for (const t of threads) {
-      const notes = notesOf(t);
+      const notes = notesOf(t, names);
       if (!notes.length) continue;
       const c = t.threadContext;
       const status = statusOf(t.status);
+      const line = lastLine(c?.rightFileStart, c?.rightFileEnd);
+      const oldLine = lastLine(c?.leftFileStart, c?.leftFileEnd);
+      const from = line !== undefined ? c!.rightFileStart!.line! : c?.leftFileStart?.line;
       const resolvable = !!status && status !== 'unknown' && status !== '0';
       out.push({
         id: String(t.id),
         notes,
         ...(c?.filePath ? { path: c.filePath.replace(/^\//, '') } : {}),
-        ...(typeof c?.rightFileStart?.line === 'number' ? { line: c.rightFileStart.line } : {}),
-        ...(typeof c?.leftFileStart?.line === 'number' ? { oldLine: c.leftFileStart.line } : {}),
+        ...(line !== undefined ? { line } : {}),
+        ...(oldLine !== undefined ? { oldLine } : {}),
+        ...(from !== undefined && from < (line ?? oldLine ?? 0) ? { from } : {}),
         ...(c?.filePath && made.get(t.pullRequestThreadContext?.iterationContext?.secondComparingIteration ?? -1) ? { sha: made.get(t.pullRequestThreadContext!.iterationContext!.secondComparingIteration!)! } : {}),
         ...(web ? { url: `${web}?discussionId=${t.id}` } : {}),
         resolvable,
         resolved: resolvable && DONE.has(status),
+        ...(REFUSED[status] ? { refused: REFUSED[status] } : {}),
       });
     }
     return out;
   }
 
-  /** A comment on a line of the change (the right side: the line as the head has it), on the newest iteration. */
-  async commentOnLine(repoId: number | string, iid: number, c: { body: string; refs?: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number }, signal?: AbortSignal): Promise<{ id: string }> {
+  /**
+   * A comment on a line of the change (the right side), made on the commit that was reviewed (`refs`): the server follows
+   * the line to what was pushed since. It stands on the whole line (`text`, as that commit has it; not given: it is read): what is suggested
+   * takes the place of what the comment stands on – on none of the line's characters it was put before the line.
+   */
+  async commentOnLine(repoId: number | string, iid: number, c: { body: string; refs?: DiffRefs; path: string; oldPath: string; line: number; oldLine?: number; text?: string }, signal?: AbortSignal): Promise<{ id: string }> {
     const id = await this.rid(repoId, signal);
     const its = await this.iterations(id, iid, signal);
-    const last = its[its.length - 1]?.id ?? 1;
+    const it = its.findLast((x) => x.sourceRefCommit?.commitId === c.refs?.head_sha) ?? its.at(-1);
+    const on = it?.id ?? 1;
     const path = `/${c.path.replace(/^\//, '')}`;
-    const change = (await this.changes(id, iid, last, signal).catch(() => [])).find((x) => x.item?.path === path);
+    const head = it?.sourceRefCommit?.commitId;
+    const text = c.text ?? (head ? await this.content(id, path, head, signal).catch(() => undefined) : undefined)?.split('\n')[c.line - 1];
+    const change = (await this.changes(id, iid, on, signal).catch(() => [])).find((x) => x.item?.path === path);
     const body = {
       comments: [{ parentCommentId: 0, content: c.body, commentType: 1 }],
       status: 1,
-      threadContext: { filePath: path, rightFileStart: { line: c.line, offset: 1 }, rightFileEnd: { line: c.line, offset: 1 } },
-      pullRequestThreadContext: { iterationContext: { firstComparingIteration: 1, secondComparingIteration: last }, ...(change?.changeTrackingId ? { changeTrackingId: change.changeTrackingId } : {}) },
+      threadContext: { filePath: path, rightFileStart: { line: c.line, offset: 1 }, rightFileEnd: { line: c.line, offset: (text?.replace(/\r$/, '').length ?? 0) + 1 } },
+      pullRequestThreadContext: { iterationContext: { firstComparingIteration: 1, secondComparingIteration: on }, ...(change?.changeTrackingId ? { changeTrackingId: change.changeTrackingId } : {}) },
     };
     const r = await this.request(`/_apis/git/repositories/${encodeURIComponent(id)}/pullRequests/${iid}/threads`, { method: 'POST', body, signal });
     return { id: String(((await r.json()) as { id?: number }).id ?? '') };
@@ -508,11 +529,11 @@ export class AzureCi {
     return { id: b.id, status: buildStatus(b), ...(b._links?.web?.href ? { web_url: b._links.web.href } : {}), ...(b.sourceBranch ? { ref: b.sourceBranch } : {}) };
   }
 
-  /** The newest build of a commit: a CI build of the branch, or the pull request's build of it (its merge commit, with the head in its trigger). */
+  /** The newest build of a commit: a CI build of the branch, or the pull request's build of it (its merge commit, with the head in its trigger or among its variables). */
   async pipelineFor(sha: string): Promise<Pipeline | undefined> {
     const repo = await this.repoId();
     const list = (await this.get<{ value?: RawBuild[] }>(`/_apis/build/builds?repositoryId=${repo}&repositoryType=TfsGit&queryOrder=queueTimeDescending&$top=50`)).value ?? [];
-    const mine = list.filter((b) => b.sourceVersion === sha || b.triggerInfo?.['pr.sourceSha'] === sha).sort((a, b) => b.id - a.id);
+    const mine = list.filter((b) => b.sourceVersion === sha || b.triggerInfo?.['pr.sourceSha'] === sha || new RegExp(`"system\\.pullRequest\\.sourceCommitId"\\s*:\\s*"${sha}"`, 'i').test(b.parameters ?? '')).sort((a, b) => b.id - a.id);
     return mine[0] ? AzureCi.pipeline(mine[0]) : undefined;
   }
 
@@ -568,6 +589,8 @@ interface RawBuild {
   sourceBranch?: string;
   sourceVersion?: string;
   triggerInfo?: Record<string, string>;
+  /** (JSON: the variables it was queued with) */
+  parameters?: string;
   _links?: { web?: { href?: string } };
 }
 interface RawRecord {

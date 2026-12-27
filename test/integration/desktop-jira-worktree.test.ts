@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { bare, ctl, fake, git, handOn, issue, lines, localProject, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, handOn, home, issue, lines, localProject, session, settled, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 
 /**
  * Local work on a Jira issue is done in a work tree of the person's repository (git worktree): what
@@ -145,6 +145,18 @@ describe('Jira, Local: the work tree over time', () => {
     for (const s of await Promise.all(sids.map((id) => session(id)))) {
       assert.equal(s.tree, true);
       assert.deepEqual(lines(s.turns[0].log).filter((l) => /changed in/.test(l)), [`1 file changed in the work tree – Discard puts it back src/${s.jira!.key}.js +1/-0`]);
+    }
+    // (by the folder's own name: the settings may name another Clone folder since, or be unreadable for a moment)
+    const file = join(home, 'config.json');
+    const was = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+    for (const text of [JSON.stringify({ ...JSON.parse(was ?? '{}'), gitlab: { workDir: join(home, 'elsewhere') } }), '{ "jira": {,']) {
+      writeFileSync(file, text);
+      try {
+        assert.equal((await session(sids[0]!)).tree, true);
+      } finally {
+        if (was === undefined) rmSync(file);
+        else writeFileSync(file, was);
+      }
     }
     // the person writes in their folder meanwhile
     writeFileSync(join(local, 'DEV.md'), 'dev – my own unfinished words\n');

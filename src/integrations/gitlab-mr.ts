@@ -13,6 +13,8 @@ import type { HostRepo } from './git-host.js';
 export interface MrUser {
   username: string;
   name: string;
+  /** Azure DevOps: the identity's id – the same person may have another user name in another answer (with the domain or without) */
+  id?: string;
 }
 
 export interface MergeRequestInfo {
@@ -30,13 +32,16 @@ export interface MergeRequestInfo {
   targetBranch: string;
   webUrl: string;
   createdAt: string;
+  /** (empty: the server does not say it – Azure DevOps) */
   updatedAt: string;
   /** head commit of the source branch */
   sha: string;
   draft: boolean;
-  /** comments written by people (the server's own notes – "added 1 commit" – are not counted) */
-  userNotes: number;
+  /** comments written by people (the server's own notes – "added 1 commit" – are not counted); Azure DevOps gives no number */
+  userNotes?: number;
   reviewers: string[];
+  /** … by the ids of their identities (Azure DevOps) */
+  reviewerIds?: string[];
   assignees: string[];
   labels: string[];
   /** opened, merged, closed or locked */
@@ -66,12 +71,16 @@ export interface MrDiscussion {
   path?: string;
   line?: number;
   oldLine?: number;
+  /** a comment on several lines: the first of them (`line`: the last) */
+  from?: number;
   /** the commit the comment was made on */
   sha?: string;
   /** the first comment on the server's page (its link) */
   url?: string;
   resolvable: boolean;
   resolved: boolean;
+  /** it was closed with a word that says no to it ("Won't fix", "By design": Azure DevOps) */
+  refused?: string;
 }
 
 /** One file of a merge request's change: its hunks as text. */
@@ -125,7 +134,7 @@ interface RawNote {
   system?: boolean;
   resolvable?: boolean;
   resolved?: boolean;
-  position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null; head_sha?: string };
+  position?: { new_path?: string; old_path?: string; new_line?: number | null; old_line?: number | null; head_sha?: string; line_range?: { start?: { new_line?: number | null } } | null };
 }
 
 const user = (u?: RawUser): MrUser => ({ username: u?.username ?? '', name: u?.name ?? u?.username ?? '' });
@@ -204,6 +213,31 @@ const PROJECT_PAGES = 2;
 const PARALLEL_PROJECTS = 6;
 /** … and so many of them may be left out because the server has an error there */
 const MAY_FAIL = 3;
+
+/**
+ * The open requests of each of many projects. A server error at one of them does not take the list away: that one is
+ * asked once more, then left out (with some more of them the server is in trouble: half a list is not given for the
+ * whole). What it gives back: how many could not be read, and why.
+ */
+export async function ofEach<T>(projects: T[], read: (project: T) => Promise<void>): Promise<string | undefined> {
+  let lost = 0;
+  let why = '';
+  await parallel(projects, PARALLEL_PROJECTS, async (p) => {
+    try {
+      await read(p).catch((e: unknown) => {
+        if (e instanceof GitLabError && (e.status === 408 || (e.status ?? 0) >= 500)) return read(p);
+        throw e;
+      });
+    } catch (e) {
+      // not for this user (a guest), or gone since: nothing is missing
+      if (e instanceof GitLabError && (e.status === 403 || e.status === 404)) return;
+      // (no answer at all would be waited for at each of them)
+      if (!(e instanceof GitLabError) || e.status === 401 || ++lost > Math.min(MAY_FAIL, projects.length - 1)) throw e;
+      why = e.message;
+    }
+  });
+  return lost ? `${plural(lost, 'project')} could not be read – ${why}` : undefined;
+}
 
 /** gitlab.com: "every merge request the token can see" is those of the whole world there – GitLab gives the list up (HTTP 408) */
 const isWorld = (base: string): boolean => {
@@ -334,27 +368,8 @@ export class GitLabMrs {
     };
     const mine = ['scope=created_by_me', 'scope=assigned_to_me', ...(me.username ? [`scope=all&reviewer_username=${encodeURIComponent(me.username)}`] : [])];
     await Promise.all(mine.map((q) => read(`/merge_requests?state=opened&${q}`)));
-    // a server error at one of many projects does not take the list away: that one is asked once more, then left out
-    // (with some more of them the server is in trouble: half a list is not given for the whole)
-    let lost = 0;
-    let why = '';
-    await parallel(projects.items, PARALLEL_PROJECTS, async (p) => {
-      const list = () => read(`/projects/${p.id}/merge_requests?state=opened`);
-      try {
-        await list().catch((e: unknown) => {
-          if (e instanceof GitLabError && (e.status === 408 || (e.status ?? 0) >= 500)) return list();
-          throw e;
-        });
-      } catch (e) {
-        // not for this user (a guest), or gone since: nothing is missing
-        if (e instanceof GitLabError && (e.status === 403 || e.status === 404)) return;
-        // (no answer at all would be waited for at each of them)
-        if (!(e instanceof GitLabError) || e.status === 401 || ++lost > Math.min(MAY_FAIL, projects.items.length - 1)) throw e;
-        more = true;
-        why = e.message;
-      }
-    });
-    return { items: [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), more, ...(lost ? { missing: `${plural(lost, 'project')} could not be read – ${why}` } : {}) };
+    const missing = await ofEach(projects.items, (p) => read(`/projects/${p.id}/merge_requests?state=opened`));
+    return { items: [...found.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), more: more || !!missing, ...(missing ? { missing } : {}) };
   }
 
   /** One merge request with the commits its diff is between. */
@@ -407,6 +422,7 @@ export class GitLabMrs {
         ...(pos?.new_path || pos?.old_path ? { path: pos.new_path ?? pos.old_path } : {}),
         ...(typeof pos?.new_line === 'number' ? { line: pos.new_line } : {}),
         ...(typeof pos?.old_line === 'number' ? { oldLine: pos.old_line } : {}),
+        ...(typeof pos?.new_line === 'number' && typeof pos.line_range?.start?.new_line === 'number' && pos.line_range.start.new_line < pos.new_line ? { from: pos.line_range.start.new_line } : {}),
         ...(pos?.head_sha ? { sha: pos.head_sha } : {}),
         resolvable: notes.some((n) => n.resolvable === true),
         resolved: notes.some((n) => n.resolvable === true) && notes.filter((n) => n.resolvable === true).every((n) => n.resolved === true),

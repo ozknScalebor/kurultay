@@ -57,17 +57,17 @@ const FILES = {
   '.kurultay/skills/team-python/SKILL.md': '---\nname: team-python\ndescription: The team\'s Python rules\ntag: review\nlanguages: [python]\n---\n# Team Python\nType hints.\n',
 };
 
-/** the first six scenarios (part 1) or the rest (part 2) */
-export type EdgesPart = 1 | 2;
-const FIRST_PART = 6;
+/** the last scenario of part 1, and of part 2 */
+export type EdgesPart = 1 | 2 | 3;
+const LAST = [6, 13];
 
 /**
- * the suite on one git server, in two parts: each in a test file of its own, so that each stays well
+ * the suite on one git server, in three parts: each in a test file of its own, so that each stays well
  * within a file's two minutes on Windows (a fake server's git runs there cost much more)
  */
 export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
   let n = 0;
-  const it: typeof test = ((...args: Parameters<typeof test>) => ((++n <= FIRST_PART) === (part === 1) ? test(...args) : undefined)) as typeof test;
+  const it: typeof test = ((...args: Parameters<typeof test>) => (++n > (LAST[part - 2] ?? 0) && n <= (LAST[part - 1] ?? Infinity) ? test(...args) : undefined)) as typeof test;
   describe(`desktop service: merge request reviews, the less common ways (${kind}, part ${part})`, () => {
   let gl: FakeHost;
   let mock: MockServerHandle;
@@ -698,8 +698,16 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
       assert.deepEqual(second.findings.map((f) => f.body.split('\n\n')[1]), ['find dosyayı kapatmıyor.', 'save için anahtar hiç denetlenmiyor.', 'move için anahtar hiç denetlenmiyor.']);
       assert.deepEqual(second.leftOut?.map((f) => [f.body, f.why]), ['load', 'drop'].map((x) => [`${x} için anahtar hiç denetlenmiyor.`, `bu konu src/store.py:${line(now, x, 5)} yorumunda zaten konuşuluyor, yeni bir soru sorulmadı`]));
       assert.match(briefs.at(-1)!.task, /load boş anahtarı kabul ediyor\..* \(answered: Evet, böyle istendi\.\) \(settled since\)/);
+
+      // the server does not give the comments this time: what Kurultay asked is in its own record
+      await svc.call('reviews.discard', { id: id(22) });
+      gl.fail({ discussions: 500 });
+      const third = await review(svc, 22);
+      assert.deepEqual(third.findings.map((f) => f.body.split('\n\n')[1]), ['find dosyayı kapatmıyor.']);
+      assert.deepEqual(third.leftOut?.map((f) => f.body), names.map((x) => `${x} için anahtar hiç denetlenmiyor.`));
     } finally {
       looks = undefined;
+      gl.fail(undefined);
     }
   });
 });

@@ -3635,7 +3635,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     // what the person wrote while the turn runs: under it, as written, until the next turn takes it
     if (data.pending?.length) nodes.push(pendingPart('pending', JSON.stringify([data.pending, !data.running]), () => h('div', { class: 'pending', 'data-pending': '', 'aria-label': 'Waiting to be sent' },
       ...data.pending.map((p) => saidEl(p, 'bubble md')),
-      h('div', { class: 'pwait', title: data.running ? 'Sent when the agent ends this turn' : 'Sent when its work tree is ready' }, 'Waiting'))));
+      h('div', { class: 'pwait', title: data.running ? 'Sent when the agent ends this turn' : `Sent when ${data.tree ? 'its work tree' : 'your folder'} is ready` }, 'Waiting'))));
     // (only what is new is put in: the conversation keeps its place, a text marked in it, and a scroll under way)
     setInPlace(turns, nodes);
     for (const t of data.turns) views.get(t.id)?.wl.stick();

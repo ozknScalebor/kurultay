@@ -101,6 +101,26 @@ describe('Jira: the merge request merged – the edges', () => {
     assert.ok(existsSync(b.tree));
   });
 
+  it('… and a server that takes the merge request\'s own ref away with the merge (Azure DevOps): the merged commit is fetched by its name', async () => {
+    const a = await toMr('ABC-108', 'Add a hook', 'src/hook.js');
+    const other = tmpProject({}, { prefix: 'k-colleague-' });
+    git(other, 'clone', '-q', '-b', a.branch, repoUrl(), '.');
+    git(other, '-c', 'user.name=c', '-c', 'user.email=c@c', 'commit', '-q', '--allow-empty', '-m', 'theirs');
+    const theirs = git(other, 'rev-parse', 'HEAD');
+    git(other, 'push', '-q', repoUrl(), 'HEAD:refs/internal/kept');
+    git(bare, 'branch', '-D', a.branch);
+    git(bare, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+    try {
+      merge(a.iid, theirs);
+      await list(true);
+      await stateIs('ABC-108', 'merged');
+      assert.equal((await view('ABC-108')).row.detail, 'merged – its work tree was removed');
+      assert.equal(existsSync(a.tree), false);
+    } finally {
+      git(bare, 'config', '--unset', 'uploadpack.allowAnySHA1InWant');
+    }
+  });
+
   it('an issue the Jira query no longer returns, handed over by its description (no choice saved): found, cleaned up after its merge as well – and one kept is cleaned by Clean', async () => {
     const a = await toMr('ABC-104', 'Add a rope', 'src/rope.js');
     const b = await toMr('ABC-105', 'Add a knot', 'src/knot.js');

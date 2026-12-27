@@ -175,7 +175,7 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     assert.equal(((await svc.call('local.toAgent', { root: local, finding: f1 })) as { session: string }).session, sid);
     await until(() => slow!.waits(), 20_000, 'git');
     let s = await session(sid);
-    assert.deepEqual([s.running, s.doing, s.pending?.length], [false, 'Getting the work tree ready', 1]);
+    assert.deepEqual([s.running, s.doing, s.pending?.length], [false, 'Getting your folder ready', 1]);
     await svc.call('sessions.stop', { id: sid });
     s = await until(async () => { const x = await session(sid); return !x.doing ? x : undefined; }, 5000, 'the end');
     slow!.free();
