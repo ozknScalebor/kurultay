@@ -4834,7 +4834,7 @@ export class DesktopService extends EventEmitter {
         }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
-        this.jiraListedAt = Date.now();
+        if (n > this.jiraNotAfter) this.jiraListedAt = Date.now();
         // read again (Refresh): an issue's screen takes the fresh fields too
         this.issueReads.clear();
         this.issueFails.clear();
@@ -5325,7 +5325,11 @@ export class DesktopService extends EventEmitter {
         this.jiraNotAfter = this.jiraReads;
         this.jiraLater = ctl.signal.aborted;
         if (run.key && ctl.signal.aborted) this.knownIssue(run.key);
-        else if (run.key) this.issueReads.delete(run.key);
+        else if (run.key) {
+          this.issueReads.delete(run.key);
+          // (the list is from before it, also one that was read a moment ago: what was handed over just then stood there as new)
+          this.jiraListedAt = 0;
+        }
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
         const talk = manual ? this.issueSessionOf(key!) : undefined;

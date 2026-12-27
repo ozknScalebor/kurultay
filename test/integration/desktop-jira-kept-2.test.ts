@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { bare, ctl, fake, git, list, localProject, prompts, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
+import { bare, ctl, fake, git, list, localProject, prompts, restartApp, SVC_OPTS, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
 import { agent, changes, next, ok, onServer, PLACES, push, run, sourceOf, subjects, treeOf, write } from './jira-branch-kit.js';
 
 /**
@@ -86,6 +86,25 @@ describe('what a Run finds, in what git and the agent left', () => {
     assert.equal(r.state, 'nochange', r.log.join('\n'));
     assert.ok(r.log.some((l) => /the change touched only comments \(src\/mathutil\.js\)/.test(l)), r.log.join('\n'));
     assert.deepEqual(changes(treeOf(w.key)), []);
+  });
+
+  it('Git: the list was read just before the description changed, and the Run is quick: the issue is done, not "the description changed"', async () => {
+    const was = SVC_OPTS.issueReadMs;
+    // (as long as the app keeps what it read: longer than this run takes)
+    SVC_OPTS.issueReadMs = undefined;
+    try {
+      await restartApp();
+      const w = next();
+      agent(w.key, ['src/a.js', 'export const a = 1;\n']);
+      ok(await run(w.key, sourceOf('Git', '')));
+      await list(true);
+      fake.issues.find((i) => i.key === w.key)!.fields.description += '\nCount them, too.';
+      agent(w.key, ['src/b.js', 'export const b = 1;\n']);
+      ok(await run(w.key, sourceOf('Git', '')));
+    } finally {
+      SVC_OPTS.issueReadMs = was;
+      await restartApp();
+    }
   });
 
   for (const cleaned of [false, true]) it(`Git: a note of a run whose agent died ${cleaned ? 'and was cleaned ' : ''}waits, and the next Run gives it to the agent`, async () => {
