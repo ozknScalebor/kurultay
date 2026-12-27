@@ -83,9 +83,10 @@ export function withoutPlace(messages: unknown[]): unknown[] {
     : { ...m, content: typeof m.content === 'string' ? m.content.replace(PLACE, '') : (m.content as Array<{ text?: string }>).map((p) => (typeof p?.text === 'string' ? { ...p, text: p.text.replace(PLACE, '') } : p)) }));
 }
 
-/** An answer on its way to the agent, with a text at its end. One that was cut off stays as it is: the agent sees that by how it ends. */
+/** An answer on its way to the agent, with a text at its end – also one that was cut off: the agent goes on with it when its window has room. */
 export class WithEnding {
   private rest: Buffer = Buffer.alloc(0);
+  private done = false;
 
   constructor(private readonly ending: string, private readonly stream: boolean) {}
 
@@ -106,17 +107,20 @@ export class WithEnding {
   private line(l: string): string {
     if (!l.startsWith('data:')) return l;
     const json = l.slice(5).trim();
+    // (some servers do not say why the answer ends)
+    if (json === '[DONE]' && !this.done) return `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: this.ending }, finish_reason: null }] })}\n\n${l}`;
     const more = this.ended(json);
     return more === json ? l : `data: ${more}`;
   }
 
-  /** a part of the answer; its last one with the ending */
+  /** a part of the answer; its last one with the ending (some servers send two that say so) */
   private ended(json: string): string {
-    if (!/"finish_reason"\s*:\s*"stop"/.test(json)) return json;
+    if (this.done || !/"finish_reason"\s*:\s*"/.test(json)) return json;
     try {
       const all = JSON.parse(json) as { choices?: Array<{ finish_reason?: string } & Partial<Record<'delta' | 'message', { content?: string | null }>>> };
-      const c = all.choices?.find((x) => x.finish_reason === 'stop');
+      const c = all.choices?.find((x) => x.finish_reason);
       if (!c) return json;
+      this.done = true;
       const at = this.stream ? 'delta' : 'message';
       c[at] = { ...c[at], content: `${c[at]?.content ?? ''}${this.ending}` };
       return JSON.stringify(all);

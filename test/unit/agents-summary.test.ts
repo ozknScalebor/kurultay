@@ -125,13 +125,17 @@ describe('a conversation Qwen Code shortens', () => {
         assert.equal(got.split('\n').filter((l) => !l.includes('"stop"')).join('\n'), text.split('\n').filter((l) => !l.includes('"stop"')).join('\n'));
       }
       assert.equal(said(through(data(delta('all at once', 'stop')).trimEnd(), 9)), 'all at once\n\nTHE ORDER ığ', 'no line end behind the last one');
+      // (the agent goes on with one that was cut off or ends with a call, too; and a server may say twice that it is over)
+      for (const why of ['length', 'tool_calls']) assert.equal(said(through(data(delta('It', why)), 10)), 'It\n\nTHE ORDER ığ', why);
+      assert.equal(said(through(data(delta('It', 'stop')) + data(delta('', 'stop')), 10)), 'It\n\nTHE ORDER ığ', 'once');
+      for (const size of [3, 1000]) assert.equal(said(through(`${data(delta('It'))}data: [DONE]\n\n`, size)), 'It\n\nTHE ORDER ığ', 'or does not say it at all');
     });
 
-    it('one in a piece; one that was cut off, broke off or is an error stays as it is', () => {
+    it('one in a piece; one that broke off or is an error stays as it is', () => {
       const whole = (finish_reason: string, content: string | null = 'It.') => JSON.stringify({ choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason }] });
-      assert.equal((JSON.parse(through(whole('stop'), 10, false)) as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content, 'It.\n\nTHE ORDER ığ');
-      for (const text of [whole('length'), '{"error":{"message":"no"}}', '{"finish_reason":"stop"', '']) assert.equal(through(text, 10, false), text);
-      for (const text of [data(delta('It', 'length')), data(delta('It')), 'data: {"finish_reason":"stop"\n\n']) assert.equal(through(text, 10), text);
+      for (const why of ['stop', 'length']) assert.equal((JSON.parse(through(whole(why), 10, false)) as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content, 'It.\n\nTHE ORDER ığ');
+      for (const text of ['{"error":{"message":"no"}}', '{"finish_reason":"stop"', '']) assert.equal(through(text, 10, false), text);
+      for (const text of [data(delta('It')), 'data: {"finish_reason":"stop"\n\n']) assert.equal(through(text, 10), text);
     });
   });
 });
