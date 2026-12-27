@@ -158,7 +158,7 @@ describe('files git itself brought into the folder while the turn worked are not
     assert.deepEqual([w.files, w.status, readFileSync(join(root, 'b.sh'), 'utf8')], [['m b.sh'], '', 'two\r\n']);
     // (where it is known, it is a change like any other)
     const known = project({ files: { 'run.sh': 'one\n' } });
-    const k = await turn(known, () => { chmodSync(join(known, 'run.sh'), 0o755); g(known, 'commit', '-qam', 'it can be run'); g(known, 'merge', '-q', '-m', 'm', 'other'); });
+    const k = await turn(known, () => { chmodSync(join(known, 'run.sh'), 0o755); g(known, 'commit', '-qam', 'it can be run', '--allow-empty'); g(known, 'merge', '-q', '-m', 'm', 'other'); });
     assert.deepEqual([k.files, k.brought], [process.platform === 'win32' ? [] : ['m run.sh'], 5]);
   });
 

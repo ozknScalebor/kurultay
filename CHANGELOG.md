@@ -12,6 +12,7 @@
 - A merge request whose branch began on the branch of another work was called by that one's first commit; it is called by its own.
 - When the second agent shortened its conversation, its notice about that stood in the middle of the answer. It is a line of the work log now.
 - *Review* counted 0 merge requests in every group until *Refresh* when it was opened first after the start.
+- On Windows, the copy of a file whose reading was stopped, or took too long, could stay in `.kurultay/attachments` until a later start.
 
 ## v0.6.2
 
