@@ -532,6 +532,15 @@ function route() {
   return { name: parts[0] || 'new', arg: parts.slice(1).join('/') };
 }
 
+/**
+ * Whether the person is still on the screen made for the address of now – asked after a call it waited for, before it goes
+ * on to another one. (An address that was just chosen has no screen yet: this one is still on the page, for a moment.)
+ */
+function stillHere(el) {
+  const at = location.hash;
+  return () => el.isConnected && location.hash === at;
+}
+
 /** The size of the work area's text: percent of the default (Settings › Editor). */
 function setTextSize(n) {
   document.documentElement.style.setProperty('--ts', String((Number(n) || 100) / 100));
@@ -2735,6 +2744,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   const el = opts.embed ? conv : h('main', { class: 'screen' }, head, h('div', { class: 'sessionbody' }, conv, id ? rightBar(aside) : null));
 
   let wasTesting = testingNow();
+  const here = stillHere(el);
   async function send() {
     if (asking && !asking.aside) return asking.answer();
     const sent = await files.send(sendBtn, async (text) => {
@@ -2757,7 +2767,7 @@ function sessionScreen(id, projectArg, opts = {}) {
     if (!sent) return;
     if (!id) {
       // (the person may have gone to another screen while a file was read: the session is in its list)
-      if (el.isConnected) location.hash = `#/s/${encodeURIComponent(sent.done.id)}`;
+      if (here()) location.hash = `#/s/${encodeURIComponent(sent.done.id)}`;
       return;
     }
     // what waits for the turn that runs is shown under it (Waiting): it is the next turn once this one ends
@@ -5133,10 +5143,11 @@ function localReviewScreen(root) {
   const drawProgress = runProgress(() => run(null, () => call('local.stop', { root })));
   const progress = (rv) => drawProgress({ what: 'reviewing', title: capital(rv.phase ?? 'working'), notes: reviewNotes(rv), activity: rv.activity, stopping: data.project.stopping });
 
+  const here = stillHere(el);
   /** the work goes on in the project: the review's conversation there, with its Git panel (its way back leads here) */
   function toProject(session, tab) {
     if (tab) try { window.localStorage.setItem('kurultay.sideTab', tab); } catch { /* per viewer only */ }
-    if (el.isConnected) location.hash = `#/s/${encodeURIComponent(session)}`;
+    if (here()) location.hash = `#/s/${encodeURIComponent(session)}`;
   }
 
   function findingEl(f, rv, busy) {
@@ -5687,12 +5698,13 @@ function askScreen(id) {
     stopAsk.style.display = askRunning ? '' : 'none';
     files.look();
   }
+  const here = stillHere(el);
   async function send() {
     const sent = await files.send(sendBtn, (text) => call('ask.send', { id, text, model: chosen }));
     if (!sent) return;
     if (id) await refresh();
     // (not when the person went to another screen while a file was read)
-    else if (el.isConnected) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
+    else if (here()) location.hash = `#/ask/${encodeURIComponent(sent.done.id)}`;
   }
   async function refresh() {
     if (!id) {
