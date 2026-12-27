@@ -44,19 +44,13 @@ const NOTE_WAIT_MS = 60_000;
 /** the turn was stopped for a note: the agent's request that waited is let go after this at the latest (an agent that waits for it to end its turn) */
 const NOTE_LET_GO_MS = 2_000;
 
-/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, R, ?), Kurultay's own folder left out. `signal`: ends the look, by its reason */
+/** files changed in a work tree (not committed yet) with git's status letter (M, A, D, ?) – one that was moved by both its names –, Kurultay's own folder left out. `signal`: ends the look, by its reason */
 export async function changedWithStatus(root: string, signal?: AbortSignal): Promise<Array<{ path: string; status: string }>> {
   signal?.throwIfAborted();
-  const r = await gitProcess(['-c', 'core.quotepath=off', 'status', '--porcelain', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, signal });
+  const r = await gitProcess(['-c', 'core.quotepath=off', 'status', '--porcelain', '--no-renames', '--untracked-files=all', '-z'], { cwd: root, env: { ...process.env, ...NO_INDEX_WRITES }, signal });
   signal?.throwIfAborted();
   if (r.err) return [];
-  const parts = String(r.stdout).split('\0').filter(Boolean);
-  const files: Array<{ path: string; status: string }> = [];
-  for (let i = 0; i < parts.length; i++) {
-    const xy = parts[i].slice(0, 2);
-    files.push({ path: parts[i].slice(3), status: xy === '??' ? '?' : (xy.trim()[0] ?? 'M') });
-    if (/^[RC]/.test(xy)) i++; // a rename's old name
-  }
+  const files = String(r.stdout).split('\0').filter(Boolean).map((l) => ({ path: l.slice(3), status: l.trim()[0]! }));
   return files.filter((f) => f.path !== '.kurultay' && !f.path.startsWith('.kurultay/'));
 }
 

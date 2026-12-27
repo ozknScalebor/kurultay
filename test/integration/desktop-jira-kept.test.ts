@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { bare, ctl, fake, git, list, localProject, prompts, svc, until, useJiraKit, view } from '../jira-modes-kit.js';
-import { agent, changes, next, ok, onServer, push, run, sourceOf, treeOf, write } from './jira-branch-kit.js';
+import { agent, changes, next, ok, onServer, PLACES, push, run, sourceOf, treeOf, write } from './jira-branch-kit.js';
 
 /**
  * Run on an issue whose folder has something from before that run: what an earlier run of the work wrote is the work's,
@@ -75,6 +75,31 @@ describe('what a Run finds', () => {
     assert.deepEqual([own, 'src/b.js', 'mine.txt'].map((f) => onServer(w.branch, f)), ['export const a = 2;', 'export const b = 1;', 'an hour of work']);
     assert.ok(r.log.some((l) => /^branch: \S+ \(goes on from its work tree: it has changes that are only there\)/.test(l)), r.log.join('\n'));
     if (!merged) assert.equal(onServer(w.branch, `${w.key}-mate.txt`), 'mate');
+  });
+
+  for (const place of PLACES) it(`${place}: a file the agent moved or deleted with git is moved, or gone, in the merge request, too – and the next Run works`, async () => {
+    const w = next();
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => `${w.key}-${x}.txt`) as [string, string, string, string];
+    push('dev', 'chore: files', Object.fromEntries([a, b, c, d].map((f) => [f, `${f}\none\ntwo\nthree\n`])));
+    const local = localProject(bare);
+    const dir = () => (place === 'In project' ? local : place === 'Git' ? treeOf(w.key) : git(local, 'worktree', 'list').split('\n').map((l) => l.split(' ')[0]!).find((x) => x.endsWith(w.key))!);
+    agent(w.key, ['src/b.js', 'export const b = 1;\n'], () => {
+      git(dir(), 'mv', a, `moved-${a}`);
+      renameSync(join(dir(), b), join(dir(), `moved-${b}`));
+      git(dir(), 'add', '-A');
+      git(dir(), 'rm', '-q', c);
+      rmSync(join(dir(), d));
+    });
+    ok(await run(w.key, sourceOf(place, local)));
+    const all = [`A\tmoved-${a}`, `A\tmoved-${b}`, 'A\tsrc/b.js', ...[a, b, c, d].map((f) => `D\t${f}`)];
+    const there = () => git(bare, 'diff', '--name-status', '--no-renames', `dev...${w.branch}`).split('\n').sort();
+    assert.deepEqual(there(), [...all].sort());
+    // (what the person had there went into git's index with `git add -A`, and not into the commit)
+    assert.deepEqual(changes(dir()), place === 'In project' ? ['A  mine.txt', 'M  DEV.md'] : []);
+    fake.issues.find((i) => i.key === w.key)!.fields.description += '\nCount them, too.';
+    agent(w.key, ['src/c.js', 'export const c = 1;\n']);
+    ok(await run(w.key, sourceOf(place, local)));
+    assert.deepEqual(there(), [...all, 'A\tsrc/c.js'].sort());
   });
 
   for (const cleaned of [false, true]) it(`Git: a note of a run whose agent died ${cleaned ? 'and was cleaned ' : ''}waits, and the next Run gives it to the agent`, async () => {

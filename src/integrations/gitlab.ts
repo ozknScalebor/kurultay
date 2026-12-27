@@ -1,4 +1,6 @@
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { checkOutMissing, findSubmodules, gitReason, parseGitmodules } from '../analyze/submodules.js';
 import { kurultayHome, type GitLabConfig } from '../config.js';
@@ -639,16 +641,11 @@ export class GitRepo {
     throw new GitError(`cannot find the default branch of ${await this.remote()} – set gitlab.targetBranch`);
   }
 
-  /** Files changed in the work tree (Kurultay's state excluded). */
+  /** Files changed in the work tree (Kurultay's state excluded), one that was moved by both its names. */
   async changed(): Promise<string[]> {
     // (-z: the names as they are – letters beyond ASCII come as escapes otherwise, and such a file was left out of the commit)
-    const parts = (await this.git(['status', '--porcelain', '--untracked-files=all', '-z'])).stdout.split('\0').filter(Boolean);
-    const files: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      files.push(parts[i]!.slice(3));
-      if (/^[RC]/.test(parts[i]!)) i++; // a rename's old name
-    }
-    return files.filter((p) => !p.startsWith('.kurultay/'));
+    const r = await this.git(['status', '--porcelain', '--no-renames', '--untracked-files=all', '-z']);
+    return r.stdout.split('\0').filter(Boolean).map((l) => l.slice(3)).filter((p) => !p.startsWith('.kurultay/'));
   }
 
   /** Files not tracked by git (new ones; ignored files are not listed). */
@@ -663,30 +660,41 @@ export class GitRepo {
    * IDE – is not in it and stays staged.
    */
   async commit(message: string, exclude: string[] = [], only?: string[]): Promise<boolean> {
+    const staged = async (...what: string[]) => (await this.git(['diff', '--cached', '--name-only', '--no-renames', '-z', ...what])).stdout.split('\0').filter(Boolean);
     // .kurultay is in info/exclude, so `add -A` skips it; naming it in a pathspec would make git refuse
     if (only) {
-      const paths = only.filter((p) => p !== '.kurultay' && !p.startsWith('.kurultay/'));
+      // (a file taken away with git rm or git mv is out of the index already: git add knows none of that name, unless there
+      // is one again)
+      const out = new Set(await staged('--diff-filter=D'));
+      const again = new Set(out.size ? await this.untracked() : []);
+      const paths = only.filter((p) => p !== '.kurultay' && !p.startsWith('.kurultay/') && (!out.has(p) || again.has(p)));
       for (let i = 0; i < paths.length; i += 200) await this.git(['--literal-pathspecs', 'add', '-A', '--', ...paths.slice(i, i + 200)]);
     } else await this.git(['add', '-A']);
     await this.git(['rm', '-r', '-q', '--cached', '--ignore-unmatch', '--', '.kurultay'], { allowFail: true });
     if (exclude.length) await this.git(['reset', '-q', '--', ...exclude], { allowFail: true });
-    const staged = (await this.git(['diff', '--cached', '--name-only', '--no-renames', '-z'])).stdout.split('\0').filter(Boolean);
-    const beside = only ? staged.filter((f) => !only.includes(f) && !f.startsWith('.kurultay/')) : [];
-    if (staged.length === beside.length) return false;
-    const at = beside.length ? gitDirOf(this.dir) : undefined;
-    const index = at && join(at, 'index.kurultay');
-    const env = index ? { GIT_INDEX_FILE: index } : undefined;
+    const unstage = async (files: string[], o: { env?: Record<string, string>; allowFail?: boolean }) => {
+      for (let i = 0; i < files.length; i += 200) await this.git(['--literal-pathspecs', 'reset', '-q', '--', ...files.slice(i, i + 200)], o);
+    };
+    const all = await staged();
+    const beside = only ? all.filter((f) => !only.includes(f) && !f.startsWith('.kurultay/')) : [];
+    if (all.length === beside.length) return false;
+    // (with something beside the work the commit is made from an index of its own, in a folder of its own: what git leaves
+    // there when it is ended is in nobody's way)
+    const at = beside.length ? mkdtempSync(join(tmpdir(), 'kurultay-index-')) : undefined;
+    const env = at ? { GIT_INDEX_FILE: join(at, 'index') } : undefined;
     try {
-      if (index) {
-        copyFileSync(join(at, 'index'), index);
-        for (let i = 0; i < beside.length; i += 200) await this.git(['--literal-pathspecs', 'reset', '-q', '--', ...beside.slice(i, i + 200)], { env });
+      if (env) {
+        copyFileSync(join(gitDirOf(this.dir)!, 'index'), env.GIT_INDEX_FILE);
+        await unstage(beside, { env });
       }
       const name = (await this.git(['config', 'user.name'], { allowFail: true })).stdout.trim() || 'Kurultay';
       const email = (await this.git(['config', 'user.email'], { allowFail: true })).stdout.trim() || 'kurultay@localhost';
       await this.git(['-c', `user.name=${name}`, '-c', `user.email=${email}`, 'commit', '--quiet', '-m', message], { env });
+      // (what a hook changed in the commit: the folder's own index still has it as it was before)
+      if (env) await unstage((await staged()).filter((f) => !beside.includes(f)), { allowFail: true });
       return true;
     } finally {
-      if (index) rmSync(index, { force: true });
+      if (at) await rm(at, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
     }
   }
 
