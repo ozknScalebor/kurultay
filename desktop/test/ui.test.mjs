@@ -6779,9 +6779,9 @@ test('what the screens say of a work that is done: its merge request and where t
     await dlg.getByLabel('Branch', { exact: true }).selectOption(branch);
     await dlg.locator('[data-pane="git"]', { hasText: updated }).waitFor();
     assert.equal(await says('git'), `Kurultay works in its own copy of team/app: ${updated}`);
-    // (not the one of the issue's work, as last known: Manual asks for the branch)
+    // (not the one of the issue's work, as last known: Manual starts on its branch, too, and asks)
     await dlg.locator('[data-mode="manual"]').click();
-    assert.match(await says('git'), /a branch of its own from the branch chosen above/);
+    assert.equal(await says('git'), 'Kurultay works in its own copy of team/app: !40 into main is open: the work starts on its branch, and the first commit asks whether it stays there.');
     await w.keyboard.press('Escape');
     await dlg.waitFor({ state: 'detached' });
 

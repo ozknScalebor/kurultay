@@ -4975,7 +4975,7 @@ export class DesktopService extends EventEmitter {
 
   /**
    * The merge request that is open for an issue's branch at a place (Run's window): Run goes on on that branch and updates
-   * it, wherever it goes. `known`: it is the one of the issue's work – Manual goes on with that one only.
+   * it, wherever it goes. `known`: it is the one of the issue's work – with another one Manual asks at the first commit.
    */
   private async jiraRequest(key: string, src: IssueSource | undefined): Promise<{ mr?: { label: string; into?: string; known: boolean } }> {
     if (!key) throw new Error('which issue?');

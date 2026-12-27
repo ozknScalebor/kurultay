@@ -4067,10 +4067,11 @@ async function runDialog(row, agent, opts = {}) {
     project: 'In project: Kurultay works in this folder itself – the project your IDE has open sees the work as it is done, to build and try at once. The folder is the work\'s while it runs: no other issue in it, nor a session; your changes not committed stay yours (only the work\'s files are committed). Manual asks at the first commit: a new branch, or the one the folder is on; Auto makes a new one at once.',
   };
   // the merge request that is open for the issue's branch at the place chosen, once the server said it: Run updates that one
+  // (Manual, when it is not the one of the issue's work: it starts on that branch, and the first commit asks)
   let open;
   let looks = 0;
   const placeAt = () => (where === 'local' ? projSel.value : repoSel.value);
-  const goesOn = () => (open?.at === placeAt() && (mode === 'auto' || open.known) ? `${open.label}${open.into ? ` into ${open.into}` : ''} is open: the work goes on on its branch and updates it.` : '');
+  const goesOn = () => (open?.at === placeAt() ? `${open.label}${open.into ? ` into ${open.into}` : ''} is open: ${mode === 'auto' || open.known ? 'the work goes on on its branch and updates it' : 'the work starts on its branch, and the first commit asks whether it stays there'}.` : '');
   const lookOpen = async () => {
     const n = ++looks;
     const at = placeAt();
