@@ -75,6 +75,8 @@ export interface FakeGitLab {
   noDiffs?: boolean;
   /** the versions of each merge request: the commits its change was between, each time its branch moved */
   versions: Map<number, Array<{ id: number; head: string; base: string }>>;
+  /** the number of comments a merge request is given with stays at this one (gitlab.com's stays behind for a quarter of an hour and more) */
+  countOf: Map<number, number>;
   /** answers are held while this is set (a slow server) */
   hold?: Promise<void>;
   git(args: string[], cwd?: string): string;
@@ -188,6 +190,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     hits: [],
     token: opts.token ?? 'glpat-test',
     unlisted: new Set(),
+    countOf: new Map(),
     refuseLines: new Set(),
     git,
     commit(branch, files, message, from = 'main') {
@@ -261,7 +264,7 @@ export async function fakeGitLab(opts: { project?: string; projectId?: number; t
     updated_at: '2026-12-01T10:00:00Z',
     sha: m.sha,
     draft: m.draft === true,
-    user_notes_count: (g.discussions.get(m.iid) ?? []).reduce((n, d) => n + d.notes.filter((x) => !x.system).length, 0),
+    user_notes_count: g.countOf.get(m.iid) ?? (g.discussions.get(m.iid) ?? []).reduce((n, d) => n + d.notes.filter((x) => !x.system).length, 0),
     reviewers: (m.reviewers ?? []).map(user),
     assignees: (m.assignees ?? []).map(user),
     labels: [],

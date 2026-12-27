@@ -3,7 +3,7 @@ import type { App } from '../app.js';
 import { fitted, sameLine, type ReviewComment } from '../review/comment.js';
 import { decodeText } from '../util/encoding.js';
 import { git } from './local-review.js';
-import { sameText, type Verdict } from './review-flow.js';
+import { afterQuestion, sameText, type Verdict } from './review-flow.js';
 
 /** What the merge request review and the local review share. */
 
@@ -80,4 +80,5 @@ interface Placed { path: string; line: number; body: string }
  * The same comment on the same line once more (some lines away it may be the same mistake at another place: the second
  * look says so). `own`: one Kurultay wrote – they all begin alike, what they say comes after that.
  */
-export const repeated = <T extends Placed>(all: readonly T[], x: Placed, own = false): T | undefined => all.find((y) => y.path === x.path && y.line === x.line && (own ? sameText : sameComment)(y.body, x.body));
+export const repeated = <T extends Placed>(all: readonly T[], x: Placed, own = false): T | undefined =>
+  all.find((y) => y.path === x.path && y.line === x.line && (own ? sameText(y.body, x.body) : sameComment(y.body, x.body) || sameComment(afterQuestion(y.body), x.body)));

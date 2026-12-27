@@ -141,6 +141,11 @@ describe('Jira, Local: the work tree over time', () => {
     const trees = await Promise.all(sids.map(async (id) => (await session(id)).project));
     assert.notEqual(trees[0], trees[1]);
     for (const t of trees) assert.ok(!t.startsWith(local), 'a work tree beside, not in, the folder');
+    // (and it says so: nobody looks for the change in their folder)
+    for (const s of await Promise.all(sids.map((id) => session(id)))) {
+      assert.equal(s.tree, true);
+      assert.deepEqual(lines(s.turns[0].log).filter((l) => /changed in/.test(l)), [`1 file changed in the work tree – Discard puts it back src/${s.jira!.key}.js +1/-0`]);
+    }
     // the person writes in their folder meanwhile
     writeFileSync(join(local, 'DEV.md'), 'dev – my own unfinished words\n');
     await Promise.all(['ABC-33', 'ABC-34'].map((k) => handOn(k)));

@@ -1864,9 +1864,7 @@ export class DesktopService extends EventEmitter {
     let top: string | undefined = p;
     while (top && !existsSync(join(top, '.git'))) top = dirname(top) === top ? undefined : dirname(top);
     if (!top) throw new Error(`${basename(p) || p} is not in a git repository – Local works on a branch of its own (a work tree of the repository): open the repository's folder`);
-    const cfg = this.userConfig();
-    const work = resolve(activeGit(cfg).cfg.workDir ?? join(kurultayHome(), 'jira-work'));
-    if (isInside(top, work)) throw new Error(`${top} is Kurultay's own copy (an issue's work tree or clone) – open your repository's folder`);
+    if (this.isWorkCopy(top)) throw new Error(`${top} is Kurultay's own copy (an issue's work tree or clone) – open your repository's folder`);
     this.addProject(top);
     const git = existsSync(join(top, '.git'));
     return { path: top, name: basename(top), git, branch: branchOf(top), remote: git ? remoteOf(top) : undefined };
@@ -1976,6 +1974,16 @@ export class DesktopService extends EventEmitter {
     return this.running.get(id)?.log ?? this.autoTurns.get(id);
   }
 
+  /** a folder of Kurultay's own for a Jira issue: a work tree, or the clone it is of */
+  private isWorkCopy(dir: string): boolean {
+    return isInside(dir, resolve(activeGit(this.userConfig()).cfg.workDir ?? join(kurultayHome(), 'jira-work')));
+  }
+
+  /** where what a session changes is: in a work tree of Kurultay's own (a Jira issue, Fix with AI), or in the person's folder */
+  private inTree(s: SessionData): boolean {
+    return !!s.mr || (!!s.jira && this.isWorkCopy(s.project));
+  }
+
   /** what the window shows of a session beside its turns */
   private sessionHead(s: SessionData) {
     const live = this.liveLog(s.id);
@@ -1989,7 +1997,7 @@ export class DesktopService extends EventEmitter {
     // no turn runs, and Kurultay is at the issue's work itself: what it does (Stop is there too)
     const own = live ? undefined : this.atIt(s.jira?.key);
     const stopping = own ? own.ctl.signal.aborted : this.running.get(s.id)?.ctl.signal.aborted || (this.autoTurns.has(s.id) && !!this.jira?.ctl.signal.aborted);
-    return { ...head, ...(local ? { local } : {}), running: !!live, ...(own ? { doing: own.ready ? 'Handing it on' : 'Getting the work tree ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
+    return { ...head, ...(local ? { local } : {}), running: !!live, ...(this.inTree(s) ? { tree: true } : {}), ...(own ? { doing: own.ready ? 'Handing it on' : 'Getting the work tree ready' } : {}), ...((live || own) && stopping ? { stopping: true } : {}), name: basename(s.project), diffTurn: dt?.id, diffComments: (s.diffComments ?? []).filter((c) => c.turn === dt?.id), ...(so ? { streaming: so.text } : {}), ...(pending.length ? { pending } : {}), ...(unsent ? { unsent } : {}), ...(box ? { boxed: true } : {}), ...this.stuckOf(s.id) };
   }
 
   /** The running turn of a session, with only what its log has new since the window last read it (none runs: no turn). */
@@ -3641,6 +3649,7 @@ export class DesktopService extends EventEmitter {
     const beat = setInterval(() => log.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
     const root = s.project;
+    const where = this.inTree(s) ? 'the work tree' : 'your folder';
     let h: RunHandle | undefined;
     let sid: string | undefined;
     let onEvent: ((sessionId: string, e: AgentEvent) => void) | undefined;
@@ -3944,7 +3953,7 @@ export class DesktopService extends EventEmitter {
       const stopped = stop === 'cancelled' || ctl.signal.aborted;
       t.result = { status: stopped ? 'stopped' : files.length ? 'done' : t.answer ? 'answered' : 'done', files, applied: files.length > 0, ...(files.length ? { diffPath: join(t.work, 'changes.diff') } : {}), ...(t.spent?.tokens ? { tokens: t.spent.tokens, requests: t.spent.requests } : {}), ...(guide.skills.length || picked.length ? { skills: [...guide.skills, ...picked.map((x) => x.skill.name)] } : {}) };
       if (files.length) {
-        log.step('change', `${plural(files.length, 'file')} changed in your folder – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
+        log.step('change', `${plural(files.length, 'file')} changed in ${where} – Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => `${f.path} +${f.added}/-${f.removed}`));
       }
       if (stopped) {
         log.step('warn', errorMessage(ctl.signal.reason ?? new Error('stopped by you')));
@@ -3972,7 +3981,7 @@ export class DesktopService extends EventEmitter {
       } else {
         log.finish('done');
         s.status = 'done';
-        if (files.length) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in your folder` });
+        if (files.length) this.emit('notify', { title: 'Kurultay: the work is done', body: `${basename(root)} – ${s.title}: ${plural(files.length, 'file')} changed in ${where}` });
       }
     } catch (e) {
       const stopped = ctl.signal.aborted;
@@ -3986,7 +3995,7 @@ export class DesktopService extends EventEmitter {
         const files = await compare().catch(() => [] as FileChange[]);
         if (files.length) {
           t.result = { ...t.result, files, applied: true, diffPath: join(t.work!, 'changes.diff') };
-          log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in your folder; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
+          log.step('warn', `${plural(files.length, 'file')} changed before it ${stopped ? 'was stopped' : 'failed'} – ${files.length === 1 ? 'it is' : 'they are'} in ${where}; Discard puts ${files.length === 1 ? 'it' : 'them'} back`, files.map((f) => f.path));
         }
       }
       s.status = stopped ? 'stopped' : 'failed';

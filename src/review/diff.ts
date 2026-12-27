@@ -150,6 +150,28 @@ function hunksOf(f: FileDiff): Array<{ text: string[]; old: [number, number]; no
 }
 
 /**
+ * Where a line of an older commit stands now, by the diff from that commit (`files`): moved along with what was added
+ * above it, in a file that has another name; a line that is gone: the place it had. The file is gone: undefined.
+ */
+export function carried(files: FileDiff[], at: { path: string; line: number }): { path: string; line: number } | undefined {
+  const f = files.find((x) => x.oldPath === at.path && x.status !== 'added');
+  if (!f) return at;
+  if (f.status === 'deleted') return undefined;
+  let by = 0;
+  for (const h of hunksOf(f)) {
+    if (at.line < h.old[0]) break;
+    const gone = h.rows.find((r) => r.kind === '-' && r.old === at.line);
+    if (gone) return { path: f.path, line: Math.max(1, Math.min(gone.now, h.now[1] - 1)) };
+    if (at.line < h.old[1]) {
+      by = h.rows.reduce((n, r) => (r.kind === '+' && r.old <= at.line ? n + 1 : r.kind === '-' && r.old < at.line ? n - 1 : n), by);
+      break;
+    }
+    by = h.now[1] - h.old[1];
+  }
+  return { path: f.path, line: at.line + by };
+}
+
+/**
  * What of the diff between an earlier head of a merge request and its head now is the merge request's own. When its
  * branch took in the target branch, that diff brings what others wrote there as well: a line is its own when the merge
  * request adds or removes it now (`now`: its diff of today), or did then (`then`: its diff at the earlier head) – a line

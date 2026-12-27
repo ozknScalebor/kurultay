@@ -120,6 +120,7 @@ export function stepUpdate(part: Json, stepId: (session: string, call: string) =
     rawInput: input,
     ...(path && kind !== 'execute' ? { locations: [{ path }] } : {}),
     ...(content.length ? { content } : {}),
+    ...(status === 'completed' && st.metadata ? { rawOutput: { metadata: st.metadata } } : {}),
   };
 }
 

@@ -60,6 +60,8 @@ export interface FakeHost {
   git(args: string[], cwd?: string): string;
   commit(branch: string, files: Record<string, string | null>, message: string, from?: string): string;
   open(r: OpenRequest): void;
+  /** the server's own number of comments stays as it is now (Azure DevOps has none: its threads are counted) – `false`: it is right again */
+  countStays(iid: number, stays: boolean): void;
   /** the merge request follows its branch (GitLab updates it on a push of its own, the fake does it here) */
   sync(iid: number): void;
   /** merged or closed: no longer open */
@@ -72,6 +74,8 @@ export interface FakeHost {
   base(iid: number): string;
   /** a comment of a person: on the whole, or on a line of the head (line), of the target (oldLine), made at a commit (head) */
   say(iid: number, author: string, body: string, at?: { path: string; line?: number; oldLine?: number; head?: string }, replies?: Array<[string, string]>): void;
+  /** the comments (whole threads) after the first `keep` are deleted on the server */
+  unsay(iid: number, keep: number): void;
   /** the server's own note on it (a push) */
   system(iid: number, body: string): void;
   /** what Kurultay wrote, in order */
@@ -136,6 +140,10 @@ function gitlabHost(gl: FakeGitLab): FakeHost {
     open(r) {
       gl.open({ iid: r.iid, title: r.title, description: r.description, author: r.author, branch: r.branch, target: r.target, reviewers: r.reviewers, assignees: r.assignees, draft: r.draft });
     },
+    countStays(iid, stays) {
+      if (stays) gl.countOf.set(iid, (gl.discussions.get(iid) ?? []).reduce((n, d) => n + d.notes.filter((x) => !x.system).length, 0));
+      else gl.countOf.delete(iid);
+    },
     sync: (iid) => void gl.sync(iid),
     shut: (iid) => gl.shut(iid),
     retarget: (iid, branch) => void (gl.mrs.find((m) => m.iid === iid)!.target = branch),
@@ -148,6 +156,7 @@ function gitlabHost(gl: FakeGitLab): FakeHost {
       const mr = gl.mrs.find((m) => m.iid === iid)!;
       gl.say(iid, author, body, at ? { new_path: at.path, old_path: at.path, new_line: at.line ?? null, old_line: at.oldLine ?? null, head_sha: at.head ?? mr.sha } : undefined, replies);
     },
+    unsay: (iid, keep) => void gl.discussions.set(iid, (gl.discussions.get(iid) ?? []).slice(0, keep)),
     system(iid, body) {
       gl.discussions.set(iid, [...(gl.discussions.get(iid) ?? []), { id: `sys${iid}-${Date.now()}`, notes: [{ id: 1, body, author: 'ozkan', at: '2026-12-01T09:00:00Z', system: true }] }]);
     },
@@ -240,6 +249,7 @@ function azureHost(az: FakeAzure): FakeHost {
       az.open({ id: r.iid, title: r.title, description: r.description, author: corp(r.author), branch: r.branch, target: r.target, draft: r.draft, reviewers: [...(r.reviewers ?? []), ...(r.assignees ?? [])].map(corp) });
     },
     // the pull request follows its branch by itself (a new iteration)
+    countStays: () => undefined,
     sync: () => undefined,
     shut(iid) {
       pr(iid).status = 'completed';
@@ -257,6 +267,8 @@ function azureHost(az: FakeAzure): FakeHost {
       const iteration = at?.head ? p.iterations.findIndex((i) => i.head === at.head) + 1 || 99 : undefined;
       az.say(iid, corp(author), body, at ? { path: at.path, line: at.line, oldLine: at.oldLine, ...(iteration ? { iteration } : {}) } : undefined, replies.map(([a, b]) => [corp(a), b]));
     },
+    // (what is deleted stays in the server's answer, with a mark)
+    unsay: (iid, keep) => void (az.threads.get(iid) ?? []).slice(keep).forEach((t) => (t.isDeleted = true)),
     system: (iid, body) => void az.system(iid, body),
     posts: () =>
       az.posts

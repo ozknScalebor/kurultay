@@ -25,7 +25,7 @@ process.env.KURULTAY_TEST_AGENT = TEST_AGENT;
 
 type Item = { id: string; iid: number; group: string; running: boolean; userNotes: number; review?: { status: string; findings: number; drafts: number; error?: string } };
 type List = { error?: string; items: Item[]; more: boolean };
-type Detail = { mr: { id: string; title: string; sha: string }; group: string; running: boolean; error?: string; review?: ReviewState; discussions: Array<{ path?: string; line?: number; kurultay: boolean; notes: Array<{ body: string }> }> };
+type Detail = { mr: { id: string; title: string; sha: string }; group: string; running: boolean; error?: string; review?: ReviewState; discussions: Array<{ id: string; path?: string; line?: number; kurultay: boolean; notes: Array<{ body: string }> }> };
 type Queue = { running?: string; paused: boolean; items: Array<{ key: string; state: string; review?: string }>; history: Array<{ key: string; status: string; review?: string; error?: string }> };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -651,6 +651,53 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
       assert.match(briefs.at(-1)!.task, /- src\/cache\.py:9 – [^:]+: \*\*Soru:\*\* .*bu bilerek mi\?.* \(answered: Değiştirilmedi: mevcut davranış böyle\.\)/);
       assert.deepEqual(st.findings.map((f) => [f.line, f.unsure ?? false, f.body]), [[6, false, 'Yol dışarı çıkabilir.'], [13, true, 'Bu bilerek mi?\n\nAnahtar yoksa hata verir.']]);
       assert.deepEqual(st.leftOut?.map((f) => [f.line, f.body, f.why]), [[7, 'Okunan veri boşsa çağıran bunu bilmiyor olabilir.', 'bu konu src/cache.py:9 yorumunda zaten konuşuluyor, yeni bir soru sorulmadı']]);
+    } finally {
+      looks = undefined;
+    }
+  });
+
+  it('after a push that moved the lines and renamed the file: what was asked and answered is not asked again, also when its thread is closed; what was done since, or deleted, is asked', async () => {
+    const svc = service();
+    const method = (name: string) => `    def ${name}(self, key):\n${Array.from({ length: 11 }, (_, i) => `        self.${name}_${i}(key)`).join('\n')}\n\n`;
+    const names = ['load', 'save', 'drop', 'move'];
+    const cache = (all: string[]) => `class Cache:\n${all.map(method).join('')}`;
+    /** the line of the n-th step of a method */
+    const line = (all: string[], name: string, n: number) => cache(all).split('\n').indexOf(`        self.${name}_${n}(key)`) + 1;
+    gl.commit('store/base', { 'src/cache.py': 'pass\n' }, 'Cache');
+    gl.commit('store/all', { 'src/cache.py': cache(names) }, 'All', 'store/base');
+    gl.open({ iid: 22, title: 'Store', author: 'ali', branch: 'store/all', target: 'store/base' });
+    await setup(svc);
+    await list(svc);
+    looks = () => ({ verdict: 'unsure', question: 'Bu bilerek mi?' });
+    try {
+      script = (step) => [...names.map((x) => comment('src/cache.py', line(names, x, 5), 'major', `${x} boş anahtarı kabul ediyor.`)), finish('Önbellek.')][step];
+      const first = await review(svc, 22);
+      assert.deepEqual(first.findings.map((f) => f.unsure), [true, true, true, true]);
+      assert.equal(((await svc.call('reviews.publish', { id: id(22) })) as ReviewState).status, 'published');
+      // load: answered and closed; save: done, and thanked for; drop: answered; move: deleted by a person
+      const threads = (await get(svc, id(22))).discussions;
+      const thread = (x: string) => threads.find((d) => d.notes[0]!.body.includes(`${x} boş`))!.id;
+      gl.reply(22, thread('load'), 'ali', 'Evet, böyle istendi.');
+      gl.resolve(22, thread('load'));
+      gl.reply(22, thread('save'), 'ozkan', 'Yapıldı (1234567890): artık bakılıyor.\n\n— Kurultay');
+      gl.reply(22, thread('save'), 'ali', 'Teşekkürler!');
+      gl.reply(22, thread('drop'), 'ali', 'Evet, bilerek.');
+      gl.unsay(22, threads.findIndex((d) => d.id === thread('move')));
+
+      // two methods above, in a file of another name
+      const now = ['find', 'peek', ...names];
+      gl.commit('store/all', { 'src/cache.py': null, 'src/store.py': cache(now) }, 'Two more');
+      gl.sync(22);
+      const say = (x: string, n: number, text: string) => comment('src/store.py', line(now, x, n), 'major', text);
+      script = (step) => [
+        say('find', 4, 'find dosyayı kapatmıyor.'),
+        ...names.map((x) => say(x, 7, `${x} için anahtar hiç denetlenmiyor.`)),
+        finish('Taşındı.'),
+      ][step];
+      const second = await review(svc, 22);
+      assert.deepEqual(second.findings.map((f) => f.body.split('\n\n')[1]), ['find dosyayı kapatmıyor.', 'save için anahtar hiç denetlenmiyor.', 'move için anahtar hiç denetlenmiyor.']);
+      assert.deepEqual(second.leftOut?.map((f) => [f.body, f.why]), ['load', 'drop'].map((x) => [`${x} için anahtar hiç denetlenmiyor.`, `bu konu src/store.py:${line(now, x, 5)} yorumunda zaten konuşuluyor, yeni bir soru sorulmadı`]));
+      assert.match(briefs.at(-1)!.task, /load boş anahtarı kabul ediyor\..* \(answered: Evet, böyle istendi\.\) \(settled since\)/);
     } finally {
       looks = undefined;
     }

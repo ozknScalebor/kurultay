@@ -38,8 +38,8 @@ export interface ToolStep {
   paths: string[];
   input?: unknown;
   output?: string;
-  /** file changes the agent reported with the step (ACP diff content) */
-  diffs?: Array<{ path: string; oldText?: string | null; newText: string }>;
+  /** file changes the agent reported with the step (ACP diff content); `line`: where in the file they begin, when they are only the piece that was replaced (OpenCode) */
+  diffs?: Array<{ path: string; oldText?: string | null; newText: string; line?: number }>;
 }
 
 export type AgentEvent =
@@ -160,8 +160,39 @@ export function stepPaths(u: AcpUpdate): string[] {
 
 function stepDiffs(u: AcpUpdate): ToolStep['diffs'] {
   const content = Array.isArray(u.content) ? u.content : u.content ? [u.content] : [];
-  const d = content.filter((c) => c?.type === 'diff' && typeof c.path === 'string' && typeof c.newText === 'string').map((c) => ({ path: c.path as string, oldText: (c.oldText as string | null | undefined) ?? null, newText: c.newText as string }));
+  const d: NonNullable<ToolStep['diffs']> = content.filter((c) => c?.type === 'diff' && typeof c.path === 'string' && typeof c.newText === 'string').map((c) => ({ path: c.path as string, oldText: (c.oldText as string | null | undefined) ?? null, newText: c.newText as string }));
+  const patch = (u.rawOutput as { metadata?: { diff?: unknown } } | undefined)?.metadata?.diff;
+  const line = d.length === 1 && typeof patch === 'string' ? beginsAt(d[0]!, patch) : undefined;
+  if (line) d[0]!.line = line;
   return d.length ? d : undefined;
+}
+
+/**
+ * The line of the file a replaced piece begins at, by the patch of the file OpenCode sends beside it. (Only the place is
+ * taken from the patch: its lines have lost the indentation they all have in common.)
+ */
+export function beginsAt(d: { oldText?: string | null; newText: string }, patch: string): number | undefined {
+  const [was, now] = [d.oldText ?? '', d.newText].map((t) => t.split('\n'));
+  let same = 0;
+  while (same < was!.length && same < now!.length && was![same] === now![same]) same++;
+  const [gone, came] = [was![same]?.trim(), now![same]?.trim()];
+  let first: number | undefined;
+  let at = { old: 0, now: 0 };
+  for (const l of patch.split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(l);
+    if (hunk) at = { old: Number(hunk[1]), now: Number(hunk[2]) };
+    else if (!at.old && !at.now) continue;
+    else if (l.startsWith('-') || l.startsWith('+')) {
+      const n = l.startsWith('-') ? at.old++ : at.now++;
+      const text = l.startsWith('-') ? gone : came;
+      first ??= n;
+      if (text && l.includes(text)) return Math.max(1, n - same);
+    } else if (l.startsWith(' ')) {
+      at.old++;
+      at.now++;
+    }
+  }
+  return first && Math.max(1, first - same);
 }
 
 /** the end of a text that was not told yet, by what its message said so far: all of it, or the rest of one that broke off */

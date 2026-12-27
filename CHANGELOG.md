@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **The second agent keeps your order when its conversation is shortened.** A conversation that became too long for the model's window went on with the model's own summary alone. A small model left out what you had asked: the agent asked what it was to do, and the turn ended as if the work were done. Each summary ends with your order now, word for word, and the agent is told how far it had read a large file.
+- **A suggested fix that breaks a line below it is not offered.** The code of a fix takes the place of one line. One that changed only the head of a method, while a line further down still used what it no longer takes, was offered and broke the file. The reviewer is told which line needs it and gives the fix again, or none.
+- **A review does not ask twice.** A question that you had answered on the merge request came back in the next review, a few lines away in other words. What the second look is not sure of is no new question where the same method was asked about already; it is listed under the draft with the reason.
+- The *Review* list says how many comments a merge request has, also right after they were written. gitlab.com's own number can stay behind for a quarter of an hour.
+- The work log shows an edit of the first agent at the lines of the file; it counted from the piece that was replaced.
+- A Jira issue that is worked on in a work tree said "Changed in your folder". It says "in the work tree".
+
 ## v0.6.3
 
 - **Settings has no Save button any more.** What you change is saved when you leave its field, a switch or a choice at once – also an address and a token. Under each address stands whether it is connected, or why not, so a typing mistake is seen where it was made. A value that cannot be stored says why under its field.

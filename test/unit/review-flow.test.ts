@@ -294,7 +294,7 @@ describe('a review, step by step: a small change', () => {
           return 'done';
         }
         // (as a small model answers: it says "right", and names the other one where it is asked)
-        return json({ findings: idsOf(t, 'finding').map((id) => ({ id, verdict: 'right', same: new RegExp(`Is ${id} the same problem.*"same": "(\\w+)"`).exec(t)?.[1] })) });
+        return json({ findings: idsOf(t, 'finding').map((id) => ({ id, verdict: 'right', same: new RegExp(`Is ${id} the same problem.*?"same": "(\\w+)"`).exec(t)?.[1] })) });
       },
     });
     const check = x.asked[1]!.text;
@@ -317,12 +317,45 @@ describe('a review, step by step: a small change', () => {
     });
     const at = { path: 'src/a.ts', line: 15, body: 'May it be empty?' };
     const kinds = (x: Run) => [...x.verdicts.values()].map((v) => v.kind);
-    const asked = await run([{ ...at, asked: true, answer: 'Not changed: it is meant so.' }]);
-    assert.match(asked.asked[1]!.text, /^Close to it: S1 \(line 15, written there before, answered: "Not changed: it is meant so\."\): "May it be empty\?"/m);
+    const answered = { ...at, asked: true as const, answer: 'Not changed: it is meant so.' };
+    const asked = await run([answered]);
+    assert.match(asked.asked[1]!.text, /^Close to it: S1 \(line 15, written there before, answered: "Not changed: it is meant so\."\): "May it be empty\?"; F1 \(line 2\): "[^"]*"\. Is F2 the same problem as one of them[^\n]* Answer it for F2: "same": "S1" – the id of that one; about something else: "same": "no"\.$/m);
     assert.deepEqual([...asked.verdicts.values()], [{ kind: 'unsure', question: 'Is it meant?' }, { kind: 'wrong', why: 'this is talked about already in the comment at src/a.ts:15, so it is not asked once more' }, { kind: 'unsure', question: 'Is it meant?' }]);
     // a comment nobody answered, and that asks nothing; a finding the second look confirms
     assert.deepEqual(kinds(await run([at])), ['unsure', 'unsure', 'unsure']);
     assert.deepEqual(kinds(await run([{ ...at, asked: true }], { verdict: 'right' })), ['right', 'right', 'right']);
+    // the second look says that it is about something else, or that it is that one
+    const unsure = { verdict: 'unsure', question: 'Is it meant?' };
+    for (const same of ['no', 'No, it is about the lock', 'none', false]) assert.deepEqual(kinds(await run([answered], { ...unsure, same })), ['unsure', 'unsure', 'unsure'], String(same));
+    for (const same of ['', 'yes']) assert.deepEqual(kinds(await run([answered], { ...unsure, same })), ['unsure', 'wrong', 'unsure'], same);
+    assert.deepEqual(kinds(await run([answered], { ...unsure, same: 'S1' })), ['unsure', 'wrong', 'wrong'], 'also from the method beside it');
+    // it calls the finding wrong, and proves nothing: nobody asks there
+    assert.deepEqual(kinds(await run([answered], { verdict: 'wrong', why: 'It works as intended.' })), ['unsure', 'unsure', 'unsure']);
+    // its thread is closed: the question is not asked again, the problem is said when it is there
+    const closed = { ...answered, settled: true as const };
+    assert.deepEqual(kinds(await run([closed])), ['unsure', 'wrong', 'unsure']);
+    assert.deepEqual(kinds(await run([closed], { verdict: 'right', same: 'S1' })), ['right', 'right', 'right']);
+    // the closing word does not say that all is well where a question is open
+    const summary = async (said: Said[]) => (await flow({ base: { 'src/a.ts': 'x\n' }, change: { 'src/a.ts': method('one') }, said, say: (t, { find }) => {
+      if (isCheck(t)) return json([{ id: 'F1', ...unsure }]);
+      find({ path: 'src/a.ts', line: 10, comment: 'Nobody looks whether it is there.' });
+      return json([]);
+    } })).r.summary;
+    assert.match(await summary([{ ...at, asked: true }]), /^No new problem was found; what was written before still stands: src\/a\.ts:15\./);
+    assert.match(await summary([closed]), /^No findings: the change looks sound\./);
+  });
+
+  it('outside of a method nothing is left out for what was asked close by: keys, statements and routes are about different things', async () => {
+    const x = await flow({
+      base: { 'app.yaml': 'x: 1\n' }, change: { 'app.yaml': Array.from({ length: 12 }, (_, i) => `key${i}: ${i}\n`).join('') },
+      said: [{ path: 'app.yaml', line: 2, body: 'Is the tag latest meant?', asked: true, answer: 'Yes.' }],
+      say: (t, { find }) => {
+        if (isCheck(t)) return json([{ id: 'F1', verdict: 'unsure', question: 'Is it meant?' }]);
+        find({ path: 'app.yaml', line: 6, comment: 'The test talks to the production database.' });
+        return 'done';
+      },
+    });
+    assert.deepEqual([...x.verdicts.values()].map((v) => v.kind), ['unsure']);
   });
 
   it('the same mistake at two places close to each other is two findings, given with the tool or as text; the second look is asked, and with no answer from it both stay', async () => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
+import { beginsAt } from '../../src/agents/driver.js';
 import { currentRow, gitFailure, modelRole, modelRows, testGitLab, testJira, type ModelRow } from '../../src/desktop/checks.js';
 import { defaultCapabilities } from '../../src/llm/models.js';
 import { Router } from '../../src/llm/router.js';
@@ -198,6 +199,32 @@ describe('desktop: work log', () => {
     log.onAgentEvent({ type: 'tool', step: { id: 'c1', title: 'run_commands', kind: 'execute', status: 'pending', paths: [], input: { commands: [{ command: 'javac -d out src/*.java', requires_approval: true }] } } }, 'Cline');
     const line = log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'run');
     assert.deepEqual([line?.what, line?.logs[0]], ['running `javac -d out src/*.java`', '$ javac -d out src/*.java']);
+  });
+
+  it('an edit whose texts are only the piece that was replaced (OpenCode) is shown at the file\'s own lines, as the code stands there; one with the whole file (Qwen Code) as before', () => {
+    const logs = (diff: { oldText: string; newText: string; line?: number }) => {
+      const log = new WorkLog('session', () => 0);
+      log.onAgentEvent({ type: 'tool', step: { id: 'e1', title: 'a.sql', kind: 'edit', status: 'completed', paths: ['/p/a.sql'], diffs: [{ path: '/p/a.sql', ...diff }], output: 'Edit applied successfully.' } }, 'OpenCode', '/p');
+      return log.snapshot().stages.flatMap((st) => st.lines).find((l) => l.k === 'edit')!.logs.slice(2);
+    };
+    // (as OpenCode 1.19.6 sends it: what all the lines have in front in common is taken off them)
+    const [oldText, newText] = ['    total = 0\n    -- old', '    total = 0\n    -- new\n    more'];
+    const patch = ['Index: /p/a.sql', '===', '--- /p/a.sql', '+++ /p/a.sql', '@@ -26,5 +26,6 @@', ' line 26', ' total = 0', '--- old', '+-- new', '+more', ' line 29', ' line 30', ''].join('\n');
+    assert.deepEqual(logs({ oldText, newText, line: beginsAt({ oldText, newText }, patch) }), ['@@ -28,1 +28,2 @@', '-    -- old', '+    -- new', '+    more']);
+    assert.deepEqual(logs({ oldText: 'a\nb\nc\n', newText: 'a\nB\nc\n' }), ['@@ -2,1 +2,1 @@', '-b', '+B']);
+    // a piece that is less than a line, one that only adds a line, one that only takes one away, one at two places
+    assert.equal(beginsAt({ oldText: 'size', newText: 'length' }, '@@ -8,3 +8,3 @@\n a\n-return v.size();\n+return v.length();\n b'), 9);
+    assert.equal(beginsAt({ oldText: 'x\ny', newText: 'x\nadded\ny' }, '@@ -8,3 +8,4 @@\n a\n x\n+added\n y'), 9);
+    assert.equal(beginsAt({ oldText: 'x\ngone\ny', newText: 'x\ny' }, '@@ -8,4 +8,3 @@\n a\n x\n-gone\n y'), 9);
+    assert.equal(beginsAt({ oldText: 'v1', newText: 'v2' }, '@@ -3,1 +3,1 @@\n-v1\n+v2\n@@ -50,1 +50,1 @@\n-v1\n+v2'), 3);
+    // (a model's piece with other spaces in front than the file: OpenCode finds it all the same, and changes all its lines)
+    assert.equal(beginsAt({ oldText: 'if a:\n  b()', newText: 'if a:\n  c()' }, '@@ -4,3 +4,3 @@\n x\n-if a:\n-    b()\n+if a:\n+  c()'), 5);
+    assert.equal(beginsAt({ oldText: 'a', newText: 'b' }, ''), undefined);
+    // a long one says that there is more of it – also one of so many lines that a list of them is no argument of a call any more
+    for (const length of [300, 200_000]) {
+      const long = logs({ oldText: '', newText: Array.from({ length }, (_, n) => `line ${n}`).join('\n') });
+      assert.deepEqual([long.length, long[1], long.at(-1)], [199, '+line 0', '… (more in the session folder)']);
+    }
   });
 
   it('a step Kurultay refused without asking anyone is in the log as a warning, with why and the command', () => {

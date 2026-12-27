@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { commentBody, REVIEW_MARK, summaryBody } from '../../src/desktop/reviews.js';
 import { gitlabBase, GitLabMrs, type GitLabError } from '../../src/integrations/gitlab-mr.js';
 import { BUILTIN_REVIEW_SKILLS } from '../../src/review/builtin.js';
-import { anchor, changedRanges, excerpt, hunkExcerpt, numbered, ownHunks, parseDiff } from '../../src/review/diff.js';
+import { anchor, carried, changedRanges, excerpt, hunkExcerpt, numbered, ownHunks, parseDiff } from '../../src/review/diff.js';
 import { cppStandard, detectLanguages, javaVersion, languageOf, satisfies, versionOf } from '../../src/review/language.js';
 import { applicable, chooseSkills, reviewSkills, skillsSection, type ReviewSkill } from '../../src/review/skills.js';
 import { SkillRegistry } from '../../src/skills/skills.js';
@@ -142,6 +142,50 @@ describe('review: the diff of a merge request', () => {
     assert.match(numbered(by('new/name.h')), /^### new\/name\.h \(renamed from old\/name\.h\)\n@@ line 1\n {5}1 {2}#pragma once\n- {7}int f\(\);\n\+ {4}2 {2}long f\(\);/);
     assert.equal(numbered(by('img.png')), '### img.png (new file)\n(binary file)');
     assert.match(numbered(by('gone.txt')), /^### gone\.txt \(deleted\)\n@@ line 0\n- {7}one\n- {7}two$/);
+  });
+});
+
+describe('review: where a line of an older commit stands now', () => {
+  /** `lines` as they were, and after a change: each line's place now, as text (`gone`: the line with the text that took its place) */
+  const now = (was: string[], is: string[], to = 'a.txt') => {
+    const dir = tmpProject({ 'a.txt': was.join('\n') + '\n', 'other.txt': 'x\n' }, { git: true, prefix: 'k-carried-' });
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+    git('add', '-A');
+    git('commit', '-qm', 'before');
+    const before = git('rev-parse', 'HEAD').trim();
+    if (to !== 'a.txt') git('mv', 'a.txt', to);
+    writeFileSync(join(dir, to), is.join('\n') + '\n');
+    git('add', '-A');
+    git('commit', '-qm', 'change', '--allow-empty');
+    const files = parseDiff(git('diff', '-M', '--unified=3', before, 'HEAD'));
+    assert.deepEqual(carried(files, { path: 'other.txt', line: 1 }), { path: 'other.txt', line: 1 });
+    return was.map((_, i) => carried(files, { path: 'a.txt', line: i + 1 }));
+  };
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`);
+
+  it('along with what is added and taken out above it, also in a file with another name; a changed line keeps its place', () => {
+    const was = lines(40);
+    const is = ['new 1', 'new 2', ...was.slice(0, 9), 'line ten', ...was.slice(10, 20), ...was.slice(23, 38), 'more', 'line 39', 'line 40', 'end'];
+    for (const to of ['a.txt', 'b.txt']) {
+      const at = now(was, is, to);
+      assert.ok(at.every((x) => x?.path === to));
+      was.forEach((text, i) => {
+        if (is.includes(text)) assert.equal(is[at[i]!.line - 1], text, `${to}: ${text}`);
+      });
+      assert.equal(is[at[9]!.line - 1], 'line ten');
+      // (three lines that are gone: where they were)
+      assert.deepEqual(at.slice(20, 23).map((x) => is[x!.line - 1]), ['line 24', 'line 24', 'line 24']);
+    }
+  });
+
+  it('the file is gone, or its end is', () => {
+    const dir = tmpProject({ 'a.txt': 'one\ntwo\n', 'b.txt': 'x\n' }, { git: true, prefix: 'k-carried-' });
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+    git('add', '-A');
+    git('commit', '-qm', 'before');
+    git('rm', '-q', 'a.txt');
+    assert.equal(carried(parseDiff(git('diff', 'HEAD', '-M')), { path: 'a.txt', line: 2 }), undefined);
+    assert.deepEqual(now(lines(10), lines(6)).map((x) => x!.line), [1, 2, 3, 4, 5, 6, 6, 6, 6, 6]);
   });
 });
 

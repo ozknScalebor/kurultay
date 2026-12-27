@@ -814,6 +814,117 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 = 1): void {
     await here.call('reviews.discard', { id: id(5) });
   });
 
+  it('the list says how many comments there are when the server\'s own number stays behind: as many as were read, and Kurultay\'s own with them; another number of the server counts again', async () => {
+    let svc = service();
+    await setup(svc);
+    sixty(6, 'fix/count');
+    gl.say(6, 'ayse', 'Merhaba.');
+    const said = async () => entry(await list(svc), 6).userNotes;
+    assert.equal(await said(), 1);
+    gl.countStays(6, true);
+    gl.say(6, 'ayse', 'Bir soru.', undefined, [['ali', 'Bir yanıt.']]);
+    await get(svc, id(6));
+    assert.equal(await said(), 3);
+    await review(svc, 6, on(3, 'Boş listede sıfıra bölünür.'));
+    assert.equal((await publish(svc, 6)).status, 'published');
+    assert.equal(await said(), 5);
+    await svc.dispose();
+    svc = service();
+    assert.equal(await said(), 5, 'a new start');
+    await get(svc, id(6));
+    assert.equal(await said(), 5);
+    gl.countStays(6, false);
+    assert.equal(await said(), 5);
+    gl.say(6, 'ayse', 'Teşekkürler.');
+    assert.equal(await said(), 6, 'the server knows of one more');
+  });
+
+  it('… and it stays right: comments that were deleted, a closing note that failed, a comment whose answer was lost, an answer of the server that came too late, the app closed at once', async () => {
+    let lose = 0;
+    let slow = false;
+    let release = (): void => undefined;
+    const slowly: typeof fetch = async (url, init) => {
+      const comments = /\/(discussions|threads)(\?|$)/.test(String(url));
+      const r = await fetch(url, init);
+      // (a gateway gives up; the server wrote it all the same)
+      if (comments && init?.method === 'POST' && lose && !--lose) return new Response('{}', { status: 504 });
+      if (comments && (init?.method ?? 'GET') === 'GET' && slow) {
+        slow = false;
+        const text = await r.text();
+        await new Promise<void>((ok) => (release = ok));
+        return new Response(text, { status: r.status, headers: { 'content-type': 'application/json' } });
+      }
+      return r;
+    };
+    let svc = service({ fetch: slowly, reviewListTtlMs: 60_000 });
+    await setup(svc);
+    for (const [iid, name] of [[7, 'deleted'], [8, 'behind'], [9, 'closing'], [10, 'lost'], [11, 'late']] as const) {
+      sixty(iid, `fix/count-${name}`);
+      gl.say(iid, 'ayse', 'Merhaba.');
+    }
+    const said = async (iid: number) => entry(await list(svc), iid).userNotes;
+    /** … as the window shows it, with no new round to the server */
+    const shown = async (iid: number) => entry((await svc.call('reviews.list')) as List, iid).userNotes;
+    const three = async (iid: number) => void (await review(svc, iid, on(3, 'Boş listede sıfıra bölünür.'), on(40, 'Sonuç kullanılmıyor.')));
+
+    // deleted on the server, whose number is right: 4, then 1
+    await list(svc);
+    await three(7);
+    await publish(svc, 7);
+    assert.equal(await shown(7), 4);
+    await get(svc, id(7));
+    assert.equal(await said(7), 4);
+    gl.unsay(7, 1);
+    assert.equal(await said(7), 1);
+    assert.equal(await said(7), 1, 'and it stays so');
+
+    // the server's number is behind, and what was written is deleted before it moves: it never does
+    gl.countStays(8, true);
+    await three(8);
+    await publish(svc, 8);
+    gl.unsay(8, 1);
+    await svc.dispose();
+    svc = service({ fetch: slowly, reviewListTtlMs: 60_000 });
+    await until(async () => (await said(8)) === 1, 10_000, 'the comments that are left');
+
+    // the closing note fails after two comments were written: they count
+    gl.countStays(9, true);
+    await three(9);
+    gl.fail({ note: 500, times: 1 });
+    await assert.rejects(publish(svc, 9));
+    gl.fail(undefined);
+    assert.equal(await shown(9), 3);
+    assert.equal((await publish(svc, 9)).status, 'published');
+    assert.equal(await shown(9), 4);
+
+    // a comment whose answer was lost (the closing note went after it): the page counts it, the next Publish does not once more
+    gl.countStays(10, true);
+    await three(10);
+    lose = 2;
+    assert.equal((await publish(svc, 10)).status, 'draft');
+    await get(svc, id(10));
+    assert.equal(await said(10), 4);
+    assert.equal((await publish(svc, 10)).status, 'published');
+    assert.equal(await shown(10), 4);
+
+    // a read that began before Publish answers after it
+    gl.countStays(11, true);
+    await three(11);
+    slow = true;
+    await svc.call('reviews.get', { id: id(11), refresh: true });
+    await publish(svc, 11);
+    assert.equal(await shown(11), 4);
+    release();
+    await sleep(200);
+    assert.equal(await shown(11), 4, 'the old answer');
+
+    // the app is closed before the list was read again
+    await svc.dispose();
+    svc = service();
+    assert.equal(await said(11), 4, 'a new start');
+    for (const iid of [8, 9, 10, 11]) gl.countStays(iid, false);
+  });
+
   it('what was reviewed is asked once for each merge request, also after a new start; a server that refuses is left alone for five minutes', async (t) => {
     for (let n = 21; n <= 32; n++) {
       gl.open({ iid: n, title: `Many ${n}`, author: 'ali', branch: 'docs/readme' });
