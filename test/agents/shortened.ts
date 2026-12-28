@@ -9,7 +9,7 @@
  * not one that changes the file meanwhile.
  */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -151,20 +151,31 @@ export function agentShortened(id: AgentId): void {
     });
 
     it('a long message after others: the turn goes on once the conversation is shortened; one that never fits ends it, and it does not shorten without end', async () => {
-      const h = await host.run(id, 'long', { cwd: work, purpose: 'session', label: 'long' });
-      for (const [length, fits] of [[16_000, true], [24_000, false]] as const) {
-        const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
-        const say = (text: string) => h.rt.prompt(sid, text, undefined, undefined, text);
-        left = 0;
-        for (let i = 0; i < 6; i++) await say(`Message ${i}: ${'word '.repeat(600)}`);
-        summaries = 0;
-        const end = await say(`Look at this: ${'the limit holds '.repeat(length / 16)}`).catch((e: Error) => e.message);
-        if (fits) assert.equal(end, 'end_turn');
-        else assert.match(end, /^The model's context window is 16K tokens, /);
-        assert.ok(summaries > 0 && summaries <= 4, `${length} characters: ${summaries} summaries`);
-        assert.equal(await say('And a short one.'), 'end_turn');
+      // (whether the agent sums the long message up as well, or sends it once more, depends on how much stood before it: the
+      // system prompt is longer on Windows, or with rules of the project)
+      const [goesOn, tooLong] = [/^end_turn$/, /^The model's context window is 16K tokens, /];
+      const either = new RegExp(`${goesOn.source}|${tooLong.source}`);
+      const rules = join(work, 'AGENTS.md');
+      for (const more of [0, 600]) {
+        if (more) writeFileSync(rules, 'A rule. '.repeat(more / 8));
+        const h = await host.run(id, 'long', { cwd: work, purpose: 'session', label: 'long' });
+        for (const [length, ends] of [[16_000, goesOn], [24_000, either], [60_000, tooLong]] as const) {
+          const sid = (await h.rt.newSession(work, h.mcp)).sessionId;
+          const say = (text: string) => h.rt.prompt(sid, text, undefined, undefined, text);
+          left = 0;
+          for (let i = 0; i < 6; i++) await say(`Message ${i}: ${'word '.repeat(600)}`);
+          summaries = 0;
+          const end = await say(`Look at this: ${'the limit holds '.repeat(length / 16)}`).catch((e: Error) => e.message);
+          assert.match(end, ends, `${length} characters`);
+          assert.ok(summaries > 0 && summaries <= 4, `${length} characters: ${summaries} summaries`);
+          if (ends === tooLong) continue;
+          // (the window has no room for the whole of it beside the tools: the model is told that it is cut)
+          if (length > 16_000 && goesOn.test(end)) assert.match(JSON.stringify(seen.at(-1)!.messages), /as far as there was room for it[^:]*:\\n\\nLook at this: the limit holds .*…\[\d+ characters cut\]…/);
+          assert.equal(await say('And a short one.'), 'end_turn');
+        }
+        await host.end(id, 'long');
       }
-      await host.end(id, 'long');
+      rmSync(rules);
     });
 
     it('a file larger than the window: a model that goes on where it is told reads it to its end; one that begins anew each time ends the turn, with the reason', async () => {
