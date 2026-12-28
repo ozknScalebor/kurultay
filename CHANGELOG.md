@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.6.4
 
 - **The agent keeps your order when its conversation is shortened.** A conversation that became too long for the model's window went on with the model's own summary alone. A small model left out what you had asked: the agent asked what it was to do, and the turn ended as if the work were done. Each summary ends with what you asked now, word for word, and with where an attached file is. What you asked before that is told as over: the agent goes back to it when you say "go on", and does not carry out by itself what it had done already or what you had stopped. It is told how far it had read a large file.
 - **A suggested fix that breaks a line below it is not offered.** The code of a fix takes the place of one line. One that changed only the head of a method, while a line further down still used what it no longer takes, was offered and broke the file. The reviewer is told which line needs it and gives the fix again, or none. The same holds for two fixes that only work together, as a name changed in two comments.
