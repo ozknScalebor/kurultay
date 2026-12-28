@@ -132,8 +132,11 @@ describe('Stop of a Jira issue\'s work', () => {
     const r = await row('ABC-5');
     assert.deepEqual([r.state, r.stopping, r.detail], ['running', true, 'stopping …']);
     await settled('ABC-5');
-    const s = await session(sid);
-    assert.deepEqual([s.running, s.turns[0]!.result?.status, s.turns[0]!.result?.files.map((f) => f.path)], [false, 'stopped', ['src/door.js']], 'its turn ended before the work did');
+    let s = await session(sid);
+    assert.deepEqual([s.running, s.turns[0]!.result?.status], [false, 'stopped'], 'its turn ended before the work did');
+    // (what it changed is said with its end or, where git needs longer than Stop waits for it, a little later)
+    s = await until(async () => { const x = await session(sid); return x.turns[0]!.result?.comparing ? undefined : x; }, 20_000, 'what it changed');
+    assert.deepEqual(s.turns[0]!.result?.files.map((f) => f.path), ['src/door.js']);
     await svc.call('sessions.send', { id: sid, text: 'go on' });
     const s2 = await until(async () => { const x = await session(sid); return x.turns.length > 1 && !x.running ? x : undefined; }, 30_000, 'the next turn');
     assert.deepEqual([s2.turns[1]!.text, s2.turns[1]!.answer], ['go on', 'here again']);
