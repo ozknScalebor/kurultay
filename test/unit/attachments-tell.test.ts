@@ -76,6 +76,21 @@ describe('what an agent is told', () => {
     assert.ok(t.includes('It is too long to stand here') && t.includes(pathIn(a, a.text!.file)) && t.length < 2_800, `${t.length}`);
   });
 
+  it('an agent that can open no file is not told to: of a long text as much as may stand in a message, and that the rest is not there', async () => {
+    const line = `${'x'.repeat(99)}\n`;
+    const [long, short, pic] = [await add('uzun.txt', line.repeat(200)), await add('kisa.txt', 'bir satır'), await addAttachment({ name: 'a.png', path: file('picture.png') })];
+    const t = tellAgent([long, short, pic].map(markOf).join(' '), { reads: false, images: false });
+    assert.ok(t.text.includes(`20,000 characters, 201 lines. The rest of it is not shown. It begins:)\n${line.repeat(119)}`), t.text.slice(0, 400));
+    assert.ok(t.text.includes('kind="text file">\nbir satır\n</file>') && t.text.includes('(it is not shown here)</file>'), t.text.slice(-400));
+    assert.doesNotMatch(t.text, /path=|text=|search in it|file tool/);
+    assert.equal(t.roots.length, 3, 'the conversation knows of them: they go when it goes');
+    // (a short one behind two long ones stands there whole, as it does for an agent that can open the others)
+    const rules = await add('kurallar.txt', 'kural\n'.repeat(400));
+    for (const window of [undefined, 24_576, 131_072]) {
+      for (const reads of [true, false]) assert.ok(tellAgent([long, await add('uzun2.txt', line.repeat(300)), rules].map(markOf).join(' '), { reads, ...(window ? { window } : {}) }).text.includes('kural\n'.repeat(400).trimEnd()), `${window} ${reads}`);
+    }
+  });
+
   it('pictures go beside the text, in the order they are named; an agent that takes none is told where they are', async () => {
     const [a, b] = [await addAttachment({ name: 'a.png', path: file('picture.png') }), await addAttachment({ name: 'b.jpg', path: file('photo.jpg') })];
     const t = tellAgent(`Karşılaştır ${markOf(b)} ${markOf(a)}`);

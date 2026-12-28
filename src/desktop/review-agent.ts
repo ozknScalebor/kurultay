@@ -12,6 +12,7 @@ import type { KurultayTool } from '../agents/gateway.js';
 import type { KEvent } from '../util/events.js';
 import type { FileDiff } from '../review/diff.js';
 import type { Said, Verdict } from './review-flow.js';
+import type { ReviewNow } from './review-now.js';
 
 export interface ReviewRunRequest {
   /** the folder the agent reads (the merge request's work tree, the project) */
@@ -35,6 +36,8 @@ export interface ReviewRunRequest {
   onPhase?: (text: string) => void;
   /** what the agent does now (a step that reads or searches) */
   onStep?: (text: string) => void;
+  /** what the review waits for, since when (undefined: for nothing of the agent) */
+  onNow?: (now: ReviewNow | undefined) => void;
   /** a model reviews without pictures of the person's notes, and why (undefined: it has them all) */
   onUnseen?: (text: string | undefined) => void;
   /** the gateway's events of the run (the usage bars) */

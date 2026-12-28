@@ -456,19 +456,38 @@ function partsOf() {
  */
 function runProgress(stop) {
   const part = partsOf();
-  return ({ what, title, notes, activity, stopping, publishing }) => {
-    const card = part('card', '', () => h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' }));
+  const card = h('section', { class: 'card rvrun', role: 'status', 'aria-label': 'Review progress' });
+  /** how long it waits for what it waits for now (not read out each second); counted as long as it is on the screen */
+  const waited = h('span', { class: 'muted', 'aria-hidden': 'true', 'data-waited': '' });
+  let since;
+  let clock;
+  const count = () => setText(waited, since ? forSeconds(since) : '');
+  const tick = () => {
+    if (since && card.isConnected) return count();
+    clock = window.clearInterval(clock);
+  };
+  return ({ what, title, notes, activity, now, stopping, publishing }) => {
     card.toggleAttribute('data-publishing', !!publishing);
+    since = stopping ? undefined : now?.at;
+    count();
+    clock ??= window.setInterval(tick, 1000);
     return setInPlace(card,
       setInPlace(part('head', '', () => h('div', { class: 'rvphase' })),
         part('mark', what, () => mark('running', what)), part('title', title, () => h('b', {}, title)),
         part('notes', notes.join(''), () => h('small', {}, notes.map((n) => ` · ${n}`))),
         part('grow', '', () => h('span', { class: 'grow' })), part('stop', String(!!stopping), () => stopBtn(stopping, stop))),
-      activity?.length ? part('activity', JSON.stringify(activity), () => h('div', { class: 'rvact mono' }, activity.map((a) => h('div', {}, a)))) : null);
+      activity?.length ? part('activity', JSON.stringify(activity), () => h('div', { class: 'rvact mono' }, activity.map((a) => h('div', {}, a)))) : null,
+      since ? setInPlace(part('now', '', () => h('div', { class: 'rvnow mono' })), part('nowWhat', now.what, () => h('span', {}, `${now.what} …`)), waited) : null);
   };
 }
 /** … of a review as it goes on (`rv`: what it has so far) */
 const reviewNotes = (rv) => [rv.steps ? plural(rv.steps, 'step') : '', rv.findings.length ? `${plural(rv.findings.length, 'finding')} so far` : ''].filter(Boolean);
+
+/** how long it is since then: 1m 20s */
+function forSeconds(since) {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(since)) / 1000));
+  return `${s >= 60 ? `${Math.floor(s / 60)}m ` : ''}${s % 60}s`;
+}
 
 /** set the text of an element, only when it is another one */
 const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
@@ -3890,8 +3909,7 @@ function sessionScreen(id, projectArg, opts = {}) {
   function turnTime() {
     const since = data?.running && !data.question && !data.ask ? data.turns.at(-1)?.at : undefined;
     if (!since) return '';
-    const s = Math.max(0, Math.round((Date.now() - Date.parse(since)) / 1000));
-    return `${s >= 60 ? `${Math.floor(s / 60)}m ` : ''}${s % 60}s`;
+    return forSeconds(since);
   }
   /** the time of the running turn, beside what it does (the head shows no state: the conversation does) */
   function paintPill() {
@@ -4387,7 +4405,7 @@ function queueScreen() {
       : h('div', { class: 'empty' }, 'No issue done from the queue yet.'));
   }
   void refresh();
-  return { el, refresh: (topic) => (topic === 'queue' || topic === 'jira' || topic === 'reviews' ? refresh() : undefined) };
+  return { el, refresh: (topic, _id, live) => (topic === 'queue' || topic === 'jira' || (topic === 'reviews' && !live) ? refresh() : undefined) };
 }
 
 // ---------- merge request reviews ----------
@@ -4797,7 +4815,7 @@ function reviewScreen(id) {
   const drawProgress = runProgress(() => run(null, () => call('reviews.stop', { id })));
   const progress = (review) => drawProgress(data.publishing
     ? { what: 'publishing', title: 'Sending the comments', notes: review.findings.length ? [`${review.findings.filter((f) => f.state === 'published').length} of ${review.findings.length}`] : [], stopping: data.stopping, publishing: true }
-    : { what: 'reviewing', title: capital(review.phase ?? 'working'), notes: reviewNotes(review), activity: review.activity, stopping: data.stopping });
+    : { what: 'reviewing', title: capital(review.phase ?? 'working'), notes: reviewNotes(review), activity: review.activity, now: review.now, stopping: data.stopping });
 
   function facts(review) {
     const chips = [
@@ -5228,7 +5246,7 @@ function localReviewScreen(root) {
   }
 
   const drawProgress = runProgress(() => run(null, () => call('local.stop', { root })));
-  const progress = (rv) => drawProgress({ what: 'reviewing', title: capital(rv.phase ?? 'working'), notes: reviewNotes(rv), activity: rv.activity, stopping: data.project.stopping });
+  const progress = (rv) => drawProgress({ what: 'reviewing', title: capital(rv.phase ?? 'working'), notes: reviewNotes(rv), activity: rv.activity, now: rv.now, stopping: data.project.stopping });
 
   const here = stillHere(el);
   /** the work goes on in the project: the review's conversation there, with its Git panel (its way back leads here) */
@@ -6874,7 +6892,7 @@ const lookAtPictures = oneAtATime(async () => {
 });
 selectMenus();
 api.onChange((c) => {
-  // (live: a running turn went on – the side panel shows nothing of its steps)
+  // (live: a running turn went on, or a review waits for something else – the side panel shows nothing of that)
   if (!c.live && ['projects', 'status', 'jira', 'session', 'settings', 'queue', 'ask', 'skills', 'reviews', 'local-review'].includes(c.topic)) refreshSide();
   else if (c.topic === 'usage') refreshStatus();
   if (c.topic === 'picture') return void lookAtPictures();
