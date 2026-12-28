@@ -99,6 +99,8 @@ let mock: MockServerHandle;
 let slow: MockServerHandle;
 let fake: Awaited<ReturnType<typeof fakeServers>>;
 let svc: DesktopService;
+/** where the work of the issue is done, as Run's window says it */
+let place: { kind: 'git'; repo: string; target: string };
 const changes: Array<{ topic: string; id: string }> = [];
 const notes: Array<{ title: string; body?: string }> = [];
 const project = tmpProject(PROJECT, { git: true, prefix: 'k-desktop-proj-' });
@@ -157,14 +159,16 @@ describe('desktop service', () => {
     await assert.rejects(() => svc.call('projects.add', { path: join(home, 'missing') }), /not a folder/);
     await assert.rejects(() => svc.call('sessions.start', { project, text: '  ' }), /write what to do/);
     await assert.rejects(() => svc.call('sessions.start', { project: '', text: 'x' }), /open a project folder/);
-    await assert.rejects(() => svc.call('jira.run'), /No settings yet/);
+    await assert.rejects(() => svc.call('jira.run'), /which issue\?/);
+    await assert.rejects(() => svc.call('jira.run', { key: 'ABC-7' }), /No settings yet/);
     await assert.rejects(() => svc.call('jira.issue', { key: 'ABC-7' }), /No settings yet/);
   });
 
   it('saves the settings, tests the models, Jira and GitLab', async () => {
     const bare = remote();
-    // the issue names its repository and target branch (Settings › GitLab has the address and the token)
-    fake.issue.fields.description = `Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`;
+    place = { kind: 'git', repo: pathToFileURL(bare).href, target: 'main' };
+    // (what the description says of a repository is not read: the work is done where Run's window says)
+    fake.issue.fields.description = 'Implement clamp(value, min, max) in src/mathutil.js @kurultay{repo:https://gitlab.local/else/where.git,target_branch:nowhere}';
     const saved = (await svc.call('settings.save', {
       access: { baseUrl: mock.url, apiKey: '', models: ['mock-coder-strong'], helper: { baseUrl: '', models: [] }, jira: { url: fake.url, token: 'pat', username: '', mention: '' }, gitlab: { url: fake.url, token: 'gl' } },
       general: { jiraReadSeconds: 1 },
@@ -458,17 +462,17 @@ describe('desktop service', () => {
     const list = (await svc.call('jira.list', { refresh: true })) as { configured: boolean; issues: Array<{ key: string; state: string; detail: string; project: string }>; watching: boolean };
     assert.equal(list.configured, true);
     // assigned to you, not handed over yet
-    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'assigned', 'assigned to you – Run hands it to Kurultay']]);
-    // "Run all waiting" does not take an issue that was never handed over
-    await svc.call('jira.run');
-    await until(async () => !((await svc.call('jira.list')) as { busy: boolean }).busy, 30_000, 'the pass');
+    assert.deepEqual(list.issues.map((i) => [i.key, i.state, i.detail]), [['ABC-7', 'assigned', 'assigned to you – Run hands it to Kurultay and asks where the work is done']]);
+    // a place is asked for: neither Run nor the queue takes it without one, whatever its description says
+    await assert.rejects(() => svc.call('jira.run', { key: 'ABC-7' }), /choose where the work on ABC-7 is done/);
+    await assert.rejects(() => svc.call('jira.queue.add', { key: 'ABC-7' }), /choose where the work on ABC-7 is done/);
     const idle = (await svc.call('jira.list', { refresh: true })) as { issues: Array<{ state: string }> };
     assert.deepEqual([idle.issues[0]!.state, fake.mrs.length], ['assigned', 0]);
     const before = (await svc.call('jira.issue', { key: 'ABC-7' })) as { log?: unknown; details: Array<{ k: string; v: string }> };
     assert.equal(before.log, undefined);
     assert.match(before.details[0].v, /^kurultay\/ABC-7-<words of the work> → /, 'before the first run the words are not known yet');
-    await svc.call('jira.run', { key: 'ABC-7' });
-    await assert.rejects(() => svc.call('jira.run'), /being worked on/);
+    await svc.call('jira.run', { key: 'ABC-7', source: place });
+    await assert.rejects(() => svc.call('jira.run', { key: 'ABC-8', source: place }), /ABC-7 is being worked on/);
     const running = (await svc.call('jira.list')) as { issues: Array<{ state: string }>; busy: boolean };
     assert.equal(running.busy, true);
     const done = await until(async () => {
@@ -513,7 +517,7 @@ describe('desktop service', () => {
     await assert.rejects(() => svc.call('jira.queue.add', { key: 'not a key' }), /not a Jira issue key/);
     // queued while paused: nothing starts
     await svc.call('jira.queue.pause', { paused: true });
-    let q = (await svc.call('jira.queue.add', { key: 'ABC-7' })) as Q;
+    let q = (await svc.call('jira.queue.add', { key: 'ABC-7', source: place })) as Q;
     assert.deepEqual(q.items.map((i) => [i.key, i.state, i.position]), [['ABC-7', 'paused', 1]]);
     assert.equal(((await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; queued?: number }> }).issues[0].queued, 1);
     assert.equal(((await svc.call('jira.list')) as { busy: boolean }).busy, false);
@@ -582,14 +586,16 @@ describe('desktop service', () => {
       [{ status: 'no-change' }, 'nochange', /no change/],
       [{ status: 'merge-request', mr: 'https://x/mr/1' }, 'mr', /https:\/\/x\/mr\/1/],
     ];
+    // (the place chosen for it stays, as in the app)
+    const { choices } = JSON.parse(readFileSync(join(home, 'jira-state.json'), 'utf8'));
     for (const [st, state, detail] of states) {
-      writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ issues: { 'ABC-7': { hash, at: new Date().toISOString(), ...st } } }));
+      writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ issues: { 'ABC-7': { hash, at: new Date().toISOString(), ...st } }, choices }));
       const l = (await svc.call('jira.list')) as { issues: Array<{ state: string; detail: string }> };
       assert.equal(l.issues[0].state, state);
       assert.match(l.issues[0].detail, detail);
     }
     fake.issue.fields.comment.comments.push({ id: '500', body: '@kurultay also add a test' });
-    writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ issues: { 'ABC-7': { hash, at: new Date().toISOString(), status: 'merge-request', lastComment: '100' } } }));
+    writeFileSync(join(home, 'jira-state.json'), JSON.stringify({ issues: { 'ABC-7': { hash, at: new Date().toISOString(), status: 'merge-request', lastComment: '100' } }, choices }));
     const asked = (await svc.call('jira.list', { refresh: true })) as { issues: Array<{ state: string; detail: string }> };
     assert.deepEqual([asked.issues[0].state, asked.issues[0].detail], ['waiting', 'new comment with @kurultay']);
   });
@@ -705,7 +711,7 @@ describe('desktop service', () => {
     };
     const mrsBefore = fake.mrs.length;
     try {
-      await svc.call('jira.run', { key: 'ABC-7' });
+      await svc.call('jira.run', { key: 'ABC-7', source: place });
       const done = await until(async () => {
         const l = (await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; state: string }> };
         return !l.busy ? l : undefined;
@@ -741,7 +747,7 @@ describe('desktop service', () => {
     try {
       // this run on another agent than the settings' one
       await assert.rejects(svc.call('jira.run', { key: 'ABC-7', agent: 'openhands' }), /no such agent: openhands/);
-      await svc.call('jira.run', { key: 'ABC-7', agent: 'qwen' });
+      await svc.call('jira.run', { key: 'ABC-7', source: place, agent: 'qwen' });
       const done = await until(async () => {
         const l = (await svc.call('jira.list')) as { busy: boolean; issues: Array<{ key: string; state: string }> };
         return !l.busy ? l : undefined;

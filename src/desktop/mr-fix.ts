@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { activeGit, kurultayHome, projectSlug, stateDirFor, type GitKind, type GitLabConfig, type KurultayConfig } from '../config.js';
-import { hostName, mrApi, repoPathOf, requestName, serverOf, webOf, type MrApi } from '../integrations/git-host.js';
+import { hostName, mrApi, repoPathOf, requestName, serverOf, type MrApi } from '../integrations/git-host.js';
 import type { MergeRequestInfo, MrDiscussion } from '../integrations/gitlab-mr.js';
 import { GitRepo } from '../integrations/gitlab.js';
 import { ANSWER_MARK, codeAt, copySharedState, mrCommentText, mrRequests, mrSays, mrWhere, MR_REVIEW_NOTE, type MrAnswer } from '../integrations/jira-worker.js';
@@ -14,6 +14,7 @@ import { git } from './git-fresh.js';
 import { takeIn } from './git-panel.js';
 import { reviewLanguage, type ReviewLanguage } from './review-agent.js';
 import { parseReviewId, REVIEW_MARK } from './reviews.js';
+import { remotesOf, sameRepo } from './same-repo.js';
 
 /**
  * Fix with AI on a merge request – anybody's, of any project, of a Jira issue too. The whole work stays in Review: its
@@ -144,49 +145,6 @@ const firstLine = (r: { stdout: string; stderr: string }): string => {
   const lines = (r.stderr || r.stdout).trim().split('\n').map((l) => l.trim()).filter(Boolean);
   return (lines.find((l) => /^(fatal|error):|rejected|denied/i.test(l)) ?? lines[0] ?? 'git gave no reason').slice(0, 300);
 };
-
-/** an address without its credentials, ".git" and case – to compare two of them */
-const plain = (url: string): string => {
-  let u = url.trim().replace(/^(https?:\/\/)[^/@]*@/i, '$1');
-  try {
-    // (an address writes a space as %20, a folder's name does not)
-    u = decodeURIComponent(u);
-  } catch {
-    /* a % of its own: compared as it is */
-  }
-  // file:///D:/a is D:\a, as git keeps it on Windows
-  return u.replace(/^file:\/\/(\/(?=[a-z]:))?/i, '').replace(/\\/g, '/').replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
-};
-const hostOf = (url: string): string | undefined => /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?([^:/]+)[:/]/i.exec(url.trim())?.[1]?.toLowerCase();
-
-/** is this remote the repository (by its HTTPS or SSH address, or any other address of it on the same server) – `server`: the one of the settings */
-export function sameRepo(kind: GitKind, address: string, repo: { path: string; urls: string[] }, server?: string): boolean {
-  const remote = webOf(kind, address);
-  const urls = repo.urls.filter(Boolean).map((u) => webOf(kind, u));
-  if (urls.some((u) => plain(u) === plain(remote))) return true;
-  // the same path on another server is another repository (a mirror) – on Azure DevOps in another collection, too
-  const near = urls.filter((u) => hostOf(u) && hostOf(u) === hostOf(remote));
-  if (!near.length) return false;
-  const web = urls.find((u) => /^https?:/i.test(u));
-  try {
-    const place = (u: string) => {
-      const r = repoPathOf(kind, u, server);
-      return `${r.base}/${r.path}`.toLowerCase();
-    };
-    if (kind === 'azure') return near.some((u) => place(u) === place(remote));
-    const root = web ? plain(web).slice(0, -repo.path.length - 1) : undefined;
-    const at = /^https?:/i.test(remote) && root ? plain(remote).slice(root.length + 1) : repoPathOf(kind, remote).path;
-    return at.toLowerCase() === repo.path.toLowerCase();
-  } catch {
-    return false;
-  }
-}
-
-/** the remotes of a folder: name and address */
-async function remotesOf(dir: string): Promise<Array<{ name: string; url: string }>> {
-  const out = (await git(dir, ['config', '--get-regexp', '^remote\\..*\\.url$'])).stdout;
-  return out.split('\n').map((l) => /^remote\.(.+)\.url\s+(.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ name: m[1]!, url: m[2]! }));
-}
 
 /** others' commits came into the work: a line of a comment may have another number now */
 const withoutLine = ({ line: _line, ...c }: FixComment): FixComment => c;

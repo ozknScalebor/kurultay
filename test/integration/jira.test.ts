@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import { branchName, GitRepo, projectOf, repoSlug } from '../../src/integrations/gitlab.js';
-import { descriptionChange, JiraClient, mentionSettings, missingSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf } from '../../src/integrations/jira.js';
+import { descriptionChange, JiraClient, mentionSettings, repoFor, requestOf, settingPairs, targetBranchFor, taskOf } from '../../src/integrations/jira.js';
 import { Inbox } from '../../src/integrations/inbox.js';
 import { cleanIssueWork, goalText, installStartup, issueWorkPaths, JiraWorker, ModelsDownError, projectFolder } from '../../src/integrations/jira-worker.js';
 import { tmpProject } from '../helpers.js';
@@ -37,10 +37,6 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
     assert.equal(targetBranchFor(withRepo('@kurultay{repo:https://g/a.git; target-branch: refs/heads/release/1.2}')), 'release/1.2');
     assert.equal(targetBranchFor(withRepo('@kurultay{target: main}')), 'main');
     assert.equal(targetBranchFor(withRepo('@kurultay please')), undefined);
-    assert.deepEqual(missingSettings(withRepo('@kurultay{repo:https://g/a.git,target_branch:dev}')), []);
-    assert.deepEqual(missingSettings(withRepo('@kurultay{repo:https://g/a.git}')), ['target_branch']);
-    assert.deepEqual(missingSettings(withRepo('@kurultay fix it')), ['repo', 'target_branch']);
-    assert.deepEqual(missingSettings(withRepo('@kurultay\nrepo: https://g/a.git')), ['target_branch']);
     // the usual ways of writing them
     const R = 'https://gitlab.local/yna/gui.git';
     for (const d of [
@@ -63,7 +59,6 @@ describe('Jira: issues that mention @kurultay become merge requests', () => {
       const issue = withRepo(d);
       assert.equal(repoFor(issue, {}), R, d);
       assert.equal(targetBranchFor(issue), 'dev', d);
-      assert.deepEqual(missingSettings(issue), [], d);
       assert.doesNotMatch(taskOf({ ...issue, key: 'K-1', summary: 's' }, '@kurultay'), /gui\.git|target|dev\b/i, d);
     }
     // a URL with a port and https: is not a key

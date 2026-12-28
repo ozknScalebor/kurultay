@@ -92,7 +92,7 @@ export async function testGitLab(gitlab: GitLabConfig | undefined, opts: { fetch
   const doFetch = opts.fetch ?? fetch;
   const server = gl.url?.trim().replace(/\/+$/, '');
   if (!gl.repo && !server) {
-    rows.unshift(row('fail', 'GitLab address', 'not set – enter the GitLab address (the Jira work uses the repository each issue names with @kurultay{repo:<url>,target_branch:<branch>})'));
+    rows.unshift(row('fail', 'GitLab address', 'not set – enter the GitLab address'));
     return { at, rows };
   }
   let base: string;

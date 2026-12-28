@@ -152,12 +152,15 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     const svc = service();
     await setup(svc);
     await list(svc);
-    script = (step) =>
-      [
+    let read = '';
+    script = (step) => {
+      read ||= readFileSync(join(home, 'reviews', 'trees', 'Proj_app-4', 'src', 'calc.js'), 'utf8');
+      return [
         call('review_comment', { path: 'src/calc.js', line: 6, severity: 'major', comment: '`sub` toplıyor: `a - b` olmalı.', suggestion: '  return a - b;' }),
         call('review_comment', { path: 'src/calc.js', line: 5, severity: 'minor', comment: 'JSDoc yok.' }),
         call('finish', { summary: 'sub yanlış hesaplıyor.' }),
       ][step];
+    };
     await svc.call('reviews.start', { id: id(4) });
     const d = await until(async () => {
       const x = await get(svc, id(4));
@@ -170,7 +173,7 @@ describe('desktop service: pull request reviews on Azure DevOps Server', () => {
     assert.equal(st.refs?.base_sha, az.prs[0]!.base, 'where the branches met: from the clone');
     assert.deepEqual(st.findings.map((f) => [f.path, f.line, f.severity]), [['src/calc.js', 6, 'major'], ['src/calc.js', 5, 'minor']]);
     // the branch was fetched by the pull request's ref (refs/pull/4/merge: its merge, the head is its second parent) and checked out
-    assert.match(readFileSync(join(home, 'reviews', 'trees', 'Proj_app-4', 'src', 'calc.js'), 'utf8'), /export function sub/);
+    assert.match(read, /export function sub/);
     assert.equal(execFileSync('git', ['rev-parse', 'refs/kurultay/mr/4^2'], { cwd: join(home, 'reviews', 'repos', 'Proj_app'), encoding: 'utf8' }).trim(), az.prs[0]!.sha);
     // line 5 is refused by the server: that finding still reaches the author as a comment on the whole
     az.refuseLines.add(5);

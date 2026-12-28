@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { readdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { fixFor, sameLine, type ReviewComment } from '../review/comment.js';
 import type { App } from '../app.js';
 import { activeGit, kurultayHome, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor } from '../config.js';
-import { cloneFolder, GitRepo } from '../integrations/gitlab.js';
+import { addressOf, cloneFolder, GitError, GitRepo } from '../integrations/gitlab.js';
 import { GitLabError, type DiffRefs, type MergeRequestInfo, type MrDiscussion, type MrFileDiff, type MrNote, type MrUser } from '../integrations/gitlab-mr.js';
 import { hostName, mrApi, repoPathOf, serverOf, type MrApi } from '../integrations/git-host.js';
 import { saysDone } from '../integrations/jira-worker.js';
@@ -17,9 +17,12 @@ import { plural } from '../util/text.js';
 import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
+import { copyAnew, firstCopy } from './first-copy.js';
 import { saidThere, type Said } from './review-flow.js';
 import type { ReviewNow } from './review-now.js';
 import { fileText, goWith, judge, refit, repeated, rulesBudget, sameComment, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
+import { sameRepo } from './same-repo.js';
+import { removeSoon } from '../util/remove.js';
 import { replaceFile } from '../util/replace-file.js';
 
 /**
@@ -143,7 +146,8 @@ export interface ReviewState {
   newer?: string;
 }
 
-export type MrGroup = 'draft' | 'unreviewed' | 'changed' | 'reviewed';
+/** `reviewing`: Kurultay reviews it now (one that waits in the queue is not) */
+export type MrGroup = 'reviewing' | 'draft' | 'unreviewed' | 'changed' | 'reviewed';
 
 export interface ReviewsDeps {
   config(): KurultayConfig;
@@ -156,7 +160,7 @@ export interface ReviewsDeps {
   endUsage(owner: string): void;
   /** throws while the models are tested */
   notTesting(what: string): void;
-  /** folders of the projects open in the app (an analysis of the same repository is used) */
+  /** folders of the projects open in the app (the first copy of the same repository is made from there, its analysis is used) */
   projects(): string[];
   /** a review ended (the queue goes on) */
   onEnd(id: string, state: ReviewState): void;
@@ -164,7 +168,7 @@ export interface ReviewsDeps {
   filesOn?(): string[];
   /** the server says of one of them that it is merged or closed */
   onClosed?(id: string): void;
-  /** the work tree of a closed merge request was taken away */
+  /** the work tree of a review was taken away */
   onTreeGone?(dir: string): Promise<void>;
   doFetch?: typeof fetch;
   /** how long a list of merge requests is good for (default 60 s) */
@@ -371,12 +375,15 @@ interface MrSide {
   reading?: true;
 }
 
+/** what git says when a repository does not have something its history names, or has it damaged */
+const GAP = /unable to read|unable to find|missing (blob|tree|commit|object)|bad (object|tree)|could not (read|parse)( object| commit)? [0-9a-f]{40}|is corrupt|is empty|invalid sha1 pointer|unresolved deltas?|cannot read existing object|data stream error|failed to read (object|delta)|unable to unpack|offset beyond end|invalid parent position|\.(pack|idx) (does not|is )|did not send all necessary objects/i;
+
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; missing?: string; me?: MrUser; error?: string };
   private listing?: Promise<void>;
   /** the work trees of closed merge requests being taken away, and the list of the look after it */
   private pruning?: Promise<void>;
-  private pruneNext?: { open: MergeRequestInfo[]; more: boolean };
+  private pruneNext?: MergeRequestInfo[];
   private readonly running = new Map<string, { ctl: AbortController; done: Promise<void>; state: ReviewState }>();
   /** the comments as read last (`error`: the read after it failed) */
   private readonly talk = new Map<string, { at: number; sha: string; items: MrDiscussion[]; error?: string; /** by which read */ n: number }>();
@@ -473,9 +480,11 @@ export class Reviews {
     return this.publishing.has(id);
   }
 
-  /** Which group a merge request is in: what the review knows first, then what people said. */
+  /** Which group a merge request is in: the review that runs now, what the last one knows, then what people said. */
   private group(mr: MergeRequestInfo, st?: ReviewState): MrGroup {
-    const drafts = !!st && st.status !== 'running' && (st.findings.some((f) => f.state !== 'published') || (st.status === 'draft' && !st.summaryPublished));
+    // (not by its status: a review of the queue is a draft while it sends its comments)
+    if (this.running.has(mr.id)) return 'reviewing';
+    const drafts = !!st && (st.findings.some((f) => f.state !== 'published') || (st.status === 'draft' && !st.summaryPublished));
     if (drafts && st.status !== 'failed') return 'draft';
     // (a review of the changes that failed, was stopped or was thrown away changes nothing of that)
     const last = lastPublished(st);
@@ -612,7 +621,7 @@ export class Reviews {
       }
       this.cache = { at: Date.now(), items: r.items, more: r.more, ...(r.missing ? { missing: r.missing } : {}), me };
       // in the background: taking a large work tree away takes seconds, and the list must not wait for it
-      this.schedulePrune(r.items, r.more);
+      this.schedulePrune(r.items);
       const asked = this.askServer(r.items, !r.more && !r.missing);
       // (a list with no numbers is shown with those there are after a moment, not without any and then anew)
       if (r.items.some((m) => m.userNotes === undefined)) await orKnown(asked, undefined, SCREEN_MS, () => undefined);
@@ -703,14 +712,68 @@ export class Reviews {
     return this.gitQueue.turn(dir, async () => {
       const had = existsSync(dir);
       try {
-        await new GitRepo(dir, this.gitlab(), signal).sync(project.url);
+        await this.bring(new GitRepo(dir, this.gitlab(), signal), { path: project.path, urls: [project.url] }, project.url, signal);
       } catch (e) {
         // (what a clone that failed left behind: this call made the folder)
-        if (!had) rmSync(dir, { recursive: true, force: true });
+        if (!had) await removeSoon(dir, kurultayHome()).catch(() => undefined);
         throw e;
       }
       return dir;
     }, signal);
+  }
+
+  /**
+   * A clone brought up to the server's. The first time it is made from the person's own folder of the repository, when
+   * they have it open here: the server then sends only what that does not have yet. Their folder is only read.
+   */
+  private async bring(clone: GitRepo, repo: { path: string; urls: string[] }, url: string, signal?: AbortSignal, show: (phase: string) => void = () => undefined, own?: string): Promise<void> {
+    let here = await clone.cloned(url);
+    if (!here) {
+      const [kind, server] = [this.kind(), serverOf(this.kind(), this.gitlab())];
+      here = await firstCopy({
+        dir: clone.dir, url: addressOf(url), folders: this.deps.projects(), signal,
+        same: (address) => sameRepo(kind, address, repo, server),
+        copies: () => show('copying the project from your folder – only the first time'),
+      });
+      show(here ? 'fetching the branch' : 'downloading the project – only the first time');
+    }
+    await clone.sync(url).catch(async (e: unknown) => {
+      if (!here) throw e;
+      await this.fill(clone, url, e, signal, show, own);
+      await clone.sync(url);
+    });
+    show('fetching the branch');
+  }
+
+  /**
+   * After a failure: when the copy lacks something – the folder it was made from did not have it either, and nothing had
+   * asked for it; a file of it was lost –, the server sends everything once more. That is the copy from now on; or it comes
+   * beside what is there, when somebody works on this one now. Any other failure is thrown as it is. `own`: the review's
+   * own work tree (it is made anew).
+   */
+  private async fill(clone: GitRepo, url: string, e: unknown, signal: AbortSignal | undefined, show: (phase: string) => void, own?: string): Promise<void> {
+    if (signal?.aborted || !GAP.test(e instanceof GitError ? e.said : errorMessage(e))) throw e;
+    show('downloading the project – its copy here is not complete');
+    await ((await this.unused(clone, own)) ? copyAnew(clone.dir, url, this.gitlab(), signal) : clone.refill(url)).catch(() => {
+      throw signal?.aborted ? signal.reason : e;
+    });
+    show('fetching the branch');
+  }
+
+  /** Is a copy nobody's now: no work tree on it but `own` (another review, Fix with AI), and no branch of somebody's work? */
+  private async unused(clone: GitRepo, own?: string): Promise<boolean> {
+    const at = join(clone.dir, '.git', 'worktrees');
+    try {
+      for (const n of existsSync(at) ? readdirSync(at) : []) {
+        const tree = dirname(resolve(at, n, readFileSync(join(at, n, 'gitdir'), 'utf8').trim()));
+        if (existsSync(tree) && !(own && existsSync(own) && realpathSync.native(tree) === realpathSync.native(own))) return false;
+      }
+      const usual = (await clone.git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], { allowFail: true })).stdout.trim().replace('refs/remotes/origin/', 'refs/heads/');
+      const branches = (await clone.git(['for-each-ref', '--format=%(refname)', 'refs/heads'])).stdout.split('\n').filter(Boolean);
+      return branches.every((b) => b === usual);
+    } catch {
+      return false;
+    }
   }
 
   /** git work on a clone: one after the other */
@@ -729,36 +792,46 @@ export class Reviews {
   }
 
   /** One removal at a time; a look while one runs is taken after it (with the newest list). */
-  private schedulePrune(open: MergeRequestInfo[], more: boolean): void {
-    this.pruneNext = { open, more };
+  private schedulePrune(open: MergeRequestInfo[]): void {
+    this.pruneNext = open;
     if (this.pruning) return;
     this.pruning = (async () => {
       while (this.pruneNext) {
         const n = this.pruneNext;
         this.pruneNext = undefined;
-        await this.prune(n.open, n.more);
+        await this.prune(n);
       }
     })().finally(() => (this.pruning = undefined));
   }
 
-  /** The work trees of merge requests that are no longer open are taken away (the review's record stays). */
-  private async prune(open: MergeRequestInfo[], more: boolean): Promise<void> {
+  /**
+   * The work trees whose review does not run are taken away: those a review left when it ended (the app closed, a program
+   * had a file in it open), and what earlier versions kept until the merge request was closed.
+   */
+  private async prune(open: MergeRequestInfo[]): Promise<void> {
     await this.closed(new Set(open.map((m) => m.id)));
-    if (more) return;
-    const dir = join(reviewsDir(), 'trees');
-    const keep = new Set(open.map((m) => this.treeName(m.project, m.iid)));
     let names: string[] = [];
     try {
-      names = await readdir(dir);
+      names = await readdir(join(reviewsDir(), 'trees'));
     } catch {
       return;
     }
-    for (const n of names) {
-      if (keep.has(n) || [...this.running.values()].some((r) => this.treeName(r.state.project, r.state.iid) === n)) continue;
-      await (this.deps.removeTree ?? ((d: string) => rm(d, { recursive: true, force: true })))(join(dir, n))
-        .then(() => this.deps.onTreeGone?.(join(dir, n)))
-        .catch(() => undefined /* in use: the next look takes it */);
-    }
+    for (const n of names) if (![...this.running.values()].some((r) => this.treeName(r.state.project, r.state.iid) === n)) await this.dropTree(n);
+  }
+
+  /** the work trees that are being taken away: a new review of the same merge request waits for that */
+  private readonly leaving = new Map<string, Promise<void>>();
+
+  /** A review's work tree goes with the review: nothing reads its files later, and the clone makes it again in a moment. */
+  private dropTree(name: string): Promise<void> {
+    const dir = join(reviewsDir(), 'trees', name);
+    const going = this.leaving.get(name) ?? (async () => {
+      if (!existsSync(dir)) return;
+      await (this.deps.removeTree ?? ((d: string) => removeSoon(d, kurultayHome())))(dir);
+      await this.deps.onTreeGone?.(dir);
+    })().catch(() => undefined /* in use: the next look takes it */).finally(() => this.leaving.delete(name));
+    this.leaving.set(name, going);
+    return going;
   }
 
   /**
@@ -947,6 +1020,8 @@ export class Reviews {
         st.error = ctl.signal.aborted ? (errorMessage(ctl.signal.reason) === CLOSED ? CLOSED_WHILE : 'stopped') : e instanceof GitLabError ? errorMessage(e) : connectionText(errorMessage(e));
       })
       .then(async () => {
+        // (not waited for: a large one that cannot be moved, on Windows, takes a while)
+        void this.dropTree(this.treeName(st.project, st.iid));
         st.phase = undefined;
         st.activity = st.now = undefined;
         st.endedAt = new Date().toISOString();
@@ -1063,9 +1138,11 @@ export class Reviews {
     const last = lastPublished(st.before);
     let old: Pick<ReviewState, 'sha' | 'refs'> | undefined = last?.sha ? last : undefined;
     const noted = reviewedLast(discussions.flatMap((d) => d.notes));
-    // two reviews of one repository share its clone: their git work on it goes one after the other
-    const base = await this.gitQueue.turn(cloneDir, async () => {
-      await clone.sync(url);
+    // (the last review's of the same merge request is still being taken away)
+    await abortable(this.leaving.get(this.treeName(mr.project, st.iid)) ?? Promise.resolve(), signal);
+    const diff = (from: string, to: string, allowFail = false) => clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', from, to], { allowFail });
+    let files: FileDiff[] = [];
+    const layOut = async () => {
       const ref = `refs/kurultay/mr/${st.iid}`;
       const fetched = await clone.git(['fetch', '--quiet', 'origin', `+${c.headRef(st.iid)}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
       if (fetched.code !== 0) await clone.git(['fetch', '--quiet', 'origin', mr.sha], { allowFail: true, timeoutMs: 30 * 60_000 });
@@ -1075,7 +1152,7 @@ export class Reviews {
         const fork = await c.project(mr.sourceProjectId, signal).catch(() => undefined);
         if (fork?.httpUrl) await clone.git(['fetch', '--quiet', fork.httpUrl, `+refs/heads/${mr.sourceBranch}:${ref}`], { allowFail: true, timeoutMs: 30 * 60_000 });
       }
-      if (!(await has(mr.sha))) throw new Error(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`);
+      if (!(await has(mr.sha))) throw new GitError(`the merge request's commit ${mr.sha.slice(0, 10)} could not be fetched from ${project.path}${fetched.stderr.trim() ? ` (${fetched.stderr.trim().split('\n').pop()!.slice(0, 200)})` : ''}`, fetched.stderr);
       // (reviewed later from another computer, or Kurultay's own record is gone: the closing note names the commit)
       if (noted && !old?.sha.startsWith(noted)) {
         const ask = async (...args: string[]) => {
@@ -1106,15 +1183,25 @@ export class Reviews {
       } else {
         // what is left of a work tree that was taken away half: git would refuse the folder
         rmSync(dir, { recursive: true, force: true });
-        await clone.git(['checkout', '--quiet', '--detach'], { allowFail: true });
+        // (a clone that is on no branch already may have no files checked out: git would do that now)
+        if (!(await clone.git(['symbolic-ref', '--quiet', 'HEAD'], { allowFail: true })).code) await clone.git(['checkout', '--quiet', '--detach'], { allowFail: true });
         await clone.addTree(dir, ['--force', '--detach', dir, mr.sha]);
       }
+      files = parseDiff((await diff(from, mr.sha)).stdout);
       return from;
+    };
+    // two reviews of one repository share its clone: their git work on it goes one after the other
+    const base = await this.gitQueue.turn(cloneDir, async () => {
+      await this.bring(clone, { path: project.path || mr.project, urls: [url, project.httpUrl, project.sshUrl] }, url, signal, show, dir);
+      try {
+        return await layOut();
+      } catch (e) {
+        await this.fill(clone, url, e, signal, show, dir);
+        return await layOut();
+      }
     }, signal);
     st.refs = { base_sha: base, start_sha: mr.diffRefs?.start_sha ?? base, head_sha: mr.sha };
 
-    const diff = (from: string, to: string, allowFail = false) => clone.git(['diff', '--no-color', '--no-ext-diff', '-M', '--unified=3', from, to], { allowFail });
-    const files = parseDiff((await diff(base, mr.sha)).stdout);
     if (!files.length) {
       st.status = 'failed';
       st.error = 'the merge request changes nothing against its target branch';

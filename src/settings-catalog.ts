@@ -97,7 +97,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
 
   // ---------------------------------------------------------------- jira
   { path: 'jira.intervalMinutes', tab: 'jira', section: 'Jira work', label: 'Look at Jira every', type: 'number', default: 5, unit: 'min', min: 1,
-    help: 'For `kurultay jira --watch` on the command line: how often it looks for issues assigned to you that mention it, and at the merge requests\' pipelines. The app does not look by itself – it works on what you Run or queue.',
+    help: 'For `kurultay jira --watch` on the command line: how often it looks for issues assigned to you that mention it, and at the merge requests\' pipelines. The app does not look for work by itself – it works on what you Run or queue; the pipelines of its merge requests it asks for with each read of the list and every 5 minutes.',
     values: 'Minutes.' },
   { path: 'jira.pollSeconds', tab: 'jira', section: 'Jira work', label: 'Read the running issue every', type: 'number', default: 30, unit: 's', min: 1,
     help: 'While an issue is being worked on, how often it is read again: a changed description or a new comment with the mention reaches the running work at once.',
@@ -121,8 +121,8 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'Replaces the built-in query that finds the issues to work on. Only issues whose description contains the mention are taken either way.',
     values: 'A JQL query. Empty: assignee = currentUser() AND description ~ "kurultay" AND statusCategory != Done.' },
   { path: 'jira.repos', tab: 'jira', section: 'Jira work', label: 'Repository per Jira project', type: 'json', default: {}, example: '{"ABC": "https://gitlab.company.local/team/app.git", "*": "https://gitlab.company.local/team/other.git"}',
-    help: 'Which repository an issue is done in when its description does not say it with @kurultay{repo:<url>}.',
-    values: 'A JSON object: Jira project key → repository URL; "*" for every other project. {} = none (each issue names its repository).' },
+    help: 'The repository that is chosen already in the window of Run and Queue for the issues of a Jira project – you can take another one there. On the command line (kurultay jira) the work is done in it, unless the description names one with @kurultay{repo:<url>}.',
+    values: 'A JSON object: Jira project key → repository URL; "*" for every other project. {} = none.' },
 
   // ---------------------------------------------------------------- gitlab
   { path: 'gitlab.followMrComments', tab: 'gitlab', section: 'Merge request', label: 'Follow the comments', type: 'boolean', default: true,
@@ -132,7 +132,7 @@ export const SETTINGS_CATALOG: SettingDef[] = [
     help: 'When the merge request of an issue\'s work is merged, its work tree goes by itself – with its conversation, its saved progress and the agents\' folders for it – and the issue\'s branch in the local repository, when nothing on it is left out of what was merged. Only when everything in the work tree is in what was merged: changes not committed, or commits that are not in the merge request, keep it, and the issue says why (Clean removes it). The shared clone of the repository and its skills stay: other issues use them. Work done In project is not touched. The branch on the server goes with the merge (Kurultay opens its merge requests with delete source branch).',
     values: 'On / Off. Needs the access token (scope api or read_api); looked at with every read of the Jira list and every 5 minutes.' },
   { path: 'gitlab.followPipeline', tab: 'gitlab', section: 'Merge request', label: 'Follow the pipeline', type: 'boolean', default: true,
-    help: 'After a merge request is opened, every later look at Jira asks GitLab how its CI pipeline ended – nothing waits for it. Passed: a comment. Failed because of the change: a fix round on the same branch. Failed because of the environment (runner, network, a dependency), or failing on the target branch too: only a comment. No pipeline after 15 minutes: no longer followed.',
+    help: 'After a merge request is opened, the server is asked how its CI pipeline ended – when the Jira list is read and every 5 minutes; nothing waits for it. Passed: a comment on the issue. Failed because of the change: the issue waits, and its next Run fixes it on the same branch (kurultay jira --watch does it by itself). In the app this is for work done in Auto; in Manual the pipeline is yours. Failed because of the environment (runner, network, a dependency), or failing on the target branch too: only a comment. No pipeline after 15 minutes: no longer followed.',
     values: 'On / Off. Needs the access token (scope api or read_api).' },
   { path: 'gitlab.pipelineFixRounds', tab: 'gitlab', section: 'Merge request', label: 'Fix rounds for a failing pipeline', type: 'number', default: 2, min: 0, step: 1,
     help: 'How many times Kurultay fixes a pipeline that fails because of its change. After that the failure is left to a person, with the log excerpt as a comment.',

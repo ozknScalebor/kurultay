@@ -61,12 +61,12 @@ const FILES = {
   'README.md': '# app\n',
 };
 
-/** the last scenario of part 1, and of part 2 (what a second review says again, on this computer or another); part 3: the comments the list counts */
-const LAST = [15, 17];
+/** the first and the last scenario of each part – part 2: what a second review says again, on this computer or another; part 3: the comments the list counts; part 4: stopped, two at once, the app closes */
+const PARTS = { 1: [1, 12], 2: [16, 17], 3: [18, Infinity], 4: [13, 15] };
 /** the suite on one git server: each server's parts in a test file of their own (a file has two minutes) */
-export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
+export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void {
   let n = 0;
-  const it: typeof test = ((...args: Parameters<typeof test>) => (++n > (LAST[part - 2] ?? 0) && n <= (LAST[part - 1] ?? Infinity) ? test(...args) : undefined)) as typeof test;
+  const it: typeof test = ((...args: Parameters<typeof test>) => (++n >= PARTS[part][0]! && n <= PARTS[part][1]! ? test(...args) : undefined)) as typeof test;
   describe(`desktop service: merge request reviews (${kind}, part ${part})`, () => {
   let gl: FakeHost;
   let mock: MockServerHandle;
@@ -234,6 +234,14 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
       ][step];
     };
     const before = posts().length;
+    /** the work tree, as it is while the reviewer reads it */
+    const tree = join(home, 'reviews', 'trees', `${gl.dir}-1`);
+    let there: { file: string; changed: string } | undefined;
+    const says = script;
+    script = (step, r) => {
+      there ??= { file: readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), changed: execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim() };
+      return says(step, r);
+    };
     const started = (await svc.call('reviews.start', { id: id(1) })) as ReviewState;
     assert.deepEqual([started.status, started.mode], ['running', 'manual']);
     assert.equal(((await svc.call('reviews.start', { id: id(1) })) as ReviewState).startedAt, started.startedAt, 'a second start joins the running review');
@@ -285,12 +293,12 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     assert.equal(posts().length, before);
     const item = entry(await list(svc), 1);
     assert.deepEqual([item.group, item.review?.status, item.review?.findings, item.review?.drafts, item.userNotes], ['draft', 'draft', 3, 3, 0]);
-    // the work tree is the merge request's branch
-    const tree = join(home, 'reviews', 'trees', `${gl.dir}-1`);
-    assert.match(readFileSync(join(tree, 'src', 'total.cpp'), 'utf8'), /return total\(v\) \/ v\.size\(\);/);
+    // the work tree was the merge request's branch, and it is gone with the review
+    assert.match(there!.file, /return total\(v\) \/ v\.size\(\);/);
     assert.ok(readFileSync(join(home, 'reviews', 'repos', gl.dir, '.git', 'info', 'exclude'), 'utf8').includes('.kurultay'));
-    // asked with the settings the tree was checked out with (line endings differ by machine)
-    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: tree, encoding: 'utf8' }).trim(), '', 'Kurultay\'s own folder is not a change of the tree');
+    await until(() => !existsSync(tree), 20_000, 'the work tree to go');
+    // (asked with the settings the tree was checked out with: line endings differ by machine)
+    assert.equal(there!.changed, '', 'Kurultay\'s own folder is not a change of the tree');
   });
 
   it('the draft is edited and published: each finding on its line with the commits of the change, then the closing note', async () => {
@@ -598,7 +606,9 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     script = (_step, r) => (nudge(r) ? (nudges++, (lastNudge = nudgeEnd(r)), { content: 'Değişiklik yalnızca README metni; bir sorun görmedim.' }) : { content: '' });
     await svc.call('reviews.start', { id: id(1) });
     const nudged = (await ended(svc, id(1))).review!;
-    assert.deepEqual([nudged.status, nudged.summary, nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
+    // (it goes on with the new methods that nobody calls)
+    const closing = (r: ReviewState) => r.summary?.split('\n\n')[0];
+    assert.deepEqual([nudged.status, closing(nudged), nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
     assert.equal(nudges, 1, 'asked once more');
     assert.equal(lastNudge, 'Write every comment and the closing word in Turkish.', 'the nudge asks in the review\'s language');
     await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
@@ -606,7 +616,7 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     script = () => ({ content: '```json\n[]\n```' });
     await svc.call('reviews.start', { id: id(1) });
     const empty = (await ended(svc, id(1))).review!;
-    assert.deepEqual([empty.status, empty.summary, empty.findings.length], ['draft', 'Bulgu yok: değişiklik sağlam görünüyor.', 0]);
+    assert.deepEqual([empty.status, closing(empty), empty.findings.length], ['draft', 'Bulgu yok: değişiklik sağlam görünüyor.', 0]);
     await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
     // Settings › GitLab › Review › Language of the comments: English – the role, the nudge and the closing word follow it
     const sfile = join(home, 'settings.json');
@@ -619,7 +629,7 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     };
     await svc.call('reviews.start', { id: id(1) });
     const english = (await ended(svc, id(1))).review!;
-    assert.deepEqual([english.status, english.summary], ['draft', 'No findings: the change looks sound.']);
+    assert.deepEqual([english.status, closing(english)], ['draft', 'No findings: the change looks sound.']);
     assert.equal(lastNudge, 'Write every comment and the closing word in English.');
     assert.match(system, /Write every comment and the closing word in English/);
     assert.doesNotMatch(system, /in Turkish/);

@@ -30,7 +30,7 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
   afterEach(() => { slow?.free(); fake.hook.route = undefined; });
   after(() => slow?.close());
 
-  it('Jira does not answer any more and the list is minutes old: Run all waiting and Run of an issue are shown at once, with their Stop', { timeout: 60_000 }, async () => {
+  it('Jira does not answer any more and the list is minutes old: Run in Auto and in Manual are shown at once, with their Stop', { timeout: 60_000 }, async () => {
     await add('ABC-1', 'Add a bell');
     await view('ABC-1');
     // (as if it had been read some minutes ago)
@@ -42,11 +42,11 @@ describe('Stop of a Jira issue\'s work: what comes after it', () => {
     let asked = 0;
     fake.hook.route = async (_m, url) => { if (url.startsWith('/rest/')) { asked++; await gate; } return undefined; };
     const quick = async <T>(p: Promise<T>, ms = 700) => { const t0 = Date.now(); const r = await p; assert.ok(Date.now() - t0 < ms, `${Date.now() - t0} ms`); return r; };
-    await svc.call('jira.run', {});
+    await svc.call('jira.run', { key: 'ABC-1', source: { kind: 'git', repo: repoUrl(), target: 'dev' } });
     let l = await quick(list());
     assert.deepEqual([l.busy, l.issues.some((i) => i.key === 'ABC-1')], [true, true]);
     await until(() => asked > 0, 10_000, 'Jira asked');
-    await svc.call('jira.stop', {});
+    await svc.call('jira.stop', { key: 'ABC-1' });
     l = await quick(list());
     assert.ok(!l.busy || l.stopping);
     await idle();

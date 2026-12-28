@@ -10,10 +10,10 @@ import { createApp, type App } from '../app.js';
 import { activeGit, adoptLegacyState, ConfigError, ensureSettingsFile, interpolateEnv, kurultayHome, loadConfig, projectSlug, type GitKind, type GitLabConfig, type KurultayConfig, stateDirFor, LEGACY_STATE_DIR } from '../config.js';
 import { branchName, branchProblem, commitHeader, CONVENTIONAL, conventionalMessage, GitRepo, projectOf, requestOptions, requestSaid, sharedBranch, useSshPass, withIssue } from '../integrations/gitlab.js';
 import { hostName, mrApi, openRequest, repoPathOf, requestName, sameServer, serverName, serverOf, signsInTo, webOf } from '../integrations/git-host.js';
-import { JiraClient, JiraError, missingSettings, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
+import { JiraClient, JiraError, projectRepo, repoFor, requestOf, targetBranchFor, type JiraIssue } from '../integrations/jira.js';
 import { release as osRelease, type as osType } from 'node:os';
 import { BUG_PAGE_TITLE, confluencePlace, reportBug, type BugSent } from './bugs.js';
-import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
+import { cleanIssueWork, copySharedState, goalText, isIssueTree, issueHash, issueWorkPaths, JiraWorker, localWorkTree, AUTO_MODEL, modelFor, ModelsDownError, projectFolder, readChoice, readModel, readStateFile, remoteOf, saveChoice, saveModel, type IssueChoice, type IssueRunContext, type IssueRunReport, type IssueSource, type MrAnswer, type MrMerged, type MrPending, mrRefOf, NEW_FILES } from '../integrations/jira-worker.js';
 import { tokensPerSecond } from '../llm/throughput.js';
 import { loadProfile } from '../probe/profile.js';
 import { SKILL_TAGS, type SkillTag } from '../skills/skills.js';
@@ -466,7 +466,7 @@ const progressFile = (key: string) => join(kurultayHome(), 'jira-progress', `${k
 const BESIDE_RUN = ' – choose another model beside Run';
 
 interface IssueStateFile {
-  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { status?: string; round?: number }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
+  issues: Record<string, { hash: string; at: string; status: string; files?: KeptFiles; mr?: string; error?: string; stopped?: string; lastComment?: string; own?: string[]; branch?: string; ci?: { repo?: string; status?: string; round?: number; failed?: string }; ciFixRound?: number; merged?: { at: string; sha?: string; kept?: string; note?: string } }>;
   choices?: Record<string, IssueChoice>;
 }
 
@@ -873,6 +873,7 @@ export class DesktopService extends EventEmitter {
     // files attached and never sent (the window was closed over them; it is there still when only the core began again)
     if (!this.opts.windowOpen) this.sweepFiles();
     this.forgetting.run();
+    this.keepPlaces();
     // the bundled agents of the package: unpacked once into the Kurultay folder (a start of the same ones only looks)
     void this.agentsReady();
     if (this.opts.gitLookMs) {
@@ -1156,8 +1157,8 @@ export class DesktopService extends EventEmitter {
       case 'jira.list':
         return this.jiraList(p.refresh === true);
       case 'jira.run':
-        this.beginAnew(s('key'));
-        return this.jiraRun(s('key') || undefined, this.agentArg(s('agent')), this.handOver(s('key'), p));
+        this.beginAnew(named(s('key'), 'issue'));
+        return this.jiraRun(s('key'), this.agentArg(s('agent')), this.handOver(s('key'), p));
       case 'jira.setModel':
         return this.setIssueModel(named(s('key'), 'issue'), s('model').trim());
       case 'jira.place':
@@ -1167,7 +1168,7 @@ export class DesktopService extends EventEmitter {
       case 'jira.repos':
         return this.jiraRepos(s('search'));
       case 'jira.branches':
-        return this.jiraBranches(s('repo'));
+        return this.jiraBranches(s('repo'), p.typed === true);
       case 'jira.finish':
         return this.jiraFinish(named(s('key'), 'issue'));
       case 'jira.stop':
@@ -1200,16 +1201,8 @@ export class DesktopService extends EventEmitter {
         return this.removeGoal(s('id'));
       case 'jira.queue':
         return this.queueView();
-      case 'jira.queue.add': {
-        this.beginAnew(s('key'));
-        // with a place chosen in Run's window (Queue): kept for the issue, done by itself
-        const hand = p.source ? this.handOver(s('key'), { source: p.source, mode: 'auto' }) : undefined;
-        if (hand?.choice) {
-          if (readChoice(s('key'))?.mode === 'manual' && this.manualRuns.has(s('key'))) throw new Error(`${s('key')} is being worked on with you – stop it first to queue it`);
-          saveChoice(s('key'), hand.choice);
-        }
-        return this.queueAdd(s('key'), s('title') || undefined);
-      }
+      case 'jira.queue.add':
+        return this.queueAdd(s('key'), s('title') || undefined, p);
       case 'jira.queue.remove':
         return this.queueEdit((q) => void (q.items = q.items.filter((i) => i.key !== s('key'))));
       case 'jira.queue.move':
@@ -4567,6 +4560,7 @@ export class DesktopService extends EventEmitter {
     // the merge requests of the Jira work too: their comments, and whether one was merged (its work tree goes)
     try {
       if (this.userConfig().jira?.url) void this.readMrComments();
+      if (this.queuePlaces === 'waits') this.pumpQueue();
     } catch {
       /* no settings that can be read */
     }
@@ -4768,6 +4762,51 @@ export class DesktopService extends EventEmitter {
     return readJson<IssueStateFile>(join(kurultayHome(), 'jira-state.json')) ?? { issues: {} };
   }
 
+  /**
+   * Where an issue is worked on is chosen in Run's and Queue's window and kept. A work without a kept place was handed
+   * over by its description (an earlier version, the command line): the place it has is kept now, once – what the
+   * description says is not read again, only where the command line has worked on it since. `listed`: Jira's list, just
+   * read; without it only what is sure is kept.
+   */
+  private keepPlaces(listed?: JiraIssue[]): void {
+    try {
+      const all = this.issueState();
+      const found: Record<string, IssueChoice> = {};
+      const waits = listed ? this.queue().items.filter((i) => !i.review).map((i) => i.key) : [];
+      for (const key of new Set([...Object.keys(all.issues), ...waits])) {
+        const st = all.issues[key] as (IssueStateFile['issues'][string] & Parameters<typeof mrRefOf>[0] & { repo?: string; target?: string; description?: string }) | undefined;
+        const had = all.choices?.[key];
+        if ((had && !had.said) || st?.status === 'no-repo') continue;
+        const own = st?.repo ?? st?.mrRef?.repo ?? st?.mrNotes?.repo ?? st?.ci?.repo;
+        if (had) {
+          const { source } = had;
+          const now = source.kind === 'git' ? { ...source, repo: own ?? source.repo, target: st?.target ?? source.target } : source;
+          if (JSON.stringify(now) !== JSON.stringify(source)) found[key] = { ...had, source: now };
+          continue;
+        }
+        const { repos, mention } = this.userConfig().jira ?? {};
+        // (its description as the work follows it, before the one of now)
+        const description = st?.description ?? listed?.find((i) => i.key === key)?.description;
+        const issue = description === undefined ? undefined : { project: key.replace(/-\d+$/, ''), description };
+        const repo = own ?? (issue && repoFor(issue, repos, undefined, mention)) ?? (listed && st ? mrRefOf(st)?.repo : undefined);
+        if (!repo) continue;
+        found[key] = { source: { kind: 'git', repo, target: st?.target ?? (issue && targetBranchFor(issue, mention)) ?? '' }, mode: 'auto', said: true, at: st?.at ?? new Date().toISOString() };
+      }
+      if (!Object.keys(found).length) return;
+      // (one that cannot be read is kept beside it)
+      const file = join(kurultayHome(), 'jira-state.json');
+      const now = readStateFile(file);
+      writeJson(file, { ...now, choices: { ...now.choices, ...found } });
+    } catch {
+      /* no settings that can be read: the next read of the list */
+    }
+  }
+
+  /** The server's repository an issue is done in: the one chosen for it, else what the settings name for its Jira project (jira.repos). */
+  private repoOf(key: string, cfg: KurultayConfig, src = readChoice(key)?.source): string | undefined {
+    return src?.kind === 'git' ? src.repo : src ? undefined : projectRepo(key.replace(/-\d+$/, ''), cfg.jira?.repos);
+  }
+
   private async jiraList(refresh: boolean) {
     let cfg: KurultayConfig;
     try {
@@ -4793,7 +4832,13 @@ export class DesktopService extends EventEmitter {
     const rows: JiraRow[] = this.jiraIssues.map((i) => this.row(i, st[i.key], mention, cfg, file.choices?.[i.key], goals));
     // an issue being worked on that the query no longer returns is still shown
     if (this.jira?.key && !rows.some((r) => r.key === this.jira!.key)) rows.unshift({ key: this.jira.key, title: '(being worked on)', ...(stopping ? { detail: 'stopping …', stopping } : { detail: this.liveDetail() }), project: this.jira.key.split('-')[0], state: 'running', last: 'now', url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${this.jira.key}` });
-    const queued = new Map(this.queue().items.map((i, n) => [i.key, n + 1]));
+    // nor one whose pipeline failed because of the change: its Run fixes it
+    for (const [key, x] of Object.entries(st)) {
+      if (rows.some((r) => r.key === key) || x.status !== 'merge-request') continue;
+      const failed = this.pipelineSays(x, file.choices?.[key], cfg)?.failed;
+      if (failed) rows.push({ key, title: this.issueKnown(key)?.summary ?? '(not in your list any more)', project: key.split('-')[0]!, state: 'waiting', detail: failed, last: relTime(x.at), at: x.at, url: `${cfg.jira.url.replace(/\/+$/, '')}/browse/${key}`, ...(x.mr && /^https?:\/\//i.test(x.mr) ? { mr: x.mr } : {}), ...(x.branch ? { branch: x.branch } : {}), mode: file.choices?.[key]?.mode });
+    }
+    const queued = this.queuedAt();
     for (const r of rows) if (queued.has(r.key)) r.queued = queued.get(r.key);
     return { configured: true, url: cfg.jira.url, mention, issues: rows, error: this.jiraError, running: this.jira?.key, busy: !!this.jira, ...(stopping ? { stopping } : {}), ...(this.jiraFetchedAt ? { fetchedAt: new Date(this.jiraFetchedAt).toISOString() } : { reading: true }) };
   }
@@ -4861,10 +4906,12 @@ export class DesktopService extends EventEmitter {
           const seen = this.issuesSeen.get(i.key);
           return seen && seen.at > began ? seen.issue : i;
         });
+        this.keepPlaces(issues);
         // the project folder of every issue's repository exists from the first look: its skills (a
         // build skill…) can be written before the issue runs (Skills › Project)
+        const choices = this.issueState().choices;
         for (const i of this.jiraIssues) {
-          const repo = repoFor(i, cfg.jira!.repos, undefined, cfg.jira!.mention ?? '@kurultay');
+          const repo = this.repoOf(i.key, cfg, choices?.[i.key]?.source);
           if (repo) {
             try {
               mkdirSync(join(projectFolder(repo, undefined, activeGit(cfg).cfg), 'skills'), { recursive: true });
@@ -4875,6 +4922,7 @@ export class DesktopService extends EventEmitter {
         }
         this.jiraError = undefined;
         this.jiraReadOkAt = Date.now();
+        if (this.queuePlaces === 'waits') this.pumpQueue();
         if (n > this.jiraNotAfter) this.jiraListedAt = Date.now();
         // read again (Refresh): an issue's screen takes the fresh fields too
         this.issueReads.clear();
@@ -4902,9 +4950,21 @@ export class DesktopService extends EventEmitter {
     return stage ? `${stage.name}${step ? ` · ${step.what}` : ''}` : 'starting';
   }
 
+  /** the places in the queue, by issue */
+  private queuedAt(): Map<string, number> {
+    return new Map(this.queue().items.map((i, n) => [i.key, n + 1]));
+  }
+
+  /** What is known of the pipeline of an issue's merge request: followed for work done by itself (Auto), while the settings say so. */
+  private pipelineSays(st: IssueStateFile['issues'][string] | undefined, choice: IssueChoice | undefined, cfg: KurultayConfig): { failed?: string; how: string } | undefined {
+    if (!st?.ci || choice?.mode === 'manual' || activeGit(cfg).cfg.followPipeline === false) return undefined;
+    const round = st.ci.round ?? 0;
+    return { ...(st.ci.failed ? { failed: `its pipeline failed because of the change – Run fixes it (fix round ${round + 1})` } : {}), how: `pipeline ${st.ci.status ?? 'not looked at yet'}${round ? ` (after fix round ${round})` : ''}` };
+  }
+
   private row(i: JiraIssue, st: IssueStateFile['issues'][string] | undefined, mention: string, cfg: KurultayConfig, choice = readChoice(i.key), goals = this.goals()): JiraRow {
     const src = choice?.source;
-    const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? undefined : repoFor(i, cfg.jira?.repos, undefined, mention);
+    const repo = src?.kind === 'local' ? undefined : (src?.repo ?? projectRepo(i.project, cfg.jira?.repos));
     const waiting = this.mrWaiting.get(i.key)?.discussions.length;
     const base = { key: i.key, title: i.summary, project: src?.kind === 'local' ? basename(src.dir) : (repoName(repo) ?? i.project), ...(src?.kind === 'local' ? { repo: src.dir } : repo ? { repo } : {}), url: i.url, ...(choice ? { mode: choice.mode } : {}), last: relTime(st?.at), at: st?.at, ...(st?.mr && /^https?:\/\//i.test(st.mr) ? { mr: st.mr } : {}), ...(st?.branch ? { branch: st.branch } : {}), ...(choice?.mode === 'manual' && this.issueSessionOf(i.key) ? { conv: true } : {}), ...(waiting ? { comments: waiting } : {}) };
     const man = this.manualRuns.get(i.key);
@@ -4921,18 +4981,20 @@ export class DesktopService extends EventEmitter {
     const own = new Set(st?.own ?? []);
     const newer = (id: string) => st?.lastComment === undefined || (/^\d+$/.test(id) && /^\d+$/.test(st.lastComment) ? Number(id) > Number(st.lastComment) : id > st.lastComment);
     const asked = (i.comments ?? []).some((c) => !own.has(c.id) && newer(c.id) && requestOf(c, mention));
-    if (!st) return { ...base, state: 'assigned', detail: `assigned to you – Run hands it to Kurultay${src || repo ? '' : ' and asks where the work is done'}` };
+    if (!st) return { ...base, state: 'assigned', detail: 'assigned to you – Run hands it to Kurultay and asks where the work is done' };
     if (st.status === 'cleaned') return { ...base, state: 'waiting', detail: 'cleaned – Run starts it again from the start' };
-    if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – continues on the next look' };
-    if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – goes on with the next look` };
+    if (st.status === 'waiting') return { ...base, state: 'paused', detail: st.stopped ?? 'no model answered – Resume goes on with it' };
+    if (st.status === 'working' && st.ciFixRound) return { ...base, state: 'paused', detail: `pipeline fix round ${st.ciFixRound} – Resume goes on with it` };
     if (st.status === 'working') return { ...base, state: 'paused', detail: `interrupted${st.stopped ? ` (${st.stopped})` : ''} – goes on from where it stopped` };
     if (st.hash !== issueHash(i)) return { ...base, state: 'waiting', detail: 'the description changed' };
     if (goals.some((g) => g.key === i.key && g.state === 'waiting')) return { ...base, state: 'waiting', detail: 'new note' };
     if (asked) return { ...base, state: 'waiting', detail: `new comment with ${mention}` };
+    const pipeline = this.pipelineSays(st, choice, cfg);
+    if (st.status === 'merge-request' && pipeline?.failed) return { ...base, state: 'waiting', detail: pipeline.failed };
     if (st.status === 'merged') return { ...base, state: 'merged', detail: st.merged?.kept ? `merged – its work tree is kept: ${st.merged.kept} – Clean removes it` : `merged – ${st.merged?.note ?? 'its work tree was removed'}` };
     // closed without one (pushed straight to a branch, only committed): done – there is no merge request to open
     if (st.status === 'merge-request' && st.mr && !base.mr) return { ...base, state: 'done', detail: st.mr };
-    if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${st.ci ? ` · pipeline ${st.ci.status ?? 'not looked at yet'}${st.ci.round ? ` (after fix round ${st.ci.round})` : ''}` : ''}` };
+    if (st.status === 'merge-request') return { ...base, state: 'mr', detail: `${st.mr ?? 'merge request'}${pipeline ? ` · ${pipeline.how}` : ''}` };
     if (st.status === 'no-change') return { ...base, state: 'nochange', detail: 'no change – edit the description or comment to hand it over again' };
     return { ...base, state: 'failed', detail: st.error ?? (st.status === 'no-repo' ? 'no repository for the project' : 'failed') };
   }
@@ -4940,7 +5002,7 @@ export class DesktopService extends EventEmitter {
   /**
    * What Run's window says of an issue handed over: where its work is done (a repository of the git
    * server and its target branch, or an open project folder), how (auto or manual), and a first note.
-   * Nothing said: the place chosen before, else what the issue says.
+   * Nothing said: the place chosen before.
    */
   private handOver(key: string, p: Record<string, unknown>): { choice?: IssueChoice; note?: string } | undefined {
     const src = p.source as Record<string, unknown> | undefined;
@@ -4968,7 +5030,7 @@ export class DesktopService extends EventEmitter {
     if (!source && mode === 'manual') throw new Error('choose where the work is done (Local or Git) – manual work needs a place');
     // (the same place: with its conversation, and where the person said the commits go)
     const had = prev && source && JSON.stringify(prev.source) === JSON.stringify(source) ? prev : undefined;
-    return { ...(source ? { choice: { ...had, source, mode, at: new Date().toISOString() } } : {}), ...(note ? { note } : {}) };
+    return { ...(source ? { choice: { ...had, source, mode, ...(src ? { said: undefined } : {}), at: new Date().toISOString() } } : {}), ...(note ? { note } : {}) };
   }
 
   /**
@@ -4986,20 +5048,21 @@ export class DesktopService extends EventEmitter {
     return !this.manualRuns.has(key) && (['merged', 'cleaned', 'no-change'].includes(st) || (st === 'merge-request' && !this.openMr(key)));
   }
 
-  /** What Run's window starts from: the place chosen before, what the issue says, the open projects, the git server. */
+  /** What Run's window starts from: the place chosen before, else what the settings name for the Jira project, else the place of the issue of that Jira project handed over last; the open projects, the git server. */
   private async jiraPlace(key: string) {
     if (!key) throw new Error('which issue?');
     const cfg = this.userConfig();
     if (cfg.jira?.url && !this.jiraIssues.some((i) => i.key === key) && (this.jiraOld() || Date.now() - this.jiraFetchedAt > 60_000)) await this.jiraRead(cfg);
     const issue = this.jiraIssues.find((i) => i.key === key);
-    const mention = cfg.jira?.mention ?? '@kurultay';
-    const fromIssue = issue ? repoFor(issue, cfg.jira?.repos, undefined, mention) : undefined;
     const prefix = key.replace(/-\d+$/, '-');
     const all = (readJson<{ choices?: Record<string, IssueChoice> }>(join(kurultayHome(), 'jira-state.json'))?.choices) ?? {};
     // the newest place chosen for another issue of the same Jira project: likely the same again
     const sibling = Object.entries(all).filter(([k]) => k !== key && k.startsWith(prefix)).sort((a, b) => b[1].at.localeCompare(a[1].at))[0]?.[1];
     const { kind, cfg: git } = activeGit(cfg);
-    const projects = loadState().recent.filter((r) => existsSync(r.path)).map((r) => ({ path: r.path, name: basename(r.path), git: existsSync(join(r.path, '.git')), branch: branchOf(r.path), remote: existsSync(join(r.path, '.git')) ? remoteOf(r.path) : undefined }));
+    // (the folder it was done in may be off the list of the projects since: it is still the one to start from)
+    const folders = loadState().recent.map((r) => r.path);
+    for (const c of [all[key], sibling]) if (c?.source.kind === 'local' && !folders.includes(c.source.dir)) folders.push(c.source.dir);
+    const projects = folders.filter((path) => existsSync(path)).map((path) => ({ path, name: basename(path), git: existsSync(join(path, '.git')), branch: branchOf(path), remote: existsSync(join(path, '.git')) ? remoteOf(path) : undefined }));
     return {
       key,
       choice: all[key],
@@ -5008,7 +5071,7 @@ export class DesktopService extends EventEmitter {
       // pictures attached to it: the window says when that model sees none
       pictures: issue?.files?.filter((f) => looksLikePicture(f) && !noText(f)).length ?? 0,
       sibling,
-      fromIssue: fromIssue ? { repo: fromIssue, target: issue ? targetBranchFor(issue, mention) : undefined } : undefined,
+      configured: projectRepo(key.replace(/-\d+$/, ''), cfg.jira?.repos),
       projects,
       server: { kind, name: hostName(kind), ready: !!(git.token && serverOf(kind, git)) },
     };
@@ -5031,13 +5094,37 @@ export class DesktopService extends EventEmitter {
   /** The repositories of the git server (Run's window): a word of the name to look for. */
   private async jiraRepos(search: string) {
     const { kind, cfg: git } = activeGit(this.userConfig());
-    if (!git.token || !serverOf(kind, git)) throw new Error(`${hostName(kind)} is not set up – its address and token are in Settings › Git`);
-    return { repos: await mrApi(kind, git, this.opts.fetch).repos(search) };
+    const server = serverOf(kind, git);
+    if (!git.token || !server) throw new Error(`${hostName(kind)} is not set up – its address and token are in Settings › Git`);
+    const repos = await mrApi(kind, git, this.opts.fetch).repos(search);
+    for (const r of repos) this.cloneHosts.add(`${server} ${remoteHost(r.url)}`);
+    return { repos };
   }
 
-  /** The branches of a repository (its clone address), the default one first – asked of git, any server. */
-  private async jiraBranches(repo: string) {
+  /** the names each git server (as Settings › Git has it) gives itself in its list of repositories: a public one, say, where Settings has the internal one */
+  private readonly cloneHosts = new Set<string>();
+
+  /**
+   * An address the person typed – also half of one – is asked for only when it is on the server of Settings › Git: what they
+   * sign in with there is sent to no other, and the merge request can be opened on that one alone.
+   */
+  private refuseOther(repo: string): void {
+    const { kind, cfg: git } = activeGit(this.userConfig());
+    if (!git.token && !git.password) return;
+    const server = serverOf(kind, git);
+    if (!server) throw new Error(`the address of ${hostName(kind)} is not set – enter it in Settings › Git first`);
+    const listed = this.cloneHosts.has(`${server} ${remoteHost(repo)}`);
+    const there = sameServer(kind, repo, server) || (kind === 'gitlab' && listed);
+    if (!there || (remoteKind(repo) === 'https' && !listed && !signsInTo(kind, repo, server))) throw new Error(`Kurultay signs in to ${serverName(kind, server)} only – choose a repository of it`);
+  }
+
+  /**
+   * The branches of a repository (its clone address), the default one first – asked of git, any server. `typed`: an address
+   * the person typed.
+   */
+  private async jiraBranches(repo: string, typed = false) {
     if (!repo.trim()) throw new Error('which repository?');
+    if (typed) this.refuseOther(repo.trim());
     const { cfg: git } = activeGit(this.userConfig());
     const r = await new GitRepo(kurultayHome(), git).git(['ls-remote', '--symref', repo.trim(), 'HEAD', 'refs/heads/*'], { allowFail: true, timeoutMs: 60_000 });
     // git's own reason (its fatal line – the last one is often only "and the repository exists.")
@@ -5062,12 +5149,13 @@ export class DesktopService extends EventEmitter {
     if (taken) throw new Error(taken === name ? `the server has a branch ${name} already – give another name` : `the server has a branch ${taken}: git cannot have ${name} beside it – give another name`);
   }
 
-  /** a worker for the merge requests' comments only (it runs no work) */
+  /** a worker for what is read of the merge requests only (it runs no work) */
   private mrWorker(): JiraWorker {
-    return new JiraWorker({ config: userConfigPath(), fromIssueOnly: true, fetch: this.opts.fetch, answered: (id) => this.mrFixes.answered(id), run: () => Promise.reject(new Error('no work here')) });
+    const works = (k: string) => readChoice(k)?.mode === 'manual' || this.manualRuns.has(k) || this.jira?.key === k;
+    return new JiraWorker({ config: userConfigPath(), chosenPlace: true, skip: works, fetch: this.opts.fetch, answered: (id) => this.mrFixes.answered(id), run: () => Promise.reject(new Error('no work here')) });
   }
 
-  /** One read of each open merge request Kurultay opened: the comments waiting on it (the badges). One look at a time. */
+  /** One read of each open merge request Kurultay opened: the comments waiting on it (the badges), whether it was merged, how its pipeline ended. One look at a time. */
   private mrReading?: Promise<void>;
   /** a read asked for while one runs: one more after it (what changed meanwhile is not missed) */
   private mrAgain = false;
@@ -5093,6 +5181,8 @@ export class DesktopService extends EventEmitter {
         } catch {
           /* the next look */
         }
+        // how their pipelines ended (gitlab.followPipeline); one that failed because of the change waits for the issue's Run
+        for (const key of (await w?.lookAtPipelines().catch(() => [])) ?? []) this.emit('notify', { title: `Kurultay: ${key}`, body: 'the pipeline of its merge request failed because of the change – Run fixes it' });
       } while (this.mrAgain);
       this.changed('jira');
       this.changed('reviews');
@@ -5269,21 +5359,23 @@ export class DesktopService extends EventEmitter {
     if (session) throw new Error(`a session works in ${basename(dir)} now – wait until it is done, or run ${key} in a work tree`);
   }
 
-  /** Work on one issue, or on every waiting one (one after another). */
-  private jiraRun(key?: string, agent?: string, hand?: { choice?: IssueChoice; note?: string }) {
+  /** Work on an issue: at the place chosen for it (Run's or Queue's window, now or before). */
+  private jiraRun(key: string, agent?: string, hand?: { choice?: IssueChoice; note?: string }) {
+    const choice = hand?.choice ?? readChoice(key);
     // an issue worked on with the person (Manual) runs beside the others: several at once, each in its own work tree
-    const manual = !!key && (hand?.choice?.mode ?? readChoice(key)?.mode) === 'manual';
-    if (key && this.mergeCleaning.has(key)) throw new Error(`${key}: its merge request was merged – its work tree is being removed; a moment`);
-    if (manual && this.manualRuns.has(key!)) throw new Error(`${key} is being worked on with you – it is open in its conversation`);
+    const manual = choice?.mode === 'manual';
+    if (this.mergeCleaning.has(key)) throw new Error(`${key}: its merge request was merged – its work tree is being removed; a moment`);
+    if (manual && this.manualRuns.has(key)) throw new Error(`${key} is being worked on with you – it is open in its conversation`);
     if (manual && this.jira?.key === key) throw new Error(`${key} is being worked on – wait for it or stop it`);
     if (!manual && this.jira) throw new Error(`${this.jira.key ?? 'a Jira issue'} is being worked on – wait for it or stop it`);
-    if (!manual && key && this.manualRuns.has(key)) throw new Error(`${key} is being worked on with you – stop it first to hand it over to Auto`);
-    if (key) this.inProjectFree(key, hand?.choice?.source ?? readChoice(key)?.source);
+    if (!manual && this.manualRuns.has(key)) throw new Error(`${key} is being worked on with you – stop it first to hand it over to Auto`);
+    this.inProjectFree(key, choice?.source);
     this.notTesting('press Run');
     this.userConfig();
+    if (!choice) throw new Error(noPlace(key));
     // what Run's window said: kept for this issue (the queue and later runs go on with it), and the first note
-    if (key && hand?.choice) saveChoice(key, hand.choice);
-    if (key && hand?.note) this.addGoal(key, hand.note);
+    if (hand?.choice) saveChoice(key, hand.choice);
+    if (hand?.note) this.addGoal(key, hand.note);
     const ctl = new AbortController();
     const run: NonNullable<DesktopService['jira']> = { ctl, key, done: Promise.resolve(), ...(agent ? { agent } : {}) };
     const finishLog = (st: 'done' | 'failed' | 'waiting') => {
@@ -5299,16 +5391,11 @@ export class DesktopService extends EventEmitter {
         take: (k) => this.editGoals((gs) => gs.forEach((g) => g.key === k && g.state === 'waiting' && Object.assign(g, { state: 'in-use', at: new Date().toISOString() }))),
         done: (k, not) => this.goalsOver(k, (g) => not.includes(goalText(g.text))),
       },
-      // the repository and target branch come from the issue; Settings › Git › GitLab is only for the connection test
-      fromIssueOnly: true,
-      // an issue assigned to you is handed over by Run or the queue (both name it); a pass without a key
-      // (the watch, Run all waiting) goes on only with the ones handed over before
+      chosenPlace: true,
       issue: key,
       // the work itself is done by the bundled agent, unattended – or with the person, in a conversation
       // (manual); the worker keeps the branch, commit, push and merge request
       run: (root, task, rctx) => (manual ? this.jiraManualRun(run, root, task, rctx) : this.jiraAgentRun(run, root, task, rctx, trackJira)),
-      // an issue worked on with the person is left alone by the watch and Run all waiting: only its own Run goes on with it
-      skip: (k) => readChoice(k)?.mode === 'manual' || this.manualRuns.has(k),
       see: this.eyes.see,
       pushed: (mr, sha) => this.reviews.pushed(mr, sha),
       signal: ctl.signal,
@@ -5337,7 +5424,7 @@ export class DesktopService extends EventEmitter {
     run.worker = worker;
     // registered once the worker is made: a settings problem it finds (no Jira section) is said, and the next Run
     // is not refused as if one were running
-    if (manual) this.manualRuns.set(key!, run);
+    if (manual) this.manualRuns.set(key, run);
     else this.jira = run;
     const beat = setInterval(() => run.log?.heartbeat(this.opts.quietMs), this.opts.heartbeatMs ?? 5000);
     beat.unref?.();
@@ -5360,7 +5447,7 @@ export class DesktopService extends EventEmitter {
         clearInterval(beat);
         if (!manual) this.endUsage('jira');
         if (this.jira === run) this.jira = undefined;
-        if (manual && this.manualRuns.get(key!) === run) this.manualRuns.delete(key!);
+        if (manual && this.manualRuns.get(key) === run) this.manualRuns.delete(key);
         this.changed('usage', '', 0);
         // the run wrote on the issue (its comment): it is read again
         this.jiraNotAfter = this.jiraReads;
@@ -5373,7 +5460,7 @@ export class DesktopService extends EventEmitter {
         }
         this.changed('jira');
         if (run.key) this.changed('issue', run.key);
-        const talk = manual ? this.issueSessionOf(key!) : undefined;
+        const talk = manual ? this.issueSessionOf(key) : undefined;
         if (talk) this.changed('session', talk.id);
         // (its conversation was deleted while the work was the person's turn: its files waited for the end of it)
         if (run.key) this.issueFilesGo(run.key);
@@ -6238,10 +6325,16 @@ export class DesktopService extends EventEmitter {
     return this.queueView();
   }
 
-  private queueAdd(key: string, title?: string) {
+  /** An issue into the queue: `p` is what Queue's window says of it – where its work is done, and a first note. */
+  private queueAdd(key: string, title: string | undefined, p: Record<string, unknown> = {}) {
     if (!/^[A-Z][A-Z0-9_]*-\d+$/.test(key)) throw new Error(key ? `not a Jira issue key: ${key}` : 'which issue?');
     // the queue is done by itself, one after another: an issue worked on with you is not for it
     if (readChoice(key)?.mode === 'manual' || this.manualRuns.has(key)) throw new Error(`${key} is worked on with you (Manual) – Run it; the queue does issues by themselves (Auto), one after another`);
+    this.beginAnew(key);
+    const hand = this.handOver(key, { source: p.source, note: p.note });
+    if (!hand?.choice && !readChoice(key)) throw new Error(noPlace(key));
+    if (hand?.choice) saveChoice(key, hand.choice);
+    if (hand?.note) this.addGoal(key, hand.note);
     return this.queueEdit((q) => {
       if (!q.items.some((i) => i.key === key)) q.items.push({ key, title: title ?? this.jiraIssues.find((i) => i.key === key)?.summary, added: new Date().toISOString() });
     });
@@ -6250,14 +6343,17 @@ export class DesktopService extends EventEmitter {
   private queueView() {
     const q = this.queue();
     const running = this.jira?.queued ? this.jira.key : q.items.find((i) => i.review && i.review === this.queuedReview)?.key;
+    const waits = !q.paused && this.queuePlaces && this.jiraError ? `waits for Jira: ${this.jiraError}` : undefined;
     return {
       paused: q.paused,
       running,
-      items: q.items.map((i, n) => ({ ...i, ...(i.key === running && (i.review ? this.reviews.stopping(i.review) : this.jira?.ctl.signal.aborted) ? { stopping: true } : {}), state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: i.review ? this.reviews.state(i.review)?.phase : this.liveDetail() } : {}) })),
+      items: q.items.map((i, n) => ({ ...i, ...(i.key === running && (i.review ? this.reviews.stopping(i.review) : this.jira?.ctl.signal.aborted) ? { stopping: true } : {}), state: i.key === running ? 'running' : q.paused ? 'paused' : 'queued', position: n + 1, ...(i.key === running ? { detail: i.review ? this.reviews.state(i.review)?.phase : this.liveDetail() } : waits && !n && !running ? { detail: waits } : {}) })),
       history: q.history,
     };
   }
 
+  /** Jira's list is read for an issue in the queue whose place is not known – or could not be: the queue waits for a read that can */
+  private queuePlaces?: 'reading' | 'waits';
   /** Start the first issue of the queue when nothing else is worked on. */
   private pumpQueue(): void {
     // a model test: the queue goes on when it ends
@@ -6283,6 +6379,16 @@ export class DesktopService extends EventEmitter {
         writeJson(jiraQueueFile(), q);
         this.changed('queue');
         return this.pumpQueue();
+      } else if (!readChoice(next.key) && !this.jiraReadOkAt && this.userConfig().jira?.url) {
+        // (queued by a version that took the place from the description: it is kept with the first read of Jira's list)
+        if (this.queuePlaces === 'reading') return;
+        const read = this.jiraRead(this.userConfig());
+        this.queuePlaces = 'reading';
+        return void read.then(() => {
+          this.queuePlaces = this.jiraReadOkAt ? undefined : 'waits';
+          if (this.jiraReadOkAt) this.pumpQueue();
+          else this.changed('queue');
+        });
       } else {
         this.jiraRun(next.key);
         this.jira!.queued = true;
@@ -6473,13 +6579,12 @@ export class DesktopService extends EventEmitter {
   /** The local copy of an issue's repository (work tree, saved progress, the clone when no other issue uses it). */
   private issueCopy(key: string): { url: string; paths: ReturnType<typeof issueWorkPaths> } | undefined {
     const cfg = this.userConfig();
-    const issue = this.jiraIssues.find((i) => i.key === key);
     const src = readChoice(key)?.source;
     // the work in the person's own folder: Kurultay has no copy of it
     if (src?.kind === 'local') return undefined;
-    // an issue the Jira query no longer returns (done after its merge, say): the repository its merge request is in
+    // (no place kept – the list was not read yet: the repository its merge request is in)
     const st = this.issueState().issues[key] as Parameters<typeof mrRefOf>[0] | undefined;
-    const url = src?.kind === 'git' ? src.repo : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : st ? mrRefOf(st)?.repo : undefined;
+    const url = src?.repo ?? (st && mrRefOf(st)?.repo) ?? this.repoOf(key, cfg);
     return url ? { url, paths: issueWorkPaths(url, key, activeGit(cfg).cfg) } : undefined;
   }
 
@@ -6694,11 +6799,11 @@ export class DesktopService extends EventEmitter {
     const saved = live ? undefined : readJson<{ log: WorkLogSnapshot; todos: WorkLog['todos']; todoOwner?: string }>(join(jiraLogDir(), `${safe(key)}.json`));
     const whole = live?.snapshot() ?? saved?.log;
     const log = whole && own ? { ...whole, stages: whole.stages.map((x) => (x.id === 'agent' || x.id === 'project' ? { ...x, lines: [] } : x)) } : whole;
-    // where the work is done: as chosen in Run's window, else as the issue says
+    // where the work is done: as chosen in Run's window
     const choice = file.choices?.[key];
     const src = choice?.source;
-    const repo = src?.kind === 'git' ? src.repo : src?.kind === 'local' ? this.remoteAt(src.dir) : repoFor(issue, cfg.jira.repos, undefined, mention);
-    const target = src?.kind === 'git' ? src.target : src?.kind === 'local' ? ((st as { localTarget?: string } | undefined)?.localTarget ?? branchOf(src.dir)) : targetBranchFor(issue, mention);
+    const repo = src?.kind === 'local' ? this.remoteAt(src.dir) : this.repoOf(key, cfg, src);
+    const target = src?.kind === 'git' ? src.target || undefined : src?.kind === 'local' ? ((st as { localTarget?: string } | undefined)?.localTarget ?? branchOf(src.dir)) : undefined;
     // (closed without a merge request: what is kept in its place says where the work is)
     const opened = /^https?:/i.test(st?.mr ?? '');
     // (one that is open goes where the server has it: `target` is of the last run, which may have started from another branch)
@@ -6709,7 +6814,6 @@ export class DesktopService extends EventEmitter {
     // work updates it, whatever branch it goes into)
     const theirs = !st?.mr && goes !== branch && repo && !this.foreign(repo, true) ? this.openRequestOf('', repo, branch, goes, {}, () => this.changed('jira')) : undefined;
     const modelsList = cfg.endpoints.filter((e) => !e.disabled && !e.rolesOnly).flatMap((e) => e.models ?? []);
-    const lacks = missingSettings(issue, mention);
     return {
       issue: { key: issue.key, summary: issue.summary, description: issue.description, status: issue.status, url: issue.url },
       // the files attached to it; `kept`: here already, the agent gets it – `why`: it does not
@@ -6727,7 +6831,7 @@ export class DesktopService extends EventEmitter {
       // the model chosen for it ('': none), and the one of the settings, which it runs on then
       model: readModel(key) ?? '',
       settingsModel: this.jiraModelChoice() ?? '',
-      row: this.row(issue, st, mention, cfg, choice),
+      row: { ...this.row(issue, st, mention, cfg, choice), queued: this.queuedAt().get(key) },
       log,
       todos: live?.todos ?? saved?.todos ?? [],
       todoOwner: live ? live.todoOwner : saved?.todoOwner,
@@ -6768,11 +6872,6 @@ export class DesktopService extends EventEmitter {
         const out = { tree: has(p.tree), clone: has(p.clone), project: has(project), shared: others > 0 };
         return out.tree || out.clone || out.project ? out : undefined;
       })(),
-      // what the description half says (a repository without its branch) – a description that names no place is
-      // normal: Run's window asks where the work is done; none once a place is chosen there
-      warning: lacks.length === 1 && !src
-        ? `The description does not give ${lacks.join(' and ')}. Write ${mention}{repo:<url>,target_branch:<branch>} in it${lacks.includes('repo') && !repo ? ' – without a repository the work cannot start' : lacks.includes('repo') ? ` – the repository is taken from the configuration (jira.repos): ${repo}` : ''}${lacks.includes('target_branch') ? `${lacks.includes('repo') ? '; ' : ' – '}without target_branch the default branch of the repository is used` : ''}.`
-        : undefined,
       details: [
         { k: 'Branch', v: goes === branch ? `${branch} – the commits go straight to it` : open && !goes ? branch : `${branch} → ${theirs?.into ?? goes ?? 'default branch'}` },
         { k: 'Project', v: src?.kind === 'local' ? `${basename(src.dir)} (${src.inPlace ? 'your folder itself – In project' : 'your repository – a work tree of its own'})` : repo ? (repoName(repo) ?? repo) : 'chosen when you press Run' },
@@ -6812,14 +6911,13 @@ export class DesktopService extends EventEmitter {
 
   /**
    * Where an issue's skills are: the project its work is done in – `source` (what Run's window shows now), else the
-   * place chosen for it, else the repository its description names – and a folder to read the repository's own from.
+   * place chosen for it, else the repository of the settings – and a folder to read the repository's own from.
    */
   private issueSkillsPlace(key: string, source?: Record<string, unknown>): { root: string; state: string; name: string } | undefined {
     const src = source ?? (readChoice(key)?.source as Record<string, unknown> | undefined);
     if (src?.kind === 'local') return typeof src.dir === 'string' && src.dir ? { root: resolve(src.dir), state: stateDirFor(resolve(src.dir)), name: basename(resolve(src.dir)) } : undefined;
     const cfg = this.userConfig();
-    const issue = this.jiraIssues.find((i) => i.key === key);
-    const repo = src?.kind === 'git' ? (typeof src.repo === 'string' ? src.repo.trim() : '') : issue ? repoFor(issue, cfg.jira?.repos, undefined, cfg.jira?.mention ?? '@kurultay') : undefined;
+    const repo = src?.kind === 'git' ? (typeof src.repo === 'string' ? src.repo.trim() : '') : this.repoOf(key, cfg, undefined);
     if (!repo) return undefined;
     const state = projectFolder(repo, undefined, activeGit(cfg).cfg);
     return { root: issueWorkPaths(repo, key, activeGit(cfg).cfg).clone, state, name: basename(state) };
@@ -6917,6 +7015,9 @@ function uiPrefs(v: unknown): UiPrefs | undefined {
 function textHash(text: string): string {
   return createHash('sha1').update(text).digest('hex').slice(0, 12);
 }
+
+/** Run and Queue ask where an issue is worked on: nothing else says it */
+const noPlace = (key: string) => `choose where the work on ${key} is done: a project on this computer (Local), or a repository and its branch (Git)`;
 
 /** a call's name of a thing it needs (an issue, a project, a session): not empty – which one is asked */
 function named(v: string, what: string): string {

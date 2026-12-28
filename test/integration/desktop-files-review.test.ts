@@ -94,6 +94,9 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       // (the app may die now: the next start deletes what the reviewer keeps of the files)
       assert.equal((JSON.parse(readFileSync(join(kit.home, 'forget.json'), 'utf8')) as unknown[]).length, 1);
       await call('reviews.addNote', { id, text: `bunu da ${later.mark}` });
+      const inside = (...at: string[]): string[] => (existsSync(join(kit.home, ...at)) ? readdirSync(join(kit.home, ...at)) : []);
+      const [tree] = inside('reviews', 'trees');
+      assert.ok(tree && inside('agent-homes').some((n) => n.startsWith(`${tree}-`)), JSON.stringify([tree, inside('agent-homes')]));
       open();
       const r = await ended(() => mr(1));
       assert.equal(limit, 'LIMIT = 4821');
@@ -104,6 +107,8 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       assert.ok(!JSON.stringify(seen.map((q) => q.messages)).includes('[[file:'));
       assert.ok(!JSON.stringify(r).includes('[[file:'), JSON.stringify(r));
       await until(() => !withFile('LIMIT = 4821').length && !withFile(PICTURE.slice(30, 200)).length, 20_000, 'the reviewer\'s records gone');
+      await until(() => !inside('reviews', 'trees').includes(tree!), 20_000, 'its work tree gone');
+      await until(() => !inside('agent-homes').some((n) => n.startsWith(`${tree}-`)), 20_000, 'and the reviewer\'s own folder for it');
       await call('reviews.publish', { id });
       assert.ok(host.posts().length > 0 && !JSON.stringify(host.posts()).includes('[[file:') && !JSON.stringify(host.posts()).includes('attached'), JSON.stringify(host.posts()));
       // the notes keep their files for the next review of it
@@ -112,14 +117,11 @@ for (const kind of ['gitlab', 'azure'] as HostKind[]) {
       const mine = all.find((n) => n.text.includes(later.mark))!;
       await call('reviews.removeNote', { id, note: mine.id });
       assert.ok(!there(later) && there(p) && there(d));
-      const inside = (...at: string[]): string[] => (existsSync(join(kit.home, ...at)) ? readdirSync(join(kit.home, ...at)) : []);
-      const [tree] = inside('reviews', 'trees');
-      assert.ok(tree && inside('agent-homes').some((n) => n.startsWith(`${tree}-`)), JSON.stringify([tree, inside('agent-homes')]));
       // not in the list any more, and open all the same: the token sees fewer projects, another server is set, a page moved
       host.unlisted.add(1);
       await call('reviews.list', { refresh: true });
-      await until(() => !inside('reviews', 'trees').includes(tree!), 20_000, 'its work tree gone');
-      await until(() => !inside('agent-homes').some((n) => n.startsWith(`${tree}-`)), 20_000, 'and the reviewer\'s own folder for it');
+      await pause(300);
+      assert.ok(there(p) && there(d));
       // (nor when the server cannot say)
       host.shut(1);
       host.fail({ get: { iid: 1, status: 404 } });

@@ -114,7 +114,7 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 - **Plans and comments.** Comment on the steps of a plan, then *Revise the plan* or *Do it*. In *View diff*, comment on any line of a change and send the comments to the agent together.
 - **Git panel.** Branch and upstream, stage, a commit message written by the model, pull, switch branch. **Commit**, **Push** and **Create merge request** work the same beside a session and a Jira issue: the first commit asks on which branch – a new one, or the one you are on – and nothing is asked after it.
 - **Jira.** Issues with their state and a step-by-step work log, *Run*, *Queue* (the app does not look at Jira by itself – `kurultay jira --watch` does, on the command line), notes on top of an issue, *Pause* and *Resume*.
-- **Review.** Open merge requests in groups (unreviewed, reviewed, changed since review, draft). A review is a draft until you publish it. **Fix with AI** does the comments of any merge request right there: the agent weighs them in a work tree of its branch, you choose *Do it* or *Skip* for each, and **Push and answer** sends the commits and answers the comments. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix; it goes on in the session that made the change.
+- **Review.** Open merge requests in groups (being reviewed, draft, unreviewed, changed since review, reviewed). A review is a draft until you publish it. **Fix with AI** does the comments of any merge request right there: the agent weighs them in a work tree of its branch, you choose *Do it* or *Skip* for each, and **Push and answer** sends the commits and answers the comments. *Local* reviews what is not committed in a project, with **Apply** for each suggested fix; it goes on in the session that made the change.
 - **Settings.** Models, agents, Jira and Git (GitLab or Azure DevOps – the one with a token is used), each with a test. The app updates itself from a file server such as a Confluence attachment.
 
 → The full guide: [docs/desktop.md](docs/desktop.md)
@@ -133,12 +133,12 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 
 ## Jira → merge request
 
-Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue assigned to you. Kurultay then:
+Press *Run* (or *Queue*) on an issue assigned to you and choose where the work is done: a project on your computer, or a repository of the git server and its branch. On the command line (`kurultay jira`) the description of the issue names them: `@kurultay{repo:<url>,target_branch:dev}`. Kurultay then:
 
 1. clones the repository and opens a branch for the issue (`kurultay/ABC-12`);
 2. lets the agent do the issue unattended, and takes in new `@kurultay` comments while it works;
 3. commits the Conventional Commits way (`fix: …`), pushes, opens the merge request and comments on the issue;
-4. follows the pipeline and fixes failures caused by the change;
+4. follows the pipeline; a failure caused by the change is fixed on the same branch (in the app with the issue's next *Run*);
 5. counts the comments on its merge request (a badge in Review); **Fix with AI** there weighs them with you, does what you choose on the same branch and answers each comment.
 
 → Details and settings: [docs/jira.md](docs/jira.md)

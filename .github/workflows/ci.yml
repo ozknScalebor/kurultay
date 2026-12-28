@@ -131,7 +131,7 @@ jobs:
       - run: node scripts/ci-run.mjs unit
 
   # 3) integration: router, workers, orchestrator, probe, analyzer, UI against mock LLM servers
-  #    (on Windows in three parts: every git command is a process, two to four times as slow there)
+  #    (on Windows in four parts: every git command is a process, two to four times as slow there)
   integration:
     name: Integration (${{ matrix.os }}, Node ${{ matrix.node }}${{ matrix.part != '1/1' && format(', {0}', matrix.part) || '' }})
     needs: [static, gate]
@@ -141,12 +141,13 @@ jobs:
       matrix:
         node: [20, 22]
         os: [ubuntu-latest, windows-latest]
-        part: [1/1, 1/3, 2/3, 3/3]
+        part: [1/1, 1/4, 2/4, 3/4, 4/4]
         exclude:
           - { os: windows-latest, part: 1/1 }
-          - { os: ubuntu-latest, part: 1/3 }
-          - { os: ubuntu-latest, part: 2/3 }
-          - { os: ubuntu-latest, part: 3/3 }
+          - { os: ubuntu-latest, part: 1/4 }
+          - { os: ubuntu-latest, part: 2/4 }
+          - { os: ubuntu-latest, part: 3/4 }
+          - { os: ubuntu-latest, part: 4/4 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:

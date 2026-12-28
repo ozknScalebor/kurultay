@@ -337,14 +337,19 @@ function lineSetting(description: string, key: 'repo' | 'targetbranch'): string 
   return undefined;
 }
 
+/** What the settings (jira.repos) name for a Jira project: its own entry, else the one of "*". */
+export function projectRepo(project: string, repos: Record<string, string> = {}): string | undefined {
+  return repos[project] || repos[project.toUpperCase()] || repos['*'] || undefined;
+}
+
 /**
- * The repository of an issue: @kurultay{repo: <url>} or a "repo: <url>" line in the description,
- * else the project's entry in jira.repos, else its "*" entry, else gitlab.repo.
+ * The repository an issue names (the command line – in the app it is chosen in a window): @kurultay{repo: <url>} or a
+ * "repo: <url>" line in the description, else the project's entry in jira.repos, else its "*" entry, else gitlab.repo.
  */
-export function repoFor(issue: JiraIssue, repos: Record<string, string> = {}, fallback?: string, mention = '@kurultay'): string | undefined {
+export function repoFor(issue: Pick<JiraIssue, 'project' | 'description'>, repos: Record<string, string> = {}, fallback?: string, mention = '@kurultay'): string | undefined {
   const set = mentionSettings(issue.description, mention).repo;
   const own = set ? cleanUrl(set) : lineSetting(issue.description, 'repo');
-  return own || repos[issue.project] || repos[issue.project.toUpperCase()] || repos['*'] || fallback;
+  return own || projectRepo(issue.project, repos) || fallback;
 }
 
 /** The target branch: @kurultay{repo:<url>, target_branch:dev} (also target-branch, "Target Branch", target, branch…) or a "target_branch: dev" line. */
@@ -352,14 +357,6 @@ export function targetBranchFor(issue: Pick<JiraIssue, 'description'>, mention =
   const v = mentionSettings(issue.description, mention).targetbranch;
   const b = v ? cleanUrl(v) : lineSetting(issue.description, 'targetbranch');
   return b ? b.replace(/^refs\/heads\//, '').replace(/^origin\//, '') || undefined : undefined;
-}
-
-/** What the description does not say of repo and target_branch (warned about before the work starts). */
-export function missingSettings(issue: Pick<JiraIssue, 'description'>, mention = '@kurultay'): Array<'repo' | 'target_branch'> {
-  const out: Array<'repo' | 'target_branch'> = [];
-  if (!mentionSettings(issue.description, mention).repo && !lineSetting(issue.description, 'repo')) out.push('repo');
-  if (!targetBranchFor(issue, mention)) out.push('target_branch');
-  return out;
 }
 
 /** The task Kurultay gets: summary and description, without the mention (and its settings) and the repo line. */

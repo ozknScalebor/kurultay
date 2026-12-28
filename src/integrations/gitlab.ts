@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -11,6 +11,7 @@ import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, nothingOpen, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
+import { replaceFile } from '../util/replace-file.js';
 import { cutAt, unthought } from '../util/text.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
@@ -51,7 +52,12 @@ export function useSshPass(url: string, pass: string): void {
   sshPasses.set(sshName(url), pass);
 }
 
-export class GitError extends Error {}
+export class GitError extends Error {
+  /** `said`: all that git wrote – the message has its beginning (a server's notice before the sign-in may be all of that) */
+  constructor(message: string, readonly said = message) {
+    super(message);
+  }
+}
 
 /** What came of taking in others' commits (GitRepo.takeIn). */
 interface TakenIn {
@@ -172,7 +178,7 @@ export class GitRepo {
     return { args: ['-c', 'credential.helper=', '-c', 'credential.helper=!f() { echo "username=$KURULTAY_GIT_USER"; echo "password=$KURULTAY_GIT_PASS"; }; f'], env };
   }
 
-  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number; env?: Record<string, string> } = {}): Promise<GitResult> {
+  async git(args: string[], opts: { cwd?: string; allowFail?: boolean; timeoutMs?: number; env?: Record<string, string>; input?: string } = {}): Promise<GitResult> {
     const { args: pre, env: authEnv } = this.auth();
     const env = opts.env ? { ...authEnv, ...opts.env } : authEnv;
     const cwd = opts.cwd ?? this.dir;
@@ -184,7 +190,7 @@ export class GitRepo {
       const all = again ? anew(asked) : asked;
       const at = Date.now();
       const writes = WRITES.has(verbOf(args) ?? '');
-      const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000 };
+      const o = { cwd, env: runEnv, timeoutMs: opts.timeoutMs ?? 10 * 60_000, input: opts.input };
       const r = await (rewrites(args) ? lasting(resolve(cwd), gitProcess(all, o), this.signal && abortLater(this.signal, WRITE_MS)) : gitProcess(all, { ...o, signal: this.signal, ...(writes ? { graceMs: WRITE_MS } : {}) }));
       // (the locks in a submodule's store say how far its checkout had come: checkOutMissing looks at them)
       if (r.ended) await this.unlock(cwd, at, !clones(args));
@@ -200,7 +206,7 @@ export class GitRepo {
     };
     const to = NETWORK.has(args[0]) ? await this.goesTo(args, opts.cwd) : undefined;
     const r = to && remoteKind(to.url) === 'ssh' ? await this.overSsh(to, run, env) : await run([], to ? this.ownSignIn(to, env) : env);
-    if (r.code && !opts.allowFail) throw new GitError(`git ${verbOf(args) ?? args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`);
+    if (r.code && !opts.allowFail) throw new GitError(`git ${verbOf(args) ?? args[0]} failed (${r.code}): ${r.stderr.trim().slice(0, 600)}`, r.stderr);
     return r;
   }
 
@@ -399,21 +405,26 @@ export class GitRepo {
     return failed;
   }
 
+  /** Is the repository's clone here? What is left of one that was broken off is taken away: git clones into an empty folder only. */
+  async cloned(url: string): Promise<boolean> {
+    // broken off (Windows ends git as it is; the computer went down): git writes down what to fetch last. A fetch in such
+    // a clone brought no branch, and the repository could not be worked on any more
+    const at = join(this.dir, '.git');
+    const of = existsSync(at) && !existsSync(join(at, 'worktrees')) ? await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true }) : undefined;
+    // (git says 1 and nothing else when it is not there; another failure says nothing about the clone)
+    const half = of?.code === 1 && !of.ended && !of.stdout.trim() && !of.stderr.trim();
+    // (or its .git is gone already)
+    if (this.ours(this.dir, url) && (half || (absent(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
+    return existsSync(at);
+  }
+
   /** The shared clone of the repository: cloned once, fetched on every later call. */
   async sync(url: string): Promise<void> {
     // (git-lfs would sign in with what is in the address, whatever git is told)
     if (this.auth().env.KURULTAY_GIT_PASS && this.signIn(url)) url = addressOf(url);
     // a failure says the address it used: the one to compare with the server's in Settings › Git
-    const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`) : e);
-    // a clone that was broken off (Windows ends git as it is; the computer went down): git writes down what to fetch last.
-    // A fetch in it brought no branch, and the repository could not be worked on any more
-    const at = join(this.dir, '.git');
-    const of = existsSync(at) && !existsSync(join(at, 'worktrees')) ? await this.git(['config', '--get-all', 'remote.origin.fetch'], { allowFail: true }) : undefined;
-    // (git says 1 and nothing else when it is not there; another failure says nothing about the clone)
-    const half = of?.code === 1 && !of.ended && !of.stdout.trim() && !of.stderr.trim();
-    // (and what is left of one whose .git is gone already: git clones into an empty folder only)
-    if (this.ours(this.dir, url) && (half || (absent(at) && existsSync(this.dir) && readdirSync(this.dir).length))) await removeSoon(this.dir, kurultayHome());
-    if (!existsSync(at)) {
+    const from = (e: unknown) => (e instanceof GitError ? new GitError(`${e.message.replace(/^git (\S+) failed/, (_m, verb: string) => `git ${verb} of ${addressOf(url)} failed`)}`, e.said) : e);
+    if (!(await this.cloned(url))) {
       mkdirSync(this.dir, { recursive: true });
       await this.git(['clone', '--quiet', ...(longPaths().length ? ['--config', 'core.longpaths=true'] : []), url, '.'], { timeoutMs: 30 * 60_000 }).catch(async (e: unknown) => {
         // stopped: nothing half made stays
@@ -427,7 +438,12 @@ export class GitRepo {
       // a clone of an earlier version: long paths from now on
       if (longPaths().length && !(await has('core.longpaths', 'true'))) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
       if (!(await has('remote.origin.url', url))) await this.git(['remote', 'set-url', 'origin', url]);
-      await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 }).catch((e: unknown) => {
+      const fetched = (...args: string[]) => this.git(['fetch', '--quiet', '--prune', ...args, 'origin'], { timeoutMs: 30 * 60_000 });
+      await fetched().catch(async (e: unknown) => {
+        // a tag that is not the server's (any more) stands in the way of a new one ("release", and now "release/1.0"): it goes
+        if (e instanceof GitError && /'refs\/tags\/[^']+' exists|some local refs could not be updated/.test(e.said)) return fetched('--prune-tags', '--force');
+        throw e;
+      }).catch((e: unknown) => {
         throw from(e);
       });
     }
@@ -436,6 +452,35 @@ export class GitRepo {
     if (!existsSync(exclude) || !readFileSync(exclude, 'utf8').includes('.kurultay')) {
       mkdirSync(join(this.dir, '.git', 'info'), { recursive: true });
       appendFileSync(exclude, '\n.kurultay/\n');
+    }
+  }
+
+  /**
+   * All the server has, brought once more, for a clone that lost something or has it damaged: a clone of its own beside this
+   * one, whose packs are moved in here. Nothing of what is here is taken away – work trees of it are read meanwhile –, and
+   * git looks into the packs before it looks at a file. (`fetch --refetch` stops at a damaged file, and an older git does not know it.)
+   */
+  async refill(url: string): Promise<void> {
+    if (this.auth().env.KURULTAY_GIT_PASS && this.signIn(url)) url = addressOf(url);
+    // (a name no repository's clone has: cloneFolder)
+    const whole = `${this.dir}~whole`;
+    // (what is left of one that was broken off with the app)
+    await removeSoon(whole, kurultayHome());
+    try {
+      // (as packs, also when there is little of it: git would make a file of each object)
+      await this.git(['clone', '--quiet', '--bare', '--no-local', '--config', 'fetch.unpackLimit=1', url, whole], { timeoutMs: 30 * 60_000 });
+      const [from, to] = [join(whole, 'objects', 'pack'), join(this.dir, '.git', 'objects', 'pack')];
+      mkdirSync(to, { recursive: true });
+      // git finds a pack by its index: that one comes last
+      const last = (f: string) => Number(f.endsWith('.idx'));
+      const files = readdirSync(from).filter((f) => /^pack-.*\.(pack|rev|idx)$/.test(f));
+      for (const f of files.sort((a, b) => last(a) - last(b))) {
+        // (the same pack, and it is the damaged one: Windows puts no file in the place of a read-only one, as git's packs are)
+        if (existsSync(join(to, f))) renameSync(join(to, f), join(whole, f));
+        replaceFile(join(from, f), join(to, f));
+      }
+    } finally {
+      await removeSoon(whole, kurultayHome()).catch(() => undefined);
     }
   }
 

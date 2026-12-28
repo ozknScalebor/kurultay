@@ -846,7 +846,7 @@ describe('desktop: checks', () => {
   it('tests GitLab step by step', async () => {
     const noRepo = await testGitLab({});
     assert.deepEqual(noRepo.rows.map((r) => [r.label, r.st]), [['GitLab address', 'fail']]);
-    assert.match(noRepo.rows[0].detail, /enter the GitLab address \(the Jira work uses the repository each issue names with @kurultay\{repo:<url>,target_branch:<branch>\}/);
+    assert.match(noRepo.rows[0].detail, /not set – enter the GitLab address$/);
     const badUrl = await testGitLab({ repo: '::nonsense' });
     assert.equal(badUrl.rows[0].st, 'fail');
     const routes = (over: Record<string, { status: number; body?: unknown; text?: string }> = {}) =>
