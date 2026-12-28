@@ -2,7 +2,7 @@
 /**
  * Test runner (Node ≥ 20, no dependencies).
  *   node scripts/run-tests.mjs [unit|integration|cli|package|agents|jira|app|all ...] [--coverage] [--reporter=spec|tap|dot] [--min-lines=N --min-branches=N --min-functions=N]
- *   --shard=1/3: only the first third of the files (CI spreads the integration tests over three Windows machines)
+ *   --shard=1/4: only the first quarter of the files (CI spreads the integration tests over four Windows machines)
  * Coverage thresholds need Node ≥ 22.8; on older Node they are ignored with a warning.
  */
 import { spawnSync } from 'node:child_process';
