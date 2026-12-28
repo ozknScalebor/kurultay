@@ -30,6 +30,7 @@ export function agentLookUps(agent: AgentId): void {
     const work = join(base, 'project');
     let mock: MockServerHandle;
     let host: AgentHost;
+    const routers: Array<ReturnType<typeof routerFor>> = [];
     /** the requests of the work: which conversation (its word), the tools it had, the calls it shows, its last message */
     let seen: Array<{ who: string; tools: string[]; calls: number; last: string; search?: true }> = [];
     let summaries = 0;
@@ -64,12 +65,11 @@ export function agentLookUps(agent: AgentId): void {
         const own = tools.find((t) => /review_comment/.test(t));
         if (own && /\[Kurultay\] You have looked things up/.test(all) && !found.includes(who)) return { toolCall: { name: own, args: { comment: who } } };
         if (grep && seen.length < 80) seen.at(-1)!.search = true;
-        // (one that thinks at length: each of its answers takes the conversation over the window)
-        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(1050), completionTokens: 6700 } : {}) } : { content: `The answer of ${who}.` };
+        // (one that thinks at length: two of its answers take the conversation over the window, and still fit into the request for its summary)
+        return grep && seen.length < 80 ? { toolCall: { name: grep, args: { pattern: who === 'LONG' ? 'needle' : `nowhere${n++}` } }, ...(who === 'DEEP' ? { content: 'Let me think about it. '.repeat(1400), completionTokens: 9000 } : {}) } : { content: `The answer of ${who}.` };
       };
-      mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }, { id: 'm16', quality: 'good', tools: true, ctx: 16_384, handler }]);
-      const router = routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [caps('m1', 'mock', { contextWindow: 131_072 }), caps('m16', 'mock', { contextWindow: 16_384, maxOutputTokens: 2048 })]);
-      host = new AgentHost({ router: () => router, bus, clientVersion: 'test' });
+      mock = await startMockServer([{ id: 'm1', quality: 'good', tools: true, ctx: 131_072, handler }, { id: 'm24', quality: 'good', tools: true, ctx: 24_576, handler }]);
+      host = new AgentHost({ router: () => routers.at(-1)!, bus, clientVersion: 'test' });
     });
     after(async () => {
       await host?.close();
@@ -78,7 +78,9 @@ export function agentLookUps(agent: AgentId): void {
       rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     });
 
-    const start = async (model: string): Promise<RunHandle> => {
+    /** `model` is the only one there is: a larger one would take the requests that are too long for it */
+    const start = async (model: 'm1' | 'm24'): Promise<RunHandle> => {
+      routers.push(routerFor(config({ endpoints: [{ name: 'mock', baseUrl: mock.url, apiKey: 'K' }] }), [model === 'm1' ? caps('m1', 'mock', { contextWindow: 131_072 }) : caps('m24', 'mock', { contextWindow: 24_576, maxOutputTokens: 2048 })]));
       const h = await host.run(agent, `review-${model}`, { cwd: work, purpose: 'review', label: 'review', permissions: 'read-only', tools: [tool] });
       host.pin(h, `${model}@mock`);
       host.active(h, true);
@@ -121,7 +123,7 @@ export function agentLookUps(agent: AgentId): void {
     });
 
     it('a conversation that is shortened while it searches does not begin to count anew', async () => {
-      const h = await start('m16');
+      const h = await start('m24');
       const say = await open(h, 12);
       seen = [];
       assert.equal(await say('CONVERSATION-LONG Review it.'), 'The answer of LONG.');
@@ -130,13 +132,13 @@ export function agentLookUps(agent: AgentId): void {
     });
 
     it('… nor does one that is shortened after every search or two, with a long summary each time: its requests never show how often it searched', async () => {
-      const h = await start('m16');
+      const h = await start('m24');
       const say = await open(h, 8);
       seen = [];
       summaries = 0;
       assert.equal((await say('CONVERSATION-DEEP Review it.')).slice(-19), 'The answer of DEEP.');
       const most = Math.max(...of('DEEP').filter((r) => r.search).map((r) => r.calls));
-      assert.ok(summaries >= 4 && most <= 3, `${summaries} summaries, ${most} calls in a request`);
+      assert.ok(summaries >= 3 && most <= 4, `${summaries} summaries, ${most} calls in a request`);
       assert.equal(searches('DEEP'), 8 + 1);
     });
   });
