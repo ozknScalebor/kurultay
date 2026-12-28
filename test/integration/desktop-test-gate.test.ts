@@ -69,6 +69,15 @@ describe('desktop service: no new work while the models are tested', () => {
   /** "flaky" does not answer while this is set */
   let flakyDown = false;
   const svcs: DesktopService[] = [];
+  const source = { kind: 'git', repo: 'https://gitlab.local/team/app.git', target: 'main' };
+  /** an issue in the queue as the app left it: with the place chosen for it */
+  const queued = (key: string, title: string) => {
+    const at = new Date().toISOString();
+    const file = join(home, 'jira-state.json');
+    const all = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { issues: {} };
+    writeFileSync(file, JSON.stringify({ ...all, choices: { ...all.choices, [key]: { source, mode: 'auto', at } } }));
+    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key, title, added: at }], history: [] }));
+  };
   const service = (o: ConstructorParameters<typeof DesktopService>[0] = {}) => {
     const s = new DesktopService({ heartbeatMs: 20, quietMs: 30, ...o });
     svcs.push(s);
@@ -208,7 +217,7 @@ describe('desktop service: no new work while the models are tested', () => {
     await assert.rejects(svc.call('sessions.send', { id: planId, text: 'Do it' }), why);
     await assert.rejects(svc.call('ask.send', { text: 'Another question' }), /ask when the test is done/);
     await assert.rejects(svc.call('ask.send', { id: askId, text: 'And one more' }), why);
-    await assert.rejects(svc.call('jira.run'), /press Run when the test is done/);
+    await assert.rejects(svc.call('jira.run', { key: 'ABC-1' }), /press Run when the test is done/);
     await assert.rejects(svc.call('jira.run', { key: 'ABC-1' }), why);
     // nothing was started or written by the refused requests
     assert.equal(((await svc.call('sessions.get', { id })) as SessionView).turns.length, 1);
@@ -294,12 +303,12 @@ describe('desktop service: no new work while the models are tested', () => {
     holdTest();
     const svc = service();
     await save(svc, ['work', 'slow'], true);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-1', title: 'first', added: new Date().toISOString() }], history: [] }));
+    queued('ABC-1', 'first');
     const hitsBefore = jiraHits;
     // as the app does it: the checks first, then the queue and the watch go on
     const test = svc.call('test.models', { kind: 'quick' });
     svc.resumeWatch();
-    await svc.call('jira.queue.add', { key: 'ABC-2', title: 'second' });
+    await svc.call('jira.queue.add', { key: 'ABC-2', title: 'second', source });
     await sleep(150);
     const q = (await svc.call('jira.queue')) as Queue;
     assert.deepEqual([q.running, q.paused, q.items.map((i) => [i.key, i.state]), q.history.length], [undefined, false, [['ABC-1', 'queued'], ['ABC-2', 'queued']], 0]);
@@ -323,7 +332,7 @@ describe('desktop service: no new work while the models are tested', () => {
     const openFull = holdTest();
     const svc = service();
     await save(svc, ['work', 'slow'], true);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-3', title: 'waits for both', added: new Date().toISOString() }], history: [] }));
+    queued('ABC-3', 'waits for both');
     const hitsBefore = jiraHits;
     const seen: Array<{ kind?: string; hits: number; queue: unknown; testing?: string }> = [];
     // at every end of a test: is another one running already, and did the Jira work start?
@@ -345,7 +354,7 @@ describe('desktop service: no new work while the models are tested', () => {
     await sleep(50);
     // the quick test is over, the full one runs – and nothing started in between
     assert.deepEqual(seen[0], { kind: 'full', hits: 0, queue: [undefined, false, ['ABC-3'], 0], testing: 'full' });
-    await assert.rejects(svc.call('jira.run'), /being tested/);
+    await assert.rejects(svc.call('jira.run', { key: 'ABC-3' }), /being tested/);
     openFull();
     const r = await full;
     assert.equal(r.error, undefined);
@@ -365,7 +374,7 @@ describe('desktop service: no new work while the models are tested', () => {
     forget();
     const svc = service();
     await save(svc, ['work', 'slow'], true);
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-9', title: 'waits', added: new Date().toISOString() }], history: [] }));
+    queued('ABC-9', 'waits');
     const hitsBefore = jiraHits;
     void svc.startupChecks();
     svc.resumeWatch();
@@ -489,7 +498,7 @@ describe('desktop service: no new work while the models are tested', () => {
     const { id: askId } = (await svc.call('ask.send', { text: 'What is a clamp function?' })) as { id: string };
     let openJira = () => {};
     jiraHeld = new Promise<void>((r) => (openJira = r));
-    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [{ key: 'ABC-5', title: 'runs', added: new Date().toISOString() }], history: [] }));
+    queued('ABC-5', 'runs');
     svc.resumeWatch();
     assert.equal(((await svc.call('jira.queue')) as Queue).running, 'ABC-5');
     // then a test starts

@@ -4044,7 +4044,7 @@ const MODE_TIP = {
  */
 async function runDialog(row, agent, opts = {}) {
   const place = await call('jira.place', { key: row.key });
-  const start = place.choice ?? (place.fromIssue ? { source: { kind: 'git', repo: place.fromIssue.repo, target: place.fromIssue.target }, mode: 'auto' } : place.sibling ? { source: place.sibling.source, mode: place.sibling.mode } : undefined);
+  const start = place.choice ?? (place.configured ? { source: { kind: 'git', repo: place.configured }, mode: 'auto' } : place.sibling ? { source: place.sibling.source, mode: place.sibling.mode } : undefined);
   let where = start?.source.kind ?? (place.server.ready ? 'git' : 'local');
   // the queue does issues by itself: Auto only
   let mode = opts.queue ? 'auto' : start?.mode ?? 'auto';
@@ -4054,7 +4054,8 @@ async function runDialog(row, agent, opts = {}) {
   // Local: an open project
   const projects = place.projects;
   const projSel = h('select', { class: 'inp', 'aria-label': 'Project', style: 'flex:1;min-width:0' });
-  const fillProj = (want) => set(projSel, projects.length ? projects.map((p) => h('option', { value: p.path, disabled: !p.git, selected: p.path === want ? true : undefined }, `${p.name}${p.git ? ` · ${p.branch ?? 'detached'}` : ' – not a git repository'}`)) : h('option', { value: '' }, 'No project is open'));
+  /** (the folder of the earlier work is not there any more: none is chosen in its place) */
+  const fillProj = (want) => set(projSel, want && !projects.some((p) => p.path === want) ? h('option', { value: '', selected: true }, `${want} is not there any more – choose a project`) : null, ...(projects.length ? projects.map((p) => h('option', { value: p.path, disabled: !p.git, selected: p.path === want ? true : undefined }, `${p.name}${p.git ? ` · ${p.branch ?? 'detached'}` : ' – not a git repository'}`)) : [h('option', { value: '' }, 'No project is open')]));
   fillProj(start?.source.kind === 'local' ? start.source.dir : undefined);
   // a folder not among the projects yet: its repository joins them (Projects) – the issue's work tree never does
   const openProj = h('button', { class: 'btn small', type: 'button', 'data-open-project': '', title: 'Open a folder of a git repository – it joins your projects (Projects) as well. The issue\'s work tree does not: it is the issue\'s, and Clean removes it.', onclick: () => act(openProj, async () => {
@@ -4110,10 +4111,12 @@ async function runDialog(row, agent, opts = {}) {
   projSel.addEventListener('change', () => { paintProj(); void lookOpen(); });
   const localPane = h('div', { class: 'runpane', 'data-pane': 'local' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Project'), h('div', { class: 'runrow' }, projSel, openProj), placeSeg, projInfo);
   // Git: a repository of the server, and the branch the work goes to
-  const search = h('input', { class: 'inp', type: 'search', placeholder: `Look for a repository of ${place.server.name} …`, 'aria-label': 'Look for a repository' });
+  // (with no access token its repositories cannot be listed: git's own sign-in may do, for one whose address is known)
+  const search = h('input', { class: 'inp', type: 'search', placeholder: place.server.ready ? `Look for a repository of ${place.server.name} …` : 'The address of a repository (https://… or git@…)', 'aria-label': 'Look for a repository' });
   const repoSel = h('select', { class: 'inp', 'aria-label': 'Repository', style: 'width:100%' });
   const branchSel = h('select', { class: 'inp', 'aria-label': 'Branch', style: 'width:100%' });
   const gitInfo = h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' });
+  const gitHint = place.server.ready ? null : h('div', { class: 'muted', style: 'font-size:12px;line-height:1.5' }, `${place.server.name}'s repositories are listed here when its address and token are in `, h('a', { href: '#/settings/git' }, 'Settings › Git'), '.');
   let repos = [];
   /** the repository whose branches are shown */
   let copy = '';
@@ -4122,9 +4125,11 @@ async function runDialog(row, agent, opts = {}) {
   const startTarget = start?.source.kind === 'git' ? start.source.target : undefined;
   async function loadRepos() {
     if (!place.server.ready) {
-      set(repoSel, h('option', { value: '' }, `${place.server.name} is not set up`));
-      set(gitInfo, h('span', {}, 'Its address and token are in ', h('a', { href: '#/settings/git' }, 'Settings › Git'), '.'));
-      return;
+      const typed = search.value.trim();
+      const known = typed ? (/^((https?|ssh|file):\/\/|[^@\s/]+@[^:\s/]+:)\S*[^/\s]\/[^/\s]+$/i.test(typed) ? typed : undefined) : startRepo;
+      set(gitInfo);
+      set(repoSel, h('option', { value: known ?? '' }, known ?? `${place.server.name} is not set up`));
+      return loadBranches();
     }
     try {
       repos = (await call('jira.repos', { search: search.value })).repos;
@@ -4142,23 +4147,27 @@ async function runDialog(row, agent, opts = {}) {
     const repo = repoSel.value;
     copy = '';
     if (!repo) return set(branchSel, h('option', { value: '' }, '–'));
-    set(branchSel, h('option', { value: '' }, 'Reading the branches …'));
+    // (the one chosen before can be taken at once, and when the server does not say its branches now)
+    const kept = (repo === startRepo && startTarget) || '';
+    set(branchSel, h('option', { value: kept }, kept || 'Reading the branches …'));
     try {
       const b = await call('jira.branches', { repo });
+      if (repo !== repoSel.value) return;
       const want = branchSel.dataset.want || (repo === startRepo ? startTarget : undefined) || b.default;
       set(branchSel, b.branches.map((n) => h('option', { value: n, selected: n === want }, n === b.default ? `${n} (default)` : n)));
       copy = repos.find((r) => r.url === repo)?.path ?? repo;
       paintGit();
       void lookOpen();
     } catch (e) {
-      set(branchSel, h('option', { value: '' }, 'The branches could not be read'));
+      if (repo !== repoSel.value) return;
+      set(branchSel, h('option', { value: kept }, kept || 'The branches could not be read'));
       set(gitInfo, e.message);
     }
   }
   search.addEventListener('input', debounce(() => void loadRepos(), 300));
   repoSel.addEventListener('change', () => { delete branchSel.dataset.want; void loadBranches(); });
   branchSel.addEventListener('change', () => { branchSel.dataset.want = branchSel.value; void lookOpen(); });
-  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch'), branchSel, gitInfo);
+  const gitPane = h('div', { class: 'runpane', 'data-pane': 'git' }, h('label', { class: 'muted', style: 'font-size:12px' }, 'Repository'), search, repoSel, h('label', { class: 'muted', style: 'font-size:12px' }, 'Branch'), branchSel, gitHint, gitInfo);
   const note = h('textarea', { class: 'inp area', rows: '3', 'aria-label': 'First note', placeholder: 'A first note for the agent (optional) – a clarification or an extra goal; it reads it with the issue …' });
   const noted = noteBox(note, () => issueSkills(row.key, sourceNow()), () => place.model, () => place.pictures);
   noted.files.look();
@@ -4203,8 +4212,8 @@ async function runDialog(row, agent, opts = {}) {
       const how = mode;
       const sent = await noted.files.send(run, async (text) => {
         try {
-          if (text && opts.queue) await call('goals.add', { key: row.key, text });
-          await (opts.queue ? call('jira.queue.add', { key: row.key, title: row.title, source }) : call('jira.run', { key: row.key, source, mode: how, ...(text ? { note: text } : {}), ...(agent ? { agent } : {}) }));
+          const hand = { key: row.key, source, ...(text ? { note: text } : {}) };
+          await (opts.queue ? call('jira.queue.add', { ...hand, title: row.title }) : call('jira.run', { ...hand, mode: how, ...(agent ? { agent } : {}) }));
         } catch (e) {
           err.textContent = e.message;
           err.style.display = '';
@@ -4232,19 +4241,17 @@ async function runDialog(row, agent, opts = {}) {
   });
 }
 
-/** Add an issue to the queue, or take it off (a queued one shows its place). */
+/** Add an issue to the queue – its window asks where the work is done, for every issue – or take it off (a queued one shows its place). */
 function queueToggle(row, after) {
   const queued = row.queued;
   return h('button', { class: 'btn small', title: queued ? `#${queued} in the queue – click to take it off` : 'Do it after the ones before it, by itself', 'aria-label': queued ? `Remove ${row.key} from the queue` : `Add ${row.key} to the queue`, onclick: (e) => {
     e.stopPropagation();
     void act(e.currentTarget, async () => {
-      // no place known yet (the issue names none, none was chosen): the window asks it first
-      if (!queued && /asks where the work is done/.test(row.detail ?? '')) {
-        if (await runDialog(row, undefined, { queue: true })) await after?.();
-        return;
-      }
-      await call(queued ? 'jira.queue.remove' : 'jira.queue.add', { key: row.key, title: row.title });
-      toast(queued ? `${row.key} is off the queue.` : `${row.key} is in the queue.`);
+      if (queued) {
+        await call('jira.queue.remove', { key: row.key });
+        toast(`${row.key} is off the queue.`);
+      } else if (row.mode === 'manual') await call('jira.queue.add', { key: row.key }); // (worked on with you: refused, and why)
+      else if (!(await runDialog(row, undefined, { queue: true }))) return;
       await after?.();
     });
   } }, icon(queued ? 'x' : 'queue'), queued ? `Queued #${queued}` : 'Queue');
@@ -4313,6 +4320,7 @@ function queueScreen() {
 // ---------- merge request reviews ----------
 
 const REVIEW_GROUPS = [
+  ['reviewing', 'Reviewing'],
   ['draft', 'Draft – not published'],
   ['unreviewed', 'Unreviewed'],
   ['changed', 'Changed since review'],
@@ -4320,7 +4328,6 @@ const REVIEW_GROUPS = [
 ];
 const REVIEW_SCOPES = [['all', 'All'], ['forme', 'For me to review'], ['mine', 'Mine']];
 const SEVERITIES = [['blocker', 'Blocker'], ['major', 'Major'], ['minor', 'Minor'], ['nit', 'Nit']];
-  ['reviewing', 'Reviewing'],
 
 /** A finding as Markdown: where it stands, how grave it is, what the reviewer says and the fix. */
 function findingText(f) {
@@ -5264,17 +5271,7 @@ function localReviewScreen(root) {
 
 function jiraScreen() {
   let filter = 'All';
-  let last;
   const chips = h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' });
-  const runAll = h('button', { class: 'btn primary', onclick: (e) => act(e.currentTarget, async () => { await call('jira.run'); await refresh(); }) }, 'Run all waiting');
-  // its pass has not come to an issue yet: no row to stop it on
-  const stopAll = h('span', { style: 'display:none' });
-  const queueAll = h('button', { class: 'btn', title: 'Put every waiting issue in the queue, in this order', onclick: (e) => act(e.currentTarget, async () => {
-    const waiting = (last?.issues ?? []).filter((i) => i.state === 'waiting' && !i.queued);
-    for (const i of waiting) await call('jira.queue.add', { key: i.key, title: i.title });
-    toast(waiting.length ? `${waiting.length} ${waiting.length === 1 ? 'issue' : 'issues'} in the queue.` : 'No waiting issue to queue.');
-    await refresh();
-  }) }, icon('queue'), 'Queue all waiting');
   const refreshBtn = h('button', { class: 'btn', onclick: (e) => act(e.currentTarget, async () => { await loadSide(true); await refresh(); }) }, icon('refresh'), 'Refresh');
   const tabs = h('div', { class: 'filters', role: 'tablist', 'aria-label': 'Filter issues' });
   const body = h('div');
@@ -5282,17 +5279,11 @@ function jiraScreen() {
   const el = h('main', { class: 'screen' }, h('div', { class: 'page' },
     h('header', { class: 'pagehead', style: 'align-items:center' }, h('div', { class: 'titles' }, h('h1', {}, 'Jira'), chips)),
     // the buttons on the row of the filters, at its right (they go under them, still at the right, when the window is narrow)
-    h('div', { class: 'filterbar' }, tabs, h('div', { class: 'filteracts' }, refreshBtn, queueAll, runAll, stopAll)), body, note));
+    h('div', { class: 'filterbar' }, tabs, h('div', { class: 'filteracts' }, refreshBtn)), body, note));
   const groups = [['All', null], ['Assigned', ['assigned']], ['Waiting', ['waiting']], ['Running', ['running', 'yours']], ['Paused', ['paused']], ['Merge request', ['mr']], ['Merged', ['merged']], ['Done', ['done']], ['Failed', ['failed', 'nochange']]];
   async function refresh() {
     const j = await call('jira.list').catch((e) => ({ configured: false, issues: [], error: e.message }));
-    last = j;
     const status = S.status ?? {};
-    queueAll.disabled = !j.configured;
-    runAll.disabled = !j.configured || !!j.busy;
-    const looks = !!j.busy && !j.running;
-    stopAll.style.display = looks ? '' : 'none';
-    set(stopAll, looks ? stopBtn(j.stopping, async () => { await call('jira.stop'); await refresh(); }, { title: 'It looks for the issues that wait' }) : null);
     refreshBtn.disabled = !j.configured;
     set(chips, 
       j.configured ? h('span', { class: 'chip' }, h('i', { style: `--c:${j.error ? 'var(--red)' : 'var(--green)'}` }), `${status.jira ?? 'Jira'} · ${j.url}`) : null,
@@ -5542,7 +5533,7 @@ function issueScreen(key) {
       : null;
     // the buttons are drawn again only when what they show changed: the work log changes many times a second
     // while an issue runs, and a button drawn anew under the pointer loses the click (Create merge request did)
-    const sig = JSON.stringify([d.row.state, d.row.stopping, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.folder, d.model, d.settingsModel]);
+    const sig = JSON.stringify([d.row.state, d.row.stopping, d.row.mr, d.mode, d.manual, d.busy, d.local, d.running, d.issue.url, d.row.conv, d.row.queued, d.folder, d.model, d.settingsModel]);
     const sameActions = sig === actions.dataset.sig && actions.childElementCount > 0;
     actions.dataset.sig = sig;
     // where the work is: open it (an IDE opens it from there), its path, a command window in it
@@ -5585,7 +5576,6 @@ function issueScreen(key) {
       d.row.state === 'failed' ? h('div', { class: 'banner fail', 'data-issue-failed': '' }, h('span', {}, `Failed: ${d.row.detail}`)) : null,
       // Jira did not give it at the last look: what it said before is shown, and why
       d.error ? h('div', { class: 'banner warn', 'data-issue-error': '' }, h('span', {}, `Jira did not give the issue now${d.issue.status ? ' – this is what it said before' : ''}. ${d.error}`)) : null,
-      d.warning ? h('div', { class: 'banner warn', 'data-issue-warning': '' }, h('span', {}, d.warning)) : null,
       h('section', { 'data-issue-part': 'description' }, h('h2', { class: 'cap' }, 'DESCRIPTION'), d.issue.description ? h('div', { class: 'desc md' }, blocksEl(parseJira(d.issue.description), mention)) : h('div', { class: 'desc' }, d.reading ? 'Jira is being asked for it …' : '(no description)'), h('span', { class: 'muted', style: 'font-size:12px' }, `status in Jira: ${d.issue.status || '?'}`)),
       d.files.length ? attached : null,
       goalsSection(goals, refresh),
@@ -5620,7 +5610,7 @@ function issueScreen(key) {
     el,
     refresh: (topic, id, live) => {
       conv?.v.refresh(topic, id, live);
-      return (topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' ? refresh() : undefined;
+      return (topic === 'issue' && id === key) || topic === 'jira' || topic === 'goals' || topic === 'queue' ? refresh() : undefined;
     },
     status: () => {
       goalFiles.look();
@@ -5849,8 +5839,8 @@ const ACCESS_HELP = {
   jiraToken: { help: 'How Kurultay signs in to Jira. It reads the issues assigned to you and writes comments with it.', values: 'Server / Data Center: a personal access token (Profile › Personal Access Tokens). Cloud: an API token, with your e-mail as user name.', file: 'config.json: jira.token' },
   jiraUser: { help: 'Needed for Jira Cloud (your e-mail) or for a password login instead of a token.', values: 'An e-mail address or user name. Empty with a personal access token.', file: 'config.json: jira.username' },
   jiraMention: { help: 'The word that marks a request in a comment on an issue handed to Kurultay: the comment asks for more on the same issue. Issues are handed over with Run or the queue on the Jira screen.', values: 'Any word, e.g. @kurultay (the default). Type it as plain text in Jira – not with the user picker.', file: 'config.json: jira.mention' },
-  gitUrl: { help: 'The address of your GitLab server. The review reads its merge requests, "Test GitLab" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://gitlab.company.local, or https://server/gitlab when GitLab runs under a path.', file: 'config.json: gitlab.url' },
-  azureUrl: { help: 'The address of your Azure DevOps collection. The review reads the active pull requests of its projects, "Test Azure DevOps" checks it with the token. The Jira work takes the repository and the target branch from each issue: @kurultay{repo:<url>,target_branch:<branch>}.', values: 'A URL: https://server/tfs/DefaultCollection (Azure DevOps Server 2022 and later), or https://dev.azure.com/organization.', file: 'config.json: azure.url' },
+  gitUrl: { help: 'The address of your GitLab server. The review reads its merge requests, "Test GitLab" checks it with the token. Run and Queue on a Jira issue list its repositories.', values: 'A URL: https://gitlab.company.local, or https://server/gitlab when GitLab runs under a path.', file: 'config.json: gitlab.url' },
+  azureUrl: { help: 'The address of your Azure DevOps collection. The review reads the active pull requests of its projects, "Test Azure DevOps" checks it with the token. Run and Queue on a Jira issue list its repositories.', values: 'A URL: https://server/tfs/DefaultCollection (Azure DevOps Server 2022 and later), or https://dev.azure.com/organization.', file: 'config.json: azure.url' },
   azureToken: { help: 'Used to clone and push, to open the pull request, to follow its build and its comments. Setting it makes Azure DevOps the git server Kurultay uses.', values: 'A personal access token with Code (read & write); Build (read) to follow the builds. The environment variable AZURE_TOKEN takes its place.', file: 'config.json: azure.token' },
   gitToken: { help: 'Used to clone and push, to open the merge request and to follow its pipeline.', values: 'A GitLab personal or project access token with scope api (read_api is enough to follow pipelines). Empty: git with your own login, merge requests through push options, no pipeline following.', file: 'config.json: gitlab.token' },
 };

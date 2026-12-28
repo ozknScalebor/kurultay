@@ -25,9 +25,9 @@ describe('Jira: Run\'s window – where the work is done and how', () => {
     const l = await list(true);
     const row = l.issues.find((i) => i.key === 'ABC-10')!;
     assert.deepEqual([row.state, row.detail], ['assigned', 'assigned to you – Run hands it to Kurultay and asks where the work is done']);
-    const place = (await svc.call('jira.place', { key: 'ABC-10' })) as { choice?: unknown; fromIssue?: unknown; projects: Array<{ path: string; git: boolean; branch?: string; remote?: string }>; server: { kind: string; name: string; ready: boolean } };
+    const place = (await svc.call('jira.place', { key: 'ABC-10' })) as { choice?: unknown; configured?: unknown; projects: Array<{ path: string; git: boolean; branch?: string; remote?: string }>; server: { kind: string; name: string; ready: boolean } };
     assert.equal(place.choice, undefined);
-    assert.equal(place.fromIssue, undefined, 'the description names no repository');
+    assert.equal(place.configured, undefined, 'the settings name no repository for the project');
     assert.deepEqual(place.server, { kind: 'gitlab', name: 'GitLab', ready: true });
     const p = place.projects.find((x) => x.path === local)!;
     assert.deepEqual([p.git, p.branch, p.remote], [true, 'dev', repoUrl()]);
@@ -323,17 +323,14 @@ describe('Jira: Manual – a conversation with the person', () => {
     git(local, 'add', 'other-job.txt');
     git(local, 'commit', '-qm', 'another job');
     writeFileSync(join(local, 'half-done.txt'), 'not committed\n');
-    // stopped: it waits for its own Run (not the watch, not Run all waiting)
+    // stopped: it waits for its own Run
     assert.deepEqual(await svc.call('jira.stop', { key: 'ABC-14' }), { ok: false }, 'not running');
     await svc.call('jira.stop', { key: 'ABC-15' });
     await settled('ABC-15');
     assert.equal((await view('ABC-15')).row.state, 'paused');
-    await svc.call('jira.run');
-    // a manual issue would wait in its conversation: the pass ends at once without it
-    await until(async () => !(await list()).busy, 10_000, 'Run all waiting to pass it by');
     assert.equal((await view('ABC-15')).manual, false);
     assert.equal((await view('ABC-15')).session, sid);
-    assert.equal((await session(sid)).turns.length, 1, 'Run all waiting did not take it');
+    assert.equal((await session(sid)).turns.length, 1);
     // Run again (the window keeps the place): the same conversation
     await svc.call('jira.run', { key: 'ABC-15', source: { kind: 'local', dir: local }, mode: 'manual' });
     await until(async () => (await view('ABC-15')).manual, 60_000, 'manual again');
@@ -423,7 +420,8 @@ describe('Jira: several at once – Manual ones side by side, the queue one afte
     await svc.call('jira.run', { key: 'ABC-18', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual' });
     await svc.call('jira.run', { key: 'ABC-17', source: { kind: 'local', dir: local }, mode: 'manual' });
     await assert.rejects(() => svc.call('jira.run', { key: 'ABC-16', source: { kind: 'git', repo: repoUrl(), target: 'main' }, mode: 'manual' }), /is being worked on with you/);
-    await assert.rejects(() => svc.call('jira.queue.add', { key: 'ABC-16' }), /worked on with you \(Manual\) – Run it; the queue does issues by themselves/);
+    // (not with a place either – Queue's window sends one: the queue would take it from the person)
+    for (const source of [undefined, { kind: 'git', repo: repoUrl(), target: 'main' }]) await assert.rejects(() => svc.call('jira.queue.add', { key: 'ABC-16', source }), /worked on with you \(Manual\) – Run it; the queue does issues by themselves/);
     const keys = ['ABC-16', 'ABC-17', 'ABC-18'];
     const sids = await until(async () => {
       const vs = await Promise.all(keys.map((k) => view(k)));

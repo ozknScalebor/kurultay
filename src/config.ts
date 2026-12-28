@@ -315,8 +315,9 @@ export interface JiraConfig {
   reanalyzeFiles?: number;
   /**
    * optional: Jira project key → repository URL when issues of several projects live in
-   * different repositories ("*" = any other project). Without it gitlab.repo is used. A line
-   * "repo: <url>" in the description overrides both for one issue.
+   * different repositories ("*" = any other project). In the app it is chosen already in the window
+   * of Run and Queue. On the command line gitlab.repo is used without it, and a line "repo: <url>"
+   * in the description overrides both for one issue.
    */
   repos?: Record<string, string>;
   /** write the result (merge request, summary, tests) as a comment on the issue (default true) */

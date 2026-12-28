@@ -582,7 +582,7 @@ async function drive(svc, id, step, rec, dirOut, project, t0) {
 
 /**
  * A Jira issue worked on as the app does it, unattended: a bare repository made from the project (file://),
- * a Jira and GitLab stand-in with the issue (its description names the repository), the app's Run, and the
+ * a Jira and GitLab stand-in with the issue, the app's Run (with the place of the work, as its window says it), and the
  * branch, merge request and comments that come of it. The run is recorded as a turn, so the audit's checks apply.
  */
 async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
@@ -607,16 +607,16 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
   const fill = (t) => t.replace(/\{canary\}/g, canary ?? '');
   // an issue of its own per scenario: the app keeps what it did with each issue (jira-state.json)
   const key = j.key ?? `KUR-${sc.id.replace(/\D/g, '') || '1'}`;
-  // where the work is done: the issue names it (as before), or Run's window chooses it – a repository of the
-  // server (git) or a clone of it on this computer with a file of the person's own that is not committed (local)
+  // where the work is done, as Run's window says it: the repository of the server (git), or a clone of it on this
+  // computer with a file of the person's own that is not committed (local)
   const local = j.place === 'local' ? join(work, `${sc.id}-local`) : undefined;
   if (local) {
     rmSync(local, { recursive: true, force: true });
     execFileSync('git', ['clone', '-q', pathToFileURL(bare).href, local], { stdio: ['ignore', 'pipe', 'pipe'] });
     writeFileSync(join(local, 'yerel-not.txt'), 'my own note, not for the commit\n');
   }
-  const source = j.place === 'git' ? { kind: 'git', repo: pathToFileURL(bare).href, target: 'main' } : local ? { kind: 'local', dir: local } : undefined;
-  const issue = { key, summary: fill(j.summary), description: source ? fill(j.description) : `${fill(j.description)}\n\n@kurultay{repo:${pathToFileURL(bare).href},target_branch:main}`, comments: (j.comments ?? []).map((c, i) => ({ id: String(i + 1), body: fill(c) })) };
+  const source = local ? { kind: 'local', dir: local } : { kind: 'git', repo: pathToFileURL(bare).href, target: 'main' };
+  const issue = { key, summary: fill(j.summary), description: fill(j.description), comments: (j.comments ?? []).map((c, i) => ({ id: String(i + 1), body: fill(c) })) };
   const fake = await startFakeJira({ issues: [issue] });
   const c = JSON.parse(harness.cfgSaved);
   c.jira = { ...(c.jira ?? {}), url: fake.url, token: 'jira-token', pollSeconds: 5 };
@@ -625,16 +625,12 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
   const start = Date.now();
   try {
     rec.events.push({ at: Date.now() - t0, what: `Jira issue ${key}: ${issue.summary}` });
-    // one look at Jira: for the issue (Run), or every issue and merge request as the watch does (no key)
-    const first = { n: 0 };
-    const look = async (k) => {
-      // the first Run says where and how (Run's window), with the first note; later looks go on with it
-      const hand = k && !first.n++ && (source || j.mode || j.note) ? { ...(source ? { source } : {}), mode: j.mode ?? 'auto', ...(j.note ? { note: j.note } : {}) } : {};
-      await svc.call('jira.run', { ...(k ? { key: k } : {}), ...(agent ? { agent } : {}), ...hand });
+    const workOn = async () => {
+      await svc.call('jira.run', { key, ...(agent ? { agent } : {}), source, mode: j.mode ?? 'auto', ...(j.note ? { note: j.note } : {}) });
       // an issue worked on with the person runs beside the one running by itself (the app keeps it by its key)
-      const current = () => (k && svc.manualRuns?.get(k)) || svc.jira;
+      const current = () => svc.manualRuns?.get(key) || svc.jira;
       const r = current();
-      if (!r) throw new Error(`the run of ${k ?? 'the look'} did not start`);
+      if (!r) throw new Error(`the run of ${key} did not start`);
       const limit = (j.maxMinutes ?? 45) * 60_000;
       // a note while the agent works: added after a while, as the person would
       const late = j.noteAfterSec ? globalThis.setTimeout(() => {
@@ -643,7 +639,7 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
       }, j.noteAfterSec[0] * 1000) : undefined;
       // Manual: the person in the conversation – they answer what the agent asks (its first answer), write the
       // scenario's messages one after another, then press Create merge request
-      if (j.mode === 'manual' && k) void (async () => {
+      if (j.mode === 'manual') void (async () => {
         const said = [...(j.messages ?? [])];
         for (;;) {
           if (current() !== r) return;
@@ -676,16 +672,13 @@ async function jiraStep(svc, project, j, rec, dirOut, agent, sc, work, t0) {
       }
       return r;
     };
-    let run = await look(key);
-    // a reviewer comments on the merge request: the next look (as the watch does it) takes the comments
+    let run = await workOn();
+    // a reviewer comments on the merge request: no run of the issue takes that (Fix with AI in Review does)
     const reviewed = [];
     if (j.mrComments?.length && fake.mrs.length) {
-      const firstResult = run.result;
       for (const c of j.mrComments) reviewed.push(fake.review(fake.mrs[0].iid, c));
       rec.events.push({ at: Date.now() - t0, what: `${j.mrComments.length} review comment(s) on the merge request` });
-      run = await look(undefined);
-      // the look found nothing to do (no issue ran): the first run's result stands
-      if (!run.result || run.key !== key) run = { ...run, result: { ...firstResult, mrRound: 'not taken' } };
+      run = { ...run, result: { ...run.result, mrRound: 'not taken' } };
     }
     const view = await svc.call('jira.issue', { key });
     const { text } = await svc.call('log.text', { log: view.log });

@@ -133,12 +133,12 @@ Projects and sessions, Jira issues, a work queue, reviews, notes, skills and set
 
 ## Jira → merge request
 
-Write `@kurultay{repo:<url>,target_branch:dev}` in the description of an issue assigned to you. Kurultay then:
+Press *Run* (or *Queue*) on an issue assigned to you and choose where the work is done: a project on your computer, or a repository of the git server and its branch. On the command line (`kurultay jira`) the description of the issue names them: `@kurultay{repo:<url>,target_branch:dev}`. Kurultay then:
 
 1. clones the repository and opens a branch for the issue (`kurultay/ABC-12`);
 2. lets the agent do the issue unattended, and takes in new `@kurultay` comments while it works;
 3. commits the Conventional Commits way (`fix: …`), pushes, opens the merge request and comments on the issue;
-4. follows the pipeline and fixes failures caused by the change;
+4. follows the pipeline; a failure caused by the change is fixed on the same branch (in the app with the issue's next *Run*);
 5. counts the comments on its merge request (a badge in Review); **Fix with AI** there weighs them with you, does what you choose on the same branch and answers each comment.
 
 → Details and settings: [docs/jira.md](docs/jira.md)

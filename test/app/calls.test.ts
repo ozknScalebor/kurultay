@@ -83,7 +83,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['git.message', /^which project\?$/, /^the folder \/nope does not exist$/],
   ['sessions.remove', /^which session\?$/, /^no such session: nope$/],
   ['jira.list', OK, OK],
-  ['jira.run', /^no "jira" section in the configuration \(url, username \+ password or token\)$/, /^no "jira" section in the configuration \(url, username \+ password or token\)$/],
+  ['jira.run', /^which issue\?$/, /^choose where the work on NOPE-1 is done/],
   ['jira.setModel', /^which issue\?$/, OK],
   ['jira.place', /^which issue\?$/, OK],
   ['bugs.where', OK, OK],
@@ -107,7 +107,7 @@ const CALLS: Array<[string, Expect, Expect]> = [
   ['goals.add', /^which issue\?$/, /^write the note first$/],
   ['goals.remove', /^no such note$/, /^no such note$/],
   ['jira.queue', OK, OK],
-  ['jira.queue.add', /^which issue\?$/, OK],
+  ['jira.queue.add', /^which issue\?$/, /^choose where the work on NOPE-1 is done/],
   ['jira.queue.remove', OK, OK],
   ['jira.queue.move', OK, OK],
   ['jira.queue.pause', OK, OK],
@@ -242,7 +242,7 @@ describe('every call of the window', () => {
   });
 
   it('a Run that cannot start (no Jira in the settings) leaves nothing behind: the next Run says the same, not that one is running', async () => {
-    for (let i = 0; i < 2; i++) await assert.rejects(() => svc.call('jira.run', { key: 'ABC-1' }), /no "jira" section in the configuration/);
+    for (let i = 0; i < 2; i++) await assert.rejects(() => svc.call('jira.run', { key: 'ABC-1', source: { kind: 'git', repo: 'https://gitlab.local/team/app.git', target: 'main' } }), /no "jira" section in the configuration/);
     assert.equal(((await svc.call('jira.list')) as { busy?: boolean }).busy ?? false, false);
   });
 
@@ -268,7 +268,7 @@ describe('the queue: order, pause, history', () => {
   it('paused: issues wait in the order they were added; Move up / down (jira.queue.move) swap with the next one, not past the ends; Remove takes one off; an issue twice is once', async () => {
     let q = (await svc.call('jira.queue.pause', { paused: true })) as Q;
     assert.equal(q.paused, true);
-    for (const k of ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-2']) q = (await svc.call('jira.queue.add', { key: k })) as Q;
+    for (const k of ['ABC-1', 'ABC-2', 'ABC-3', 'ABC-2']) q = (await svc.call('jira.queue.add', { key: k, source: { kind: 'git', repo: 'https://gitlab.local/team/app.git', target: 'main' } })) as Q;
     assert.deepEqual(keys(q), ['ABC-1', 'ABC-2', 'ABC-3'], 'ABC-2 once');
     assert.deepEqual(q.items.map((i) => [i.position, i.state]), [[1, 'paused'], [2, 'paused'], [3, 'paused']]);
     q = (await svc.call('jira.queue.move', { key: 'ABC-3', by: -1 })) as Q;

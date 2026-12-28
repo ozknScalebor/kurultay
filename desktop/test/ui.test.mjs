@@ -927,7 +927,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.locator('button.info[data-about="Look at Jira every"]').hover();
   const tip = w.locator('#tip');
   await tip.waitFor({ state: 'visible' });
-  assert.match(await tip.innerText(), /kurultay jira --watch[\s\S]*how often it looks for issues[\s\S]*The app does not look by itself[\s\S]*Values: Minutes[\s\S]*Default: 5 min[\s\S]*settings\.json: jira\.intervalMinutes/);
+  assert.match(await tip.innerText(), /kurultay jira --watch[\s\S]*how often it looks for issues[\s\S]*The app does not look for work by itself[\s\S]*Values: Minutes[\s\S]*Default: 5 min[\s\S]*settings\.json: jira\.intervalMinutes/);
   await w.locator('button.info[data-about="Personal access token"]').hover();
   assert.match(await tip.innerText(), /Personal Access Tokens[\s\S]*config\.json: jira\.token/);
   // the pipeline settings are on the Git tab
@@ -939,7 +939,7 @@ test('settings: every setting with its ⓘ, saved in settings.json; the light th
   await w.getByLabel('Language of the comments', { exact: true }).selectOption('English');
   await designCheck('the GitLab settings');
   await w.locator('button.info[data-about="Follow the pipeline"]').focus();
-  assert.match(await tip.innerText(), /Failed because of the change: a fix round/);
+  assert.match(await tip.innerText(), /Failed because of the change: the issue waits, and its next Run fixes it/);
   // General: only what a user changes – the settings for special cases stay in settings.json
   await w.locator('.side a.q', { hasText: /^General$/ }).click();
   assert.equal(await w.locator('.setrow[data-path="tools.javaRelease"]').count(), 0);
@@ -2400,28 +2400,27 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(await w.locator('main .pagehead input.switch').count(), 0);
   assert.match(await w.locator('main .page > p.muted').last().textContent(), /Kurultay does not look at Jira by itself: what you Run or put in the queue is worked on/);
   assert.match(await w.getByRole('tab', { name: /^All/ }).textContent(), /All 2/);
-  // Refresh, Queue all waiting and Run all waiting: on the row of the filters, at its right – none in the head
+  // one button, Refresh: on the row of the filters, at its right – none in the head. Issues are handed over one by one
+  assert.equal(await w.getByRole('button', { name: /all waiting/ }).count(), 0);
   const jiraRow = () => w.evaluate(() => {
     const box = (e) => { const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right) }; };
     const page = document.querySelector('.screen .page');
     const pad = parseFloat(window.getComputedStyle(page).paddingRight) || 0;
-    const buttons = ['Refresh', 'Queue all waiting', 'Run all waiting'].map((n) => [...document.querySelectorAll('.screen button')].find((b) => b.textContent.trim() === n));
-    return { right: Math.round(page.getBoundingClientRect().right - pad), head: document.querySelectorAll('.screen .pagehead button').length, buttons: buttons.map((b) => (b ? box(b) : null)), tabs: [...document.querySelectorAll('.screen [role=tablist] [role=tab]')].map(box) };
+    const buttons = [...document.querySelectorAll('.screen .filteracts button')];
+    return { right: Math.round(page.getBoundingClientRect().right - pad), head: document.querySelectorAll('.screen .pagehead button').length, names: buttons.map((b) => b.textContent.trim()), refresh: box(buttons[0]), tabs: [...document.querySelectorAll('.screen [role=tablist] [role=tab]')].map(box) };
   });
   for (const [width, oneRow] of [[2200, true], [1000, false]]) {
     await w.setViewportSize({ width, height: 900 });
     await w.waitForFunction((wd) => window.innerWidth === wd, width);
     const r = await jiraRow();
     assert.equal(r.head, 0, 'no button in the head');
-    assert.ok(r.buttons.every(Boolean), 'the three buttons are there');
-    const [refreshB, queueB, runB] = r.buttons;
-    // in this order, on one line, the last at the right edge of the page
-    assert.ok(refreshB.right <= queueB.left && queueB.right <= runB.left && refreshB.top === runB.top, `in order on one line: ${JSON.stringify(r.buttons)}`);
-    assert.ok(Math.abs(r.right - runB.right) <= 2, `at the right edge (${runB.right} vs ${r.right})`);
+    assert.deepEqual(r.names, ['Refresh']);
+    const refreshB = r.refresh;
+    assert.ok(Math.abs(r.right - refreshB.right) <= 2, `at the right edge (${refreshB.right} vs ${r.right})`);
     const last = r.tabs.at(-1);
     if (oneRow) {
       // on the line of the filters (Failed the last of them), after them
-      assert.ok(runB.top < last.bottom && last.top < runB.bottom, `on the row of the filters: ${JSON.stringify({ last, run: runB })}`);
+      assert.ok(refreshB.top < last.bottom && last.top < refreshB.bottom, `on the row of the filters: ${JSON.stringify({ last, refresh: refreshB })}`);
       assert.ok(last.right < refreshB.left, 'after the filters');
     } else assert.ok(refreshB.top >= last.top, `a narrow window: under the filters or beside them, still at the right (${JSON.stringify({ last, refresh: refreshB })})`);
   }
@@ -2429,7 +2428,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   // assigned to you, not handed over yet: a tab of their own; none waits for Kurultay
   await w.getByRole('tab', { name: /^Assigned/ }).click();
   assert.equal(await w.locator('.table .tr:not(.th)').count(), 2);
-  assert.match(await w.locator('.table .tr', { hasText: 'ABC-7' }).textContent(), /assigned to you – Run hands it to Kurultay/);
+  assert.match(await w.locator('.table .tr', { hasText: 'ABC-7' }).textContent(), /assigned to you – Run hands it to Kurultay and asks where the work is done/);
   await w.getByRole('tab', { name: /^Waiting/ }).click();
   await w.getByText('No issue is waiting.').waitFor();
   await w.getByRole('tab', { name: /^Failed/ }).click();
@@ -2439,7 +2438,8 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   // the sidebar's refresh button reads Jira again
   await w.getByRole('button', { name: 'Refresh Jira issues' }).click();
   await w.locator('.side .item', { hasText: 'ABC-9' }).waitFor();
-  // run one issue from its row: Run's window starts from what the description says (Git, its repository and branch), then its own screen
+  // run one issue from its row: Run's window asks where the work is done (nothing was chosen before: Git, the first repository and
+  // its default branch – what the description says of them is not read), then its own screen
   await w.locator('.table .tr', { hasText: 'ABC-7' }).getByRole('button', { name: 'Run' }).click();
   const runDlg = w.getByRole('dialog', { name: 'Run ABC-7' });
   await runDlg.waitFor();
@@ -2475,8 +2475,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   await sideTab('Git');
   assert.equal(await w.locator('main aside.details .issuegit, main aside.details [data-issue-part="steps"]').count(), 0, 'not on the Git tab');
   assert.doesNotMatch(await w.locator('main aside.details').textContent(), /Prepare|Deliver|KURULTAY'S STEPS/i);
-  // the description gives repo and target_branch: no warning; the branch goes to it
-  assert.equal(await w.locator('[data-issue-warning]').count(), 0);
+  // the branch goes to the one chosen
   await sideTab('Session');
   assert.match(await w.locator('aside.details').textContent(), /Branch.*→ main/s);
   // the repository by its name, the merge request by its number – not their addresses; the mode once
@@ -2523,9 +2522,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   const opened = await app.evaluate(() => globalThis.__kurultayOpened);
   assert.ok(opened.some((u) => /\/browse\/ABC-7$/.test(u)), JSON.stringify(opened));
   assert.equal(opened.filter((u) => u === 'https://gitlab.local/team/app/-/merge_requests/7').length, 1, JSON.stringify(opened));
-  // an issue whose description does not give the target branch: warned about before it runs
   await go('#/jira/ABC-9');
-  await w.locator('[data-issue-warning]', { hasText: 'does not give target_branch' }).waitFor();
   // beside Run: the agent of this run, the one of the settings by default
   const jiraPick = w.getByLabel('Agent for this issue', { exact: true });
   await jiraPick.locator('option').nth(1).waitFor({ state: 'attached' });
@@ -2572,7 +2569,7 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   const row9 = w.locator('.table .tr', { hasText: 'ABC-9' });
   assert.equal((await w.evaluate(() => window.kurultay.call('jira.list'))).value.issues.find((i) => i.key === 'ABC-9').state, 'assigned');
   await row9.getByRole('button', { name: 'Run' }).click();
-  // its description gives the repository but no branch: the window takes the repository's default one
+  // the window starts from the place of the issue handed over before it
   const dlg9 = w.getByRole('dialog', { name: 'Run ABC-9' });
   await dlg9.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
   await dlg9.locator('[data-run]').click();
@@ -2587,11 +2584,16 @@ test('Jira Issues: list, filters, no watch, run an issue to the merge request', 
   assert.equal(reserved.value.models.find((m) => m.name === 'mock-coder-strong').jira, 'ABC-9');
   await row9.getByRole('button', { name: 'Pause' }).click();
   await row9.getByRole('button', { name: /Resume|Retry|Run|Open MR/ }).waitFor({ timeout: 60_000 });
-  // the issue changes: it waits again, and Run all waiting does it
+  // the issue changes: it waits again, and Run does it – its window shows the place it has
   fake.issues[1].fields.description += '\nAnd one more thing.';
   await w.getByRole('button', { name: 'Refresh', exact: true }).click();
   await row9.getByRole('button', { name: /Run|Resume/ }).waitFor({ timeout: 30_000 });
-  await w.getByRole('button', { name: 'Run all waiting' }).click();
+  await row9.getByRole('button', { name: /^(Run|Resume)$/ }).click();
+  await dlg9.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  assert.equal(await dlg9.getByLabel('Repository', { exact: true }).inputValue(), pathToFileURL(bare).href);
+  await dlg9.locator('[data-run]').click();
+  await w.waitForFunction(() => location.hash === '#/jira/ABC-9');
+  await go('#/jira');
   await row9.getByRole('button', { name: 'Pause' }).waitFor({ timeout: 60_000 });
   await row9.getByRole('button', { name: /Open MR|Resume|Retry|Run again/ }).waitFor({ timeout: 90_000 });
   // Clean: the local copy of ABC-7's repository goes, after asking
@@ -3324,10 +3326,40 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   await w.getByRole('heading', { name: 'Queue' }).waitFor();
   await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
   await go('#/jira');
+  // its window opens for every issue, also for one that has a place: that one is chosen already. Auto only
   await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
+  const dlg = w.getByRole('dialog', { name: 'Queue ABC-9' });
+  await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  assert.equal(await dlg.getByLabel('Repository', { exact: true }).inputValue(), pathToFileURL(bare).href);
+  assert.deepEqual([await dlg.locator('[data-mode="auto"]').getAttribute('aria-pressed'), await dlg.locator('[data-mode="manual"]').isDisabled()], ['true', true]);
+  await shot('32-queue-window');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  await dlg.waitFor({ state: 'detached' });
+  assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items, [], 'cancelled: not in the queue');
+  await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
+  await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  await dlg.getByLabel('First note').fill('A note for the queue');
+  await dlg.locator('[data-run]').click();
+  await dlg.waitFor({ state: 'detached' });
   await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).waitFor();
+  const notes = (await w.evaluate(() => window.kurultay.call('goals.list', { key: 'ABC-9' }))).value.goals;
+  assert.deepEqual(notes.map((g) => [g.text, g.state]), [['A note for the queue', 'waiting']], 'its note goes with it');
+  await w.evaluate((id) => window.kurultay.call('goals.remove', { id }), notes[0].id);
+  // one that is worked on with you is not for the queue: said at once, no window
+  await w.getByRole('button', { name: 'Add ABC-11 to the queue' }).click();
+  await toast(/ABC-11 is worked on with you \(Manual\)/);
+  assert.equal(await w.getByRole('dialog', { name: 'Queue ABC-11' }).count(), 0);
   assert.match(await w.getByRole('button', { name: 'Remove ABC-9 from the queue' }).textContent(), /Queued #1/);
-  await w.getByRole('link', { name: 'Queue' }).click();
+  // the issue's own page says it, too, and takes it off
+  await go('#/jira/ABC-9');
+  const here = w.locator('main').getByRole('button', { name: 'Remove ABC-9 from the queue' });
+  assert.match(await here.textContent(), /Queued #1/);
+  await here.click();
+  await w.locator('main').getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
+  await dlg.getByLabel('Branch', { exact: true }).locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+  await dlg.locator('[data-run]').click();
+  await here.waitFor();
+  await w.getByRole('link', { name: 'Queue', exact: true }).click();
   const row = w.locator('.qrow', { hasText: 'ABC-9' });
   await row.waitFor();
   assert.match(await row.locator('.pill').textContent(), /Paused/);
@@ -3337,6 +3369,58 @@ test('the queue: issues are put in it from Jira, shown in order, and taken off',
   await row.getByRole('button', { name: 'Remove ABC-9 from the queue' }).click();
   await w.locator('.qlist .empty', { hasText: 'Nothing in the queue' }).waitFor();
   await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: false }));
+  assert.deepEqual(errors, []);
+});
+
+test('the window of Queue: with no access token the repository it had, or the address of one; a folder that is gone is not taken for another', async () => {
+  const [cfg, st] = ['config.json', 'jira-state.json'].map((f) => join(home, f));
+  const [cfgWas, stWas] = [cfg, st].map((f) => readFileSync(f, 'utf8'));
+  const change = (file, edit) => {
+    const v = JSON.parse(readFileSync(file, 'utf8'));
+    edit(v);
+    writeFileSync(file, JSON.stringify(v));
+  };
+  const dlg = w.getByRole('dialog', { name: 'Queue ABC-9' });
+  const url = pathToFileURL(bare).href;
+  try {
+    change(cfg, (c) => delete c.gitlab.token);
+    await go('#/jira');
+    await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
+    const [repo, branch] = ['Repository', 'Branch'].map((n) => dlg.getByLabel(n, { exact: true }));
+    await branch.locator('option', { hasText: 'main (default)' }).waitFor({ state: 'attached' });
+    assert.deepEqual([await repo.inputValue(), await branch.inputValue()], [url, 'main'], 'where its work was');
+    assert.match(await dlg.locator('[data-pane="git"]').textContent(), /GitLab's repositories are listed here when its address and token are in Settings › Git\./);
+    // another one, by its address
+    const search = dlg.getByLabel('Look for a repository');
+    assert.equal(await search.getAttribute('placeholder'), 'The address of a repository (https://… or git@…)');
+    await search.fill('team/other');
+    await repo.locator('option', { hasText: 'GitLab is not set up' }).waitFor({ state: 'attached' });
+    const other = tmp('k-ui-other-');
+    git(other, 'init', '-q', '-b', 'trunk');
+    git(other, '-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '--allow-empty', '-m', 'first');
+    await search.fill(pathToFileURL(other).href);
+    await branch.locator('option', { hasText: 'trunk (default)' }).waitFor({ state: 'attached' });
+    assert.equal(await repo.inputValue(), pathToFileURL(other).href);
+    await shot('32-queue-window-no-token');
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    await dlg.waitFor({ state: 'detached' });
+    // the folder it was worked on in is gone
+    const gone = join(home, 'no-such-folder');
+    change(st, (s) => { s.choices['ABC-9'] = { source: { kind: 'local', dir: gone }, mode: 'auto', at: new Date().toISOString() }; });
+    await w.getByRole('button', { name: 'Add ABC-9 to the queue' }).click();
+    const proj = dlg.locator('[data-pane="local"]').getByLabel('Project', { exact: true });
+    await proj.waitFor();
+    assert.equal(await proj.inputValue(), '');
+    assert.equal(await proj.locator('option').first().textContent(), `${gone} is not there any more – choose a project`);
+    await dlg.locator('[data-run]').click();
+    await dlg.getByRole('alert').filter({ hasText: 'choose an open project' }).waitFor();
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    await dlg.waitFor({ state: 'detached' });
+  } finally {
+    writeFileSync(cfg, cfgWas);
+    writeFileSync(st, stWas);
+  }
+  assert.deepEqual((await w.evaluate(() => window.kurultay.call('jira.queue'))).value.items, []);
   assert.deepEqual(errors, []);
 });
 
@@ -4257,7 +4341,7 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
   try {
     // a Jira issue in the queue (paused, so it stays there), a merge request and a project being reviewed – Review was not opened for it
     await w.evaluate(() => window.kurultay.call('jira.queue.pause', { paused: true }));
-    await w.evaluate(() => window.kurultay.call('jira.queue.add', { key: 'ABC-9' }));
+    await w.evaluate(() => window.kurultay.call('jira.queue.add', { key: 'ABC-9' })); // (at the place it has)
     await w.evaluate(() => window.kurultay.call('reviews.start', { id: '7!4' }));
     await w.evaluate((p) => window.kurultay.call('local.start', { root: p }), lp);
     // and a session that waits for an answer
@@ -4310,6 +4394,13 @@ test('the work list: what is in work stands under its kind – Jira issues, merg
     for (const [hash, group] of [['#/review', 'review:reviewing'], ['#/jira', 'jira:work']]) {
       await go(hash);
       await head(group).waitFor();
+      if (group === 'review:reviewing') {
+        const groups = await side.locator('.day[data-group]').evaluateAll((els) => els.map((e) => [e.dataset.group, e.textContent]));
+        assert.equal(groups[0][0], 'reviewing', JSON.stringify(groups));
+        assert.match(await rows.first().textContent(), /Slow one/);
+        assert.equal(await rows.filter({ hasText: 'Slow one' }).count(), 1, 'and only there');
+        await shot('58-reviewing');
+      }
       const [n, had] = [Number(await head(group).locator('.badge').textContent()), await rows.count()];
       await head(group).click();
       assert.equal(await rows.count(), had - n, `${group}: its rows are folded`);
@@ -4394,13 +4485,6 @@ test('a reviewer\'s comments on Kurultay\'s merge request: the badge (Review and
   await talk.waitFor({ timeout: 30_000 });
   await talk.locator('[data-jira-of="ABC-20"]').waitFor();
   assert.match(await talk.locator('[data-jira-of]').textContent(), /Kurultay's work for ABC-20 – 2 comments not answered yet\./);
-      if (group === 'review:reviewing') {
-        const groups = await side.locator('.day[data-group]').evaluateAll((els) => els.map((e) => [e.dataset.group, e.textContent]));
-        assert.equal(groups[0][0], 'reviewing', JSON.stringify(groups));
-        assert.match(await rows.first().textContent(), /Slow one/);
-        assert.equal(await rows.filter({ hasText: 'Slow one' }).count(), 1, 'and only there');
-        await shot('58-reviewing');
-      }
   assert.equal(await talk.locator('[data-discussion="r1"] [data-waiting]').count(), 1);
   assert.equal(await talk.locator('[data-discussion="r2"] [data-waiting]').count(), 1);
   assert.match(await talk.locator('[data-discussion="r1"]').textContent(), /Put the limit in a named constant\./);
@@ -4600,10 +4684,15 @@ test('while the models are tested: the sidebar says so, the marks are grey, the 
   assert.equal(await q.isDisabled(), true);
   assert.equal(await q.getAttribute('placeholder'), 'The models are being tested – you can write when the test is done …');
   assert.equal(await w.getByRole('button', { name: 'Send' }).isDisabled(), true);
-  // Jira: Run is refused with the reason
+  // Jira: Run is refused with the reason, in its window
   await go('#/jira');
-  await w.getByRole('button', { name: 'Run all waiting' }).click();
-  await toast(/the models are being tested – press Run when the test is done/);
+  await w.locator('.table .tr').getByRole('button', { name: /^(Run|Run again|Retry|Resume)$/ }).first().click();
+  const runs = w.getByRole('dialog', { name: /^Run ABC-/ });
+  await runs.getByLabel('Branch', { exact: true }).locator('option', { hasText: '(default)' }).waitFor({ state: 'attached' });
+  await runs.locator('[data-run]').click();
+  await runs.getByRole('alert').filter({ hasText: /the models are being tested – press Run when the test is done/ }).waitFor();
+  await runs.getByRole('button', { name: 'Cancel' }).click();
+  await runs.waitFor({ state: 'detached' });
   await shot('45-testing');
   assert.equal(await side.locator('.testing').count(), 1, 'all of it while the test ran');
 

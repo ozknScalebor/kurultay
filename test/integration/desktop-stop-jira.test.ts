@@ -106,14 +106,14 @@ describe('Stop of a Jira issue\'s work', () => {
     assert.equal(fake.mrs.length, mrs + 1);
   });
 
-  it('Run all waiting while Jira does not answer: Stop ends the pass at once, and the list does not wait for Jira either', { timeout: 60_000 }, async () => {
+  it('Run while Jira does not answer: Stop ends it at once, and the list does not wait for Jira either', { timeout: 60_000 }, async () => {
     await add('ABC-4', 'Add a bell');
     const h = hold((_m, u) => u.startsWith('/rest/api/2/search'));
-    await svc.call('jira.run', {});
+    await run('ABC-4', 'auto');
     await until(() => h.waits(), 20_000, 'the question to Jira');
-    assert.deepEqual([(await list()).busy, (await list()).running], [true, undefined]);
+    assert.deepEqual([(await list()).busy, (await list()).running], [true, 'ABC-4']);
     const t0 = Date.now();
-    await svc.call('jira.stop', {});
+    await svc.call('jira.stop', { key: 'ABC-4' });
     await idle();
     assert.ok((await list()).issues.some((i) => i.key === 'ABC-4'), 'the issues as they were read last');
     assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);

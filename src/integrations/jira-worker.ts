@@ -27,7 +27,7 @@ import { filesIn, markOf, removeAttachment, replaceMarks, spelled, titleOf } fro
 import { SkillRegistry, stageGuidance } from '../skills/skills.js';
 import { plainLine, type JiraLineKind } from './jira-progress.js';
 import { attachmentsOf, filesText, readIssueFiles, withoutFiles, type KeptFiles, type ReadFiles, type SeePicture } from './jira-files.js';
-import { descriptionChange, JiraClient, missingSettings, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraFile, type JiraIssue } from './jira.js';
+import { descriptionChange, JiraClient, repoFor, requestOf, targetBranchFor, taskOf, type JiraComment, type JiraFile, type JiraIssue } from './jira.js';
 
 /**
  * `kurultay jira`: the issues assigned to the user whose description mentions @kurultay are
@@ -125,11 +125,10 @@ export interface JiraRunOptions {
   onProgress?: (line: string, kind: JiraLineKind) => void;
   signal?: AbortSignal;
   /**
-   * the repository and target branch come from the issue (@kurultay{repo:<url>, target_branch:<b>})
-   * or jira.repos only: gitlab.repo, gitlab.targetBranch and gitlab.branchPrefix are not used (the
-   * desktop app keeps them for its connection test)
+   * the desktop app: the repository and the target branch are the ones chosen in its window (`readChoice`). What the
+   * description says of them, jira.repos, gitlab.repo and gitlab.targetBranch are not used.
    */
-  fromIssueOnly?: boolean;
+  chosenPlace?: boolean;
   /**
    * goals the user adds in the app on top of the issue: `pending` are not handed over yet; `take`
    * marks them handed to the agent; `done` when the issue's work ends (they were worked on – but for these requests:
@@ -191,6 +190,8 @@ export interface IssueChoice {
   stay?: string;
   /** the branch its merge request goes into, when it is another one than the work started from */
   into?: string;
+  /** the app took it from what the issue said when it was worked on: the command line goes on reading the issue */
+  said?: true;
   at: string;
 }
 
@@ -420,7 +421,12 @@ interface CiFollow {
   /** the pipeline and its state seen last */
   pipeline?: number;
   status?: string;
+  /** it failed because of the change: what its fix is asked for – the issue's next run begins with it (lookAtPipelines) */
+  failed?: string;
 }
+
+/** the issue's next run is a fix round for its failed pipeline */
+const fixRound = (st: IssueState, request: string): Partial<IssueState> => ({ status: 'working', ci: undefined, ciFixRound: (st.ci?.round ?? 0) + 1, requests: [...(st.requests ?? []), request] });
 
 interface StateFile {
   issues: Record<string, IssueState>;
@@ -494,8 +500,8 @@ export class JiraWorker {
     this.jira = config.jira;
     const { kind, cfg: gl } = activeGit(config);
     this.gitKind = kind;
-    // the app (fromIssueOnly): the repository and target come from the issue (Run's window); the branch from Settings › Git
-    this.gitlab = opts.fromIssueOnly ? { ...gl, repo: undefined, targetBranch: undefined } : gl;
+    // the app: the repository and the target are chosen in its window; the branch prefix is the one of Settings › Git
+    this.gitlab = opts.chosenPlace ? { ...gl, repo: undefined, targetBranch: undefined } : gl;
     // without gitlab.repo or jira.repos every issue names its repository: @kurultay{repo: <url>}
     // a branch prefix git would refuse is reported at once, not on every issue
     branchName('ABC-1', this.gitlab.branchPrefix);
@@ -607,7 +613,7 @@ export class JiraWorker {
   private reason(issue: JiraIssue, st?: IssueState): string | undefined {
     // assigned but never handed over: only when it is (Run, the queue, --issue, --all)
     if (!st) return this.opts.handedOver?.(issue.key) ? 'new' : undefined;
-    // its local copy was deleted (Clean): starts again when asked (Run, Run all waiting), not by the watch
+    // its local copy was deleted (Clean): starts again when asked (Run, one look of the command line), not by the watch
     if (st.status === 'cleaned') return this.watching ? undefined : 'cleaned – starts again';
     if (st.status === 'working' || st.status === 'waiting') return 'unfinished – goes on from where it stopped';
     if (st.hash !== issueHash(issue)) return 'description changed';
@@ -657,7 +663,7 @@ export class JiraWorker {
       if (!interrupted && (!st.ci || st.status !== 'merge-request')) continue;
       this.current = key;
       try {
-        const r = interrupted ? await this.doIssue(await this.client.issue(key)) : await this.followPipeline(key, st, st.ci!);
+        const r = interrupted ? await this.doIssue(await this.client.issue(key)) : await this.followPipeline(key, st.ci!);
         if (r) out.done.push({ key, ...r });
       } catch (e) {
         if (this.opts.signal?.aborted) break;
@@ -668,9 +674,61 @@ export class JiraWorker {
     }
   }
 
-  private async followPipeline(key: string, st: IssueState, ci: CiFollow): Promise<Pick<IssueState, 'status' | 'mr' | 'error'> | undefined> {
-    const stop = (s: Partial<IssueState> = {}) => this.save(key, { ...st, ...s, ci: undefined });
-    const issueRef = { key } as JiraIssue;
+  /**
+   * The app's look at them, beside its reads of the Jira list: nothing is worked on for it. A failure the change caused
+   * waits on the issue (`ci.failed`) for its next Run, which begins as a fix round. Returned: the issues it is new for.
+   */
+  async lookAtPipelines(): Promise<string[]> {
+    if (this.gitlab.followPipeline === false || !this.gitlab.token) return [];
+    const failed: string[] = [];
+    for (const [key, st] of Object.entries(this.state().issues)) {
+      const ref = mrRefOf(st);
+      if (!st.ci || !ref || st.status !== 'merge-request' || this.skipped(key) || this.opts.signal?.aborted) continue;
+      this.current = key;
+      try {
+        const { gl, project } = this.mrApi(ref.repo);
+        const mr = await gl.detail(project, ref.iid);
+        const said = await this.followPipeline(key, st.ci, { sha: mr.sha, over: !!mr.state && mr.state !== 'opened' });
+        if (said === 'failed') failed.push(key);
+      } catch (e) {
+        this.log(`pipeline\tcould not be read (${errorMessage(e).slice(0, 200)}) – the next look asks again`, 'warn');
+      } finally {
+        this.current = undefined;
+      }
+    }
+    return failed;
+  }
+
+  /** `later`: a failure of the change is not fixed now, it waits for the issue's Run ("failed": it is new) – with the merge request's commit, and whether it was merged or closed */
+  private async followPipeline(key: string, ci: CiFollow, later: { sha: string; over: boolean }): Promise<'failed' | undefined>;
+  private async followPipeline(key: string, ci: CiFollow): Promise<Pick<IssueState, 'status' | 'mr' | 'error'> | undefined>;
+  private async followPipeline(key: string, ci: CiFollow, later?: { sha: string; over: boolean }): Promise<Pick<IssueState, 'status' | 'mr' | 'error'> | 'failed' | undefined> {
+    /** kept on the issue – not when its work went on meanwhile (a Run began, another commit is followed) */
+    const put = (change: (now: IssueState) => Partial<IssueState>): boolean => {
+      const now = this.state().issues[key];
+      if (!now || now.status !== 'merge-request' || now.ci?.sha !== ci.sha || this.skipped(key)) return false;
+      this.save(key, { ...now, ...change(now) });
+      return true;
+    };
+    /** no longer followed – and that is said on the issue */
+    const stop = async (said?: string): Promise<undefined> => {
+      if (!put(() => ({ ci: undefined })) || !said || this.jira.comment === false) return;
+      try {
+        const id = await this.hand.comment(key, said);
+        const now = this.state().issues[key];
+        if (id && now) this.save(key, { ...now, own: [...(now.own ?? []), id].slice(-50) });
+      } catch (e) {
+        this.log(`could not write the comment – ${errorMessage(e)}`, 'warn');
+      }
+    };
+    if (later?.over) {
+      this.log('pipeline\tthe merge request was merged or closed – not followed', 'info');
+      return stop();
+    }
+    /** a failure that waits for the issue's Run stays – unless somebody pushed since (a fix by hand, one in Review): then that commit's pipeline counts */
+    const stays = (): undefined => {
+      if (later!.sha && later!.sha !== ci.sha) put(() => ({ ci: { ...ci, sha: later!.sha, since: new Date().toISOString(), pipeline: undefined, status: undefined, failed: undefined } }));
+    };
     const waited = Date.now() - Date.parse(ci.since);
     let gl: CiApi;
     let p;
@@ -679,43 +737,44 @@ export class JiraWorker {
       p = await gl.pipelineFor(ci.sha);
     } catch (e) {
       if (!(e instanceof CiUnavailable)) throw e;
+      if (later && ci.failed) return stays();
       this.log(`pipeline\tnot followed – ${e.message}`, 'info');
-      stop();
-      return undefined;
+      return stop();
     }
     if (!p) {
+      // (Azure DevOps lists its newest builds only)
+      if (later && ci.failed) return stays();
       // no pipeline for the commit after a while: the project has no CI for it
-      if (waited > NO_PIPELINE_MS) {
-        this.log('pipeline\tnone was started for the merge request – not followed', 'info');
-        stop();
-      }
-      return undefined;
+      if (waited <= NO_PIPELINE_MS) return undefined;
+      this.log('pipeline\tnone was started for the merge request – not followed', 'info');
+      return stop();
     }
     const link = p.web_url ? `[#${p.id}|${p.web_url}]` : `#${p.id}`;
     if (RUNNING.has(p.status)) {
+      // (it failed, and runs again: somebody started it anew – its time begins now)
+      if (ci.failed) {
+        put(() => ({ ci: { ...ci, since: new Date().toISOString(), pipeline: p.id, status: p.status, failed: undefined } }));
+        return undefined;
+      }
       if (waited > (this.gitlab.pipelineWaitMinutes ?? 120) * 60_000) {
         this.log(`pipeline\t#${p.id} still ${p.status} after ${fmtWait(waited)} – no longer followed`, 'warn');
-        await this.comment(issueRef, st, `The pipeline ${link} of the merge request has not finished after ${fmtWait(waited)}; Kurultay no longer follows it.`);
-        stop();
-        return undefined;
+        return stop(`The pipeline ${link} of the merge request has not finished after ${fmtWait(waited)}; Kurultay no longer follows it.`);
       }
       if (ci.pipeline !== p.id || ci.status !== p.status) {
         this.log(`pipeline\t#${p.id} ${p.status}`, 'info');
-        this.save(key, { ...st, ci: { ...ci, pipeline: p.id, status: p.status } });
+        put(() => ({ ci: { ...ci, pipeline: p.id, status: p.status } }));
       }
       return undefined;
     }
     if (p.status === 'success') {
       this.log(`pipeline\t#${p.id} passed`, 'ok');
-      await this.comment(issueRef, st, `The pipeline ${link} of the merge request passed.`);
-      stop();
-      return undefined;
+      return stop(`The pipeline ${link} of the merge request passed.`);
     }
     if (p.status !== 'failed') {
       this.log(`pipeline\t#${p.id} ${p.status} – not followed further`, 'info');
-      stop();
-      return undefined;
+      return stop();
     }
+    if (later && ci.failed && ci.pipeline === p.id) return stays();
     // failed: whose fault?
     const jobs = await gl.failedJobs(p.id);
     const verdicts = await Promise.all(jobs.slice(0, 5).map(async (j) => classifyJob(j, await gl.trace(j.id).catch(() => ''))));
@@ -729,23 +788,23 @@ export class JiraWorker {
     if (!mine.length) {
       const why = [env.length ? `outside the change: ${named(env)}` : '', before.length ? `failing on ${ci.target} too: ${before.map((v) => v.job.name).join(', ')}` : '', !verdicts.length ? 'no failed job could be read' : ''].filter(Boolean).join('; ');
       this.log(`pipeline\tnot caused by the change (${why}) – no fix is tried`, 'warn');
-      await this.comment(issueRef, st, `The pipeline ${link} of the merge request failed, but not because of the change (${why}). Kurultay does not change the code for it.`);
-      stop();
-      return undefined;
+      return stop(`The pipeline ${link} of the merge request failed, but not because of the change (${why}). Kurultay does not change the code for it.`);
     }
     const rounds = this.gitlab.pipelineFixRounds ?? 2;
     if (ci.round >= rounds) {
       this.log(`pipeline\tstill failing after ${plural(ci.round, 'fix round')} – left to a person`, 'warn');
-      await this.comment(issueRef, st, `The pipeline ${link} still fails${ci.round ? ` after ${plural(ci.round, 'fix round')}` : ''}: ${named(mine)}. A person needs to look at it.
+      return stop(`The pipeline ${link} still fails${ci.round ? ` after ${plural(ci.round, 'fix round')}` : ''}: ${named(mine)}. A person needs to look at it.
 {noformat}
 ${mine[0].excerpt.slice(-1500)}
 {noformat}`);
-      stop();
-      return undefined;
+    }
+    if (later) {
+      this.log(`pipeline\tthe failure is the change's – the issue's next Run is fix round ${ci.round + 1} of ${rounds}`, 'warn');
+      return put(() => ({ ci: { ...ci, pipeline: p.id, status: p.status, failed: ciFixRequest(p, mine) } })) ? 'failed' : undefined;
     }
     // a fix round on the same branch: the run goes on with the failure as its request
     const issue = await this.client.issue(key);
-    this.save(key, { ...st, status: 'working', ci: undefined, ciFixRound: ci.round + 1, requests: [...(st.requests ?? []), ciFixRequest(p, mine)] });
+    if (!put((now) => fixRound(now, ciFixRequest(p, mine)))) return undefined;
     this.log(`pipeline\tthe failure is the change's – fix round ${ci.round + 1} of ${rounds}`, 'warn');
     return this.doIssue(issue);
   }
@@ -806,7 +865,8 @@ ${mine[0].excerpt.slice(-1500)}
   }
 
   private async doIssue(issue: JiraIssue): Promise<Pick<IssueState, 'status' | 'mr' | 'error'>> {
-    const prev = this.state().issues[issue.key];
+    const was = this.state().issues[issue.key];
+    const prev = was?.ci?.failed && this.gitlab.followPipeline !== false ? { ...was, ...fixRound(was, was.ci.failed) } : was;
     // (an unfinished one too: the agent stopped before its work was done – the next Run goes on with it)
     const resuming = prev?.status === 'working' || prev?.status === 'waiting' || prev?.unfinished === true;
     const cur: IssueState = {
@@ -835,12 +895,14 @@ ${mine[0].excerpt.slice(-1500)}
       // the goals handed over are done with the work (a failed one gives them again next time)
       if (over) this.opts.goals?.done(issue.key, undone);
       const waits = (r: string) => !!this.opts.goals?.pending(issue.key).some((g) => goalText(g) === r);
-      write({ pushed: undefined, ...s, requests: over ? undone.filter((r) => !waits(r)) : cur.requests, stopped: undefined, notified: over ? false : cur.notified, ciFixRound: undefined, ...(over ? { unfinished: undefined, workStart: undefined, folder: undefined } : {}), ...(s.status === 'merge-request' ? { merged: undefined } : {}) });
+      write({ pushed: undefined, ...s, requests: over ? undone.filter((r) => !waits(r)) : cur.requests, stopped: undefined, notified: over ? false : cur.notified, ...(over ? { ciFixRound: undefined } : {}), ...(over ? { unfinished: undefined, workStart: undefined, folder: undefined } : {}), ...(s.status === 'merge-request' ? { merged: undefined } : {}) });
       return s;
     };
     this.log(`${issue.key}\t${issue.summary}`, 'issue');
-    // where the work is done: what the person chose when they handed it over (Run), else what the issue says
-    const choice = readChoice(issue.key, this.home);
+    // where the work is done: what the person chose when they handed it over (Run, Queue), else – the command line only –
+    // what the issue says
+    const kept = readChoice(issue.key, this.home);
+    const choice = kept?.said && !this.opts.chosenPlace ? undefined : kept;
     const src = choice?.source;
     const local = src?.kind === 'local' ? src.dir : undefined;
     // In project: the work is done in the person's folder itself (their IDE sees it at once), not in a work tree
@@ -849,15 +911,15 @@ ${mine[0].excerpt.slice(-1500)}
       this.log(`${local} is not a git repository (any more) – choose the place of the work again (Run)`, 'fail');
       return finish({ status: 'failed', error: `${local} is not a git repository – choose the place of the work again` });
     }
+    if (!src && this.opts.chosenPlace) {
+      const error = 'no place was chosen for the work – Run asks for it';
+      this.log(error, 'fail');
+      return finish({ status: 'failed', error });
+    }
     const url = src?.kind === 'git' ? src.repo : local ? remoteOf(local) : repoFor(issue, this.jira.repos, this.gitlab.repo, this.client.mention);
     const wanted = src?.kind === 'git' ? src.target : src ? undefined : targetBranchFor(issue, this.client.mention);
-    const example = 'repo: <url> and target_branch: <branch>, each on a line of its own,';
-    // what the description does not say, first of all (the desktop app takes both from the issue only)
-    const lacks = src ? [] : missingSettings(issue, this.client.mention);
-    if (this.opts.fromIssueOnly && url && lacks.length) this.log(`the description does not give ${lacks.join(' and ')} – write ${example}${lacks.includes('repo') ? `; the repository is ${url} (jira.repos)` : ''}${!wanted ? "; the target branch is the repository's default branch" : ''}`, 'warn');
     if (!url && !local) {
       this.log(`no repository for project ${issue.project}`, 'fail');
-      if (this.opts.fromIssueOnly) this.log(`the description does not give repo – write ${example}`, 'warn');
       await this.comment(issue, cur, `Kurultay could not start: no repository is configured for project ${issue.project}. Write it in the description, each on a line of its own – for example:\nrepo: https://gitlab.company.local/group/project.git\ntarget_branch: dev`);
       return finish({ status: 'no-repo' });
     }
@@ -1197,7 +1259,7 @@ ${mine[0].excerpt.slice(-1500)}
       const followCi = this.gitlab.token && this.gitlab.followPipeline !== false && mr;
       const sha = followCi ? head : '';
       write({ ci: sha ? { sha, repo: url, target, since: new Date().toISOString(), round: cur.ciFixRound ?? 0 } : undefined, ciFixRound: undefined });
-      if (sha) this.log(`pipeline\tits result is looked at by the next passes`, 'info');
+      if (sha) this.log(`pipeline\t${!this.opts.chosenPlace ? 'its result is looked at by the next passes' : manual ? 'its result is for you to look at (Manual)' : 'its result is looked at when the list is read, and every 5 minutes'}`, 'info');
       follow(mr?.iid);
       // (`target` is the merge request's own by now, also of one that was open already)
       write({ told: isOpen ? head || undefined : undefined, ...(mr ? { mrInto: target } : {}) });

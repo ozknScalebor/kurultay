@@ -126,7 +126,7 @@ describe('Jira work: the skills of its project', () => {
     }
   });
 
-  it('the + of a note: the skills of the place Run\'s window shows, of the place chosen before, of the repository the issue names – and only every project\'s without one', async () => {
+  it('the + of a note: the skills of the place Run\'s window shows, of the place chosen before – and only every project\'s without one', async () => {
     const names = async (key: string, source?: unknown) => ((await svc.call('skills.issue', { key, ...(source ? { source } : {}) })) as Listed).skills.map((k) => `${k.name}${k.target === 'global' ? '' : `@${k.targetName}`}`).sort();
     const local = localProject(bare);
     skill(join(stateDirFor(local), 'skills'), 'mine', '', 'MINE');
@@ -137,7 +137,7 @@ describe('Jira work: the skills of its project', () => {
     assert.deepEqual(await names('ABC-61'), [...git, 'everywhere'].sort(), 'the place chosen before');
     fake.issues.push(issue('ABC-63', 'Named', `@kurultay{repo:${repoUrl()},target_branch:main}`), issue('ABC-64', 'Nowhere', 'no repository'));
     await svc.call('jira.list', { refresh: true });
-    assert.deepEqual(await names('ABC-63'), [...git, 'everywhere'].sort(), 'the repository of its description');
+    assert.deepEqual(await names('ABC-63'), ['everywhere'], 'what its description says is not read');
     assert.deepEqual(await names('ABC-64'), ['everywhere']);
     assert.deepEqual(await names('ABC-64', { kind: 'local', dir: '' }), ['everywhere'], 'no project chosen yet');
     assert.deepEqual(await names('ABC-64', { kind: 'git' }), ['everywhere'], 'no repository chosen yet');

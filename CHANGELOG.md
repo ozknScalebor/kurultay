@@ -4,6 +4,11 @@
 
 - **A merge request that is being reviewed stands under *Reviewing*.** It stayed in the group it was in, *Unreviewed* for most, until its review ended.
 - **The first review of a big project does not download it.** When the project is among your open projects, Kurultay makes its own copy from that folder – once, your folder is not touched – and fetches from the server only what is newer. A project that is not on your computer is downloaded as before. The files that a review lays out for its merge request are deleted when it ends; they stayed until the merge request was closed.
+- ***Queue* asks where the work is done, for every issue**, as *Run* does. *Queue all waiting* and *Run all waiting* are gone: each issue is handed over with its own place.
+- **The app does not read the repository and the branch from the description of an issue any more.** Both are chosen in the window of *Run* and *Queue*; something is chosen in it already. Work that was handed over by its description keeps its place. The command line (`kurultay jira`) has no window and reads them as before.
+- The pipeline of the merge request of a Jira issue done in Auto is followed without a press: how it ended is asked for with the list of the issues and every 5 minutes. One that failed because of the change makes the issue wait, and its next *Run* fixes it.
+- *Run* and *Queue* start from the folder an issue was worked on in also when that is no longer among your projects; another project was chosen without a word. Without an access token they take the address of a repository, and git signs in its own way.
+- An issue's own page says that the issue is in the queue.
 
 ## v0.6.4
 

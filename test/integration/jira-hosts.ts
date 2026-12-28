@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { JiraWorker, type IssueRunContext, type IssueRunReport } from '../../src/integrations/jira-worker.js';
+import { JiraWorker, type IssueRunContext, type IssueRunReport, type JiraRunOptions } from '../../src/integrations/jira-worker.js';
 import { fakeAzure, type FakeAzure, type FakeBuild } from '../fake-azure.js';
 import type { HostKind } from '../fake-git-host.js';
 import { tmpProject } from '../helpers.js';
@@ -24,6 +24,8 @@ export interface CiScenario {
   /** the target branch's last pipeline */
   target?: { status: 'success' | 'failed'; jobs?: string[] };
 }
+
+type CiMode = 'error' | 'denied' | 'no-ci' | 'canceled' | 'none' | 'running' | 'success' | 'script';
 
 export interface JiraHost {
   kind: HostKind;
@@ -43,15 +45,21 @@ export interface JiraHost {
   repo: string;
   /** a pipeline's link, as the Jira comment gives it */
   link: (id: number) => RegExp;
-  /** the server's answers to the pipeline lookups (Azure: the builds): an error, nothing, or canceled */
-  pipelines: (mode: 'error' | 'canceled' | 'none' | 'script') => void;
+  /** the server's answers to the pipeline lookups (Azure: the builds): an error, the token refused everywhere (denied) or for the pipelines (no-ci), nothing, canceled – or the first commit's pipeline started anew (running, success) */
+  pipelines: (mode: CiMode) => void;
+  /** its merge request is closed on the server */
+  shut: () => void;
+  /** a person pushes a commit of their own to the issue's branch */
+  byHand: () => string;
+  /** another worker on the same state (the app has one for each run, and one for its looks) */
+  other: (opts: Partial<JiraRunOptions>) => JiraWorker;
   az?: FakeAzure;
 }
 
 const azureCi = (az: FakeAzure, first: CiScenario | undefined, asked: string[]) => {
   const seen = new Map<string, number>();
   let next = 10;
-  let mode: 'error' | 'canceled' | 'none' | 'script' = 'script';
+  let mode: CiMode = 'script';
   const main = az.git(['rev-parse', 'refs/heads/main'], az.bare);
   if (first?.target) {
     const failedTarget = first.target.status === 'failed';
@@ -75,24 +83,34 @@ const azureCi = (az: FakeAzure, first: CiScenario | undefined, asked: string[]) 
       Object.assign<FakeBuild, Partial<FakeBuild>>(b!, { status: 'completed', result: status === 'success' ? 'succeeded' : status === 'canceled' ? 'canceled' : 'failed' });
       if (status === 'failed') b!.failed = (first?.jobs ?? []).map((j) => ({ job: j.name, ...(j.stage ? { stage: j.stage } : {}), step: 'Run', log: first?.trace ?? '' }));
     };
-    if (mode === 'canceled') set('canceled');
+    if (mode === 'running') Object.assign(b, { status: 'inProgress', result: undefined });
+    else if (mode === 'canceled' || mode === 'success') set(mode);
     else if (asked.indexOf(head) === 0) {
       if (n > 1) set(first?.status ?? 'success');
     } else set('success');
   };
   return (m: typeof mode) => {
     mode = m;
+    if (m === 'denied' || m === 'no-ci') return void (az.fail = (_method, p) => (m === 'denied' || /\/_apis\/build\//.test(p) ? 401 : undefined));
     az.fail = m === 'error' ? (method, p) => (/\/_apis\/build\/builds$/.test(p) ? 500 : undefined) : undefined;
   };
 };
 
+const byHand = (at: (...args: string[]) => string, branch: string): string => {
+  const sha = at('-c', 'user.name=dev', '-c', 'user.email=dev@x', 'commit-tree', `refs/heads/${branch}^{tree}`, '-p', `refs/heads/${branch}`, '-m', 'fix: by hand').trim();
+  at('update-ref', `refs/heads/${branch}`, sha);
+  return sha;
+};
+
 /** a Jira issue worked on, its merge request's pipeline scripted as `first` */
-export async function pipelineSetup(kind: HostKind, first: CiScenario | undefined, extra: Record<string, unknown> = {}, key = 'CI-1'): Promise<JiraHost> {
+export async function pipelineSetup(kind: HostKind, first: CiScenario | undefined, extra: Record<string, unknown> = {}, key = 'CI-1', act?: (n: number) => IssueRunReport | undefined): Promise<JiraHost> {
   const home = tmpProject({});
   const cfgFile = join(home, 'config.json');
   const tasks: string[] = [];
   const run = async (root: string, task: string) => {
     tasks.push(task);
+    const own = act?.(tasks.length);
+    if (own) return own;
     writeFileSync(join(root, 'calc.c'), `int add(int a, int b) { return a + b; }\nint round = ${tasks.length};\n`);
     return ok(['calc.c']);
   };
@@ -102,9 +120,12 @@ export async function pipelineSetup(kind: HostKind, first: CiScenario | undefine
     const bare = remote();
     const shas: string[] = [];
     const seen = new Map<string, number>();
-    let mode: 'error' | 'canceled' | 'none' | 'script' = 'script';
+    let mode: CiMode = 'script';
+    let opened = true;
     const handler = (_method: string, url: string) => {
+      if (mode === 'denied' || (mode === 'no-ci' && /\/pipelines/.test(url))) return { code: 401, body: { message: '401 Unauthorized' } };
       const m = /\/pipelines\?sha=([0-9a-f]+)/.exec(url);
+      if (/\/merge_requests\/7(\?|$)/.test(url)) return { code: 200, body: { iid: 7, project_id: 1, state: opened ? 'opened' : 'closed', web_url: 'https://gitlab.local/team/app/-/merge_requests/7', sha: git(bare, 'rev-parse', `kurultay/${key}`).trim() } };
       if (m) {
         if (!shas.includes(m[1]!)) shas.push(m[1]!);
         if (mode === 'error') return { code: 500, body: { message: 'boom' } };
@@ -113,7 +134,7 @@ export async function pipelineSetup(kind: HostKind, first: CiScenario | undefine
         const n = (seen.get(m[1]!) ?? 0) + 1;
         seen.set(m[1]!, n);
         const id = 10 + shas.indexOf(m[1]!);
-        const status = shas.indexOf(m[1]!) === 0 ? (n === 1 ? 'running' : (first?.status ?? 'success')) : 'success';
+        const status = mode !== 'script' ? mode : shas.indexOf(m[1]!) === 0 ? (n === 1 ? 'running' : (first?.status ?? 'success')) : 'success';
         return { code: 200, body: [{ id, status, web_url: `https://gitlab.local/team/app/-/pipelines/${id}` }] };
       }
       if (/\/pipelines\?ref=main/.test(url)) return { code: 200, body: first?.target ? [{ id: 3, status: first.target.status }] : [] };
@@ -139,6 +160,9 @@ export async function pipelineSetup(kind: HostKind, first: CiScenario | undefine
       repo: pathToFileURL(bare).href,
       link: (id) => new RegExp(`\\[#${id}\\|https://gitlab\\.local/team/app/-/pipelines/${id}\\]`),
       pipelines: (m) => void (mode = m),
+      shut: () => void (opened = false),
+      byHand: () => byHand((...args) => git(bare, ...args), `kurultay/${key}`),
+      other: (opts) => new JiraWorker({ config: cfgFile, home, run, ...opts }),
     };
   }
   const az = await fakeAzure({ files: { 'calc.c': CALC } });
@@ -163,6 +187,9 @@ export async function pipelineSetup(kind: HostKind, first: CiScenario | undefine
     repo: az.repoUrl,
     link: (id) => new RegExp(`\\[#${id}\\|[^\\]]*buildId=${id}\\]`),
     pipelines,
+    shut: () => void (az.prs.find((p) => p.branch === branch())!.status = 'abandoned'),
+    byHand: () => byHand((...args) => az.git(args, az.bare), branch()),
+    other: (opts) => new JiraWorker({ config: cfgFile, home, run, ...opts }),
     az,
   };
 }
