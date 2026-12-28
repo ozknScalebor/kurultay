@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
@@ -11,6 +11,7 @@ import { NO_INDEX_WRITES } from '../util/git-env.js';
 import { anew, pastLocks, real } from '../util/git-lock.js';
 import { absent, clones, dropLocks, gitDirOf, gitProcess, gitStillIn, lasting, nothingOpen, rewrites, verbOf } from '../util/git-process.js';
 import { removeSoon } from '../util/remove.js';
+import { replaceFile } from '../util/replace-file.js';
 import { cutAt, unthought } from '../util/text.js';
 import { mainRemote, overHttps, remoteHost, remoteKind, remoteUser, sshPassEnv, sshRefused, webRefused } from '../util/git-remote.js';
 
@@ -432,7 +433,12 @@ export class GitRepo {
       // a clone of an earlier version: long paths from now on
       if (longPaths().length && !(await has('core.longpaths', 'true'))) await this.git(['config', 'core.longpaths', 'true'], { allowFail: true });
       if (!(await has('remote.origin.url', url))) await this.git(['remote', 'set-url', 'origin', url]);
-      await this.git(['fetch', '--quiet', '--prune', 'origin'], { timeoutMs: 30 * 60_000 }).catch((e: unknown) => {
+      const fetched = (...args: string[]) => this.git(['fetch', '--quiet', '--prune', ...args, 'origin'], { timeoutMs: 30 * 60_000 });
+      await fetched().catch(async (e: unknown) => {
+        // a tag that is not the server's (any more) stands in the way of a new one ("release", and now "release/1.0"): it goes
+        if (e instanceof GitError && /'refs\/tags\/[^']+' exists|some local refs could not be updated/.test(e.message)) return fetched('--prune-tags', '--force');
+        throw e;
+      }).catch((e: unknown) => {
         throw from(e);
       });
     }
@@ -441,6 +447,35 @@ export class GitRepo {
     if (!existsSync(exclude) || !readFileSync(exclude, 'utf8').includes('.kurultay')) {
       mkdirSync(join(this.dir, '.git', 'info'), { recursive: true });
       appendFileSync(exclude, '\n.kurultay/\n');
+    }
+  }
+
+  /**
+   * All the server has, brought once more, for a clone that lost something or has it damaged: a clone of its own beside this
+   * one, whose packs are moved in here. Nothing of what is here is taken away – work trees of it are read meanwhile –, and
+   * git looks into the packs before it looks at a file. (`fetch --refetch` stops at a damaged file, and an older git does not know it.)
+   */
+  async refill(url: string): Promise<void> {
+    if (this.auth().env.KURULTAY_GIT_PASS && this.signIn(url)) url = addressOf(url);
+    // (a name no repository's clone has: cloneFolder)
+    const whole = `${this.dir}~whole`;
+    // (what is left of one that was broken off with the app)
+    await removeSoon(whole, kurultayHome());
+    try {
+      // (as packs, also when there is little of it: git would make a file of each object)
+      await this.git(['clone', '--quiet', '--bare', '--no-local', '--config', 'fetch.unpackLimit=1', url, whole], { timeoutMs: 30 * 60_000 });
+      const [from, to] = [join(whole, 'objects', 'pack'), join(this.dir, '.git', 'objects', 'pack')];
+      mkdirSync(to, { recursive: true });
+      // git finds a pack by its index: that one comes last
+      const last = (f: string) => Number(f.endsWith('.idx'));
+      const files = readdirSync(from).filter((f) => /^pack-.*\.(pack|rev|idx)$/.test(f));
+      for (const f of files.sort((a, b) => last(a) - last(b))) {
+        // (the same pack, and it is the damaged one: Windows puts no file in the place of a read-only one, as git's packs are)
+        if (existsSync(join(to, f))) renameSync(join(to, f), join(whole, f));
+        replaceFile(join(from, f), join(to, f));
+      }
+    } finally {
+      await removeSoon(whole, kurultayHome()).catch(() => undefined);
     }
   }
 

@@ -22,6 +22,8 @@ interface Source {
   branches: Array<{ name: string; sha: string }>;
   /** the server's default branch, when it knows it */
   usual?: string;
+  /** its tags: one that names a tag also has the commit it stands for */
+  tags: Array<{ name: string; sha: string; of?: string }>;
 }
 
 /**
@@ -48,7 +50,15 @@ async function sourceIn(folder: string, same: (address: string) => boolean, sign
     if (to) usual = to.startsWith(under) ? to.slice(under.length) : usual;
     else branches.push({ name: ref.slice(under.length), sha });
   }
-  return branches.length ? { store, branches, usual } : undefined;
+  if (!branches.length) return undefined;
+  const tags: Source['tags'] = [];
+  for (const line of (await ask('show-ref', '--tags', '--dereference')).stdout.split('\n')) {
+    const [sha, name] = line.trim().split(' ');
+    if (!sha || !name) continue;
+    if (name.endsWith('^{}')) tags.at(-1)!.of = sha;
+    else tags.push({ name, sha });
+  }
+  return { store, branches, usual, tags };
 }
 
 /** Copy the store into `dir`, and make of it what a clone from the server is: its branches are the server's, none of the person's own. */
@@ -61,7 +71,7 @@ async function copyInto(dir: string, from: Source, url: string, signal?: AbortSi
   // on no branch: git gives a branch that is checked out to no other folder
   await repo.git(['update-ref', '--no-deref', 'HEAD', usual.sha]);
   // git took the person's branches for the server's: the server's take their place
-  const refs = from.branches.map((b) => ({ name: `refs/remotes/origin/${b.name}`, sha: b.sha }));
+  const refs: Source['tags'] = [...from.branches.map((b) => ({ name: `refs/remotes/origin/${b.name}`, sha: b.sha })), ...from.tags];
   const at = join(dir, '.git');
   if (existsSync(join(at, 'reftable'))) {
     // (one transaction each: a branch "a" and a branch "a/b" do not go together)
@@ -70,11 +80,12 @@ async function copyInto(dir: string, from: Source, url: string, signal?: AbortSi
     await repo.git(['update-ref', '--stdin'], { input: refs.map((r) => `create ${r.name} ${r.sha}\n`).join('') });
   } else {
     // all in one file, as git's own clone writes them: a file for each cannot be made on Windows and macOS when two names
-    // differ in their case only (on Windows also when one has a character in it that no file name can have)
+    // differ in their case only (on Windows also when one has a character in it that no file name can have). The tags, too:
+    // a fetch would make the files of all that are missing here
     for (const f of ['refs', 'logs', 'packed-refs']) rmSync(join(at, f), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     mkdirSync(join(at, 'refs', 'heads'), { recursive: true });
     const sorted = refs.sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
-    writeFileSync(join(at, 'packed-refs'), `# pack-refs with: peeled fully-peeled sorted \n${sorted.map((r) => `${r.sha} ${r.name}\n`).join('')}`);
+    writeFileSync(join(at, 'packed-refs'), `# pack-refs with: peeled fully-peeled sorted \n${sorted.map((r) => `${r.sha} ${r.name}\n${r.of ? `^${r.of}\n` : ''}`).join('')}`);
   }
   if (from.usual === usual.name) await repo.git(['symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${usual.name}`]);
   await repo.git(['config', '--unset-all', 'remote.origin.tagOpt'], { allowFail: true });

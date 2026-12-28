@@ -606,7 +606,9 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     script = (_step, r) => (nudge(r) ? (nudges++, (lastNudge = nudgeEnd(r)), { content: 'Değişiklik yalnızca README metni; bir sorun görmedim.' }) : { content: '' });
     await svc.call('reviews.start', { id: id(1) });
     const nudged = (await ended(svc, id(1))).review!;
-    assert.deepEqual([nudged.status, nudged.summary, nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
+    // (it goes on with the new methods that nobody calls)
+    const closing = (r: ReviewState) => r.summary?.split('\n\n')[0];
+    assert.deepEqual([nudged.status, closing(nudged), nudged.findings.length], ['draft', 'Değişiklik yalnızca README metni; bir sorun görmedim.', 0]);
     assert.equal(nudges, 1, 'asked once more');
     assert.equal(lastNudge, 'Write every comment and the closing word in Turkish.', 'the nudge asks in the review\'s language');
     await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
@@ -614,7 +616,7 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     script = () => ({ content: '```json\n[]\n```' });
     await svc.call('reviews.start', { id: id(1) });
     const empty = (await ended(svc, id(1))).review!;
-    assert.deepEqual([empty.status, empty.summary, empty.findings.length], ['draft', 'Bulgu yok: değişiklik sağlam görünüyor.', 0]);
+    assert.deepEqual([empty.status, closing(empty), empty.findings.length], ['draft', 'Bulgu yok: değişiklik sağlam görünüyor.', 0]);
     await svc.call('reviews.discard', { id: id(1) }).catch(() => undefined);
     // Settings › GitLab › Review › Language of the comments: English – the role, the nudge and the closing word follow it
     const sfile = join(home, 'settings.json');
@@ -627,7 +629,7 @@ export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void 
     };
     await svc.call('reviews.start', { id: id(1) });
     const english = (await ended(svc, id(1))).review!;
-    assert.deepEqual([english.status, english.summary], ['draft', 'No findings: the change looks sound.']);
+    assert.deepEqual([english.status, closing(english)], ['draft', 'No findings: the change looks sound.']);
     assert.equal(lastNudge, 'Write every comment and the closing word in English.');
     assert.match(system, /Write every comment and the closing word in English/);
     assert.doesNotMatch(system, /in Turkish/);

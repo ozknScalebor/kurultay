@@ -5,7 +5,6 @@ import { basename, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
-import { GitRepo } from '../../src/integrations/gitlab.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { removalsDone } from '../../src/util/remove.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
@@ -96,19 +95,25 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     return dir;
   };
   const looks = (dir: string) => [git(dir, 'for-each-ref'), git(dir, 'status', '--porcelain', '--branch'), git(dir, 'worktree', 'list'), readFileSync(join(dir, '.git', 'config'), 'utf8')].join('\n');
-  /** a file of the folder's history is no longer there (a disk fault, an antivirus) */
-  const gone = (dir: string, what: string) => {
+  /** a file of the folder's history is no longer there (a disk fault, an antivirus) – or there, with nothing in it (the computer went down) */
+  const gone = (dir: string, what: string, empty = false) => {
     // (a repository just cloned from a folder has its files as they are there, else in a pack)
     const pack = join(dir, '.git', 'objects', 'pack');
     const packs = readdirSync(pack).filter((f) => f.endsWith('.pack')).map((f) => readFileSync(join(pack, f)));
     for (const f of readdirSync(pack)) rmSync(join(pack, f), { force: true });
     for (const p of packs) execFileSync('git', ['unpack-objects', '-q'], { cwd: dir, input: p });
     const blob = git(dir, 'rev-parse', what);
-    unlinkSync(join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
+    const file = join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2));
+    // (taken away first: the copy and the folder it was made from may have it as one file)
+    unlinkSync(file);
+    if (empty) writeFileSync(file, '');
   };
+  /** a file as git has it (in the folder its lines may end another way) */
+  const text = (dir: string, what: string) => git(dir, 'show', what);
   const nothingYet = async () => {
     await removalsDone();
-    for (const d of ['repos', 'trees']) rmSync(join(home, 'reviews', d), { recursive: true, force: true, maxRetries: 5 });
+    // (its reviews, too: one that fails leaves the one before it in the list)
+    for (const d of ['repos', 'trees', 'state']) rmSync(join(home, 'reviews', d), { recursive: true, force: true, maxRetries: 5 });
     phases.clear();
   };
 
@@ -211,11 +216,11 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     assert.ok(!has(clone(), mine));
   });
 
-  it('the person\'s folder does not have a file it should have: the copy cannot take in what is new, and the project comes from the server', async () => {
+  it('the person\'s folder does not have a file it should have: the copy cannot take in what is new, and is completed from the server', async () => {
     await nothingYet();
     const dir = theirs('app-damaged');
     // the server changed a line of a long file: it sends only that line, for whom has the rest
-    gl.commit('feat/2', { 'big.txt': `${readFileSync(join(dir, 'big.txt'), 'utf8')}\nlast` }, 'A line more');
+    gl.commit('feat/2', { 'big.txt': `${text(dir, 'HEAD:big.txt')}\nlast` }, 'A line more');
     gl.sync(2);
     gone(dir, 'HEAD:big.txt');
     const svc = await service(dir);
@@ -224,7 +229,25 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     const d = await ended(svc, 2);
     assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined]);
     assert.deepEqual(phases.get(2)!.filter((p) => /copying|downloading/.test(p)).map((p) => p.split(' ')[0]), ['copying', 'downloading'], `${basename(dir)}: ${JSON.stringify(phases.get(2))}`);
-    assert.ok(!has(clone(), mine));
+    assert.ok(has(clone(), git(gl.bare, 'rev-parse', 'main:big.txt')));
+  });
+
+  it('a tag of the person\'s does not go together with a new one of the server\'s, and git refuses the fetch: it goes, from the copy', async () => {
+    await nothingYet();
+    const dir = theirs('app-tag');
+    git(dir, 'tag', 'one/mine');
+    git(gl.bare, 'tag', 'one', 'main');
+    try {
+      const svc = await service(dir);
+      script = () => finish('Tamam.');
+      await start(svc, 1);
+      const d = await ended(svc, 1);
+      assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined]);
+      assert.deepEqual(phases.get(1)!.filter((p) => /copying|downloading/.test(p)).map((p) => p.split(' ')[0]), ['copying'], JSON.stringify(phases.get(1)));
+      assert.deepEqual([git(clone(), 'tag'), git(dir, 'tag')], ['one', 'one/mine']);
+    } finally {
+      git(gl.bare, 'tag', '-d', 'one');
+    }
   });
 
   it('the person\'s folder lacks a file nobody had asked for: the first review that needs it gets it from the server, and the copy with everything on it stays', async () => {
@@ -244,19 +267,17 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     assert.ok(has(clone(), git(dir, 'rev-parse', 'origin/feat/2:src/a.py')));
     await until(() => !trees().length, 'its folder to go');
 
-    // the copy itself lost a file, and cannot take in what is new: the same (the app closed over its first fetch, say)
+    // a file of the copy itself is damaged, and it cannot take in what is new: the same
     writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
-    gone(clone(), 'refs/remotes/origin/feat/3:big.txt');
-    // (a server that does not answer says nothing about the copy)
-    const lacks = (url: string) => (svc as unknown as { reviews: { lacks(c: GitRepo, url: string): Promise<boolean> } }).reviews.lacks(new GitRepo(clone()), url);
-    assert.deepEqual([await lacks(gl.bare), await lacks(join(home, 'no-server'))], [true, false]);
-    gl.commit('feat/3', { 'big.txt': `${readFileSync(join(dir, 'big.txt'), 'utf8')}\none more` }, 'A line more');
+    gone(clone(), 'refs/remotes/origin/feat/3:big.txt', true);
+    gl.commit('feat/3', { 'big.txt': `${text(dir, 'HEAD:big.txt')}\none more` }, 'A line more');
     gl.sync(3);
     await start(svc, 3);
     const e = await ended(svc, 3);
     assert.deepEqual([e.review!.status, e.review!.error], ['draft', undefined]);
     assert.ok(phases.get(3)!.some((p) => /its copy here is not complete/.test(p)), JSON.stringify(phases.get(3)));
     assert.ok(existsSync(join(clone(), 'here')), 'nothing was taken away');
+    assert.deepEqual(readdirSync(join(home, 'reviews', 'repos')), [gl.dir], 'what was brought beside it is gone');
   });
 
   it('the old folder of a merge request is still being taken away when its next review starts: that waits for it', async () => {

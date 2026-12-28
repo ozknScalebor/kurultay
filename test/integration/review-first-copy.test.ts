@@ -44,7 +44,10 @@ describe('the first copy of a repository, from the person\'s folder', () => {
   push('feat/x', 'x.txt', 'x\n');
   push('gone', 'g.txt', 'g\n');
   git(seed, 'tag', 'v1');
-  git(seed, 'push', '-q', bare, 'v1');
+  // (a tag with words of its own, and a tag of that tag)
+  git(seed, 'tag', '-a', '-m', 'One', 'v1.0');
+  git(seed, 'tag', '-a', '-m', 'One again', 'V1.0-again', 'v1.0');
+  git(seed, 'push', '-q', bare, '--tags');
   after(async () => {
     await removalsDone();
     if (was === undefined) delete process.env.KURULTAY_HOME;
@@ -82,7 +85,8 @@ describe('the first copy of a repository, from the person\'s folder', () => {
     assert.equal(looks(dir), before);
     // (its history came along – the server was not asked –, no name leads to it)
     assert.ok(!fails(to, 'cat-file', '-e', mine));
-    assert.deepEqual(refs(to), refs(dir).filter((r) => r.startsWith('refs/remotes/')));
+    assert.deepEqual(refs(to), refs(dir).filter((r) => /^refs\/(remotes|tags)\//.test(r)));
+    assert.equal(git(to, 'show-ref', '--tags', '--dereference'), git(dir, 'show-ref', '--tags', '--dereference'), 'what a tag stands for');
     assert.equal(git(to, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main');
     assert.ok(fails(to, 'symbolic-ref', '--quiet', 'HEAD'), 'on no branch');
     assert.equal(git(to, 'rev-parse', 'HEAD'), git(dir, 'rev-parse', 'origin/main'));
@@ -95,12 +99,14 @@ describe('the first copy of a repository, from the person\'s folder', () => {
     // what the server has since: a new commit, a new branch, one that is gone, its tags
     const next = push('feat/x', 'x.txt', 'xx\n');
     push('later', 'l.txt', 'l\n');
+    git(seed, 'tag', 'v2');
+    git(seed, 'push', '-q', bare, 'v2');
     git(seed, 'push', '-q', bare, ':gone');
     const repo = new GitRepo(to);
     await repo.sync(url);
     assert.deepEqual(refs(to).filter((r) => r.startsWith('refs/remotes/')).map((r) => r.split(' ')[0]), ['HEAD', 'feat/x', 'later', 'main'].map((b) => `refs/remotes/origin/${b}`));
     assert.equal(git(to, 'rev-parse', 'origin/feat/x'), next);
-    assert.ok(!fails(to, 'rev-parse', 'refs/tags/v1'), 'the tags of the server are fetched as ever');
+    assert.deepEqual(readdirSync(join(to, '.git', 'refs', 'tags')), ['v2'], 'a new tag of the server\'s is fetched as ever, the others were there');
     assert.equal(await repo.defaultBranch(), 'main');
     // a review's folder is made of it, and the clone stays without files
     const tree = join(home, 'reviews', 'trees', 'one');
@@ -121,7 +127,7 @@ describe('the first copy of a repository, from the person\'s folder', () => {
     for (const folder of [dir, inner, tree]) {
       const to = clone();
       assert.equal(await firstCopy({ dir: to, url, folders: [folder], same }), true, folder);
-      assert.deepEqual(refs(to), refs(dir).filter((r) => r.startsWith('refs/remotes/')).map((r) => r.replace('/company/', '/origin/')));
+      assert.deepEqual(refs(to), refs(dir).filter((r) => /^refs\/(remotes|tags)\//.test(r)).map((r) => r.replace('/company/', '/origin/')));
       await new GitRepo(to).sync(url);
       assert.ok(!existsSync(join(to, '.git', 'worktrees')), 'the person\'s work trees are not the clone\'s');
     }
@@ -177,13 +183,38 @@ describe('the first copy of a repository, from the person\'s folder', () => {
       assert.deepEqual(readdirSync(join(at, 'refs', 'remotes', 'origin')), ['HEAD']);
       const packed = readFileSync(join(at, 'packed-refs'), 'utf8').split('\n').filter((l) => /^[0-9a-f]{40} /.test(l)).map((l) => l.slice(41));
       for (const n of names) assert.ok(packed.includes(`refs/remotes/origin/${n}`), n);
-      assert.ok(packed.every((r) => r.startsWith('refs/remotes/origin/')), packed.join(', '));
+      assert.ok(packed.includes('refs/tags/v1.0'));
+      assert.ok(packed.every((r) => /^refs\/(remotes\/origin|tags)\//.test(r)), packed.join(', '));
       await new GitRepo(to).sync(url);
       assert.equal(git(to, 'rev-parse', 'origin/Fix/one'), git(bare, 'rev-parse', 'v1'));
       assert.ok(existsSync(join(other, 'theirs')));
     } finally {
       for (const n of names) git(seed, 'push', '-q', bare, `:refs/heads/${n}`);
     }
+  });
+
+  it('a copy that lost what it had gets it from the server again – also when the server gives the very pack that is damaged here', async () => {
+    const to = clone();
+    const repo = new GitRepo(to);
+    await repo.sync(url);
+    const pack = join(to, '.git', 'objects', 'pack');
+    const names = () => readdirSync(pack).filter((f) => f.endsWith('.pack'));
+    for (const d of readdirSync(join(to, '.git', 'objects'))) rmSync(join(to, '.git', 'objects', d), { recursive: true, force: true, maxRetries: 5 });
+    assert.ok(fails(to, 'fsck', '--full'));
+    await repo.refill(url);
+    git(to, 'fsck', '--full');
+    const [whole] = names();
+    for (const f of readdirSync(pack)) {
+      // (read-only, as git makes them)
+      const half = readFileSync(join(pack, f)).subarray(0, 40);
+      rmSync(join(pack, f), { force: true });
+      writeFileSync(join(pack, f), half, { mode: 0o444 });
+    }
+    assert.ok(fails(to, 'fsck', '--full'));
+    await repo.refill(url);
+    assert.deepEqual(names(), [whole]);
+    git(to, 'fsck', '--full');
+    assert.ok(!existsSync(`${to}~whole`));
   });
 
   it('stopped: it ends, and nothing of it is left', async () => {

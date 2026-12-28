@@ -371,8 +371,8 @@ interface MrSide {
   reading?: true;
 }
 
-/** what git says when a repository does not have something its history names */
-const GAP = /unable to read|unable to find|missing (blob|tree|commit|object)|bad (object|tree)|could not (read|parse)( object| commit)? [0-9a-f]{40}|is corrupt|is empty|invalid sha1 pointer|unresolved deltas?|invalid index-pack output|did not send all necessary objects/i;
+/** what git says when a repository does not have something its history names, or has it damaged */
+const GAP = /unable to read|unable to find|missing (blob|tree|commit|object)|bad (object|tree)|could not (read|parse)( object| commit)? [0-9a-f]{40}|is corrupt|is empty|invalid sha1 pointer|unresolved deltas?|cannot read existing object|data stream error|failed to read (object|delta)|unable to unpack|offset beyond end|\.(pack|idx) (does not|is )|did not send all necessary objects/i;
 
 export class Reviews {
   private cache?: { at: number; items: MergeRequestInfo[]; more: boolean; missing?: string; me?: MrUser; error?: string };
@@ -723,31 +723,21 @@ export class Reviews {
    * they have it open here: the server then sends only what that does not have yet. Their folder is only read.
    */
   private async bring(clone: GitRepo, repo: { path: string; urls: string[] }, url: string, signal?: AbortSignal, show: (phase: string) => void = () => undefined): Promise<void> {
-    if (await clone.cloned(url)) {
-      await clone.sync(url).catch(async (e: unknown) => {
-        await this.fill(clone, e, signal, show);
-        await clone.sync(url);
-      });
-    } else {
+    let here = await clone.cloned(url);
+    if (!here) {
       const [kind, server] = [this.kind(), serverOf(this.kind(), this.gitlab())];
-      const copied = await firstCopy({
+      here = await firstCopy({
         dir: clone.dir, url: addressOf(url), folders: this.deps.projects(), signal,
         same: (address) => sameRepo(kind, address, repo, server),
         copies: () => show('copying the project from your folder – only the first time'),
       });
-      if (copied) {
-        show('fetching the branch');
-        try {
-          return await clone.sync(url);
-        } catch (e) {
-          // (their folder does not have all it says it has: the server does)
-          if (signal?.aborted || !(await this.lacks(clone, url))) throw e;
-          await removeSoon(clone.dir, kurultayHome());
-        }
-      }
-      show('downloading the project – only the first time');
-      await clone.sync(url);
+      show(here ? 'fetching the branch' : 'downloading the project – only the first time');
     }
+    await clone.sync(url).catch(async (e: unknown) => {
+      if (!here) throw e;
+      await this.fill(clone, url, e, signal, show);
+      await clone.sync(url);
+    });
     show('fetching the branch');
   }
 
@@ -756,17 +746,13 @@ export class Reviews {
    * asked for it; a file of it was lost –, the server sends everything once more, beside what is there: other reviews read
    * on this copy now. Any other failure is thrown as it is.
    */
-  private async fill(clone: GitRepo, e: unknown, signal: AbortSignal | undefined, show: (phase: string) => void): Promise<void> {
+  private async fill(clone: GitRepo, url: string, e: unknown, signal: AbortSignal | undefined, show: (phase: string) => void): Promise<void> {
     if (signal?.aborted || !GAP.test(errorMessage(e))) throw e;
     show('downloading the project – its copy here is not complete');
-    if ((await clone.git(['fetch', '--quiet', '--refetch', 'origin'], { allowFail: true, timeoutMs: 30 * 60_000 })).code) throw e;
+    await clone.refill(url).catch(() => {
+      throw signal?.aborted ? signal.reason : e;
+    });
     show('fetching the branch');
-  }
-
-  /** Is something missing in a clone that could not be brought up to its server's? (One that does not answer says nothing about it, and the look at a large clone takes minutes: when that has no end, it counts as missing.) */
-  private async lacks(clone: GitRepo, url: string): Promise<boolean> {
-    if ((await clone.git(['ls-remote', '--quiet', url, 'HEAD'], { allowFail: true, timeoutMs: 60_000 })).code) return false;
-    return (await clone.git(['rev-list', '--objects', '--quiet', '--all'], { allowFail: true, timeoutMs: 10 * 60_000 })).code !== 0;
   }
 
   /** git work on a clone: one after the other */
@@ -1189,7 +1175,7 @@ export class Reviews {
       try {
         return await layOut();
       } catch (e) {
-        await this.fill(clone, e, signal, show);
+        await this.fill(clone, url, e, signal, show);
         return await layOut();
       }
     }, signal);
