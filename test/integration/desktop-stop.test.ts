@@ -44,6 +44,8 @@ describe('Stop in a session', () => {
     assert.ok(Date.now() - t0 < within, `ended ${Date.now() - t0} ms after Stop`);
     return s;
   };
+  /** what the stopped turn changed: said with its end or, where git needs longer than Stop waits for it, a little later */
+  const changed = async (id: string) => (await until(async () => { const x = await view(id); return x.turns[0]!.result?.comparing ? undefined : x; }, 20_000, 'what it changed')).turns[0]!.result!.files.map((f) => f.path);
   /** a model that answers a message with this text only when it is let go */
   const held = () => { let open = () => {}; const p = new Promise<void>((r) => (open = r)); return { open, reply: (content: string): MockReply => ({ content, after: p }) }; };
 
@@ -66,7 +68,7 @@ describe('Stop in a session', () => {
     const took = Date.now() - t0;
     assert.ok(took >= STOP_MS - 50 && took < STOP_MS + 5000 + TREE_WAIT, `${took} ms`);
     assert.deepEqual([s.status, s.turns[0]!.result?.status, s.turns[0]!.result?.error, s.stopping], ['stopped', 'stopped', 'stopped by you', undefined]);
-    assert.deepEqual(s.turns[0]!.result?.files.map((f) => f.path), ['made.txt'], 'what it had written is shown');
+    assert.deepEqual(await changed(id), ['made.txt'], 'what it had written is shown');
     assert.ok(lines(s).some((l) => /^Test agent \(OpenCode\) did not stop within .* – Kurultay ended its process; it starts again when it is needed$/.test(l)), lines(s).join('\n'));
     await until(() => !lives(pid), 30_000, 'the end of the command it ran');
     assert.equal((await view(idB)).running, true, 'the other session works on');
@@ -91,7 +93,7 @@ describe('Stop in a session', () => {
     await until(() => !existsSync(join(root, 'build')), 30_000, 'the deletion');
     const s = await stopped(id, 4000);
     gone.open();
-    assert.deepEqual([s.status, s.turns[0]!.result?.files.length], ['stopped', 500]);
+    assert.deepEqual([s.status, (await changed(id)).length], ['stopped', 500]);
     await svc.call('sessions.discard', { id, mode: 'keep' });
     for (const [f, text] of Object.entries(files)) assert.equal(readFileSync(join(root, f), 'utf8'), text);
   });
