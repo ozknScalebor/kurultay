@@ -5,6 +5,7 @@ import { basename, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { DesktopService } from '../../src/desktop/service.js';
 import type { ReviewState } from '../../src/desktop/reviews.js';
+import { GitRepo } from '../../src/integrations/gitlab.js';
 import { startMockServer, type MockReply, type MockRequest, type MockServerHandle } from '../../src/mock/server.js';
 import { removalsDone } from '../../src/util/remove.js';
 import { reviewerTurn, TEST_AGENT } from '../desktop-agent.js';
@@ -241,5 +242,44 @@ export const reviewFolderSuite = (kind: HostKind) => describe(`desktop service: 
     assert.ok(phases.get(2)!.some((p) => /its copy here is not complete/.test(p)), JSON.stringify(phases.get(2)));
     assert.ok(existsSync(join(clone(), 'here')), 'nothing was taken away');
     assert.ok(has(clone(), git(dir, 'rev-parse', 'origin/feat/2:src/a.py')));
+    await until(() => !trees().length, 'its folder to go');
+
+    // the copy itself lost a file, and cannot take in what is new: the same (the app closed over its first fetch, say)
+    writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [], history: [] }));
+    gone(clone(), 'refs/remotes/origin/feat/3:big.txt');
+    // (a server that does not answer says nothing about the copy)
+    const lacks = (url: string) => (svc as unknown as { reviews: { lacks(c: GitRepo, url: string): Promise<boolean> } }).reviews.lacks(new GitRepo(clone()), url);
+    assert.deepEqual([await lacks(gl.bare), await lacks(join(home, 'no-server'))], [true, false]);
+    gl.commit('feat/3', { 'big.txt': `${readFileSync(join(dir, 'big.txt'), 'utf8')}\none more` }, 'A line more');
+    gl.sync(3);
+    await start(svc, 3);
+    const e = await ended(svc, 3);
+    assert.deepEqual([e.review!.status, e.review!.error], ['draft', undefined]);
+    assert.ok(phases.get(3)!.some((p) => /its copy here is not complete/.test(p)), JSON.stringify(phases.get(3)));
+    assert.ok(existsSync(join(clone(), 'here')), 'nothing was taken away');
+  });
+
+  it('the old folder of a merge request is still being taken away when its next review starts: that waits for it', async () => {
+    let letGo = () => {};
+    const away = new Promise<void>((r) => (letGo = r));
+    let taking = 0;
+    const svc = await service();
+    const { deps } = (svc as unknown as { reviews: { deps: { removeTree?: (dir: string) => Promise<void> } } }).reviews;
+    deps.removeTree = async (dir) => {
+      if (!taking++) await away;
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    };
+    script = () => finish('Tamam.');
+    await start(svc, 1);
+    await ended(svc, 1);
+    await until(() => taking === 1, 'the removal to begin');
+    phases.delete(1);
+    await start(svc, 1);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.ok(!phases.get(1)?.includes('reviewing'), JSON.stringify(phases.get(1)));
+    letGo();
+    const d = await ended(svc, 1);
+    assert.deepEqual([d.review!.status, d.review!.error], ['draft', undefined]);
+    await until(() => !trees().length, 'its folder to go');
   });
 });

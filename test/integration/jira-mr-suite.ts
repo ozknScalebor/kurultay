@@ -186,8 +186,28 @@ export function jiraMrSuite(kind: HostKind, parts: MrPart[] = ['pipeline', 'comm
     assert.deepEqual([h.state().status, h.state().ciFixRound, h.state().ci?.round], ['merge-request', undefined, 1]);
   });
 
+  it('a failure that waits, and the setting is off by the time of the next Run: that is no fix round', async () => {
+    const h = await setup(broken);
+    await h.worker.pass();
+    for (let i = 0; i < 2; i++) await h.other({ chosenPlace: true }).lookAtPipelines();
+    assert.ok(h.state().ci.failed);
+    const cfg = join(h.home, 'config.json');
+    const off = JSON.parse(readFileSync(cfg, 'utf8'));
+    off[kind].followPipeline = false;
+    writeFileSync(cfg, JSON.stringify(off));
+    const all = JSON.parse(readFileSync(join(h.home, 'jira-state.json'), 'utf8'));
+    all.choices = { 'CI-1': { source: { kind: 'git', repo: h.repo, target: 'main' }, mode: 'auto', at: new Date().toISOString() } };
+    writeFileSync(join(h.home, 'jira-state.json'), JSON.stringify(all));
+    await h.other({ chosenPlace: true, issue: 'CI-1' }).pass();
+    assert.equal(h.tasks.length, 2);
+    assert.doesNotMatch(h.tasks[1]!, /pipeline of the merge request failed/);
+    assert.deepEqual([h.state().status, h.state().ciFixRound, h.state().ci], ['merge-request', undefined, undefined]);
+  });
+
   it('a place the app took from what the issue said: the command line goes on reading the issue; the app does the work there', async () => {
     const h = await setup({ status: 'success' });
+    await h.other({ chosenPlace: true, issue: 'CI-1' }).pass();
+    assert.deepEqual([h.state().status, h.state().error, h.tasks.length], ['failed', 'no place was chosen for the work – Run asks for it', 0]);
     const place = (said?: true) => writeFileSync(join(h.home, 'jira-state.json'), JSON.stringify({ issues: {}, choices: { 'CI-1': { source: { kind: 'git', repo: h.repo, target: 'gone' }, mode: 'auto', at: new Date().toISOString(), ...(said ? { said } : {}) } } }));
     place(true);
     await h.other({ chosenPlace: true, issue: 'CI-1' }).pass();

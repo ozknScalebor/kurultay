@@ -61,12 +61,12 @@ const FILES = {
   'README.md': '# app\n',
 };
 
-/** the last scenario of part 1, and of part 2 (what a second review says again, on this computer or another); part 3: the comments the list counts */
-const LAST = [15, 17];
+/** the first and the last scenario of each part – part 2: what a second review says again, on this computer or another; part 3: the comments the list counts; part 4: stopped, two at once, the app closes */
+const PARTS = { 1: [1, 12], 2: [16, 17], 3: [18, Infinity], 4: [13, 15] };
 /** the suite on one git server: each server's parts in a test file of their own (a file has two minutes) */
-export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
+export function reviewSuite(kind: HostKind, part: keyof typeof PARTS = 1): void {
   let n = 0;
-  const it: typeof test = ((...args: Parameters<typeof test>) => (++n > (LAST[part - 2] ?? 0) && n <= (LAST[part - 1] ?? Infinity) ? test(...args) : undefined)) as typeof test;
+  const it: typeof test = ((...args: Parameters<typeof test>) => (++n >= PARTS[part][0]! && n <= PARTS[part][1]! ? test(...args) : undefined)) as typeof test;
   describe(`desktop service: merge request reviews (${kind}, part ${part})`, () => {
   let gl: FakeHost;
   let mock: MockServerHandle;

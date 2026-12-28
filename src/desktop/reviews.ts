@@ -723,7 +723,12 @@ export class Reviews {
    * they have it open here: the server then sends only what that does not have yet. Their folder is only read.
    */
   private async bring(clone: GitRepo, repo: { path: string; urls: string[] }, url: string, signal?: AbortSignal, show: (phase: string) => void = () => undefined): Promise<void> {
-    if (!(await clone.cloned(url))) {
+    if (await clone.cloned(url)) {
+      await clone.sync(url).catch(async (e: unknown) => {
+        await this.fill(clone, e, signal, show);
+        await clone.sync(url);
+      });
+    } else {
       const [kind, server] = [this.kind(), serverOf(this.kind(), this.gitlab())];
       const copied = await firstCopy({
         dir: clone.dir, url: addressOf(url), folders: this.deps.projects(), signal,
@@ -741,8 +746,20 @@ export class Reviews {
         }
       }
       show('downloading the project – only the first time');
+      await clone.sync(url);
     }
-    await clone.sync(url);
+    show('fetching the branch');
+  }
+
+  /**
+   * After a failure: when the copy lacks something – the folder it was made from did not have it either, and nothing had
+   * asked for it; a file of it was lost –, the server sends everything once more, beside what is there: other reviews read
+   * on this copy now. Any other failure is thrown as it is.
+   */
+  private async fill(clone: GitRepo, e: unknown, signal: AbortSignal | undefined, show: (phase: string) => void): Promise<void> {
+    if (signal?.aborted || !GAP.test(errorMessage(e))) throw e;
+    show('downloading the project – its copy here is not complete');
+    if ((await clone.git(['fetch', '--quiet', '--refetch', 'origin'], { allowFail: true, timeoutMs: 30 * 60_000 })).code) throw e;
     show('fetching the branch');
   }
 
@@ -1172,12 +1189,7 @@ export class Reviews {
       try {
         return await layOut();
       } catch (e) {
-        // the copy lacks something of it (the person's folder did not have it either, and nothing had asked for it yet):
-        // the server sends everything once more, beside what is there – other work trees of the copy stay
-        if (signal.aborted || !GAP.test(errorMessage(e))) throw e;
-        show('downloading the project – its copy here is not complete');
-        if ((await clone.git(['fetch', '--quiet', '--refetch', 'origin'], { allowFail: true, timeoutMs: 30 * 60_000 })).code) throw e;
-        show('fetching the branch');
+        await this.fill(clone, e, signal, show);
         return await layOut();
       }
     }, signal);

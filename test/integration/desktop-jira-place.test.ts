@@ -130,23 +130,21 @@ describe('Jira: a work that an earlier version took from its description keeps i
   });
 
   it('a state file that cannot be read is kept beside the new one', async () => {
-    fake.issues.push(issue('ABC-319', 'Queued', `x ${named()}`));
-    const had = readFileSync(file(), 'utf8');
+    const queue = join(home, 'jira-queue.json');
+    const [had, queued] = [file(), queue].map((f) => (existsSync(f) ? readFileSync(f, 'utf8') : ''));
     const kept = () => readdirSync(home).filter((f) => f.startsWith('jira-state.json.broken-'));
     try {
-      await restartApp(() => {
-        writeFileSync(file(), had.slice(0, -1));
-        writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: true, items: [{ key: 'ABC-319', added: new Date().toISOString() }], history: [] }));
-      });
-      await list(true);
-      await until(() => existsSync(file()) && !!state().choices?.['ABC-319'], 20_000, 'its place');
-      assert.ok(kept().some((f) => readFileSync(join(home, f), 'utf8') === had.slice(0, -1)));
+      writeFileSync(file(), had!.slice(0, -1));
+      writeFileSync(queue, JSON.stringify({ paused: true, items: [{ key: 'ABC-319', added: new Date().toISOString() }], history: [] }));
+      // (at once, as after a read of Jira's list: other looks at the file keep it, too, and may come first)
+      (svc as unknown as { keepPlaces(listed: unknown[]): void }).keepPlaces([{ key: 'ABC-319', description: `x ${named()}` }]);
+      assert.ok(state().choices?.['ABC-319']);
+      assert.deepEqual(kept().map((f) => readFileSync(join(home, f), 'utf8')), [had!.slice(0, -1)]);
     } finally {
-      await restartApp(() => {
-        for (const f of kept()) rmSync(join(home, f));
-        writeFileSync(file(), had);
-        writeFileSync(join(home, 'jira-queue.json'), JSON.stringify({ paused: false, items: [], history: [] }));
-      });
+      for (const f of kept()) rmSync(join(home, f));
+      writeFileSync(file(), had!);
+      if (queued) writeFileSync(queue, queued);
+      else rmSync(queue, { force: true });
     }
   });
 
@@ -220,7 +218,7 @@ describe('Jira: the pipeline of a merge request is followed with the list', () =
       assert.equal((await row('ABC-330')).state, 'mr');
       // worked on with the person now: its pipeline is theirs
       edit((s) => {
-        s.issues['ABC-330']!.ci = { sha: 'f'.repeat(40), repo: repoUrl(), target: 'dev', since: new Date().toISOString(), round: 0 };
+        s.issues['ABC-330']!.ci = { sha: 'f'.repeat(40), repo: repoUrl(), target: 'dev', since: new Date().toISOString(), round: 0, status: 'failed', failed: 'the build failed' };
         s.choices!['ABC-330']!.mode = 'manual';
       });
       asked.length = 0;
@@ -229,6 +227,9 @@ describe('Jira: the pipeline of a merge request is followed with the list', () =
       await until(() => fake.review.looks.length > looks, 20_000, 'the look at the merge requests');
       await new Promise((r2) => setTimeout(r2, 300));
       assert.deepEqual(asked, []);
+      const manual = await row('ABC-330');
+      assert.equal(manual.state, 'mr', JSON.stringify(manual));
+      assert.doesNotMatch(manual.detail ?? '', /pipeline/);
     } finally {
       fake.hook.route = undefined;
     }
