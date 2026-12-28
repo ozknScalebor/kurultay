@@ -70,7 +70,7 @@ export interface MockRequest {
 }
 
 export type MockReply =
-  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown>; /** this answer streamed slowly: a pause between its chunks (ms) */ chunkMs?: number }
+  | { content: string; toolCall?: { name: string; args: Record<string, unknown> }; finish?: string; completionTokens?: number; delayMs?: number; /** answer when this resolves (a test decides when) */ after?: Promise<unknown>; /** … and it thinks (reasoning_content) until this resolves */ thinks?: Promise<unknown>; /** this answer streamed slowly: a pause between its chunks (ms) */ chunkMs?: number }
   | { content?: string; toolCall: { name: string; args: Record<string, unknown> }; completionTokens?: number }
   | { status: number; /** '': nothing, not even JSON */ error: string; retryAfter?: string; after?: Promise<unknown> }
   | { hangMs: number }
@@ -523,6 +523,11 @@ export function startMockServer(models: MockModel[], port = 0): Promise<MockServ
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       // reasoning models (Kimi, DeepSeek) stream their reasoning separately before a tool call, llama.cpp always
       if (beside) sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: thought } }] });
+      if (custom && 'thinks' in custom && custom.thinks) {
+        sse(res, { id, choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: 'reasoning…' } }] });
+        await Promise.race([custom.thinks, wait(10 * 60_000)]);
+        if (res.destroyed) return;
+      }
       if (toolCalls) {
         // words before the call (GLM, Qwen say what they do next): streamed first, as the model writes them
         for (let i = 0; i < content.length; i += 12) {

@@ -18,6 +18,7 @@ import { EventBus, type KEvent } from '../util/events.js';
 import type { AgentId } from '../agents/specs.js';
 import { reviewLanguage, writeIn, type ReviewLanguage, type ReviewRunner, type ReviewRunRequest } from './review-agent.js';
 import { saidThere, type Said } from './review-flow.js';
+import type { ReviewNow } from './review-now.js';
 import { fileText, goWith, judge, refit, repeated, rulesBudget, sameComment, textBefore, together, withCode, withoutCode, type Gone, type LeftOut } from './review-shared.js';
 import { replaceFile } from '../util/replace-file.js';
 
@@ -95,6 +96,8 @@ export interface ReviewState {
   phase?: string;
   /** what the reviewer did last (while it runs) */
   activity?: string[];
+  /** what it waits for now (while it runs) */
+  now?: ReviewNow;
   model?: string;
   /** the agent that reviewed (its name and version) */
   agent?: string;
@@ -147,7 +150,8 @@ export interface ReviewsDeps {
   openProject(root: string, bus: EventBus): Promise<App>;
   /** the review itself: a bundled agent reads the work tree and gives its findings */
   review: ReviewRunner;
-  changed(topic: string, id?: string, delay?: number): void;
+  /** `live`: only what it waits for at the moment is another thing – no list shows that */
+  changed(topic: string, id?: string, delay?: number, live?: boolean): void;
   track(owner: string, label: string): (e: KEvent) => void;
   endUsage(owner: string): void;
   /** throws while the models are tested */
@@ -944,7 +948,7 @@ export class Reviews {
       })
       .then(async () => {
         st.phase = undefined;
-        st.activity = undefined;
+        st.activity = st.now = undefined;
         st.endedAt = new Date().toISOString();
         // a review of the queue is published at once – also what a stopped one found stays a draft
         if (st.mode === 'queue' && st.status === 'draft' && !this.closing) await this.publishState(st, ctl.signal).catch((e: unknown) => void (st.error = errorMessage(e)));
@@ -1279,6 +1283,10 @@ export class Reviews {
         st.activity = [...(st.activity ?? []), text].slice(-6);
         st.steps = (st.steps ?? 0) + 1;
         this.deps.changed('reviews', st.id, 400);
+      },
+      onNow: (now) => {
+        st.now = now;
+        this.deps.changed('reviews', st.id, 400, true);
       },
     });
     signal.throwIfAborted();

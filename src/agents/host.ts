@@ -388,6 +388,12 @@ export class AgentHost {
     return this.gateway?.textCall(h.key);
   }
 
+  /** how often a conversation of the run may use the agent's own tools (search, read) for one message; 0: it has none */
+  limitLooks(h: RunHandle, session: string, most: number): void {
+    this.gateway?.limitLooks(h.key, session, most);
+    if (!most) h.rt.withoutTools.add(session);
+  }
+
   /** the run's requests go on again (one that waited is answered that its turn was stopped) */
   releaseHeld(h: RunHandle): void {
     this.gateway?.releaseHeld(h.key);

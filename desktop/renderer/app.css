@@ -872,6 +872,9 @@ select option, select optgroup { background-color: var(--panel2); color: var(--t
 .rvmid { padding: 0; }
 .rvphase small { color: var(--muted); }
 .rvact { font-size: 12px; color: var(--muted); line-height: 1.6; overflow: hidden; }
+/* what it waits for now, as the last line of its log */
+.rvnow { display: flex; gap: 8px; font-size: 12px; line-height: 1.6; }
+.rvact + .rvnow { margin-top: -8px; }
 .rvact div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rvsummary { display: flex; flex-direction: column; gap: 6px; }
 .rvsummary small, .rvsug small { color: var(--dim); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 /** the folder where what is being deleted waits for it, under a parent (one per volume: a rename does not cross them) */
 export const TRASH = '.kurultay-trash';
@@ -11,14 +12,8 @@ const isInside = (p: string, dir: string) => {
   return !!r && !r.startsWith('..') && !/^[a-zA-Z]:/.test(r);
 };
 
-/** delete a folder without holding the app: in turns of the event loop, with retries for Windows' late handles */
-async function removeSlowly(target: string): Promise<void> {
-  try {
-    await rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    return;
-  } catch {
-    // read-only files (git's packs): made writable, then once more
-  }
+/** read-only files (git's packs) made writable: Windows deletes none of them */
+function makeWritable(target: string): void {
   for (const f of readdirSync(target, { recursive: true }).map(String)) {
     try {
       if (statSync(join(target, f)).isFile()) chmodSync(join(target, f), 0o666);
@@ -26,7 +21,35 @@ async function removeSlowly(target: string): Promise<void> {
       // gone meanwhile
     }
   }
+}
+
+/** delete a folder without holding the app: in turns of the event loop, with retries for Windows' late handles */
+async function removeSlowly(target: string): Promise<void> {
+  try {
+    await rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return;
+  } catch {
+    // made writable, then once more
+  }
+  makeWritable(target);
   await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+
+/**
+ * … where it is, while somebody waits for it: a program has something in it open, for a moment or for long. Tried again
+ * for 12 seconds in all. (Not with rm's own `maxRetries`: it begins them anew at every level of folders – a terminal
+ * open two folders down held the caller for two and a half minutes.)
+ */
+async function removeHeld(target: string): Promise<void> {
+  for (let n = 1; ; n++) {
+    try {
+      return await rm(target, { recursive: true, force: true });
+    } catch (e) {
+      if (n > 15) throw e;
+      if (n === 1) makeWritable(target);
+      await sleep(n * 100);
+    }
+  }
 }
 
 const pending = new Set<Promise<void>>();
@@ -52,7 +75,7 @@ export async function removeSoon(target: string, home?: string): Promise<void> {
     renameSync(target, to);
   } catch {
     // held: deleted where it is (an error says what could not go)
-    return removeSlowly(target);
+    return removeHeld(target);
   }
   const p = removeSlowly(to).catch(() => undefined /* the next sweep */);
   pending.add(p);
