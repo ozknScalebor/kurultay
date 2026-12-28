@@ -440,6 +440,19 @@ describe('an agent whose sub-agents are heard: the runtime', () => {
     assert.equal(rt.askedIn(sid)!.length, 3, 'to shorten it by hand asks for nothing');
   });
 
+  it('… told also when it is finished by the time OpenCode tells of it for the first time (a busy computer)', async () => {
+    const { api, rt, sid, evs, said } = await lossy();
+    rt.opts.askPermission = async () => {
+      const { info } = message('m1', sid, true);
+      for (let i = 0; i < 2; i++) api.send('message.updated', { sessionID: sid, info: { ...info, finish: 'stop' } });
+      await until('the shortening', () => evs.some((e) => e.type === 'shortened'));
+      return 'allow';
+    };
+    assert.equal(await rt.prompt(sid, `messages ${JSON.stringify([{ messageId: 'm1', text: '## Objective' }, { messageId: 'm2', text: 'Done.' }])}`), 'end_turn');
+    assert.deepEqual(said(), ['Done.']);
+    assert.equal(evs.filter((e) => e.type === 'shortened').length, 1);
+  });
+
   it('… also one it began while Kurultay\'s own stream was away, and in what it said last when the end of the turn was lost', async () => {
     const { api, rt, sid, evs, said } = await lossy();
     api.statuses = { [sid]: { type: 'busy' } };
