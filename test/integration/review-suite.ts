@@ -746,7 +746,8 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
     // the author pushes fixes that do not help: one thread is resolved, one has Kurultay's own answer (Fix with AI)
     gl.commit('fix/still', { 'README.md': '# app\n\nFixed.\n' }, 'Fix');
     gl.sync(4);
-    const thread = async (line: number) => (await get(svc, id(4))).discussions.find((d) => d.line === line)!.id;
+    // (a look shows what is known while the server takes its time)
+    const thread = (line: number) => until(async () => (await get(svc, id(4))).discussions.find((d) => d.line === line)?.id, 60_000, `the comment on line ${line}`);
     gl.resolve(4, await thread(3));
     gl.reply(4, await thread(40), 'ozkan', 'Yapıldı (1a2b3c4d): `README.md`.\n\n— Kurultay');
     // (as a model answers that says "right" to everything, and names the other one when it is the same)
@@ -950,7 +951,7 @@ export function reviewSuite(kind: HostKind, part: 1 | 2 | 3 = 1): void {
       const hits = () => (kind === 'gitlab' ? gl.gl!.hits : gl.az!.hits).filter((h) => /\/(discussions|threads)$/i.test(h)).length;
       const before = hits();
       const { items } = await list(svc);
-      for (let n = -1; n !== hits(); await sleep(150)) n = hits();
+      for (let n = -1; n !== hits(); await sleep(400)) n = hits();
       return { all: hits() - before, beyond: hits() - before - (kind === 'azure' ? items.length : 0) };
     };
     const reads = async (svc: DesktopService) => (await looked(svc)).beyond;

@@ -704,7 +704,8 @@ export function reviewEdgesSuite(kind: HostKind, part: EdgesPart): void {
       assert.deepEqual(first.findings.map((f) => f.unsure), [true, true, true, true]);
       assert.equal(((await svc.call('reviews.publish', { id: id(22) })) as ReviewState).status, 'published');
       // load: answered and closed; save: done, and thanked for; drop: answered; move: deleted by a person
-      const threads = (await get(svc, id(22))).discussions;
+      // (a look shows what is known while the server takes its time)
+      const threads = await until(async () => { const { discussions } = await get(svc, id(22)); return names.every((x) => discussions.some((d) => d.notes[0]!.body.includes(`${x} boş`))) ? discussions : undefined; }, 60_000, 'the comments');
       const thread = (x: string) => threads.find((d) => d.notes[0]!.body.includes(`${x} boş`))!.id;
       gl.reply(22, thread('load'), 'ali', 'Evet, böyle istendi.');
       gl.resolve(22, thread('load'));
